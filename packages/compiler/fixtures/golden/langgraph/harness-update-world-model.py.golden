@@ -228,51 +228,24 @@ def _invoke_agent_with_trace(node_id: str, model: str, agent, messages: list, re
             return {"messages": []}
 
 
-# ─── Harness state ───────────────────────────────────────────────────────────
-import sys as _sys, pathlib as _pl, os as _os
-# __file__ is undefined when the code is exec()'d — fall back to cwd (/app in container)
-_sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).resolve().parent
-                        if globals().get('__file__') else _os.getcwd()))
-import threading as _threading, uuid as _uuid_run
-from harness.runtime import build_harness_run_state as _build_harness_run_state
-
-# One HarnessRunState per run. A run gets an id when it starts, kept in its flow state, so a resume finds its own.
-_harness_runs: dict = {}
-_harness_lock = _threading.Lock()
-
-
-def harness_state(run_id: str):
-    """The HarnessRunState of a run, by the '_harness_run' of its flow state."""
-    with _harness_lock:
-        run = _harness_runs.pop(run_id, None)
-        if run is None:
-            # seeded the way the TS initializeHarness seeds a run
-            run = _build_harness_run_state(os.environ.get("HARNESS_RUN_ID") or run_id)
-        _harness_runs[run_id] = run  # the most recently used last
-        while _HARNESS_RUNS_KEPT is not None and len(_harness_runs) > _HARNESS_RUNS_KEPT:
-            del _harness_runs[next(iter(_harness_runs))]
-        return run
+# ─── Harness state (node service) ────────────────────────────────────────────
+import uuid as _uuid_run
+from buildaharness_harness_client import (
+    harness_gate as _harness_gate,
+    harness_node as _harness_node,
+    harness_run_id as _harness_run_id,
+    harness_state,
+    list_processes,
+    load_process,
+    get_current_step,
+    complete_step,
+    new_run as _harness_new_run,
+)
 
 
+# A run gets an id when it starts, kept in its flow state, so a resume finds its own run in the node service.
 def _harness_start(state) -> dict:
     return {'_harness_run': _uuid_run.uuid4().hex}
-
-
-try:
-    from harness.process_tools import list_processes as _list_processes
-    from harness.process_tools import load_process as _load_process
-    from harness.process_tools import get_current_step as _get_current_step
-    from harness.process_tools import complete_step as _complete_step
-    from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
-    def list_processes(): return _list_processes(_concept_registry)
-    def load_process(concept_id, run_id): return _load_process(concept_id, harness_state(run_id).task_graph, _concept_registry)
-    def get_current_step(run_id): return _get_current_step(harness_state(run_id).task_graph)
-    def complete_step(step_id, run_id): return _complete_step(step_id, harness_state(run_id).task_graph)
-except ImportError:
-    pass
-
-# runs kept in memory: all of them when a run can be resumed, else only the latest
-_HARNESS_RUNS_KEPT: int | None = 1000
 
 
 # ─── State ───────────────────────────────────────────────────────────────────
@@ -288,49 +261,15 @@ class FlowState(TypedDict, total=False):
 
 # h
 def node_h(state: FlowState) -> dict:
-    _harness_state = harness_state(state.get('_harness_run', ''))
-    # Harness node — shared state from _harness_state
-    world_model = _harness_state.world_model
-    # Seed world model from persisted state snapshot on turn 2+
-    _wm_snap = state.get('world_model_state')
-    if (_wm_snap and isinstance(_wm_snap, dict)
-            and 'observations' in _wm_snap
-            and not world_model.observations and not world_model.beliefs):
-        from harness.world_model import WorldModel as _WorldModel
-        _harness_state.world_model = _WorldModel.from_dict(_wm_snap)
-        world_model = _harness_state.world_model
-    evidence_store = _harness_state.evidence_store
-    hypothesis_set = _harness_state.hypothesis_set
-    diagnostics = _harness_state.diagnostics
-    task_graph = _harness_state.task_graph
-    strategy_state = _harness_state.strategy_state
-    tool_manifest = _harness_state.tool_manifest
-    tool_output = (state.get('tool_output') or state.get('input', ''))
-    result = state.get('result', {})
-    success_criteria = []
-    assumptions = list(world_model.assumptions)
-    task_risk = None
-    from harness.world_model_ops import integrate_evidence as _integrate_evidence
-    from harness.world_model_ops import recompute_belief_health as _recompute_belief_health
-    from harness.diagnostics import Diagnostics as _Diagnostics
-    _obs_before = len(world_model.observations)
-    _integrate_evidence(evidence_store, world_model, reliability_threshold='HIGH')
-    _recompute_belief_health(world_model, _Diagnostics())
-    from harness.world_model_ops import bump_generation as _bump_generation
-    _bump_generation(world_model)
-    _new_obs_dicts = [{'id': _o.id, 'content': _o.content, 'source': _o.source} for _o in world_model.observations[_obs_before:]]
-    _recompute_belief_health(world_model, diagnostics)
-    # Write back mutated harness structures
-    _harness_state.evidence_store = evidence_store
-    _harness_state.hypothesis_set = hypothesis_set
-    _harness_state.strategy_state = strategy_state
-    _harness_state.world_model = world_model
-    _harness_state.task_graph = task_graph
-    _harness_state.diagnostics = diagnostics
-    _harness_state.tool_manifest = tool_manifest
-    _uwm_base = dict(state.get('world_model_state') or {})
-    _uwm_base.update(world_model.to_dict())
-    return {'world_model_state': _uwm_base, 'observations': _new_obs_dicts}
+    # Harness node, run by the node service (NODE_SERVICE_URL), not in this process
+    _hn = _harness_node(
+        state.get('_harness_run', ''),
+        'update_world_model',
+        {},
+        {k: state[k] for k in ['world_model_state', 'observations'] if k in state},
+        input_key='input', appends_observations=True, model='gpt-4o-mini',
+    )
+    return _hn['flow_state_update']
 
 # ask
 def node_ask(state: FlowState) -> dict:

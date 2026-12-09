@@ -1,4 +1,12 @@
-# Service mode: differences from local mode
+# Service mode: differences from local mode (history)
+
+> **2026-12-10: local mode is retired** (owner decision of 2026-12-09, `docs/retire-local-mode-plan.md`, commits K1 to K4).
+> The node service is the only home of the harness nodes. `HARNESS_NODES_MODE`, `auto`, the `harness_nodes: local`
+> request value, the `local_only` test mark and the local node code are gone; this file is kept as the record of what
+> differed and why each difference was accepted. Its rows and tables describe the state before the change.
+> The 11 Python modules of "What retiring local mode would let the Python harness lose" (`runtime`, `checkpoint`,
+> `execution`, `experience_learning`, `parallel_merge`, `process_tools`, `review_gate`, `risk`, `tool_reliability`, `voi`,
+> `world_model_ops`) are deleted (commit K4): **done**.
 
 Proof 2 of the Python to TypeScript conversion (`plans/buildaharness_app_design_plan.md`, "Python to TypeScript: replacement
 work"). Service mode is the compiler mode `harnessNodes: 'service'` (adapter: `harness_nodes: service` in a request, or
@@ -36,7 +44,7 @@ end).
 
 | id | difference | decision |
 |---|---|---|
-| D1 | `harness_state()`, `_harness_runs` and `_HARNESS_RUNS_KEPT` limit of the in-process run table do not exist; the service keeps its own runs (newest 1000, checkpointed runs never dropped). One test is skipped: `test_runs_that_nothing_can_resume_are_not_kept_for_ever`. | Accepted. The service's retention is proven in `packages/node-service` (run store tests). |
+| D1 | `harness_state()`, `_harness_runs` and `_HARNESS_RUNS_KEPT` limit of the in-process run table do not exist; the service keeps its own runs (newest 1000, checkpointed runs never dropped). One test is skipped: `test_runs_that_nothing_can_resume_are_not_kept_for_ever`. | Accepted. The service's retention is proven in `packages/node-service` (run store tests). (no test: the file that carried the mark was deleted in K1) |
 | D2 | Assertions on the **text** of generated code (`IG-CR/LG/MAF-02`: `_HarnessRunState`, `_harness_state` in the code). Service code has no in-process state. | Accepted (no test is skipped: in service mode the three tests assert the client import and the absence of `harness.runtime` instead). |
 | D3 | `test_harness_compiled_nodes_on_runtime_state.py` execs the **local** node code text of `harness-nodes.json` on Python state. Service mode writes other code. Four tests are skipped. | Accepted. The counterpart is `test_harness_service_mode.py` (116 captured cases, each run against the service). |
 | D4 | The service reads a flow-state `world_model_state` strictly (zod): a contradiction without `involved_beliefs` is refused (`422 node_failed`), where Python's `from_dict` fills defaults. `test_run_resume.py` wrote a short contradiction by hand; it now writes the full one (`Contradiction.to_dict()`), which both modes accept. | Accepted: strict is the safer side, and a flow state written by the nodes is always complete. (no test) |

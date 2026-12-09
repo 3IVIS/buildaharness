@@ -18,6 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+
 from harness.belief_graph import (
     BeliefDepGraph,
     BeliefNode,
@@ -34,12 +35,10 @@ from harness.contradiction import (
     detect_temporal_contradictions,
     record_external_contradiction,
 )
-from harness.diagnostics import Diagnostics
 from harness.evidence import Evidence, EvidenceStore, ReliabilityClass
 from harness.hypothesis import Hypothesis, HypothesisSet
 from harness.staleness import staleness_sweep
 from harness.world_model import Belief, Contradiction, WorldModel
-from harness.world_model_ops import integrate_evidence, recompute_belief_health
 
 
 @pytest.fixture(autouse=True)
@@ -74,46 +73,6 @@ def _evidence(obs: str = "test obs", reliability: ReliabilityClass = "HIGH", sou
 # ══════════════════════════════════════════════════════════════════════════════
 # P2.1 — update_world_model node
 # ══════════════════════════════════════════════════════════════════════════════
-
-
-def test_t01_observation_evidence_goes_to_observations_not_beliefs():
-    """T01: OBSERVATION evidence integrated via integrate_evidence() appears in
-    world_model.observations[] and NOT in world_model.beliefs[]."""
-    store = EvidenceStore()
-    ev = _evidence(obs="file X not found", reliability="HIGH")
-    store.append(ev)
-
-    wm = WorldModel()
-    integrate_evidence(store, wm, reliability_threshold="HIGH")
-
-    assert any(o.id == ev.id for o in wm.observations), "Evidence should appear in observations[]"
-    assert not wm.beliefs, "No beliefs should be created from raw evidence"
-
-
-def test_t02_recompute_belief_health_fresh_world_model():
-    """T02: recompute_belief_health() on a fresh world model sets freshness=1.0, consistency=1.0, support=1.0."""
-    wm = WorldModel()
-    d = Diagnostics()
-    d.belief_health.freshness = d.belief_health.consistency = d.belief_health.support = 0.1
-    recompute_belief_health(wm, d)
-
-    assert d.belief_health.freshness == pytest.approx(1.0)
-    assert d.belief_health.consistency == pytest.approx(1.0)
-    assert d.belief_health.support == pytest.approx(1.0)
-
-
-def test_t03_consistency_decreases_with_contradictions():
-    """T03: Adding 3 contradictions to a world model with 6 beliefs reduces
-    belief_health.consistency below 1.0."""
-    wm = WorldModel()
-    for i in range(6):
-        wm.beliefs.append(_belief(f"belief {i}", derived_from=["obs-1"]))
-    for _i in range(3):
-        wm.add_contradiction(Contradiction(id=str(uuid.uuid4()), type="pairwise", severity="LOW", scope="local"))
-
-    d = Diagnostics()
-    recompute_belief_health(wm, d)
-    assert d.belief_health.consistency == pytest.approx(0.5)  # 1 - 3/6
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -570,25 +529,3 @@ def test_t18_staleness_sweep_calls_apply_decay():
     )
 
     assert graph.edges[0].confidence < initial_confidence, "Edge confidence should have decayed"
-
-
-def test_update_world_model_folds_evidence_in_as_ts_does():
-    """update_world_model: OBSERVATION/SYSTEM_ERROR -> observation (+ completeness flag for its region);
-    INFERENCE -> belief (needs derived_from), confidence from reliability; generation bumps; health refreshes."""
-    from harness.world_model_ops import update_world_model
-
-    wm = WorldModel()
-    d = Diagnostics()
-    obs = Evidence(id="e1", obs="saw x", reliability="HIGH", source="grep", evidence_type="OBSERVATION")
-    update_world_model(obs, wm, d, region_key="src/", prune=True)
-    assert [o.id for o in wm.observations] == ["e1"]
-    assert wm.completeness_flags == {"src/": False}
-    assert wm.generation_id == 1
-
-    inf = Evidence(id="e2", obs="x means y", reliability="MEDIUM", source="grep", evidence_type="INFERENCE")
-    with pytest.raises(ValueError):
-        update_world_model(inf, wm, d)  # no derived_from chain (INV-01)
-    update_world_model(inf, wm, d, belief_input={"id": "b", "derived_from": ["e1"]})
-    assert wm.beliefs[0].confidence == 0.5
-    assert wm.beliefs[0].id == "b"
-    assert d.belief_health.support == pytest.approx(0.5)

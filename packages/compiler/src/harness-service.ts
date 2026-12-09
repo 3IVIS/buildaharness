@@ -1,41 +1,26 @@
-// Compiler mode `harnessNodes: 'service'` for the Python targets (LangGraph, CrewAI, Microsoft Agent Framework): a harness
+// How the harness canvas nodes of the Python targets (LangGraph, CrewAI, Microsoft Agent Framework) are written: a harness
 // canvas node is not compiled to in-process Python harness code but to a call to the node service
 // (POST /v1/harness/node, docs/node-service-harness-api.md), and the action gate to POST /v1/harness/action-gate. The
 // Python side is `buildaharness_harness_client.py` (packages/compiler/python), standard library only.
 //
-// 'local' (the default) writes what the compilers always wrote; nothing here is reached in that mode.
+// Service is the only mode since 2026-12-10 (local mode, which wrote Python that imported `harness.*`, was retired).
 import { SpecError } from './check-shape.js'
 import { get, repr, truthy } from './python.js'
 
 type Node = Record<string, any>
 
-export type HarnessNodes = 'local' | 'service'
+export type HarnessNodes = 'service'
 export interface HarnessOptions {
-  /** Where the harness canvas nodes run: in this process's Python harness package ('local', default) or in the node service. */
+  /** Where the harness canvas nodes run: in the node service, the only value (kept so callers that name it do not break). */
   harnessNodes?: HarnessNodes
 }
 
-/** The mode of the compile in progress. A compile is synchronous, so a module-level setting restored in `finally` is safe. */
-let mode: HarnessNodes = 'local'
-export const serviceMode = (): boolean => mode === 'service'
-
-/** Checks the option's value: anything but the two names is refused, not silently read as 'local'. */
+/** Checks the option's value: only 'service' (or nothing) is accepted; the retired 'local' gets a message of its own. */
 export function checkHarnessNodes(value: unknown): HarnessNodes | undefined {
   if (value === undefined || value === null) return undefined
-  if (value === 'local' || value === 'service') return value
-  throw new SpecError(`harnessNodes must be 'local' or 'service', not ${repr(value)}`)
-}
-
-/** Runs `fn` in the given mode (the current one when `requested` is undefined, so a nested compile inherits it). */
-export function withHarnessMode<T>(requested: unknown, fn: () => T): T {
-  const next = checkHarnessNodes(requested)
-  const before = mode
-  if (next !== undefined) mode = next
-  try {
-    return fn()
-  } finally {
-    mode = before
-  }
+  if (value === 'service') return value
+  if (value === 'local') throw new SpecError("harnessNodes 'local' was retired (2026-12-10): harness nodes run in the node service; leave the option out or pass 'service'")
+  throw new SpecError(`harnessNodes must be 'service', not ${repr(value)}`)
 }
 
 // ─── What the service does not serve ─────────────────────────────────────────
@@ -159,8 +144,12 @@ export interface ServiceBody {
 export function serviceBody(node: Node, o: ServiceBody): string {
   const inputKey = typeof o.inputKey === 'string' ? o.inputKey : 'input'
   let config = configOf(node)
-  // as the local verification gate reads it: a list of layer names
-  if (node['type'] === 'verification_gate' && truthy(config['enabled_layers'])) config = { ...config, enabled_layers: [...(config['enabled_layers'] as unknown[])] }
+  // enabled_layers is a list of layer names (a string is read as its characters, as Python reads it)
+  if (node['type'] === 'verification_gate' && truthy(config['enabled_layers'])) {
+    const layers = config['enabled_layers']
+    if (!Array.isArray(layers) && typeof layers !== 'string') throw new SpecError('verification_gate enabled_layers must be a list')
+    config = { ...config, enabled_layers: [...(layers as Iterable<unknown>)] }
+  }
   const keys = flowKeys(node, inputKey)
   const args = [
     o.run,
@@ -181,7 +170,7 @@ ${assigned}return _hn['flow_state_update']
 `
 }
 
-/** The action gate: the same function name and parameters as the local one, asking the service. */
+/** The action gate: `_check_action(parameters)`, asking the service. */
 export const serviceActionGate = (parameters: string, run: string): string => `# ─── Action gate ─────────────────────────────────────────────────────────────
 def _check_action(${parameters}) -> None:
     """The harness's action gate, asked of the node service: while the control state is BLOCKED nothing is done, and the

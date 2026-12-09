@@ -1,7 +1,7 @@
 """Resume in service mode (proof 2, resume part): a flow with harness nodes that pauses for a person, run through
 POST /run and /run/{id}/resume with ``harness_nodes: service`` against a REAL node service, `harness` cut off.
 
-Runs only with ``HARNESS_NODES_MODE=service`` (tests/service_mode.py starts the service); skipped otherwise.
+(tests/service_mode.py starts the service for the session.)
 
   LangGraph  the run id is in the checkpointed flow state: a resume continues the SAME service run, whose state is what
              the first part left (evidence of both halves, in one run).
@@ -17,10 +17,8 @@ from typing import Any
 import pytest
 
 import run_api
-from tests.service_mode import SERVICE_MODE, read_run
+from tests.service_mode import read_run
 from tests.test_run_resume import MAF, _flow, _pause, _paused_at, _resumed, _start, _state, _status, _typed
-
-pytestmark = pytest.mark.skipif(not SERVICE_MODE, reason="service mode only (HARNESS_NODES_MODE=service)")
 
 GATHER = {
     "id": "gather",

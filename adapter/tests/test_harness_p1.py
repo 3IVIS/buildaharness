@@ -18,6 +18,7 @@ import pytest
 # ── Ensure harness is importable ─────────────────────────────────────────────
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+
 from harness.evidence import Evidence, EvidenceStore
 from harness.failure_modes import FailureDiagnostics, FailureModeLibrary, build_default_library
 from harness.hypothesis import (
@@ -29,12 +30,6 @@ from harness.hypothesis import (
 )
 from harness.memory import MemoryState
 from harness.tool_manifest import FrozenManifestError, build_manifest
-from harness.tool_reliability import (
-    ToolReliabilityEnvelope,
-    apply_tool_reliability,
-    apply_tool_reliability_envelope,
-    get_envelope,
-)
 from harness.world_model import Belief, Observation, WorldModel
 
 
@@ -128,108 +123,9 @@ def test_t03_query_by_evidence_type():
     assert len(obs) == 3  # high obs, low obs, another med
 
 
-def test_t04_evidence_store_roundtrip():
-    """T04 · EvidenceStore round-trips through to_dict()/from_dict() without data loss (envelopes and the
-    tool-availability manifest included)."""
-    from harness.evidence import ToolAvailability
-
-    store = _make_evidence_store_with_mix()
-    store.add_observation(
-        Evidence(
-            id="special",
-            obs="special obs",
-            reliability="HIGH",
-            source="mypy",
-            evidence_type="OBSERVATION",
-            freshness="2026-06-01T12:00:00+00:00",
-        )
-    )
-    store.tool_reliability_envelopes["grep"] = ToolReliabilityEnvelope("grep", "HIGH", "LOW")
-    store.tool_availability_manifest["mypy"] = ToolAvailability(True, None)
-
-    restored = EvidenceStore.from_dict(store.to_dict())
-
-    assert len(restored.observations) == len(store.observations)
-    special = next(e for e in restored.observations if e.id == "special")
-    assert special.obs == "special obs"
-    assert special.reliability == "HIGH"
-    assert special.freshness == "2026-06-01T12:00:00+00:00"
-    assert restored.tool_reliability_envelopes["grep"].max_conclusion_reliability == "LOW"
-    assert restored.is_tool_available("mypy") is True
-    assert restored.is_tool_available("unregistered") is False
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 # P1.2 — Tool reliability envelopes (T05–T08)
 # ══════════════════════════════════════════════════════════════════════════════
-
-
-def test_t05_apply_envelope_caps_inference_from_grep():
-    """T05 · apply_tool_reliability_envelope caps HIGH INFERENCE from grep to LOW."""
-    ev = Evidence(
-        id="e1",
-        obs="found pattern X",
-        reliability="HIGH",
-        source="grep",
-        evidence_type="INFERENCE",
-        freshness=1.0,
-    )
-    grep_envelope = get_envelope("grep")
-    assert grep_envelope is not None
-    capped = apply_tool_reliability_envelope(ev, grep_envelope)
-    assert capped.reliability == "LOW"
-    assert capped.obs == ev.obs  # other fields unchanged
-
-
-def test_t06_apply_envelope_caps_any_evidence_type():
-    """T06 · like TS applyToolReliability, the cap applies to OBSERVATION evidence too (not INFERENCE only)."""
-    ev = Evidence(
-        id="e1",
-        obs="found pattern X",
-        reliability="HIGH",
-        source="grep",
-        evidence_type="OBSERVATION",
-    )
-    grep_envelope = get_envelope("grep")
-    assert grep_envelope is not None
-    result = apply_tool_reliability_envelope(ev, grep_envelope)
-    assert result.reliability == "LOW"
-
-
-def test_t06b_apply_tool_reliability_refreshes_feasibility():
-    """apply_tool_reliability() looks the envelope up by source and sets verification_health.feasibility to
-    1 - (share of registered envelopes capped at LOW)."""
-    from harness.diagnostics import Diagnostics
-
-    store = EvidenceStore()
-    store.tool_reliability_envelopes["grep"] = ToolReliabilityEnvelope("grep", "HIGH", "LOW")
-    store.tool_reliability_envelopes["pytest"] = ToolReliabilityEnvelope("pytest", "HIGH", "HIGH")
-    diagnostics = Diagnostics()
-    ev = Evidence(id="e", obs="x", reliability="HIGH", source="grep", evidence_type="INFERENCE")
-
-    capped = apply_tool_reliability(ev, store, diagnostics)
-
-    assert capped.reliability == "LOW"
-    assert diagnostics.verification_health.feasibility == pytest.approx(0.5)
-    unknown = apply_tool_reliability(
-        Evidence(id="e2", obs="y", reliability="HIGH", source="other", evidence_type="OBSERVATION"), store, diagnostics
-    )
-    assert unknown.reliability == "HIGH"
-
-
-def test_t07_get_envelope_grep():
-    """T07 · get_envelope("grep") returns envelope with max_conclusion_reliability="LOW"."""
-    envelope = get_envelope("grep")
-    assert envelope is not None
-    assert isinstance(envelope, ToolReliabilityEnvelope)
-    assert envelope.max_conclusion_reliability == "LOW"
-    assert envelope.tool == "grep"
-
-
-def test_t08_get_envelope_unknown_returns_none():
-    """T08 · get_envelope("completely_unknown_custom_tool") returns None without raising."""
-    result = get_envelope("completely_unknown_custom_tool")
-    assert result is None
 
 
 # ══════════════════════════════════════════════════════════════════════════════

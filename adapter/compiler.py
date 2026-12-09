@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import logging
 import os
 import shutil
 import subprocess
@@ -26,14 +25,6 @@ from plugin_loader import load_plugin_modules
 _CHECKOUT_BUNDLE = Path(__file__).resolve().parents[1] / "packages" / "compiler" / "dist" / "buildaharness-compile.mjs"
 _CHECKOUT_CLIENT_DIR = Path(__file__).resolve().parents[1] / "packages" / "compiler" / "python"
 _TIMEOUT_S = 30
-
-HARNESS_NODES_MODES = ("local", "service")
-# What a request or HARNESS_NODES_MODE may say. ``auto`` (also what an unset variable means) is "service when the node
-# service is configured, else local"; it is resolved here, so every caller below sees ``local`` or ``service``.
-HARNESS_NODES_CHOICES = ("auto", *HARNESS_NODES_MODES)
-
-_log = logging.getLogger(__name__)
-_warned_no_service = False
 
 
 class CompilerError(ValueError):
@@ -50,66 +41,22 @@ def safe_id(node_id: str) -> str:
 
 
 def harness_nodes_mode(requested: str | None = None) -> str:
-    """Where the harness canvas nodes of a compiled Python flow run: ``local`` (the in-process ``harness`` package) or
-    ``service`` (the node service). The request's value wins, else ``HARNESS_NODES_MODE``, else ``auto``.
-
-    ``auto`` is the default: ``service`` when ``NODE_SERVICE_URL`` and ``NODE_SERVICE_SECRET`` are both set in the
-    environment, otherwise ``local`` with a warning (once per process). An explicit ``local`` or ``service`` always
-    wins; ``HARNESS_NODES_MODE=local`` is the rollback. The TypeScript compiler's own default stays ``local``: this
-    function always sends it an explicit mode."""
-    global _warned_no_service
-    mode = requested if requested else (os.environ.get("HARNESS_NODES_MODE") or "auto")
-    if mode not in HARNESS_NODES_CHOICES:
-        raise CompilerError(f"harness_nodes must be 'auto', 'local' or 'service', not {mode!r}")
-    if mode != "auto":
-        return mode
-    if os.environ.get("NODE_SERVICE_URL") and os.environ.get("NODE_SERVICE_SECRET"):
+    """Where the harness canvas nodes of a compiled Python flow run: ``service``, the node service, the only mode
+    since 2026-12-10 (local mode, the in-process ``harness`` package, was retired). A request may leave the value out or
+    say ``service``; anything else is refused. There is no environment variable any more."""
+    if requested in (None, "", "service"):
         return "service"
-    if not _warned_no_service:
-        _warned_no_service = True
-        _log.warning(
-            "harness_nodes is 'auto' and the node service is not configured (NODE_SERVICE_URL and "
-            "NODE_SERVICE_SECRET): harness nodes run in the in-process Python harness (local mode)."
+    if requested == "local":
+        raise CompilerError(
+            "harness_nodes 'local' was retired (2026-12-10): harness nodes run in the node service; "
+            "leave harness_nodes out or send 'service'"
         )
-    return "local"
+    raise CompilerError(f"harness_nodes must be 'service', not {requested!r}")
 
 
-def unserved_features(spec: dict) -> list[str]:
-    """What the flow uses that service mode refuses to compile (a non-string ``input_key``; the process helpers and
-    ``harness_state`` are served since 2026-12-10); empty when the flow compiles in service mode. Asked of the
-    compiler itself (``check_service``), so there is one list."""
-    reply = _run({"check_service": True, "spec": spec}, _TIMEOUT_S)
-    if not reply.get("ok"):
-        raise CompilerError(reply.get("detail", "the compiler could not check the flow"))
-    return [item["feature"] for item in reply["unserved"]]
-
-
-def harness_nodes_mode_for(spec: dict, requested: str | None = None) -> str:
-    """The mode of one flow. An explicit ``local`` or ``service`` (the request or ``HARNESS_NODES_MODE``) is returned
-    as it is: ``service`` stays strict and refuses at compile time what the node service cannot run. ``auto`` is decided
-    per flow: ``service`` when the node service is configured AND the flow compiles in service mode, else ``local``; a
-    flow that falls back is named in one structured log line, with what it uses that the service does not serve. So
-    ``auto`` never makes a flow that worked before fail to compile."""
-    explicit = requested if requested else (os.environ.get("HARNESS_NODES_MODE") or "auto")
-    mode = harness_nodes_mode(requested)
-    if explicit != "auto" or mode != "service":
-        return mode
-    unserved = unserved_features(spec)
-    if not unserved:
-        return "service"
-    _log.warning(
-        "%s",
-        json.dumps(
-            {
-                "event": "harness_nodes_fallback",
-                "mode": "local",
-                "flow": str(spec.get("id") or spec.get("name") or ""),
-                "reason": "the node service does not serve what the flow uses",
-                "unserved": unserved,
-            }
-        ),
-    )
-    return "local"
+def service_configured() -> bool:
+    """Whether this process can reach a node service: NODE_SERVICE_URL and NODE_SERVICE_SECRET are both set."""
+    return bool(os.environ.get("NODE_SERVICE_URL") and os.environ.get("NODE_SERVICE_SECRET"))
 
 
 def prepare_service_mode() -> None:
@@ -139,10 +86,9 @@ def _request(
     spec: dict, runtime: str, code_nodes: dict[str, Any] | None = None, harness_nodes: str | None = None
 ) -> dict[str, Any]:
     request: dict[str, Any] = {"spec": spec, "runtime": runtime, "codegen_only": True}
-    # The Python targets only: Mastra runs its harness in TypeScript and refuses the option. 'local' sends nothing, so
-    # the request is what it always was.
-    if runtime != "mastra" and harness_nodes_mode_for(spec, harness_nodes) == "service":
-        request["harness_nodes"] = "service"
+    # The Python targets only: Mastra runs its harness in TypeScript and refuses the option.
+    if runtime != "mastra":
+        request["harness_nodes"] = harness_nodes_mode(harness_nodes)
     if code_nodes is not None:
         # Mastra only: import the code steps from a module instead of calling the node service
         request["code_nodes"] = code_nodes
@@ -182,19 +128,30 @@ def _result(reply: dict[str, Any]) -> tuple[str, list[str]]:
     return reply["code"], reply["warnings"]
 
 
-# The client module a service-mode compile makes the generated code import. The code text alone does not carry it.
+# The client module the generated code of a flow with harness nodes imports. The code text alone does not carry it.
 _SERVICE_CLIENT = "buildaharness_harness_client"
 SERVICE_CODE_NOTE = (
     "This code calls the node service through buildaharness_harness_client (packages/compiler/python/"
     "buildaharness_harness_client.py: put it next to this file) and needs NODE_SERVICE_URL and NODE_SERVICE_SECRET "
-    "when it runs. For code that runs on its own with the Python harness, compile with harness_nodes='local'."
+    "when it runs."
+)
+NO_SERVICE_MESSAGE = (
+    "This flow has harness nodes, which run in the node service, and no node service is configured: set "
+    "NODE_SERVICE_URL and NODE_SERVICE_SECRET (docker compose up node-service). Local mode, which ran them in this "
+    "process, was retired on 2026-12-10."
 )
 
 
+def _uses_service(code: str) -> bool:
+    return f"from {_SERVICE_CLIENT} import" in code or f"import {_SERVICE_CLIENT}" in code
+
+
 def _with_service_note(code: str, warnings: list[str]) -> tuple[str, list[str]]:
-    """A compile in service mode says what its code needs once it leaves this server, so that code copied out of the
-    platform does not fail at run time on a missing module."""
-    if f"from {_SERVICE_CLIENT} import" in code or f"import {_SERVICE_CLIENT}" in code:
+    """A flow with harness nodes fails to compile when no node service is configured, and says what its code needs once
+    it leaves this server, so that code copied out of the platform does not fail at run time on a missing module."""
+    if _uses_service(code):
+        if not service_configured():
+            raise CompilerError(NO_SERVICE_MESSAGE)
         return code, [*warnings, SERVICE_CODE_NOTE]
     return code, warnings
 
@@ -217,7 +174,13 @@ def compile_many(
     if any(r.get("harness_nodes") == "service" for r in requests):
         prepare_service_mode()
     replies = _run({"batch": requests}, _TIMEOUT_S * 10)["batch"]
-    return [_with_service_note(r["code"], r["warnings"]) if r["ok"] else CompilerError(r["detail"]) for r in replies]
+    out: list[tuple[str, list[str]] | CompilerError] = []
+    for r in replies:
+        try:
+            out.append(_with_service_note(r["code"], r["warnings"]) if r["ok"] else CompilerError(r["detail"]))
+        except CompilerError as error:
+            out.append(error)
+    return out
 
 
 def compile_langgraph(spec: dict, harness_nodes: str | None = None) -> tuple[str, list[str]]:

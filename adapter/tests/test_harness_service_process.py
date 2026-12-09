@@ -2,9 +2,9 @@
 ``get_current_step``, ``complete_step`` of ``harness/process_tools.py``, and their TypeScript twin served by the node
 service (``POST /v1/harness/process``) through the client.
 
-One fixture file serves both sides (``packages/node-service/fixtures/process-helpers.cases.json``): its expected results
-are captured from the Python helpers (``UPDATE_FIXTURES=1`` rewrites them) and checked on every run; the node service
-is run on the same steps and has to give the same results.
+One fixture file serves (``packages/node-service/fixtures/process-helpers.cases.json``): its expected results were
+captured from the Python helpers, which are deleted (2026-12-10, retiring local mode); they are the reference now, and
+the node service is run on the same steps and has to give the same results.
 """
 
 from __future__ import annotations
@@ -59,45 +59,6 @@ def outcome(call: Any) -> dict[str, Any]:
 def run_steps(steps: list[list[Any]], calls: dict[str, Any]) -> list[dict[str, Any]]:
     """The steps of a case through ``calls`` (op name to a function of the step's args)."""
     return [outcome(lambda op=op, args=args: calls[op](args)) for op, args in steps]
-
-
-def python_calls() -> dict[str, Any]:
-    # imported here: the rest of this file runs with the harness package absent (HARNESS_ABSENT=1)
-    from harness.process_registry import DEFAULT_REGISTRY
-    from harness.process_tools import complete_step, get_current_step, list_processes, load_process
-    from harness.task_graph import TaskGraph
-
-    graph = TaskGraph()
-
-    def drain(_args: dict[str, Any]) -> list[str]:
-        ids: list[str] = []
-        while (step := get_current_step(graph)) is not None:
-            complete_step(step["id"], graph)
-            ids.append(step["id"])
-        return ids
-
-    return {
-        "list_processes": lambda a: list_processes(DEFAULT_REGISTRY),
-        "load_process": lambda a: load_process(a["concept_id"], graph, DEFAULT_REGISTRY),
-        "get_current_step": lambda a: get_current_step(graph),
-        "complete_step": lambda a: complete_step(a["step_id"], graph),
-        "drain": drain,
-    }
-
-
-@pytest.mark.skipif(
-    bool(os.environ.get("HARNESS_ABSENT")), reason="reads the Python helpers: needs the harness package"
-)
-def test_the_fixture_is_what_the_python_helpers_give() -> None:
-    document = json.loads(FIXTURE.read_text())
-    captured = {case["name"]: run_steps(case["steps"], python_calls()) for case in document["cases"]}
-    if os.environ.get("UPDATE_FIXTURES") == "1":
-        for case in document["cases"]:
-            case["expected"] = captured[case["name"]]
-        FIXTURE.write_text(json.dumps(document, indent=2) + "\n")
-        return
-    for case in document["cases"]:
-        assert case.get("expected") == captured[case["name"]], case["name"]
 
 
 # ─── The same steps through the client and a real node service ───────────────

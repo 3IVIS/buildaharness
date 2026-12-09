@@ -1,7 +1,7 @@
 // @vitest-environment node
-// Compiler mode harnessNodes: 'service' (Python targets): the harness canvas nodes call the node service instead of running
-// in-process harness code. The default ('local') is covered by the existing golden tests, which must stay unchanged.
-// Regenerate the service goldens with UPDATE_GOLDEN=1 (then review the diff by hand).
+// Harness canvas nodes of the Python targets: they call the node service (service is the only mode since 2026-12-10;
+// local mode, which wrote in-process Python, was retired). The flows' output is pinned by the golden tests
+// (langgraph/crewai/maf.golden.test.ts). Regenerate the node-text golden with UPDATE_GOLDEN=1 (then review by hand).
 import { describe, it, expect } from 'vitest'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -26,7 +26,7 @@ function expectGolden(path: string, text: string): void {
   expect(text).toBe(readFileSync(path, 'utf8'))
 }
 
-// ─── The 116 Python-captured canvas-node cases, in service mode ──────────────
+// ─── The 116 Python-captured canvas-node cases (frozen), as service-mode text ──────────────
 
 interface Case { name: string; type: string; kind: 'node' | 'action_gate'; config: Record<string, unknown>; appends: boolean; model: string }
 const cases = (JSON.parse(readFileSync(join(ROOT, 'packages/harness/fixtures/canvas-nodes/canvas-nodes.json'), 'utf8')) as { cases: Case[] }).cases
@@ -58,13 +58,8 @@ const targets: [string, (spec: RawSpec) => { code: string }][] = [
   ['microsoft_agent_framework', (spec) => compileMaf(spec, {}, { harnessNodes: 'service' })],
 ]
 
-describe.each(targets)('%s in service mode', (runtime, compile) => {
-  it.each(flows)('$name matches the golden file', ({ name, path }) => {
-    const code = compile(JSON.parse(readFileSync(path, 'utf8'))).code
-    expectGolden(join(GOLDEN, 'service', runtime, `${name}.py.golden`), code)
-  })
-
-  it.each(flows)('$name has no in-process harness code', ({ path }) => {
+describe.each(targets)('%s writes no in-process harness code', (runtime, compile) => {
+  it.each(flows)('$name', ({ path }) => {
     const spec = JSON.parse(readFileSync(path, 'utf8'))
     const code = compile(spec).code
     expect(code).not.toContain('from harness.')
@@ -75,15 +70,12 @@ describe.each(targets)('%s in service mode', (runtime, compile) => {
   })
 })
 
-describe('the default is local', () => {
+describe('local mode is retired', () => {
   const spec = JSON.parse(readFileSync(join(ROOT, 'packages/compiler/fixtures/flows/harness-control-state.json'), 'utf8')) as RawSpec
-  it('writes the same code with no option, with local, and after a service compile', () => {
+  it('refuses harnessNodes local with a message, and writes the same code with no option and with service', () => {
     for (const compile of [compileLangGraph, compileCrewAI, (s: RawSpec, o?: any) => compileMaf(s, {}, o)]) {
-      const plain = compile(spec).code
-      compile(spec, { harnessNodes: 'service' })
-      expect(compile(spec, { harnessNodes: 'local' }).code).toBe(plain)
-      expect(compile(spec).code).toBe(plain)
-      expect(plain).toContain('from harness.')
+      expect(compile(spec, { harnessNodes: 'service' }).code).toBe(compile(spec).code)
+      expect(() => compile(spec, { harnessNodes: 'local' as never })).toThrow(/retired/)
     }
   })
 })
@@ -106,9 +98,8 @@ describe('what service mode refuses at compile time, and the process helpers it 
       expect(code).not.toMatch(/'harness\.process_tools'/)
       expect(code).not.toMatch(/^\s*(from|import) harness\b/m)
     }
-    // the spec given is not changed, and local mode is unchanged
+    // the spec given is not changed
     expect(JSON.stringify(spec)).toContain('harness.process_tools')
-    expect(compileLangGraph(spec).code).toContain(`'harness.process_tools'`)
   })
 
   it('a local tool and a condition that name the process helpers are rewritten too', () => {
@@ -136,7 +127,7 @@ describe('what service mode refuses at compile time, and the process helpers it 
   })
 
   it('an unknown mode', () => {
-    expect(() => compileLangGraph(base({ id: 'a', type: 'annotation' }), { harnessNodes: 'remote' as never })).toThrow(/'local' or 'service'/)
+    expect(() => compileLangGraph(base({ id: 'a', type: 'annotation' }), { harnessNodes: 'remote' as never })).toThrow(/must be 'service'/)
   })
 
   it('Mastra, which runs its harness in TypeScript', () => {

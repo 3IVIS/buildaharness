@@ -1,5 +1,5 @@
-"""A compile in service mode says what its code needs once it leaves the server (the client module and the service
-settings); a local compile adds nothing."""
+"""A compile of a flow with harness nodes says what its code needs once it leaves the server (the client module and
+the service settings); a flow without them adds nothing, and 'local' is refused (retired 2026-12-10)."""
 
 from __future__ import annotations
 
@@ -43,9 +43,10 @@ def test_a_service_compile_whose_code_has_no_client_import_adds_nothing(monkeypa
     assert compiler.compile_langgraph({}, "service")[1] == ["w"]
 
 
-def test_a_local_compile_adds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_local_compile_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(compiler, "_run", _fake_run(SERVICE_CODE))
-    assert compiler.compile_langgraph({}, "local")[1] == ["w"]
+    with pytest.raises(compiler.CompilerError, match="retired"):
+        compiler.compile_langgraph({}, "local")
 
 
 def test_compile_many_adds_the_note_to_each_service_result(monkeypatch: pytest.MonkeyPatch) -> None:

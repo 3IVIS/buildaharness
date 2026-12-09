@@ -312,27 +312,9 @@ def test_batched_questions_without_answers_need_answers():
 # ── 5. Documents the Python models produce ────────────────────────────────────
 
 
-def test_python_model_output_validates_fresh_and_populated():
-    from tests.test_harness_ts_state_shapes import _obj, _populated_context
-
-    assert hs.validation_errors(HarnessRunState(run_id="r").to_dict()) == []
-    ctx = _populated_context()
-    state = HarnessRunState(run_id="r")
-    for name in (
-        "world_model",
-        "caller_state",
-        "output_contract",
-        "evidence_store",
-        "hypothesis_set",
-        "belief_dep_graph",
-        "diagnostics",
-        "control_state",
-        "task_graph",
-        "memory_state",
-        "strategy_state",
-        "failure_diagnostics",
-    ):
-        setattr(state, name, _obj(ctx, name))
-    doc = state.to_dict()
+def test_python_model_output_validates_fresh():
+    """(The populated variant ran the deleted Python HarnessRuntime; the TypeScript runtime's states are checked by the
+    schemas themselves in packages/harness.)"""
+    doc = HarnessRunState(run_id="r").to_dict()
     assert hs.validation_errors(doc) == []
     assert hs.merge_put(None, doc)["world_model"] == doc["world_model"]

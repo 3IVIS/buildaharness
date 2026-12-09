@@ -28,6 +28,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+
 from harness.belief_graph import BeliefDepGraph
 from harness.diagnostics import BeliefHealth, CoverageHealth, Diagnostics, ExecutionHealth, VerificationHealth
 from harness.evidence import EvidenceStore
@@ -36,7 +37,6 @@ from harness.failure_modes import FailureDiagnostics
 from harness.hypothesis import Hypothesis, HypothesisSet
 from harness.loop import run_one_iteration
 from harness.memory import MemoryState, check_max_steps, compress_memory, should_compress
-from harness.parallel_merge import ParallelBranch, reconcile_parallel_branches
 from harness.recovery import StrategyState, switch_strategy
 from harness.state_store import HarnessRunState
 from harness.task_graph import Task, TaskGraph
@@ -242,65 +242,6 @@ def test_e2e_04_warm_start_noop_when_no_store(framework: str):
 # ══════════════════════════════════════════════════════════════════════════════
 # E2E-05 — Parallel branch merge
 # ══════════════════════════════════════════════════════════════════════════════
-
-
-@pytest.mark.parametrize("framework", FRAMEWORKS)
-def test_e2e_05_parallel_branch_merge(framework: str):
-    """E2E-05: reconcile_parallel_branches merges two world models and detects contradictions."""
-    wm_a = _make_world_model(2)
-    wm_b = _make_world_model(2)
-    wm_b.add_observation(Observation(id="obs-conflict", content="conflicts with belief 0", source="test"))
-    wm_b.add_belief(
-        Belief(
-            id="b-conflict",
-            statement="opposite of belief 0",
-            confidence=0.9,
-            derived_from=["obs-conflict"],
-        )
-    )
-
-    branch_tasks = [
-        Task(
-            id="ta",
-            description="branch A task",
-            status="COMPLETE",
-            completed_evidence=["obs-0"],
-            abstraction_level=0,
-            parallel_write_domains=["domain_a"],
-        ),
-        Task(
-            id="tb",
-            description="branch B task",
-            status="COMPLETE",
-            completed_evidence=["obs-1"],
-            abstraction_level=0,
-            parallel_write_domains=["domain_b"],
-        ),
-    ]
-    graph = TaskGraph(tasks=branch_tasks)
-    diagnostics = _make_diagnostics()
-    evidence_store = EvidenceStore()
-    hypothesis_set = HypothesisSet()
-
-    from harness.control_state import ControlState
-    from harness.failure_modes import FailureDiagnostics
-
-    result = reconcile_parallel_branches(
-        [ParallelBranch(wm_a, ControlState()), ParallelBranch(wm_b, ControlState())],
-        graph,
-        diagnostics,
-        FailureDiagnostics(),
-        evidence_store,
-        hypothesis_set,
-    )
-    merged_wm, control_state = result.world_model, result.control_state
-
-    assert merged_wm is not None
-    assert control_state is not None
-    # Merged model must have observations from both branches
-    obs_ids = {o.id for o in merged_wm.observations}
-    assert "obs-0" in obs_ids
-    assert "obs-conflict" in obs_ids
 
 
 # ══════════════════════════════════════════════════════════════════════════════

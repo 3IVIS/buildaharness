@@ -28,9 +28,8 @@ table below lists them:
 | `compare-verify.mjs` | 25 | `verify()` layer status projection |
 | `compare-ask-question.mjs` | 49 | the generic ask-question mechanism |
 | `compare-supervisor.mjs` | 20 | Trajectory Supervisor directive/digest serialisation and coercion |
-| `compare-checkpoint.mjs` | pause/resume checks | cross-runtime checkpoint resume (both directions) |
-| `compare-runtime.mjs` | 69 scenarios | `HarnessRuntime` end to end |
-| `compare-nodes.mjs` | 107 | per-node post-state (diagnostics, risk, VOI, hypotheses, contradictions, ...) |
+| ~~`compare-checkpoint.mjs`~~, ~~`compare-runtime.mjs`~~ (deleted 2026-12-10, retiring local mode) | 3 checks, 71 scenarios | the Python `HarnessRuntime` is gone; now only `check-goldens.mjs runtime checkpoint` (TypeScript against the frozen Python output) |
+| `compare-nodes.mjs` | 69 live + 38 frozen-only | per-node post-state (diagnostics, risk, VOI, hypotheses, contradictions, ...) |
 | ~~`compare-memory.mjs`~~ (deleted 2026-12-09) | 40 (2 tracked) | the agent-memory port; now only `check-goldens.mjs memory` (TypeScript against the frozen Python output in `goldens-memory/`) |
 
 Extending this pattern (new fixtures + a `run-ts*`/`run_py*` pair) to
@@ -96,10 +95,10 @@ runners can be checked with no Python installed. The live `compare*.mjs` steps a
 | `compare-verify.mjs` | `goldens-verify/` | 25 |
 | `compare-ask-question.mjs` | `goldens-ask-question/` | 49 |
 | `compare-supervisor.mjs` | `goldens-supervisor/` | 20 |
-| `compare-runtime.mjs` | `goldens-runtime/` (random `rebuilt-task-N-xxxx` suffixes normalised) | 71 |
-| `compare-nodes.mjs` | `goldens-nodes/<fixture>.json` (the Python run is one process; its map is split per fixture) | 107 |
+| _(frozen)_ `compare-runtime.mjs` was deleted with the Python runtime | `goldens-runtime/` (random `rebuilt-task-N-xxxx` suffixes normalised; the last Python output, never regenerated) | 71 |
+| `compare-nodes.mjs` | `goldens-nodes/<fixture>.json` (the Python run is one process; its map is split per fixture; the 38 fixtures of `estimate_risk`, `estimate_voi`, `merge_world_models`, `reconcile_parallel_branches` and `learn_from_journal` have no live Python side since 2026-12-10: `run_py_nodes.py` skips them and their goldens are frozen) | 107 |
 | _(frozen)_ `compare-memory.mjs` was deleted with the Python memory twin | `goldens-memory/` (`{ steps, final }` only; the last Python output, never regenerated) | 40 |
-| `compare-checkpoint.mjs` | `goldens-checkpoint/`: `py-baseline.json` plus two checkpoints written by Python (`py-pause-proposal.json`, `py-pause-iteration.json`) | 3 |
+| _(frozen)_ `compare-checkpoint.mjs` was deleted with the Python runtime | `goldens-checkpoint/`: `py-baseline.json` plus two checkpoints written by Python (`py-pause-proposal.json`, `py-pause-iteration.json`); never regenerated | 3 |
 
 - **CI / local check, no Python:** `node scripts/harness-conformance/check-goldens.mjs [--only=<set>]`
   (sets: `resolver verify ask-question supervisor runtime memory nodes checkpoint`). It runs each TS runner and
@@ -109,7 +108,8 @@ runners can be checked with no Python installed. The live `compare*.mjs` steps a
   golden exits 1. Checkpoints: the baseline of an uninterrupted TS run must equal the Python baseline, and each frozen
   Python-written checkpoint must resume in TS to that same outcome. The memory set needs `packages/aielia`'s
   dependencies built first (`npm run build:harness && npm run build:runtime`), as the live memory step does.
-- **Regenerate (needs Python 3.12 + adapter deps, `PYTHON=<interpreter>` to override):**
+- **Frozen sets cannot be regenerated, ever (2026-12-10):** `goldens-runtime/`, `goldens-checkpoint/`, `goldens-memory/` and the node goldens of the five retired Python nodes are the LAST Python output. The Python code that wrote them is deleted; a change of TypeScript behaviour is a hand-reviewed edit of the affected fixture and golden.
+- **Regenerate the sets that still have a Python side (`resolver verify ask-question supervisor nodes`; needs Python 3.12 + adapter deps, `PYTHON=<interpreter>` to override):**
   `node scripts/harness-conformance/gen-goldens.mjs --write` (or `--only=<set>`); without `--write` it re-runs Python and
   reports STALE/MISSING/ORPHAN goldens. Only do this when behaviour changed on purpose and the live comparators are
   green (the INV-13 rule above); review the diff of the goldens like code. The two checkpoint files hold wall-clock
@@ -475,15 +475,14 @@ the investigation cap counting (see `HARNESS_PY_VS_TS_MISMATCHES.md`). Tracked d
 Usage: `node scripts/harness-conformance/compare-supervisor.mjs`.
 
 
-## Checkpoint cross-resume (`compare-checkpoint.mjs`)
+## Checkpoint cross-resume (frozen)
 
-A run paused by one runtime must resume in the other and finish exactly as an uninterrupted run does. The script pauses
-each runtime at a proposal and at an iteration end, feeds the checkpoint to the other one and compares a projection of the
-outcome (final result, task statuses, last node). Run it with `PYTHON=<python with the adapter deps> node
-scripts/harness-conformance/compare-checkpoint.mjs` after `npm ci --workspace=packages/harness`.
+> **2026-12-10:** the Python runtime, `run_py_checkpoint.py` and `compare-checkpoint.mjs` are deleted. `goldens-checkpoint/` (the Python baseline and two checkpoints written by Python) stays, and `node scripts/harness-conformance/check-goldens.mjs --only=checkpoint` resumes them in TypeScript. The direction TS-written to Python-resume went with the Python reader.
 
 
-## Differential runtime scenarios (`compare-runtime.mjs`)
+## Differential runtime scenarios (frozen)
+
+> **2026-12-10:** the Python runtime, `run_py_runtime.py` and `compare-runtime.mjs` are deleted. `fixtures-runtime/` and `goldens-runtime/` stay: `check-goldens.mjs --only=runtime` runs the TypeScript runtime on each scenario and compares with the frozen Python trace. Where the text below says "Python" or "both runtimes", read "the frozen Python output".
 
 `fixtures-runtime/*.json` are declarative scenarios (objective/criteria or explicit tasks, per-task tool behaviours `ok` /
 `fail` / `continue` / `seeded-fail`, optional supervisor decider, semantic hooks, caller update, output contract,

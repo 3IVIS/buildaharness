@@ -8,7 +8,6 @@ import { pythonMapStep, pythonNodeStep } from './registered-nodes.js'
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
-import * as harnessNodes from './harness-nodes.js'
 import * as wiring from './harness-wiring.js'
 import * as svc from './harness-service.js'
 import { get, isName, truthy } from './python.js'
@@ -915,70 +914,9 @@ def _eval_cond(expr: str) -> bool:
         return False
 `
 
-const HARNESS_PREAMBLE = `# ─── Harness state ───────────────────────────────────────────────────────────
-import sys as _sys, pathlib as _pl, os as _os
-# __file__ is undefined when code is exec()'d — fall back to cwd (/app in container)
-_sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).resolve().parent
-                        if globals().get('__file__') else _os.getcwd()))
-from harness.runtime import build_harness_run_state as _build_harness_run_state
-
-import contextvars as _contextvars, uuid as _uuid_run
-
-# One HarnessRunState per run: a kickoff makes its own.
-_harness_var = _contextvars.ContextVar('_harness_state', default=None)
-_harness_latest = None
-
-
-def _new_harness_state():
-    global _harness_latest
-    # seeded the way the TS initializeHarness seeds a run
-    _harness_latest = _build_harness_run_state(_os.environ.get("HARNESS_RUN_ID") or _uuid_run.uuid4().hex)
-    _harness_var.set(_harness_latest)
-    return _harness_latest
-
-
-def harness_state():
-    """The HarnessRunState of the run in progress; outside one, that of the latest run."""
-    run = _harness_var.get()
-    if run is None:
-        run = _harness_latest
-    return run if run is not None else _new_harness_state()
-
-
-try:
-    from harness.process_tools import list_processes as _list_processes
-    from harness.process_tools import load_process as _load_process
-    from harness.process_tools import get_current_step as _get_current_step
-    from harness.process_tools import complete_step as _complete_step
-    from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
-    def list_processes(): return _list_processes(_concept_registry)
-    def load_process(concept_id): return _load_process(concept_id, harness_state().task_graph, _concept_registry)
-    def get_current_step(): return _get_current_step(harness_state().task_graph)
-    def complete_step(step_id): return _complete_step(step_id, harness_state().task_graph)
-except ImportError:
-    pass
-
-`
-
 /** The before_kickoff callback that gives a run its harness state. */
 const START_RUN = `def _start_run(inputs):
     _new_harness_state()
-    return inputs
-
-`
-
-/** As START_RUN, in hybrid mode, whose first Python steps run when the module is loaded. */
-const START_HYBRID_RUN = `_harness_kicked = False
-
-
-def _start_run(inputs):
-    global _harness_kicked
-    # the Python steps that ran when this module was loaded belong to the first run
-    if _harness_kicked:
-        _new_harness_state()
-    else:
-        _harness_var.set(harness_state())
-    _harness_kicked = True
     return inputs
 
 `
@@ -1025,10 +963,9 @@ def _start_run(inputs):
 
 /** The harness state of a run, and in a flow with a control_state node the gate its tasks and steps pass. */
 function harnessSection(nodes: Node[], hybrid: boolean): string {
-  const service = svc.serviceMode()
-  const parts = service ? [SERVICE_PREAMBLE, hybrid ? SERVICE_START_HYBRID_RUN : START_RUN] : [HARNESS_PREAMBLE, hybrid ? START_HYBRID_RUN : START_RUN]
+  const parts = [SERVICE_PREAMBLE, hybrid ? SERVICE_START_HYBRID_RUN : START_RUN]
   if (wiring.hasControlState(nodes)) {
-    parts.push(service ? svc.serviceActionGate('node_id: str', 'None') : wiring.actionGate('node_id: str', 'harness_state()'))
+    parts.push(svc.serviceActionGate('node_id: str', 'None'))
     if (hybrid) parts.push(GATED_TASK)
     else {
       // every task asks a model or acts, apart from the Python steps that only move or read values
@@ -1043,14 +980,10 @@ function harnessSection(nodes: Node[], hybrid: boolean): string {
 function controlStateFunction(spec: RawSpec, node: Node): string[] {
   dictOrEmpty(get(node, 'harness_config', null), 'node.harness_config')
   const inputKey = get<unknown>(dictOrEmpty(get(spec, 'harness_meta', null), 'spec.harness_meta'), 'input_key', 'input')
-  const core = harnessNodes.controlState(node, 'diagnostics', 'world_model')
-  const service = svc.serviceMode()
-  const body = service
-    ? svc.serviceBody(node, { run: 'None', inputKey, appends: false, model: null, checkpointed: false })
-    : wiring.harnessBody(node, { core, inputKey, appends: false, repr })
+  const body = svc.serviceBody(node, { run: 'None', inputKey, appends: false, model: null, checkpointed: false })
   const lines = body.split('\n').map((line) => (line ? `    ${line}` : ''))
   while (lines[lines.length - 1] === '') lines.pop()
-  return [`def _harness_node_${safeId(node.id)}(state: dict) -> dict:`, ...(service ? [] : ['    _harness_state = harness_state()']), ...lines, '']
+  return [`def _harness_node_${safeId(node.id)}(state: dict) -> dict:`, ...lines, '']
 }
 
 function header(spec: RawSpec): string {
@@ -1333,7 +1266,7 @@ function agents(spec: RawSpec): string {
   return lines.join('\n')
 }
 
-/** Harness node types (packages/compiler/src/harness-nodes.ts) → the description of the Task that stands for one. */
+/** Harness node types (the node service's harness nodes) → the description of the Task that stands for one. */
 const HARNESS_DESCRIPTIONS = new Map<string, (nid: string) => string>([
   ['gather_evidence', (nid) => `Execute gather_evidence harness node '${nid}': collect tool output into the evidence store.`],
   ['apply_tool_reliability', (nid) => `Execute apply_tool_reliability harness node '${nid}': cap evidence reliability by tool envelope.`],
@@ -1874,13 +1807,14 @@ function postCrew(sortedNodes: Node[], deferred: string[]): string {
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 export function compileCrewAI(input: RawSpec, options: svc.HarnessOptions = {}): CompileResult {
-  return svc.withHarnessMode(options.harnessNodes, () => compileCrewAIIn(input))
+  svc.checkHarnessNodes(options.harnessNodes)
+  return compileCrewAIIn(input)
 }
 
 function compileCrewAIIn(input: RawSpec): CompileResult {
   checkShape(input)
-  if (svc.serviceMode()) svc.checkServiceSupported(input)
-  const spec = prepareForCodegen(svc.serviceMode() ? svc.forService(input) : input)
+  svc.checkServiceSupported(input)
+  const spec = prepareForCodegen(svc.forService(input))
   const warnings: string[] = []
   const nodes = get<Node[]>(spec, 'nodes', [])
   const edges = get<any[]>(spec, 'edges', [])

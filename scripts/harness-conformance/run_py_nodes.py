@@ -19,16 +19,12 @@ from harness.contradiction import detect_contradictions  # noqa: E402
 from harness.control_state import ControlState  # noqa: E402
 from harness.diagnostics import Diagnostics, update_diagnostics  # noqa: E402
 from harness.evidence import EvidenceStore, ToolAvailability  # noqa: E402
-from harness.experience_learning import learn_from_journal  # noqa: E402
 from harness.experience_store import InMemoryExperienceStore, warm_start_from_store  # noqa: E402
 from harness.failure_modes import FailureDiagnostics  # noqa: E402
 from harness.hypothesis import HypothesisSet, generate_update_hypotheses  # noqa: E402
 from harness.memory import JournalEntry, MemoryState, context_compression  # noqa: E402
-from harness.parallel_merge import ParallelBranch, merge_world_models, reconcile_parallel_branches  # noqa: E402
 from harness.recovery import StrategyState  # noqa: E402
-from harness.risk import RiskableAction, estimate_risk  # noqa: E402
 from harness.task_graph import TaskGraph  # noqa: E402
-from harness.voi import estimate_voi  # noqa: E402
 from harness.world_model import WorldModel  # noqa: E402
 
 DIR = Path(__file__).resolve().parent / "fixtures-nodes"
@@ -120,16 +116,6 @@ def run_node(fx):
     if node == "update_diagnostics":
         update_diagnostics(x.wm, x.hs, x.tg, x.fd, x.dg, x.diag, bool(a.get("force")))
         return {"diagnostics": J(x.diag)}
-    if node == "estimate_risk":
-        act = a["action"]
-        return {"risk": estimate_risk(RiskableAction(
-            module_type=act["module_type"], affected_files=act.get("affected_files"),
-            lines_affected=act.get("lines_affected"), functions_affected=act.get("functions_affected"),
-            metadata=act.get("metadata", {})), x.tg, x.wm)}
-    if node == "estimate_voi":
-        tools = {k: ToolAvailability(available=v["available"], fallback_tool=v.get("fallback_tool")) for k, v in a.get("tools", {}).items()}
-        r = estimate_voi(x.diag, x.wm, x.hs, tools)
-        return {"voi": r.to_dict() if hasattr(r, "to_dict") else vars(r), "diagnostics": J(x.diag)}
     if node == "generate_update_hypotheses":
         generate_update_hypotheses(x.wm, x.ev, x.hs, x.fd, x.mem)
         return {"hypothesisSet": J(x.hs), "memoryState": J(x.mem)}
@@ -142,27 +128,24 @@ def run_node(fx):
     if node == "context_compression":
         context_compression(x.mem, x.wm, x.dg, x.dgb, x.hs, x.tg, x.diag, x.cs, x.cl)
         return {"memoryState": J(x.mem), "worldModel": J(x.wm), "depGraph": J(x.dg), "depGraphBudget": J(x.dgb)}
-    if node == "merge_world_models":
-        return {"worldModel": J(merge_world_models(x.wm, WorldModel.from_dict({**WorldModel().to_dict(), **a["other"]})))}
-    if node == "reconcile_parallel_branches":
-        branches = [ParallelBranch(WorldModel.from_dict({**WorldModel().to_dict(), **b["worldModel"]}), ControlState()) for b in a["branches"]]
-        pairs = [tuple(p) for p in a["parallelDomainPairs"]] if a.get("parallelDomainPairs") else None
-        r = reconcile_parallel_branches(branches, x.tg, x.diag, x.fd, x.ev, x.hs, lambda *_: ControlState(), pairs)
-        return {"worldModel": J(r.world_model), "controlState": J(r.control_state), "taskGraph": J(x.tg)}
     if node == "warm_start":
         warm_start_from_store(make_store(a.get("store")), x.ss, x.fd, x.dgb, x.tg)
         return {"strategyState": J(x.ss), "failureDiagnostics": J(x.fd), "depGraphBudget": J(x.dgb)}
-    if node == "learn_from_journal":
-        st = make_store(a.get("store"))
-        learn_from_journal([JournalEntry.from_dict(j) for j in a["journal"]], st)
-        return {"weights": st.get_strategy_weights(), "priors": st.get_class_priors()}
     raise ValueError("unknown node " + node)
 
 
+# Frozen-only (2026-12-10, retiring local mode): estimate_risk, estimate_voi, merge_world_models,
+# reconcile_parallel_branches and learn_from_journal lost their Python modules. Their fixtures are checked against the
+# committed goldens only (check-goldens.mjs); this runner skips them.
+FROZEN_ONLY = {"estimate_risk", "estimate_voi", "merge_world_models", "reconcile_parallel_branches", "learn_from_journal"}
+
 out = {}
 for f in sorted(DIR.glob("*.json")):
+    fixture = json.loads(f.read_text())
+    if fixture["node"] in FROZEN_ONLY:
+        continue
     try:
-        out[f.stem] = norm(canon(run(json.loads(f.read_text()))))
+        out[f.stem] = norm(canon(run(fixture)))
     except Exception as e:  # noqa: BLE001
         out[f.stem] = {"error": type(e).__name__}
 sys.stdout.write(json.dumps(out))
