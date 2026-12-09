@@ -7872,7 +7872,7 @@ Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drop
 
 State a screen subscribes to: a store with `subscribe` and `getSnapshot` (the shape React and Ink take) that tells its listeners on every `set`, and the classing of a block of captured output as error, plan, assistant, tool or system from the prefixes the app gives.
 
-- **Import:** `@buildaharness/runtime`: `SettableViewStore`, `createViewStore`, `classifyLogBlock`, `stripLeadingLabel`
+- **Import:** `@buildaharness/runtime`: `SettableViewStore`, `createViewStore`, `classifyLogBlock`, `stripLeadingLabel`, `createThrottledSink`
 - **Types:** `ViewStore`, `LineKind`, `LineClassRules`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Cannot fail on typed input; a listener that throws throws from `set`.
@@ -7885,6 +7885,7 @@ State a screen subscribes to: a store with `subscribe` and `getSnapshot` (the sh
 | `createViewStore` | Replace the value and tell every listener. |  |  |
 | `classifyLogBlock` | The kind of a merged output block: standard error is `error`; a plan marker `plan`; an open stream or the assistant label `assistant`; a tool prefix `tool`; else `system`. | mergedText: string, streamedReplyWasOpen: boolean, stream: "stdout" \| "stderr" | string |
 | `stripLeadingLabel` | The text without a leading label, the blank line before it and the white space after it (one space only with `spaceAfter: "one"`). | text: string, label: string, spaceAfter?: "one" \| "all" | string |
+| `createThrottledSink` | Shows the newest value of something that arrives faster than a screen should redraw (the words of a streaming answer, a draft as it grows) at most once per interval (default 80 ms): the first value starts a timer, later ones replace it (or, with `merge`, are added to it), and `show` gets the value as it is when the timer fires. `end` drops a pending show. Gives `push` and `end`. |  | none |
 
 ### Usage note
 

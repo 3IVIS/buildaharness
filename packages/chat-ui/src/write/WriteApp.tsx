@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
+import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
@@ -684,26 +684,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   )
 
   /** Collects the words of a streaming answer and shows them a few times a second, not once for every word. */
-  const streamInto = (): { push: (token: string) => void; end: () => void } => {
-    let text = ''
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const show = (): void => { timer = undefined; setProgress((p) => (p ? { ...p, streamed: text } : p)) }
-    return {
-      push: (token) => { text += token; if (!timer) timer = setTimeout(show, 80) },
-      end: () => { if (timer) clearTimeout(timer); timer = undefined },
-    }
-  }
+  const streamInto = (): { push: (token: string) => void; end: () => void } => createThrottledSink<string>((text) => setProgress((p) => (p ? { ...p, streamed: text } : p)), { start: '', merge: (all, token) => all + token })
 
   /** Shows text as it arrives in the article's own box (not stored: the finished text is stored and reloaded when the job ends). */
-  const typeInto = (): { push: (text: string) => void; end: () => void } => {
-    let latest = ''
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const show = (): void => { timer = undefined; setDraft(latest) }
-    return {
-      push: (text) => { latest = text; if (!timer) timer = setTimeout(show, 80) },
-      end: () => { if (timer) clearTimeout(timer); timer = undefined },
-    }
-  }
+  const typeInto = (): { push: (text: string) => void; end: () => void } => createThrottledSink<string>(setDraft)
 
   /** One chat message, the same path whether typed or composed by the Adjust control. `mode` overrides the chat's mode for this message. */
   /**

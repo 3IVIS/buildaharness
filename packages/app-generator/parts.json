@@ -51746,7 +51746,8 @@
           "SettableViewStore",
           "createViewStore",
           "classifyLogBlock",
-          "stripLeadingLabel"
+          "stripLeadingLabel",
+          "createThrottledSink"
         ],
         "types": [
           "ViewStore",
@@ -51864,6 +51865,27 @@
           "output": {
             "type": "string"
           }
+        },
+        {
+          "export": "createThrottledSink",
+          "description": "Shows the newest value of something that arrives faster than a screen should redraw (the words of a streaming answer, a draft as it grows) at most once per interval (default 80 ms): the first value starts a timer, later ones replace it (or, with `merge`, are added to it), and `show` gets the value as it is when the timer fires. `end` drops a pending show. Gives `push` and `end`.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "show",
+              "description": "Takes the value to draw.",
+              "required": true
+            },
+            {
+              "name": "options",
+              "description": "The interval, a start value and how a pushed value is merged into the current one.",
+              "required": false
+            }
+          ],
+          "output": {}
         }
       ],
       "failure": {

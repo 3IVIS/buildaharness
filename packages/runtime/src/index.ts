@@ -321,7 +321,7 @@ export type { ReleaseAsset, ReleaseInfo, UpdateCheckCache, ReleaseSource, FetchO
 // View models: pure logic a screen draws (queue item 22)
 export { formatTimestamp, stripMarkdown, clipAtWord, highlightSegments, searchSnippet, LIVENESS_COUNTER_AFTER_S, formatLivenessLabel, timestampedFileName } from './parts/view-text'
 export type { TextSegment } from './parts/view-text'
-export { SettableViewStore, createViewStore, classifyLogBlock, stripLeadingLabel } from './parts/view-state'
+export { SettableViewStore, createViewStore, classifyLogBlock, stripLeadingLabel, createThrottledSink } from './parts/view-state'
 export type { ViewStore, LineKind, LineClassRules } from './parts/view-state'
 export { groupListRows, dayKey, todayOrEarlier, windowRange, scrollToRow, itemIndices, nextActive, rangeKeys } from './parts/list-view'
 export type { ListRow, WindowRange, NavKey } from './parts/list-view'
