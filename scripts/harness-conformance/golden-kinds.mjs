@@ -104,7 +104,8 @@ export const KINDS = [
   },
   {
     id: 'runtime', fixtures: 'fixtures-runtime', goldens: 'goldens-runtime', known: 'known-discrepancies-runtime.json',
-    runPy: async (f) => runtimeNorm(JSON.parse(await run(PY, [join(here, 'run_py_runtime.py'), join(here, 'fixtures-runtime', f)], runtimeEnv(join(here, 'fixtures-runtime', f))))),
+    // FROZEN (2026-12-10, retiring local mode): the Python runtime is gone; goldens-runtime holds its last output.
+    frozen: true,
     runTs: async (f) => runtimeNorm(JSON.parse(await run('npx', ['tsx', join(here, 'run-ts-runtime.mts'), join(here, 'fixtures-runtime', f)], runtimeEnv(join(here, 'fixtures-runtime', f))))),
     problems: (ts, g) => diff(ts, g).slice(0, 8),
   },
@@ -134,16 +135,17 @@ export const goldenText = (value) => JSON.stringify(value, null, 2) + '\n'
 // Node-level: ONE process per side prints { id: projection } for every fixture.
 export const NODES = {
   id: 'nodes', fixtures: 'fixtures-nodes', goldens: 'goldens-nodes', known: 'known-discrepancies-nodes.json',
+  // the fixtures of the five nodes whose Python module is gone (risk, voi, parallel merge, learn_from_journal) have no live
+  // Python side: run_py_nodes.py skips them and their goldens are the reference
   runPyAll: async () => JSON.parse(await py('run_py_nodes.py')),
   runTsAll: async () => JSON.parse(await tsx('run-ts-nodes.mts')),
 }
 
-// Checkpoint cross-resume: frozen PYTHON-written checkpoints + the Python baseline projection.
+// Checkpoint cross-resume: frozen PYTHON-written checkpoints + the Python baseline projection (FROZEN 2026-12-10:
+// the Python runtime is deleted, so they are never regenerated).
 export const CHECKPOINT = {
   id: 'checkpoint', goldens: 'goldens-checkpoint',
   pauseKinds: ['proposal', 'iteration'],
-  runPyBaseline: async () => JSON.parse(await py('run_py_checkpoint.py', 'baseline')),
-  runPyPause: async (kind) => JSON.parse(await py('run_py_checkpoint.py', 'pause', kind)),
   runTsBaseline: async () => JSON.parse(await tsx('run-ts-checkpoint.mts', 'baseline')),
   runTsResume: async (file) => JSON.parse(await tsx('run-ts-checkpoint.mts', 'resume', file)),
 }

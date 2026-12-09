@@ -145,7 +145,7 @@ def test_the_files_that_need_the_harness_package_are_listed_with_a_reason_and_re
     for name, reason in ABSENT_NEEDS_HARNESS.items():
         text = (TESTS / name).read_text(encoding="utf-8")
         assert reason.strip()
-        assert _TOP_LEVEL_HARNESS_IMPORT.search(text) or "run_py_canvas_nodes" in text, (
+        assert _TOP_LEVEL_HARNESS_IMPORT.search(text), (
             f"{name} no longer needs the harness package: take it off the list"
         )
 

@@ -23,7 +23,9 @@ function diff(a, b, path = '') {
 }
 
 let pass = 0, tracked = 0, bad = 0
-for (const id of [...new Set([...Object.keys(ts), ...Object.keys(py)])].sort()) {
+// only the fixtures with a live Python entry; the rest (risk, voi, parallel merge, learn_from_journal) are frozen-only and
+// checked against their goldens by check-goldens.mjs
+for (const id of Object.keys(py).sort()) {
   const d = diff(ts[id], py[id])
   if (d.length === 0) { pass++; console.log(`PASS  ${id}`) }
   else if (known[id]) { tracked++; console.log(`TRACKED  ${id}: ${known[id]}`) }

@@ -5,7 +5,7 @@
 //   node scripts/harness-conformance/gen-goldens.mjs                    # --check (default): re-run PYTHON, compare to committed goldens
 //   node scripts/harness-conformance/gen-goldens.mjs --write            # (re)write every golden from the PYTHON output
 //   node scripts/harness-conformance/gen-goldens.mjs --only=verify      # one set: resolver verify ask-question supervisor
-//                                                                       #   runtime nodes checkpoint   (memory is frozen: its Python runner was deleted 2026-12-09)
+//                                                                       #   nodes   (memory, runtime and checkpoint are frozen: their Python runners are deleted)
 //
 // NEEDS PYTHON 3.12 with the adapter dependencies (set PYTHON=<interpreter> to override). The committed goldens are
 // the canonical PYTHON output for every fixture of the eight comparators, so they serve as the expected output for
@@ -17,7 +17,7 @@
 // exists to catch. Once Python is retired, goldens are only ever rewritten by hand-reviewed edits to the TS behaviour.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CHECKPOINT, KINDS, NODES, goldenText, here, listFixtures, pool } from './golden-kinds.mjs'
+import { KINDS, NODES, goldenText, here, listFixtures, pool } from './golden-kinds.mjs'
 
 const write = process.argv.includes('--write')
 const only = (process.argv.find((a) => a.startsWith('--only=')) ?? '').slice('--only='.length)
@@ -65,18 +65,8 @@ if (selected(NODES.id)) {
   const all = await NODES.runPyAll()
   const ids = Object.keys(all).sort()
   for (const id of ids) settle(NODES.goldens, `${id}.json`, goldenText(all[id]))
-  orphans(NODES.goldens, ids.map((i) => `${i}.json`))
-}
-
-if (selected(CHECKPOINT.id)) {
-  settle(CHECKPOINT.goldens, 'py-baseline.json', goldenText(await CHECKPOINT.runPyBaseline()))
-  const names = ['py-baseline.json']
-  for (const k of CHECKPOINT.pauseKinds) {
-    // The frozen input: a checkpoint WRITTEN BY PYTHON, resumed by the TS runtime in check-goldens.mjs.
-    settle(CHECKPOINT.goldens, `py-pause-${k}.json`, goldenText(await CHECKPOINT.runPyPause(k)), true)
-    names.push(`py-pause-${k}.json`)
-  }
-  orphans(CHECKPOINT.goldens, names)
+  // fixtures without a live Python entry are frozen: their goldens stay as committed
+  orphans(NODES.goldens, readdirSync(join(here, NODES.fixtures)).filter((f) => f.endsWith('.json')))
 }
 
 if (write) console.log(`\n${wrote} golden(s) written, ${total} goldens total`)

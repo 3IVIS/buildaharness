@@ -54,7 +54,6 @@ ABSENT_NEEDS_HARNESS = {
     "test_harness_compiled_nodes_on_runtime_state.py": "D3: runs the LOCAL node code text on Python state "
     "(harness.runtime.HarnessRuntime); the thing it tests is local mode",
     "test_harness_e2e.py": "tests the Python harness runtime and loop itself (not generated code)",
-    "test_harness_service_mode.py": "proof 1: compares the service with the Python capture of the same cases",
 }
 
 
