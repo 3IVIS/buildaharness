@@ -10,6 +10,8 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)
 
+- `config.rules` (`[{ when, checks: [{ if?, missing, message }] }]`): the combinations of settings that cannot work, as data over `parts.setting_rules` (`when` and `if` test a setting as set, one of a list, or an exact value; `{key}` in a message is that setting's value; the first message in order wins). The generator writes them into `src/settings.ts`. Optional and additive; exports refuse it with `config`.
+
 - `turn.*.steering` (`{ note, goal_identity? }`): messages sent while a turn runs are accepted at once and judged when the harness polls (the shared
   scope and urgency judgement and the goal steering of `parts.goal_tree`; a cancel tells the harness), and `goal_identity` finds the goal a message
   belongs to (a goal whose tasks all finished is done). `turn.*.grounding` (`{ feature? }`) with a stage `grounding`: the reply compared with what the

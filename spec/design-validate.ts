@@ -986,6 +986,17 @@ class Checker {
       if (!s) this.bad(`config.positive_keys[${i}]`, `"${key}" is not a setting`)
       else if (s.type !== 'positive') this.bad(`config.positive_keys[${i}]`, `"${key}" is a ${s.type} setting, not a positive number`)
     })
+    const known = (at: string, keys: string[]): void => {
+      for (const key of keys) if (!this.d.settings[key]) this.bad(at, `"${key}" is not a setting`)
+    }
+    c.rules?.forEach((rule, i) => {
+      known(`config.rules[${i}].when`, Object.keys(rule.when))
+      rule.checks.forEach((check, j) => {
+        known(`config.rules[${i}].checks[${j}].if`, Object.keys(check.if ?? {}))
+        known(`config.rules[${i}].checks[${j}].missing`, [...check.missing])
+        for (const ref of check.message.matchAll(/\{(\w+)\}/g)) known(`config.rules[${i}].checks[${j}].message`, [ref[1]!])
+      })
+    })
     const layers = c.layers
     if (!layers) return
     const groups = new Set<string>()

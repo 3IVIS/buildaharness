@@ -1744,6 +1744,10 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 
 `declaredOp(spec)` writes an entry as data instead of a function: `{ kind: 'set_field', path, arg }` puts the argument at `arg` at a path of the record (`['meta', 'scratchpad']`); `{ kind: 'patch_item', list, set, missing }` finds the item whose `id` is the first argument in the list at `list`, sets each named field (from an argument, `blankIsUndefined` trims to undefined, or a fixed `value`) and throws `missing` (`{id}` replaced) when there is no such item. Both save and give no result. Everything off the path is shared with the old record, not copied. Entries that compute something else stay functions in the same table.
 
+## Article judges
+
+The model-judged steps over an article record and the issue batches. `proposeSectionDependencies(input, call, config)` asks once for dependencies between sections and adds each as a proposed link after four checks (both sections exist, not itself, not already there, no circle for the first kind). `proposeSourceClaimLinks` does the same for `supported_by` links from one stored source to factual claims. `resolveSectionImpact` asks which sections a change affects (stored links choose which sections are sent whole, the rest as an opening) and applies the answer with the record's own `flagSection` rule; `assessSourceImpact` judges each claim citing a changed source (`none`, `recheck`, `likely_wrong`) with the record's mark rules. `suggestNewIdeas` asks for up to `max` ideas and adds each with the record's own `addIdea`. All five take `call` (`{ client, model, onUsage }`) and give the step's failed result when the model fails or answers unreadably; the article text is wrapped as outside text. The prompts and the call types are `config`. `collectIssueBatches(meta, rules)` groups what needs the writer (suggestions, comments, checkable and unsupported claims, sections, links, stale suggestions) in that order with the group titles from `rules`; `recordInRange` cuts the record to one text range. Used by the Write article logic files.
+
 ## Approval gate
 
 `evaluateRiskGate(input, words)`, `evaluateAbandonGate`, `canRememberUnlessUnknown` (`approval-gate.ts`) are the deterministic gate for a turn's message-level risk: a risk that could not be assessed asks (fail safe), HIGH asks, a bulk reminder asks, the rest is allowed. The decision is recomputed from the signals and never read from a boolean the model supplied. Abandoning a plan takes effect only when a plan is active; "do not ask again" never covers a risk that could not be assessed. The reasons' words are the app's.
@@ -1784,6 +1788,8 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 
 `createResendTransport(options, deliveryError, endpoint?)` (`resend-transport.ts`) delivers one message through the Resend HTTP API: one authenticated POST of sender, recipients, subject and plain text, in Node and the browser. A network failure and a non-success answer become the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and the sender come from the app's settings, never from the model. Staging and approval before a send are the app's.
 
+`emailSenderFor(settings, { smtp, resend })` (same file) is which transport the settings name: undefined when email is off or has no sender, the SMTP builder's result when the provider is `smtp` and host and port are set (auth only when user and password are both set), the Resend builder's when the provider is `resend` and the key is set, otherwise undefined. The two builders are the app's (the SMTP one is Node-only, so a browser build leaves it out and gets undefined for `smtp`).
+
 ## Grounded sketch
 
 `runGroundedSketch(request, ports)` (`grounded-sketch.ts`) is one lightweight plan sketch as advice, never a commitment: an optional bounded read-only investigation becomes a grounding text, one model call makes the sketch, the listener hears that one was made, and the result or the lack of one becomes the app's reply. It stores no plan and stages nothing for approval.
@@ -1819,6 +1825,10 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 ## Setting table rows
 
 `settingDefFromData(key, data, hooks)` and `settingTableFromData(data, hooks)` (`setting-table-rows.ts`) turn a design's `settings` section into the typed `SettingDef` table: the data's fields (type, default, choices, the variable on each surface, secret, help, read-only message), then the app's hook functions (`fromEnv`, `format`) and a help text a hook carries. A hook the data declares and the code lacks, or the reverse, throws. `layerSettingsFromRows(rows)` turns `config.layers.rows` into typed `LayerSetting`s (optional fields only when present). `advisorLayerSurfaces(layers, { isId, safetyRelevant, feedsCorrection })` derives the on/off flag surface of each layer an advisor may name; floor layers, flagless layers and other ids are skipped.
+
+## Setting rules
+
+`settingRulesFromData(rows)` (`setting-rules.ts`) turns a design's `config.rules` into `SettingsRule` functions, in the data's order. A row is `{ when, checks }`: `when` says which settings must have which values for the rule to apply (`true` is a set setting, an array is any of those values, anything else is that exact value); each check is `{ if?, missing, message }`: when `if` holds (always when absent) and any setting in `missing` is not set, the message is the answer (`{key}` is replaced by that setting's value). The first message over all rules and checks wins, so the order of the data is the order problems are reported. `warnedChoice(choices, resolve)` is the reader of a mode word: `resolve` (the app's own function) gives the word, and a raw value that is not one of `choices` is warned about first, naming the variable, so a typo never silently becomes another mode. Pass the result to `settingsEnvView(table, rules)` or `defineSettings`.
 
 ## Turn facts
 

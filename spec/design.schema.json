@@ -231,6 +231,117 @@
               "minItems": 1,
               "description": "The positive settings the bad-number check reports, in the order problems are reported. Default: every positive setting, in table order."
             },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "description": "Settings and the values that make the rule apply: `true` is a set (truthy) setting, an array is any of those values, anything else is that exact value."
+                  },
+                  "checks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "if": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "boolean",
+                                "const": true
+                              },
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                }
+                              }
+                            ]
+                          },
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                          },
+                          "description": "Only when these settings have these values (same forms as `when`)."
+                        },
+                        "missing": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                          },
+                          "minItems": 1,
+                          "description": "The settings that must be set; the message applies when any of them is not."
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "What is said; `{key}` is replaced by that setting's value."
+                        }
+                      },
+                      "required": [
+                        "missing",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "when",
+                  "checks"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "description": "Combinations of settings that cannot work, checked in order against the configuration a change would give; the first message wins (the `setting_rules` part)."
+            },
             "layers": {
               "type": "object",
               "properties": {

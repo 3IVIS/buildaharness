@@ -114,6 +114,19 @@ describe('a design with config', () => {
     expect(text).toContain('VITE_CFGDEMO_MODE is already the build variable of settings.mode')
   })
 
+  it('writes the rules of config.rules into the settings file and refuses a rule over a setting that does not exist', () => {
+    const d = base()
+    d.config.rules = [{ when: { mode: 'on' }, checks: [{ missing: ['token'], message: 'mode {mode} needs token.' }] }]
+    const settings = generateProject(d).find((f) => f.path === 'src/settings.ts')!.content
+    expect(settings).toContain('settingRulesFromData<Config>(')
+    expect(settings).toContain('settingsEnvView<Config>(SETTINGS_TABLE, RULES)')
+    expect(settings).toContain('mode {mode} needs token.')
+    d.config.rules = [{ when: { ghost: true }, checks: [{ if: { phantom: 'x' }, missing: ['nope'], message: 'needs {absent}.' }] }]
+    const text = issues(d)
+    for (const at of ['rules[0].when', 'rules[0].checks[0].if', 'rules[0].checks[0].missing', 'rules[0].checks[0].message']) expect(text).toContain(`config.${at}`)
+    expect(generateProject(base()).find((f) => f.path === 'src/settings.ts')!.content).not.toContain('RULES')
+  })
+
   it('allows an empty default for a secret, not a real value', () => {
     expect(issues(base())).toBe('')
     const d = base()

@@ -3640,6 +3640,288 @@
       "version": 1,
       "ports": [
         {
+          "name": "call",
+          "description": "The model client, the model name and the usage listener.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.article_judges",
+      "description": "The model-judged steps over an article record and the issue batches: proposing dependencies between sections (each checked for existence, self reference, duplicates and circles), proposing which claims a stored source bears on, judging which sections a change affects, judging whether a changed source matters to the claims that cite it, suggesting new ideas, and grouping everything that needs the writer into batches. Each model step builds the question from the record, asks once, checks the shape and applies every item with the record's own rules; the prompts and the record rules come in as parameters.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "proposeSectionDependencies",
+          "proposeSourceClaimLinks",
+          "resolveSectionImpact",
+          "assessSourceImpact",
+          "suggestNewIdeas",
+          "collectIssueBatches",
+          "recordInRange",
+          "linkedSections"
+        ],
+        "types": [
+          "ArticleJudgeCall",
+          "DependencyProposalOf",
+          "DependencyJudgeConfig",
+          "SourceLinkProposalOf",
+          "ChangeKind",
+          "ResolveResultOf",
+          "ResolveConfig",
+          "SourceChangeResultOf",
+          "IdeaSuggestionOf",
+          "IssueItemOf",
+          "IssueBatchOf",
+          "IssueMeta",
+          "IssueGroupingRules"
+        ]
+      },
+      "operations": [
+        {
+          "export": "proposeSectionDependencies",
+          "description": "Proposed dependency links between sections, or a failed result with the reason; proposals that name a missing section, a section itself, an existing link or a circle are skipped with a note.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "The record, the article text and the time.",
+              "required": true
+            },
+            {
+              "name": "call",
+              "description": "The client, model and usage listener (ArticleJudgeCall).",
+              "required": true,
+              "type": "ArticleJudgeCall"
+            },
+            {
+              "name": "config",
+              "description": "Call type, system prompt, the two kinds, the section text limit (DependencyJudgeConfig).",
+              "required": true,
+              "type": "DependencyJudgeConfig"
+            }
+          ],
+          "output": {},
+          "returns": "DependencyProposalOf"
+        },
+        {
+          "export": "proposeSourceClaimLinks",
+          "description": "Proposed supported_by links from one stored source to the factual claims it bears on; nothing is asked when the source has no passage or there are no factual claims.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "The record, the source id and the time.",
+              "required": true
+            },
+            {
+              "name": "call",
+              "description": "The client, model and usage listener.",
+              "required": true,
+              "type": "ArticleJudgeCall"
+            },
+            {
+              "name": "config",
+              "description": "Call type and system prompt.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "SourceLinkProposalOf"
+        },
+        {
+          "export": "resolveSectionImpact",
+          "description": "After a change: the sections flagged, the links proposed and what was skipped; ids the model names that do not exist are reported, and the record's own rule marks a section.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "The record, the article text, the change and the time.",
+              "required": true
+            },
+            {
+              "name": "call",
+              "description": "The client, model and usage listener.",
+              "required": true,
+              "type": "ArticleJudgeCall"
+            },
+            {
+              "name": "config",
+              "description": "Call type, prompt, linked kinds, limits and the flag rule (ResolveConfig).",
+              "required": true,
+              "type": "ResolveConfig"
+            }
+          ],
+          "output": {},
+          "returns": "ResolveResultOf"
+        },
+        {
+          "export": "assessSourceImpact",
+          "description": "For each claim citing a changed source: none, recheck or likely wrong, applied with the record's own marks.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "The record, the source id and the text before and after.",
+              "required": true
+            },
+            {
+              "name": "call",
+              "description": "The client, model and usage listener.",
+              "required": true,
+              "type": "ArticleJudgeCall"
+            },
+            {
+              "name": "config",
+              "description": "Call type, prompt and the two mark rules.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "SourceChangeResultOf"
+        },
+        {
+          "export": "suggestNewIdeas",
+          "description": "Up to a maximum of new ideas for the article, each added by the record's own add rule.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "The record, the article text, the request and the time.",
+              "required": true
+            },
+            {
+              "name": "call",
+              "description": "The client, model and usage listener.",
+              "required": true,
+              "type": "ArticleJudgeCall"
+            },
+            {
+              "name": "config",
+              "description": "Call type, prompt, maximum, style guide and add rule.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "IdeaSuggestionOf"
+        },
+        {
+          "export": "collectIssueBatches",
+          "description": "Everything that needs the writer, grouped (suggestions, comments, checkable and unsupported claims, sections, links, stale suggestions); empty groups are left out.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "meta",
+              "description": "The record.",
+              "required": true
+            },
+            {
+              "name": "rules",
+              "description": "Which claims are checkable or unsupported, why, and the group titles (IssueGroupingRules).",
+              "required": true,
+              "type": "IssueGroupingRules"
+            }
+          ],
+          "output": {},
+          "returns": "IssueBatchOf"
+        },
+        {
+          "export": "recordInRange",
+          "description": "The record cut down to what bears on one piece of text.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "meta",
+              "description": "The record.",
+              "required": true
+            },
+            {
+              "name": "range",
+              "description": "The text range.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "linkedSections",
+          "description": "Section ids connected to the changed ones by a link of the given kinds, in either direction.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            },
+            {
+              "name": "kinds",
+              "description": "The kinds.",
+              "required": true
+            },
+            {
+              "name": "changed",
+              "description": "The changed ids.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A model that fails or answers with something unusable gives the step's failed result and leaves the record as it was.",
+        "statuses": [
+          "reason"
+        ],
+        "throws": []
+      },
+      "limits": "The prompts, the record types and the rules that mark a section, add an idea or decide what is checkable are the app's. The article text is outside text and is wrapped as such.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Article judges"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "port",
           "description": "Where the records are kept: a load that throws on a missing record, and a save.",
           "required": true
@@ -37282,12 +37564,14 @@
       "implementation": {
         "import": "@buildaharness/runtime",
         "exports": [
-          "createResendTransport"
+          "createResendTransport",
+          "emailSenderFor"
         ],
         "types": [
           "TransportMessage",
           "ResendTransportOptions",
-          "ResendTransportResult"
+          "ResendTransportResult",
+          "EmailSenderSettings"
         ]
       },
       "operations": [
@@ -37322,6 +37606,28 @@
               "name": "fetchImpl",
               "description": "The fetch to use.",
               "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "emailSenderFor",
+          "description": "The transport the settings name (SMTP or Resend), or nothing when email is off or not fully set up.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "settings",
+              "description": "enableEmail, emailFrom, emailProvider and the provider fields.",
+              "required": true,
+              "type": "EmailSenderSettings"
+            },
+            {
+              "name": "make",
+              "description": "The app's smtp and resend builders.",
+              "required": true
             }
           ],
           "output": {}
@@ -40315,6 +40621,99 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Session store"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.setting_rules",
+      "description": "The cross-field rules of a settings table as data, and the reader of a mode word with a warning: a rule says when these settings have these values these checks apply, a check says which settings must be set (optionally only when a setting has a value) and the message to give, with the value of a named setting put in; checks run in order and the first message wins. A raw value that is not one of a mode's words is reported by name before the app's own resolved word is used.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "settingRulesFromData",
+          "warnedChoice"
+        ],
+        "types": [
+          "SettingMatch",
+          "SettingCheckData",
+          "SettingRuleData"
+        ]
+      },
+      "operations": [
+        {
+          "export": "settingRulesFromData",
+          "description": "The rule functions of a design's config.rules, in the data order; each gives a message or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "rows"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "warnedChoice",
+          "description": "A reader of a mode word: the app's resolve gives the word, and a raw value outside the choices is warned about by variable name first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "code": [
+            {
+              "name": "resolve",
+              "description": "Turns any raw value into one of the words.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A rule never throws: it gives the message or nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Which settings exist, their types and the messages are the design's; a rule can test equality, membership and set-ness, not arithmetic.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Setting rules"
       }
     },
     {

@@ -145,9 +145,10 @@ export const gateParts = [
     description: "Delivers one message through the Resend HTTP API: a single authenticated POST in Node or the browser. A network failure or a non-success answer becomes the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and sender come from the app's settings, never from the model.",
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['createResendTransport'], types: ['TransportMessage', 'ResendTransportOptions', 'ResendTransportResult'] },
+    implementation: { import: RUNTIME, exports: ['createResendTransport', 'emailSenderFor'], types: ['TransportMessage', 'ResendTransportOptions', 'ResendTransportResult', 'EmailSenderSettings'] },
     operations: [
       { export: 'createResendTransport', description: 'The sender.', input: obj({ apiKey: str, from: str, endpoint: str }, ['apiKey', 'from']), code: [code('deliveryError', 'Makes the app\'s error from a detail text.'), optional('fetchImpl', 'The fetch to use.')], output: anything },
+      { export: 'emailSenderFor', description: "The transport the settings name (SMTP or Resend), or nothing when email is off or not fully set up.", input: obj(), code: [code('settings', 'enableEmail, emailFrom, emailProvider and the provider fields.', 'EmailSenderSettings'), code('make', "The app's smtp and resend builders.")], output: anything },
     ],
     effects: { level: 'irreversible', network: ['api.resend.com'], storage: [] },
     approval: 'caller',
@@ -237,5 +238,20 @@ export const gateParts = [
     failure: { behaviour: 'closed', description: 'Data and hooks that disagree throw when the table is built.', statuses: [], throws: ['Error'] },
     limits: "The data and the hook functions are the app's; this joins them.",
     docs: note('Setting table rows'),
+  }),
+  part({
+    id: 'parts.setting_rules',
+    description: "The cross-field rules of a settings table as data, and the reader of a mode word with a warning: a rule says when these settings have these values these checks apply, a check says which settings must be set (optionally only when a setting has a value) and the message to give, with the value of a named setting put in; checks run in order and the first message wins. A raw value that is not one of a mode's words is reported by name before the app's own resolved word is used.",
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['settingRulesFromData', 'warnedChoice'], types: ['SettingMatch', 'SettingCheckData', 'SettingRuleData'] },
+    operations: [
+      { export: 'settingRulesFromData', description: "The rule functions of a design's config.rules, in the data order; each gives a message or nothing.", input: obj({ rows: list(anything) }, ['rows']), code: [], output: list(anything) },
+      { export: 'warnedChoice', description: "A reader of a mode word: the app's resolve gives the word, and a raw value outside the choices is warned about by variable name first.", input: obj({ choices: list(str) }, ['choices']), code: [code('resolve', 'Turns any raw value into one of the words.')], output: anything },
+    ],
+    approval: 'none',
+    failure: { behaviour: 'reports', description: 'A rule never throws: it gives the message or nothing.', statuses: [], throws: [] },
+    limits: "Which settings exist, their types and the messages are the design's; a rule can test equality, membership and set-ness, not arithmetic.",
+    docs: note('Setting rules'),
   }),
 ]

@@ -20,6 +20,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.approval_kinds`](#partsapproval_kinds) | code / wiring | Ready kinds of action for approval: write a file in a workspace, run a shell command in it. |
 | [`parts.approval_resolution`](#partsapproval_resolution) | code / helper | What an app keeps while it resolves staged actions by id after a yes in the conversation: a guard that refuses a second overlapping resolution of one id, the record of what was carried out (so a reply claiming an action can be checked against it), where the request now being approved began, the output of recent commands (a long one cut in the middle), the sessions where network containment refused a command, and the wording of a decline, a chain summary, the prompt for the next action of a chain, the containment note and a batch decline. Also the replies to a carried-out write, undo or email (what was done, never a diff), the status line of a command, the debug-log name of any applied action, the running token total and whether an earlier message of a paused loop proposed a staged tool. |
 | [`parts.article_flow_ports`](#partsarticle_flow_ports) | code / wiring | The ports objects of the verification flows of an article service, built over its accessors: the repositories attached per article and the index kept per reader (one reader gives itself, several are searched as one), and the ports of the repository search, of recording one search result and of verifying one claim on the web, with the article id bound once. |
+| [`parts.article_judges`](#partsarticle_judges) | code / helper | The model-judged steps over an article record and the issue batches: proposing dependencies between sections (each checked for existence, self reference, duplicates and circles), proposing which claims a stored source bears on, judging which sections a change affects, judging whether a changed source matters to the claims that cite it, suggesting new ideas, and grouping everything that needs the writer into batches. Each model step builds the question from the record, asks once, checks the shape and applies every item with the record's own rules; the prompts and the record rules come in as parameters. |
 | [`parts.article_ops`](#partsarticle_ops) | code / helper | Operations that load a record by id, compute a change from it and (usually) save it, declared as a table and turned into methods: the loading, the saving and the order (load, compute, save only when the operation says so, give the result) are written once, and each entry says only what it computes. |
 | [`parts.ask_and_apply`](#partsask_and_apply) | model / step | Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. |
 | [`parts.ask_answers`](#partsask_answers) | code / helper | Answering structured questions (the ask-question mechanism): the in-progress answer of one question, the order of its options (recommended first, stable otherwise), how a draft becomes the answer that is sent (selected, selected with a note, or free text; nothing while unanswered), and how questions and answers read as text. Generic over the app's question and answer types. |
@@ -210,6 +211,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.session_handlers`](#partssession_handlers) | code / wiring | The session-state port and the commands that read it, as view data. A surface keeps one record of what the last turn left behind (trace, sources, answer claim, plan status, a plan waiting for approval, usage, tool steps, why there is no trace); recording a finished turn, starting one, clearing, staging and deciding a plan, and the commands /why, /layers, /sources, /steps, /plan (show, sketch, graph, approve, trust, edit, decline), /clear, /undo, /undo-action, /checkpoint, /status, /export, /cost, /memory, /search, /goals and /doctor are decided here. A handler returns the text to show or a typed request (write this file, ask this question, open the pane); the surface keeps reading a line, asking, writing files and drawing. |
 | [`parts.session_spend_limit`](#partssession_spend_limit) | code / helper | A per-session limit on cost and turns, checked before a turn starts. |
 | [`parts.session_store`](#partssession_store) | code / wiring | The bookkeeping of a conversation besides its model calls, kept in the memory store under keys by session id (Aielia's layout): the transcript (every message also gets its search entry; a steering note the person sent mid-turn is held and written just before the next assistant message; a message the app names, such as an automatic retry nudge, is not stored; a refused request is written as a settled pair), a fold before a turn (the older messages are told to a flush first; a failing flush never blocks), the rules the person set for the rest of the session (record, lift by position, apply the classifier's judgement), notices already shown (once per session, kept across a restart; a content-free generic notice is held back once any was shown), the session spend against a ceiling (always recorded, serialised so two writers do not drop each other's cost, checked only when a ceiling is set), plan drafting as the exclusive mode of a session or thread, the last-exchange undo, and the leftovers of a run that died (the checkpoint, how many resumes failed, whether any session is still worth resuming). Ending a conversation is two halves around the app's own records. |
+| [`parts.setting_rules`](#partssetting_rules) | code / helper | The cross-field rules of a settings table as data, and the reader of a mode word with a warning: a rule says when these settings have these values these checks apply, a check says which settings must be set (optionally only when a setting has a value) and the message to give, with the value of a named setting put in; checks run in order and the first message wins. A raw value that is not one of a mode's words is reported by name before the app's own resolved word is used. |
 | [`parts.setting_table_rows`](#partssetting_table_rows) | code / helper | A design's settings and layers as typed tables: each setting from the data (type, default, choices, the variable on each surface, secret, help, read-only message) joined with the app's hook functions, which must agree with the hooks the data declares; each layer row as a typed layer setting; and the on/off flag surface of each layer an advisor may name (floor layers and flagless layers skipped). |
 | [`parts.settings_env_view`](#partssettings_env_view) | code / helper | The views of an app's one settings table that its surfaces need: which keys are secret, which variable pins each key on the command line and in a build, the environment of one surface read into config overrides (only for variables that are set, so an absent one never shadows a saved value), the keys with a fixed set of words, the plain-words help and the check for a bad positive number. A new setting is one entry in the table. |
 | [`parts.settings_form`](#partssettings_form) | code / helper | The state of a settings form as a reducer (the edited copy, the message above Save, whether a save is running, the folder just picked), how a number field reads its text, the Save button label, the sequencing of a Save click (prepare the patch, show the message or send it while saving), and the layer groups as rows (on, pinned, needs, cost, what else a layer controls). |
@@ -716,6 +718,33 @@ The ports objects of the verification flows of an article service, built over it
 ### Usage note
 
 The ports objects of the verification flows of an article service, over the service's accessors (functions with the article id first). `createRepoSessions({ combine, buildIndex })` keeps the repositories attached per article (`attach` replaces by name, `detach`, `names`, `count`, `reader(id)`: the only one itself, several combined) and the index kept per reader (`cachedIndex`, `startIndex`, `dropIndex`). `repoSearchPorts(sessions, id, { claimQuotes, search, record })` is the port set of `runRepoSearch`; `repoRecordPorts(id, reader, index, maxPassageChars, { setLookup, addCodeSource, attachProposed, settle })` that of `recordSearchResult` (address `reader.addressOf(file)` or `<name>/<file>`); `webVerifyPorts(id, accessors)` that of `verifyClaimOnWeb`. `bindId(id, table)` gives every function of a table the id as its first argument.
+
+## parts.article_judges
+
+The model-judged steps over an article record and the issue batches: proposing dependencies between sections (each checked for existence, self reference, duplicates and circles), proposing which claims a stored source bears on, judging which sections a change affects, judging whether a changed source matters to the claims that cite it, suggesting new ideas, and grouping everything that needs the writer into batches. Each model step builds the question from the record, asks once, checks the shape and applies every item with the record's own rules; the prompts and the record rules come in as parameters.
+
+- **Import:** `@buildaharness/runtime`: `proposeSectionDependencies`, `proposeSourceClaimLinks`, `resolveSectionImpact`, `assessSourceImpact`, `suggestNewIdeas`, `collectIssueBatches`, `recordInRange`, `linkedSections`
+- **Types:** `ArticleJudgeCall`, `DependencyProposalOf`, `DependencyJudgeConfig`, `SourceLinkProposalOf`, `ChangeKind`, `ResolveResultOf`, `ResolveConfig`, `SourceChangeResultOf`, `IdeaSuggestionOf`, `IssueItemOf`, `IssueBatchOf`, `IssueMeta`, `IssueGroupingRules`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Ports it needs:** `call` (undefined, required): The model client, the model name and the usage listener.
+- **Failure:** reports. A model that fails or answers with something unusable gives the step's failed result and leaves the record as it was. Statuses: `reason`.
+- **Limits:** The prompts, the record types and the rules that mark a section, add an idea or decide what is checkable are the app's. The article text is outside text and is wrapped as such.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `proposeSectionDependencies` | Proposed dependency links between sections, or a failed result with the reason; proposals that name a missing section, a section itself, an existing link or a circle are skipped with a note. |  | none |
+| `proposeSourceClaimLinks` | Proposed supported_by links from one stored source to the factual claims it bears on; nothing is asked when the source has no passage or there are no factual claims. |  | none |
+| `resolveSectionImpact` | After a change: the sections flagged, the links proposed and what was skipped; ids the model names that do not exist are reported, and the record's own rule marks a section. |  | none |
+| `assessSourceImpact` | For each claim citing a changed source: none, recheck or likely wrong, applied with the record's own marks. |  | none |
+| `suggestNewIdeas` | Up to a maximum of new ideas for the article, each added by the record's own add rule. |  | none |
+| `collectIssueBatches` | Everything that needs the writer, grouped (suggestions, comments, checkable and unsupported claims, sections, links, stale suggestions); empty groups are left out. |  | none |
+| `recordInRange` | The record cut down to what bears on one piece of text. |  | none |
+| `linkedSections` | Section ids connected to the changed ones by a link of the given kinds, in either direction. |  | none |
+
+### Usage note
+
+The model-judged steps over an article record and the issue batches. `proposeSectionDependencies(input, call, config)` asks once for dependencies between sections and adds each as a proposed link after four checks (both sections exist, not itself, not already there, no circle for the first kind). `proposeSourceClaimLinks` does the same for `supported_by` links from one stored source to factual claims. `resolveSectionImpact` asks which sections a change affects (stored links choose which sections are sent whole, the rest as an opening) and applies the answer with the record's own `flagSection` rule; `assessSourceImpact` judges each claim citing a changed source (`none`, `recheck`, `likely_wrong`) with the record's mark rules. `suggestNewIdeas` asks for up to `max` ideas and adds each with the record's own `addIdea`. All five take `call` (`{ client, model, onUsage }`) and give the step's failed result when the model fails or answers unreadably; the article text is wrapped as outside text. The prompts and the call types are `config`. `collectIssueBatches(meta, rules)` groups what needs the writer (suggestions, comments, checkable and unsupported claims, sections, links, stale suggestions) in that order with the group titles from `rules`; `recordInRange` cuts the record to one text range. Used by the Write article logic files.
 
 ## parts.article_ops
 
@@ -5643,8 +5672,8 @@ const r = await writeReport(documents, documentJudgeParts(folder), store, {
 
 Delivers one message through the Resend HTTP API: a single authenticated POST in Node or the browser. A network failure or a non-success answer becomes the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and sender come from the app's settings, never from the model.
 
-- **Import:** `@buildaharness/runtime`: `createResendTransport`
-- **Types:** `TransportMessage`, `ResendTransportOptions`, `ResendTransportResult`
+- **Import:** `@buildaharness/runtime`: `createResendTransport`, `emailSenderFor`
+- **Types:** `TransportMessage`, `ResendTransportOptions`, `ResendTransportResult`, `EmailSenderSettings`
 - **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; network: api.resend.com
 - **Failure:** closed. A delivery failure throws the app's error; no fetch at build time throws. Throws: `Error`.
 - **Limits:** The message shape, the error type and the address check are the app's; approval before a send is the app's staging.
@@ -5653,10 +5682,13 @@ Delivers one message through the Resend HTTP API: a single authenticated POST in
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `createResendTransport` | The sender. | apiKey: string, from: string, endpoint?: string | none |
+| `emailSenderFor` | The transport the settings name (SMTP or Resend), or nothing when email is off or not fully set up. |  | none |
 
 ### Usage note
 
 `createResendTransport(options, deliveryError, endpoint?)` (`resend-transport.ts`) delivers one message through the Resend HTTP API: one authenticated POST of sender, recipients, subject and plain text, in Node and the browser. A network failure and a non-success answer become the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and the sender come from the app's settings, never from the model. Staging and approval before a send are the app's.
+
+`emailSenderFor(settings, { smtp, resend })` (same file) is which transport the settings name: undefined when email is off or has no sender, the SMTP builder's result when the provider is `smtp` and host and port are set (auth only when user and password are both set), the Resend builder's when the provider is `resend` and the key is set, otherwise undefined. The two builders are the app's (the SMTP one is Node-only, so a browser build leaves it out and gets undefined for `smtp`).
 
 ## parts.resolve_flow
 
@@ -6075,6 +6107,26 @@ await store.clearTranscript(sessionId) /* the app deletes its own records */; aw
 - **Spend:** serialised so two writers do not drop each other's cost; always recorded, checked only when a ceiling is set. The wording of a reached ceiling is the `check` the app gives.
 - **Left-behind runs:** `getCheckpointStatus`, `clearCheckpoint`, `anySessionResumable` (a checkpoint that failed fewer than `RESUME_ATTEMPT_CAP` = 2 resumes; the app sweeps its stale staged files only when none is).
 - **Not here:** what an assistant message looks like once stored (the system's action record), which messages are not stored, how a transcript is folded, the wording of a ceiling, the app's own per-session records (facts, plans, goal tree, staged files, undo log). Support in the four frameworks: missing.
+
+## parts.setting_rules
+
+The cross-field rules of a settings table as data, and the reader of a mode word with a warning: a rule says when these settings have these values these checks apply, a check says which settings must be set (optionally only when a setting has a value) and the message to give, with the value of a named setting put in; checks run in order and the first message wins. A raw value that is not one of a mode's words is reported by name before the app's own resolved word is used.
+
+- **Import:** `@buildaharness/runtime`: `settingRulesFromData`, `warnedChoice`
+- **Types:** `SettingMatch`, `SettingCheckData`, `SettingRuleData`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A rule never throws: it gives the message or nothing.
+- **Limits:** Which settings exist, their types and the messages are the design's; a rule can test equality, membership and set-ness, not arithmetic.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `settingRulesFromData` | The rule functions of a design's config.rules, in the data order; each gives a message or nothing. | rows: array | array |
+| `warnedChoice` | A reader of a mode word: the app's resolve gives the word, and a raw value outside the choices is warned about by variable name first. | choices: array<string> | none |
+
+### Usage note
+
+`settingRulesFromData(rows)` (`setting-rules.ts`) turns a design's `config.rules` into `SettingsRule` functions, in the data's order. A row is `{ when, checks }`: `when` says which settings must have which values for the rule to apply (`true` is a set setting, an array is any of those values, anything else is that exact value); each check is `{ if?, missing, message }`: when `if` holds (always when absent) and any setting in `missing` is not set, the message is the answer (`{key}` is replaced by that setting's value). The first message over all rules and checks wins, so the order of the data is the order problems are reported. `warnedChoice(choices, resolve)` is the reader of a mode word: `resolve` (the app's own function) gives the word, and a raw value that is not one of `choices` is warned about first, naming the variable, so a typo never silently becomes another mode. Pass the result to `settingsEnvView(table, rules)` or `defineSettings`.
 
 ## parts.setting_table_rows
 

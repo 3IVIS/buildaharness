@@ -52,7 +52,8 @@ function settingsWithViews(m: Model, header: string): string {
   const positive = config.positive_keys ?? Object.entries(m.d.settings).filter(([, s]) => s.type === 'positive').map(([k]) => k)
   code.push(
     '',
-    'const VIEW = settingsEnvView<Config>(SETTINGS_TABLE)',
+    ...(config.rules ? ['/** Combinations that cannot work, from the design\'s `config.rules`. */', `const RULES = settingRulesFromData<Config>(${JSON.stringify(config.rules, null, 2)})`, ''] : []),
+    `const VIEW = settingsEnvView<Config>(SETTINGS_TABLE${config.rules ? ', RULES' : ''})`,
     '',
     'export const settings = VIEW.settings',
     '',
@@ -86,6 +87,7 @@ function settingsWithViews(m: Model, header: string): string {
   )
   return assemble(header, code.toString(), [
     value(RT, 'settingsEnvView'),
+    ...(config.rules ? [value(RT, 'settingRulesFromData')] : []),
     type(RT, 'SettingDef'),
     type(RT, 'EnvKeySpec'),
     type(RT, 'EnvSurface'),

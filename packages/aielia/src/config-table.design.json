@@ -308,6 +308,77 @@
       "memoryBudgetChars",
       "smtpPort"
     ],
+    "rules": [
+      {
+        "when": {
+          "enableWeb": true
+        },
+        "checks": [
+          {
+            "missing": [
+              "braveApiKey"
+            ],
+            "message": "enableWeb requires braveApiKey to be set (Brave Search is the only backend)."
+          }
+        ]
+      },
+      {
+        "when": {
+          "llmBackend": [
+            "anthropic",
+            "openai",
+            "openrouter",
+            "deepseek"
+          ]
+        },
+        "checks": [
+          {
+            "missing": [
+              "apiKey"
+            ],
+            "message": "llmBackend \"{llmBackend}\" requires apiKey to be set."
+          }
+        ]
+      },
+      {
+        "when": {
+          "enableEmail": true
+        },
+        "checks": [
+          {
+            "missing": [
+              "emailFrom"
+            ],
+            "message": "enableEmail requires emailFrom (the sender address) to be set."
+          },
+          {
+            "if": {
+              "emailProvider": "resend"
+            },
+            "missing": [
+              "resendApiKey"
+            ],
+            "message": "emailProvider \"resend\" requires resendApiKey to be set."
+          },
+          {
+            "if": {
+              "emailProvider": "smtp"
+            },
+            "missing": [
+              "smtpHost",
+              "smtpPort"
+            ],
+            "message": "emailProvider \"smtp\" requires smtpHost and smtpPort to be set."
+          },
+          {
+            "missing": [
+              "emailProvider"
+            ],
+            "message": "enableEmail requires emailProvider (\"resend\" or \"smtp\") to be set."
+          }
+        ]
+      }
+    ],
     "layers": {
       "sections": [
         {
