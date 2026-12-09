@@ -3,9 +3,15 @@ import {
   CANVAS_NODE_TYPES,
   CanvasRunFormatError,
   canvasActionGate,
+  completeStep,
   createCanvasRun,
   deserializeCanvasRun,
+  getCurrentStep,
   isCanvasNodeType,
+  listProcesses,
+  loadProcess,
+  ProcessConceptNotFoundError,
+  ProcessValueError,
   runCanvasNode,
   serializeCanvasRun,
   type CanvasHalt,
@@ -237,6 +243,44 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
     })
   }
 
+  const PROCESS_FUNCTIONS = ['list_processes', 'load_process', 'get_current_step', 'complete_step'] as const
+
+  /** The process helpers of the Python harness (list_processes, load_process, get_current_step, complete_step) on a run's task graph. */
+  async function processHelper(body: Record<string, unknown>): Promise<Reply> {
+    const bad = unknownFields(body, ['protocol', 'run_id', 'function', 'concept_id', 'step_id', ...CREATE_FIELDS])
+    if (bad) return failure(400, 'bad_request', bad)
+    const fn = body['function']
+    if (typeof fn !== 'string' || !(PROCESS_FUNCTIONS as readonly string[]).includes(fn)) return failure(400, 'unknown_function', `function must be one of: ${PROCESS_FUNCTIONS.join(', ')}`)
+    if (fn === 'list_processes') return { status: 200, body: { status: 'ok', function: fn, result: listProcesses() } }
+    const id = body['run_id']
+    if (!isRunId(id)) return failure(400, 'bad_request', 'run_id must be 1 to 128 characters of letters, digits and . _ : @ -')
+    const bc = validCreate(body)
+    if (bc) return failure(400, 'bad_request', bc)
+    const conceptId = body['concept_id']
+    const stepId = body['step_id']
+    if (fn === 'load_process' && typeof conceptId !== 'string') return failure(400, 'bad_request', 'load_process needs concept_id, a string')
+    if (fn === 'complete_step' && typeof stepId !== 'string') return failure(400, 'bad_request', 'complete_step needs step_id, a string')
+    return inTurn(id, async () => {
+      const made = await runFor(id, body)
+      if ('status' in made && 'body' in made) return made
+      const { run, created } = made
+      try {
+        let result: unknown
+        if (fn === 'load_process') result = loadProcess(conceptId as string, run.taskGraph)
+        else if (fn === 'complete_step') result = completeStep(stepId as string, run.taskGraph)
+        else result = getCurrentStep(run.taskGraph)
+        if (fn !== 'get_current_step') await runs.save(run)
+        return { status: 200, body: { status: 'ok', run_id: id, created, function: fn, result } }
+      } catch (error) {
+        runs.discard(id)
+        // what Python raises: ProcessConceptNotFoundError (a KeyError) for an unknown concept, ValueError for a bad step
+        if (error instanceof ProcessConceptNotFoundError) return failure(404, 'unknown_concept', error.message)
+        if (error instanceof ProcessValueError) return failure(422, 'bad_step', error.message)
+        return failure(422, 'node_failed', error instanceof Error ? `${error.name}: ${error.message}` : String(error))
+      }
+    })
+  }
+
   /** `path` is the part after /v1/harness/. */
   async function handle(method: string, path: string, text: () => Promise<string | undefined>): Promise<Reply> {
     const runMatch = /^runs\/([^/]+)$/.exec(path)
@@ -246,9 +290,9 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
       if (method === 'DELETE') return deleteRun(id)
       return failure(405, 'method', 'GET or DELETE a run')
     }
-    const post: Record<string, (body: Record<string, unknown>) => Promise<Reply>> = { runs: createRun, node: runNode, 'action-gate': actionGate }
+    const post: Record<string, (body: Record<string, unknown>) => Promise<Reply>> = { runs: createRun, node: runNode, 'action-gate': actionGate, process: processHelper }
     const handler = post[path]
-    if (!handler) return failure(404, 'not_found', 'there is /v1/harness/runs, runs/<id>, node and action-gate')
+    if (!handler) return failure(404, 'not_found', 'there is /v1/harness/runs, runs/<id>, node, action-gate and process')
     if (method !== 'POST') return failure(405, 'method', 'POST here')
     const raw = await text()
     if (raw === undefined) return failure(413, 'too_large', 'the request is too large')

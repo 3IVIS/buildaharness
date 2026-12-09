@@ -450,6 +450,53 @@ export function loadProcessConcept(conceptId: string, taskGraph: TaskGraph, regi
   return { concept_id: conceptId, seeded_steps: concept.steps.length }
 }
 
+// The agent-driven process helpers (Python harness/process_tools.py), served by the node service (`POST /v1/harness/process`).
+
+/** The first actionable step as `get_current_step` gives it, or null. */
+export interface ProcessStep {
+  id: string
+  description: string
+  risk_level: string
+  expected_tools: string[]
+  success_criteria: string[]
+}
+
+/** A helper failed as Python's raised: `ValueError` (a step that does not exist or is already COMPLETE). */
+export class ProcessValueError extends Error {
+  override name = 'ValueError'
+}
+
+/** Python `list_processes(registry)`: summary of every concept, sorted by id. */
+export function listProcesses(registry: ProcessRegistry = DEFAULT_REGISTRY): { id: string; name: string; description: string; step_count: number }[] {
+  return registry.listAvailable().map((id) => {
+    const concept = registry.load(id)
+    return { id: concept.id, name: concept.name, description: concept.description, step_count: concept.steps.length }
+  })
+}
+
+/** Python `get_current_step(task_graph)`: the next unblocked PENDING task, or null. */
+export function getCurrentStep(taskGraph: TaskGraph): ProcessStep | null {
+  const task = taskGraph.selectUnblockedLeaf()
+  if (task === null) return null
+  return { id: task.id, description: task.description, risk_level: task.risk_level, expected_tools: [], success_criteria: [] }
+}
+
+/** Python `load_process(concept_id, task_graph, registry)`: seeds the graph unless the concept's tasks are there (idempotent). Throws ProcessConceptNotFoundError for an unknown concept. */
+export function loadProcess(conceptId: string, taskGraph: TaskGraph, registry: ProcessRegistry = DEFAULT_REGISTRY): { concept_id: string; seeded_steps: number; first_step: ProcessStep | null } {
+  const { concept_id, seeded_steps } = loadProcessConcept(conceptId, taskGraph, registry)
+  return { concept_id, seeded_steps, first_step: getCurrentStep(taskGraph) }
+}
+
+/** Python `complete_step(step_id, task_graph)`: marks one task COMPLETE and returns the next step. Throws ProcessValueError for an unknown or already COMPLETE step. */
+export function completeStep(stepId: string, taskGraph: TaskGraph): { completed: string; next_step: ProcessStep | null } {
+  const task = taskGraph.tasks.find((t: Task) => t.id === stepId)
+  if (task === undefined) throw new ProcessValueError(`step_id ${pyRepr(stepId)} not found in task graph`)
+  if (task.status === 'COMPLETE') throw new ProcessValueError(`step_id ${pyRepr(stepId)} is already COMPLETE`)
+  task.status = 'COMPLETE'
+  taskGraph.changed = true
+  return { completed: stepId, next_step: getCurrentStep(taskGraph) }
+}
+
 function processConceptNode(c: Ctx): void {
   const conceptId = cget(c.cfg, 'concept_id', '')
   c.run.processConceptId = conceptId as string
