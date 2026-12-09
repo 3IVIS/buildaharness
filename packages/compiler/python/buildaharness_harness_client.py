@@ -69,13 +69,23 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedire
 # ─── The run id ──────────────────────────────────────────────────────────────
 
 _current: contextvars.ContextVar[str | None] = contextvars.ContextVar("_harness_run_id", default=None)
+_job: contextvars.ContextVar[str | None] = contextvars.ContextVar("_harness_job_run_id", default=None)
 _latest: str | None = None
+
+
+def use_run_id(run_id: str | None) -> None:
+    """For a host that runs many flows in one process (the web adapter): the run id every run started from this context
+    gets, unless HARNESS_RUN_ID is set. A job's id here keeps its run the same across a pause and a resume, where a
+    process-wide HARNESS_RUN_ID could not (it would be every job's)."""
+    if run_id is not None and not _RUN_ID.match(run_id):
+        raise HarnessServiceError(f"the harness run id {run_id!r} is not valid")
+    _job.set(run_id)
 
 
 def new_run() -> str:
     """A run starts: its id is HARNESS_RUN_ID, or a new one."""
     global _latest
-    run_id = os.environ.get("HARNESS_RUN_ID") or uuid.uuid4().hex
+    run_id = os.environ.get("HARNESS_RUN_ID") or _job.get() or uuid.uuid4().hex
     _current.set(run_id)
     _latest = run_id
     return run_id

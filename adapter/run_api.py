@@ -50,7 +50,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from auth import current_user
 from capability_manifest import required_capabilities
-from compiler import compile_crewai, compile_langgraph, compile_maf, compile_mastra, safe_id
+from compiler import (
+    compile_crewai,
+    compile_langgraph,
+    compile_maf,
+    compile_mastra,
+    harness_nodes_mode,
+    prepare_service_mode,
+    safe_id,
+)
 from db import DATABASE_URL, Flow, Job, User, get_session
 from flow_modules import ModuleNotAllowedError, allowed_modules, require_listed_modules
 from org_context import Org
@@ -156,6 +164,33 @@ JobStatus = Literal["queued", "running", "paused", "done", "error"]
 class RunRequest(BaseModel):
     spec: dict
     inputs: dict = {}  # user-supplied initial state values; merged over schema defaults
+    # Where the harness canvas nodes of a LangGraph, CrewAI or MAF flow run: "local" (the in-process harness package) or
+    # "service" (the node service). Unset: HARNESS_NODES_MODE, else "local".
+    harness_nodes: str | None = None
+
+
+def _service_run(job_id: str, harness_nodes: str | None, attempt: int = 0) -> str:
+    """The harness mode of a run, and in service mode what the run needs before its code is compiled and run: the
+    client module importable, the node service's address and secret (NODE_SERVICE_URL, NODE_SERVICE_SECRET, read from
+    the environment by the client), and the id of the harness run: the job's id, so that the run can be found from the
+    job.
+
+    A LangGraph flow carries its run id in its checkpointed state, so a resume continues the same run. A Microsoft
+    Agent Framework resume runs the flow again from the start, and in-process that builds a fresh harness state; the
+    same here: `attempt` (the number of answers given so far) gives each re-run its own run, ``<job>.r<attempt>``, so
+    that the nodes that already ran do not add their evidence a second time to the run of the attempt before."""
+    mode = harness_nodes_mode(harness_nodes)
+    if mode == "service":
+        if not os.getenv("NODE_SERVICE_URL") or not os.getenv("NODE_SERVICE_SECRET"):
+            raise RuntimeError(
+                "harness_nodes 'service' needs NODE_SERVICE_URL and NODE_SERVICE_SECRET in the adapter's environment "
+                "(docker compose --profile node-service up)."
+            )
+        prepare_service_mode()
+        import buildaharness_harness_client as _client
+
+        _client.use_run_id(job_id if attempt == 0 else f"{job_id}.r{attempt}")
+    return mode
 
 
 class ResumeRequest(BaseModel):
@@ -671,7 +706,9 @@ async def _subflow(job_id: str, flow_ref: str, org_id: str | None, db: AsyncSess
     return flow
 
 
-async def _crewai_subflows(job_id: str, spec: dict, org_id: str | None) -> dict[str, str]:
+async def _crewai_subflows(
+    job_id: str, spec: dict, org_id: str | None, harness_nodes: str | None = None
+) -> dict[str, str]:
     """The CrewAI export of every flow that spec's subgraphs name, and theirs, from the saved flows of the job's owner.
 
     Each is checked like the flow of the run: a module that is not listed fails the run. A flow that is not found is
@@ -692,13 +729,15 @@ async def _crewai_subflows(job_id: str, spec: dict, org_id: str | None) -> dict[
             child = flow.current_spec
             _validate_spec(child)
             require_listed_modules(child)
-            exports[ref], _ = await asyncio.to_thread(compile_crewai, child)
+            exports[ref], _ = await asyncio.to_thread(compile_crewai, child, harness_nodes)
             pending.extend(_subgraph_refs(child))
     return exports
 
 
 @_lf_observe(name="crewai-flow-run", as_type="chain")
-async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs: dict | None = None) -> None:
+async def _run_crewai(
+    job_id: str, spec: dict, org_id: str | None = None, inputs: dict | None = None, harness_nodes: str | None = None
+) -> None:
     async with _job_session() as db:
         await _job_update(job_id, db, status="running", started_at=datetime.now(UTC))
         trace_id, trace_url = _lf_trace_info()
@@ -708,8 +747,9 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
     writes: list = []  # node events scheduled by task callbacks
     try:
         require_listed_modules(spec)
-        code, warnings = await asyncio.to_thread(compile_crewai, spec)
-        namespace: dict = {"_inputs": inputs or {}, "_subflows": await _crewai_subflows(job_id, spec, org_id)}
+        mode = _service_run(job_id, harness_nodes)
+        code, warnings = await asyncio.to_thread(compile_crewai, spec, mode)
+        namespace: dict = {"_inputs": inputs or {}, "_subflows": await _crewai_subflows(job_id, spec, org_id, mode)}
         exec(compile(code, "<crewai_generated>", "exec"), namespace)
 
         crew = namespace.get("crew")
@@ -847,7 +887,9 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
 
 
 @_lf_observe(name="maf-flow-run", as_type="chain")
-async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: dict | None = None) -> None:
+async def _run_maf(
+    job_id: str, spec: dict, org_id: str | None = None, inputs: dict | None = None, harness_nodes: str | None = None
+) -> None:
     async with _job_session() as db:
         await _job_update(job_id, db, status="running", started_at=datetime.now(UTC))
         trace_id, trace_url = _lf_trace_info()
@@ -856,7 +898,8 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
 
     try:
         require_listed_modules(spec)
-        code, warnings = await asyncio.to_thread(compile_maf, spec)
+        mode = _service_run(job_id, harness_nodes)
+        code, warnings = await asyncio.to_thread(compile_maf, spec, mode)
         namespace: dict = {}
         exec(compile(code, "<maf_generated>", "exec"), namespace)
 
@@ -902,7 +945,7 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
             if pause_cls and isinstance(exc, pause_cls):
                 # Kept before the job shows as paused, so a resume cannot arrive ahead of it.
                 _maf_runtime_state[job_id] = {"namespace": namespace, "spec": spec}
-                await _pause_maf(job_id, exc, inputs or {}, {})
+                await _pause_maf(job_id, exc, inputs or {}, {}, mode)
                 return
             raise
 
@@ -934,7 +977,9 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
 _maf_runtime_state: dict[str, dict] = {}
 
 
-async def _pause_maf(job_id: str, pause: Any, inputs: dict, answers: dict[str, list]) -> None:
+async def _pause_maf(
+    job_id: str, pause: Any, inputs: dict, answers: dict[str, list], harness_nodes: str | None = None
+) -> None:
     """Mark a MAF job paused.
 
     A resume runs the flow again from the start, so the run's inputs and the answers given at earlier pauses are
@@ -951,7 +996,7 @@ async def _pause_maf(job_id: str, pause: Any, inputs: dict, answers: dict[str, l
                 "node_id": pause.node_id,
                 "prompt": pause.prompt,
                 "resume_schema_fields": pause.fields,
-                "_resume": {"inputs": inputs, "pause_answers": answers},
+                "_resume": {"inputs": inputs, "pause_answers": answers, "harness_nodes": harness_nodes},
             },
             ended_at=None,
         )
@@ -984,6 +1029,9 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
     try:
         stored = hitl_state_snap.get("_resume") or {}
         inputs: dict = stored.get("inputs") or {}
+        # The mode the run started in, so that a flow compiled again compiles the same (None: the environment's default)
+        attempts = sum(len(v) for v in (stored.get("pause_answers") or {}).values()) + 1
+        mode = _service_run(job_id, stored.get("harness_nodes"), attempts)
 
         # The flow the run was started with, when this process still holds it; the caller's copy otherwise.
         rt_state = _maf_runtime_state.get(job_id)
@@ -993,7 +1041,7 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
         else:
             run_spec = spec
             require_listed_modules(run_spec or {})
-            code, _ = await asyncio.to_thread(compile_maf, run_spec)
+            code, _ = await asyncio.to_thread(compile_maf, run_spec, mode)
             namespace = {}
             exec(compile(code, "<maf_generated_resume>", "exec"), namespace)
         run_flow_async = namespace.get("_run_flow_async")
@@ -1036,7 +1084,7 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
             if pause_cls and isinstance(exc, pause_cls):
                 # Chained HITL — pause again
                 _maf_runtime_state[job_id] = {"namespace": namespace, "spec": run_spec}
-                await _pause_maf(job_id, exc, inputs, answers)
+                await _pause_maf(job_id, exc, inputs, answers, mode)
                 return
             raise
 
@@ -1274,7 +1322,9 @@ def _is_interrupt(exc: Exception) -> bool:
 
 
 @_lf_observe(name="langgraph-flow-run", as_type="chain")
-async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inputs: dict | None = None) -> None:
+async def _run_langgraph(
+    job_id: str, spec: dict, org_id: str | None = None, inputs: dict | None = None, harness_nodes: str | None = None
+) -> None:
     async with _job_session() as db:
         await _job_update(job_id, db, status="running", started_at=datetime.now(UTC))
         trace_id, trace_url = _lf_trace_info()
@@ -1283,7 +1333,8 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
 
     try:
         require_listed_modules(spec)
-        code, warnings = await asyncio.to_thread(compile_langgraph, spec)
+        mode = _service_run(job_id, harness_nodes)
+        code, warnings = await asyncio.to_thread(compile_langgraph, spec, mode)
         namespace: dict = {}
         exec(compile(code, "<langgraph_generated>", "exec"), namespace)
 
@@ -1300,7 +1351,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
                         # outside the try: a refused module fails the run rather than leaving a stub in its place
                         require_listed_modules(_sub_flow.current_spec)
                         try:
-                            _sub_code, _ = await asyncio.to_thread(compile_langgraph, _sub_flow.current_spec)
+                            _sub_code, _ = await asyncio.to_thread(compile_langgraph, _sub_flow.current_spec, mode)
                             _sub_ns: dict = {}
                             exec(compile(_sub_code, f"<langgraph_{_flow_ref}>", "exec"), _sub_ns)
                             _sub_compiled = _sub_ns.get("compiled")
@@ -1575,6 +1626,10 @@ async def run_flow(
     spec = req.spec
     inputs = req.inputs  # user-supplied initial state values (e.g. {"topic": "photosynthesis"})
     _validate_spec(spec)
+    try:
+        harness_nodes_mode(req.harness_nodes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
     # P-PC — reject unknown process_concept_id early (INV-PC-04: hard error)
     harness_meta = spec.get("harness_meta") or {}
@@ -1615,13 +1670,13 @@ async def run_flow(
     await _jobs_create(job_id, str(user.id), runtime, db, org_id=org_id)
 
     if runtime == "langgraph":
-        background.add_task(_run_langgraph, job_id, spec, org_id, inputs)
+        background.add_task(_run_langgraph, job_id, spec, org_id, inputs, req.harness_nodes)
     elif runtime == "mastra":
         background.add_task(_run_mastra, job_id, spec, org_id, inputs)
     elif runtime == "microsoft_agent_framework":
-        background.add_task(_run_maf, job_id, spec, org_id, inputs)
+        background.add_task(_run_maf, job_id, spec, org_id, inputs, req.harness_nodes)
     else:
-        background.add_task(_run_crewai, job_id, spec, org_id, inputs)
+        background.add_task(_run_crewai, job_id, spec, org_id, inputs, req.harness_nodes)
 
     return {"job_id": job_id, "status": "queued", "runtime": runtime}
 

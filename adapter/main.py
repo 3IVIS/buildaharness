@@ -273,6 +273,8 @@ SUPPORTED_RUNTIMES = {
 
 class CompileRequest(BaseModel):
     spec: dict
+    # LangGraph, CrewAI, MAF: "local" or "service" (the harness nodes call the node service). Unset: HARNESS_NODES_MODE.
+    harness_nodes: str | None = None
 
 
 class CompileResponse(BaseModel):
@@ -339,7 +341,7 @@ async def compile_flow(
 
     if runtime == "crewai":
         try:
-            code, warnings = await asyncio.to_thread(compile_crewai, spec)
+            code, warnings = await asyncio.to_thread(compile_crewai, spec, req.harness_nodes)
         except CompilerUnavailableError:
             raise
         except Exception as exc:
@@ -357,7 +359,7 @@ async def compile_flow(
 
     if runtime == "langgraph":
         try:
-            code, warnings = await asyncio.to_thread(compile_langgraph, spec)
+            code, warnings = await asyncio.to_thread(compile_langgraph, spec, req.harness_nodes)
         except CompilerUnavailableError:
             raise
         except Exception as exc:
@@ -366,7 +368,7 @@ async def compile_flow(
 
     if runtime == "microsoft_agent_framework":
         try:
-            code, warnings = await asyncio.to_thread(compile_maf, spec)
+            code, warnings = await asyncio.to_thread(compile_maf, spec, req.harness_nodes)
         except CompilerUnavailableError:
             raise
         except Exception as exc:
