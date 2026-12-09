@@ -1,0 +1,12 @@
+{ "case_version": "0.1", "name": "memory on: a sure fact is kept, a medium one waits",
+  "config": { "features": { "memory": "on" } },
+  "model": [
+    { "when": { "system": "Decide what the message asks for" }, "reply": { "json": { "intent": "chat", "riskLevel": "LOW", "riskReason": "test", "requiresApproval": false,
+      "statesDurableFacts": [
+        { "text": "Likes science fiction", "durable": true, "confidence": "high" },
+        { "text": "Maybe reads on trains", "durable": true, "confidence": "medium" } ] } } },
+    { "when": { "system": "You help a person with their reading list" }, "reply": "Noted." }
+  ],
+  "steps": [ { "run": "ask", "input": { "message": "I like science fiction" } } ],
+  "expect": { "outcomes": [ { "status": "ok", "reply": "Noted.", "risk": "LOW", "approvalRequired": "false" } ],
+    "records": { "Likes science fiction": "durable", "Maybe reads on trains": "pending" } } }

@@ -1,0 +1,11 @@
+import { saves, type OpOutcome } from '@buildaharness/runtime'
+
+export interface Rated {
+  rating?: number
+}
+
+/** Give a book a rating from 1 to 5; the result is the rating kept. */
+export function rateBook<B extends Rated>(record: B, stars: number): OpOutcome<B, number> {
+  const rating = Math.min(5, Math.max(1, Math.round(stars)))
+  return saves({ ...record, rating }, rating)
+}

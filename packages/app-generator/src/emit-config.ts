@@ -152,10 +152,30 @@ function layersFile(m: Model, header: string): string {
   return assemble(header, code.toString(), [value(RT, 'createLayerSwitches'), value(RT, 'LayerSettingError'), type(RT, 'LayerRowBase'), type(RT, 'AppliedLayers'), type(RT, 'LayerChoices')])
 }
 
+/**
+ * The rules a generated test can check on its own: the first check of a rule that has no `if`, whose `when` names exact values (a list is
+ * its first word) and whose `missing` settings have no default (so the empty configuration leaves them unset). The patch is the `when`.
+ */
+function rulesTested(m: Model): { patch: Record<string, unknown>; message: string }[] {
+  const out: { patch: Record<string, unknown>; message: string }[] = []
+  for (const rule of m.d.config?.rules ?? []) {
+    const check = rule.checks.find((c) => c.if === undefined)
+    if (!check) continue
+    const patch: Record<string, unknown> = {}
+    for (const [key, match] of Object.entries(rule.when)) patch[key] = Array.isArray(match) ? match[0] : match
+    if (Object.values(patch).some((v) => v === true || v === undefined)) continue
+    if (check.missing.some((k) => m.d.settings[k]?.default !== undefined || k in patch)) continue
+    const message = check.message.replace(/\{(\w+)\}/g, (_, k: string) => String(patch[k] ?? `{${k}}`))
+    if (message.includes('{')) continue
+    out.push({ patch, message })
+  }
+  return out
+}
+
 function configTest(m: Model, header: string): string {
   const config = m.d.config!
   const code = new Lines()
-  const names = ['ENV_KEYS', 'SETTINGS_TABLE', 'envOverridesFrom', 'envVarFor', 'findInvalidNumericSettings']
+  const names = [...(rulesTested(m).length ? ['settings'] : []), 'ENV_KEYS', 'SETTINGS_TABLE', 'envOverridesFrom', 'envVarFor', 'findInvalidNumericSettings']
   code.push(`import { ${names.join(', ')} } from '../src/settings.js'`)
   if (config.layers) code.push("import { LAYER_SETTINGS, applyLayerSettings, findLayer, formatLayerListing } from '../src/layers.js'")
   code.push("import { describe, expect, it } from 'vitest'", '', "describe('the typed settings table', () => {")
@@ -169,6 +189,13 @@ function configTest(m: Model, header: string): string {
     code.push('', "  it('reads only the variables that are set', () => {", `    expect(envOverridesFrom({}, 'cli')).toEqual({})`, '  })')
   }
   code.push('', "  it('finds no bad number in an empty configuration', () => {", '    expect(findInvalidNumericSettings({} as never)).toEqual([])', '  })')
+  const ruled = rulesTested(m)
+  if (ruled.length) {
+    code.push('', "  it('refuses the combinations of the design\\'s config.rules with their message', () => {")
+    code.push('    const existing = settings.resolve({}, {}).config')
+    for (const r of ruled) code.push(`    expect(() => settings.validate(${lit(r.patch)} as never, existing)).toThrow(${str(r.message)})`)
+    code.push('  })')
+  }
   code.push('})')
   if (config.layers) {
     const row = config.layers.rows.find((r) => r.flag)

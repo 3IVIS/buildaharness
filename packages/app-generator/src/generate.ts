@@ -183,7 +183,10 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   for (const f of textsFiles(d, header)) add(f.path, f.content)
   for (const f of writePartFiles(d, header)) add(f.path, f.content)
   at = 'record_ops'
-  for (const f of recordOpsFiles(d, header, catalogue)) add(f.path, f.content)
+  for (const f of recordOpsFiles(d, header, catalogue)) {
+    add(f.path, f.content)
+    if (f.yours) files[files.length - 1]!.yours = true
+  }
   at = 'turn'
   for (const f of turnFiles(d, header)) add(f.path, f.content)
   at = 'judges'
