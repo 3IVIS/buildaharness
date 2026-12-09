@@ -908,7 +908,7 @@ jobs:
           cd adapter && pytest -v \
             tests/test_generated_code_parses.py tests/test_generated_conditions.py tests/test_generated_crewai_debate.py \
             tests/test_generated_crewai_loops.py tests/test_generated_crewai.py tests/test_generated_crewai_subgraph.py \
-            tests/test_generated_harness_export.py tests/test_generated_harness_export_service.py tests/test_generated_langgraph.py tests/test_generated_mastra_loops.py \
+            tests/test_generated_harness_export_service.py tests/test_generated_langgraph.py tests/test_generated_mastra_loops.py \
             tests/test_generated_mastra_maf.py tests/test_generated_mastra_state.py \
             tests/test_harness_integration_CR.py tests/test_harness_integration_LG.py tests/test_harness_integration_MAF.py \
             tests/test_harness_integration_MA.py tests/test_harness_compiled_nodes_on_runtime_state.py tests/test_harness_e2e.py \
@@ -962,8 +962,7 @@ jobs:
         run: npm ci && npm run build
       - name: The suites, default mode, harness package absent
         run: |
-          # not listed: test_generated_harness_export (its package-free rewrite, test_generated_harness_export_service, is),
-          # test_harness_compiled_nodes_on_runtime_state, test_harness_e2e (they
+          # not listed: test_harness_compiled_nodes_on_runtime_state, test_harness_e2e (they
           # need the package; ABSENT_NEEDS_HARNESS in adapter/tests/service_mode.py gives the reason of each). Named
           # files are not left out by that list, a directory run is.
           cd adapter && pytest -v \
