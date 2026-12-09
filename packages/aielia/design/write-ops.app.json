@@ -1,0 +1,62 @@
+{
+  "design_version": "0.1",
+  "identity": { "id": "write-ops", "name": "Aielia Write operations", "version": "0.1.0", "envPrefix": "WRITEOPS" },
+  "settings": {},
+  "actions": {},
+  "record_ops": {
+    "setCommentState": {
+      "description": "The writer marks a comment open, addressed or dismissed.",
+      "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+      "config": { "kind": "patch_item", "list": ["meta", "comments"], "set": { "state": { "arg": 1 } }, "missing": "No comment {id}." },
+      "args": [{ "name": "commentId", "type": "string" }, { "name": "state", "type": "string", "enum": ["open", "addressed", "dismissed"] }]
+    },
+    "setScratchpad": {
+      "description": "The scratchpad: the writer's free notes, kept as one block of text.",
+      "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+      "config": { "kind": "set_field", "path": ["meta", "scratchpad"], "arg": 0 },
+      "args": [{ "name": "text", "type": "string" }]
+    },
+    "setSectionPurpose": {
+      "description": "The one-line purpose the outline shows under a section. An empty text removes it.",
+      "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+      "config": { "kind": "patch_item", "list": ["meta", "sections"], "set": { "purpose": { "arg": 1, "blankIsUndefined": true } }, "missing": "No section {id}." },
+      "args": [{ "name": "sectionId", "type": "string" }, { "name": "purpose", "type": "string" }]
+    },
+    "deleteComment": {
+      "description": "Removes a comment, and takes its id out of what the other comments conflict with.",
+      "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+      "config": { "kind": "remove_item", "list": ["meta", "comments"], "refs": "conflictsWith" },
+      "args": [{ "name": "commentId", "type": "string" }]
+    },
+    "deleteIdea": {
+      "description": "Removes an idea.",
+      "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+      "config": { "kind": "remove_item", "list": ["meta", "ideas"] },
+      "args": [{ "name": "ideaId", "type": "string" }]
+    },
+    "confirmClaim": {
+      "description": "The writer confirms a claim (and may change its kind). A confirmed claim is matched first on re-extraction and never dropped silently.",
+      "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+      "config": {
+        "kind": "patch_item",
+        "list": ["meta", "claims"],
+        "missing": "No claim {id}.",
+        "set": { "confirmed": { "value": true }, "needsRecheck": { "unset": true }, "kind": { "arg": 1, "orItem": "kind" }, "author": { "mapItem": "author", "map": { "model": "mixed" } } }
+      },
+      "args": [{ "name": "claimId", "type": "string" }, { "name": "kind", "type": "string", "enum": ["factual", "opinion", "framing"], "optional": true }]
+    },
+    "setLookup": {
+      "description": "Keeps the last search for a source of a claim that found none, so the page can say so.",
+      "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+      "config": { "kind": "patch_item", "list": ["meta", "claims"], "set": { "lookup": { "object": { "at": { "now": true }, "claimText": { "item": "quote" }, "outcome": { "arg": 1 }, "tried": { "arg": 2 } } } } },
+      "args": [{ "name": "claimId", "type": "string" }, { "name": "outcome", "type": "string", "enum": ["no_results", "none_supported", "unavailable"] }, { "name": "tried", "type": "string_list" }]
+    },
+    "getVersion": {
+      "description": "One saved version by its index.",
+      "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+      "config": { "kind": "pick_index", "list": ["snapshots"], "missing": "No version {index}." },
+      "args": [{ "name": "index", "type": "number" }],
+      "result": "record"
+    }
+  }
+}

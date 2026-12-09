@@ -8618,6 +8618,159 @@
             "pattern": "^[a-z][a-zA-Z0-9_]*$"
           }
         },
+        "app_modules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Relative to the project, ending `.ts` (`src/app/article-ops.ts`). The generator never writes it."
+              },
+              "exports": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "description": "What the module exports that the design may use."
+              }
+            },
+            "required": [
+              "path",
+              "exports"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+          },
+          "description": "Hand-written modules whose exports `record_ops` may call."
+        },
+        "record_ops": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "fn": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A part of the catalogue (`parts.article_ops`)."
+                      },
+                      "export": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "One of the part's exports (an operation the catalogue describes)."
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "export"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "module": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                        "description": "An app module of `app_modules`."
+                      },
+                      "export": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "One of the module's declared exports."
+                      }
+                    },
+                    "required": [
+                      "module",
+                      "export"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "config": {
+                "type": "object",
+                "additionalProperties": {},
+                "description": "The data the function is built from (for `declaredOp`: the declared operation)."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "string_list"
+                      ],
+                      "description": "`string_list` is a list of texts."
+                    },
+                    "enum": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1,
+                      "description": "A string argument that is one of these."
+                    },
+                    "optional": {
+                      "type": "boolean",
+                      "description": "The argument may be left out."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index)."
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "string",
+                  "number",
+                  "boolean",
+                  "record"
+                ],
+                "description": "What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record."
+              }
+            },
+            "required": [
+              "description",
+              "fn"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+          },
+          "description": "Operations on a stored record, each a function reference with declared arguments: the generator writes the typed table and the methods (src/record-ops.ts)."
+        },
         "custom_actions": {
           "type": "object",
           "additionalProperties": {

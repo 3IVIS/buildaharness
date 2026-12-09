@@ -763,13 +763,13 @@ Operations that load a record by id, compute a change from it and (usually) save
 | `createRecordOps` | The methods of a table of operations over a record store; each takes the id first, then the entry's own arguments, and gives its result. |  | none |
 | `saves` | An outcome that saves a record and gives a result. | record: any, result: any | none |
 | `gives` | An outcome that saves nothing and gives a result. | result: any | none |
-| `declaredOp` | An operation written as data, for the same table: set_field puts an argument at a path of the record; patch_item finds the item whose id is the first argument in the list at a path, sets the named fields (from an argument, trimmed to undefined when blank, or a fixed value) and throws the declared missing text when there is no such item. Both save and give no result. | spec: any | none |
+| `declaredOp` | An operation written as data, for the same table: set_field puts an argument at a path of the record; patch_item finds the item whose id is the first argument in the list at a path, sets the named fields (from an argument, trimmed to undefined when blank, or a fixed value) and throws the declared missing text when there is no such item. remove_item takes the item with that id out of the list (and, with refs, out of the id lists the others keep); pick_index gives the entry at an index, saving nothing. The first three save and give no result. A design names it as the `fn` of a `record_ops` entry, with the declared operation as `config`. | spec: any | none |
 
 ### Usage note
 
 `createRecordOps(port, table)` turns a table of operations into methods. `port` is `{ get(id), save(id, record) }` (get throws when there is no record); each table entry is `(record, ...args) => saves(newRecord, result) | gives(result)` (it may be async and may throw). The method is `(id, ...args) => Promise<result>`: load, compute, save only when the outcome has a record to save, give the result. Typed from the table (`RecordOps`), so an operation's argument list and result type are those of its entry. Used for the get-compute-save family of an article service (set a review, add or remove a link, edit a comment, a source or an idea, the scratchpad, the brief, publish).
 
-`declaredOp(spec)` writes an entry as data instead of a function: `{ kind: 'set_field', path, arg }` puts the argument at `arg` at a path of the record (`['meta', 'scratchpad']`); `{ kind: 'patch_item', list, set, missing }` finds the item whose `id` is the first argument in the list at `list`, sets each named field (from an argument, `blankIsUndefined` trims to undefined, or a fixed `value`) and throws `missing` (`{id}` replaced) when there is no such item. Both save and give no result. Everything off the path is shared with the old record, not copied. Entries that compute something else stay functions in the same table.
+`declaredOp(spec)` writes an entry as data instead of a function: `{ kind: 'set_field', path, arg }` puts the argument at `arg` at a path of the record (`['meta', 'scratchpad']`); `{ kind: 'patch_item', list, set, missing }` finds the item whose `id` is the first argument in the list at `list`, sets each named field (from an argument, `blankIsUndefined` trims to undefined, or a fixed `value`) and throws `missing` (`{id}` replaced) when there is no such item. `{ kind: 'remove_item', list, refs? }` takes the item with that id out of the list (and, with `refs`, out of the id lists the others keep in that field); `{ kind: 'pick_index', list, missing }` gives the entry at the index that is the first argument and saves nothing. A field may also come from `{ unset: true }` (undefined: JSON cannot say it), `{ now: true }`, `{ item }`, `{ mapItem, map }` or `{ object }`. The first three kinds save and give no result. Everything off the path is shared with the old record, not copied. Entries that compute something else stay functions in the same table. A design declares such entries as `record_ops` (`fn: { part: 'parts.article_ops', export: 'declaredOp' }`, `config`: the spec) and the generator writes the typed table.
 
 ## parts.ask_and_apply
 
@@ -7172,8 +7172,8 @@ Stages a proposal from a tool server in its own process as a pending-action file
 
 Finds the calls of a model reply that must be staged for approval instead of run: a table of staging tools in lookup order (the first one proposed wins and the rest of the reply is not run), refusals before staging, rejections the model can correct, and adoption of a call a backend already staged.
 
-- **Import:** `@buildaharness/runtime`: `stageProposedCalls`, `shellApprovalReason`, `unreadWriteRefusal`
-- **Types:** `StagedProposal`, `StagingTool`, `StageCallsPorts`
+- **Import:** `@buildaharness/runtime`: `stageProposedCalls`, `shellApprovalReason`, `unreadWriteRefusal`, `adoptStagedCall`, `describeStagedResult`
+- **Types:** `StagedProposal`, `StagingTool`, `StageCallsPorts`, `StagedReasons`
 - **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: whatever the app's staging tools record as a pending action
 - **Ports it needs:** `ports` (StageCallsPorts, required): What the app stages and how a staged call reads: its tools and its pending-action words.
 - **Failure:** reports. A tool that is proposed but not configured, and a failing `describe`, throw. A refusal or a throw from `execute` is a rejection the model sees. Statuses: `paused`, `rejected`.
@@ -7185,6 +7185,8 @@ Finds the calls of a model reply that must be staged for approval instead of run
 | `stageProposedCalls` | Stage the first staging call in the reply. Gives paused, rejected or nothing. |  | kind?: "paused" \| "rejected" |
 | `shellApprovalReason` | The approval prompt for a proposed shell command; a command that names a path outside its working directory carries the extra warning. | command: string, cwd: string, mayLeaveWorkspace: boolean | string |
 | `unreadWriteRefusal` | The tool error for a write over an existing file this conversation has not read, or nothing when the write may go ahead. | input: object | string |
+| `adoptStagedCall` | Reads a call a backend already staged ({ id, kind, ...payload }) into the paused result; a kind the table does not know becomes the fallback kind. | fallbackKind: string | kind?: "needs_approval", reason?: string, pendingActionId?: string, pendingActionKind?: string |
+| `describeStagedResult` | The proposal (id, kind, reason) of a staged result of one kind, with the reason read from the same table as adoptStagedCall. | kind: string | id?: string, kind?: string, reason?: string |
 
 ### Usage note
 
