@@ -11,7 +11,7 @@ import { stagePendingAction, loadPendingAction } from './file-tools.js'
 import type { SendEmail } from './email.js'
 import { listUndoLogEntries } from './action-snapshot.js'
 import { SCHOOL_DATES_BATCH_FIXTURE, fixtureUserMessage, fixtureStructuredResponses, fixtureWebSearch } from './batch-research-fixtures.js'
-import { classifyRiskLexical } from './risk-classifier.js'
+import { scriptedRisk } from './scripted-llm-client.js'
 import { decompositionEnabled } from './turn-interpreter.js'
 import { suggestionLanguage } from './next-step-proposer.js'
 
@@ -72,7 +72,7 @@ function looksTrivial(message: string): boolean {
  */
 function deriveTurnIntentJSON(messages: ChatMessage[], override?: Record<string, unknown>): string {
   const userContent = messages.find((m) => m.role === 'user')?.content ?? ''
-  const risk = classifyRiskLexical(userContent)
+  const risk = scriptedRisk(userContent)
   const isReminderRequest = risk.reason.includes('reminder')
   const isBulkReminderRequest = isReminderRequest && risk.requiresApproval
   const base = {

@@ -21,7 +21,7 @@ export interface PlanTaskRecord {
    * Per-task risk, attached at plan-creation time (see plan-builder.ts's buildPlanFromTemplate)
    * instead of re-derived from the description text on every resume. Optional only for backward
    * compatibility with a plan persisted before this field existed — assistant.ts's
-   * toHarnessTasks falls back to the lexical planTaskRiskLevel/classifyRisk for those.
+   * toHarnessTasks treats those as HIGH (planTaskRiskLevel).
    */
   riskLevel?: 'LOW' | 'MEDIUM' | 'HIGH'
   /**

@@ -283,17 +283,17 @@ const HEALTH_OR_DIETARY_MARKERS = compilePerLanguage('healthOrDietaryMarkers')
 
 // A genuine reminder-request clause of its own (remind me/set a reminder/create an event) means
 // the raw message is a to-do PLUS an unrelated fact, not just a reworded fact — see
-// looksLikeDurableFact's call site below for why this matters. Reads risk-classifier.ts's own
-// reminderPattern straight from risk-patterns.json (same plain-JSON-read approach as
+// looksLikeDurableFact's call site below for why this matters. Reads the reminder-request
+// reminderPattern straight from reminder-patterns.json (same plain-JSON-read approach as
 // FACT_MARKERS/HEALTH_OR_DIETARY_MARKERS/INJECTION_PATTERNS above) rather than a hand-copied
-// regex literal — this used to be a third hand-synced copy of the pattern (see risk-classifier.ts's
+// regex literal — this used to be a third hand-synced copy of the pattern (see reminder-tools.ts's
 // own comment on reminderPattern, which reminder-tools.ts already avoided by importing the compiled
 // module directly); this file can't import that compiled module (it's a standalone script copied
 // verbatim to dist, not bundled through the TS build), but a plain JSON read has no such barrier,
 // so it no longer needs one either.
-const riskPatternsData = JSON.parse(readFileSync(join(__dirname, '../lexical/patterns/risk-patterns.json'), 'utf8'))
+const reminderPatternsData = JSON.parse(readFileSync(join(__dirname, '../lexical/patterns/reminder-patterns.json'), 'utf8'))
 const REMINDER_REQUEST_MARKER = new RegExp(
-  Object.values(riskPatternsData)
+  Object.values(reminderPatternsData)
     .map((lang) => lang.reminderPattern.source)
     .join('|'),
   'i',
@@ -304,7 +304,7 @@ const REMINDER_REQUEST_MARKER = new RegExp(
 // value means none off. This script honours `fact-markers` (the reminder fact-vs-to-do guard and its
 // reminder-request clause) and `injection` (the regex on fetched pages). `let`, not `const`: the
 // self-test below exercises the patterns themselves and switches them on for its own run.
-const ALL_LEXICAL_FAMILIES = ['fact-markers', 'coding-fact', 'injection', 'enumeration', 'risk', 'task-cancel', 'plan-mode', 'batch-list', 'tool-yield', 'template-keywords']
+const ALL_LEXICAL_FAMILIES = ['fact-markers', 'coding-fact', 'injection', 'enumeration', 'task-cancel', 'plan-mode', 'batch-list', 'tool-yield', 'template-keywords']
 let LEXICAL_OFF_FAMILIES =
   process.env.ASSISTANT_LEXICAL_RESOLVED_OFF === undefined
     ? new Set(ALL_LEXICAL_FAMILIES)
@@ -644,7 +644,7 @@ async function selfTest() {
     if (!looksLikeDurableFact(pureFactStatement) || REMINDER_REQUEST_MARKER.test(pureFactStatement)) {
       throw new Error('a pure fact statement with no reminder request should still be treated as fact-only')
     }
-    // REMINDER_REQUEST_MARKER now reads risk-patterns.json directly (see the const's own comment
+    // REMINDER_REQUEST_MARKER now reads reminder-patterns.json directly (see the const's own comment
     // above) instead of a hand-copied English-only literal — confirm the "zh" reminderPattern
     // content it picked up actually matches.
     if (!REMINDER_REQUEST_MARKER.test('提醒我明天打电话给牙医')) {

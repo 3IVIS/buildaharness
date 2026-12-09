@@ -1,6 +1,5 @@
 import type { Task } from '@buildaharness/harness'
 import { toTaskList, toTaskRiskLevel as sharedTaskRiskLevel } from '@buildaharness/runtime'
-import { classifyRisk } from './risk-classifier.js'
 import type { TurnIntentClassification } from './turn-intent-classifier.js'
 
 /**
@@ -21,7 +20,7 @@ import type { TurnIntentClassification } from './turn-intent-classifier.js'
  * `fallbackRiskLevel` (one flat level, or a per-task function keyed off description) is only
  * consulted when a task has no `riskLevel` of its own — the single-task path (never has one,
  * always uses the flat turn-level classification.riskLevel) and a plan persisted before this
- * field existed (falls back to lexical planTaskRiskLevel/classifyRisk, exactly as every task
+ * field existed (falls back to planTaskRiskLevel (HIGH), exactly as every task
  * used to unconditionally).
  */
 export function toHarnessTasks(
@@ -44,7 +43,10 @@ export function toTaskRiskLevel(riskLevel: TurnIntentClassification['riskLevel']
   return sharedTaskRiskLevel(riskLevel)
 }
 
-/** Lexical fallback for a durable plan's steps that were persisted before per-task riskLevel existed (see toHarnessTasks) — reuses classifyRisk's own keyword patterns against each step's own description. */
-export function planTaskRiskLevel(description: string): Task['risk_level'] {
-  return classifyRisk(description).riskLevel
+/**
+ * Risk of a durable plan's step that was persisted before per-task riskLevel existed (see toHarnessTasks). No keyword guess is made
+ * (the lexical risk check was removed 2026-12-09): such a step is treated like any unknown risk, HIGH, so it stays approval-gated.
+ */
+export function planTaskRiskLevel(_description: string): Task['risk_level'] {
+  return toTaskRiskLevel('UNKNOWN')
 }

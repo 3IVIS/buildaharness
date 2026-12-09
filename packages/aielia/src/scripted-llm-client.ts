@@ -1,5 +1,4 @@
 import { createScriptedClient, type ChatMessage, type ILLMClient, type LLMStructuredResponse } from '@buildaharness/runtime'
-import { classifyRiskLexical } from './risk-classifier.js'
 
 /**
  * A deterministic, network-free {@link ILLMClient} for tests and demos — the one publicly
@@ -83,6 +82,23 @@ export const SIDE_CALL_MARKERS: Array<[string, string]> = [
   ['You critique one proposed harness change', '{"verdict":"reject","reasons":["inert"]}'],
 ]
 
+/**
+ * A test double for the classifier model's risk answer, NOT a production check (the lexical risk classifier was removed 2026-12-09):
+ * a state-changing verb reads HIGH (approval required), a reminder or a booking MEDIUM (approval only when a reminder lists several), anything else LOW.
+ */
+export function scriptedRisk(message: string): { riskLevel: 'LOW' | 'MEDIUM' | 'HIGH'; requiresApproval: boolean; reason: string } {
+  const text = message.toLowerCase().replace(/[^a-z ]/g, ' ')
+  const words = new Set(text.split(' ').filter(Boolean))
+  const has = (...w: string[]): boolean => w.some((x) => words.has(x))
+  if (has('send', 'email')) return { riskLevel: 'HIGH', requiresApproval: true, reason: "Request sends a message on the user's behalf." }
+  if (has('delete', 'remove', 'wipe', 'pay', 'purchase', 'buy', 'publish', 'cancel')) return { riskLevel: 'HIGH', requiresApproval: true, reason: 'scripted: state-changing request' }
+  if (text.includes('remind')) return { riskLevel: 'MEDIUM', requiresApproval: message.includes(',') && words.has('and'), reason: 'scripted: reminder request' }
+  if (text.trim().startsWith('please schedule') || text.trim().startsWith('please book') || text.includes('book the ') || text.includes('book a ')) {
+    return { riskLevel: 'MEDIUM', requiresApproval: false, reason: 'Request books or schedules something.' }
+  }
+  return { riskLevel: 'LOW', requiresApproval: false, reason: 'scripted: no risk judgment' }
+}
+
 /** The phrase that opens `turn-intent-classifier.ts`'s system prompt — stable, and how every scripted client tells that mandatory call apart from a real tool-loop call. */
 const TURN_INTENT_MARKER = ' independent judgments'
 
@@ -92,15 +108,14 @@ function isTurnIntentRequest(messages: ChatMessage[]): boolean {
 
 /**
  * The deterministic stand-in for what a real model would return for `classifyTurnIntent` —
- * risk comes from the same lexical `classifyRisk` the real fallback path uses; everything else
- * is inert (not trivial, not a reminder, no decomposition, no plan template) unless `override`
+ * everything is inert (risk LOW, no keyword judgment) (not trivial, not a reminder, no decomposition, no plan template) unless `override`
  * says otherwise. `isTrivial` defaults to `false` so a scripted turn actually exercises the
  * harness loop (the interesting case for one-loop parity tests); pass `{ isTrivial: true }` via
  * `classify` for the triviality fast path.
  */
 function deriveTurnIntentJSON(messages: ChatMessage[], override?: Record<string, unknown>): string {
   const userContent = messages.find((m) => m.role === 'user')?.content ?? ''
-  const risk = classifyRiskLexical(userContent)
+  const risk = scriptedRisk(userContent)
   const isReminderRequest = risk.reason.includes('reminder')
   const base = {
     riskLevel: risk.riskLevel,
