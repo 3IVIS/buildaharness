@@ -217,7 +217,7 @@ class ExperienceStore:
                             (id, entry_type, failure_class, task_class, payload, run_id,
                              created_at, promoted)
                         VALUES
-                            (:id, :entry_type, :failure_class, :task_class, :payload::jsonb,
+                            (:id, :entry_type, :failure_class, :task_class, CAST(:payload AS jsonb),
                              :run_id, :created_at, false)
                         """
                     ),

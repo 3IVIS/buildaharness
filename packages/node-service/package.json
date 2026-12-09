@@ -9,7 +9,7 @@
     "buildaharness-node-service": "./dist/service.mjs"
   },
   "scripts": {
-    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/service.mjs --banner:js=\"#!/usr/bin/env node\"",
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --external:pg --outfile=dist/service.mjs --banner:js=\"#!/usr/bin/env node\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -18,9 +18,18 @@
     "@buildaharness/nodes": "^0.1.0",
     "@buildaharness/runtime": "^0.4.0"
   },
+  "peerDependencies": {
+    "pg": "^8.11.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@types/node": "^20.19.41",
     "esbuild": "^0.21.5",
+    "pg": "^8.23.1",
     "typescript": "^5.4.5",
     "vitest": "^1.6.0",
     "zod": "^3.23.8"

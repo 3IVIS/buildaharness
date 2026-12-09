@@ -767,6 +767,57 @@ jobs:
       - name: Build
         run: npm run build -w packages/memory-service
 
+  # The node service's Postgres experience store against the tables Alembic makes (migrations 0011/0012) and against Python's
+  # ExperienceStore on the same database: the language-neutral case file (Python gave its expectations; --check repeats that),
+  # rows written by each language read by the other, and the harness endpoints on it. docs/service-mode-differences.md, D13.
+  node-service-experience-postgres:
+    name: Node service experience store on Postgres (TypeScript and Python on one database)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: pw
+          POSTGRES_DB: experience
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: adapter/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install adapter deps and a sync Postgres driver for the Python half
+        run: pip install -r adapter/requirements.txt psycopg2-binary
+
+      - name: Install node deps
+        run: npm ci
+
+      - name: Build what the service builds on
+        run: npm run build -w spec && npm run build:harness && npm run build:runtime && npm run build -w packages/nodes
+
+      - name: Migrate (the real tables)
+        run: cd adapter && python -m alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:pw@localhost:5432/experience
+
+      - name: Test the store, TypeScript and Python
+        run: npm test -w packages/node-service
+        env:
+          DATABASE_URL: postgresql://postgres:pw@localhost:5432/experience
+          EXPERIENCE_PYTHON: python
+
   # The /memory/* path, which is the only one since 2026-12-09 (the Python memory twin is deleted, so rule (c) of the replacement
   # method, "the new path alone is green", holds by construction): the /memory/* REST case file and the old router's own suite,
   # run through the Python app and its authenticating proxy against the built TypeScript service

@@ -42,6 +42,8 @@ export interface HarnessServiceOptions {
   warn?: (message: string) => void
   /** The experience store runs with `experience_store: 'shared'` have attached. Absent: a run that asks for it is refused. */
   experienceStore?: ExperienceStore
+  /** Present with a store that has a promotion boundary (the Postgres one): `experience/refresh` and `experience/promote`. Absent: those routes answer 404. */
+  experienceAdmin?: ExperienceAdmin
   /** Bytes a request's flow slice and a reply's `flow_state_update` may hold. Default 700000. */
   maxFlowBytes?: number
   /** Runs kept besides the checkpointed ones. Default 1000. */
@@ -50,6 +52,14 @@ export interface HarnessServiceOptions {
   cacheRuns?: number
   /** One line per harness node call: run id, node type, outcome, duration, model used or none (JSON text). Absent: no line. */
   log?: (line: string) => void
+}
+
+/** What an operator can do to a store whose writes are candidates until promoted (see experience-pg.ts). */
+export interface ExperienceAdmin {
+  /** Reads the promoted rows again (another process may have promoted some). */
+  refresh(): Promise<boolean>
+  /** Promotes pending entries (all, or of one type) and/or pending strategy weights (all, or those a minimum-sample bar passes), then refreshes. */
+  promote(request: { entries?: boolean; entry_type?: string; weights?: 'all' | 'pipeline' | 'none'; min_sample_size?: number; min_success_rate?: number }): Promise<Record<string, unknown>>
 }
 
 export interface Reply {
@@ -281,6 +291,32 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
     })
   }
 
+  async function refreshExperience(body: Record<string, unknown>): Promise<Reply> {
+    const bad = unknownFields(body, ['protocol'])
+    if (bad) return failure(400, 'bad_request', bad)
+    return { status: 200, body: { status: 'ok', refreshed: await options.experienceAdmin!.refresh() } }
+  }
+
+  async function promoteExperience(body: Record<string, unknown>): Promise<Reply> {
+    const bad = unknownFields(body, ['protocol', 'entries', 'entry_type', 'weights', 'min_sample_size', 'min_success_rate'])
+    if (bad) return failure(400, 'bad_request', bad)
+    const weights = body['weights'] ?? 'none'
+    if (weights !== 'all' && weights !== 'pipeline' && weights !== 'none') return failure(400, 'bad_request', 'weights must be "all", "pipeline" or "none"')
+    if (body['entries'] !== undefined && typeof body['entries'] !== 'boolean') return failure(400, 'bad_request', 'entries must be a boolean')
+    if (body['entry_type'] !== undefined && (typeof body['entry_type'] !== 'string' || body['entries'] !== true)) return failure(400, 'bad_request', 'entry_type is a string and needs entries: true')
+    for (const k of ['min_sample_size', 'min_success_rate']) {
+      if (body[k] !== undefined && (typeof body[k] !== 'number' || !Number.isFinite(body[k]) || (body[k] as number) < 0)) return failure(400, 'bad_request', `${k} must be a number of 0 or more`)
+    }
+    const result = await options.experienceAdmin!.promote({
+      entries: body['entries'] as boolean | undefined,
+      entry_type: body['entry_type'] as string | undefined,
+      weights,
+      min_sample_size: body['min_sample_size'] as number | undefined,
+      min_success_rate: body['min_success_rate'] as number | undefined,
+    })
+    return { status: 200, body: { status: 'ok', ...result } }
+  }
+
   /** `path` is the part after /v1/harness/. */
   async function handle(method: string, path: string, text: () => Promise<string | undefined>): Promise<Reply> {
     const runMatch = /^runs\/([^/]+)$/.exec(path)
@@ -291,8 +327,12 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
       return failure(405, 'method', 'GET or DELETE a run')
     }
     const post: Record<string, (body: Record<string, unknown>) => Promise<Reply>> = { runs: createRun, node: runNode, 'action-gate': actionGate, process: processHelper }
+    if (options.experienceAdmin) {
+      post['experience/refresh'] = refreshExperience
+      post['experience/promote'] = promoteExperience
+    }
     const handler = post[path]
-    if (!handler) return failure(404, 'not_found', 'there is /v1/harness/runs, runs/<id>, node, action-gate and process')
+    if (!handler) return failure(404, 'not_found', 'there is /v1/harness/runs, runs/<id>, node, action-gate and process (and experience/refresh and experience/promote with a Postgres experience store)')
     if (method !== 'POST') return failure(405, 'method', 'POST here')
     const raw = await text()
     if (raw === undefined) return failure(413, 'too_large', 'the request is too large')
