@@ -375,10 +375,26 @@ def _helper_flow(**extra: Any) -> dict[str, Any]:
     return _flow(GATHER, PROCESS_HELPER, **{**FLOW, **extra})  # type: ignore[arg-type]
 
 
-def test_auto_with_a_process_helper_compiles_local_and_logs_one_structured_line(
+def _unserved_flow() -> dict[str, Any]:
+    """A flow service mode cannot compile (its input key is not a string); the process helpers are served now."""
+    return _flow(GATHER, **{**FLOW, "harness_meta": {"enabled": True, "input_key": 3}})  # type: ignore[arg-type]
+
+
+def test_auto_with_a_process_helper_is_service_since_d5_is_served(
     auto_service, caplog: pytest.LogCaptureFixture
 ) -> None:
     spec = _helper_flow()
+    with caplog.at_level("WARNING", logger="compiler"):
+        assert compiler.harness_nodes_mode_for(spec) == "service"
+        code, _ = compiler.compile_langgraph(spec)
+    assert "buildaharness_harness_client" in code and "harness.process_tools" not in code.replace("# fn_ref:", "")
+    assert not [r for r in caplog.records if "harness_nodes_fallback" in r.getMessage()]
+
+
+def test_auto_with_what_the_service_cannot_run_compiles_local_and_logs_one_structured_line(
+    auto_service, caplog: pytest.LogCaptureFixture
+) -> None:
+    spec = _unserved_flow()
     with caplog.at_level("WARNING", logger="compiler"):
         assert compiler.harness_nodes_mode_for(spec) == "local"
         code, _ = compiler.compile_langgraph(spec)
@@ -386,7 +402,7 @@ def test_auto_with_a_process_helper_compiles_local_and_logs_one_structured_line(
     lines = [json.loads(r.getMessage()) for r in caplog.records if r.getMessage().startswith("{")]
     assert lines and lines[0]["event"] == "harness_nodes_fallback" and lines[0]["mode"] == "local"
     assert lines[0]["flow"] == "resume-flow"
-    assert any("get_current_step" in u for u in lines[0]["unserved"])
+    assert any("input_key" in u for u in lines[0]["unserved"])
 
 
 def test_auto_with_a_normal_harness_flow_is_service(auto_service, caplog: pytest.LogCaptureFixture) -> None:
@@ -395,35 +411,37 @@ def test_auto_with_a_normal_harness_flow_is_service(auto_service, caplog: pytest
     assert not [r for r in caplog.records if "harness_nodes_fallback" in r.getMessage()]
 
 
-def test_an_explicit_service_still_refuses_a_process_helper(auto_service, monkeypatch: pytest.MonkeyPatch) -> None:
-    spec = _helper_flow()
-    with pytest.raises(compiler.CompilerError, match="does not serve"):
+async def test_an_explicit_service_still_refuses_what_the_service_cannot_run(
+    auto_service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = _unserved_flow()
+    with pytest.raises(compiler.CompilerError, match="input_key must be a string"):
         compiler.compile_langgraph(spec, "service")
     monkeypatch.setenv("HARNESS_NODES_MODE", "service")
-    with pytest.raises(compiler.CompilerError, match="does not serve"):
+    with pytest.raises(compiler.CompilerError, match="input_key must be a string"):
         compiler.compile_langgraph(spec)
     assert compiler.harness_nodes_mode_for(spec) == "service"  # strict: decided by the variable, not by the flow
 
 
-async def test_a_run_of_a_flow_with_a_process_helper_works_in_auto_and_runs_local(
+async def test_a_run_of_a_flow_with_a_process_helper_runs_on_the_service_in_auto(
     client, auth_headers, auto_service, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("langgraph")
     monkeypatch.setenv("EXTRA_CALLABLE_MODULES", "harness.process_tools")
-    job_id = await _start(client, auth_headers, "langgraph", _helper_flow(), {"message": "fallback"})
+    job_id = await _start(client, auth_headers, "langgraph", _helper_flow(), {"message": "service"})
     job = await _status(client, auth_headers, job_id)
     assert job["status"] != "queued"
-    assert "does not serve" not in (job.get("error") or "")  # it was not refused at compile time
-    assert list((_DATA[auto_service] / "data" / "runs").glob("*.json")) == []  # and the service was not used
+    assert "does not serve" not in (job.get("error") or "")
+    assert list((_DATA[auto_service] / "data" / "runs").glob("*.json"))  # the service held its run
 
 
 async def test_a_resume_of_a_flow_that_fell_back_stays_local(
     client, auth_headers, auto_service, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("semantic_kernel")
-    # a flow the service cannot run (the helpers of the process tools need the Python harness state, which a MAF flow of
-    # this test does not have): stand in for the compiler's answer, the rest is the real path
-    monkeypatch.setattr(compiler, "unserved_features", lambda spec: ["node 'review' fn_ref 'complete_step'"])
+    # a flow the service cannot run (every flow that compiles in service mode is served, so stand in for the compiler's
+    # answer; the rest is the real path)
+    monkeypatch.setattr(compiler, "unserved_features", lambda spec: ["harness_meta.input_key that is not a string"])
     spec = _flow(GATHER, _pause("review", output_key="answer"), GATHER2, **PAUSING)  # type: ignore[arg-type]
     job_id = await _start(client, auth_headers, MAF, spec, {"message": "hello"})
     job = await _status(client, auth_headers, job_id)

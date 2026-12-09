@@ -175,4 +175,5 @@ def test_a_flow_that_asks_for_the_current_step_runs_in_service_mode(runtime: str
         blocker.remove()
     assert out["id"] == "code_review:understand_change"
     assert out["risk_level"] == "LOW"
-    assert not [name for name in blocker.refused if name != "harness.escalation"]
+    # the only thing refused is the client's own optional imports (its fallback classes serve without them)
+    assert not [name for name in blocker.refused if name not in ("harness.escalation", "harness.process_concept")]

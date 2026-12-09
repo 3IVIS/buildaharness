@@ -10,8 +10,7 @@ import { compileLangGraph } from './langgraph'
 import { compileCrewAI } from './crewai'
 import { compileMaf } from './maf'
 import { compileSpec, generateCode } from './compile'
-import { serviceActionGate, serviceBody, unservedFeatures } from './harness-service'
-import { SpecError } from './check-shape'
+import { forService, serviceActionGate, serviceBody, unservedFeatures } from './harness-service'
 import type { RawSpec } from './types'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -89,33 +88,51 @@ describe('the default is local', () => {
   })
 })
 
-describe('what service mode refuses at compile time', () => {
+describe('what service mode refuses at compile time, and the process helpers it serves', () => {
   const base = (extra: Record<string, unknown>): RawSpec =>
     ({ id: 'f', spec_version: '1.0.0', name: 'f', nodes: [{ id: 'i', type: 'input' }, extra, { id: 'o', type: 'output' }], edges: [{ from: 'i', to: extra['id'] }, { from: extra['id'], to: 'o' }] }) as unknown as RawSpec
 
-  it.each(['list_processes', 'load_process', 'get_current_step', 'complete_step'])('a fn_ref to %s', (fn) => {
+  // D5 is served: the process helpers are the client's functions, and `harness_state` a snapshot
+  it.each(['list_processes', 'load_process', 'get_current_step', 'complete_step'])('a fn_ref to harness.process_tools:%s compiles to the client module', (fn) => {
     const spec = base({ id: 't', type: 'transform', mode: 'fn_ref', fn_ref: `harness.process_tools:${fn}` })
-    expect(() => compileLangGraph(spec, { harnessNodes: 'service' })).toThrow(/does not serve list_processes, load_process, get_current_step, complete_step/)
-    expect(() => compileCrewAI(spec, { harnessNodes: 'service' })).toThrow(SpecError)
-    expect(() => compileMaf(spec, {}, { harnessNodes: 'service' })).toThrow(SpecError)
-    // local mode is unchanged
-    expect(() => compileLangGraph(spec)).not.toThrow()
+    for (const compile of [
+      () => compileLangGraph(spec, { harnessNodes: 'service' }),
+      () => compileCrewAI(spec, { harnessNodes: 'service' }),
+      () => compileMaf(spec, {}, { harnessNodes: 'service' }),
+    ]) {
+      const code = compile().code
+      expect(code).toContain(`'buildaharness_harness_client'`)
+      expect(code).toContain(`'${fn}'`)
+      expect(code).not.toMatch(/'harness\.process_tools'/)
+      expect(code).not.toMatch(/^\s*(from|import) harness\b/m)
+    }
+    // the spec given is not changed, and local mode is unchanged
+    expect(JSON.stringify(spec)).toContain('harness.process_tools')
+    expect(compileLangGraph(spec).code).toContain(`'harness.process_tools'`)
   })
 
-  it('a fn_ref to the harness state', () => {
-    expect(() => compileLangGraph(base({ id: 't', type: 'transform', mode: 'fn_ref', fn_ref: 'mymod:harness_state' }), { harnessNodes: 'service' })).toThrow(SpecError)
+  it('a local tool and a condition that name the process helpers are rewritten too', () => {
+    const spec = base({ id: 'c', type: 'condition', branches: [{ condition: { fn_ref: 'harness.process_tools:get_current_step' }, target: 'o' }] }) as Record<string, any>
+    spec['tools'] = { steps: { source: 'local', tool_ref: 'harness.process_tools:list_processes', description: 'd' } }
+    expect(forService(spec as never)).toMatchObject({ tools: { steps: { tool_ref: 'buildaharness_harness_client:list_processes' } }, nodes: [{}, { branches: [{ condition: { fn_ref: 'buildaharness_harness_client:get_current_step' } }] }, {}] })
+    expect(compileLangGraph(spec as never, { harnessNodes: 'service' }).code).toContain(`import_module('buildaharness_harness_client')`)
+    // nothing to rewrite: the same object
+    const plain = base({ id: 'a', type: 'annotation' })
+    expect(forService(plain as never)).toBe(plain)
+  })
+
+  it('a fn_ref to a function of that name in the flow\'s own module is the flow\'s business', () => {
+    const code = compileLangGraph(base({ id: 't', type: 'transform', mode: 'fn_ref', fn_ref: 'mymod:harness_state' }), { harnessNodes: 'service' }).code
+    expect(code).toContain(`'mymod'`)
   })
 
   it('unservedFeatures names what service mode refuses, and is empty for a flow that compiles in it', () => {
-    const refused = base({ id: 't', type: 'transform', mode: 'fn_ref', fn_ref: 'harness.process_tools:get_current_step' })
-    const found = unservedFeatures(refused as never)
-    expect(found).toHaveLength(1)
-    expect(found[0]!.feature).toContain("node 't' fn_ref")
-    expect(found[0]!.feature).toContain('get_current_step')
-    // the same text compileLangGraph refuses with
-    expect(() => compileLangGraph(refused, { harnessNodes: 'service' })).toThrow(found[0]!.message)
+    expect(unservedFeatures(base({ id: 't', type: 'transform', mode: 'fn_ref', fn_ref: 'harness.process_tools:get_current_step' }) as never)).toEqual([])
     expect(unservedFeatures(base({ id: 'a', type: 'annotation' }) as never)).toEqual([])
-    expect(unservedFeatures({ harness_meta: { input_key: 3 } } as never).map((f) => f.feature)).toEqual(['harness_meta.input_key that is not a string'])
+    const found = unservedFeatures({ harness_meta: { input_key: 3 }, nodes: [] } as never)
+    expect(found.map((f) => f.feature)).toEqual(['harness_meta.input_key that is not a string'])
+    // the same text compileLangGraph refuses with
+    expect(() => compileLangGraph({ ...(base({ id: 'a', type: 'annotation' }) as object), harness_meta: { input_key: 3 } } as never, { harnessNodes: 'service' })).toThrow(found[0]!.message)
   })
 
   it('an unknown mode', () => {
