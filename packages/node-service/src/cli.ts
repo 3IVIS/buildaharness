@@ -1,5 +1,6 @@
 // buildaharness-node-service
-//   serve   [--registry file.mjs] [--data dir] [--port n] [--host h] [--allow-remote]   secret in NODE_SERVICE_SECRET
+//   serve   [--registry file.mjs] [--data dir] [--port n] [--host h] [--allow-remote] [--probe-tools]   secret in NODE_SERVICE_SECRET
+//           harness nodes: NODE_SERVICE_MODEL_URL (+ NODE_SERVICE_MODEL_KEY) for belief inference; --probe-tools looks tools up on PATH
 //   run     [--registry file.mjs] [--data dir] -- <command...>   starts the service and the command, then stops both
 //   approvals | approve <id> | deny <id>   [--data dir]
 import { spawn } from 'node:child_process'
@@ -9,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { registry as shipped, type NodePorts, type NodeRegistry } from '@buildaharness/nodes'
 import { approvalStore } from './approvals'
+import { chatCompletionClient, probeOnPath } from './harness-deps'
 import { listen } from './service'
 
 /** A module's `registry`, and the `ports` its nodes need beyond the service's own (a mailbox, say). */
@@ -32,6 +34,7 @@ async function main(argv: string[]): Promise<number> {
       port: { type: 'string', default: '0' },
       host: { type: 'string', default: '127.0.0.1' },
       'allow-remote': { type: 'boolean', default: false },
+      'probe-tools': { type: 'boolean', default: false },
     },
   })
   const [command, id] = positionals
@@ -52,8 +55,17 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === 'serve') {
     const secret = process.env.NODE_SERVICE_SECRET ?? ''
+    const modelUrl = process.env.NODE_SERVICE_MODEL_URL
     const { url } = await listen(
-      { ...(await load(values.registry)), secret, dataDir },
+      {
+        ...(await load(values.registry)),
+        secret,
+        dataDir,
+        harness: {
+          complete: modelUrl ? chatCompletionClient(modelUrl, process.env.NODE_SERVICE_MODEL_KEY) : undefined,
+          probeTool: values['probe-tools'] ? (tool) => probeOnPath(tool) : undefined,
+        },
+      },
       { port: Number(values.port), host: values.host, allowRemote: values['allow-remote'] },
     )
     console.info(`node service listening on ${url}`)

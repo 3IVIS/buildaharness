@@ -28,6 +28,16 @@ export const StrategyStateSchema = z.object({
 })
 export type StrategyStateData = z.infer<typeof StrategyStateSchema>
 
+/**
+ * The same shape with strategy names as free strings. A recovery node's `strategy_order_override` may name strategies
+ * outside the six in `StrategyTypeSchema`, so a state that went through such a node cannot be read back by the strict
+ * schema; this is the schema for loading it (run state held by a service between calls).
+ */
+export const LenientStrategyStateSchema = StrategyStateSchema.extend({
+  current_strategy: z.string(),
+  recovery_strategy_order: z.array(z.string()).default(() => [...DEFAULT_STRATEGY_ORDER]),
+})
+
 export class StrategyState {
   current_strategy: StrategyType
   switch_triggers: string[]
@@ -75,5 +85,10 @@ export class StrategyState {
   static fromJSON(json: StrategyStateData): StrategyState {
     const parsed = StrategyStateSchema.parse(json)
     return new StrategyState(parsed)
+  }
+
+  /** Reads a state whose strategy names may be custom (see `LenientStrategyStateSchema`); every other field is checked as in `fromJSON`. */
+  static fromJSONLenient(json: unknown): StrategyState {
+    return new StrategyState(LenientStrategyStateSchema.parse(json) as unknown as StrategyStateData)
   }
 }

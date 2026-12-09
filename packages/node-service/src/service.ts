@@ -5,6 +5,8 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { join } from 'node:path'
 import type { NodeFunction, NodePorts, NodeRegistry } from '@buildaharness/nodes'
 import { approvalStore } from './approvals'
+import { createHarnessApi, type HarnessServiceOptions } from './harness-api'
+import { fileExperienceStore } from './experience-file'
 import { fileStorage } from './store'
 
 export const PROTOCOL = 1
@@ -19,6 +21,8 @@ export interface NodeServiceOptions {
   dataDir: string
   /** Ports beyond storage, clock and http, e.g. a model client the operator configured. */
   ports?: Partial<NodePorts>
+  /** The harness canvas nodes (/v1/harness/*): model client, tool probe, size limits. Runs are files under `dataDir/runs`, the shared experience store `dataDir/experience/store.json`. */
+  harness?: HarnessServiceOptions
 }
 
 export interface Reply {
@@ -32,11 +36,12 @@ const shortText = (v: unknown): v is string => typeof v === 'string' && v.length
 
 const FIELDS = new Set(['protocol', 'node', 'version', 'input', 'config', 'run_id', 'step'])
 
-export function createNodeService({ registry, secret, dataDir, ports = {} }: NodeServiceOptions) {
+export function createNodeService({ registry, secret, dataDir, ports = {}, harness: harnessOptions = {} }: NodeServiceOptions) {
   if (secret.length < MIN_SECRET_LENGTH) throw new Error(`the node service needs a secret of at least ${MIN_SECRET_LENGTH} characters`)
   const digest = (text: string) => createHash('sha256').update(text).digest()
   const expected = digest(`Bearer ${secret}`)
   const approvals = approvalStore(join(dataDir, 'approvals'))
+  const harness = createHarnessApi(join(dataDir, 'runs'), { experienceStore: fileExperienceStore(join(dataDir, 'experience', 'store.json')), ...harnessOptions }, PROTOCOL)
   // one run of a node id at a time, so that a node which reads then writes its storage is not run over itself
   const queues = new Map<string, Promise<unknown>>()
 
@@ -96,7 +101,10 @@ export function createNodeService({ registry, secret, dataDir, ports = {} }: Nod
   async function handle(method: string, path: string, authorization: string | undefined, text: () => Promise<string | undefined>): Promise<Reply> {
     // nothing is said about the service to a caller without the secret
     if (!authorised(authorization)) return failure(401, 'unauthorised', 'missing or wrong secret')
-    if (method !== 'POST' || path !== '/v1/run') return failure(404, 'not_found', 'there is only POST /v1/run')
+    const route = path.split('?')[0]!
+    if (method === 'GET' && route === '/v1/health') return { status: 200, body: { status: 'ok', protocol: PROTOCOL } }
+    if (route.startsWith('/v1/harness/')) return harness.handle(method, route.slice('/v1/harness/'.length), text)
+    if (method !== 'POST' || route !== '/v1/run') return failure(404, 'not_found', 'there is POST /v1/run, GET /v1/health and /v1/harness/*')
     const raw = await text()
     if (raw === undefined) return failure(413, 'too_large', `a request may hold ${MAX_BODY_BYTES} bytes`)
     let body: unknown
@@ -108,7 +116,7 @@ export function createNodeService({ registry, secret, dataDir, ports = {} }: Nod
     return run(body)
   }
 
-  return { handle, approvals }
+  return { handle, approvals, harness }
 }
 
 /** The body, or undefined once it is longer than allowed (the rest is read and dropped, so the reply can be sent). */
