@@ -57,6 +57,21 @@ function settingsWithViews(m: Model, header: string): string {
     '',
     'export const settings = VIEW.settings',
     '',
+    ...(config.rules
+      ? [
+          "/** The combination of settings that cannot work (the design's `config.rules`), or undefined. Checked where a configuration is loaded as well as when a value is set. */",
+          'export function configProblem(config: Config): string | undefined {',
+          '  try {',
+          '    VIEW.settings.validate({}, config)',
+          '    return undefined',
+          '  } catch (e) {',
+          '    if (e instanceof SettingError) return e.message',
+          '    throw e',
+          '  }',
+          '}',
+          '',
+        ]
+      : []),
     '/** Never printed in full: shown masked regardless of value. */',
     'export const SECRET_CONFIG_KEYS: ReadonlySet<keyof Config> = VIEW.secretKeys',
     '',
@@ -87,7 +102,7 @@ function settingsWithViews(m: Model, header: string): string {
   )
   return assemble(header, code.toString(), [
     value(RT, 'settingsEnvView'),
-    ...(config.rules ? [value(RT, 'settingRulesFromData')] : []),
+    ...(config.rules ? [value(RT, 'settingRulesFromData'), value(RT, 'SettingError')] : []),
     type(RT, 'SettingDef'),
     type(RT, 'EnvKeySpec'),
     type(RT, 'EnvSurface'),
@@ -156,7 +171,7 @@ function layersFile(m: Model, header: string): string {
  * The rules a generated test can check on its own: the first check of a rule that has no `if`, whose `when` names exact values (a list is
  * its first word) and whose `missing` settings have no default (so the empty configuration leaves them unset). The patch is the `when`.
  */
-function rulesTested(m: Model): { patch: Record<string, unknown>; message: string }[] {
+export function rulesTested(m: Model): { patch: Record<string, unknown>; message: string }[] {
   const out: { patch: Record<string, unknown>; message: string }[] = []
   for (const rule of m.d.config?.rules ?? []) {
     const check = rule.checks.find((c) => c.if === undefined)
@@ -175,7 +190,7 @@ function rulesTested(m: Model): { patch: Record<string, unknown>; message: strin
 function configTest(m: Model, header: string): string {
   const config = m.d.config!
   const code = new Lines()
-  const names = [...(rulesTested(m).length ? ['settings'] : []), 'ENV_KEYS', 'SETTINGS_TABLE', 'envOverridesFrom', 'envVarFor', 'findInvalidNumericSettings']
+  const names = [...(m.d.config?.rules ? ['configProblem'] : []), ...(rulesTested(m).length ? ['settings'] : []), 'ENV_KEYS', 'SETTINGS_TABLE', 'envOverridesFrom', 'envVarFor', 'findInvalidNumericSettings']
   code.push(`import { ${names.join(', ')} } from '../src/settings.js'`)
   if (config.layers) code.push("import { LAYER_SETTINGS, applyLayerSettings, findLayer, formatLayerListing } from '../src/layers.js'")
   code.push("import { describe, expect, it } from 'vitest'", '', "describe('the typed settings table', () => {")
@@ -194,6 +209,9 @@ function configTest(m: Model, header: string): string {
     code.push('', "  it('refuses the combinations of the design\\'s config.rules with their message', () => {")
     code.push('    const existing = settings.resolve({}, {}).config')
     for (const r of ruled) code.push(`    expect(() => settings.validate(${lit(r.patch)} as never, existing)).toThrow(${str(r.message)})`)
+    code.push('  })')
+    code.push('', "  it('finds the same problem in a configuration that was loaded, not only in a value being set', () => {")
+    for (const r of ruled) code.push(`    expect(configProblem(settings.resolve(${lit(r.patch)} as never).config)).toBe(${str(r.message)})`)
     code.push('  })')
   }
   code.push('})')

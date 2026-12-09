@@ -518,6 +518,11 @@ services:
       - NODE_SERVICE_RUN_LIMIT=${NODE_SERVICE_RUN_LIMIT:-1000}
       - NODE_SERVICE_REQUEST_TIMEOUT_MS=${NODE_SERVICE_REQUEST_TIMEOUT_MS:-120000}
       - NODE_SERVICE_SHUTDOWN_GRACE_MS=${NODE_SERVICE_SHUTDOWN_GRACE_MS:-15000}
+      # The shared experience store: `file` (default, in the volume) or `postgres` (the experience tables of migrations 0011/0012;
+      # needs NODE_SERVICE_DATABASE_URL, e.g. postgresql://user:pass@postgres:5432/db). Writes there are candidates until promoted
+      # (POST /v1/harness/experience/promote); see docs/node-service-harness-api.md.
+      - NODE_SERVICE_EXPERIENCE_STORE=${NODE_SERVICE_EXPERIENCE_STORE:-file}
+      - DATABASE_URL=${NODE_SERVICE_DATABASE_URL:-}
     volumes:
       - node_service_data:/data
     # Modest ceilings: the service holds at most 64 runs in memory (700 KB flow slices at most).

@@ -8762,6 +8762,55 @@
                   "record"
                 ],
                 "description": "What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record. Not for a module function without `args`."
+              },
+              "cases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "What the case shows, as the test names it."
+                    },
+                    "record": {
+                      "type": "object",
+                      "additionalProperties": {},
+                      "description": "The record as it is stored before the operation."
+                    },
+                    "args": {
+                      "type": "array",
+                      "items": {},
+                      "description": "The arguments after the record id, in the order `args` declares them (default none)."
+                    },
+                    "result": {
+                      "description": "What the method gives back (compared whole). Left out: not checked."
+                    },
+                    "saved": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The record as stored afterwards; `null` means nothing is saved. Left out: not checked."
+                    },
+                    "error": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The operation refuses with a message that contains this, and nothing is saved. Not with `result` or `saved`."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "record"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Declared cases: the generator writes `test/record-ops.test.ts`, which runs each against an in-memory record store (the clock reads 2026-01-01T00:00:00.000Z). Every operation also gets a generated check that a missing record is refused and nothing is saved."
               }
             },
             "required": [

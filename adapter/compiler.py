@@ -182,12 +182,30 @@ def _result(reply: dict[str, Any]) -> tuple[str, list[str]]:
     return reply["code"], reply["warnings"]
 
 
+# The client module a service-mode compile makes the generated code import. The code text alone does not carry it.
+_SERVICE_CLIENT = "buildaharness_harness_client"
+SERVICE_CODE_NOTE = (
+    "This code calls the node service through buildaharness_harness_client (packages/compiler/python/"
+    "buildaharness_harness_client.py: put it next to this file) and needs NODE_SERVICE_URL and NODE_SERVICE_SECRET "
+    "when it runs. For code that runs on its own with the Python harness, compile with harness_nodes='local'."
+)
+
+
+def _with_service_note(code: str, warnings: list[str]) -> tuple[str, list[str]]:
+    """A compile in service mode says what its code needs once it leaves this server, so that code copied out of the
+    platform does not fail at run time on a missing module."""
+    if f"from {_SERVICE_CLIENT} import" in code or f"import {_SERVICE_CLIENT}" in code:
+        return code, [*warnings, SERVICE_CODE_NOTE]
+    return code, warnings
+
+
 def _compile(
     spec: dict, runtime: str, code_nodes: dict[str, Any] | None = None, harness_nodes: str | None = None
 ) -> tuple[str, list[str]]:
     request = _request(spec, runtime, code_nodes, harness_nodes)
     if request.get("harness_nodes") == "service":
         prepare_service_mode()
+        return _with_service_note(*_result(_run(request, _TIMEOUT_S)))
     return _result(_run(request, _TIMEOUT_S))
 
 
@@ -199,7 +217,7 @@ def compile_many(
     if any(r.get("harness_nodes") == "service" for r in requests):
         prepare_service_mode()
     replies = _run({"batch": requests}, _TIMEOUT_S * 10)["batch"]
-    return [(r["code"], r["warnings"]) if r["ok"] else CompilerError(r["detail"]) for r in replies]
+    return [_with_service_note(r["code"], r["warnings"]) if r["ok"] else CompilerError(r["detail"]) for r in replies]
 
 
 def compile_langgraph(spec: dict, harness_nodes: str | None = None) -> tuple[str, list[str]]:

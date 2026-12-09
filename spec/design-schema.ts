@@ -552,6 +552,18 @@ const RecordOpArg = z
   })
   .strict()
 
+/** One declared case of a record operation: the stored record, the arguments, and what must follow. The generator writes a test from it. */
+const RecordOpCase = z
+  .object({
+    name: z.string().min(1).describe('What the case shows, as the test names it.'),
+    record: z.record(z.string(), z.unknown()).describe('The record as it is stored before the operation.'),
+    args: z.array(z.unknown()).optional().describe('The arguments after the record id, in the order `args` declares them (default none).'),
+    result: z.unknown().optional().describe('What the method gives back (compared whole). Left out: not checked.'),
+    saved: z.union([z.record(z.string(), z.unknown()), z.null()]).optional().describe('The record as stored afterwards; `null` means nothing is saved. Left out: not checked.'),
+    error: z.string().min(1).optional().describe('The operation refuses with a message that contains this, and nothing is saved. Not with `result` or `saved`.'),
+  })
+  .strict()
+
 /**
  * An operation on a stored record, written as a function reference: `fn` is called as `fn(config)` when `config` is given (a factory, such as
  * `parts.article_ops` `declaredOp`) and used as it is otherwise; either way it is `(record, ...args) => outcome`. The generator writes a typed
@@ -565,6 +577,7 @@ const RecordOp = z
     context: z.boolean().optional().describe('For a module function: it is a factory of the context (`fn(context)`, or `fn(config, context)` when `config` is given) that gives the operation; the context holds the clock.'),
     args: z.array(RecordOpArg).optional().describe('What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index). A module function without `args` brings its own argument and result types (it must be generic in the record).'),
     result: z.enum(['none', 'string', 'number', 'boolean', 'record']).optional().describe('What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record. Not for a module function without `args`.'),
+    cases: z.array(RecordOpCase).optional().describe('Declared cases: the generator writes `test/record-ops.test.ts`, which runs each against an in-memory record store (the clock reads 2026-01-01T00:00:00.000Z). Every operation also gets a generated check that a missing record is refused and nothing is saved.'),
   })
   .strict()
 

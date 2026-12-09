@@ -10,6 +10,10 @@ export interface ServiceSettings {
   requestTimeoutMs: number
   /** NODE_SERVICE_SHUTDOWN_GRACE_MS: how long a stopping service waits for calls in progress. */
   shutdownGraceMs: number
+  /** NODE_SERVICE_EXPERIENCE_STORE: `file` (default, `<data>/experience/store.json`) or `postgres` (the experience tables of migrations 0011/0012 at DATABASE_URL). */
+  experienceStore: 'file' | 'postgres'
+  /** DATABASE_URL, read only when `experienceStore` is `postgres`. */
+  databaseUrl: string | undefined
 }
 
 function whole(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number): number {
@@ -22,7 +26,14 @@ function whole(env: NodeJS.ProcessEnv, name: string, fallback: number, min: numb
 }
 
 export function readSettings(env: NodeJS.ProcessEnv = process.env): ServiceSettings {
+  const kind = (env['NODE_SERVICE_EXPERIENCE_STORE'] ?? '').trim().toLowerCase()
+  // a typo must not silently keep the file store while the operator believes Postgres is in use
+  if (kind !== '' && kind !== 'file' && kind !== 'postgres') throw new Error(`NODE_SERVICE_EXPERIENCE_STORE must be "file" or "postgres", not "${env['NODE_SERVICE_EXPERIENCE_STORE']}"`)
+  const databaseUrl = env['DATABASE_URL']?.trim() || undefined
+  if (kind === 'postgres' && !databaseUrl) throw new Error('NODE_SERVICE_EXPERIENCE_STORE=postgres needs DATABASE_URL')
   return {
+    experienceStore: kind === 'postgres' ? 'postgres' : 'file',
+    databaseUrl: kind === 'postgres' ? databaseUrl : undefined,
     maxRuns: whole(env, 'NODE_SERVICE_RUN_LIMIT', DEFAULT_RUN_LIMIT, 1),
     requestTimeoutMs: whole(env, 'NODE_SERVICE_REQUEST_TIMEOUT_MS', DEFAULT_REQUEST_TIMEOUT_MS, 0),
     shutdownGraceMs: whole(env, 'NODE_SERVICE_SHUTDOWN_GRACE_MS', DEFAULT_SHUTDOWN_GRACE_MS, 0),

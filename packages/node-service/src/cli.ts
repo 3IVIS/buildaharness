@@ -1,5 +1,6 @@
 // buildaharness-node-service
 //   serve   [--registry file.mjs] [--data dir] [--port n] [--host h] [--allow-remote] [--probe-tools]   secret in NODE_SERVICE_SECRET
+//           NODE_SERVICE_EXPERIENCE_STORE=postgres (+ DATABASE_URL): the shared experience store in the Postgres experience tables, not a file
 //           harness nodes: NODE_SERVICE_MODEL_URL (+ NODE_SERVICE_MODEL_KEY) for belief inference; --probe-tools looks tools up on PATH
 //   run     [--registry file.mjs] [--data dir] -- <command...>   starts the service and the command, then stops both
 //   approvals | approve <id> | deny <id>   [--data dir]
@@ -11,6 +12,7 @@ import { parseArgs } from 'node:util'
 import { registry as shipped, type NodePorts, type NodeRegistry } from '@buildaharness/nodes'
 import { approvalStore } from './approvals'
 import { readSettings } from './config'
+import { experienceAdmin, openPgExperienceStore } from './experience-pg'
 import { chatCompletionClient, probeOnPath } from './harness-deps'
 import { listen } from './service'
 
@@ -58,6 +60,12 @@ async function main(argv: string[]): Promise<number> {
     const secret = process.env.NODE_SERVICE_SECRET ?? ''
     const modelUrl = process.env.NODE_SERVICE_MODEL_URL
     const settings = readSettings()
+    // default: the file store inside the service (nothing here changes). Postgres only when asked for.
+    const pgStore =
+      settings.experienceStore === 'postgres'
+        ? await openPgExperienceStore({ connectionString: settings.databaseUrl!, onError: (message) => console.warn(`node service: ${message}`) })
+        : undefined
+    if (pgStore && !pgStore.available) console.warn('node service: the Postgres experience store could not be read; runs with experience_store "shared" learn nothing until POST /v1/harness/experience/refresh succeeds')
     const { url, drain } = await listen(
       {
         ...(await load(values.registry)),
@@ -66,6 +74,7 @@ async function main(argv: string[]): Promise<number> {
         requestTimeoutMs: settings.requestTimeoutMs,
         harness: {
           maxRuns: settings.maxRuns,
+          ...(pgStore ? { experienceStore: pgStore, experienceAdmin: experienceAdmin(pgStore) } : {}),
           log: (line) => console.info(line),
           complete: modelUrl ? chatCompletionClient(modelUrl, process.env.NODE_SERVICE_MODEL_KEY) : undefined,
           probeTool: values['probe-tools'] ? (tool) => probeOnPath(tool) : undefined,
@@ -81,7 +90,9 @@ async function main(argv: string[]): Promise<number> {
         if (stopping) return
         stopping = true
         console.info(`node service stopping on ${signal}`)
-        void drain(settings.shutdownGraceMs).then(() => done(0))
+        void drain(settings.shutdownGraceMs)
+          .then(() => pgStore?.close())
+          .then(() => done(0))
       }
       process.once('SIGTERM', () => stop('SIGTERM'))
       process.once('SIGINT', () => stop('SIGINT'))

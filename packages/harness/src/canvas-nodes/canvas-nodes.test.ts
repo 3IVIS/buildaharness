@@ -190,3 +190,32 @@ function expectState(run: CanvasRun, c: Case, before: Record<string, unknown>, w
     expect({ [name]: pruneToTs(after[name]) }).toEqual({ [name]: pruneToTs(want) })
   }
 }
+
+// The ready-made envelope table of adapter/harness/tool_reliability.py (TOOL_RELIABILITY_ENVELOPES, get_envelope): the
+// fixture above only has grep, so this runs the node on a HIGH observation of every source of the table, and of a tool
+// that has no envelope. Values captured from the Python table on 2026-12-10 (adapter/tests/test_harness_p1.py T07, T08).
+describe('apply_tool_reliability: the ready-made envelopes', () => {
+  const PYTHON_CAPS: [string, string][] = [
+    ['grep', 'LOW'],
+    ['linter', 'MEDIUM'],
+    ['type_checker', 'MEDIUM'],
+    ['unit_test_runner', 'HIGH'],
+    ['integration_test_runner', 'HIGH'],
+    ['completely_unknown_custom_tool', 'HIGH'],
+  ]
+  it.each(PYTHON_CAPS)('a HIGH observation from %s ends at %s', async (source, expected) => {
+    const run = createCanvasRun('run-env')
+    run.evidenceStore = EvidenceStore.fromJSON({
+      observations: [{ id: 'a', obs: 'o', reliability: 'HIGH', source, evidence_type: 'OBSERVATION', freshness: '2025-01-01T00:00:00+00:00' }],
+      tool_reliability_envelopes: {},
+      tool_availability_manifest: {},
+    })
+    await runCanvasNode('apply_tool_reliability', run, { apply_to: 'all' }, {}, {
+      inputKey: 'input',
+      appendsObservations: false,
+      model: '',
+      deps: { complete: async () => '', probeTool: () => false, warn: () => undefined },
+    })
+    expect(run.evidenceStore.observations.map((e) => e.reliability)).toEqual([expected])
+  })
+})
