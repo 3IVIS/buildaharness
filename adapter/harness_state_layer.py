@@ -1,8 +1,8 @@
 """Harness-state endpoints without typed models (item F of the Python to TypeScript plan).
 
 The wire format is defined once, in TypeScript (packages/harness/src/harness-state-wire.ts), and generated into
-adapter/harness_state_schema.json by packages/harness/scripts/gen-harness-state.mts. This module is the small Python layer around it:
-JSON-schema validation, the PUT merge rule, the escalation_pending logic, the answer checks of
+adapter/harness_state_schema.json by packages/harness/scripts/gen-harness-state.mts. This module is the small Python
+layer around it: JSON-schema validation, the PUT merge rule, the escalation_pending logic, the answer checks of
 packages/harness/src/ask-question.ts (validateAskResponse), and reading and writing the stored row.
 """
 
