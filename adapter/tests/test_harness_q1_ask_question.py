@@ -31,6 +31,7 @@ from harness.diagnostics import (
     VerificationHealth,
 )
 from harness.escalation import AskQuestion, AskQuestionOption, EscalationHalt
+from harness.failure_modes import FailureDiagnostics
 from harness.hypothesis import HypothesisSet
 from harness.loop import run_one_iteration
 from harness.memory import MemoryState
@@ -252,7 +253,7 @@ def _run_ask_user(*, options=("staging", "production"), harness_run_state=None, 
         diagnostics=_healthy_diagnostics(),
         hypothesis_set=HypothesisSet(active=[], eliminated=[]),
         task_graph=tg,
-        failure_diagnostics=__import__("harness.failure_modes", fromlist=["FailureDiagnostics"]).FailureDiagnostics(),
+        failure_diagnostics=FailureDiagnostics(),
         memory_state=MemoryState(),
         strategy_state=ss,
         harness_run_state=harness_run_state,

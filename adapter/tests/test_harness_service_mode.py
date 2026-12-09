@@ -583,7 +583,8 @@ def test_service_mode_compiles_the_process_helpers_and_refuses_a_non_string_inpu
     for runtime in ("langgraph", "crewai", "microsoft_agent_framework"):
         served = compile_it(spec, runtime, "service")
         assert served["ok"] is True and "buildaharness_harness_client" in served["code"]
-        assert compile_it(spec, runtime, "local")["ok"]
+        gone = compile_it(spec, runtime, "local")
+        assert gone["ok"] is False and "retired" in gone["detail"]
         reply = compile_it(refused, runtime, "service")
         assert reply["ok"] is False and reply["status"] == 422
         assert "input_key must be a string" in reply["detail"]
