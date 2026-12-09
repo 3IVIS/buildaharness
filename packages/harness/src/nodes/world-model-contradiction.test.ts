@@ -44,6 +44,20 @@ describe('updateWorldModel', () => {
     expect(wm.generation_id).toBe(2)
   })
 
+  it('consistency is 1 - contradictions/beliefs: 3 contradictions on 6 beliefs give 0.5', () => {
+    // The case of adapter/tests/test_harness_p2.py::test_t03_consistency_decreases_with_contradictions
+    const wm = new WorldModel()
+    for (let i = 0; i < 6; i++) wm.beliefs.push(belief(`b${i}`, `belief ${i}`))
+    const d = new Diagnostics()
+    recomputeBeliefHealth(wm, d)
+    expect(d.belief_health.consistency).toBe(1)
+    for (let i = 0; i < 3; i++) {
+      wm.contradictions.push({ id: `c${i}`, type: 'pairwise', severity: 'LOW', scope: 'local', description: '', involved_belief_ids: [] })
+    }
+    recomputeBeliefHealth(wm, d)
+    expect(d.belief_health.consistency).toBeCloseTo(0.5)
+  })
+
   it('belief health of an empty world model is full health', () => {
     const d = new Diagnostics({ belief_health: { freshness: 0.1, consistency: 0.1, support: 0.1 } })
     recomputeBeliefHealth(new WorldModel(), d)
