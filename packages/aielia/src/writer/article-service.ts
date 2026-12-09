@@ -1,3 +1,4 @@
+import { recordOpsTable } from './_article-ops-generated.js'
 import { summarizeSectionChange, type SectionChange } from './article-change-summary.js'
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { TurnAbortedError, stoppableLlmClient } from '../turn-abort.js'
@@ -31,7 +32,7 @@ import { verifyBatchWithTools, type LoopOptions, type LoopResult, type LoopStep 
 import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '@buildaharness/runtime/web'
-import { nextSectionId, titleFromSections, renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, nextNumberedId, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted, fetchSourceText, receiveSourceText, acceptHeldText, updateById, editTextItem, hasSupportLink, withSupportLink, claimsAfterDetach, withoutFoundSources, runVerification, verifyClaimOnWeb, createRepoSessions, repoSearchPorts, repoRecordPorts, webVerifyPorts, createRecordOps, declaredOp, saves, gives, type DeclaredRecordOp, resolveCategoryFlow, type IssueRules, type RecordOps } from '@buildaharness/runtime'
+import { nextSectionId, titleFromSections, renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, nextNumberedId, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted, fetchSourceText, receiveSourceText, acceptHeldText, updateById, editTextItem, hasSupportLink, withSupportLink, claimsAfterDetach, withoutFoundSources, runVerification, verifyClaimOnWeb, createRepoSessions, repoSearchPorts, repoRecordPorts, webVerifyPorts, createRecordOps, saves, gives, resolveCategoryFlow, type IssueRules, type RecordOps } from '@buildaharness/runtime'
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
@@ -814,18 +815,6 @@ interface ArticleOpsContext {
 type Reason = { ok: boolean; reason?: string }
 const OK: Reason = { ok: true }
 
-/** Operations that need nothing but a path and a field: data for the shared `article_ops` part's `declaredOp`. */
-const DECLARED_OPS: Record<'setCommentState' | 'setScratchpad' | 'setSectionPurpose' | 'deleteComment' | 'deleteIdea' | 'confirmClaim' | 'setLookup' | 'getVersion', DeclaredRecordOp> = {
-  setCommentState: { kind: 'patch_item', list: ['meta', 'comments'], set: { state: { arg: 1 } }, missing: 'No comment {id}.' },
-  setScratchpad: { kind: 'set_field', path: ['meta', 'scratchpad'], arg: 0 },
-  setSectionPurpose: { kind: 'patch_item', list: ['meta', 'sections'], set: { purpose: { arg: 1, blankIsUndefined: true } }, missing: 'No section {id}.' },
-  deleteComment: { kind: 'remove_item', list: ['meta', 'comments'], refs: 'conflictsWith' },
-  deleteIdea: { kind: 'remove_item', list: ['meta', 'ideas'] },
-  confirmClaim: { kind: 'patch_item', list: ['meta', 'claims'], missing: 'No claim {id}.', set: { confirmed: { value: true }, needsRecheck: { value: undefined }, kind: { arg: 1, orItem: 'kind' }, author: { mapItem: 'author', map: { model: 'mixed' } } } },
-  setLookup: { kind: 'patch_item', list: ['meta', 'claims'], set: { lookup: { object: { at: { now: true }, claimText: { item: 'quote' }, outcome: { arg: 1 }, tried: { arg: 2 } } } } },
-  getVersion: { kind: 'pick_index', list: ['snapshots'], missing: 'No version {index}.' },
-}
-
 /**
  * What each of these methods computes from the loaded article. The loading, the saving (only when an entry gives a record to save) and the
  * result are the shared `article_ops` part's; every entry keeps the name, the arguments and the result of the method it replaced.
@@ -834,13 +823,14 @@ function articleOps(c: ArticleOpsContext) {
   const { opts, now } = c
   const withMeta = (b: ArticleBundle, meta: ArticleMeta): ArticleBundle => ({ ...b, meta })
   return {
+    // Declared as data in the design (packages/aielia/design/write-ops.app.json): comment state, scratchpad, section purpose, deleting a comment or an idea, confirming a claim, a claim's lookup, one saved version.
+    ...recordOpsTable<ArticleBundle, Snapshot>({ now }),
     /** Only the writer clears a section's needs-review (or sets it held / clean). */
     setReview: (b: ArticleBundle, sectionId: string, state: 'clean' | 'held' | 'needs_review') => {
       const r = setSectionReview(b.meta, sectionId, state, undefined, 'writer', now())
       if (!r.ok) return gives({ ok: false, reason: r.reason } as Reason)
       return saves(withMeta(b, r.meta), OK)
     },
-    setCommentState: declaredOp<ArticleBundle, [commentId: string, state: 'open' | 'addressed' | 'dismissed']>(DECLARED_OPS.setCommentState),
     /** The writer draws a link by hand. */
     addDependency: (b: ArticleBundle, from: string, to: string, kind: DependencyKind) => {
       const r = addDrawnLink(b.meta, from, to, kind, now())
@@ -898,11 +888,8 @@ function articleOps(c: ArticleOpsContext) {
       }
       return saves(withMeta(b, meta), OK)
     },
-    /** The scratchpad: the writer's free notes, kept as one block of text and given to the chat and the assistant as the ideas to draw on. */
-    setScratchpad: declaredOp<ArticleBundle, [text: string]>(DECLARED_OPS.setScratchpad),
     /** Adds a line to the end of the scratchpad (a chat answer worth keeping). */
     appendToScratchpad: (b: ArticleBundle, text: string) => (!text.trim() ? gives(undefined) : saves(withMeta(b, { ...b.meta, scratchpad: appendBlock(b.meta.scratchpad, text) }), undefined)),
-    deleteIdea: declaredOp<ArticleBundle, [ideaId: string]>(DECLARED_OPS.deleteIdea),
     /** The assistant proposes new ideas from the article, the sources and what the writer asked for. They are added as open ideas, marked with the model. */
     suggestIdeas: async (b: ArticleBundle, request?: string, modelOverride?: string) => {
       const model = modelOverride ?? c.writer()
@@ -916,8 +903,6 @@ function articleOps(c: ArticleOpsContext) {
       if (profile === undefined) return gives({ ok: false, reason: `No profile ${profileId}.` } as Reason)
       return saves(withMeta(b, applyProfile(b.meta, profile)), OK)
     },
-    /** The one-line purpose the outline shows under a section. An empty text removes it. */
-    setSectionPurpose: declaredOp<ArticleBundle, [sectionId: string, purpose: string]>(DECLARED_OPS.setSectionPurpose),
     addComment: (b: ArticleBundle, range: TextRange, text: string) => {
       const r = addCommentOnText(b.meta, b.markdown, range, text, now())
       if (!r.ok) return gives(r as { ok: false; reason: string })
@@ -928,7 +913,6 @@ function articleOps(c: ArticleOpsContext) {
       if (!r.ok) return gives(r as Reason)
       return saves(withMeta(b, { ...b.meta, comments: r.items }), OK)
     },
-    deleteComment: declaredOp<ArticleBundle, [commentId: string]>(DECLARED_OPS.deleteComment),
     editCorrection: (b: ArticleBundle, correctionId: string, patch: { note?: string; supersedes?: string }) => {
       const r = editTextItem(b.meta.corrections, correctionId, patch, { required: 'note', optional: 'supersedes', missingReason: `No correction ${correctionId}.`, emptyReason: 'A correction needs some text.' })
       if (!r.ok) return gives(r as Reason)
@@ -964,8 +948,6 @@ function articleOps(c: ArticleOpsContext) {
       if (!r.ok) return gives({ ok: false, reason: r.reason } as Reason)
       return saves(withMeta(b, r.meta), OK)
     },
-    /** The writer confirms a claim (and may change its kind). A confirmed claim is matched first on re-extraction and never dropped silently. */
-    confirmClaim: declaredOp<ArticleBundle, [claimId: string, kind?: Claim['kind']]>(DECLARED_OPS.confirmClaim),
     /** The writer ties a claim to a source: a hand-drawn supported_by link, which the assistant can never remove. */
     attachSource: (b: ArticleBundle, claimId: string, sourceId: string) => {
       if (!b.meta.claims.some((x) => x.id === claimId)) throw new Error(`No claim ${claimId}.`)
@@ -1005,7 +987,6 @@ function articleOps(c: ArticleOpsContext) {
       if (!snap) throw new Error(`No version ${index}.`)
       return gives(compareVersions({ markdown: snap.markdown, meta: snap.meta }, { markdown: b.markdown, meta: b.meta }) as VersionComparison)
     },
-    getVersion: declaredOp<ArticleBundle, [index: number], Snapshot>(DECLARED_OPS.getVersion),
     /**
      * Restoring makes a new working version from an old one and rewrites no history. The present article is saved as a checkpoint first,
      * so nothing is lost. Reviewer comments and the writer's corrections are the record of the conversation, not of the text, so they stay as they are.
@@ -1048,7 +1029,6 @@ function articleOps(c: ArticleOpsContext) {
       const check = await checkClaimSupport({ meta: b.meta, markdown: b.markdown, claimId, modelName: opts.modelName ?? model ?? 'model', now: now() }, opts.llm, model, opts.onUsage)
       return check.meta !== b.meta ? saves(withMeta(b, check.meta), check) : gives(check)
     },
-    setLookup: declaredOp<ArticleBundle, [claimId: string, outcome: NonNullable<Claim['lookup']>['outcome'], tried: string[]]>(DECLARED_OPS.setLookup, { now }),
     /** A page found by search is tied to the claim by a proposed link, which the writer can confirm or dismiss like any other proposal. */
     attachProposed: (b: ArticleBundle, claimId: string, sourceId: string, title: string) => {
       const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'proposed', reason: `Found by a search${title ? `: ${title.slice(0, 120)}` : ''}`, at: now() }
