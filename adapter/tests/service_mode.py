@@ -1,10 +1,10 @@
-"""Service mode for the adapter's test suites (proof 2 of the Python to TypeScript conversion).
+"""The node service for the adapter's test suites (proof 2 of the Python to TypeScript conversion).
 
-``HARNESS_NODES_MODE=service pytest ...`` runs the suites that compile and run flows with harness canvas nodes in
-compiler mode ``harnessNodes: 'service'``: the compiler default of ``adapter/compiler.py`` is read from that
-variable, so every ``compile_langgraph``/``compile_crewai``/``compile_maf`` of a test produces code that calls a REAL
-node service process (``packages/node-service/dist/service.mjs``, started once for the session) through the
-standard-library client.
+Harness canvas nodes run in the node service, the only mode since 2026-12-10 (local mode was retired). Every pytest
+session therefore starts one REAL node service process (``packages/node-service/dist/service.mjs``, once for the
+session) and puts its address and secret in the environment, so every ``compile_langgraph``/``compile_crewai``/
+``compile_maf`` of a test produces code that calls it through the standard-library client. A scripted model endpoint
+answers the service's belief-inference calls.
 
 While the session runs, the Python ``harness`` package is un-importable *for the generated code and the client*: an
 import hook refuses ``harness`` and ``harness.*`` when the importing module is code that was exec()'d without a
@@ -12,8 +12,9 @@ module name (every generated flow) or the client itself. The tests' own modules 
 since they build fixtures with it; only the code that has to run without it is cut off, which is what a flow
 exported without the harness package sees.
 
-A test that cannot be asserted in this mode carries ``@pytest.mark.local_only("Dn: reason")``; ``Dn`` is a row of
-``docs/service-mode-differences.md`` (a test checks that every id used is in the ledger).
+When the service is not built (no node, or ``npm run build -w packages/node-service`` not run) the session has no
+service: the tests that need one fail with the compiler's message that says so (``REQUIRE_NODE_SERVICE=1`` makes the
+missing build a failure at once).
 """
 
 from __future__ import annotations
@@ -38,21 +39,16 @@ from tests.exports.harness_blocker import CLIENT_MODULE, HarnessBlocker
 ROOT = Path(__file__).resolve().parents[2]
 SERVICE = ROOT / "packages" / "node-service" / "dist" / "service.mjs"
 CLIENT_DIR = ROOT / "packages" / "compiler" / "python"
-LEDGER = ROOT / "docs" / "service-mode-differences.md"
 SECRET = "service-mode-proof-secret-0123456789"
 
 # HARNESS_ABSENT=1: the whole `harness` package is un-importable (conftest.py puts None in sys.modules before anything
-# is imported, so the adapter and the tests lose it too) and the mode is the DEFAULT (`auto`: HARNESS_NODES_MODE is not
-# set), which picks service because the session's node service is configured. The service-mode branches of the tests
-# apply; whatever cannot run without the package fails there, and that list is docs/service-mode-differences.md D12.
+# is imported, so the adapter and the tests lose it too). Whatever cannot run without the package is listed in
+# ABSENT_NEEDS_HARNESS below, and the CI job `harness-absent-proof` runs the rest.
 ABSENT = bool(os.environ.get("HARNESS_ABSENT"))
-SERVICE_MODE = os.environ.get("HARNESS_NODES_MODE") == "service" or ABSENT
 # HARNESS_ABSENT=1 (docs/service-mode-differences.md, D12): the files that cannot be collected without the Python
 # harness package, and why (each still needs local mode, or the package as a fixture library).
 # tests/test_service_mode_ledger.py checks that every file here really imports it.
 ABSENT_NEEDS_HARNESS = {
-    "test_harness_compiled_nodes_on_runtime_state.py": "D3: runs the LOCAL node code text on Python state "
-    "(harness.runtime.HarnessRuntime); the thing it tests is local mode",
     "test_harness_e2e.py": "tests the Python harness runtime and loop itself (not generated code)",
 }
 
@@ -122,15 +118,15 @@ def start_service(
 
 @pytest.fixture(scope="session", autouse=True)
 def service_mode_session() -> Iterator[ServiceSession | None]:
-    """In service mode: a real node service, its address and secret in the environment, `harness` cut off."""
-    if not SERVICE_MODE:
-        yield None
-        return
+    """A real node service, its address and secret in the environment, `harness` cut off for the generated code."""
     if shutil.which("node") is None or not SERVICE.exists():
-        message = "service mode needs node and packages/node-service/dist/service.mjs (npm run build -w node-service)"
+        message = (
+            "the tests need node and packages/node-service/dist/service.mjs (npm run build -w packages/node-service)"
+        )
         if os.environ.get("REQUIRE_NODE_SERVICE"):
             pytest.fail(message, pytrace=False)
-        pytest.skip(message)
+        yield None  # no service: a test that needs one fails with the compiler's message
+        return
     model = _Model(("127.0.0.1", 0), _ModelHandler)
     model.prompts, model.models = [], []
     threading.Thread(target=model.serve_forever, daemon=True).start()
@@ -186,23 +182,8 @@ def restart_service() -> None:
 @pytest.fixture
 def service(service_mode_session: ServiceSession | None) -> ServiceSession:
     if service_mode_session is None:
-        pytest.skip("not in service mode (HARNESS_NODES_MODE=service)")
+        pytest.skip("the node service is not built (npm run build -w packages/node-service)")
     return service_mode_session
-
-
-def ledger_ids() -> set[str]:
-    text = LEDGER.read_text(encoding="utf-8") if LEDGER.exists() else ""
-    return set(re.findall(r"^\|\s*(D\d+)\s*\|", text, re.M))
-
-
-def apply_local_only(items: list[pytest.Item]) -> None:
-    """In service mode a `local_only` test is skipped with its ledger reason."""
-    if not SERVICE_MODE:
-        return
-    for item in items:
-        mark = item.get_closest_marker("local_only")
-        if mark is not None:
-            item.add_marker(pytest.mark.skip(reason=f"service mode difference {mark.args[0]}"))
 
 
 def _call(url: str, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:

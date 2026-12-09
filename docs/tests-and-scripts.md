@@ -122,7 +122,7 @@ Each flow test class (`TestLangGraphCompile`, `TestMAFCompile`, `TestCrewAICompi
 | `test_harness_p7.py` | 9 | Caller updates & escalation: `UpdateChannel`, `check_external_updates`, `apply_constraint_change_propagation`, `escalate`, `await_clarification` |
 | `test_harness_p8.py` | 24 | Experience store: `warm_start`, `update_experience_store`, softmax strategy weights, no-op path when `experience_store.available = False` |
 | `test_harness_p9.py` | 18 | Reviewer pass: `seed_adversarial_prior`, `compute_causal_proximity`, `reviewer_pass` (10-step), adversarial prior discarded after use (INV-09), `completion_check_final`, `validate_output_contract` |
-| `test_harness_p10.py` | 18 | Canvas harness nodes: schema validation (the compile and `exec()` tests moved to `packages/compiler/src/harness-nodes.test.ts`) |
+| `test_harness_p10.py` | 18 | Canvas harness nodes: schema validation (the compile and `exec()` tests moved to the compiler's `harness-service.test.ts` and `harness-integration.test.ts`) |
 | `test_harness_process_concepts.py` | 38 | Process concepts: `ProcessConcept`, `ProcessRegistry`, `seed_task_graph`, `load_process`, `get_current_step`, `complete_step`, idempotency (INV-PC-05), hard error on missing concept (INV-PC-04) |
 
 ### Later harness test files (not covered by the table above)

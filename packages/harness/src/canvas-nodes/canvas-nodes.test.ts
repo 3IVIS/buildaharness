@@ -1,5 +1,5 @@
 // The node-level differential for the harness canvas nodes: every case in fixtures/canvas-nodes/canvas-nodes.json was
-// captured by running the Python text of that node (harness-nodes.ts + harness-wiring.ts) on Python harness state
+// captured by running the Python text of that node (the compiler's former local-mode harness-nodes.ts + harness-wiring.ts) on Python harness state
 // (frozen, see fixtures/canvas-nodes/README.md). Here the TypeScript node starts from the same state and flow state and must end in the same one.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'

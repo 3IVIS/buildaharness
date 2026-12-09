@@ -166,10 +166,9 @@ services:
       # ./scripts/setup-env.sh generates MEMORY_SERVICE_KEY. (MEMORY_BACKEND is gone: the Python implementation was deleted.)
       - MEMORY_SERVICE_URL=${MEMORY_SERVICE_URL:-http://memory-service:8010}
       - MEMORY_SERVICE_KEY=${MEMORY_SERVICE_KEY:-}
-      # Where the harness canvas nodes of LangGraph, CrewAI and MAF flows run: `auto` (default: the node-service container
-      # below when NODE_SERVICE_URL and NODE_SERVICE_SECRET are both set, else the in-process harness package, with a
-      # warning), `service`, or `local` (the rollback). A run request can also choose with "harness_nodes".
-      - HARNESS_NODES_MODE=${HARNESS_NODES_MODE:-auto}
+      # The harness canvas nodes of LangGraph, CrewAI and MAF flows run in the node-service container below (local mode
+      # was retired on 2026-12-10): a flow with harness nodes fails to compile without NODE_SERVICE_URL and
+      # NODE_SERVICE_SECRET.
       - NODE_SERVICE_URL=${NODE_SERVICE_URL:-http://node-service:8790}
       - NODE_SERVICE_SECRET=${NODE_SERVICE_SECRET:-}
     # Fix #46: healthcheck so canvas (and CI) knows when the adapter is ready.
@@ -496,8 +495,8 @@ services:
 
   # ── Node service (registered code nodes and harness canvas nodes) ──────────
   # Serves POST /v1/run and /v1/harness/* (docs/node-service-harness-api.md) to compiled flows. It starts with a plain
-  # `docker compose up`: the adapter's HARNESS_NODES_MODE=auto sends the harness canvas nodes of LangGraph, CrewAI and MAF
-  # flows here when NODE_SERVICE_URL and NODE_SERVICE_SECRET are set (./scripts/setup-env.sh sets both). Reachable from the
+  # `docker compose up`: the adapter sends the harness canvas nodes of LangGraph, CrewAI and MAF
+  # flows here (such a flow needs NODE_SERVICE_URL and NODE_SERVICE_SECRET; ./scripts/setup-env.sh sets both). Reachable from the
   # compose network as http://node-service:8790 and from this machine only, on 127.0.0.1:8790 (never published to other
   # hosts). Every request needs NODE_SERVICE_SECRET (16 characters or more). Run state, approvals and the experience store
   # are files in the `node_service_data` volume: back it up (docs/deployment.md). Belief inference asks LiteLLM (the same

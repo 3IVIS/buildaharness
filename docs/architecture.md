@@ -256,29 +256,9 @@ Eight further invariants (INV-11 through INV-18) were added by the harness-conso
 
 ### Harness canvas nodes (13 types)
 
-The 13 harness node types compiled by `packages/compiler/src/harness-nodes.ts` match the `HarnessNode` union in `spec/schema.ts`. Three were added in Phase 1 alongside the core reasoning layers:
+The 13 harness node types match the `HarnessNode` union in `spec/schema.ts`. Three were added in Phase 1 alongside the core reasoning layers (`gather_evidence`, `apply_tool_reliability`, `update_world_model`); nine more in Phase 10 as first-class canvas nodes with config classes (`world_model`, `hypothesis_set`, `control_state`, `task_graph_node`, `verification_gate`, `recovery_node`, `evidence_store_node`, `experience_store_node`, `reviewer_pass`); `process_concept` is the thirteenth (`ProcessConceptNode`, `harness_config.concept_id` required).
 
-| Node type | Backend compiler |
-|---|---|
-| `gather_evidence` | `compile_gather_evidence` |
-| `apply_tool_reliability` | `compile_apply_tool_reliability` |
-| `update_world_model` | `compile_update_world_model` |
-
-Nine more were added in Phase 10 as first-class canvas nodes with config classes:
-
-| Node type | Config class | Backend compiler |
-|---|---|---|
-| `world_model` | `WorldModelNodeConfig` | `compile_world_model_node` |
-| `hypothesis_set` | `HypothesisSetNodeConfig` | `compile_hypothesis_set_node` |
-| `control_state` | `ControlStateNodeConfig` | `compile_control_state_node` |
-| `task_graph_node` | `TaskGraphNodeConfig` | `compile_task_graph_node` |
-| `verification_gate` | `VerificationGateNodeConfig` | `compile_verification_gate_node` |
-| `recovery_node` | `RecoveryNodeConfig` | `compile_recovery_node` |
-| `evidence_store_node` | `EvidenceStoreNodeConfig` | `compile_evidence_store_node` |
-| `experience_store_node` | `ExperienceStoreNodeConfig` | `compile_experience_store_node` |
-| `reviewer_pass` | `ReviewerPassNodeConfig` | `compile_reviewer_pass_node` |
-
-`process_concept` is the thirteenth: a schema node type (`ProcessConceptNode`, `harness_config.concept_id` required) with its own compiler, `compile_process_concept_node`.
+Since 2026-12-10 every one of them runs in the node service, for the LangGraph, CrewAI and Microsoft Agent Framework targets: the compiler writes one client call per node (`serviceBody` in `packages/compiler/src/harness-service.ts`), and the behaviour is the TypeScript function of the same type in `packages/harness/src/canvas-nodes/canvas-nodes.ts`, served by `packages/node-service` (`docs/node-service-harness-api.md`). The Python code generators of the earlier "local mode" are gone (`docs/service-mode-differences.md` keeps the record).
 
 The `DiagnosticsPanel` (`src/components/panels/DiagnosticsPanel.tsx`) renders all 10 sub-dimensions as `[0,1]` bar charts during live runs.
 

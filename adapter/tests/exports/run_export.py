@@ -126,7 +126,7 @@ RUNNERS = {"langgraph": run_langgraph, "crewai": run_crewai, "microsoft_agent_fr
 
 def main() -> None:
     sys.path.insert(0, str(ADAPTER))
-    if os.environ.get("HARNESS_NODES_MODE") == "service":
+    if os.environ.get("NODE_SERVICE_URL"):
         # the flow must run where the Python harness package does not exist (proof 2)
         from tests.exports.harness_blocker import HarnessBlocker
 

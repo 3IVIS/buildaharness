@@ -1,4 +1,9 @@
-# Service mode: differences from local mode
+# Service mode: differences from local mode (history)
+
+> **2026-12-10: local mode is retired** (owner decision of 2026-12-09, `docs/retire-local-mode-plan.md`, commits K1 to K4).
+> The node service is the only home of the harness nodes. `HARNESS_NODES_MODE`, `auto`, the `harness_nodes: local`
+> request value, the `local_only` test mark and the local node code are gone; this file is kept as the record of what
+> differed and why each difference was accepted. Its rows and tables describe the state before the change.
 
 Proof 2 of the Python to TypeScript conversion (`plans/buildaharness_app_design_plan.md`, "Python to TypeScript: replacement
 work"). Service mode is the compiler mode `harnessNodes: 'service'` (adapter: `harness_nodes: service` in a request, or

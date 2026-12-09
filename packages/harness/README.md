@@ -194,8 +194,8 @@ Python code does when the call fails). `CanvasRun` holds what the Python run sta
 `HarnessRunState` lacks: the tool manifest, the pending reviewer verdict, the process concept id and an attached
 experience store (none by default, as in Python).
 
-The proof is `fixtures/canvas-nodes/`: 116 cases captured by running the Python text of each node (the compiler's
-`harness-nodes.ts` and `harness-wiring.ts`) on Python state; `canvas-nodes.test.ts` runs the TypeScript on the same
+The proof is `fixtures/canvas-nodes/`: 116 cases captured by running the Python text of each node (the compiler's former
+local-mode `harness-nodes.ts` and `harness-wiring.ts`, deleted with local mode) on Python state; `canvas-nodes.test.ts` runs the TypeScript on the same
 state and compares the result, the flow-state update, the values the node leaves in scope and every harness structure it
 may change. The fixtures are FROZEN (2026-12-10: the Python code that captured them is deleted; see `fixtures/canvas-nodes/README.md`). Known differences: layer `detail` text of the verification gate (not compared), and
 `float` values that are whole numbers print as integers when a dict or list tool output is turned into text.

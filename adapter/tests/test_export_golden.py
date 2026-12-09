@@ -38,12 +38,4 @@ def test_generated_code_is_unchanged(runtime: str, flow: Path) -> None:
 
 def test_no_golden_file_is_left_behind() -> None:
     expected = {golden_path(r, f) for r in RUNTIMES for f in FLOWS}
-    # packages/compiler/fixtures/golden/service/ holds the service-mode goldens (harnessNodes: 'service').
-    # They are checked by the compiler's own tests and by test_harness_service_mode.py, not by this local-mode suite.
-    service = FIXTURES / "golden" / "service"
-    assert (
-        sorted(
-            p.name for p in (FIXTURES / "golden").rglob("*.golden") if p not in expected and service not in p.parents
-        )
-        == []
-    )
+    assert sorted(p.name for p in (FIXTURES / "golden").rglob("*.golden") if p not in expected) == []

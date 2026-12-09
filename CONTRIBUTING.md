@@ -190,9 +190,13 @@ Touches these places:
 
 Harness nodes (those inside `src/canvas/nodes/harness/`) need one additional step:
 
-9. **`packages/compiler/src/harness-nodes.ts`** — add the node type's code generator and a case to
-   `packages/compiler/fixtures/golden/harness-nodes.json` (checked by `harness-nodes.test.ts`). The Python
-   `node_compilers.py` that used to generate the golden was removed on 2026-12-05; the golden is now maintained by hand.
+9. **The node service** — a harness node runs in the node service, so the node type's behaviour is a function in
+   `packages/harness/src/canvas-nodes/canvas-nodes.ts` (served by `packages/node-service`), and the compiler writes the
+   same one-call client code for every type (`serviceBody` in `packages/compiler/src/harness-service.ts`). Add the type to
+   `HARNESS_NODE_TYPES` in `packages/compiler/src/harness-wiring.ts`, a case to
+   `packages/harness/fixtures/canvas-nodes/canvas-nodes.json` (frozen Python capture: add cases by hand) and its
+   service-mode text to `packages/compiler/fixtures/golden/harness-nodes-service.json` (`UPDATE_GOLDEN=1`). The
+   in-process Python code generators (local mode) were retired on 2026-12-10.
 
 ---
 

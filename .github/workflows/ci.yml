@@ -149,6 +149,19 @@ jobs:
       - name: Install node deps
         run: npm ci
 
+      # The adapter tests start a REAL node service (adapter/tests/service_mode.py): the harness nodes of a compiled flow
+      # run there, the only mode since local mode was retired (2026-12-10).
+      - name: Build the node service
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build -w packages/nodes
+          npm run build -w packages/app-node
+          npm run build -w packages/compiler
+          npm run bundle -w packages/compiler
+          npm run build -w packages/node-service
+
       - name: Lint (ruff)
         run: ruff check adapter/
 
@@ -164,6 +177,7 @@ jobs:
       - name: Test (adapter)
         run: cd adapter && pytest tests/ -v
         env:
+          REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           TESTING: "true"
@@ -172,6 +186,7 @@ jobs:
       - name: Test (MAF adapter)
         run: cd adapter && pytest tests/test_maf_adapter.py -v
         env:
+          REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           TESTING: "true"
@@ -237,23 +252,6 @@ jobs:
       # steps above; once the Python twins are retired these goldens are the conformance check.
       - name: Harness conformance — frozen goldens (no Python)
         run: node scripts/harness-conformance/check-goldens.mjs
-
-      # H3 (compiler mode harnessNodes: 'service'): the generated code of the 13 harness canvas nodes and of the action
-      # gate runs against a REAL node service process (ephemeral loopback port) and must equal what the in-process Python
-      # code does (the 116 Python-captured cases of packages/harness/fixtures/canvas-nodes), flows included. Needs the
-      # service, the harness it runs and the compiler built; REQUIRE_NODE_SERVICE makes a missing build a failure.
-      - name: Harness service mode — generated code against a real node service
-        run: |
-          npm run build -w spec
-          npm run build -w packages/nodes
-          npm run build -w packages/node-service
-          npm run build -w packages/compiler
-          cd adapter && pytest tests/test_harness_service_mode.py -v
-        env:
-          JWT_SECRET: test-secret-for-ci-only
-          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
-          TESTING: "true"
-          REQUIRE_NODE_SERVICE: "1"
 
   runtime-package:
     name: '@buildaharness/runtime — typecheck, test, build'
@@ -843,10 +841,10 @@ jobs:
           MEMORY_PROXY_REQUIRED: '1'
 
   # Proof 2 of the Python to TypeScript conversion (docs/service-mode-differences.md): the suites that compile and run
-  # flows with harness nodes run a second time with HARNESS_NODES_MODE=service, against a REAL node service process, with
-  # the Python `harness` package un-importable for the generated code and the client (tests/service_mode.py). The
-  # suites' own assertions are the ones of local mode; a case that cannot be asserted carries @pytest.mark.local_only with
-  # a row of the ledger. REQUIRE_NODE_SERVICE makes a missing build a failure, not a skip.
+  # flows with harness nodes, against a REAL node service process, with the Python `harness` package un-importable for the
+  # generated code and the client (tests/service_mode.py). Since local mode was retired (2026-12-10) the default adapter job
+  # runs the same way; this job keeps the suites on their own, so a failure names the proof. REQUIRE_NODE_SERVICE makes a
+  # missing build a failure, not a skip.
   service-mode-proof:
     name: 'Service mode proof — harness suites against a real node service'
     runs-on: ubuntu-latest
@@ -881,14 +879,14 @@ jobs:
       - name: Build the Mastra runner
         working-directory: mastra-runner
         run: npm ci && npm run build
-      # What the ledger lists: every local_only id is a row, every row is used.
-      - name: Ledger and the service-mode switch (local mode)
+      - name: The switch of the compiler and the adapter
         run: cd adapter && pytest tests/test_service_mode_ledger.py tests/test_compiler_bridge.py -v
         env:
+          REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
           TESTING: 'true'
-      - name: The suites, in service mode
+      - name: The suites, against the node service
         run: |
           cd adapter && pytest -v \
             tests/test_generated_code_parses.py tests/test_generated_conditions.py tests/test_generated_crewai_debate.py \
@@ -896,18 +894,16 @@ jobs:
             tests/test_generated_harness_export_service.py tests/test_generated_langgraph.py tests/test_generated_mastra_loops.py \
             tests/test_generated_mastra_maf.py tests/test_generated_mastra_state.py \
             tests/test_harness_integration_CR.py tests/test_harness_integration_LG.py tests/test_harness_integration_MAF.py \
-            tests/test_harness_integration_MA.py tests/test_harness_compiled_nodes_on_runtime_state.py tests/test_harness_e2e.py \
+            tests/test_harness_integration_MA.py tests/test_harness_e2e.py \
             tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py \
             tests/test_harness_service_process.py tests/test_harness_service_mode.py
         env:
-          HARNESS_NODES_MODE: service
           REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
           TESTING: 'true'
 
-  # Proof that the Python harness is not needed to run a flow in the DEFAULT mode (HARNESS_NODES_MODE unset = auto, which
-  # picks service because the session's node service is configured). Unlike service-mode-proof, which cuts `harness` off
+  # Proof that the Python harness is not needed to run a flow with harness nodes. Unlike service-mode-proof, which cuts `harness` off
   # for the generated code only, here `sys.modules['harness'] = None` for the whole process: the adapter, the tests and
   # the generated code. The files that need the package as a fixture library or test local mode are left out by
   # adapter/tests/service_mode.py (ABSENT_NEEDS_HARNESS, each with its reason; docs/service-mode-differences.md D12).
