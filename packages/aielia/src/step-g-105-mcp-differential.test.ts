@@ -4,6 +4,7 @@
 // corpus under each lexical setting, and the bytes of a staged record (ids and times normalised) under each format switch value.
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
@@ -49,7 +50,11 @@ function run(file: string, env: Record<string, string | undefined>): { detect: u
   return parsed
 }
 
-describe('step G group 105: the MCP server before and after its helpers moved onto the shared parts', () => {
+// The two servers run in child node processes, which read @buildaharness/runtime from its build (vitest's source aliases do not
+// reach them): without `npm run build -w packages/runtime` there is nothing to compare, as in the jobs that only lint and test.
+const RUNTIME_BUILT = existsSync(resolve(HERE, '../../runtime/dist/web.js'))
+
+describe.skipIf(!RUNTIME_BUILT)('step G group 105: the MCP server before and after its helpers moved onto the shared parts', () => {
   const lexical: [string, string | undefined][] = [['all families off (default)', undefined], ['none off', ''], ['injection off only', 'injection'], ['everything but injection off', 'fact-markers,risk, Task-Cancel ,']]
   const formats: [string, Record<string, string | undefined>][] = [
     ['default', {}],
