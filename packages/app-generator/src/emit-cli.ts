@@ -159,7 +159,7 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
         const value = p.type === 'string' ? o : `Number(${o})`
         // The first input of a chat action may be given as the words after the command: `ask what is in my notes`, `approve <id>`.
         if (a.chat && i === 0) {
-          const given = p.type === 'string' ? (a.name === 'ask' ? 'words.join(\' \')' : 'words[0]') : 'Number(words[0])'
+          const given = p.type === 'string' ? (['ask', 'plan-add', 'goal-add'].includes(a.name) ? 'words.join(\' \')' : 'words[0]') : 'Number(words[0])'
           return `...(typeof ${o} === 'string' ? { ${prop(key)}: ${value} } : words.length ? { ${prop(key)}: ${given} } : {})`
         }
         return `...(typeof ${o} === 'string' ? { ${prop(key)}: ${value} } : {})`
@@ -193,6 +193,7 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     }
     code.push('')
     code.push('const invalid = settings.invalid(config)', "if (invalid.length) return say(`These settings must be above zero: ${invalid.join(', ')}.`), 2")
+    if (d.config?.rules) code.push('const problem = configProblem(config)', 'if (problem) return say(`${problem}\\nChange it with: ${IDENTITY.id} config set <key> <value>`), 2')
     for (const p of folders) {
       const setting = p.port.root_setting
       const value = `config.${setting}`
@@ -272,6 +273,7 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     { module: './identity.js', name: 'IDENTITY' },
     { module: './ports.js', name: 'Platform', type: true },
     { module: './settings.js', name: 'settings' },
+    { module: './settings.js', name: 'configProblem' },
     { module: './settings.js', name: 'Config', type: true },
     { module: './render.js', name: 'show' },
     ...actions.map((a): ImportCandidate => ({ module: './render.js', name: `${a.fn}Lines` })),

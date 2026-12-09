@@ -197,3 +197,60 @@ describe('record_ops: the generator', () => {
     }
   })
 })
+
+const withCases = (): Design => {
+  const d = base()
+  d.record_ops.rename.cases = [
+    { name: 'renames and keeps the rest', record: { name: 'old', items: [] }, args: ['new'], saved: { name: 'new', items: [] } },
+  ]
+  d.record_ops.tag.cases = [
+    { name: 'tags the item', record: { name: 'n', items: [{ id: 'i1' }] }, args: ['i1', 'b'], saved: { name: 'n', items: [{ id: 'i1', tag: 'b' }] } },
+    { name: 'refuses an item that is not there', record: { name: 'n', items: [] }, args: ['zz', 'a'], error: 'No item zz.' },
+  ]
+  d.record_ops.tidy.cases = [{ name: 'gives the strength and saves', record: { name: ' x ' }, args: [4], result: 4, saved: { name: 'x' } }]
+  d.record_ops.counter.cases = [{ name: 'adds to the start and saves nothing', record: { name: 'n' }, args: [4], result: 7, saved: null }]
+  return d
+}
+
+describe('record_ops: declared cases', () => {
+  it('accepts cases that fit the arguments', () => {
+    expect(issues(withCases())).toBe('')
+  })
+
+  it('refuses a case with too few or too many arguments, an argument of the wrong kind or outside the enum, and a refusal that also says a result', () => {
+    expect(edit((d) => (d.record_ops.tag.cases = [{ name: 'x', record: {}, args: ['i1'] }]))).toContain('record_ops.tag.cases[0].args: the operation takes 2 argument(s)')
+    expect(edit((d) => (d.record_ops.tidy.cases = [{ name: 'x', record: {}, args: [1, 2] }]))).toContain('the operation takes 0 to 1 argument(s)')
+    expect(edit((d) => (d.record_ops.counter.cases = [{ name: 'x', record: {}, args: ['four'] }]))).toContain('record_ops.counter.cases[0].args[0]: "by" is a number')
+    expect(edit((d) => (d.record_ops.tag.cases = [{ name: 'x', record: {}, args: ['i1', 'c'] }]))).toContain('"tag" is one of a, b')
+    expect(edit((d) => (d.record_ops.rename.cases = [{ name: 'x', record: {}, args: ['n'], error: 'no', saved: null }]))).toContain('a refusal gives no result and saves nothing')
+  })
+
+  it('writes test/record-ops.test.ts: a missing-record check for every operation and a test per declared case', () => {
+    const text = generateProject(withCases()).find((f) => f.path === 'test/record-ops.test.ts')!.content
+    expect(text).toContain("describe('rename'")
+    expect(text.match(/refuses a record that is not there and saves nothing/g)).toHaveLength(4)
+    expect(text).toContain("it('tags the item'")
+    expect(text).toContain("rejects.toThrow('No item zz.')")
+    expect(text).toContain('expect(result).toEqual(7)')
+    // no declared case: only the generated checks
+    const bare = generateProject(base()).find((f) => f.path === 'test/record-ops.test.ts')!.content
+    expect(bare).not.toContain('toEqual(7)')
+    expect(bare.match(/\bit\(/g)).toHaveLength(5)
+  })
+
+  it.skipIf(problem)('the generated test runs the cases over the module functions and passes', async () => {
+    const dir = join(await mkdtemp(join(tmpdir(), 'bah-recordops-cases-')), 'project')
+    try {
+      await writeProject(generateProject(withCases()), dir)
+      await linkWorkspaceLibraries(dir)
+      await mkdir(join(dir, 'src/app'), { recursive: true })
+      await writeFile(join(dir, 'src/app/tidy.ts'), "import { gives, saves, type OpOutcome } from '@buildaharness/runtime'\nexport const tidyUp = <B extends { name: string }>(r: B, strength?: number): OpOutcome<B, number> => saves({ ...r, name: r.name.trim() }, strength ?? 1)\nexport const makeCounter = (c: { start: number }) => <B>(_r: B, by: number): OpOutcome<B, number> => gives(c.start + by) as never\n")
+      expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
+      const ran = await vitest(dir)
+      expect(ran.code, ran.out).toBe(0)
+      expect(ran.out).toContain('record-ops.test.ts  (10 tests)')
+    } finally {
+      await rm(dirname(dir), { recursive: true, force: true })
+    }
+  })
+})

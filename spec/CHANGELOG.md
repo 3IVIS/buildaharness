@@ -6,6 +6,18 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ---
 
+## [Unreleased]
+
+### Added — the app design file
+
+- `record_ops.<name>.cases` (`[{ name, record, args?, result?, saved?, error? }]`): declared cases of an operation, in the record's stored form. The
+  generator writes `test/record-ops.test.ts` from them (each case run over an in-memory record store with the clock at 2026-01-01T00:00:00.000Z; `saved`
+  is the record kept afterwards, `null` for nothing saved; `error` a refusal) and, for every operation, a check that a missing record is refused and
+  nothing is saved. The validator refuses arguments that do not fit the declared ones (count, kind, enum) and a refusal that also names `result` or
+  `saved`. Optional and additive; exports ignore it.
+
+---
+
 ## [1.2.0] — 2026-12-04
 
 ### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)

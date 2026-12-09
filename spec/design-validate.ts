@@ -1527,9 +1527,25 @@ class Checker {
         else if (!m.exports.includes(op.fn.export)) this.bad(`${at}.fn.export`, `"${op.fn.export}" is not an export of "${op.fn.module}" (${m.exports.join(', ')})`)
         if (op.args === undefined && op.result !== undefined) this.bad(`${at}.result`, 'a module function without `args` brings its own result type: leave `result` out, or declare `args`')
       }
+      ;(op.cases ?? []).forEach((c, i) => this.recordOpCase(`${at}.cases[${i}]`, args, c))
       if (op.context && !('module' in op.fn)) this.bad(`${at}.context`, 'only a function of an app module can be a factory of the context')
       if (op.config !== undefined && !(('part' in op.fn) && op.fn.export === 'declaredOp') && !('module' in op.fn)) this.bad(`${at}.config`, `"${op.fn.export}" takes no config`)
     }
+  }
+
+  /** A declared case must call the operation with arguments of the kinds it declares, and say one outcome: a refusal, or what is given and saved. */
+  private recordOpCase(at: string, args: readonly NonNullable<NonNullable<AppDesignType['record_ops']>[string]['args']>[number][], c: NonNullable<NonNullable<AppDesignType['record_ops']>[string]['cases']>[number]): void {
+    const given = c.args ?? []
+    const needed = args.filter((a) => !a.optional).length
+    if (given.length < needed || given.length > args.length) this.bad(`${at}.args`, `the operation takes ${needed === args.length ? needed : `${needed} to ${args.length}`} argument(s) after the record id; the case gives ${given.length}`)
+    given.forEach((v, i) => {
+      const a = args[i]
+      if (!a) return
+      const ok = a.type === 'string_list' ? Array.isArray(v) && v.every((x) => typeof x === 'string') : typeof v === a.type
+      if (!ok) this.bad(`${at}.args[${i}]`, `"${a.name}" is ${a.type === 'string_list' ? 'a list of texts' : a.type === 'string' ? 'text' : `a ${a.type}`}`)
+      else if (a.enum && !a.enum.includes(v as string)) this.bad(`${at}.args[${i}]`, `"${a.name}" is one of ${a.enum.join(', ')}`)
+    })
+    if (c.error !== undefined && (c.result !== undefined || c.saved !== undefined)) this.bad(`${at}.error`, 'a refusal gives no result and saves nothing: leave `result` and `saved` out')
   }
 
   /** `declaredOp` is built from a declared operation: its kind, where it works and which arguments it reads must fit the arguments the design declares. */
