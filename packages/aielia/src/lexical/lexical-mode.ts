@@ -8,6 +8,9 @@
  *  - `ASSISTANT_LEXICAL_ON=<family>[,<family>…]` turns only those back on (`all` for every family).
  *  - `ASSISTANT_LEXICAL_OFF=<family>[,<family>…]` turns those off even under `enabled`; it wins over ON.
  *
+ * (The `risk` family was removed 2026-12-09: a durable plan step persisted without its own risk level is always HIGH, as an UNKNOWN
+ * risk is, and an old `risk` entry in ASSISTANT_LEXICAL_ON/OFF is ignored.)
+ *
  * What "off" means per family (with no semantic replacement, the step simply does nothing):
  *  - fact-markers       the lexical fact pass produces no `user_asserted` facts (only the LLM
  *                       `statesDurableFacts` path forms beliefs); the reminder tools no longer refuse a
@@ -16,8 +19,6 @@
  *  - injection          the regex pass never flags (in the MCP file server too), and the "too short to
  *                       bother the LLM" length gate is dropped, so the LLM check sees every tool output.
  *  - enumeration        `looksLikeEnumeratedItems` is false (the decomposition heuristic).
- *  - risk               `classifyRisk` makes no judgment; a durable plan step persisted without its own
- *                       risk level is treated as HIGH, the same way an UNKNOWN risk is.
  *  - task-cancel        "skip that step" is not matched deterministically; the turn is classified as usual.
  *  - plan-mode          "cancel the planning" is not matched by phrase while drafting (`/plan` still works).
  *  - batch-list         no message is read as a homogeneous lookup list, so batch research never starts.
@@ -36,7 +37,6 @@ export const LEXICAL_FAMILIES = [
   'coding-fact',
   'injection',
   'enumeration',
-  'risk',
   'task-cancel',
   'plan-mode',
   'batch-list',

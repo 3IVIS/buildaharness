@@ -10,8 +10,8 @@
  * message (see App.tsx's `showDemo`), and never shown on the desktop build.
  */
 
-// Something the browser build really holds: what Aielia remembers about you is kept in this browser. (The risk pass reads
-// this as a HIGH-risk delete, checked against classifyRisk.) No email or web search here, since the browser build has neither.
+// Something the browser build really holds: what Aielia remembers about you is kept in this browser. (The turn classifier reads
+// this as a HIGH-risk delete.) No email or web search here, since the browser build has neither.
 export const DEMO_USER_MESSAGE = 'Delete everything you remember about me.'
 
 export const DEMO_APPROVAL_REASON =

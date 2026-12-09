@@ -4,10 +4,9 @@ import type { ChatMessage, ChatOptions, ILLMClient, ToolDefinition, LLMStructure
 import { InMemoryAdapter } from '@buildaharness/runtime'
 import { HarnessRuntime, saveHarnessCheckpoint, type Task, type AskResponse } from '@buildaharness/harness'
 import { PersonalAssistant } from './assistant.js'
-import { createScriptedLLMClient } from './scripted-llm-client.js'
+import { createScriptedLLMClient, scriptedRisk } from './scripted-llm-client.js'
 import { runCli, StartupError, type RunCliOptions, type CliInstance } from './cli.js'
 import { DEFAULT_CONFIG, type ConfigStore, type AssistantConfig } from './config.js'
-import { classifyRiskLexical } from './risk-classifier.js'
 import { dispatchKeysFor } from './commands.js'
 import { PLAN_LINE_PREFIX } from './cli-icons.js'
 
@@ -47,7 +46,7 @@ function looksTrivial(message: string): boolean {
 
 function deriveTurnIntentJSON(messages: ChatMessage[]): string {
   const userContent = messages.find((m) => m.role === 'user')?.content ?? ''
-  const risk = classifyRiskLexical(userContent)
+  const risk = scriptedRisk(userContent)
   return JSON.stringify({
     riskLevel: risk.riskLevel,
     riskReason: risk.reason,

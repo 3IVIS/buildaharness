@@ -88,13 +88,11 @@ Three things live *outside* a single harness run, deliberately:
   `PersonalAssistant.searchTranscript()` scores every stored entry, keeps only
   `transcript-msg:` hits, and returns them ranked, so a real match is never
   pushed out by an unrelated non-transcript entry scoring higher.
-- **Risk classification** — `risk-classifier.ts` is a cheap keyword heuristic
-  that flags consequential requests (send/delete/pay/post/...) *before* the
-  harness — and before the one real network call — ever runs. A `HIGH` risk
-  turn returns `status: 'needs_approval'` with zero LLM calls spent; call
+- **Risk classification** — the LLM-backed `classifyTurnIntent` call (`turn-intent-classifier.ts`) judges the risk of every turn. (The keyword
+  `risk-classifier.ts` was removed 2026-12-09; a durable plan step saved without its own risk level is treated as `HIGH`.)
+  A `HIGH` risk turn returns `status: 'needs_approval'`; call
   `turn(message, { approved: true })` to proceed after the caller confirms.
-  A separate, LLM-backed `classifyTurnIntent` call (`turn-intent-classifier.ts`)
-  produces non-consequential *hints* — decomposition, plan-template match,
+  The same call also produces non-consequential *hints* — decomposition, plan-template match,
   triviality — plus `requiresApproval`/`isAbandonRequest` guesses; those two
   guesses are never trusted directly. `turn-policy.ts`'s
   `evaluateTurnPolicy()`/`evaluateAbandonPolicy()` always recompute the actual
@@ -907,8 +905,8 @@ cannot rewrite what an approval prompt shows.
 
 Every lexical pass in this package (regex / keyword / phrase-list checks over natural-language text) sits
 behind one switch, `lexicalMode`, and **every one is off by default** in the CLI, the browser tab and the
-desktop app — the LLM-based checks do the work instead. The ten families (`fact-markers`, `coding-fact`,
-`injection`, `enumeration`, `risk`, `task-cancel`, `plan-mode`, `batch-list`, `tool-yield`,
+desktop app — the LLM-based checks do the work instead. The nine families (`fact-markers`, `coding-fact`,
+`injection`, `enumeration`, `task-cancel`, `plan-mode`, `batch-list`, `tool-yield`,
 `template-keywords`) and what "off" means for each are listed in `src/lexical/lexical-mode.ts`.
 
 - `ASSISTANT_LEXICAL_MODE=enabled` turns every family back on (the pre-2026-09-28 behaviour).
@@ -921,8 +919,8 @@ The mode is handed to `@buildaharness/harness`'s own lexical switch at the start
 Some families have no LLM replacement, so with them off the feature they drive does not run: batch
 research (`batch-list`), matching "skip that step" to one step of an active plan (`task-cancel`), leaving
 plan drafting by phrase (`plan-mode`; `/plan` still works), and the batch sub-loop's lexical dead-end
-detection (`tool-yield`; the web tool's own "No results found." still counts). With `risk` off, a durable
-plan step saved without its own risk level is treated as HIGH.
+detection (`tool-yield`; the web tool's own "No results found." still counts). There is no `risk` family any more (removed 2026-12-09): a durable plan step saved without its own risk level is
+always treated as HIGH, and an old `risk` entry in `ASSISTANT_LEXICAL_ON`/`_OFF` is ignored.
 
 ## REPL commands
 

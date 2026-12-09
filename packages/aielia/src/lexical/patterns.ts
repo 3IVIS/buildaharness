@@ -1,7 +1,7 @@
 /**
  * Loads personal-assistant's own lexical pattern data (packages/aielia/src/lexical/
  * patterns/*.json) — the canonical, language-keyed source for this application's own checks
- * (fact extraction, risk classification, injection detection, enumeration, task-cancel matching,
+ * (fact extraction, injection detection, enumeration, task-cancel matching,
  * ...). Distinct from packages/harness/src/lexical/patterns.ts (harness-core primitives, used by
  * packages/harness's own contradiction-detection nodes) — personal-assistant is one application
  * built on buildaharness, not a place for harness-core infrastructure to live, so these two
@@ -12,7 +12,7 @@
  * language present in the JSON, and `testAny` (see script-utils re-export) checks all of them.
  */
 import factMarkersData from './patterns/fact-markers.json'
-import riskPatternsData from './patterns/risk-patterns.json'
+import reminderPatternsData from './patterns/reminder-patterns.json'
 import injectionPatternsData from './patterns/injection-patterns.json'
 import codingFactMarkersData from './patterns/coding-fact-markers.json'
 import enumerationMarkersData from './patterns/enumeration-markers.json'
@@ -65,69 +65,25 @@ export function getFactMarkerPatterns(): FactMarkerPatterns {
   return factMarkerPatterns
 }
 
-// ─── risk-classifier.ts's patterns ──────────────────────────────────────────────────────────
+// ─── reminder-tools.ts's patterns ───────────────────────────────────────────────────────────
 
 export type CompiledRiskPattern = CompiledPattern
 
 type RiskPatternSource = PatternSource
 
-interface RiskPatternsPerLang {
-  highRiskPatterns: RiskPatternSource[]
-  mediumRiskPatterns: RiskPatternSource[]
+interface ReminderPatternsPerLang {
   reminderPattern: RiskPatternSource
-  reminderRecallQuestion: string
-  bulkReminderReason: string
-  pastTenseQuestion: string
-  firstPersonPastNarrative: string
-  reportedThirdPartySpeech: string
-  riskClauseBoundary: string
 }
 
-interface RiskPatternsJson {
-  [lang: string]: RiskPatternsPerLang
+interface ReminderPatternsJson {
+  [lang: string]: ReminderPatternsPerLang
 }
 
-export interface RiskPatterns {
-  highRiskPatterns: CompiledRiskPattern[]
-  mediumRiskPatterns: CompiledRiskPattern[]
-  reminderPattern: CompiledRiskPattern
-  reminderRecallQuestion: RegExp[]
-  bulkReminderReason: string
-  pastTenseQuestion: RegExp[]
-  firstPersonPastNarrative: RegExp[]
-  reportedThirdPartySpeech: RegExp[]
-  riskClauseBoundary: RegExp[]
-}
+const reminderPattern: CompiledRiskPattern = compileJoinedSource(reminderPatternsData as ReminderPatternsJson, 'reminderPattern')
 
-function compileRiskPatternsAcrossLanguages(data: RiskPatternsJson): RiskPatterns {
-  if (!Object.values(data)[0]) throw new Error('risk-patterns.json has no languages defined')
-  return {
-    highRiskPatterns: compileSourceLists(data, 'highRiskPatterns'),
-    mediumRiskPatterns: compileSourceLists(data, 'mediumRiskPatterns'),
-    // Reason text stays whichever language declared it first (today: "en"): the assistant's own output is not translated, only its ability to understand non-English input.
-    reminderPattern: compileJoinedSource(data, 'reminderPattern'),
-    reminderRecallQuestion: compileField(data, 'reminderRecallQuestion'),
-    bulkReminderReason: Object.values(data)[0]!.bulkReminderReason,
-    pastTenseQuestion: compileField(data, 'pastTenseQuestion'),
-    firstPersonPastNarrative: compileField(data, 'firstPersonPastNarrative'),
-    reportedThirdPartySpeech: compileField(data, 'reportedThirdPartySpeech'),
-    riskClauseBoundary: compileField(data, 'riskClauseBoundary'),
-  }
-}
-
-const riskPatterns = compileRiskPatternsAcrossLanguages(riskPatternsData as RiskPatternsJson)
-
-// Forward-looking, not inert (the internal plan Phase 4 step 1):
-// risk-patterns.json's send-email/pay-or-buy/publish/cancel-subscription highRiskPatterns
-// currently gate on this text alone because no corresponding tool exists yet for this assistant
-// to call (there's no send_email/payments/social-posting tool the way write_file/run_shell_command
-// exist). Per the "gate on the concrete tool call, not the free text" principle documented next to
-// stagePendingAction in file-tools.ts, if any such tool is ever added it must get that same
-// unconditional stagePendingAction-style gate on its own call arguments — these text patterns
-// alone would not be sufficient once a real tool exists to invoke.
-/** Matches risk-classifier.ts's HIGH_RISK_PATTERNS/MEDIUM_RISK_PATTERNS/REMINDER_PATTERN/etc. */
-export function getRiskPatterns(): RiskPatterns {
-  return riskPatterns
+/** The "this message is itself a reminder request" pattern (the reminder fact-vs-to-do guard). The lexical risk tables were removed 2026-12-09. */
+export function getReminderPattern(): CompiledRiskPattern {
+  return reminderPattern
 }
 
 // ─── trust-tagging.ts's patterns ────────────────────────────────────────────────────────────
