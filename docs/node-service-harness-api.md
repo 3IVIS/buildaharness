@@ -26,7 +26,8 @@ docker compose up node-service                           # http://node-service:8
 - **Auth.** Every request, including `GET /v1/health`, needs `Authorization: Bearer <NODE_SERVICE_SECRET>`; anything else
   is `401 unauthorised` and says nothing more. The secret is compared in constant time. There is no other mechanism.
 - **State.** Files under the data directory (`/data` in the container, the `node_service_data` volume):
-  `runs/<sha256 of run id>.json` per run, `experience/store.json` (the shared experience store), plus what `POST /v1/run`
+  `runs/<sha256 of run id>.json` per run, `experience/store.json` (the shared experience store; not used with
+  `NODE_SERVICE_EXPERIENCE_STORE=postgres`, see below), plus what `POST /v1/run`
   already keeps (`nodes/`, `approvals/`). Writes are atomic (temp file, then rename); files are readable by the service's
   user only.
 - **Model client** (`integration_mode: infer_beliefs` of `update_world_model`): set `NODE_SERVICE_MODEL_URL` (an
@@ -56,6 +57,7 @@ Success is `200` with `"status": "ok"`. Every failure is
 | 400 | `unknown_node_type` | `node_type` is not one of the thirteen |
 | 400 | `bad_state` | an imported run is not a valid serialized run (names the structure) |
 | 400 | `no_experience_store` | `experience_store: "shared"` asked of a service built without one |
+| 404 | `not_found` | also: `experience/refresh` and `experience/promote` asked of a service whose store is the file store |
 | 401 | `unauthorised` | missing or wrong secret |
 | 404 | `unknown_run` / `not_found` | no such run (GET only) / no such route |
 | 405 | `method` | wrong HTTP method for the route |
@@ -97,6 +99,31 @@ and the attached experience store.
   a pointer (`{"kind": "shared"}`). Note: `experience_store_node` is a copy of Python's `warm_start(...)` call, which raises
   when the store holds class priors or strategy weights (it passes no failure diagnostics and no decay budget). It does the
   same here (`node_failed`); an empty shared store works.
+- **Experience store in Postgres.** `NODE_SERVICE_EXPERIENCE_STORE=postgres` plus `DATABASE_URL` (compose:
+  `NODE_SERVICE_DATABASE_URL`) makes `"shared"` the Postgres experience tables of Alembic migrations 0011 and 0012
+  (`experience_entries`, `experience_strategy_weights`), the rows Python's `ExperienceStore` reads and writes; a database
+  filled by either side is read by the other. The default stays the file store; nothing changes unless this is set. The
+  `pg` package is loaded only then (the container image has it). Shapes: strategy weights are the weight rows (`rate` =
+  weight); decompositions, tool workflows, verification plans and recovery sequences are entries of the Python types;
+  class priors and strategy evidence are entries of two types only this service reads (`CLASS_PRIOR`,
+  `STRATEGY_EVIDENCE`); with no class prior, priors are derived from `FAILURE_PATTERN` entries as Python does. Full list of
+  differences: `docs/service-mode-differences.md`, D13.
+  **The promotion boundary of migration 0012 is kept.** A write (learning from a run, `setStrategyWeight` and the other
+  setters) lands as an unpromoted candidate and is not read by any run, in this process or another, until it is promoted;
+  reads come from a cache of the promoted rows that the service loads at start. Learning therefore never changes the run
+  that does it, and a service that only writes learns nothing for later runs until an operator promotes. Two routes serve
+  the operator, present only with this store (otherwise `404 not_found`):
+  - `POST /v1/harness/experience/refresh` `{protocol}` reads the promoted rows again (another process may have promoted
+    some) and answers `{status: "ok", refreshed: bool}`; `false` means the database could not be read.
+  - `POST /v1/harness/experience/promote` `{protocol, entries?: bool, entry_type?: string, weights?: "all" | "pipeline" |
+    "none", min_sample_size?: number, min_success_rate?: number}` promotes every pending entry (`entries: true`, or those of
+    one `entry_type`) and/or pending strategy weights (`"all"`, or `"pipeline"`: Python's offline evaluation, a candidate
+    needs `min_sample_size` attempts, default 5, and a rate of at least `min_success_rate`, default 0.5), then refreshes.
+    Answers `entries_promoted`, `weights_promoted` and, for `"pipeline"`, `weights_evaluated` (key, rate, sample size,
+    verdict). Nothing calls it automatically.
+  A database that cannot be read at start (or later) leaves the store unavailable, as Python's `available` is false: the
+  run reports `loaded: false`, writes are dropped, and the service logs a line; it does not stop. Run one service only:
+  writes of two services are not ordered against each other.
 
 ### `POST /v1/harness/runs`
 
