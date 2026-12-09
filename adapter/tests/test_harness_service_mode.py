@@ -406,12 +406,16 @@ def test_state_that_is_not_json_fails_clearly(live: str) -> None:
         client.harness_node(None, "world_model", {}, {"world_model_state": object()})
 
 
-@pytest.mark.parametrize(
-    "name", ["harness_state", "list_processes", "load_process", "get_current_step", "complete_step"]
-)
-def test_unserved_functions_say_so(name: str) -> None:
-    with pytest.raises(client.HarnessServiceUnsupported, match=r"does not serve|needs the in-process harness state"):
-        getattr(client, name)("x")
+def test_the_helpers_that_were_unserved_are_served(live: str) -> None:
+    """D5: list_processes, load_process, get_current_step, complete_step and harness_state answer (see
+    test_harness_service_process.py for the cases Python and the service are compared on)."""
+    assert next(p["id"] for p in client.list_processes()) == "code_review"
+    assert client.get_current_step() is None
+    assert client.harness_state()["format"]
+    with pytest.raises(client.ProcessConceptNotFoundError):
+        client.load_process("nope")
+    with pytest.raises(ValueError, match="not found in task graph"):
+        client.complete_step("nope")
 
 
 # ─── Whole flows: the same flow compiled 'local' and 'service', run both ways, equal results ─────────────────────
@@ -535,34 +539,25 @@ def test_a_blocked_run_halts_the_flow_before_a_node_that_acts(
     assert service_stop.value.blocker.reason == "blocked_state"
 
 
-def test_service_mode_refuses_the_process_helpers_at_compile_time() -> None:
+def test_service_mode_compiles_the_process_helpers_and_refuses_a_non_string_input_key() -> None:
     spec = _flow()
     spec["nodes"].insert(
         1, {"id": "t", "type": "transform", "mode": "fn_ref", "fn_ref": "harness.process_tools:load_process"}
     )
     spec["edges"] = [{"type": "direct", "from": "start", "to": "t"}, {"type": "direct", "from": "t", "to": "done"}]
-    for runtime in ("langgraph", "crewai", "microsoft_agent_framework"):
-        request = {"spec": spec, "runtime": runtime, "codegen_only": True, "harness_nodes": "service"}
-        reply = json.loads(
-            subprocess.run(
-                [str(_NODE), str(COMPILER)],
-                input=json.dumps(request),
-                capture_output=True,
-                text=True,
-                check=True,
-                env={},
-            ).stdout
+
+    def compile_it(spec: dict[str, Any], runtime: str, mode: str) -> dict[str, Any]:
+        request = {"spec": spec, "runtime": runtime, "codegen_only": True, "harness_nodes": mode}
+        done = subprocess.run(
+            [str(_NODE), str(COMPILER)], input=json.dumps(request), capture_output=True, text=True, check=True, env={}
         )
+        return json.loads(done.stdout)  # type: ignore[no-any-return]
+
+    refused = {**_flow(), "harness_meta": {"enabled": True, "input_key": 3}}
+    for runtime in ("langgraph", "crewai", "microsoft_agent_framework"):
+        served = compile_it(spec, runtime, "service")
+        assert served["ok"] is True and "buildaharness_harness_client" in served["code"]
+        assert compile_it(spec, runtime, "local")["ok"]
+        reply = compile_it(refused, runtime, "service")
         assert reply["ok"] is False and reply["status"] == 422
-        assert "does not serve list_processes, load_process, get_current_step, complete_step" in reply["detail"]
-        request["harness_nodes"] = "local"
-        assert json.loads(
-            subprocess.run(
-                [str(_NODE), str(COMPILER)],
-                input=json.dumps(request),
-                capture_output=True,
-                text=True,
-                check=True,
-                env={},
-            ).stdout
-        )["ok"]
+        assert "input_key must be a string" in reply["detail"]

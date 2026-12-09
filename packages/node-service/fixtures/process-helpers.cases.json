@@ -1,0 +1,533 @@
+{
+  "about": "Cases for the process helpers (list_processes, load_process, get_current_step, complete_step). `steps` run in order on one run. Each step is [op, args]; `drain` completes get_current_step() until it is null. The expected results are captured from the Python harness/process_tools.py (adapter/tests/test_harness_service_process.py regenerates them with UPDATE_FIXTURES=1 and checks them every run); the TypeScript harness and the node service are checked against the same file.",
+  "cases": [
+    {
+      "name": "list",
+      "steps": [
+        [
+          "list_processes",
+          {}
+        ]
+      ],
+      "expected": [
+        {
+          "ok": [
+            {
+              "id": "code_review",
+              "name": "Code Review",
+              "description": "Canonical decomposition for reviewing a code change (PR, diff, or file set). Guides the model through structured analysis covering correctness, security, style, and test coverage.",
+              "step_count": 6
+            },
+            {
+              "id": "debug_test_failure",
+              "name": "Debug Test Failure",
+              "description": "Canonical decomposition for diagnosing and fixing a failing test. Guides the model from symptom gathering through root-cause isolation to minimal fix and verification.",
+              "step_count": 5
+            },
+            {
+              "id": "implement_feature",
+              "name": "Implement Feature",
+              "description": "Canonical decomposition for adding a new feature to an existing codebase. Guides the model from requirements clarification through design, implementation, testing, and integration.",
+              "step_count": 6
+            },
+            {
+              "id": "refactor_module",
+              "name": "Refactor Module",
+              "description": "Canonical decomposition for refactoring an existing module. Guides the model through understanding current behaviour, planning the refactor, implementing changes incrementally, and verifying behavioural equivalence.",
+              "step_count": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "current step of an empty graph",
+      "steps": [
+        [
+          "get_current_step",
+          {}
+        ]
+      ],
+      "expected": [
+        {
+          "ok": null
+        }
+      ]
+    },
+    {
+      "name": "load seeds and gives the first step",
+      "steps": [
+        [
+          "load_process",
+          {
+            "concept_id": "implement_feature"
+          }
+        ],
+        [
+          "get_current_step",
+          {}
+        ]
+      ],
+      "expected": [
+        {
+          "ok": {
+            "concept_id": "implement_feature",
+            "seeded_steps": 6,
+            "first_step": {
+              "id": "implement_feature:clarify_requirements",
+              "description": "Parse the feature request and identify ambiguities. Confirm scope, edge cases, and acceptance criteria before writing any code.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": {
+            "id": "implement_feature:clarify_requirements",
+            "description": "Parse the feature request and identify ambiguities. Confirm scope, edge cases, and acceptance criteria before writing any code.",
+            "risk_level": "LOW",
+            "expected_tools": [],
+            "success_criteria": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "load twice is idempotent",
+      "steps": [
+        [
+          "load_process",
+          {
+            "concept_id": "debug_test_failure"
+          }
+        ],
+        [
+          "complete_step",
+          {
+            "step_id": "debug_test_failure:gather_context"
+          }
+        ],
+        [
+          "load_process",
+          {
+            "concept_id": "debug_test_failure"
+          }
+        ],
+        [
+          "get_current_step",
+          {}
+        ]
+      ],
+      "expected": [
+        {
+          "ok": {
+            "concept_id": "debug_test_failure",
+            "seeded_steps": 5,
+            "first_step": {
+              "id": "debug_test_failure:gather_context",
+              "description": "Read the failing test file and the module under test. Understand what the test asserts and what the code is supposed to do.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": {
+            "completed": "debug_test_failure:gather_context",
+            "next_step": {
+              "id": "debug_test_failure:reproduce_failure",
+              "description": "Run the failing test in isolation to confirm the failure and capture the exact error message and traceback.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": {
+            "concept_id": "debug_test_failure",
+            "seeded_steps": 5,
+            "first_step": {
+              "id": "debug_test_failure:reproduce_failure",
+              "description": "Run the failing test in isolation to confirm the failure and capture the exact error message and traceback.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": {
+            "id": "debug_test_failure:reproduce_failure",
+            "description": "Run the failing test in isolation to confirm the failure and capture the exact error message and traceback.",
+            "risk_level": "LOW",
+            "expected_tools": [],
+            "success_criteria": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "unknown concept",
+      "steps": [
+        [
+          "load_process",
+          {
+            "concept_id": "nonexistent_concept_xyz"
+          }
+        ],
+        [
+          "get_current_step",
+          {}
+        ]
+      ],
+      "expected": [
+        {
+          "error": "ProcessConceptNotFoundError"
+        },
+        {
+          "ok": null
+        }
+      ]
+    },
+    {
+      "name": "unknown step",
+      "steps": [
+        [
+          "load_process",
+          {
+            "concept_id": "code_review"
+          }
+        ],
+        [
+          "complete_step",
+          {
+            "step_id": "nope"
+          }
+        ],
+        [
+          "get_current_step",
+          {}
+        ]
+      ],
+      "expected": [
+        {
+          "ok": {
+            "concept_id": "code_review",
+            "seeded_steps": 6,
+            "first_step": {
+              "id": "code_review:understand_change",
+              "description": "Read the diff or the changed files. Understand what the change is trying to do and what the intended outcome is.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "error": "ValueError",
+          "message": "step_id 'nope' not found in task graph"
+        },
+        {
+          "ok": {
+            "id": "code_review:understand_change",
+            "description": "Read the diff or the changed files. Understand what the change is trying to do and what the intended outcome is.",
+            "risk_level": "LOW",
+            "expected_tools": [],
+            "success_criteria": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "complete twice",
+      "steps": [
+        [
+          "load_process",
+          {
+            "concept_id": "refactor_module"
+          }
+        ],
+        [
+          "get_current_step",
+          {}
+        ],
+        [
+          "complete_step",
+          {
+            "step_id": "refactor_module:understand_current_behaviour"
+          }
+        ],
+        [
+          "complete_step",
+          {
+            "step_id": "refactor_module:understand_current_behaviour"
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "ok": {
+            "concept_id": "refactor_module",
+            "seeded_steps": 5,
+            "first_step": {
+              "id": "refactor_module:understand_current_behaviour",
+              "description": "Read the module and its tests to understand current behaviour, public contracts, and known edge cases before making any changes.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": {
+            "id": "refactor_module:understand_current_behaviour",
+            "description": "Read the module and its tests to understand current behaviour, public contracts, and known edge cases before making any changes.",
+            "risk_level": "LOW",
+            "expected_tools": [],
+            "success_criteria": []
+          }
+        },
+        {
+          "ok": {
+            "completed": "refactor_module:understand_current_behaviour",
+            "next_step": {
+              "id": "refactor_module:identify_refactor_targets",
+              "description": "Identify specific code smells, duplication, or complexity hotspots that the refactor should address. Prioritise by impact.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "error": "ValueError",
+          "message": "step_id 'refactor_module:understand_current_behaviour' is already COMPLETE"
+        }
+      ]
+    },
+    {
+      "name": "drain every concept in turn",
+      "steps": [
+        [
+          "load_process",
+          {
+            "concept_id": "code_review"
+          }
+        ],
+        [
+          "drain",
+          {}
+        ],
+        [
+          "load_process",
+          {
+            "concept_id": "debug_test_failure"
+          }
+        ],
+        [
+          "drain",
+          {}
+        ],
+        [
+          "load_process",
+          {
+            "concept_id": "implement_feature"
+          }
+        ],
+        [
+          "drain",
+          {}
+        ],
+        [
+          "load_process",
+          {
+            "concept_id": "refactor_module"
+          }
+        ],
+        [
+          "drain",
+          {}
+        ],
+        [
+          "get_current_step",
+          {}
+        ]
+      ],
+      "expected": [
+        {
+          "ok": {
+            "concept_id": "code_review",
+            "seeded_steps": 6,
+            "first_step": {
+              "id": "code_review:understand_change",
+              "description": "Read the diff or the changed files. Understand what the change is trying to do and what the intended outcome is.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": [
+            "code_review:understand_change",
+            "code_review:check_security",
+            "code_review:check_correctness",
+            "code_review:check_test_coverage",
+            "code_review:check_style_conventions",
+            "code_review:summarise_findings"
+          ]
+        },
+        {
+          "ok": {
+            "concept_id": "debug_test_failure",
+            "seeded_steps": 5,
+            "first_step": {
+              "id": "debug_test_failure:gather_context",
+              "description": "Read the failing test file and the module under test. Understand what the test asserts and what the code is supposed to do.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": [
+            "debug_test_failure:gather_context",
+            "debug_test_failure:reproduce_failure",
+            "debug_test_failure:isolate_root_cause",
+            "debug_test_failure:apply_fix",
+            "debug_test_failure:verify_fix"
+          ]
+        },
+        {
+          "ok": {
+            "concept_id": "implement_feature",
+            "seeded_steps": 6,
+            "first_step": {
+              "id": "implement_feature:clarify_requirements",
+              "description": "Parse the feature request and identify ambiguities. Confirm scope, edge cases, and acceptance criteria before writing any code.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": [
+            "implement_feature:clarify_requirements",
+            "implement_feature:survey_codebase",
+            "implement_feature:design_interface",
+            "implement_feature:implement_core",
+            "implement_feature:write_tests",
+            "implement_feature:run_and_verify"
+          ]
+        },
+        {
+          "ok": {
+            "concept_id": "refactor_module",
+            "seeded_steps": 5,
+            "first_step": {
+              "id": "refactor_module:understand_current_behaviour",
+              "description": "Read the module and its tests to understand current behaviour, public contracts, and known edge cases before making any changes.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": [
+            "refactor_module:understand_current_behaviour",
+            "refactor_module:identify_refactor_targets",
+            "refactor_module:plan_changes",
+            "refactor_module:apply_refactor",
+            "refactor_module:verify_equivalence"
+          ]
+        },
+        {
+          "ok": null
+        }
+      ]
+    },
+    {
+      "name": "two concepts in one graph",
+      "steps": [
+        [
+          "load_process",
+          {
+            "concept_id": "code_review"
+          }
+        ],
+        [
+          "load_process",
+          {
+            "concept_id": "refactor_module"
+          }
+        ],
+        [
+          "get_current_step",
+          {}
+        ],
+        [
+          "drain",
+          {}
+        ]
+      ],
+      "expected": [
+        {
+          "ok": {
+            "concept_id": "code_review",
+            "seeded_steps": 6,
+            "first_step": {
+              "id": "code_review:understand_change",
+              "description": "Read the diff or the changed files. Understand what the change is trying to do and what the intended outcome is.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": {
+            "concept_id": "refactor_module",
+            "seeded_steps": 5,
+            "first_step": {
+              "id": "code_review:understand_change",
+              "description": "Read the diff or the changed files. Understand what the change is trying to do and what the intended outcome is.",
+              "risk_level": "LOW",
+              "expected_tools": [],
+              "success_criteria": []
+            }
+          }
+        },
+        {
+          "ok": {
+            "id": "code_review:understand_change",
+            "description": "Read the diff or the changed files. Understand what the change is trying to do and what the intended outcome is.",
+            "risk_level": "LOW",
+            "expected_tools": [],
+            "success_criteria": []
+          }
+        },
+        {
+          "ok": [
+            "code_review:understand_change",
+            "code_review:check_security",
+            "code_review:check_correctness",
+            "code_review:check_test_coverage",
+            "code_review:check_style_conventions",
+            "code_review:summarise_findings",
+            "refactor_module:understand_current_behaviour",
+            "refactor_module:identify_refactor_targets",
+            "refactor_module:plan_changes",
+            "refactor_module:apply_refactor",
+            "refactor_module:verify_equivalence"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -223,6 +223,28 @@ A halt is a **200**, not an error. The client turns it into what Python raises: 
 reason=halt.reason, missing_info=halt.missing_info, current_task_summary=halt.current_task_summary))`, and does not run its own
 node. (`buildaharness_nodes.py` has no such exception yet: H3 adds it.)
 
+## `POST /v1/harness/process`
+
+The process helpers of `harness/process_tools.py` on a run's task graph (the one a `process_concept` node seeds).
+
+```json
+{ "protocol": 1, "run_id": "r1", "function": "load_process", "concept_id": "code_review" }
+```
+
+| `function` | other fields | `result` |
+|---|---|---|
+| `list_processes` | none (no `run_id` needed) | `[{id, name, description, step_count}]`, sorted by id (the four bundled concepts) |
+| `load_process` | `concept_id` | `{concept_id, seeded_steps, first_step}`; seeds the graph once, loading again changes nothing |
+| `get_current_step` | none | `{id, description, risk_level, expected_tools, success_criteria}` or `null` |
+| `complete_step` | `step_id` | `{completed, next_step}`; marks only that task COMPLETE |
+
+Reply `200 {status: "ok", run_id, created, function, result}`. Errors: `404 unknown_concept` (Python's
+`ProcessConceptNotFoundError`), `422 bad_step` (Python's `ValueError`: the step does not exist or is already COMPLETE; the
+message is Python's), `400 unknown_function` / `bad_request`. A failed call leaves the run as it was. The run is made if it
+is not there (as `harness_state(run_id)` makes one); `experience_store` and `checkpointed` are accepted as on `/node`.
+The fixture `packages/node-service/fixtures/process-helpers.cases.json` was captured from the Python functions and is run
+against both the TypeScript functions and this endpoint.
+
 ## `GET /v1/health`
 
 `{ "status": "ok", "protocol": 1, "store": { "writable": true } }`, with the secret. This is the container's health check.
@@ -271,9 +293,10 @@ adapter does, from the job's trace); it sends nothing, and never fails, when the
    `flow_state_update` into the flow state, keep `locals.verify_result` etc. if later code reads them. For a gated node call
    `/v1/harness/action-gate` first and raise on `halt`.
 3. Raise on any non-200, on a transport error, and on an unreadable reply.
-4. Not yet served (H3 will need them, or will keep them in the client): `list_processes`, `load_process`,
-   `get_current_step`, `complete_step`, and `harness.start`. `process_concept` is served (it loads the concept into the run's
-   task graph).
+4. The process helpers (`list_processes`, `load_process`, `get_current_step`, `complete_step`) are served at
+   `POST /v1/harness/process` (below), and the run's state is read with `GET /v1/harness/runs/<id>` (`harness_state` is that,
+   a read-only snapshot). `harness.start` and the in-process loop are not served. `process_concept` is served (it loads the
+   concept into the run's task graph).
 
 ## Known differences from the Python text
 

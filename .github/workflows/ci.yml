@@ -917,7 +917,8 @@ jobs:
             tests/test_generated_mastra_maf.py tests/test_generated_mastra_state.py \
             tests/test_harness_integration_CR.py tests/test_harness_integration_LG.py tests/test_harness_integration_MAF.py \
             tests/test_harness_integration_MA.py tests/test_harness_compiled_nodes_on_runtime_state.py tests/test_harness_e2e.py \
-            tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py
+            tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py \
+            tests/test_harness_service_process.py
         env:
           HARNESS_NODES_MODE: service
           REQUIRE_NODE_SERVICE: '1'
