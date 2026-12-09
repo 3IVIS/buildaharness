@@ -137,7 +137,7 @@ One JSON file, `<id>.app.json`. Every object is **strict**: an unknown key is an
 | `cases` | folder of behaviour cases (section 7) |
 | `custom_actions` | an action you write by hand: name → `{description, stop?, input, output}`. The generator writes a stub you fill in (see "An action you write yourself"). |
 | `app_modules` | a hand-written module of the app that a `record_ops` entry may call: name → `{path, exports}` (see "Operations on a stored record"). Refused by exports. |
-| `record_ops` | operations on a stored record, each a function reference with declared arguments: name → `{description, fn, config?, args?, result?}`. The generator writes a typed table and the methods over a record store (`src/record-ops.ts`). |
+| `record_ops` | operations on a stored record, each a function reference with declared arguments: name → `{description, fn, config?, args?, result?, cases?}`. The generator writes a typed table and the methods over a record store (`src/record-ops.ts`) and their tests (`test/record-ops.test.ts`, from `cases`). |
 | `app_steps` | a step inside a flow that you will write by hand. The generator refuses it in this version: use a custom action. |
 
 ### The flow of an action
@@ -232,7 +232,18 @@ A design can name the functions its app calls, so that the app does not keep a t
   }
   ```
 
-  The generated tests do not cover `record_ops`: write one over an in-memory port (see `examples/reading-list/record-ops.test.filled.txt`).
+- **The generator writes the tests of the operations.** `test/record-ops.test.ts` runs every operation over an in-memory record store. Each operation gets a check that a record that is not there is refused and nothing is saved. Add `cases` to an operation and each becomes a test, so you do not write the store or the calls:
+
+  ```json
+  "rate": { "description": "Give a book a rating from 1 to 5.", "fn": { "module": "rating", "export": "rateBook" },
+    "args": [ { "name": "stars", "type": "number" } ], "result": "number",
+    "cases": [
+      { "name": "rates a book within 1 to 5", "record": { "title": "Dune" }, "args": [9], "result": 5, "saved": { "title": "Dune", "rating": 5 } },
+      { "name": "rounds to a whole star", "record": { "title": "Dune", "rating": 1 }, "args": [3.4], "result": 3, "saved": { "title": "Dune", "rating": 3 } }
+    ] }
+  ```
+
+  A case is the record as stored (`record`), the arguments after the id (`args`), and what must follow: `result` (what the method gives; left out: not checked), `saved` (the record kept afterwards; `null`: nothing saved; left out: not checked) or `error` (the operation refuses with a message that contains it, and nothing is saved). The validator refuses arguments that do not fit the declared ones. The clock of the test reads `2026-01-01T00:00:00.000Z` (for `{now: true}` fields). A module function that is still a stub fails its cases with "is not written yet", which is the list of what is left to write.
 - Exports refuse `app_modules` and an entry that calls a module function, like every hand-written part.
 
 ### A decision: move files, and undo them
@@ -300,7 +311,7 @@ A design with a `config` section writes its settings as a typed table with the v
 - **Setting keys:** `build_env` is the build-time variable (a bundler fixes it; `build_env_display_only` says it only names a runtime variable next to a read-only field), `env_exact` says `env` is a variable the app already reads and has no `envPrefix`, `read_only` makes `config set` refuse the key with that message, `choices_error` is what is said for a word outside `choices` (the key is then left out of the strict choice table), `json` is a type with no default. `hooks` says the app writes code for the key: `from_env` turns a raw environment word into the value, `format` shows a set value.
 - **Generated:** `src/settings.ts` has `SETTINGS_TABLE`, `settings`, the views above, `envOverridesFrom(env, surface)` and `POSITIVE_NUMERIC_KEYS`; `src/layers.ts` has `LAYER_SETTINGS` and the layer functions (`applyLayerSettings`, `effectiveState`, `withLayerChoice`, `sanitizeLayerChoices`, `formatLayerListing`, `layerWarnings`); `src/setting-hooks.ts` is written once and is yours (empty entries until you fill them), only when a key says `hooks`; `test/config.test.ts` checks them.
 - **Layer rows:** a row with no `flag` is locked; a row with `follows` has no switch of its own and is on exactly when its leader is; `requires` is reported, never enforced. `config.layers` rows are not `features`: they are the reasoning layers of a chat, listed with their cost and what the audit found.
-- **`config.rules`: the combinations of settings that cannot work**, as data (`parts.setting_rules`): `"rules": [{ "when": { "provider": "anthropic" }, "checks": [{ "missing": ["apiKey"], "message": "The {provider} provider needs an API key." }] }]`. `when` says which settings must have which values for the rule to apply (`true`: set, a list: any of those words, anything else: that exact value); a check applies when its optional `if` (same shape) holds and any setting in `missing` is not set; `{key}` in a message is that setting's value; the first message in the order of the data wins. The generated `src/settings.ts` holds them, and they are checked when a value is saved: `config set provider anthropic` is refused with the message while no key is set (the order matters: set the key first). Environment variables and the file are not re-checked at start. A rule that names exact values and no `if` also gets a line in the generated `test/config.test.ts`. `config` can hold only `rules`.
+- **`config.rules`: the combinations of settings that cannot work**, as data (`parts.setting_rules`): `"rules": [{ "when": { "provider": "anthropic" }, "checks": [{ "missing": ["apiKey"], "message": "The {provider} provider needs an API key." }] }]`. `when` says which settings must have which values for the rule to apply (`true`: set, a list: any of those words, anything else: that exact value); a check applies when its optional `if` (same shape) holds and any setting in `missing` is not set; `{key}` in a message is that setting's value; the first message in the order of the data wins. The generated `src/settings.ts` holds them, and they are checked when a value is saved: `config set provider anthropic` is refused with the message while no key is set (the order matters: set the key first). They are also checked where a configuration is loaded: the generated `configProblem(config)` of `src/settings.ts` runs after the file and the environment are read, and the command line refuses every command except `config`, `features`, `help` and `--version` with the message and how to change it (so a bad file can still be shown and mended with `config set`). A rule that names exact values and no `if` also gets a line in the generated `test/config.test.ts` (`config set` refused, `configProblem` finding it in a loaded configuration) and a command-line test that a saved configuration breaking it is refused. `config` can hold only `rules`.
 - A design without `config` is written exactly as before; exports refuse `config` and every new key of a setting.
 
 **Tool descriptions are data too.** A tool's `description`, `input` and `strict_input` are the words the model reads (`TOOL_DEFINITIONS` of `src/loops.ts`). Aielia's `chat-tools.design.json` carries them for the file, shell and email tools next to each tool's gate class, and `tool-declarations.ts` builds the `ToolDefinition` from them by the same rule (no `input` means no arguments; `strict_input: false` leaves `additionalProperties: false` out).
@@ -351,9 +362,20 @@ Generated: `createMemory({ store, features })` with `submit`, `facts`, `pending`
 "goals": { "store": "goalRecords", "feature": "goal-graph" }
 ```
 
-A design with `plans` or `goals` generates the libraries only: `chat_app` does not connect them (a turn with a `plans` or `goals` stage is refused, see below), so the app's own code calls `createPlans` and `createGoals`, and no command of the generated command line uses them.
+Generated: `src/plans.ts` and `src/goals.ts`, `createPlans({ memory, features })` (`draft`, `stage`, `resolve`, `status`, `recordRun`) and `createGoals(...)` (`start`, `add`, `focus`, `abandon`, `view`). A plan or goal call refuses while its feature is off.
 
-Generated: `createPlans({ memory, features })` (`draft`, `stage`, `resolve`, `status`, `recordRun`) and `createGoals(...)` (`start`, `add`, `focus`, `abandon`, `view`). A plan or goal call refuses while its feature is off.
+**With a `chat_app`, they are commands of the generated app, with no code to write.** `createChat` keeps the records in the app's own small saved values (the same store as the memory), and the actions, the command line and the app session have them, only when the design has the section:
+
+| Section | Command | What it does |
+|---|---|---|
+| `plans` | `plan-add <criteria> [--steps "a; b; c"]` | drafts a plan (no `--steps`: one step, the criteria) and puts it up for a yes; shows the id |
+| | `plan-show` | the plan, how far it is, and the id of a plan that waits |
+| | `plan-approve --id <id>` / `plan-decline --id <id>` | the person's answer; a declined plan is dropped |
+| | `plan-done --step <s1>` | marks a step of the approved plan done; the plan is done when every step is |
+| `goals` | `goal-add <text> [--focus]` | adds a goal; it waits its turn unless `--focus` gives it focus now |
+| | `goal-list`, `goal-focus --id`, `goal-abandon --id` | the goals and how far each is, and a person's own changes |
+
+While the feature of the section is off, each says so (`status: off`) and changes nothing; a plan the part refuses (no steps, too many) is answered in words, not thrown. The generated `test/chat.test.ts` drives all of this. What the generator still does not do is put a `plans` or `goals` **stage** in the turn (see below): the commands are how a person uses them. Steps are run by the person or the app (`plan-done`, or `recordRun`): nothing here has the model carry a plan out.
 
 **`turn`** (`parts.turn_sequencer`, `intent_classifier`, `reply_audit`). The order of one turn as data. A stage `use`s `classify`, `loop:<name>`, `memory`, `plans`, `goals`, `audit` or `app:<name>` (a function the app writes). `pauses` names the statuses at which a stage may end the turn to wait. `respond` is added last.
 
@@ -400,7 +422,7 @@ A classification that fails is `UNKNOWN` risk and needs approval, never `LOW`; t
 
 **A worked chat app: the ticket desk** (`packages/app-generator/examples/ticket-desk/`). A person points it at a folder of ticket files; it lists and reads them (a judge flags the urgent ones), closes one only after a yes (the file moves to `closed/`, undoable), corrects a reply that claims a close nobody recorded, and holds a message whose classification failed. The design uses `tools` (two reads and one `close_ticket` held by a `rename` decision), one `loop`, `judges` (urgency), `memory`, a `turn` with `classify`, an `app:urgency` stage, `gate`, the loop and `audit` and a `guard.retry`, `commands` with `cli_help: invocation`, `chat_app` and `cases`. Fifteen JSON cases cover the plain answer, list then read, the urgent flag (checked with `toolResults`), a judge that cannot answer, close approved and declined, the close tool not offered while its feature is off, an operator pin, a false close claim corrected once, a classifier failure that holds the turn, a hostile ticket and the memory cases. The one hand-written file is `chat-hooks.filled.txt`, under 50 lines: the two read bodies and the empty stage. The same design with `folder` on the two read tools (`test/folder-tools.test.ts` builds it and runs the same 15 cases) needs no hand-written line at all. Everything the first newcomer wrote by hand (the held close with its approval record and move, the applied-action record and correction retry in `chat.ts`, the model handed to the hooks, a no-gate hold on an unknown risk) is generated; `test/ticket-desk.test.ts` generates it, typechecks it and runs its generated tests and cases.
 
-**A smaller chat app: the reading list** (`packages/app-generator/examples/reading-list/`, newcomer test 5). A person points it at a folder of book notes; the model lists and reads them (two `folder` tools, no hand-written body), memory is gated by a `memory` feature, plans and goals have their own features, a commands table, `config.rules` and two `record_ops` (one declared, one a module function `rateBook` you write). Four cases cover the plain answer, list then read (checked with `toolResults`), memory on (a sure fact kept, a medium one waiting) and memory off. The one hand-written file is the module function (`rating.filled.txt`, 8 lines).
+**A smaller chat app: the reading list** (`packages/app-generator/examples/reading-list/`, newcomer test 5). A person points it at a folder of book notes; the model lists and reads them (two `folder` tools, no hand-written body), memory is gated by a `memory` feature, plans and goals have their own features, a commands table, `config.rules` and two `record_ops` (one declared, one a module function `rateBook` you write, both with declared `cases`). Four cases cover the plain answer, list then read (checked with `toolResults`), memory on (a sure fact kept, a medium one waiting) and memory off. The one hand-written file is the module function (`rating.filled.txt`, 8 lines): the operation tests, the plan and goal commands and the rule checks are generated.
 
 **`commands`** (`parts.command_table`, `first_run`, `provider_setup`, `consent_gate`). The commands a person types, with which surface has each (`both`, or `<surface>-only` with a `reason`); the providers a person may bring a key for; the first run; and the terms accepted once per version.
 
