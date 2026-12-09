@@ -14,6 +14,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from harness.agent_memory.extractor import make_extractor
@@ -247,3 +249,7 @@ async def test_memory_correction_restating_same_value_is_noop():
     res = await svc.record_message("s2", ACME)
     assert res.count("skipped") == 1
     assert len(await svc.list_durable()) == 1 and await svc.list_retired() == []
+
+
+# The Python memory twin's own test: deleted with harness.agent_memory (skipped while MEMORY_TWIN_BLOCKED=1).
+pytestmark = pytest.mark.memory_twin_own

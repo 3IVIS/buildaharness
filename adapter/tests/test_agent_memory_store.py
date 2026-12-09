@@ -159,3 +159,7 @@ async def test_sql_restart_persistence(tmp_path):
     assert [e["seq"] for e in await s2.get_list(OWNER, "memory:audit")] == [1]
     assert await s2.get_state(OWNER, "memory:off") == {"off": True}
     await e2.dispose()
+
+
+# The Python memory twin's own test: deleted with harness.agent_memory (skipped while MEMORY_TWIN_BLOCKED=1).
+pytestmark = pytest.mark.memory_twin_own

@@ -3,7 +3,7 @@
 The `/memory/*` REST service (docs/api.md, "Agent memory") written in TypeScript over the shared fact-memory parts of
 `@buildaharness/runtime` (`FactMemoryService`, `KeyValueFactRepository`, `FactTransaction`, the gate, routing, supersession, audit, undo and render
 parts). It exists so the Python router `adapter/memory_api.py` and its twin `adapter/harness/agent_memory/*` can later be replaced by a thin
-authenticating proxy. The Python router can already forward to it (`MEMORY_BACKEND=ts`, default `python`, see below); nothing in Python has been removed: that waits for the proof in CI and a second PR that flips the default.
+authenticating proxy. The Python router forwards to it by default (`MEMORY_BACKEND=auto` since 2026-12-09: the service when `MEMORY_SERVICE_URL` and `MEMORY_SERVICE_KEY` are set and it answers, else Python; see below). Nothing in Python has been removed: that waits for the `memory-ts-only` CI job and a deletion PR.
 
 Shared, not app code: any app that wants a memory REST surface mounts `createMemoryApp()` with its own authorizer and store.
 
@@ -100,10 +100,11 @@ The tests run one file at a time (they share the database) and empty the three m
 
 ## Behind the Python router (the proxy)
 
-`adapter/memory_api.py` forwards to this service when `MEMORY_BACKEND=ts` (default `python`): see "Backend switch" in `docs/api.md`. Start the
+`adapter/memory_api.py` forwards to this service when `MEMORY_BACKEND=auto` (the default, with the key and URL set) or `ts`: see "Backend switch" in `docs/api.md`. Start the
 service with `MEMORY_SERVICE_KEY` (the same value the adapter has) and `MEMORY_STORE=postgres` + `DATABASE_URL` (the adapter's database; the tables
-come from Alembic migration 0013). In Docker: `docker compose --profile memory-ts up` with `MEMORY_SERVICE_KEY` and `MEMORY_BACKEND=ts` in `.env`
+come from Alembic migration 0013). In Docker: a plain `docker compose up` starts it; `./scripts/setup-env.sh` writes `MEMORY_SERVICE_KEY` and `MEMORY_SERVICE_URL` into `.env`
 (`Dockerfile.memory-service`; no port is published). The proof of the proxy path is `adapter/tests/test_memory_proxy.py` (proxy mechanics, and all
 cases of the REST file through the Python app, with the TypeScript answer where the file records a divergence) and
 `adapter/tests/test_memory_proxy_api.py` (every test of `test_memory_api.py` through the proxy); both start `dist/server.mjs` in a subprocess and are
 skipped when node or the build is missing (`MEMORY_PROXY_REQUIRED=1`, set in the CI job `memory-proxy`, makes that a failure).
+The CI job `memory-ts-only` runs the same two files with `MEMORY_BACKEND=ts` while `harness.agent_memory` cannot be imported (`MEMORY_TWIN_BLOCKED=1`, `adapter/tests/memory_twin_blocker.py`); `adapter/tests/test_memory_twin_blocked.py` proves the cut.

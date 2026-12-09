@@ -364,3 +364,7 @@ def test_audit_entries_hold_only_post_gate_text():
     d = admit_candidate(Fact(f"key {secret}", "t", "s", True, "model_inferred", evidence=secret, judgement=j), True)
     log = build_entries([], [draft("add", d.fact, after=d.fact)], "t")
     assert secret not in str(log[0].to_dict())
+
+
+# The Python memory twin's own test: deleted with harness.agent_memory (skipped while MEMORY_TWIN_BLOCKED=1).
+pytestmark = pytest.mark.memory_twin_own

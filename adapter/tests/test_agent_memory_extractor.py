@@ -125,3 +125,7 @@ async def test_extractor_never_raises_and_skips_empty_input():
     block = "B"
     assert await make_extractor(llm, injected_block=lambda: block)("B") == []
     assert calls == []
+
+
+# The Python memory twin's own test: deleted with harness.agent_memory (skipped while MEMORY_TWIN_BLOCKED=1).
+pytestmark = pytest.mark.memory_twin_own

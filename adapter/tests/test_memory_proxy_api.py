@@ -8,6 +8,7 @@ process environment. Skipped, with the reason, when node or ``packages/memory-se
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import pytest
@@ -48,11 +49,18 @@ def monkeypatch(monkeypatch, farm):  # noqa: F811 - overrides the built-in for t
     for name in FLAG_ENV:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("TESTING", "true")
-    monkeypatch.setenv("MEMORY_BACKEND", "ts")
+    # MEMORY_PROXY_MODE=auto runs the same tests with the default choice instead of the strict one.
+    monkeypatch.setenv("MEMORY_BACKEND", os.environ.get("MEMORY_PROXY_MODE", "ts"))
     monkeypatch.setenv("MEMORY_SERVICE_KEY", SERVICE_KEY)
     wrapped = _FlagAwareMonkeyPatch(monkeypatch, farm)
     wrapped.repoint()
     return wrapped
+
+
+@pytest.fixture(autouse=True)
+def _through_the_proxy(monkeypatch):
+    """Every re-exported test runs with the proxy on, also the ones that never ask for ``monkeypatch`` themselves
+    (without this they would silently run on whatever backend the environment selects)."""
 
 
 # Re-export the tests and the fixtures they use: pytest collects them here, with the proxy on.

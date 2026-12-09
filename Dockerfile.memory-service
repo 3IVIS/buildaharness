@@ -1,6 +1,6 @@
 # The TypeScript /memory/* service (packages/memory-service) as one bundled file.
 # Usage: docker build -f Dockerfile.memory-service -t buildaharness-memory-service .
-#        docker compose --profile memory-ts up memory-service   (see docker-compose.yml)
+#        docker compose up memory-service   (see docker-compose.yml)
 #
 # It trusts whoever knows MEMORY_SERVICE_KEY: never publish its port; only the adapter (which authenticates the caller) talks to it.
 

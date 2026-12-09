@@ -1,12 +1,27 @@
 """REST surface for agent memory: auth, owner scoping, structural gate, pending/undo/off."""
 
+import os
+
 import pytest
 
-from harness.agent_memory.store_sql import SqlMemoryStore
+# The Python router's own suite. test_memory_proxy_api.py re-runs every test below through the proxy to the TypeScript
+# service; there the Python tables are not needed and the twin may be un-importable (the memory-ts-only CI job). Run
+# directly, these tests are the twin's own (marker ``memory_twin_own``) and are deleted with it.
+pytestmark = pytest.mark.memory_twin_own
+
+
+@pytest.fixture(autouse=True)
+def _python_backend(monkeypatch):
+    """Direct runs exercise the Python router, whatever the machine configures for the memory service."""
+    monkeypatch.setenv("MEMORY_BACKEND", "python")
 
 
 @pytest.fixture(autouse=True)
 async def _memory_tables(db_engine, client):
+    if os.environ.get("MEMORY_BACKEND", "").strip().lower() == "ts":
+        return  # through the proxy: the TypeScript service has its own store
+    from harness.agent_memory.store_sql import SqlMemoryStore
+
     await SqlMemoryStore(db_engine).create_all()
 
 

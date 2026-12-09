@@ -24,10 +24,17 @@ Safety (structural, not textual): the record endpoint accepts only candidates wh
 stored unredacted and unflagged through this router. The extractor (``harness.agent_memory.
 extractor``) is deliberately NOT wired to any route here.
 
-Backend switch (``MEMORY_BACKEND``, read on every request): ``python`` (default) answers from this module; ``ts``
-forwards each request to the TypeScript service (``packages/memory-service``) on ``MEMORY_SERVICE_URL`` (default
-``http://127.0.0.1:8010``) after authenticating it here, with the shared secret ``MEMORY_SERVICE_KEY`` in
-``x-memory-service-key`` and the owner in ``x-memory-owner`` (``<org_id>:<user_id>``). See ``_TsOnlyRoute`` below.
+Backend switch (``MEMORY_BACKEND``, read on every request): ``auto`` (the default since 2026-12-09) uses the TypeScript
+service when ``MEMORY_SERVICE_URL`` and ``MEMORY_SERVICE_KEY`` are both set and the service answers on its port, and
+otherwise this module (with a one-time warning naming what is missing); ``ts`` always forwards, strictly (503 without
+the key, 502 when the service is down); ``python`` always answers from this module. Forwarding sends each request to the
+TypeScript service (``packages/memory-service``) after authenticating it here, with the shared secret
+``MEMORY_SERVICE_KEY`` in ``x-memory-service-key`` and the owner in ``x-memory-owner`` (``<org_id>:<user_id>``). See
+``_TsOnlyRoute`` below.
+
+The Python twin (``harness.agent_memory``) is imported lazily, inside the handlers that need it, so a deployment (or a
+CI job) where ``MEMORY_BACKEND=ts`` never imports it. Everything that touches the twin is marked ``# twin:``; that is
+what the deletion PR removes.
 
 Not ported from the TS MemoryService (behaviour differs; do not assume parity beyond the shared
 contract ``spec/memory-core.json``): corroboration and the entry/promotion-time contradiction
@@ -38,11 +45,15 @@ audit log is empty unless ``AUDIT_MEMORY_AUDIT_LOG`` is on. Write mode comes fro
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import socket
+import time
 import weakref
 from datetime import UTC, datetime
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -54,28 +65,93 @@ from starlette.routing import Match
 
 from auth import current_user
 from db import User, get_session
-from harness.agent_memory._core_generated import (
-    FACT_CATEGORIES,
-    FACT_CONFIDENCES,
-    FACT_ORIGINS,
-    FACT_SOURCES,
-    WRITERS,
-)
-from harness.agent_memory.model import Candidate, CandidateJudgement, Fact
-from harness.agent_memory.routing import IN_TURN
-from harness.agent_memory.service import AgentMemoryService, MemoryFlags
-from harness.agent_memory.store import MemoryStore
-from harness.agent_memory.store_sql import SqlMemoryStore
 from org_context import OrgDep
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_SERVICE_URL = "http://127.0.0.1:8010"
+IN_TURN = "in_turn"  # twin: the value of harness.agent_memory.routing.IN_TURN (a test keeps them equal)
+
+# ── Backend choice ────────────────────────────────────────────────────────────────────────────────────────────
+_PROBE_TIMEOUT_S = 0.25
+_PROBE_TTL_UP_S = 5.0
+_PROBE_TTL_DOWN_S = 10.0
+_probe_cache: dict[str, tuple[float, bool]] = {}
+_warned: set[str] = set()
+
+
+def _warn_once(key: str, message: str) -> None:
+    if key not in _warned:
+        _warned.add(key)
+        logger.warning(message)
+
+
+def reset_backend_state() -> None:
+    """Forget the reachability cache and the warnings already given (tests)."""
+    _probe_cache.clear()
+    _warned.clear()
+
+
+def _service_reachable(url: str) -> bool:
+    """Does something listen where the service should be? A TCP connect, cached for a few seconds."""
+    now = time.monotonic()
+    hit = _probe_cache.get(url)
+    if hit is not None and now < hit[0]:
+        return hit[1]
+    parts = urlsplit(url)
+    host = parts.hostname or "127.0.0.1"
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=_PROBE_TIMEOUT_S):
+            up = True
+    except OSError:
+        up = False
+    _probe_cache[url] = (now + (_PROBE_TTL_UP_S if up else _PROBE_TTL_DOWN_S), up)
+    return up
+
+
+def memory_backend_mode() -> str:
+    """The configured mode: ``auto`` (default, also empty), ``ts`` or ``python``. Anything else is ``python``."""
+    raw = os.getenv("MEMORY_BACKEND", "").strip().lower()
+    if raw in ("", "auto"):
+        return "auto"
+    if raw == "ts":
+        return "ts"
+    if raw != "python":
+        _warn_once(
+            f"mode:{raw}", f"MEMORY_BACKEND={raw!r} is not auto|ts|python; using the Python memory implementation"
+        )
+    return "python"
 
 
 def memory_backend() -> str:
-    """``python`` (default) or ``ts``; read per request so a deployment can switch without a code change."""
-    return "ts" if os.getenv("MEMORY_BACKEND", "python").strip().lower() == "ts" else "python"
+    """The implementation that answers this request: ``ts`` or ``python``. Read per request, so a deployment can
+    switch without a code change. ``auto`` picks ``ts`` only when URL and key are set and the service listens."""
+    mode = memory_backend_mode()
+    if mode != "auto":
+        return mode
+    url = os.getenv("MEMORY_SERVICE_URL", "").strip()
+    key = os.getenv("MEMORY_SERVICE_KEY", "").strip()
+    missing = [n for n, v in (("MEMORY_SERVICE_URL", url), ("MEMORY_SERVICE_KEY", key)) if not v]
+    if missing:
+        _warn_once(
+            "auto-missing:" + ",".join(missing),
+            f"MEMORY_BACKEND=auto: {' and '.join(missing)} not set; using the Python memory implementation. "
+            "Set both to use the TypeScript memory service (docs/deployment.md).",
+        )
+        return "python"
+    if not _service_reachable(url):
+        _warn_once(
+            f"auto-down:{url}",
+            f"MEMORY_BACKEND=auto: the memory service at {url} is not reachable; using the Python memory "
+            "implementation until it is (memories are stored per implementation: see docs/deployment.md).",
+        )
+        return "python"
+    return "ts"
 
 
 class _TsOnlyRoute(APIRoute):
-    """A route that exists only while ``MEMORY_BACKEND=ts``: otherwise it never matches and the Python routes answer."""
+    """A route that exists only while the TypeScript service answers; otherwise the Python routes do."""
 
     def matches(self, scope: Any) -> tuple[Match, Any]:
         if memory_backend() != "ts":
@@ -85,7 +161,7 @@ class _TsOnlyRoute(APIRoute):
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
-# ── Proxy to the TypeScript service (MEMORY_BACKEND=ts) ───────────────────────────────────────────────────────
+# ── Proxy to the TypeScript service (MEMORY_BACKEND=ts, or auto with the service configured) ──────────────────
 # Registered before the Python routes. Python keeps authentication (bearer token, active org); the TypeScript service
 # does validation, storage and the response. A request for a known route authenticates first (as the Python routes
 # do); anything else (unknown path, wrong method) is forwarded without an owner and the service answers 404/405
@@ -115,7 +191,7 @@ async def _forward(request: Request, owner: str | None) -> Response:
     key = os.getenv("MEMORY_SERVICE_KEY", "")
     if not key:
         raise HTTPException(status_code=503, detail="memory service is not configured (MEMORY_SERVICE_KEY)")
-    base = os.getenv("MEMORY_SERVICE_URL", "http://127.0.0.1:8010").rstrip("/")
+    base = (os.getenv("MEMORY_SERVICE_URL", "").strip() or _DEFAULT_SERVICE_URL).rstrip("/")
     url = base + request.url.path.rstrip("/") if request.url.path != "/memory/" else base + "/memory/"
     if request.url.query:
         url += "?" + request.url.query
@@ -178,11 +254,13 @@ _MAX_TEXT = 2000
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 
-_STORES: weakref.WeakKeyDictionary[Any, SqlMemoryStore] = weakref.WeakKeyDictionary()
+_STORES: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
 
 
-async def get_memory_store(db: Annotated[AsyncSession, Depends(get_session)]) -> MemoryStore:
+async def get_memory_store(db: Annotated[AsyncSession, Depends(get_session)]) -> Any:
     """One SqlMemoryStore per engine (its writer lock must be shared across requests)."""
+    from harness.agent_memory.store_sql import SqlMemoryStore  # twin: lazy, see the module docstring
+
     engine = db.bind
     store = _STORES.get(engine)
     if store is None:
@@ -202,9 +280,11 @@ def owner_id_for(org: Any, user: User) -> str:
 async def get_memory_service(
     org: OrgDep,
     user: Annotated[User, Depends(current_user)],
-    store: Annotated[MemoryStore, Depends(get_memory_store)],
+    store: Annotated[Any, Depends(get_memory_store)],
     project: Annotated[str | None, Query(max_length=200)] = None,
-) -> AgentMemoryService:
+) -> Any:
+    from harness.agent_memory.service import AgentMemoryService, MemoryFlags  # twin: lazy
+
     return AgentMemoryService(
         store,
         owner_id_for(org, user),
@@ -215,7 +295,7 @@ async def get_memory_service(
     )
 
 
-Svc = Annotated[AgentMemoryService, Depends(get_memory_service)]
+Svc = Annotated[Any, Depends(get_memory_service)]  # an AgentMemoryService (twin)
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
@@ -251,12 +331,15 @@ class RecordRequest(BaseModel):
     turn: str | None = Field(default=None, max_length=200)
 
 
-def _validate_enum(value: str | None, allowed: list[str], name: str) -> None:
+def _validate_enum(value: str | None, allowed: list[str], name: str) -> None:  # twin
     if value is not None and value not in allowed:
         raise HTTPException(status_code=422, detail=f"invalid {name}: {value!r}")
 
 
-def _to_candidate(c: CandidateIn) -> Candidate:
+def _to_candidate(c: CandidateIn) -> Any:  # twin: builds a harness.agent_memory Fact
+    from harness.agent_memory._core_generated import FACT_CATEGORIES, FACT_CONFIDENCES, FACT_ORIGINS, FACT_SOURCES
+    from harness.agent_memory.model import CandidateJudgement, Fact
+
     _validate_enum(c.source, FACT_SOURCES, "source")
     _validate_enum(c.confidence, FACT_CONFIDENCES, "confidence")
     _validate_enum(c.category, FACT_CATEGORIES, "category")
@@ -315,6 +398,8 @@ async def render_facts(svc: Svc, session_id: SessionQ = "default") -> dict[str, 
 
 @router.post("/facts")
 async def record_facts(req: RecordRequest, svc: Svc) -> dict[str, Any]:
+    from harness.agent_memory._core_generated import WRITERS  # twin: lazy
+
     if req.writer not in WRITERS:
         raise HTTPException(status_code=422, detail=f"invalid writer: {req.writer!r}")
     candidates = [_to_candidate(c) for c in req.candidates]  # validates enums first (422)
@@ -408,3 +493,7 @@ async def memory_off(svc: Svc) -> dict[str, Any]:
 async def memory_on(svc: Svc) -> dict[str, Any]:
     await svc.set_off(False)
     return {"off": False}
+
+
+# Say at startup which implementation will answer (and why, when it is the fallback).
+memory_backend()
