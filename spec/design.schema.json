@@ -8707,6 +8707,10 @@
                 "additionalProperties": {},
                 "description": "The data the function is built from (for `declaredOp`: the declared operation)."
               },
+              "context": {
+                "type": "boolean",
+                "description": "For a module function: it is a factory of the context (`fn(context)`, or `fn(config, context)` when `config` is given) that gives the operation; the context holds the clock."
+              },
               "args": {
                 "type": "array",
                 "items": {
@@ -8746,7 +8750,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index)."
+                "description": "What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index). A module function without `args` brings its own argument and result types (it must be generic in the record)."
               },
               "result": {
                 "type": "string",
@@ -8757,7 +8761,7 @@
                   "boolean",
                   "record"
                 ],
-                "description": "What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record."
+                "description": "What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record. Not for a module function without `args`."
               }
             },
             "required": [

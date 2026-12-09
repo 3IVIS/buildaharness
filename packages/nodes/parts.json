@@ -3950,7 +3950,9 @@
           "createRecordOps",
           "saves",
           "gives",
-          "declaredOp"
+          "declaredOp",
+          "moduleOp",
+          "checkedChange"
         ],
         "types": [
           "OpOutcome",
@@ -3959,7 +3961,8 @@
           "RecordOps",
           "DeclaredRecordOp",
           "FieldSource",
-          "RecordPath"
+          "RecordPath",
+          "OpOf"
         ]
       },
       "operations": [
@@ -4032,6 +4035,50 @@
           "code": [],
           "output": {},
           "returns": "DeclaredRecordOp"
+        },
+        {
+          "export": "moduleOp",
+          "description": "Puts a hand-written function that is generic in the record in a table over a record type: `moduleOp<B>()(fn)` (a function (record, ...args) that gives an outcome, generic in the record: `<B extends Article>(record: B, ...) => OpOutcome<B, X>`) is `fn` typed as an entry of that table, with the function's own arguments and result (read from the function, so nothing is declared twice). Changes nothing at run time. A design names such a function as the `fn` of a `record_ops` entry of an app module that declares no `args`.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {},
+          "returns": "OpOf"
+        },
+        {
+          "export": "checkedChange",
+          "description": "The outcome of a change that checks itself: a refusal (not ok) is given as the result and nothing is saved; an ok result saves the record with the value at a path replaced (by default the field of the result named like the last key of the path, or what `value` says) and gives `{ ok: true }` (or what `result` says).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "record",
+              "description": "The loaded record.",
+              "required": true
+            },
+            {
+              "name": "path",
+              "description": "Where the changed part lives, from the record down (`['meta']`).",
+              "required": true,
+              "type": "RecordPath"
+            },
+            {
+              "name": "r",
+              "description": "The result of the check: ok with the changed part, or a refusal with a reason.",
+              "required": true
+            },
+            {
+              "name": "take",
+              "description": "Where the new value and the result come from, when not the defaults.",
+              "required": false
+            }
+          ],
+          "output": {},
+          "returns": "OpOutcome"
         }
       ],
       "failure": {

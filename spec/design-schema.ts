@@ -562,8 +562,9 @@ const RecordOp = z
     description: z.string().min(1),
     fn: FnRef,
     config: z.record(z.string(), z.unknown()).optional().describe('The data the function is built from (for `declaredOp`: the declared operation).'),
-    args: z.array(RecordOpArg).optional().describe('What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index).'),
-    result: z.enum(['none', 'string', 'number', 'boolean', 'record']).optional().describe('What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record.'),
+    context: z.boolean().optional().describe('For a module function: it is a factory of the context (`fn(context)`, or `fn(config, context)` when `config` is given) that gives the operation; the context holds the clock.'),
+    args: z.array(RecordOpArg).optional().describe('What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index). A module function without `args` brings its own argument and result types (it must be generic in the record).'),
+    result: z.enum(['none', 'string', 'number', 'boolean', 'record']).optional().describe('What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record. Not for a module function without `args`.'),
   })
   .strict()
 

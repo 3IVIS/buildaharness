@@ -32,6 +32,7 @@ function importOf(d: AppDesign, catalogue: PartCatalogue | undefined, op: Design
 }
 
 const isDeclaredOp = (op: DesignRecordOp): boolean => 'part' in op.fn && op.fn.export === 'declaredOp'
+const usesContext = (op: DesignRecordOp): boolean => isDeclaredOp(op) || op.context === true
 
 export function recordOpsFile(d: AppDesign, header: string, catalogue?: PartCatalogue): string {
   const ops = Object.entries(d.record_ops!)
@@ -68,12 +69,15 @@ export function recordOpsFile(d: AppDesign, header: string, catalogue?: PartCata
       lines.push(`${prop(name)}: declaredOp<B, ${args}, ${r}>(${lit(op.config)} as DeclaredRecordOp, context),`)
     } else {
       const fn = local(op)
-      const callee = op.config !== undefined ? `${fn}(${lit(op.config)})` : fn
-      lines.push(`${prop(name)}: ${callee} as (record: B, ...args: ${args}) => OpOutcome<B, ${r}> | Promise<OpOutcome<B, ${r}>>,`)
+      const made = [op.config !== undefined ? lit(op.config) : undefined, op.context ? 'context' : undefined].filter((x) => x !== undefined)
+      const callee = made.length > 0 ? `${fn}(${made.join(', ')})` : fn
+      if (op.args === undefined) {
+        lines.push(`${prop(name)}: moduleOp<B>()(${callee}),`)
+      } else lines.push(`${prop(name)}: ${callee} as (record: B, ...args: ${args}) => OpOutcome<B, ${r}> | Promise<OpOutcome<B, ${r}>>,`)
     }
     entries.push(lines)
   }
-  code.block(`export function recordOpsTable<B${anyRecord ? ', E = unknown' : ''}>(${ops.some(([, op]) => isDeclaredOp(op)) ? 'context: RecordOpsContext = {}' : '_context: RecordOpsContext = {}'}) {`, () => {
+  code.block(`export function recordOpsTable<B${anyRecord ? ', E = unknown' : ''}>(${ops.some(([, op]) => usesContext(op)) ? 'context: RecordOpsContext = {}' : '_context: RecordOpsContext = {}'}) {`, () => {
     code.block('return {', () => {
       for (const lines of entries) code.push(...lines)
     }, '}')
@@ -89,6 +93,7 @@ export function recordOpsFile(d: AppDesign, header: string, catalogue?: PartCata
   const candidates = [
     value(RT, 'createRecordOps'),
     value(RT, 'declaredOp'),
+    value(RT, 'moduleOp'),
     type(RT, 'DeclaredRecordOp'),
     type(RT, 'OpOutcome'),
     type(RT, 'RecordOpsPort'),
