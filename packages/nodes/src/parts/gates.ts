@@ -191,23 +191,6 @@ export const gateParts = [
     docs: note('Pattern tables'),
   }),
   part({
-    id: 'parts.pattern_risk_judge',
-    description: 'The keyword risk judgment over a compiled pattern table: HIGH when a high-risk pattern matches a clause of its own, MEDIUM for a reminder (with approval when it lists several items) or a medium pattern, LOW otherwise; past-tense questions, reported speech and first-person narrative clauses are exempt, and a high-risk clause after a reminder is not hidden by it. A switched-off check answers HIGH with approval required. The switch and the "lists several items" test are ports.',
-    kind: 'code',
-    role: 'helper',
-    implementation: { import: RUNTIME, exports: ['judgeRisk', 'judgeRiskByPatterns', 'splitSentences', 'RISK_NOT_JUDGED'], types: ['PatternRiskLevel', 'PatternRiskJudgment', 'RiskPatternTables', 'RiskJudgePorts'] },
-    operations: [
-      { export: 'judgeRisk', description: 'The judgment, gated by the switch.', input: obj({ message: str }, ['message']), code: [code('tables', 'The compiled pattern table.', 'RiskPatternTables'), code('ports', 'The switch and the list test.', 'RiskJudgePorts')], output: anything },
-      { export: 'judgeRiskByPatterns', description: 'The judgment, never switched off.', input: obj({ message: str }, ['message']), code: [code('risk', 'The compiled pattern table.', 'RiskPatternTables'), code('looksEnumerated', 'Whether the message lists several items.')], output: anything },
-      { export: 'splitSentences', description: 'The text split at sentence-ending punctuation and newlines.', input: obj({ text: str }, ['text']), code: [], output: list(str) },
-    ],
-    ports: [port('ports', 'RiskJudgePorts', 'Whether the check is on and whether a message lists several items.')],
-    approval: 'none',
-    failure: never('Total on typed input.'),
-    limits: "The patterns, their reasons and the wording of the reasons are the app's data. This is a keyword check, not a replacement for a model judgment; it is a fallback for a plan step with no risk of its own.",
-    docs: note('Pattern risk judge'),
-  }),
-  part({
     id: 'parts.scripted_search_fixture',
     description: 'Scripted-client fixtures for a batch of list items: the request message (one item per line), the ordered model script (one web_search call per scripted yield, then the final answer unless the last three yields were dead ends), and a stateful search mock that plays the yields back in the same order (an empty result for a dead end). Generic over the item; the items are the app\'s data.',
     kind: 'code',

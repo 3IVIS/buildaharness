@@ -167,7 +167,6 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.page_to_article`](#partspage_to_article) | code / wiring | The text of a fetched page or opened file made ready to edit: HTML turned into Markdown, line endings normalised, blank-line runs cut to one, trailing spaces dropped; the title is the first top-level heading, or the HTML title, or the first short line, or the address's host. |
 | [`parts.panel_views`](#partspanel_views) | code / helper | The view models of the small full-screen panels: the memory panel (write-mode options, the saving button label, pending-fact notes, proposal and history rows with whether each can be undone, digest lines, which archived facts can be restored), the goals panel (visibility label, task summary, status badge, sibling label, loading or empty), search hits (role label, accessible name, no-results line) and the plan graph export (goal, time stamp, the viewer handshake); and what a panel still decided for itself: the 1-based number a list button passes, the memory lists with their defaults, how one search hit reads (plain text, who, when, accessible name, clipped snippet), what a submitted search does (blank clears, a failure is reported and passed on) and the labels of one goal thread row. |
 | [`parts.parse_model_json`](#partsparse_model_json) | code / helper | Reads JSON from a model reply, recovering it from a code fence or surrounding prose. |
-| [`parts.pattern_risk_judge`](#partspattern_risk_judge) | code / helper | The keyword risk judgment over a compiled pattern table: HIGH when a high-risk pattern matches a clause of its own, MEDIUM for a reminder (with approval when it lists several items) or a medium pattern, LOW otherwise; past-tense questions, reported speech and first-person narrative clauses are exempt, and a high-risk clause after a reminder is not hidden by it. A switched-off check answers HIGH with approval required. The switch and the "lists several items" test are ports. |
 | [`parts.pattern_tables`](#partspattern_tables) | code / helper | Language-keyed pattern tables compiled as data: one regex per language from a field, a list of sources with their reasons, a list of plain strings, one joined source with the first reason, the first language's wording, word sets and keyword tables merged across languages, and the two tests over the result (a match in any language, a split on every pattern). A new language is a data addition; no pattern is declared in code. |
 | [`parts.pending_resolution`](#partspending_resolution) | code / helper | The order and the decisions of resolving a staged action by id after the person's yes or no: a stored batch confirmation first; a decline discards the record, says what was not run and offers the next action of a chain; an approval applies it, replies with the receipt or the reading of a command's output, records it, continues the paused tool loop (a failed resume falls back to the plain reply), says what a finished chain changed and offers the next action. Also the batch confirmation: a decline lists only what was probed, an approval resolves the rest without probing again. |
 | [`parts.pinned_fetch`](#partspinned_fetch) | code / wiring | A fetch for Node that connects only to the address that passed the check. |
@@ -4913,28 +4912,6 @@ const verdict = await askModel({
 - **Not covered:** retrying a failed or slow call (wrap the client with `withSideCallPolicy`), streaming, tool calls.
 
 `parseModelJson(text)` is the reading step alone, for streamed or hand-built calls: everything `JSON.parse` accepts gives the same value; otherwise the outermost object or array inside fences or prose; otherwise the original `SyntaxError`.
-
-## parts.pattern_risk_judge
-
-The keyword risk judgment over a compiled pattern table: HIGH when a high-risk pattern matches a clause of its own, MEDIUM for a reminder (with approval when it lists several items) or a medium pattern, LOW otherwise; past-tense questions, reported speech and first-person narrative clauses are exempt, and a high-risk clause after a reminder is not hidden by it. A switched-off check answers HIGH with approval required. The switch and the "lists several items" test are ports.
-
-- **Import:** `@buildaharness/runtime`: `judgeRisk`, `judgeRiskByPatterns`, `splitSentences`, `RISK_NOT_JUDGED`
-- **Types:** `PatternRiskLevel`, `PatternRiskJudgment`, `RiskPatternTables`, `RiskJudgePorts`
-- **Model calls:** 0. **Approval:** none. **Effects:** none
-- **Ports it needs:** `ports` (RiskJudgePorts, required): Whether the check is on and whether a message lists several items.
-- **Failure:** never. Total on typed input.
-- **Limits:** The patterns, their reasons and the wording of the reasons are the app's data. This is a keyword check, not a replacement for a model judgment; it is a fallback for a plan step with no risk of its own.
-- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
-
-| Operation | What it does | Input | Output |
-|---|---|---|---|
-| `judgeRisk` | The judgment, gated by the switch. | message: string | none |
-| `judgeRiskByPatterns` | The judgment, never switched off. | message: string | none |
-| `splitSentences` | The text split at sentence-ending punctuation and newlines. | text: string | array |
-
-### Usage note
-
-`judgeRisk(message, tables, { active, looksEnumerated })` and `judgeRiskByPatterns(message, tables, looksEnumerated)` (`pattern-risk-judge.ts`) are the keyword risk judgment over a compiled table (`RiskPatternTables`): HIGH when a high-risk pattern matches a clause of its own, MEDIUM for a reminder (with approval when the message lists several items) or a medium pattern, LOW otherwise. Past-tense questions, reported speech and first-person narrative clauses are exempt; a high-risk clause after a reminder is not hidden by it. A switched-off check answers `RISK_NOT_JUDGED` (HIGH, approval required). `splitSentences` splits at sentence-ending punctuation and newlines.
 
 ## parts.pattern_tables
 
