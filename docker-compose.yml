@@ -161,6 +161,10 @@ services:
       # Override the LLM used by the generic executor agent (non-agent nodes).
       # Set to a smaller/faster model (e.g. mistral) to speed up classification nodes.
       - CREWAI_EXECUTOR_MODEL=${CREWAI_EXECUTOR_MODEL:-}
+      # /memory/* backend: `python` (default, the in-process router) or `ts` (forward to the memory-service container below).
+      - MEMORY_BACKEND=${MEMORY_BACKEND:-python}
+      - MEMORY_SERVICE_URL=http://memory-service:8010
+      - MEMORY_SERVICE_KEY=${MEMORY_SERVICE_KEY:-}
     # Fix #46: healthcheck so canvas (and CI) knows when the adapter is ready.
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
@@ -182,6 +186,41 @@ services:
       litellm:
         condition: service_healthy
       qdrant:
+        condition: service_healthy
+
+  # ── Memory service (TypeScript /memory/* backend) ──────────────────────────
+  # Used only while the adapter runs with MEMORY_BACKEND=ts: the adapter authenticates the caller and forwards each
+  # /memory/* request here with MEMORY_SERVICE_KEY and the owner key. No port is published: only containers on this
+  # compose network (the adapter) can reach it. The tables come from Alembic migration 0013, which the adapter runs at
+  # start, so this service waits for a healthy adapter. It is in the `memory-ts` profile, so a plain `docker compose up`
+  # does not start it. To use it set MEMORY_SERVICE_KEY (a long random string) and MEMORY_BACKEND=ts in .env, then
+  # `docker compose --profile memory-ts up`.
+  memory-service:
+    profiles: ["memory-ts"]
+    build:
+      context: .
+      dockerfile: Dockerfile.memory-service
+    environment:
+      - MEMORY_STORE=postgres
+      - DATABASE_URL=postgresql://buildaharness:${POSTGRES_PASSWORD}@postgres:5432/buildaharness
+      - MEMORY_SERVICE_KEY=${MEMORY_SERVICE_KEY:-}
+      - HOST=0.0.0.0
+      - PORT=8010
+      # Read on every request.
+      - AUDIT_MEMORY_WRITE_GATE=${AUDIT_MEMORY_WRITE_GATE:-}
+      - AUDIT_MEMORY_AUDIT_LOG=${AUDIT_MEMORY_AUDIT_LOG:-}
+      - AGENT_MEMORY_WRITE_MODE=${AGENT_MEMORY_WRITE_MODE:-}
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8010/memory/nope').then(r=>r.status===404||process.exit(1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      adapter:
         condition: service_healthy
 
   # ── PostgreSQL ─────────────────────────────────────────────────────────────
@@ -438,9 +477,39 @@ services:
       langfuse:
         condition: service_healthy
 
+  # ── Node service (registered code nodes and harness canvas nodes) ──────────
+  # Serves POST /v1/run and /v1/harness/* (docs/node-service-harness-api.md) to compiled flows. It is in the `node-service`
+  # profile, so a plain `docker compose up` does not start it and nothing depends on it yet. Reachable from the compose
+  # network as http://node-service:8790 and from this machine only, on 127.0.0.1:8790 (never published to other hosts).
+  # Every request needs NODE_SERVICE_SECRET (16 characters or more; ./scripts/setup-env.sh generates one). Run state,
+  # approvals and the experience store are files in the `node_service_data` volume. Belief inference needs a model:
+  # it goes through LiteLLM; without a key the nodes infer no beliefs.
+  # `docker compose --profile node-service up node-service`
+  node-service:
+    profiles: ["node-service"]
+    build:
+      context: .
+      dockerfile: Dockerfile.node-service
+    ports:
+      - "127.0.0.1:8790:8790"
+    environment:
+      - NODE_SERVICE_SECRET=${NODE_SERVICE_SECRET:-}
+      - NODE_SERVICE_MODEL_URL=${NODE_SERVICE_MODEL_URL:-http://litellm:4000}
+      - NODE_SERVICE_MODEL_KEY=${LITELLM_MASTER_KEY:-}
+    volumes:
+      - node_service_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8790/v1/health',{headers:{Authorization:'Bearer '+process.env.NODE_SERVICE_SECRET}}).then(r=>r.ok||process.exit(1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   clickhouse_data:
   redis_data:
   minio_data:
   qdrant_data:
+  node_service_data:
