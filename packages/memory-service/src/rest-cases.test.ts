@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { createMemoryApp } from './app'
 import { FileMemoryStore } from './file-store'
+import { createPgMemoryStore, PgMemoryStore } from './pg-store'
 import { InMemoryMemoryStore, type MemoryStore } from './store'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,10 +17,10 @@ const file = JSON.parse(readFileSync(join(__dirname, '../../../spec/memory-rest-
 /** The test authorizer: `Authorization: Bearer test:<actor>`; alice_org2 is alice in a second org, i.e. another owner key. */
 const OWNERS: Record<string, string> = { alice: 'org1:alice', bob: 'org1:bob', alice_org2: 'org2:alice' }
 
-export function testDriver(makeStore: () => MemoryStore): CaseDriver {
+export function testDriver(makeStore: () => MemoryStore | Promise<MemoryStore>): CaseDriver {
   return {
     async start(env) {
-      const store = makeStore()
+      const store = await makeStore()
       const app = createMemoryApp({
         store,
         env,
@@ -102,4 +103,24 @@ describe('REST cases on the file store', () => {
     })
   }
   it('cleans up', () => { for (const d of dirs) rmSync(d, { recursive: true, force: true }) })
+})
+
+// The same cases on real Postgres: runs only when DATABASE_URL points at Postgres (CI starts one; docs in the README), otherwise reported as skipped.
+// The tables are emptied before each case (the case file uses fixed owner names), and the case "concurrent_writers_do_not_lose_updates" then races
+// real database transactions.
+const databaseUrl = process.env.DATABASE_URL ?? ''
+describe.skipIf(!/^postgres(ql)?:\/\//.test(databaseUrl))('REST cases on Postgres (DATABASE_URL)', () => {
+  const driver = testDriver(async () => {
+    const store = (await createPgMemoryStore({ connectionString: databaseUrl })) as PgMemoryStore
+    await store.ensureSchema()
+    for (const table of ['agent_memory_facts', 'agent_memory_audit', 'agent_memory_state']) {
+      await (store as unknown as { pool: { query(sql: string): Promise<unknown> } }).pool.query(`DELETE FROM ${table}`)
+    }
+    return store
+  })
+  for (const c of file.cases) {
+    it(c.id, async () => {
+      expect(await runCase(c, driver)).toEqual([])
+    })
+  }
 })

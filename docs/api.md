@@ -240,6 +240,8 @@ POST   /memory/off | /memory/on         The memory off switch
 
 `POST /memory/facts` accepts only user-asserted, user-origin candidates unless `AUDIT_MEMORY_WRITE_GATE` is on; write mode comes from `AGENT_MEMORY_WRITE_MODE` (`auto` · `staged` · `user_only`, default `staged`).
 
+**Backend switch.** `MEMORY_BACKEND=python` (the default) answers these routes in the adapter. `MEMORY_BACKEND=ts` makes the adapter authenticate the caller exactly as before (bearer token, active org) and forward the request (method, path, query string, body) to the TypeScript service (`packages/memory-service`) at `MEMORY_SERVICE_URL` (default `http://127.0.0.1:8010`), sending `MEMORY_SERVICE_KEY` in `x-memory-service-key` and the owner `<org_id>:<user_id>` in `x-memory-owner`; the token is never forwarded. The service's status and body are returned as they are, so clients see the same routes and shapes. A missing `MEMORY_SERVICE_KEY` answers 503, an unreachable service 502. With `ts` the flags (`AUDIT_MEMORY_*`, `AGENT_MEMORY_WRITE_MODE`) are read from the service's environment, not the adapter's. Three keyed-supersession behaviours differ between the backends (the `divergence_*` cases in `spec/memory-rest-cases.json`): with `ts`, a cross-turn writer's keyed candidate replaces the live fact with that key, a whitespace-only `key` is dropped, and a keyed candidate that lands in session memory does not retire a durable fact.
+
 ## Teams and orgs
 
 ```

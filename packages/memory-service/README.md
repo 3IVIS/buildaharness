@@ -3,7 +3,7 @@
 The `/memory/*` REST service (docs/api.md, "Agent memory") written in TypeScript over the shared fact-memory parts of
 `@buildaharness/runtime` (`FactMemoryService`, `KeyValueFactRepository`, `FactTransaction`, the gate, routing, supersession, audit, undo and render
 parts). It exists so the Python router `adapter/memory_api.py` and its twin `adapter/harness/agent_memory/*` can later be replaced by a thin
-authenticating proxy. Nothing in Python has been changed or removed yet: this package is the replacement and its proof.
+authenticating proxy. The Python router can already forward to it (`MEMORY_BACKEND=ts`, default `python`, see below); nothing in Python has been removed: that waits for the proof in CI and a second PR that flips the default.
 
 Shared, not app code: any app that wants a memory REST surface mounts `createMemoryApp()` with its own authorizer and store.
 
@@ -82,3 +82,28 @@ The `divergence_*` cases pin each one with one expectation per runner. Everythin
 `store.test.ts` runs the whole store contract (ten tests per store, including rollback, a 15-writer race and the golden replay) against Postgres only
 when `DATABASE_URL` starts with `postgres://` or `postgresql://` and `pg` is installed (`npm i --no-save pg`); otherwise those tests are reported as
 skipped. They create the three tables with `IF NOT EXISTS` and clean up the owners they use.
+
+## Running it against Postgres
+
+The Postgres store tests (the `MemoryStore` contract: rollback, 15 racing writers, golden bytes) and the REST case file on Postgres run when
+`DATABASE_URL` points at a Postgres database; otherwise they are reported as skipped. `pg` is a **dev** dependency here (for these tests) and an
+optional peer dependency for consumers. CI runs them in the `memory-service-package` job with a `postgres:16-alpine` service container
+(`MEMORY_POSTGRES_REQUIRED=1` turns a missing database into a failure). Locally:
+
+```bash
+docker run -d --name memsvc-pg -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=memory -p 127.0.0.1:55432:5432 postgres:16-alpine
+DATABASE_URL=postgresql://postgres:pw@127.0.0.1:55432/memory npm test -w packages/memory-service   # tests create the tables and empty them
+docker rm -f memsvc-pg
+```
+
+The tests run one file at a time (they share the database) and empty the three memory tables before each REST case: use a scratch database.
+
+## Behind the Python router (the proxy)
+
+`adapter/memory_api.py` forwards to this service when `MEMORY_BACKEND=ts` (default `python`): see "Backend switch" in `docs/api.md`. Start the
+service with `MEMORY_SERVICE_KEY` (the same value the adapter has) and `MEMORY_STORE=postgres` + `DATABASE_URL` (the adapter's database; the tables
+come from Alembic migration 0013). In Docker: `docker compose --profile memory-ts up` with `MEMORY_SERVICE_KEY` and `MEMORY_BACKEND=ts` in `.env`
+(`Dockerfile.memory-service`; no port is published). The proof of the proxy path is `adapter/tests/test_memory_proxy.py` (proxy mechanics, and all
+cases of the REST file through the Python app, with the TypeScript answer where the file records a divergence) and
+`adapter/tests/test_memory_proxy_api.py` (every test of `test_memory_api.py` through the proxy); both start `dist/server.mjs` in a subprocess and are
+skipped when node or the build is missing (`MEMORY_PROXY_REQUIRED=1`, set in the CI job `memory-proxy`, makes that a failure).
