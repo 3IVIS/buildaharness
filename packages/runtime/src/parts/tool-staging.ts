@@ -108,3 +108,21 @@ export async function unreadWriteRefusal(input: Record<string, unknown>, ports: 
   if (ports.readThisTurn(relative) || ports.knownToSession(relative)) return undefined
   return `"${input.path}" already exists and has not been read in this conversation, so a write would replace it with contents you have not seen. Read it with read_file first, then write the full updated content.`
 }
+
+/** One reason per kind of pending action, read from the staged payload; one table serves a call the loop staged and a call a backend staged. */
+export type StagedReasons = Record<string, (payload: Record<string, unknown>) => string | Promise<string>>
+
+/**
+ * A call a backend already staged (`{ id, kind, ...payload }`) read into the paused result. A kind the table does not know is the
+ * fallback kind (the one the backends stage without naming it).
+ */
+export async function adoptStagedCall(call: ToolCallResult, reasons: StagedReasons, fallbackKind: string): Promise<PausedResult & { pendingActionKind: string }> {
+  const { id, kind, ...payload } = call.input as { id: string; kind: string } & Record<string, unknown>
+  const resolved = Object.prototype.hasOwnProperty.call(reasons, kind) ? kind : fallbackKind
+  return { kind: 'needs_approval', reason: await reasons[resolved](payload), pendingActionId: id, pendingActionKind: resolved }
+}
+
+/** The proposal of a staged result of one kind (its id and the fields the reason reads). */
+export async function describeStagedResult(kind: string, staged: { id: string } & Record<string, unknown>, reasons: StagedReasons): Promise<StagedProposal> {
+  return { id: staged.id, kind, reason: await reasons[kind](staged) }
+}

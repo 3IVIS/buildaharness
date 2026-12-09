@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stageProposedCalls, type StagingTool } from './tool-staging'
+import { stageProposedCalls, adoptStagedCall, describeStagedResult, type StagingTool } from './tool-staging'
 import { createToolRegistry } from './tool-registry'
 import { flagDefaultOff, flagDefaultOn } from './env-flags'
 import { wrapUntrusted } from '../web'
@@ -47,6 +47,25 @@ describe('createToolRegistry', () => {
     expect(reg.has('b')).toBe(true)
     expect(await reg.execute('a', { x: 'v' }, { n: 1 })).toBe('av1')
     await expect(reg.execute('z', {}, { n: 1 })).rejects.toThrow('Unknown tool: z')
+  })
+})
+
+describe('staged reasons: adopting a backend-staged call and describing a loop-staged result share one table', () => {
+  const reasons = {
+    write: async (p: Record<string, unknown>) => `write ${p.path}`,
+    shell: (p: Record<string, unknown>) => `run ${p.command} in ${p.cwd}`,
+  }
+  it('reads a named kind through its reason', async () => {
+    expect(await adoptStagedCall(call('__staged_action', { id: 'a1', kind: 'write', path: 'x.txt' }), reasons, 'shell'))
+      .toEqual({ kind: 'needs_approval', reason: 'write x.txt', pendingActionId: 'a1', pendingActionKind: 'write' })
+  })
+  it('an unnamed or unknown kind is the fallback kind', async () => {
+    expect(await adoptStagedCall(call('__staged_action', { id: 'a2', command: 'ls', cwd: '/w' }), reasons, 'shell'))
+      .toEqual({ kind: 'needs_approval', reason: 'run ls in /w', pendingActionId: 'a2', pendingActionKind: 'shell' })
+    expect((await adoptStagedCall(call('__staged_action', { id: 'a3', kind: 'bogus', command: 'ls', cwd: '/w' }), reasons, 'shell')).pendingActionKind).toBe('shell')
+  })
+  it('describes a staged result with its own id', async () => {
+    expect(await describeStagedResult('shell', { id: 's1', command: 'pwd', cwd: '/' }, reasons)).toEqual({ id: 's1', kind: 'shell', reason: 'run pwd in /' })
   })
 })
 

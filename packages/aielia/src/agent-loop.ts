@@ -15,7 +15,7 @@ import type {
   ReminderStore,
 } from '@buildaharness/runtime'
 import {
-  wrapUntrusted, withInjectionWarning, createToolRegistry, stageProposedCalls,
+  wrapUntrusted, withInjectionWarning, createToolRegistry, stageProposedCalls, adoptStagedCall, describeStagedResult, type StagedReasons,
   stepToolLoop, runToolIterations as runSharedToolIterations, withFallbackReply as withSharedFallbackReply, persistPausedLoop as persistSharedPausedLoop,
   EMPTY_REPLY_NUDGE, type ToolLoopStepPorts, type StageOutcome,
   resolveRemainingBatchItems as resolveRemainingItems, synthesizeBatchReply as synthesizeReply, runInvestigation,
@@ -746,22 +746,15 @@ export class AgentLoop {
   ): Promise<StageOutcome<Extract<ToolLoopResult, { kind: 'needs_approval' }>> | undefined> {
     type Paused = Extract<ToolLoopResult, { kind: 'needs_approval' }>
     const fileTools = this.fileTools
+    // One reason per kind: a call a backend staged and a call this loop staged read the same way.
+    const reasons: StagedReasons = {
+      write: async (p) => `Proposes writing to "${p.path}":\n${formatWriteDiff(fileTools ? await readCurrentFileContent(fileTools.backend, fileTools.workspaceRoot, p.path as string) : undefined, p.content as string)}`,
+      email: (p) => formatEmailApprovalReason(p as Parameters<typeof formatEmailApprovalReason>[0]),
+      shell: (p) => shellApprovalReason(p.command as string, p.cwd as string),
+    }
     return stageProposedCalls<Paused>(response, {
       adoptedCallName: '__staged_action',
-      adoptStaged: async (call) => {
-        const { id, kind, ...payload } = call.input as { id: string; kind: 'write' | 'shell' | 'email' } & Record<string, unknown>
-        if (kind === 'write') {
-          const { path, content } = payload as { path: string; content: string }
-          const previousContent = fileTools ? await readCurrentFileContent(fileTools.backend, fileTools.workspaceRoot, path) : undefined
-          return { kind: 'needs_approval', reason: `Proposes writing to "${path}":\n${formatWriteDiff(previousContent, content)}`, pendingActionId: id, pendingActionKind: 'write' }
-        }
-        if (kind === 'email') {
-          const { to, subject, body, cc, bcc } = payload as { to: string; subject: string; body: string; cc?: string; bcc?: string }
-          return { kind: 'needs_approval', reason: formatEmailApprovalReason({ to, subject, body, cc, bcc }), pendingActionId: id, pendingActionKind: 'email' }
-        }
-        const { command, cwd } = payload as { command: string; cwd: string }
-        return { kind: 'needs_approval', reason: shellApprovalReason(command, cwd), pendingActionId: id, pendingActionKind: 'shell' }
-      },
+      adoptStaged: (call) => adoptStagedCall(call, reasons, 'shell') as Promise<Paused>,
       reportStep,
       paused: (p, resume) => ({ kind: 'needs_approval', reason: p.reason, pendingActionId: p.id, pendingActionKind: p.kind as Paused['pendingActionKind'], resume }),
       // Stop at the first of these in the reply — don't execute any other tool calls from the same response — and stage the call
@@ -775,8 +768,7 @@ export class AgentLoop {
           describe: async (staged) => {
             const result = staged as Awaited<ReturnType<typeof executeFileTool>>
             if (result.kind !== 'staged_write') throw new Error('write_file executor returned an unexpected result kind')
-            const previousContent = await readCurrentFileContent((fileTools as FileToolsContext).backend, (fileTools as FileToolsContext).workspaceRoot, result.path)
-            return { id: result.id, kind: 'write', reason: `Proposes writing to "${result.path}":\n${formatWriteDiff(previousContent, result.content)}` }
+            return describeStagedResult('write', result, reasons)
           },
         },
         {
@@ -784,7 +776,7 @@ export class AgentLoop {
           execute: (input) => executeShellTool(this.shellTools as ShellToolsContext, 'run_shell_command', input),
           describe: async (staged) => {
             const result = staged as Awaited<ReturnType<typeof executeShellTool>>
-            return { id: result.id, kind: 'shell', reason: shellApprovalReason(result.command, result.cwd) }
+            return describeStagedResult('shell', result, reasons)
           },
         },
         {
@@ -793,7 +785,7 @@ export class AgentLoop {
           execute: (input) => executeActionTool(this.actionTools as ActionToolsContext, 'send_email', input),
           describe: async (staged) => {
             const result = staged as Awaited<ReturnType<typeof executeActionTool>>
-            return { id: result.id, kind: 'email', reason: formatEmailApprovalReason(result) }
+            return describeStagedResult('email', result, reasons)
           },
         },
       ],
