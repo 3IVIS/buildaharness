@@ -192,6 +192,11 @@ _fix_secret CLICKHOUSE_PASSWORD      'rand_hex 24'
 _fix_secret MASTRA_RUNNER_API_KEY    'rand_base64 32'
 _fix_secret BRIDGE_API_KEY           'rand_base64 32'
 _fix_secret NODE_SERVICE_SECRET      'rand_base64 32'
+# Where the adapter finds the node service (the compose service name). Kept when already set, e.g. to another host.
+_fix_secret NODE_SERVICE_URL         'echo http://node-service:8790'
+# The TypeScript memory service (MEMORY_BACKEND=auto, the default, uses it when both are set). Kept when already set.
+_fix_secret MEMORY_SERVICE_KEY       'rand_base64 32'
+_fix_secret MEMORY_SERVICE_URL       'echo http://memory-service:8010'
 
 # REDIS_URL — build from REDIS_PASSWORD so they're always in sync and concrete
 # (Docker Compose interpolates ${REDIS_PASSWORD} itself, but Python dotenv does not).
