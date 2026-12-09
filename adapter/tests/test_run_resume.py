@@ -78,12 +78,16 @@ def _events(job: dict) -> dict[str, list[str]]:
 
 
 def _broken() -> dict:
-    """A contradiction that blocks, in full: the node service checks a flow-state world model strictly (D4)."""
-    from harness.world_model import Contradiction
-
-    return Contradiction(
-        id="c1", type="pairwise", severity="SYSTEM_BREAKING", scope="global", description="d"
-    ).to_dict()
+    """A contradiction that blocks, in full (the shape of the TypeScript schema, which both modes accept): the node
+    service checks a flow-state world model strictly (D4). Written as a dict so the test needs no `harness` import."""
+    return {
+        "id": "c1",
+        "type": "pairwise",
+        "severity": "SYSTEM_BREAKING",
+        "scope": "global",
+        "involved_belief_ids": [],
+        "description": "d",
+    }
 
 
 def _typed(*keys: str) -> dict:

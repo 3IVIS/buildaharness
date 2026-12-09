@@ -18,9 +18,6 @@ from typing import Any
 
 import pytest
 
-from harness.process_registry import DEFAULT_REGISTRY
-from harness.process_tools import complete_step, get_current_step, list_processes, load_process
-from harness.task_graph import TaskGraph
 from tests.exports.harness_blocker import HarnessBlocker
 
 # the fixtures that start a real node service and the helpers that compile and run a flow in either mode
@@ -56,6 +53,11 @@ def run_steps(steps: list[list[Any]], calls: dict[str, Any]) -> list[dict[str, A
 
 
 def python_calls() -> dict[str, Any]:
+    # imported here: the rest of this file runs with the harness package absent (HARNESS_ABSENT=1)
+    from harness.process_registry import DEFAULT_REGISTRY
+    from harness.process_tools import complete_step, get_current_step, list_processes, load_process
+    from harness.task_graph import TaskGraph
+
     graph = TaskGraph()
 
     def drain(_args: dict[str, Any]) -> list[str]:
@@ -74,6 +76,9 @@ def python_calls() -> dict[str, Any]:
     }
 
 
+@pytest.mark.skipif(
+    bool(os.environ.get("HARNESS_ABSENT")), reason="reads the Python helpers: needs the harness package"
+)
 def test_the_fixture_is_what_the_python_helpers_give() -> None:
     document = json.loads(FIXTURE.read_text())
     captured = {case["name"]: run_steps(case["steps"], python_calls()) for case in document["cases"]}

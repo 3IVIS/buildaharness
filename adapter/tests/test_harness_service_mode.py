@@ -65,8 +65,12 @@ def _load(name: str, path: Path) -> ModuleType:
 
 
 # the comparison form of the Python capture (instants, ids, rounding): the same function that wrote the fixtures
-_capture = _load("_canvas_nodes_capture", FIXTURES / "run_py_canvas_nodes.py")
-canon = _capture.canon
+# (not loaded when the harness package is absent, HARNESS_ABSENT=1: the module is then only a source of fixtures for
+# tests/test_harness_service_process.py, and its own comparison tests are not collected, see tests/conftest.py)
+_capture: Any = (
+    None if os.environ.get("HARNESS_ABSENT") else _load("_canvas_nodes_capture", FIXTURES / "run_py_canvas_nodes.py")
+)
+canon = _capture.canon if _capture is not None else None
 client = _load("buildaharness_harness_client", CLIENT)
 
 CASES: list[dict[str, Any]] = json.loads((FIXTURES / "canvas-nodes.json").read_text(encoding="utf-8"))["cases"]

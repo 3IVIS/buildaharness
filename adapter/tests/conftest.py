@@ -7,6 +7,12 @@ so the startup guards in main.py and db.py don't exit(1).
 """
 
 import os
+import sys
+
+if os.environ.get("HARNESS_ABSENT"):
+    # Proof that the Python harness can go (docs/service-mode-differences.md, D12): `import harness` and
+    # `import harness.x` raise ImportError for the adapter, the tests and the generated code alike.
+    sys.modules["harness"] = None  # type: ignore[assignment]
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -25,7 +31,19 @@ os.environ.setdefault("MASTRA_POLL_INTERVAL_S", "0")
 import run_api as _run_api
 from db import Base, get_session
 from main import app
-from tests.service_mode import ServiceSession, apply_local_only, service, service_mode_session  # noqa: F401  (fixtures)
+from tests.service_mode import (  # noqa: F401  (fixtures)
+    ABSENT_NEEDS_HARNESS,
+    ServiceSession,
+    apply_local_only,
+    service,
+    service_mode_session,
+)
+
+
+def pytest_ignore_collect(collection_path, config):
+    if os.environ.get("HARNESS_ABSENT") and collection_path.name in ABSENT_NEEDS_HARNESS:
+        return True
+    return None
 
 
 def pytest_configure(config):

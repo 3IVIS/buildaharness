@@ -41,7 +41,26 @@ CLIENT_DIR = ROOT / "packages" / "compiler" / "python"
 LEDGER = ROOT / "docs" / "service-mode-differences.md"
 SECRET = "service-mode-proof-secret-0123456789"
 
-SERVICE_MODE = os.environ.get("HARNESS_NODES_MODE") == "service"
+# HARNESS_ABSENT=1: the whole `harness` package is un-importable (conftest.py puts None in sys.modules before anything
+# is imported, so the adapter and the tests lose it too) and the mode is the DEFAULT (`auto`: HARNESS_NODES_MODE is not
+# set), which picks service because the session's node service is configured. The service-mode branches of the tests
+# apply; whatever cannot run without the package fails there, and that list is docs/service-mode-differences.md D12.
+ABSENT = bool(os.environ.get("HARNESS_ABSENT"))
+SERVICE_MODE = os.environ.get("HARNESS_NODES_MODE") == "service" or ABSENT
+# HARNESS_ABSENT=1 (docs/service-mode-differences.md, D12): the files that cannot be collected without the Python
+# harness package, and why (each still needs local mode, or the package as a fixture library).
+# tests/test_service_mode_ledger.py checks that every file here really imports it.
+ABSENT_NEEDS_HARNESS = {
+    "test_generated_harness_export.py": "fixture library: seeds and reads state with Belief, Contradiction, "
+    "Evidence, Task and the 13 structures of RunMirror (its flows run in service mode; proof 2 runs it with the "
+    "generated code cut off)",
+    "test_harness_compiled_nodes_on_runtime_state.py": "D3: runs the LOCAL node code text on Python state "
+    "(harness.runtime.HarnessRuntime); the thing it tests is local mode",
+    "test_harness_e2e.py": "tests the Python harness runtime and loop itself (not generated code)",
+    "test_harness_service_mode.py": "proof 1: compares the service with the Python capture of the same cases",
+}
+
+
 _CLIENT_MODULE = CLIENT_MODULE
 
 
