@@ -64,6 +64,11 @@ jobs:
       - name: Check memory core generated files are current
         run: node spec/gen-memory-core.mjs --check
 
+      # Item F (Python to TypeScript): the harness-state endpoints validate against
+      # adapter/harness_state_schema.json, generated from packages/harness/src/harness-state-wire.ts.
+      - name: Check harness state schema is current
+        run: npx tsx spec/gen-harness-state.mts --check
+
       # Adoption plan F1: default model ids live only in
       # packages/runtime/src/model-defaults.ts — fail if a previous-generation
       # or dated-snapshot id reappears as a literal in a client or a display surface.

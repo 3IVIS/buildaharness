@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "gen:harness-core": "node spec/gen-harness-core.mjs",
     "gen:memory-core": "node spec/gen-memory-core.mjs",
+    "gen:harness-state": "tsx spec/gen-harness-state.mts",
     "build:canvas": "npm run build --workspace=packages/canvas",
     "test:canvas": "npm test --workspace=packages/canvas",
     "typecheck:canvas": "npm run typecheck --workspace=packages/canvas",
