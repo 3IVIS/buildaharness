@@ -31,8 +31,9 @@ function facts(d: AppDesign) {
   const turn = d.turn![c.turn]!
   const tools = d.tools ?? {}
   const loops = [...new Set(turn.stages.map((s) => s.use).filter((u) => u.startsWith('loop:')).map((u) => u.slice(5)))]
-  const paused = loops.find((n) => d.loops?.[n]?.pause)
   const toolsOf = (names: string[]): string[] => [...new Set(names.flatMap((n) => d.loops![n]!.tools))]
+  // A loop is "paused" (approve and decline carry it on) only when a tool of it is held: a loop with a pause store and read-only tools never waits.
+  const paused = loops.find((n) => d.loops?.[n]?.pause && toolsOf([n]).some((t) => tools[t]?.stage))
   const used = toolsOf(loops)
   const staged = used.filter((t) => tools[t]?.stage)
   const plain = used.filter((t) => !tools[t]?.stage)
@@ -239,7 +240,7 @@ export function chatFile(m: Model, header: string): string {
     else if (f.decisions.length) push('  const answerHeld = (id: string, yes: boolean): Promise<ChatAnswer> => approvals().answer(id, yes)')
     else push('  const answerHeld = (id: string, yes: boolean): Promise<ChatAnswer> => deps.hooks.held.answer(id, yes)')
   }
-  push(`  const bodies = { ${f.folder.length ? '...createFolderTools({ config: deps.config, fs: deps.fs, model: deps.model }), ' : ''}...deps.hooks.tools${f.staged.map((t) => `, ${prop(t)}: NOT_RUN(${str(t)})`).join('')}${c.gates?.length ? ', ...Object.fromEntries((deps.withhold ?? []).map((t) => [t, SWITCHED_OFF(t)]))' : ''} } as Record<ToolName, ToolBody>`)
+  push(`  const bodies = { ${f.folder.length ? `...createFolderTools({ config: deps.config, fs: deps.fs${f.folder.some((t) => d.tools![t]!.folder!.annotate) ? ', model: deps.model' : ''} }), ` : ''}...deps.hooks.tools${f.staged.map((t) => `, ${prop(t)}: NOT_RUN(${str(t)})`).join('')}${c.gates?.length ? ', ...Object.fromEntries((deps.withhold ?? []).map((t) => [t, SWITCHED_OFF(t)]))' : ''} } as Record<ToolName, ToolBody>`)
   push('', `  /** The ports of a loop: the model behind the cap, the tool bodies, where a held call is kept and what holds it. */`)
   const portsOf = (loop: string): string => {
     const L = pascal(loop)
@@ -414,7 +415,7 @@ export function chatHooksComplete(d: AppDesign): boolean {
   if (!d.chat_app) return false
   const f = facts(d)
   const w = writtenHooks(d, f)
-  return wiresTexts(d) && w.stubs.length === 0 && w.heldStubs.length === 0 && f.apps.length === 0 && !f.hooks.shell && !f.hooks.email
+  return w.stubs.length === 0 && w.heldStubs.length === 0 && f.apps.length === 0 && !f.hooks.shell && !f.hooks.email
 }
 
 export function chatHooksFile(m: Model, header: string): string {
@@ -427,7 +428,7 @@ export function chatHooksFile(m: Model, header: string): string {
   push(
     '/**',
     ...(complete
-      ? [' * Written by the generator from the design (`texts`, `ask_and_apply`): the bodies of the tools that read the texts and the held call of the proposing tool. Nothing here is left to write.', ' */']
+      ? [' * Written by the generator from the design (the tools with a `folder`, `texts`, `ask_and_apply`). Nothing here is left to write.', ' */']
       : [
           ' * YOURS TO WRITE. The generated chat (src/chat.ts) calls these; the generator wrote this file once and never touches it again.',
           ' * Replace each body with the real work. Until then a call fails with a message that says so.',

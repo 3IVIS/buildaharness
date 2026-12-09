@@ -6,6 +6,8 @@ import { importsUsed, type ImportCandidate } from './text.js'
 export interface SectionFile {
   path: string
   content: string
+  /** Written once as a stub and the person's to change. */
+  yours?: true
 }
 
 export const RT = '@buildaharness/runtime'

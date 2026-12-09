@@ -2,6 +2,7 @@
 // names (an export of a described part, or of an app module the design declares) with the arguments the design declares, and the methods
 // over a record store (`parts.article_ops` `createRecordOps`: load, compute, save only when the outcome has a record, give the result).
 // Nothing is written for a design without the section.
+import { posix } from 'node:path'
 import type { AppDesign, DesignRecordOp, PartCatalogue } from '@buildaharness/flow-spec/design'
 import { RT, assemble, lit, type SectionFile, type, value } from './section-support.js'
 import { Lines, oneLine, prop, str } from './text.js'
@@ -102,7 +103,45 @@ export function recordOpsFile(d: AppDesign, header: string, catalogue?: PartCata
   return assemble(header, code.toString(), candidates)
 }
 
+/**
+ * The file of one `app_modules` entry, as a stub that is the app's to write: one function per export that an operation calls, typed as the
+ * design says (the arguments and the result of the operation), failing with "is not written yet". Written once, never overwritten.
+ */
+export function appModuleStub(d: AppDesign, name: string, header: string): string {
+  const relative = (m: string): string => {
+    const r = posix.relative(posix.dirname(d.app_modules![m]!.path), 'src/record-ops')
+    return `${r.startsWith('.') ? r : `./${r}`}.js`
+  }
+  const code = new Lines()
+  const seen = new Set<string>()
+  for (const [opName, op] of Object.entries(d.record_ops ?? {})) {
+    if (!('module' in op.fn) || op.fn.module !== name || seen.has(op.fn.export)) continue
+    seen.add(op.fn.export)
+    const fn = op.fn.export
+    const args = op.args === undefined ? 'unknown[]' : argsTuple(op.args)
+    const r = op.args === undefined ? 'unknown' : resultType(op).replace(/^E$/, 'unknown')
+    const fail = `throw new Error(${str(`${fn} is not written yet (module "${name}", used by the operation "${opName}" of record_ops)`)})`
+    code.push(`/** YOURS TO WRITE: ${oneLine(op.description)} */`)
+    if (op.config !== undefined || op.context === true) {
+      // a factory: the operation is made from the design's `config` and/or the context (the clock)
+      const made = [op.config !== undefined ? '_config: unknown' : undefined, op.context ? '_context: RecordOpsContext' : undefined].filter((x) => x !== undefined).join(', ')
+      code.block(`export function ${fn}(${made}) {`, () => {
+        code.push(`return <B>(_record: B, ..._args: ${args}): OpOutcome<B, ${r}> => {`, `  ${fail}`, '}')
+      }, '}')
+    } else {
+      code.block(`export function ${fn}<B>(_record: B, ..._args: ${args}): OpOutcome<B, ${r}> {`, () => code.push(fail), '}')
+    }
+    code.blank()
+  }
+  const ctx = code.toString().includes('RecordOpsContext')
+  return assemble(header, code.toString(), [type(RT, 'OpOutcome'), ...(ctx ? [type(relative(name), 'RecordOpsContext')] : [])])
+}
+
 export function recordOpsFiles(d: AppDesign, header: string, catalogue?: PartCatalogue): SectionFile[] {
   if (!d.record_ops || Object.keys(d.record_ops).length === 0) return []
-  return [{ path: 'src/record-ops.ts', content: recordOpsFile(d, header, catalogue) }]
+  const files: SectionFile[] = [{ path: 'src/record-ops.ts', content: recordOpsFile(d, header, catalogue) }]
+  for (const [name, mod] of Object.entries(d.app_modules ?? {})) {
+    if (Object.values(d.record_ops).some((op) => 'module' in op.fn && op.fn.module === name)) files.push({ path: mod.path, content: appModuleStub(d, name, header), yours: true })
+  }
+  return files
 }
