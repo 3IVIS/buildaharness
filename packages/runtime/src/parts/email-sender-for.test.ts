@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { emailSenderFor } from './resend-transport'
 
-const make = { smtp: (o: unknown) => ({ smtp: o }), resend: (o: unknown) => ({ resend: o }) }
+const make = { smtp: (o: unknown): { smtp?: unknown; resend?: unknown } => ({ smtp: o }), resend: (o: unknown): { smtp?: unknown; resend?: unknown } => ({ resend: o }) }
 
 describe('emailSenderFor (parts.resend_transport)', () => {
   it('gives nothing when email is off or has no sender', () => {
