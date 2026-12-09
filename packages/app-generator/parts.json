@@ -47528,12 +47528,15 @@
         "exports": [
           "stageProposedCalls",
           "shellApprovalReason",
-          "unreadWriteRefusal"
+          "unreadWriteRefusal",
+          "adoptStagedCall",
+          "describeStagedResult"
         ],
         "types": [
           "StagedProposal",
           "StagingTool",
-          "StageCallsPorts"
+          "StageCallsPorts",
+          "StagedReasons"
         ]
       },
       "operations": [
@@ -47623,6 +47626,97 @@
           "output": {
             "type": "string"
           }
+        },
+        {
+          "export": "adoptStagedCall",
+          "description": "Reads a call a backend already staged ({ id, kind, ...payload }) into the paused result; a kind the table does not know becomes the fallback kind.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "fallbackKind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fallbackKind"
+            ]
+          },
+          "code": [
+            {
+              "name": "call",
+              "description": "The staged call: its input carries id, kind and the payload.",
+              "required": true
+            },
+            {
+              "name": "reasons",
+              "description": "One reason per kind of pending action, read from the payload.",
+              "required": true,
+              "type": "StagedReasons"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "needs_approval"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "pendingActionId": {
+                "type": "string"
+              },
+              "pendingActionKind": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "export": "describeStagedResult",
+          "description": "The proposal (id, kind, reason) of a staged result of one kind, with the reason read from the same table as adoptStagedCall.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "code": [
+            {
+              "name": "staged",
+              "description": "The staged result: its id and the fields the reason reads.",
+              "required": true
+            },
+            {
+              "name": "reasons",
+              "description": "One reason per kind of pending action.",
+              "required": true,
+              "type": "StagedReasons"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "returns": "StagedProposal"
         }
       ],
       "failure": {
