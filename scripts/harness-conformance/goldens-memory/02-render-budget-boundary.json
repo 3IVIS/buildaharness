@@ -1,0 +1,56 @@
+{
+  "steps": [
+    {
+      "facts": [
+        {
+          "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "extractedAt": "2026-01-03T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        },
+        {
+          "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "extractedAt": "2026-01-02T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        },
+        {
+          "text": "cccccccccccccccccccccccccccc",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        }
+      ],
+      "factsBlock": "\nKnown facts about the user:\n- aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n- cccccccccccccccccccccccccccc",
+      "droppedCount": 1
+    }
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "extractedAt": "2026-01-03T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true
+      },
+      {
+        "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "extractedAt": "2026-01-02T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true
+      },
+      {
+        "text": "cccccccccccccccccccccccccccc",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true
+      }
+    ]
+  }
+}

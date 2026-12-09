@@ -1,0 +1,19 @@
+{
+  "layers": {
+    "syntax": "FAIL",
+    "unit": "SKIPPED",
+    "integration": "SKIPPED",
+    "consistency": "FAIL",
+    "requirements": "FAIL",
+    "assumptions": "FAIL",
+    "goal_correctness": "SKIPPED",
+    "evidence_sufficiency": "FAIL",
+    "output_contract_partial": "PASS"
+  },
+  "has_critical_failure": true,
+  "adversarial_passed": null,
+  "critical_failure_tiers": [
+    "environmental",
+    "mechanical"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "outcome": "complete",
+  "nodeOrder": [
+    "context_compression",
+    "check_caller_updates",
+    "detect_contradictions",
+    "generate_update_hypotheses",
+    "update_diagnostics",
+    "resolve_control_state",
+    "update_task_graph",
+    "select_task",
+    "output_validation"
+  ],
+  "hookLog": [],
+  "constraints": [],
+  "failureMatch": null,
+  "stepsUsed": 1,
+  "tasks": [],
+  "finalResult": null,
+  "unresolved": null,
+  "strategy": {
+    "current": "DIRECT_EDIT",
+    "switchCount": 0,
+    "completionHistory": [],
+    "riskStateHistory": [],
+    "switchTriggers": []
+  },
+  "failureClasses": [],
+  "beliefs": [],
+  "observationSources": [],
+  "contradictions": 0,
+  "controlState": {
+    "permission": "ALLOW",
+    "mode": "NORMAL",
+    "escalation": "NONE"
+  },
+  "activeHypotheses": 4,
+  "journal": [],
+  "tokenBudget": [
+    1000,
+    0
+  ],
+  "generationId": 2,
+  "diagnostics": {
+    "progress": 1,
+    "feasibility": 0.565217
+  }
+}

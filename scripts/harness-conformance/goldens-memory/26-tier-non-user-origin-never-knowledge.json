@@ -1,0 +1,441 @@
+{
+  "steps": [
+    {
+      "tiers": [
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        },
+        {
+          "tier": "episodic",
+          "knowledge": false
+        }
+      ]
+    }
+  ],
+  "final": {}
+}

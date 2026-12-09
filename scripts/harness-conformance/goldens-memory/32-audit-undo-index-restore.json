@@ -1,0 +1,88 @@
+{
+  "steps": [
+    {
+      "ok": true,
+      "message": "Undid #7 (replace): Replaced one"
+    }
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "First",
+        "extractedAt": "2025-12-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted"
+      },
+      {
+        "text": "Replaced one",
+        "extractedAt": "2025-12-03T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted",
+        "key": "k"
+      },
+      {
+        "text": "Second",
+        "extractedAt": "2025-12-02T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 7,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "replace",
+        "factId": "Replaced one|2025-12-03T00:00:00.000Z",
+        "store": "durable",
+        "writer": "consolidation:merge",
+        "turn": "s1",
+        "before": {
+          "text": "Replaced one",
+          "extractedAt": "2025-12-03T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted",
+          "key": "k"
+        },
+        "after": {
+          "text": "Replacement",
+          "extractedAt": "2025-12-02T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted",
+          "supersedes": "Replaced one"
+        },
+        "index": 1
+      },
+      {
+        "seq": 8,
+        "at": "2026-05-01T00:00:00.000Z",
+        "op": "undo",
+        "factId": "Replaced one|2025-12-03T00:00:00.000Z",
+        "store": "durable",
+        "writer": "undo",
+        "turn": "s1",
+        "before": {
+          "text": "Replacement",
+          "extractedAt": "2025-12-02T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted",
+          "supersedes": "Replaced one"
+        },
+        "after": {
+          "text": "Replaced one",
+          "extractedAt": "2025-12-03T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted",
+          "key": "k"
+        },
+        "undoes": 7
+      }
+    ]
+  }
+}

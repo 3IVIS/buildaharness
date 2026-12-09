@@ -1,0 +1,10 @@
+{
+  "depGraph": {
+    "belief_nodes": [],
+    "confidence_decay_rate": 0.05,
+    "derived_from_edges": [],
+    "invalidation_frontier": [],
+    "propagation_queue": [],
+    "unverified_edge_ratio": 0
+  }
+}

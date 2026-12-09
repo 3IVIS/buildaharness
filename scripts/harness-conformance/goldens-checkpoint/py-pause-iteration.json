@@ -1,0 +1,482 @@
+{
+  "runId": "xrun-1",
+  "runState": {
+    "worldModel": {
+      "generation_id": 5,
+      "observations": [
+        {
+          "id": "exec-task-0-1",
+          "content": "Task executed: first criterion",
+          "source": "execution_engine",
+          "recorded_at": "2026-12-08T22:50:48.909482+00:00"
+        },
+        {
+          "id": "result-task-0-1",
+          "content": "Result: {\"completed\": true}",
+          "source": "result_inspection",
+          "recorded_at": "2026-12-08T22:50:48.909504+00:00"
+        },
+        {
+          "id": "exec-task-1-1",
+          "content": "Task executed: second criterion",
+          "source": "execution_engine",
+          "recorded_at": "2026-12-08T22:50:48.909461+00:00"
+        }
+      ],
+      "beliefs": [],
+      "assumptions": [],
+      "contradictions": [],
+      "environment_change_log": [],
+      "completeness_flags": {
+        "execution_engine": true,
+        "result_inspection": true
+      },
+      "stale_flags": {}
+    },
+    "callerState": {
+      "current_constraints": [],
+      "clarification_history": [],
+      "last_update": "2026-12-08T22:50:48.909634+00:00",
+      "output_preferences": {},
+      "success_criteria": [
+        "first criterion",
+        "second criterion"
+      ],
+      "constraints_changed": false,
+      "escalation_pending": false,
+      "pending_clarification": null
+    },
+    "controlState": {
+      "generation_id": 5,
+      "permission": "ALLOW",
+      "execution_mode": "NORMAL",
+      "escalation": "NONE",
+      "risk_estimate": 0.034782608695652195,
+      "confidence_estimate": 1,
+      "escalation_reason": null,
+      "block_mask": [],
+      "notes": []
+    },
+    "diagnostics": {
+      "belief_health": {
+        "freshness": 1,
+        "consistency": 1,
+        "support": 1
+      },
+      "coverage_health": {
+        "symptom_coverage": 1,
+        "explanation_coverage": 1
+      },
+      "verification_health": {
+        "strength": 1,
+        "feasibility": 0.8260869565217392
+      },
+      "execution_health": {
+        "progress_rate": 1,
+        "failure_recurrence": 0,
+        "oscillation_score": 0
+      },
+      "dep_class_gap_annotation": "",
+      "provenance": {
+        "belief_freshness": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "belief_consistency": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "belief_support": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "symptom_coverage": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "explanation_coverage": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "verification_strength": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "verification_feasibility": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "progress_rate": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "failure_recurrence": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        },
+        "oscillation_score": {
+          "source": "deterministic",
+          "calibrated": false,
+          "evidence_ids": []
+        }
+      }
+    },
+    "taskGraph": {
+      "tasks": [
+        {
+          "id": "task-0",
+          "description": "first criterion",
+          "status": "COMPLETE",
+          "depends_on": [],
+          "risk_level": "MEDIUM",
+          "assigned_strategy": null,
+          "parallel_write_domains": [],
+          "abstraction_level": 1
+        },
+        {
+          "id": "task-1",
+          "description": "second criterion",
+          "status": "COMPLETE",
+          "depends_on": [],
+          "risk_level": "MEDIUM",
+          "assigned_strategy": null,
+          "parallel_write_domains": [],
+          "abstraction_level": 1
+        }
+      ],
+      "conflict_probability_cache": {},
+      "changed": true
+    },
+    "outputContract": {
+      "format": "text",
+      "required_sections": [],
+      "required_interface_fields": [],
+      "interface_constraints": {},
+      "validation_rules": [],
+      "caller_specific_constraints": []
+    },
+    "evidenceStore": {
+      "observations": [
+        {
+          "id": "exec-task-1-1",
+          "obs": "Task executed: second criterion",
+          "reliability": "HIGH",
+          "source": "execution_engine",
+          "evidence_type": "OBSERVATION",
+          "freshness": "2026-12-08T22:50:48.909461+00:00"
+        },
+        {
+          "id": "exec-task-0-1",
+          "obs": "Task executed: first criterion",
+          "reliability": "HIGH",
+          "source": "execution_engine",
+          "evidence_type": "OBSERVATION",
+          "freshness": "2026-12-08T22:50:48.909482+00:00"
+        },
+        {
+          "id": "result-task-0-1",
+          "obs": "Result: {\"completed\": true}",
+          "reliability": "MEDIUM",
+          "source": "result_inspection",
+          "evidence_type": "OBSERVATION",
+          "freshness": "2026-12-08T22:50:48.909504+00:00"
+        }
+      ],
+      "tool_reliability_envelopes": {},
+      "tool_availability_manifest": {
+        "execution_engine": {
+          "available": true,
+          "fallback_tool": null
+        },
+        "result_inspection": {
+          "available": true,
+          "fallback_tool": null
+        },
+        "fact_extraction": {
+          "available": true,
+          "fallback_tool": null
+        },
+        "world_model_trail": {
+          "available": true,
+          "fallback_tool": null
+        },
+        "pytest": {
+          "available": false,
+          "fallback_tool": null
+        },
+        "integration_runner": {
+          "available": false,
+          "fallback_tool": null
+        },
+        "consistency_checker": {
+          "available": false,
+          "fallback_tool": null
+        },
+        "assumption_checker": {
+          "available": false,
+          "fallback_tool": null
+        },
+        "goal_checker": {
+          "available": false,
+          "fallback_tool": null
+        }
+      }
+    },
+    "hypothesisSet": {
+      "active": [
+        {
+          "id": "symp_default",
+          "explanation": "No symptoms observed — hypothesis: system nominal",
+          "confidence": 0.3,
+          "predicted_observations": [],
+          "discriminating_evidence": [],
+          "generation_sources": [
+            "symptom_inference"
+          ],
+          "diversity_score": 1
+        },
+        {
+          "id": "counter_default",
+          "explanation": "Counterfactual: prior state differs from expected",
+          "confidence": 0.3,
+          "predicted_observations": [],
+          "discriminating_evidence": [],
+          "generation_sources": [
+            "counterfactual"
+          ],
+          "diversity_score": 1
+        },
+        {
+          "id": "fml_unknown",
+          "explanation": "Failure mode: unknown pattern — exploratory",
+          "confidence": 0.2,
+          "predicted_observations": [],
+          "discriminating_evidence": [],
+          "generation_sources": [
+            "failure_mode_library"
+          ],
+          "diversity_score": 1
+        },
+        {
+          "id": "analogy_default",
+          "explanation": "Analogy: no prior eliminations — structural guess",
+          "confidence": 0.2,
+          "predicted_observations": [],
+          "discriminating_evidence": [],
+          "generation_sources": [
+            "analogy"
+          ],
+          "diversity_score": 1
+        }
+      ],
+      "eliminated": [],
+      "elimination_policy": {
+        "conditions": [
+          "contradicting_evidence",
+          "prediction_failure_count"
+        ],
+        "retention_k": 10,
+        "floor": 0.05
+      }
+    },
+    "memoryState": {
+      "token_budget": {
+        "total": 200000,
+        "used": 0
+      },
+      "compression_risk": {
+        "compressed_structures": [],
+        "pruned_regions": [],
+        "dependent_tasks": []
+      },
+      "journal": [],
+      "journal_retention_policy": {
+        "retain_failures_permanently": true,
+        "max_passing_verbatim": 20,
+        "compress_older_passing": true
+      },
+      "rollback_points": [
+        {
+          "id": "patch-rollback-e3ab14e0",
+          "step": 0,
+          "description": "first criterion",
+          "serialised_state": ""
+        }
+      ],
+      "max_steps": 50
+    },
+    "strategyState": {
+      "current_strategy": "DIRECT_EDIT",
+      "switch_count": 0,
+      "switch_triggers": [],
+      "prior_strategy_weights": {
+        "DIRECT_EDIT": 0.16666666666666666,
+        "TRACE_EXEC": 0.16666666666666666,
+        "BROADER_SEARCH": 0.16666666666666666,
+        "REIMPLEMENT": 0.16666666666666666,
+        "MINIMAL_FIX": 0.16666666666666666,
+        "ESCALATE": 0.16666666666666666
+      },
+      "recovery_strategy_order": [
+        "DIRECT_EDIT",
+        "TRACE_EXEC",
+        "BROADER_SEARCH",
+        "REIMPLEMENT",
+        "MINIMAL_FIX",
+        "ESCALATE"
+      ],
+      "completion_history": [
+        2
+      ],
+      "risk_state_history": [
+        "NORMAL"
+      ],
+      "stall_reason": "",
+      "recovery_was_used": false,
+      "last_failure_class": ""
+    },
+    "failureDiagnostics": {
+      "matched_pattern": null,
+      "failure_history": [],
+      "failure_mode_library_data": {
+        "entries": [
+          {
+            "id": "circular-dependency",
+            "failure_class": "CIRCULAR_DEPENDENCY",
+            "symptoms": [
+              "circular dependency",
+              "depends on itself",
+              "dependency cycle",
+              "blocked on each other"
+            ],
+            "pattern_description": "Two or more tasks/beliefs depend on each other in a cycle, so nothing can complete first.",
+            "strategy_affinity": "BROADER_SEARCH"
+          },
+          {
+            "id": "tool-unavailable-cascade",
+            "failure_class": "TOOL_UNAVAILABLE_CASCADE",
+            "symptoms": [
+              "tool unavailable",
+              "service unavailable",
+              "connection refused",
+              "not available",
+              "unreachable",
+              "rate limit exceeded",
+              "too many requests",
+              "request timed out"
+            ],
+            "pattern_description": "The same tool or service (or several) keeps failing to respond — unavailable, overloaded, rate-limited, timing out or unreachable — so repeating the identical call is unlikely to help and a different approach is needed.",
+            "strategy_affinity": "REIMPLEMENT"
+          },
+          {
+            "id": "scope-creep",
+            "failure_class": "SCOPE_CREEP",
+            "symptoms": [
+              "scope expanded",
+              "grew beyond",
+              "beyond the original",
+              "more than originally"
+            ],
+            "pattern_description": "The task's write domain grew across iterations — each attempt takes on more than the last.",
+            "strategy_affinity": "MINIMAL_FIX"
+          },
+          {
+            "id": "stale-belief-reliance",
+            "failure_class": "STALE_BELIEF_RELIANCE",
+            "symptoms": [
+              "stale belief",
+              "outdated information",
+              "no longer accurate",
+              "no longer current"
+            ],
+            "pattern_description": "A high-confidence belief the plan relies on is flagged stale — its source may no longer reflect reality.",
+            "strategy_affinity": "TRACE_EXEC"
+          }
+        ],
+        "class_priors": {}
+      }
+    },
+    "experienceStore": {
+      "strategy_weights": {},
+      "class_priors": {},
+      "decompositions": [],
+      "tool_workflows": [],
+      "verification_plans": [],
+      "recovery_sequences": [],
+      "schemaVersion": 1
+    },
+    "beliefDepGraph": {
+      "belief_nodes": [],
+      "derived_from_edges": [],
+      "invalidation_frontier": [],
+      "propagation_queue": [],
+      "unverified_edge_ratio": 0,
+      "confidence_decay_rate": 0.05
+    }
+  },
+  "runConfig": {
+    "objective": "cross-runtime checkpoint",
+    "successCriteria": [
+      "first criterion",
+      "second criterion"
+    ],
+    "maxSteps": 50,
+    "depGraphBudget": {
+      "max_unverified_edge_ratio": 0.3,
+      "refresh_policy": "per_iteration",
+      "confidence_decay_rate": 0.05
+    },
+    "processConceptId": null
+  },
+  "progress": {
+    "stepsUsed": 1,
+    "nodeExecutionOrder": [
+      "context_compression",
+      "check_caller_updates",
+      "detect_contradictions",
+      "generate_update_hypotheses",
+      "update_diagnostics",
+      "resolve_control_state",
+      "update_task_graph",
+      "select_task",
+      "estimate_risk",
+      "estimate_voi",
+      "review_proposed_change",
+      "action_gate",
+      "execute",
+      "gather_evidence",
+      "apply_tool_reliability",
+      "update_world_model_post_exec",
+      "update_diagnostics_post_exec",
+      "resolve_control_state_b",
+      "verify",
+      "post_exec_gate",
+      "update_task_state"
+    ],
+    "finalResult": {
+      "completed": true
+    },
+    "consecutiveReviewFailures": [
+      [
+        "task-0",
+        0
+      ]
+    ],
+    "propagationQueue": {
+      "reopenedTaskIds": []
+    },
+    "pendingProposal": null,
+    "pendingReviewerVerdict": null,
+    "supervisorAskUserCount": 0
+  },
+  "schemaVersion": 2
+}

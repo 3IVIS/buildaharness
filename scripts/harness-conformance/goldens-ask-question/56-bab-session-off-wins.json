@@ -1,0 +1,12 @@
+{
+  "reason": "cannot_make_progress",
+  "missing_info": [
+    "deploy target unclear"
+  ],
+  "current_task_summary": "preparing a deploy",
+  "question": "Which environment?",
+  "options": [
+    "staging",
+    "prod"
+  ]
+}

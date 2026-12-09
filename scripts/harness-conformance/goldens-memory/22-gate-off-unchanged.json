@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "action": "admit",
+      "fact": {
+        "text": "Has secret CANARY-9f3",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "evidence": "e"
+      }
+    },
+    {
+      "action": "admit",
+      "fact": {
+        "text": "Has secret CANARY-9f3",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "origin": "agent",
+        "evidence": "e"
+      }
+    }
+  ],
+  "final": {}
+}

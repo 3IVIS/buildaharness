@@ -1,0 +1,116 @@
+{
+  "steps": [
+    {},
+    {
+      "ok": true,
+      "message": "Undid #1 (add): The user owns a dog"
+    },
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "at": "2026-05-01T00:00:01.000Z",
+          "op": "add",
+          "factId": "The user owns a dog|2026-05-01T00:00:00.000Z",
+          "store": "durable",
+          "writer": "recordFacts",
+          "turn": "s1",
+          "after": {
+            "text": "The user owns a dog",
+            "extractedAt": "2026-05-01T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "model_inferred",
+            "confidence": "high",
+            "category": "other",
+            "origin": "user"
+          }
+        },
+        {
+          "seq": 2,
+          "at": "2026-05-01T00:00:02.000Z",
+          "op": "undo",
+          "factId": "The user owns a dog|2026-05-01T00:00:00.000Z",
+          "store": "durable",
+          "writer": "undo",
+          "turn": "s1",
+          "before": {
+            "text": "The user owns a dog",
+            "extractedAt": "2026-05-01T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "model_inferred",
+            "confidence": "high",
+            "category": "other",
+            "origin": "user"
+          },
+          "undoes": 1
+        }
+      ]
+    }
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "Other fact",
+        "extractedAt": "2025-12-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-05-01T00:00:01.000Z",
+        "op": "add",
+        "factId": "The user owns a dog|2026-05-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "The user owns a dog",
+          "extractedAt": "2026-05-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        }
+      },
+      {
+        "seq": 2,
+        "at": "2026-05-01T00:00:02.000Z",
+        "op": "undo",
+        "factId": "The user owns a dog|2026-05-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "undo",
+        "turn": "s1",
+        "before": {
+          "text": "The user owns a dog",
+          "extractedAt": "2026-05-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        },
+        "undoes": 1
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "The user owns a dog",
+        "extractedAt": "2026-05-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      }
+    ]
+  }
+}

@@ -170,6 +170,38 @@ place; with no hook the check simply never matches. The full list is in `src/lex
 The Python twin (`adapter/harness/lexical_off.py`) has the same variables, the same default, and the same
 names for the checks both twins share.
 
+## Harness canvas nodes (`canvas-nodes/`)
+
+The 13 harness node types of the flow canvas (`gather_evidence`, `apply_tool_reliability`, `update_world_model`,
+`world_model`, `hypothesis_set`, `control_state`, `task_graph_node`, `verification_gate`, `recovery_node`,
+`evidence_store_node`, `experience_store_node`, `reviewer_pass`, `process_concept`) as TypeScript functions on a run's
+harness state, so a flow can be served without the Python harness:
+
+```ts
+import { createCanvasRun, runCanvasNode, canvasActionGate } from '@buildaharness/harness'
+
+const run = createCanvasRun('run-1')                    // one per run; the structures a flow's nodes share
+const { flowStateUpdate } = await runCanvasNode('gather_evidence', run, { source_tool: 'grep' }, { tool_output: 'hit' })
+const halt = canvasActionGate(run, 'call_model')        // null, or { reason: 'blocked_state', missing_info, current_task_summary }
+```
+
+`runCanvasNode(type, run, config, flowState, options)` does what the generated Python function of that node does: it
+seeds the world model from `flowState.world_model_state` on turn 2+, runs the node, applies the result to the run (the
+resolved control state, a pending reviewer verdict, reopened tasks, the seeded process concept) and returns what the
+node adds to the flow state. It throws where the Python code raises. The model call of
+`integration_mode: 'infer_beliefs'` goes through `options.deps.complete`; without it no belief is inferred (what the
+Python code does when the call fails). `CanvasRun` holds what the Python run state holds by attribute and
+`HarnessRunState` lacks: the tool manifest, the pending reviewer verdict, the process concept id and an attached
+experience store (none by default, as in Python).
+
+The proof is `fixtures/canvas-nodes/`: 116 cases captured by running the Python text of each node (the compiler's
+`harness-nodes.ts` and `harness-wiring.ts`) on Python state; `canvas-nodes.test.ts` runs the TypeScript on the same
+state and compares the result, the flow-state update, the values the node leaves in scope and every harness structure it
+may change. `node packages/harness/fixtures/canvas-nodes/regenerate.mjs` rewrites the fixtures (needs Python and a built
+`packages/compiler`); `--check` needs neither Python nor a rebuild of the fixtures and fails when the compiler's Python
+text for a case has changed. Known differences: layer `detail` text of the verification gate (not compared), and
+`float` values that are whole numbers print as integers when a dict or list tool output is turned into text.
+
 ## Relationship to the Python harness (`adapter/harness/`)
 
 State shapes are mirrored 1:1 (all 13 structures round-trip via

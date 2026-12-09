@@ -1,0 +1,88 @@
+{
+  "steps": [
+    {
+      "facts": [
+        {
+          "text": "X old-injected",
+          "extractedAt": "2026-03-01T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted",
+          "lastInjectedAt": "2026-02-01T00:00:00.000Z"
+        },
+        {
+          "text": "Y new-injected",
+          "extractedAt": "2026-03-01T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted",
+          "lastInjectedAt": "2026-03-01T00:00:00.000Z"
+        },
+        {
+          "text": "Z never",
+          "extractedAt": "2026-03-01T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        },
+        {
+          "text": "W never",
+          "extractedAt": "2026-03-01T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        },
+        {
+          "text": "N newer",
+          "extractedAt": "2026-03-02T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        }
+      ],
+      "factsBlock": "\nKnown facts about the user:\n- N newer\n- Y new-injected\n- X old-injected\n- W never\n- Z never",
+      "droppedCount": null
+    }
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "X old-injected",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true,
+        "lastInjectedAt": "2026-02-01T00:00:00.000Z"
+      },
+      {
+        "text": "Y new-injected",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true,
+        "lastInjectedAt": "2026-03-01T00:00:00.000Z"
+      },
+      {
+        "text": "Z never",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true
+      },
+      {
+        "text": "W never",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true
+      },
+      {
+        "text": "N newer",
+        "extractedAt": "2026-03-02T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true
+      }
+    ]
+  }
+}

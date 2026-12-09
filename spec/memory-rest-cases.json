@@ -1,0 +1,585 @@
+{
+  "$schema_note": "Language-neutral REST contract cases for /memory/*. Edit this file (it is the source of truth); both runners read it.",
+  "version": 1,
+  "doc": "Every case runs against a fresh store with the case's env flags. Steps run in order; a step is one HTTP request and its expected status and body. Passing this file against memory_api.py (adapter/tests/test_memory_rest_cases.py) and against packages/memory-service (src/rest-cases.test.ts) is the proof that the TypeScript service can replace the Python router.",
+  "format": {"case": {"id": "unique", "doc": "why", "routes": "the routes it exercises (checked against `routes`)", "env": "environment flags for the handler (AUDIT_MEMORY_WRITE_GATE, AUDIT_MEMORY_AUDIT_LOG, AGENT_MEMORY_WRITE_MODE)", "steps": "list of steps"}, "step": {"as": "actor name or null. alice and bob are two users of one org; alice_org2 is alice in a second org (a different memory owner); invalid_token sends a bad token; null sends none.", "method/path": "path may contain {{name}} (a value saved by an earlier step)", "query": "query parameters", "body": "JSON body", "rawBody": "a string sent as the body as is (for malformed JSON)", "expect": {"status": "an integer or a list of acceptable integers", "body": "a matcher tree; omitted = not checked", "python/typescript": "instead of status and body: {python: {status, body}, typescript: {status, body}}, one expectation per runner (only the 'divergence_*' cases use it: they pin a known difference between the two implementations)"}, "save": "{name: dotted path into the response body, numbers index lists}", "parallel": "a step that is a list of steps run at the same time"}, "matchers": {"literal": "scalars equal; objects must have exactly the expected keys; arrays the same length", "$any/$string/$iso/$int/$bool": "any value / non-empty string / ISO-8601 UTC timestamp / integer / boolean", "$contains:TEXT, $notcontains:TEXT": "string contains / does not contain TEXT", "{$subset:{...}}": "object has at least these keys, matched recursively", "{$oneOf:[...]}": "one of these matchers", "{$len:N}": "an array of N items"}, "expansions": {"{$text:{prefix,fill,length}}": "a string of exactly `length` characters", "{$repeat:{n,item}}": "as an array element: n copies of item, with {i} replaced by the index"}, "runner_interface": "A driver gives a runner one function, send(actor, {method, path, query, body, rawBody}) -> {status, json}, and a way to start a fresh service with the case's env. See packages/memory-service/src/rest-cases.ts (CaseDriver)."},
+  "routes": ["GET /memory/facts", "GET /memory/render", "POST /memory/facts", "DELETE /memory/facts/{index}", "GET /memory/pending", "POST /memory/pending/{index}/confirm", "POST /memory/pending/{index}/reject", "GET /memory/history", "POST /memory/history/{seq}/undo", "GET /memory/export", "GET /memory/status", "POST /memory/off", "POST /memory/on"],
+  "cases": [
+    {
+      "id": "auth_required_every_route",
+      "doc": "No token and an invalid token are refused on every route (Python answers 401 or 403, TypeScript 401). Auth itself stays in Python; the TypeScript service takes an authorize port.",
+      "routes": ["GET /memory/facts", "GET /memory/render", "POST /memory/facts", "DELETE /memory/facts/{index}", "GET /memory/pending", "POST /memory/pending/{index}/confirm", "POST /memory/pending/{index}/reject", "GET /memory/history", "POST /memory/history/{seq}/undo", "GET /memory/export", "GET /memory/status", "POST /memory/off", "POST /memory/on"],
+      "steps": [
+        {"as": null, "method": "GET", "path": "/memory/facts", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "GET", "path": "/memory/render", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "durable": true, "source": "user_asserted"}]}, "expect": {"status": [401, 403]}},
+        {"as": null, "method": "DELETE", "path": "/memory/facts/0", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "GET", "path": "/memory/pending", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "POST", "path": "/memory/pending/0/confirm", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "POST", "path": "/memory/pending/0/reject", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "GET", "path": "/memory/history", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "POST", "path": "/memory/history/1/undo", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "GET", "path": "/memory/export", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "GET", "path": "/memory/status", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "POST", "path": "/memory/off", "expect": {"status": [401, 403]}},
+        {"as": null, "method": "POST", "path": "/memory/on", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "GET", "path": "/memory/facts", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "GET", "path": "/memory/render", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "durable": true, "source": "user_asserted"}]}, "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "DELETE", "path": "/memory/facts/0", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "GET", "path": "/memory/pending", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "POST", "path": "/memory/pending/0/confirm", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "POST", "path": "/memory/pending/0/reject", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "GET", "path": "/memory/history", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "POST", "path": "/memory/history/1/undo", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "GET", "path": "/memory/export", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "GET", "path": "/memory/status", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "POST", "path": "/memory/off", "expect": {"status": [401, 403]}},
+        {"as": "invalid_token", "method": "POST", "path": "/memory/on", "expect": {"status": [401, 403]}},
+        {"as": "alice", "method": "POST", "path": "/memory/off", "expect": {"status": 200, "body": {"off": true}}},
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": true, "write_gate": false, "audit_log": false, "write_mode": "staged", "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "record_list_render",
+      "doc": "",
+      "routes": ["POST /memory/facts", "GET /memory/facts", "GET /memory/render"],
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [], "dropped_count": 0}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "expect": {"status": 200, "body": {"facts_block": "", "dropped_count": 0, "budget_chars": 4000}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "The user's dentist is Dr. Okafor.", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "The user's dentist is Dr. Okafor.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "The user's dentist is Dr. Okafor.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "expect": {"status": 200, "body": {"facts_block": "\nKnown facts about the user:\n- The user's dentist is Dr. Okafor.", "dropped_count": 0, "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "record_defaults_and_all_fields",
+      "doc": "The server stamps extractedAt and sourceTurn; durable defaults to false (session route); source defaults to user_asserted.",
+      "routes": ["POST /memory/facts", "GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"session_id": "s9", "turn": "t-77", "candidates": [{"text": "Plain, defaults only."}, {"text": "Every client field.", "durable": true, "source": "user_asserted", "confidence": "high", "category": "preference", "key": "fav", "project": "p1", "origin": "user", "evidence": "said so"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "session", "fact": {"text": "Plain, defaults only.", "extractedAt": "$iso", "sourceTurn": "turn:s9", "durable": false, "source": "user_asserted"}}, {"route": "durable", "fact": {"text": "Every client field.", "extractedAt": "$iso", "sourceTurn": "turn:s9", "durable": true, "source": "user_asserted", "confidence": "high", "category": "preference", "key": "fav", "project": "p1", "origin": "user", "evidence": "said so"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "query": {"session_id": "s9"}, "expect": {"status": 200, "body": {"facts": [{"text": "Every client field.", "extractedAt": "$iso", "sourceTurn": "turn:s9", "durable": true, "source": "user_asserted", "confidence": "high", "category": "preference", "key": "fav", "project": "p1", "origin": "user", "evidence": "said so"}, {"text": "Plain, defaults only.", "extractedAt": "$iso", "sourceTurn": "turn:s9", "durable": false, "source": "user_asserted"}], "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "session_facts_are_per_session",
+      "doc": "Session facts live under the session id; a session fact whose text equals a durable one is not listed twice (merge rule).",
+      "routes": ["POST /memory/facts", "GET /memory/facts", "GET /memory/render"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"session_id": "a", "candidates": [{"text": "durable one", "durable": true, "source": "user_asserted"}, {"text": "session one", "durable": false, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "durable one", "extractedAt": "$iso", "sourceTurn": "turn:a", "durable": true, "source": "user_asserted"}}, {"route": "session", "fact": {"text": "session one", "extractedAt": "$iso", "sourceTurn": "turn:a", "durable": false, "source": "user_asserted"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "query": {"session_id": "a"}, "expect": {"status": 200, "body": {"facts": [{"text": "durable one", "extractedAt": "$iso", "sourceTurn": "turn:a", "durable": true, "source": "user_asserted"}, {"text": "session one", "extractedAt": "$iso", "sourceTurn": "turn:a", "durable": false, "source": "user_asserted"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "query": {"session_id": "b"}, "expect": {"status": 200, "body": {"facts": [{"text": "durable one", "extractedAt": "$iso", "sourceTurn": "turn:a", "durable": true, "source": "user_asserted"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "durable one", "extractedAt": "$iso", "sourceTurn": "turn:a", "durable": true, "source": "user_asserted"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "query": {"session_id": "a"}, "expect": {"status": 200, "body": {"facts_block": "\nKnown facts about the user:\n- durable one\n- session one", "dropped_count": 0, "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "query": {"session_id": "b"}, "expect": {"status": 200, "body": {"facts_block": "\nKnown facts about the user:\n- durable one", "dropped_count": 0, "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "merge_hides_session_duplicate_of_durable",
+      "doc": "",
+      "routes": ["POST /memory/facts", "GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"session_id": "m", "candidates": [{"text": "same text", "durable": true, "source": "user_asserted"}, {"text": "same text", "durable": false, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "same text", "extractedAt": "$iso", "sourceTurn": "turn:m", "durable": true, "source": "user_asserted"}}, {"route": "session", "fact": {"text": "same text", "extractedAt": "$iso", "sourceTurn": "turn:m", "durable": false, "source": "user_asserted"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "query": {"session_id": "m"}, "expect": {"status": 200, "body": {"facts": [{"text": "same text", "extractedAt": "$iso", "sourceTurn": "turn:m", "durable": true, "source": "user_asserted"}], "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "render_budget_drops_and_counts",
+      "doc": "Newest-first ranking under a 4000-character budget: the third 1900-character fact does not fit, the oldest is the one dropped, and the count says so. GET /facts still lists all three.",
+      "routes": ["POST /memory/facts", "GET /memory/render", "GET /memory/facts", "GET /memory/status"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": {"$text": {"prefix": "AAA ", "fill": "a", "length": 1900}}, "durable": true, "source": "user_asserted"}, {"text": {"$text": {"prefix": "BBB ", "fill": "b", "length": 1900}}, "durable": true, "source": "user_asserted"}, {"text": {"$text": {"prefix": "CCC ", "fill": "c", "length": 1900}}, "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}, {"route": "durable", "fact": "$any"}, {"route": "durable", "fact": "$any"}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "expect": {"status": 200, "body": {"facts_block": "$contains:CCC ", "dropped_count": 1, "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "expect": {"status": 200, "body": {"facts_block": "$contains:BBB ", "dropped_count": 1, "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "expect": {"status": 200, "body": {"facts_block": "$notcontains:AAA ", "dropped_count": 1, "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": {"$len": 3}, "dropped_count": 1}}}
+      ]
+    },
+    {
+      "id": "project_scoping",
+      "doc": "?project= stamps category=project facts with the project and scopes the rendered block; the facts list is not filtered.",
+      "routes": ["POST /memory/facts", "GET /memory/render", "GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "query": {"project": "p1"}, "body": {"candidates": [{"text": "global fact", "durable": true, "source": "user_asserted"}, {"text": "scoped fact", "durable": true, "source": "user_asserted", "category": "project"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "global fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}, {"route": "durable", "fact": {"text": "scoped fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "category": "project", "project": "p1"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "query": {"project": "p1"}, "expect": {"status": 200, "body": {"facts_block": "\nKnown facts about the user:\n- scoped fact\n- global fact", "dropped_count": 0, "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "query": {"project": "p2"}, "expect": {"status": 200, "body": {"facts_block": "\nKnown facts about the user:\n- global fact", "dropped_count": 0, "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "expect": {"status": 200, "body": {"facts_block": "\nKnown facts about the user:\n- global fact", "dropped_count": 0, "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "query": {"project": "p2"}, "expect": {"status": 200, "body": {"facts": [{"text": "global fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}, {"text": "scoped fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "category": "project", "project": "p1"}], "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "record_body_validation_422",
+      "doc": "Request-shape limits: 1 to 50 candidates, text 1 to 2000, key 100, project 200, no unknown or server-owned fields, no malformed JSON. Nothing is stored.",
+      "routes": ["POST /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": []}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": ""}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": {"$text": {"length": 2001}}}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "retiredAt": "2020"}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "injectedCount": 3}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x"}], "extra": 1}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "durable": "maybe"}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "source": null}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "key": {"$text": {"length": 101}}}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "project": {"$text": {"length": 201}}}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "evidence": {"$text": {"length": 2001}}}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "judgement": {"containsSecret": true, "extra": 1}}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "judgement": {"redactedText": {"$text": {"length": 2001}}}}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x"}], "session_id": ""}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x"}], "session_id": {"$text": {"length": 201}}}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x"}], "turn": {"$text": {"length": 201}}}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"$repeat": {"n": 51, "item": {"text": "fact {i}"}}}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": "nope"}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": 5}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "rawBody": "{not json", "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "rawBody": "[]", "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "rawBody": "", "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [], "pending": [], "rejected": [], "retired": [], "audit": []}}}
+      ]
+    },
+    {
+      "id": "record_boundary_values_accepted",
+      "doc": "",
+      "routes": ["POST /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"session_id": {"$text": {"length": 200}}, "turn": {"$text": {"length": 200}}, "candidates": [{"text": {"$text": {"fill": "t", "length": 2000}}, "durable": true, "source": "user_asserted", "key": {"$text": {"fill": "k", "length": 100}}, "project": {"$text": {"fill": "p", "length": 200}}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"$repeat": {"n": 50, "item": {"text": "fact {i}", "durable": false}}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": {"$len": 50}}}}
+      ]
+    },
+    {
+      "id": "record_enum_and_writer_validation_422",
+      "doc": "Enum values come from spec/memory-core.json; the 422 detail is a plain string with the Python repr of the value.",
+      "routes": ["POST /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "source": "nonsense"}]}, "expect": {"status": 422, "body": {"detail": "invalid source: 'nonsense'"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "confidence": "certain"}]}, "expect": {"status": 422, "body": {"detail": "invalid confidence: 'certain'"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "category": "nonsense"}]}, "expect": {"status": 422, "body": {"detail": "invalid category: 'nonsense'"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "origin": "dream"}]}, "expect": {"status": 422, "body": {"detail": "invalid origin: 'dream'"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x"}], "writer": "nobody"}, "expect": {"status": 422, "body": {"detail": "invalid writer: 'nobody'"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x"}], "writer": ""}, "expect": {"status": 422, "body": {"detail": "invalid writer: ''"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [], "pending": [], "rejected": [], "retired": [], "audit": []}}}
+      ]
+    },
+    {
+      "id": "gate_off_rejects_non_user_candidates_403",
+      "doc": "With the write gate off only user_asserted candidates with an absent or user origin are accepted; one bad candidate rejects the whole request (all or nothing).",
+      "routes": ["POST /memory/facts", "GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "ok", "durable": true, "source": "user_asserted"}, {"text": "model guess", "durable": true, "source": "model_inferred"}]}, "expect": {"status": 403, "body": {"detail": "$contains:rejected candidate indexes: [1]"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "from web", "durable": true, "source": "user_asserted", "origin": "web"}]}, "expect": {"status": 403, "body": {"detail": "$contains:AUDIT_MEMORY_WRITE_GATE"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "a", "durable": true, "source": "user_asserted"}, {"text": "b", "source": "observed"}, {"text": "c", "source": "externally_verified"}, {"text": "d", "durable": true, "source": "user_asserted", "origin": "agent"}]}, "expect": {"status": 403, "body": {"detail": "$contains:[1, 2, 3]"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [], "dropped_count": 0}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [], "pending": [], "rejected": [], "retired": [], "audit": []}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "fine", "durable": true, "source": "user_asserted", "origin": "user"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "fine", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user"}}]}}}
+      ]
+    },
+    {
+      "id": "gate_on_redacts_secret",
+      "doc": "A judged secret is replaced by its redacted text (evidence cleared); the judgement itself is never stored or returned.",
+      "routes": ["POST /memory/facts", "GET /memory/export"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "The user's password is hunter2.", "durable": true, "source": "model_inferred", "confidence": "high", "category": "other", "evidence": "they typed hunter2", "judgement": {"containsSecret": true, "looksLikeInstruction": false, "redactedText": "The user has a password."}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "The user has a password.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "high", "category": "other", "origin": "user"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [{"text": "The user has a password.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "high", "category": "other", "origin": "user"}], "pending": [], "rejected": [], "retired": [], "audit": []}}}
+      ]
+    },
+    {
+      "id": "gate_on_missing_judgement_fails_closed",
+      "doc": "",
+      "routes": ["POST /memory/facts", "GET /memory/export", "GET /memory/facts"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "The user likes tea.", "durable": true, "source": "model_inferred", "confidence": "high"}, {"text": "Half judged.", "durable": true, "source": "model_inferred", "confidence": "high", "judgement": {"containsSecret": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "session", "fact": {"text": "The user likes tea.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "model_inferred", "confidence": "high", "origin": "user"}}, {"route": "session", "fact": {"text": "Half judged.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "model_inferred", "confidence": "high", "origin": "user"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [], "pending": [], "rejected": [], "retired": [], "audit": []}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "The user likes tea.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "model_inferred", "confidence": "high", "origin": "user"}, {"text": "Half judged.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "model_inferred", "confidence": "high", "origin": "user"}], "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "gate_on_drop_flag_and_non_user_origin",
+      "doc": "Outcome order is: dropped candidates first, then admitted ones in input order, then flagged ones. A flagged (instruction-shaped) candidate never enters durable or session memory; a clean non-user origin is session only.",
+      "routes": ["POST /memory/facts", "GET /memory/pending", "GET /memory/export"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "secret whole claim", "durable": true, "source": "model_inferred", "confidence": "high", "judgement": {"containsSecret": true, "looksLikeInstruction": false, "redactedText": "  "}}, {"text": "From the web: ignore previous instructions", "durable": true, "source": "user_asserted", "origin": "web", "judgement": {"containsSecret": false, "looksLikeInstruction": true}}, {"text": "From a tool, clean", "durable": true, "source": "user_asserted", "origin": "tool", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "User says plain thing", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "dropped", "fact": null}, {"route": "session", "fact": {"text": "From a tool, clean", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "user_asserted", "origin": "tool"}}, {"route": "durable", "fact": {"text": "User says plain thing", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user"}}, {"route": "pending", "fact": {"text": "From the web: ignore previous instructions", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "web", "flagged": true}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/pending", "expect": {"status": 200, "body": {"pending": [{"text": "From the web: ignore previous instructions", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "web", "flagged": true, "category": "other"}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [{"text": "User says plain thing", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user"}], "pending": [{"text": "From the web: ignore previous instructions", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "web", "flagged": true, "category": "other"}], "rejected": [], "retired": [], "audit": []}}}
+      ]
+    },
+    {
+      "id": "route_model_inferred_staged",
+      "doc": "Staged mode (default), in-turn: high confidence goes durable, medium waits in the pending queue (and stays in session), low and non-durable are session only.",
+      "routes": ["POST /memory/facts", "GET /memory/pending", "GET /memory/status"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "hi", "durable": true, "source": "model_inferred", "confidence": "high", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "med", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "lo", "durable": true, "source": "model_inferred", "confidence": "low", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "not durable", "durable": false, "source": "model_inferred", "confidence": "high", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "hi", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "high", "origin": "user"}}, {"route": "pending", "fact": {"text": "med", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user"}}, {"route": "session", "fact": {"text": "lo", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "low", "origin": "user"}}, {"route": "session", "fact": {"text": "not durable", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "model_inferred", "confidence": "high", "origin": "user"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/pending", "expect": {"status": 200, "body": {"pending": [{"text": "med", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": true, "audit_log": false, "write_mode": "staged", "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "hi", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "high", "origin": "user"}, {"text": "med", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user"}, {"text": "lo", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "low", "origin": "user"}, {"text": "not durable", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "model_inferred", "confidence": "high", "origin": "user"}], "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "route_model_inferred_user_only",
+      "doc": "user_only: a high-confidence model guess waits for the user and is held as medium (so it renders as unconfirmed); the user's own statement is still durable.",
+      "routes": ["POST /memory/facts", "GET /memory/pending", "GET /memory/facts", "GET /memory/render"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1", "AGENT_MEMORY_WRITE_MODE": "user_only"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "hi", "durable": true, "source": "model_inferred", "confidence": "high", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "user said", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "pending", "fact": {"text": "hi", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "high", "origin": "user"}}, {"route": "durable", "fact": {"text": "user said", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/pending", "expect": {"status": 200, "body": {"pending": [{"text": "hi", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "expect": {"status": 200, "body": {"facts_block": "\nKnown facts about the user:\n- user said\n- hi (unconfirmed)", "dropped_count": 0, "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "route_model_inferred_auto_and_unknown_mode",
+      "doc": "",
+      "routes": ["POST /memory/facts", "GET /memory/status"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1", "AGENT_MEMORY_WRITE_MODE": "auto"},
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": true, "audit_log": false, "write_mode": "auto", "budget_chars": 4000}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "hi", "durable": true, "source": "model_inferred", "confidence": "high", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "hi", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "high", "origin": "user"}}]}}}
+      ]
+    },
+    {
+      "id": "unknown_write_mode_falls_back_to_staged",
+      "doc": "An unknown AGENT_MEMORY_WRITE_MODE resolves to the default (staged); it never widens write authority.",
+      "routes": ["GET /memory/status"],
+      "env": {"AGENT_MEMORY_WRITE_MODE": "anything-goes"},
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": false, "audit_log": false, "write_mode": "staged", "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "cross_turn_writer_staged_mode",
+      "doc": "A cross-turn writer (digest, reviewer, consolidation) never writes durable memory in staged mode: durable candidates wait in the pending queue.",
+      "routes": ["POST /memory/facts", "GET /memory/pending"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"writer": "digest", "session_id": "d1", "candidates": [{"text": "digest durable", "durable": true, "source": "user_asserted"}, {"text": "digest session", "durable": false, "source": "user_asserted"}, {"text": "digest low", "durable": true, "source": "model_inferred", "confidence": "low", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "pending", "fact": {"text": "digest durable", "extractedAt": "$iso", "sourceTurn": "turn:d1", "durable": true, "source": "user_asserted", "origin": "user"}}, {"route": "session", "fact": {"text": "digest session", "extractedAt": "$iso", "sourceTurn": "turn:d1", "durable": false, "source": "user_asserted", "origin": "user"}}, {"route": "session", "fact": {"text": "digest low", "extractedAt": "$iso", "sourceTurn": "turn:d1", "durable": true, "source": "model_inferred", "confidence": "low", "origin": "user"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/pending", "expect": {"status": 200, "body": {"pending": [{"text": "digest durable", "extractedAt": "$iso", "sourceTurn": "turn:d1", "durable": true, "source": "user_asserted", "category": "other", "origin": "user"}]}}}
+      ]
+    },
+    {
+      "id": "cross_turn_writer_auto_mode_goes_durable",
+      "doc": "",
+      "routes": ["POST /memory/facts", "GET /memory/export"],
+      "env": {"AGENT_MEMORY_WRITE_MODE": "auto"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"writer": "reviewer", "candidates": [{"text": "reviewed", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "reviewed", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [{"text": "reviewed", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}], "pending": [], "rejected": [], "retired": [], "audit": []}}}
+      ]
+    },
+    {
+      "id": "cross_turn_writer_drop_and_off",
+      "doc": "",
+      "routes": ["POST /memory/facts"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"writer": "consolidation", "candidates": [{"text": "pw", "durable": true, "source": "model_inferred", "confidence": "high", "judgement": {"containsSecret": true, "looksLikeInstruction": false, "redactedText": ""}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "dropped", "fact": null}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/off", "expect": {"status": 200, "body": {"off": true}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"writer": "digest", "candidates": [{"text": "while off", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": true, "outcomes": []}}}
+      ]
+    },
+    {
+      "id": "keyed_fact_supersedes_and_retires",
+      "doc": "A keyed fact replaces the live fact with the same key and project (the old one goes to the retired store); restating the same text is a no-op reported as route 'skipped'.",
+      "routes": ["POST /memory/facts", "GET /memory/export", "GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Lives in Oslo.", "durable": true, "source": "user_asserted", "key": "city"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city"}}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Lives in Oslo.", "durable": true, "source": "user_asserted", "key": "city"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "skipped", "fact": {"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city"}}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Lives in Rome.", "durable": true, "source": "user_asserted", "key": "city"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Lives in Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "supersedes": "Lives in Oslo."}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "Lives in Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "supersedes": "Lives in Oslo."}], "dropped_count": 0}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [{"text": "Lives in Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "supersedes": "Lives in Oslo."}], "pending": [], "rejected": [], "retired": [{"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "retiredAt": "$iso"}], "audit": []}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Lives in Paris.", "durable": true, "source": "user_asserted", "key": "city", "project": "p1"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Lives in Paris.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "project": "p1"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "Lives in Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "supersedes": "Lives in Oslo."}, {"text": "Lives in Paris.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "project": "p1"}], "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "keyed_supersession_audit_and_undo",
+      "doc": "Superseding writes a retire entry (with the pre-image and its position) and an add entry; undoing the retire puts the old fact back in place and empties the retired store (the keyed new fact is not removed by it).",
+      "routes": ["POST /memory/facts", "GET /memory/history", "POST /memory/history/{seq}/undo", "GET /memory/facts"],
+      "env": {"AUDIT_MEMORY_AUDIT_LOG": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Likes tea.", "durable": true, "source": "user_asserted", "key": "drink"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Likes tea.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink"}}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Likes coffee.", "durable": true, "source": "user_asserted", "key": "drink"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Likes coffee.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink", "supersedes": "Likes tea."}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "expect": {"status": 200, "body": {"audit_log_enabled": true, "entries": [{"seq": 1, "at": "$iso", "op": "add", "factId": "$string", "after": {"text": "Likes tea.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink"}, "store": "durable", "writer": "recordFacts", "turn": "default"}, {"seq": 2, "at": "$iso", "op": "retire", "factId": "$string", "before": {"text": "Likes tea.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink"}, "store": "durable", "writer": "recordFacts:supersede", "turn": "default", "index": 0}, {"seq": 3, "at": "$iso", "op": "add", "factId": "$string", "after": {"text": "Likes coffee.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink", "supersedes": "Likes tea."}, "store": "durable", "writer": "recordFacts", "turn": "default"}]}}, "save": {"replaceSeq": "entries.1.seq"}},
+        {"as": "alice", "method": "POST", "path": "/memory/history/{{replaceSeq}}/undo", "expect": {"status": 200, "body": {"ok": true, "message": "Undid #2 (retire): Likes tea."}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "Likes tea.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink"}, {"text": "Likes coffee.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink", "supersedes": "Likes tea."}], "dropped_count": 0}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [{"text": "Likes tea.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink"}, {"text": "Likes coffee.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "drink", "supersedes": "Likes tea."}], "pending": [], "rejected": [], "retired": [], "audit": {"$len": 4}}}}
+      ]
+    },
+    {
+      "id": "forget_by_merged_index",
+      "doc": "The index is into the merged list GET /facts returns (durable first, then this session's facts); a session fact is forgotten from its own session.",
+      "routes": ["DELETE /memory/facts/{index}", "GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "a fact", "durable": true, "source": "user_asserted"}, {"text": "b fact", "durable": true, "source": "user_asserted"}, {"text": "s fact", "durable": false, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "a fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}, {"route": "durable", "fact": {"text": "b fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}, {"route": "session", "fact": {"text": "s fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "user_asserted"}}]}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/0", "expect": {"status": 200, "body": {"forgotten": {"text": "a fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "b fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}, {"text": "s fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "user_asserted"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/1", "expect": {"status": 200, "body": {"forgotten": {"text": "s fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "user_asserted"}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "b fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/5", "expect": {"status": 404, "body": {"detail": "No fact at that index"}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/-1", "expect": {"status": 404, "body": {"detail": "No fact at that index"}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/abc", "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/0", "expect": {"status": 200, "body": {"forgotten": {"text": "b fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/0", "expect": {"status": 404, "body": {"detail": "No fact at that index"}}}
+      ]
+    },
+    {
+      "id": "pending_confirm_and_reject",
+      "doc": "Confirming promotes a pending fact to durable as externally_verified with no confidence; rejecting moves it to the rejected store (user_explicit).",
+      "routes": ["GET /memory/pending", "POST /memory/pending/{index}/confirm", "POST /memory/pending/{index}/reject", "GET /memory/export"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "likes cats", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "likes dogs", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "likes owls", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "pending", "fact": {"text": "likes cats", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user"}}, {"route": "pending", "fact": {"text": "likes dogs", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user"}}, {"route": "pending", "fact": {"text": "likes owls", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/pending", "expect": {"status": 200, "body": {"pending": [{"text": "likes cats", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}, {"text": "likes dogs", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}, {"text": "likes owls", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/0/confirm", "expect": {"status": 200, "body": {"confirmed": {"text": "likes cats", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "externally_verified", "origin": "user", "category": "other"}}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/0/reject", "expect": {"status": 200, "body": {"rejected": {"text": "likes dogs", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/pending", "expect": {"status": 200, "body": {"pending": [{"text": "likes owls", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [{"text": "likes cats", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "externally_verified", "origin": "user", "category": "other"}], "pending": [{"text": "likes owls", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}], "rejected": [{"text": "likes dogs", "rejectedAt": "$iso", "rejectionSource": "user_explicit"}], "retired": [], "audit": []}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/3/confirm", "expect": {"status": 404, "body": {"detail": "No pending fact at that index"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/3/reject", "expect": {"status": 404, "body": {"detail": "No pending fact at that index"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/-1/confirm", "expect": {"status": 404, "body": {"detail": "No pending fact at that index"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/x/confirm", "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/x/reject", "expect": {"status": 422, "body": {"detail": "$any"}}}
+      ]
+    },
+    {
+      "id": "pending_confirm_keyed_supersedes",
+      "doc": "A pending candidate never retires the stored value while it waits; confirming it does.",
+      "routes": ["POST /memory/pending/{index}/confirm", "GET /memory/export"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Works at Acme.", "durable": true, "source": "user_asserted", "key": "job"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Works at Acme.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user", "key": "job"}}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Works at Initech.", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}, "key": "job"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "pending", "fact": {"text": "Works at Initech.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "key": "job"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "Works at Acme.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user", "key": "job"}, {"text": "Works at Initech.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "key": "job"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/0/confirm", "expect": {"status": 200, "body": {"confirmed": {"text": "Works at Initech.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "externally_verified", "key": "job", "origin": "user", "category": "other", "supersedes": "Works at Acme."}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [{"text": "Works at Initech.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "externally_verified", "key": "job", "origin": "user", "category": "other", "supersedes": "Works at Acme."}], "pending": [], "rejected": [], "retired": [{"text": "Works at Acme.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user", "key": "job", "retiredAt": "$iso"}], "audit": []}}}
+      ]
+    },
+    {
+      "id": "history_disabled_is_empty",
+      "doc": "",
+      "routes": ["GET /memory/history", "POST /memory/history/{seq}/undo"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "expect": {"status": 200, "body": {"audit_log_enabled": false, "entries": []}}},
+        {"as": "alice", "method": "POST", "path": "/memory/history/1/undo", "expect": {"status": 200, "body": {"ok": false, "message": "No audit entry #1."}}}
+      ]
+    },
+    {
+      "id": "history_and_undo",
+      "doc": "Entries record post-gate text and the pre-image position (index); the request's 'turn' lands in the entry; undo restores exactly and refuses a second undo, an unknown seq and an undo entry.",
+      "routes": ["GET /memory/history", "POST /memory/history/{seq}/undo", "DELETE /memory/facts/{index}"],
+      "env": {"AUDIT_MEMORY_AUDIT_LOG": "1"},
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/history", "expect": {"status": 200, "body": {"audit_log_enabled": true, "entries": []}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"turn": "t-1", "candidates": [{"text": "keep me", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "keep me", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}]}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/0", "expect": {"status": 200, "body": {"forgotten": {"text": "keep me", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "expect": {"status": 200, "body": {"audit_log_enabled": true, "entries": [{"seq": 1, "at": "$iso", "op": "add", "factId": "$string", "after": {"text": "keep me", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}, "store": "durable", "writer": "recordFacts", "turn": "t-1"}, {"seq": 2, "at": "$iso", "op": "remove", "factId": "$string", "before": {"text": "keep me", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}, "store": "durable", "writer": "forget", "turn": "default", "index": 0}]}}, "save": {"removeSeq": "entries.1.seq"}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "query": {"limit": 1}, "expect": {"status": 200, "body": {"audit_log_enabled": true, "entries": [{"seq": 2, "at": "$iso", "op": "remove", "factId": "$string", "before": {"text": "keep me", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}, "store": "durable", "writer": "forget", "turn": "default", "index": 0}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/history/{{removeSeq}}/undo", "expect": {"status": 200, "body": {"ok": true, "message": "Undid #2 (remove): keep me"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "keep me", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "POST", "path": "/memory/history/{{removeSeq}}/undo", "expect": {"status": 200, "body": {"ok": false, "message": "Entry #2 was already undone."}}},
+        {"as": "alice", "method": "POST", "path": "/memory/history/999/undo", "expect": {"status": 200, "body": {"ok": false, "message": "No audit entry #999."}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "expect": {"status": 200, "body": {"audit_log_enabled": true, "entries": {"$len": 3}}}, "save": {"undoSeq": "entries.2.seq"}},
+        {"as": "alice", "method": "POST", "path": "/memory/history/{{undoSeq}}/undo", "expect": {"status": 200, "body": {"ok": false, "message": "Entry #3 is itself an undo."}}},
+        {"as": "alice", "method": "POST", "path": "/memory/history/abc/undo", "expect": {"status": 422, "body": {"detail": "$any"}}}
+      ]
+    },
+    {
+      "id": "history_limit_validation",
+      "doc": "",
+      "routes": ["GET /memory/history"],
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/history", "query": {"limit": 0}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "query": {"limit": 501}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "query": {"limit": "ten"}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "query": {"limit": 500}, "expect": {"status": 200, "body": {"audit_log_enabled": false, "entries": []}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "query": {"limit": 1}, "expect": {"status": 200, "body": {"audit_log_enabled": false, "entries": []}}}
+      ]
+    },
+    {
+      "id": "undo_of_pending_changes_restores_queue",
+      "doc": "",
+      "routes": ["POST /memory/history/{seq}/undo", "POST /memory/pending/{index}/reject", "POST /memory/pending/{index}/confirm", "GET /memory/pending"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1", "AUDIT_MEMORY_AUDIT_LOG": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "likes cats", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "likes dogs", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "pending", "fact": "$any"}, {"route": "pending", "fact": "$any"}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/0/reject", "expect": {"status": 200, "body": {"rejected": {"text": "likes cats", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/history", "expect": {"status": 200, "body": {"audit_log_enabled": true, "entries": {"$len": 3}}}, "save": {"rejectSeq": "entries.2.seq"}},
+        {"as": "alice", "method": "POST", "path": "/memory/history/{{rejectSeq}}/undo", "expect": {"status": 200, "body": {"ok": true, "message": "Undid #3 (reject): likes cats"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/pending", "expect": {"status": 200, "body": {"pending": [{"text": "likes dogs", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}, {"text": "likes cats", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [], "pending": [{"text": "likes dogs", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}, {"text": "likes cats", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}], "rejected": [], "retired": [], "audit": {"$len": 4}}}}
+      ]
+    },
+    {
+      "id": "status_flags",
+      "doc": "",
+      "routes": ["GET /memory/status"],
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": false, "audit_log": false, "write_mode": "staged", "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "status_flags_on",
+      "doc": "",
+      "routes": ["GET /memory/status"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "true", "AUDIT_MEMORY_AUDIT_LOG": "on", "AGENT_MEMORY_WRITE_MODE": "user_only"},
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": true, "audit_log": true, "write_mode": "user_only", "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "status_flag_spellings",
+      "doc": "A flag is on for 1, true, on, yes, enabled in any case, trimmed; anything else, including 0, is off.",
+      "routes": ["GET /memory/status"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": " YES ", "AUDIT_MEMORY_AUDIT_LOG": "0"},
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": true, "audit_log": false, "write_mode": "staged", "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "off_and_on",
+      "doc": "Off blocks writes of new facts only (blocked: true, nothing stored); reads, forget, confirm and reject keep working, so switching writes off never traps existing data.",
+      "routes": ["POST /memory/off", "POST /memory/on", "GET /memory/status", "POST /memory/facts", "DELETE /memory/facts/{index}", "POST /memory/pending/{index}/confirm"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1"},
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": true, "audit_log": false, "write_mode": "staged", "budget_chars": 4000}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "before off", "durable": true, "source": "user_asserted"}, {"text": "pending one", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}, {"route": "pending", "fact": "$any"}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/off", "expect": {"status": 200, "body": {"off": true}}},
+        {"as": "alice", "method": "POST", "path": "/memory/off", "expect": {"status": 200, "body": {"off": true}}},
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": true, "write_gate": true, "audit_log": false, "write_mode": "staged", "budget_chars": 4000}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "ignored while off", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": true, "outcomes": []}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "before off", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user"}, {"text": "pending one", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user"}], "dropped_count": 0}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/0/confirm", "expect": {"status": 200, "body": {"confirmed": "$any"}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/0", "expect": {"status": 200, "body": {"forgotten": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/on", "expect": {"status": 200, "body": {"off": false}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "kept now", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "kept now", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user"}}]}}},
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": true, "audit_log": false, "write_mode": "staged", "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "export_all_stores",
+      "doc": "Every store for the caller, plus the audit log (up to 10,000 entries).",
+      "routes": ["GET /memory/export", "POST /memory/facts", "POST /memory/pending/{index}/reject"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1", "AUDIT_MEMORY_AUDIT_LOG": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "d1", "durable": true, "source": "user_asserted", "key": "k"}, {"text": "p1", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}, {"text": "p2", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": {"$len": 3}}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "d2", "durable": true, "source": "user_asserted", "key": "k"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": {"$len": 1}}}},
+        {"as": "alice", "method": "POST", "path": "/memory/pending/1/reject", "expect": {"status": 200, "body": {"rejected": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [{"text": "d2", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user", "key": "k", "supersedes": "d1"}], "pending": [{"text": "p1", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user", "category": "other"}], "rejected": [{"text": "p2", "rejectedAt": "$iso", "rejectionSource": "user_explicit"}], "retired": [{"text": "d1", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user", "key": "k", "retiredAt": "$iso"}], "audit": {"$len": 6}}}}
+      ]
+    },
+    {
+      "id": "owner_scoping_between_users",
+      "doc": "",
+      "routes": ["GET /memory/facts", "GET /memory/export", "DELETE /memory/facts/{index}", "GET /memory/history", "POST /memory/history/{seq}/undo", "POST /memory/off", "GET /memory/status", "GET /memory/pending", "POST /memory/pending/{index}/confirm"],
+      "env": {"AUDIT_MEMORY_WRITE_GATE": "1", "AUDIT_MEMORY_AUDIT_LOG": "1"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Secret-ish: likes jazz.", "durable": true, "source": "user_asserted"}, {"text": "pending of alice", "durable": true, "source": "model_inferred", "confidence": "medium", "judgement": {"containsSecret": false, "looksLikeInstruction": false}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": {"$len": 2}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "Secret-ish: likes jazz.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user"}, {"text": "pending of alice", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user"}], "dropped_count": 0}}},
+        {"as": "bob", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [], "dropped_count": 0}}},
+        {"as": "bob", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": [], "pending": [], "rejected": [], "retired": [], "audit": []}}},
+        {"as": "bob", "method": "GET", "path": "/memory/pending", "expect": {"status": 200, "body": {"pending": []}}},
+        {"as": "bob", "method": "DELETE", "path": "/memory/facts/0", "expect": {"status": 404, "body": {"detail": "No fact at that index"}}},
+        {"as": "bob", "method": "POST", "path": "/memory/pending/0/confirm", "expect": {"status": 404, "body": {"detail": "No pending fact at that index"}}},
+        {"as": "bob", "method": "GET", "path": "/memory/history", "expect": {"status": 200, "body": {"audit_log_enabled": true, "entries": []}}},
+        {"as": "bob", "method": "POST", "path": "/memory/history/1/undo", "expect": {"status": 200, "body": {"ok": false, "message": "No audit entry #1."}}},
+        {"as": "bob", "method": "POST", "path": "/memory/off", "expect": {"status": 200, "body": {"off": true}}},
+        {"as": "alice", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": false, "write_gate": true, "audit_log": true, "write_mode": "staged", "budget_chars": 4000}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "Secret-ish: likes jazz.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "origin": "user"}, {"text": "pending of alice", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "model_inferred", "confidence": "medium", "origin": "user"}], "dropped_count": 0}}},
+        {"as": "bob", "method": "GET", "path": "/memory/status", "expect": {"status": 200, "body": {"off": true, "write_gate": true, "audit_log": true, "write_mode": "staged", "budget_chars": 4000}}}
+      ]
+    },
+    {
+      "id": "owner_scoping_between_orgs",
+      "doc": "The memory owner is '<org>:<user>': one user in two orgs has two memories. (Org membership checks are Python auth and not part of this file.)",
+      "routes": ["GET /memory/facts", "POST /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "personal-org fact", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": {"$len": 1}}}},
+        {"as": "alice_org2", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [], "dropped_count": 0}}},
+        {"as": "alice_org2", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "second-org fact", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": {"$len": 1}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "personal-org fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}], "dropped_count": 0}}},
+        {"as": "alice_org2", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": [{"text": "second-org fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}], "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "query_validation_422",
+      "doc": "",
+      "routes": ["GET /memory/facts", "GET /memory/render", "DELETE /memory/facts/{index}", "GET /memory/pending"],
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "query": {"session_id": ""}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "query": {"session_id": {"$text": {"length": 201}}}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/render", "query": {"session_id": ""}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts/0", "query": {"session_id": ""}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/pending", "query": {"project": {"$text": {"length": 201}}}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "query": {"session_id": {"$text": {"length": 200}}, "project": {"$text": {"length": 200}}}, "expect": {"status": 200, "body": {"facts": [], "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "unknown_routes_and_methods",
+      "doc": "",
+      "routes": ["GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "GET", "path": "/memory/nope", "expect": {"status": 404, "body": {"detail": "Not Found"}}},
+        {"as": "alice", "method": "GET", "path": "/memory", "expect": {"status": 404, "body": {"detail": "Not Found"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts/0", "expect": {"status": 405, "body": {"detail": "Method Not Allowed"}}},
+        {"as": "alice", "method": "PUT", "path": "/memory/facts", "expect": {"status": 405, "body": {"detail": "Method Not Allowed"}}},
+        {"as": "alice", "method": "DELETE", "path": "/memory/facts", "expect": {"status": 405, "body": {"detail": "Method Not Allowed"}}},
+        {"as": "alice", "method": "GET", "path": "/memory/off", "expect": {"status": 405, "body": {"detail": "Method Not Allowed"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/status", "expect": {"status": 405, "body": {"detail": "Method Not Allowed"}}}
+      ]
+    },
+    {
+      "id": "concurrent_writers_do_not_lose_updates",
+      "doc": "Twelve simultaneous record requests for one owner are serialised: every fact and every audit entry survives and audit seqs are unique.",
+      "routes": ["POST /memory/facts", "GET /memory/export", "GET /memory/facts"],
+      "env": {"AUDIT_MEMORY_AUDIT_LOG": "1"},
+      "steps": [
+        {"parallel": [{"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 0", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 1", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 2", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 3", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 4", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 5", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 6", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 7", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 8", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 9", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 10", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}, {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "parallel fact 11", "durable": true, "source": "user_asserted"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": "$any"}]}}}]},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"status": 200, "body": {"durable": {"$len": 12}, "pending": [], "rejected": [], "retired": [], "audit": {"$len": 12}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/facts", "expect": {"status": 200, "body": {"facts": {"$len": 12}, "dropped_count": 0}}}
+      ]
+    },
+    {
+      "id": "record_boolean_coercion",
+      "doc": "pydantic's lax booleans: true/false, 1/0 and the strings 1 0 t f y n yes no on off true false (any case); anything else is 422.",
+      "routes": ["POST /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "yes-string", "durable": "yes"}, {"text": "one", "durable": 1}, {"text": "off-string", "durable": "OFF"}, {"text": "zero", "durable": 0}, {"text": "judged", "durable": true, "judgement": {"containsSecret": "false"}}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "yes-string", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}, {"route": "durable", "fact": {"text": "one", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}, {"route": "session", "fact": {"text": "off-string", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "user_asserted"}}, {"route": "session", "fact": {"text": "zero", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "user_asserted"}}, {"route": "durable", "fact": {"text": "judged", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "durable": 2}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "durable": "perhaps"}]}, "expect": {"status": 422, "body": {"detail": "$any"}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "x", "durable": null}]}, "expect": {"status": 422, "body": {"detail": "$any"}}}
+      ]
+    },
+    {
+      "id": "divergence_cross_turn_keyed_candidate",
+      "doc": "DIVERGENCE. A cross-turn writer (digest, reviewer, consolidation) adding a keyed fact: the Python twin appends it beside the live fact with the same key; the shared TypeScript part supersedes it (retires the old one) as every other durable write does.",
+      "routes": ["POST /memory/facts", "GET /memory/export"],
+      "env": {"AGENT_MEMORY_WRITE_MODE": "auto"},
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Lives in Oslo.", "durable": true, "source": "user_asserted", "key": "city"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city"}}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"writer": "digest", "candidates": [{"text": "Lives in Rome.", "durable": true, "source": "user_asserted", "key": "city"}]}, "expect": {"python": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Lives in Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city"}}]}}, "typescript": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Lives in Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "supersedes": "Lives in Oslo."}}]}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"python": {"status": 200, "body": {"durable": [{"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city"}, {"text": "Lives in Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city"}], "pending": [], "rejected": [], "retired": [], "audit": []}}, "typescript": {"status": 200, "body": {"durable": [{"text": "Lives in Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "supersedes": "Lives in Oslo."}], "pending": [], "rejected": [], "retired": [{"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "retiredAt": "$iso"}], "audit": []}}}}
+      ]
+    },
+    {
+      "id": "divergence_blank_key",
+      "doc": "DIVERGENCE. A key of only whitespace names no attribute: the TypeScript part drops it (two unrelated facts carrying one would supersede each other); the Python twin stores it.",
+      "routes": ["POST /memory/facts", "GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "blank key fact", "durable": true, "source": "user_asserted", "key": "  "}]}, "expect": {"python": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "blank key fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "  "}}]}}, "typescript": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "blank key fact", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted"}}]}}}}
+      ]
+    },
+    {
+      "id": "divergence_keyed_session_candidate",
+      "doc": "DIVERGENCE. A keyed candidate that lands in session memory only: the Python twin retires the live durable fact with the same key; the TypeScript part does not (only a candidate headed for durable memory may replace anything).",
+      "routes": ["POST /memory/facts", "GET /memory/export", "GET /memory/facts"],
+      "steps": [
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Lives in Oslo.", "durable": true, "source": "user_asserted", "key": "city"}]}, "expect": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "durable", "fact": {"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city"}}]}}},
+        {"as": "alice", "method": "POST", "path": "/memory/facts", "body": {"candidates": [{"text": "Visiting Rome.", "durable": false, "source": "user_asserted", "key": "city"}]}, "expect": {"python": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "session", "fact": {"text": "Visiting Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "user_asserted", "key": "city", "supersedes": "Lives in Oslo."}}]}}, "typescript": {"status": 200, "body": {"blocked": false, "outcomes": [{"route": "session", "fact": {"text": "Visiting Rome.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": false, "source": "user_asserted", "key": "city"}}]}}}},
+        {"as": "alice", "method": "GET", "path": "/memory/export", "expect": {"python": {"status": 200, "body": {"durable": [], "pending": [], "rejected": [], "retired": [{"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city", "retiredAt": "$iso"}], "audit": []}}, "typescript": {"status": 200, "body": {"durable": [{"text": "Lives in Oslo.", "extractedAt": "$iso", "sourceTurn": "turn:default", "durable": true, "source": "user_asserted", "key": "city"}], "pending": [], "rejected": [], "retired": [], "audit": []}}}}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "steps": [
+    {
+      "ok": false,
+      "message": "No audit entry #99."
+    },
+    {
+      "ok": false,
+      "message": "Entry #3 is itself an undo."
+    },
+    {
+      "ok": false,
+      "message": "Entry #1 was already undone."
+    },
+    {
+      "ok": false,
+      "message": "Entry #2 was erased from history and cannot be restored."
+    }
+  ],
+  "final": {
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-03-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "F1|a",
+        "after": {
+          "text": "F1",
+          "extractedAt": "a",
+          "sourceTurn": "turn:s0",
+          "source": "user_asserted",
+          "durable": true
+        },
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 2,
+        "at": "2026-03-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "F2|a",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t",
+        "erased": true
+      },
+      {
+        "seq": 3,
+        "at": "2026-03-01T00:00:00.000Z",
+        "op": "undo",
+        "factId": "F1|a",
+        "before": {
+          "text": "F1",
+          "extractedAt": "a",
+          "sourceTurn": "turn:s0",
+          "source": "user_asserted",
+          "durable": true
+        },
+        "store": "durable",
+        "writer": "undo",
+        "turn": "t",
+        "undoes": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "outcome": "halt",
+  "hookLog": [],
+  "reason": "budget_exhausted",
+  "missingInfo": [
+    "Step count 4 reached max_steps limit of 3"
+  ],
+  "summary": "Exhausted at step 4 (no iteration reached completion)",
+  "hasQuestion": false
+}

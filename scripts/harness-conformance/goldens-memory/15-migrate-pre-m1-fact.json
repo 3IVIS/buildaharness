@@ -1,0 +1,74 @@
+{
+  "steps": [
+    {
+      "facts": [
+        {
+          "text": "My name is Jordan.",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:1",
+          "durable": true,
+          "source": "user_asserted"
+        }
+      ],
+      "factsBlock": "\nKnown facts about the user:\n- My name is Jordan.",
+      "droppedCount": 0
+    },
+    {}
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "My name is Jordan.",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:1",
+        "durable": true,
+        "source": "user_asserted",
+        "injectedCount": 1,
+        "lastInjectedAt": "2026-03-01T00:00:01.000Z"
+      },
+      {
+        "text": "The user owns a cat",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-03-01T00:00:02.000Z",
+        "op": "add",
+        "factId": "The user owns a cat|2026-03-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "The user owns a cat",
+          "extractedAt": "2026-03-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        }
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "The user owns a cat",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      }
+    ]
+  }
+}

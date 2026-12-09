@@ -1,0 +1,14 @@
+{
+  "outcome": "error",
+  "kind": "OutputContractError",
+  "hookLog": [
+    [
+      "verify",
+      false
+    ]
+  ],
+  "dimension": "caller_specific_constraints",
+  "violations": [
+    "caller_specific_constraints: constraint violated: \"be brief\" (too long)"
+  ]
+}

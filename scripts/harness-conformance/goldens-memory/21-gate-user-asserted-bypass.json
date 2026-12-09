@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "action": "admit",
+      "fact": {
+        "text": "User said it",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "user_asserted",
+        "origin": "user"
+      }
+    },
+    {
+      "action": "admit",
+      "fact": {
+        "text": "User said it",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "user_asserted",
+        "origin": "user"
+      }
+    }
+  ],
+  "final": {}
+}

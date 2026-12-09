@@ -1,0 +1,90 @@
+{
+  "digest": {
+    "goal": [
+      "g1",
+      "g2",
+      "g3",
+      "g4",
+      "g5",
+      "g6",
+      "g7",
+      "g8",
+      "g9",
+      "g10",
+      "g11",
+      "g12"
+    ],
+    "steps_taken": 40,
+    "stall_reason": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…",
+    "stall_history": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "g",
+      "h",
+      "i",
+      "j"
+    ],
+    "strategies_tried": [],
+    "failure_classes": [
+      {
+        "class": "c0",
+        "count": 10
+      },
+      {
+        "class": "c1",
+        "count": 9
+      },
+      {
+        "class": "c2",
+        "count": 8
+      },
+      {
+        "class": "c3",
+        "count": 7
+      },
+      {
+        "class": "c4",
+        "count": 6
+      },
+      {
+        "class": "c5",
+        "count": 5
+      },
+      {
+        "class": "c6",
+        "count": 4
+      },
+      {
+        "class": "c7",
+        "count": 3
+      },
+      {
+        "class": "c8",
+        "count": 2
+      },
+      {
+        "class": "c9",
+        "count": 1
+      }
+    ],
+    "reopened_tasks": [],
+    "open_contradictions": [],
+    "blocking_unknowns": [
+      "u1",
+      "u2",
+      "u3",
+      "u4",
+      "u5",
+      "u6",
+      "u7",
+      "u8",
+      "u9",
+      "u10"
+    ],
+    "budget_remaining": {}
+  }
+}

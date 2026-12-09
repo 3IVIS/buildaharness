@@ -1,0 +1,14 @@
+{
+  "outcome": "error",
+  "kind": "OutputContractError",
+  "hookLog": [
+    [
+      "verify",
+      true
+    ]
+  ],
+  "dimension": "required_sections",
+  "violations": [
+    "required_sections: missing field \"answer\""
+  ]
+}

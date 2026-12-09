@@ -49,6 +49,14 @@ export interface ExecutionContext {
   readonly subgraphRegistry: Map<string, unknown>
   readonly hitlPersistStore: MemoryAdapter
   readonly harnessMeta: HarnessMeta
+  /**
+   * What the harness canvas node types do (gather_evidence, update_world_model, ..., see executors/harness-nodes.ts):
+   * 'stub' (the default) passes them through without touching the flow state; 'execute' runs the TypeScript node
+   * functions of @buildaharness/harness on one harness state per run. An owner decision turns the default over.
+   */
+  readonly harnessNodes?: 'execute' | 'stub'
+  /** harness_meta.input_key of the flow: where gather_evidence looks when the flow state has no tool_output. Default 'input'. */
+  readonly harnessInputKey?: string
   /** Nesting level of the subgraph currently executing (0/absent at the top level); guards flow_ref cycles. */
   readonly subgraphDepth?: number
   /** Runs `registered_node` flow nodes; a flow that has one is refused without it. */
@@ -88,6 +96,8 @@ export function createExecutionContext(opts: {
   subgraphRegistry?: Map<string, unknown>
   hitlPersistStore?: MemoryAdapter
   harnessMeta?: Partial<HarnessMeta>
+  harnessNodes?: 'execute' | 'stub'
+  harnessInputKey?: string
   nodes?: NodeHost
   checkpoint?: FlowCheckpointing
   toolPolicy?: ToolPolicy
@@ -122,6 +132,8 @@ export function createExecutionContext(opts: {
     subgraphRegistry: opts.subgraphRegistry ?? new Map(),
     hitlPersistStore: opts.hitlPersistStore ?? new InMemoryAdapter({ scope: 'global', namespace: '__hitl__' }),
     harnessMeta: { process_concept_id: null, ...opts.harnessMeta },
+    harnessNodes: opts.harnessNodes,
+    harnessInputKey: opts.harnessInputKey,
     nodes: opts.nodes,
     checkpoint: opts.checkpoint,
     toolPolicy: opts.toolPolicy,

@@ -249,6 +249,12 @@ jobs:
       - name: Harness TS/Python conformance — memory
         run: node scripts/harness-conformance/compare-memory.mjs
 
+      # Frozen-golden path (E-freeze): the same eight comparators, but each TypeScript runner is compared to the committed
+      # PYTHON golden output (scripts/harness-conformance/goldens*/) and never starts Python. Sits beside the live
+      # steps above; once the Python twins are retired these goldens are the conformance check.
+      - name: Harness conformance — frozen goldens (no Python)
+        run: node scripts/harness-conformance/check-goldens.mjs
+
   runtime-package:
     name: '@buildaharness/runtime — typecheck, test, build'
     runs-on: ubuntu-latest
@@ -699,3 +705,31 @@ jobs:
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
           TESTING: 'true'
+
+  memory-service-package:
+    name: '@buildaharness/memory-service — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      # The service reads the shared parts from @buildaharness/runtime; spec/memory-core.json and spec/memory-rest-cases.json are read from the repo.
+      - name: Build the packages it builds on
+        run: npm run build -w spec && npm run build:harness && npm run build:runtime
+
+      - name: Type-check
+        run: npm run typecheck -w packages/memory-service
+
+      # Runs spec/memory-rest-cases.json against the TypeScript handler and the golden-record checks. The Postgres store tests run only when
+      # DATABASE_URL points at Postgres (not set here, so they are skipped); the Python half of the proof is in the adapter job.
+      - name: Test
+        run: npm test -w packages/memory-service
+
+      - name: Build
+        run: npm run build -w packages/memory-service

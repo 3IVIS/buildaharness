@@ -1,0 +1,82 @@
+{
+  "controlState": {
+    "block_mask": [],
+    "confidence_estimate": 1,
+    "escalation": "NONE",
+    "escalation_reason": null,
+    "execution_mode": "NORMAL",
+    "generation_id": 3,
+    "notes": [],
+    "permission": "ALLOW",
+    "risk_estimate": 0
+  },
+  "taskGraph": {
+    "changed": false,
+    "conflict_probability_cache": {},
+    "tasks": []
+  },
+  "worldModel": {
+    "assumptions": [
+      "x",
+      "y"
+    ],
+    "beliefs": [
+      {
+        "confidence": 0.9,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b1",
+        "recorded_at": "<volatile>",
+        "statement": "a-version"
+      },
+      {
+        "confidence": 0.5,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b2",
+        "recorded_at": "<volatile>",
+        "statement": "shared-a"
+      }
+    ],
+    "completeness_flags": {
+      "r1": true,
+      "r2": false
+    },
+    "contradictions": [
+      {
+        "description": "x",
+        "id": "<c0>",
+        "involved_belief_ids": [
+          "b1"
+        ],
+        "scope": "local",
+        "severity": "LOW",
+        "type": "pairwise"
+      }
+    ],
+    "environment_change_log": [
+      {
+        "affected_paths": [
+          "p"
+        ],
+        "description": "d",
+        "id": "e1",
+        "timestamp": "<volatile>"
+      }
+    ],
+    "generation_id": 3,
+    "observations": [
+      {
+        "content": "a",
+        "id": "o1",
+        "recorded_at": "<volatile>",
+        "source": "tool"
+      }
+    ],
+    "stale_flags": {
+      "b1": true
+    }
+  }
+}

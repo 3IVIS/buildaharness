@@ -1,0 +1,11 @@
+{
+  "priors": {},
+  "weights": {
+    "BROADER_SEARCH:": 0.5,
+    "DIRECT_EDIT:": 0.5,
+    "ESCALATE:": 0.5,
+    "MINIMAL_FIX:": 0.65,
+    "REIMPLEMENT:": 0.5,
+    "TRACE_EXEC:": 0.5
+  }
+}

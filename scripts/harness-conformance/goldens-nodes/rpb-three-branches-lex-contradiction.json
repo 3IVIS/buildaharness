@@ -1,0 +1,67 @@
+{
+  "controlState": {
+    "block_mask": [],
+    "confidence_estimate": 1,
+    "escalation": "NONE",
+    "escalation_reason": null,
+    "execution_mode": "NORMAL",
+    "generation_id": 9,
+    "notes": [],
+    "permission": "ALLOW",
+    "risk_estimate": 0
+  },
+  "taskGraph": {
+    "changed": false,
+    "conflict_probability_cache": {},
+    "tasks": []
+  },
+  "worldModel": {
+    "assumptions": [],
+    "beliefs": [
+      {
+        "applied_contradiction_ids": [
+          "<c0>"
+        ],
+        "confidence": 0.9,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "p",
+        "pending_sweep": true,
+        "recorded_at": "<volatile>",
+        "statement": "the cache is enabled"
+      },
+      {
+        "applied_contradiction_ids": [
+          "<c0>"
+        ],
+        "confidence": 0.85,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "q",
+        "pending_sweep": true,
+        "recorded_at": "<volatile>",
+        "statement": "the cache is not enabled"
+      }
+    ],
+    "completeness_flags": {},
+    "contradictions": [
+      {
+        "description": "Pairwise contradiction between \"p\" and \"q\"",
+        "id": "<c0>",
+        "involved_belief_ids": [
+          "p",
+          "q"
+        ],
+        "scope": "local",
+        "severity": "HIGH",
+        "type": "pairwise"
+      }
+    ],
+    "environment_change_log": [],
+    "generation_id": 9,
+    "observations": [],
+    "stale_flags": {}
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "depGraph": {
+    "belief_nodes": [],
+    "confidence_decay_rate": 0.05,
+    "derived_from_edges": [],
+    "invalidation_frontier": [
+      "b1",
+      "b2"
+    ],
+    "propagation_queue": [],
+    "unverified_edge_ratio": 0
+  },
+  "worldModel": {
+    "assumptions": [],
+    "beliefs": [
+      {
+        "applied_contradiction_ids": [
+          "<c0>"
+        ],
+        "confidence": 0.9,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b1",
+        "pending_sweep": true,
+        "recorded_at": "<volatile>",
+        "statement": "the cache is enabled"
+      },
+      {
+        "applied_contradiction_ids": [
+          "<c0>"
+        ],
+        "confidence": 0.85,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b2",
+        "pending_sweep": true,
+        "recorded_at": "<volatile>",
+        "statement": "the cache is not enabled"
+      }
+    ],
+    "completeness_flags": {},
+    "contradictions": [
+      {
+        "description": "Pairwise contradiction between \"b1\" and \"b2\"",
+        "id": "<c0>",
+        "involved_belief_ids": [
+          "b1",
+          "b2"
+        ],
+        "scope": "local",
+        "severity": "HIGH",
+        "type": "pairwise"
+      }
+    ],
+    "environment_change_log": [],
+    "generation_id": 0,
+    "observations": [],
+    "stale_flags": {}
+  }
+}

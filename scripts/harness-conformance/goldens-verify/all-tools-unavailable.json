@@ -1,0 +1,16 @@
+{
+  "layers": {
+    "syntax": "SKIPPED",
+    "unit": "SKIPPED",
+    "integration": "SKIPPED",
+    "consistency": "SKIPPED",
+    "requirements": "SKIPPED",
+    "assumptions": "SKIPPED",
+    "goal_correctness": "SKIPPED",
+    "evidence_sufficiency": "SKIPPED",
+    "output_contract_partial": "SKIPPED"
+  },
+  "has_critical_failure": false,
+  "adversarial_passed": null,
+  "critical_failure_tiers": []
+}

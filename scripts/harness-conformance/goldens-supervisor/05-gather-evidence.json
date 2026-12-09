@@ -1,0 +1,23 @@
+{
+  "directive": {
+    "action": "GATHER_EVIDENCE",
+    "rationale": "need the port number",
+    "strategy_hint": null,
+    "plan_note": null,
+    "investigation": {
+      "question": "which port does the adapter bind?",
+      "suggested_tools": [
+        "read_file",
+        "web_search",
+        "read_file",
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ],
+      "budget": 50
+    },
+    "question": null
+  }
+}

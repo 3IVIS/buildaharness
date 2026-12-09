@@ -1,0 +1,23 @@
+{
+  "outcome": "halt",
+  "hookLog": [
+    [
+      "verify",
+      true
+    ],
+    [
+      "directive",
+      "ASK_USER"
+    ],
+    [
+      "askUser",
+      "which way?"
+    ]
+  ],
+  "reason": "supervisor_question",
+  "missingInfo": [
+    "answer to the supervisor question"
+  ],
+  "summary": "produce the answer | supervisor question: which way?",
+  "hasQuestion": true
+}

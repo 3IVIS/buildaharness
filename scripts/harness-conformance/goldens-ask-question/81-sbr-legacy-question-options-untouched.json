@@ -1,0 +1,10 @@
+{
+  "reason": "supervisor_question",
+  "missing_info": [],
+  "current_task_summary": "asking",
+  "question": "Which way?",
+  "options": [
+    "left",
+    "right"
+  ]
+}

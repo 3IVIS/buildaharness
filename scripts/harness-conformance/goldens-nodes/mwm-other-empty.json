@@ -1,0 +1,55 @@
+{
+  "worldModel": {
+    "assumptions": [
+      "x",
+      "y"
+    ],
+    "beliefs": [
+      {
+        "confidence": 0.9,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b1",
+        "recorded_at": "<volatile>",
+        "statement": "a-version"
+      },
+      {
+        "confidence": 0.5,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b2",
+        "recorded_at": "<volatile>",
+        "statement": "shared-a"
+      }
+    ],
+    "completeness_flags": {
+      "r1": true,
+      "r2": false
+    },
+    "contradictions": [
+      {
+        "description": "x",
+        "id": "<c0>",
+        "involved_belief_ids": [
+          "b1"
+        ],
+        "scope": "local",
+        "severity": "LOW",
+        "type": "pairwise"
+      }
+    ],
+    "environment_change_log": [],
+    "generation_id": 3,
+    "observations": [
+      {
+        "content": "a",
+        "id": "o1",
+        "recorded_at": "<volatile>",
+        "source": "tool"
+      }
+    ],
+    "stale_flags": {}
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "reason": "cannot_make_progress",
+  "missing_info": [
+    "deploy target unclear"
+  ],
+  "current_task_summary": "preparing a deploy",
+  "questions": [
+    {
+      "id": "env",
+      "question": "Which environment?",
+      "options": [
+        {
+          "label": "staging"
+        },
+        {
+          "label": "prod"
+        }
+      ]
+    },
+    {
+      "id": "confirm",
+      "question": "Confirm deploy?",
+      "options": [
+        {
+          "label": "yes"
+        },
+        {
+          "label": "no"
+        }
+      ]
+    }
+  ]
+}

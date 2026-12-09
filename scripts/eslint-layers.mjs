@@ -37,6 +37,12 @@ export const LAYERS = {
     name: '@buildaharness/node-service',
     mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node'],
   },
+  // The /memory/* REST service over the shared fact-memory parts (the TypeScript replacement for the Python memory router). It reads
+  // the memory contract (spec) and the parts (runtime); nothing imports it.
+  'packages/memory-service': {
+    name: '@buildaharness/memory-service',
+    mayImport: ['spec', 'packages/runtime'],
+  },
   // A hand-written app on the shared parts, the target the generator's output is compared with. It uses only the libraries'
   // published entry points; nothing imports it.
   'packages/doc-triage-reference': {

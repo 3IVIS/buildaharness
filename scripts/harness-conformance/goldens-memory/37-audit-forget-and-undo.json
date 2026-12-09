@@ -1,0 +1,80 @@
+{
+  "steps": [
+    {
+      "fact": {
+        "text": "Second",
+        "extractedAt": "2025-12-02T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted"
+      }
+    },
+    {
+      "ok": true,
+      "message": "Undid #1 (remove): Second"
+    }
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "First",
+        "extractedAt": "2025-12-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted"
+      },
+      {
+        "text": "Second",
+        "extractedAt": "2025-12-02T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-05-01T00:00:00.000Z",
+        "op": "remove",
+        "factId": "Second|2025-12-02T00:00:00.000Z",
+        "store": "durable",
+        "writer": "forget",
+        "turn": "s1",
+        "before": {
+          "text": "Second",
+          "extractedAt": "2025-12-02T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        },
+        "index": 1
+      },
+      {
+        "seq": 2,
+        "at": "2026-05-01T00:00:01.000Z",
+        "op": "undo",
+        "factId": "Second|2025-12-02T00:00:00.000Z",
+        "store": "durable",
+        "writer": "undo",
+        "turn": "s1",
+        "after": {
+          "text": "Second",
+          "extractedAt": "2025-12-02T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        },
+        "undoes": 1
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "Session only",
+        "extractedAt": "2026-02-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": false
+      }
+    ]
+  }
+}

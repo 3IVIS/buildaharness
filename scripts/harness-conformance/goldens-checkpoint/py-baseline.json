@@ -1,0 +1,19 @@
+{
+  "status": "complete",
+  "finalResult": {
+    "completed": true
+  },
+  "taskStatuses": [
+    [
+      "task-0",
+      "COMPLETE"
+    ],
+    [
+      "task-1",
+      "COMPLETE"
+    ]
+  ],
+  "nodeExecutionOrderTail": [
+    "output_validation"
+  ]
+}

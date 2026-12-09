@@ -1,0 +1,82 @@
+{
+  "depGraph": {
+    "belief_nodes": [],
+    "confidence_decay_rate": 0.05,
+    "derived_from_edges": [],
+    "invalidation_frontier": [],
+    "propagation_queue": [],
+    "unverified_edge_ratio": 0
+  },
+  "depGraphBudget": {
+    "confidence_decay_rate": 0.05,
+    "max_unverified_edge_ratio": 0.3,
+    "refresh_policy": "per_iteration"
+  },
+  "memoryState": {
+    "compression_risk": {
+      "compressed_structures": [],
+      "dependent_tasks": [],
+      "pruned_regions": []
+    },
+    "journal": [],
+    "journal_retention_policy": {
+      "compress_older_passing": true,
+      "max_passing_verbatim": 20,
+      "retain_failures_permanently": true
+    },
+    "max_steps": 100,
+    "rollback_points": [],
+    "token_budget": {
+      "total": 200000,
+      "used": 0
+    }
+  },
+  "worldModel": {
+    "assumptions": [],
+    "beliefs": [
+      {
+        "confidence": 0.8,
+        "derived_from": [
+          "f.py"
+        ],
+        "id": "b1",
+        "recorded_at": "<volatile>",
+        "statement": "x"
+      },
+      {
+        "confidence": 0.8,
+        "derived_from": [
+          "g.py"
+        ],
+        "id": "b2",
+        "recorded_at": "<volatile>",
+        "statement": "y"
+      }
+    ],
+    "completeness_flags": {},
+    "contradictions": [],
+    "environment_change_log": [
+      {
+        "affected_paths": [
+          "f.py"
+        ],
+        "description": "d",
+        "id": "e1",
+        "timestamp": "<volatile>"
+      },
+      {
+        "affected_paths": [
+          "g.py"
+        ],
+        "description": "old",
+        "id": "e2",
+        "timestamp": "<volatile>"
+      }
+    ],
+    "generation_id": 0,
+    "observations": [],
+    "stale_flags": {
+      "b1": true
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "steps": [
+    {
+      "action": "session",
+      "fact": {
+        "text": "Digest claim",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": false,
+        "source": "model_inferred",
+        "confidence": "high",
+        "origin": "agent"
+      }
+    },
+    {
+      "action": "session",
+      "fact": {
+        "text": "Digest claim redacted",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": false,
+        "source": "model_inferred",
+        "confidence": "high",
+        "origin": "tool"
+      }
+    },
+    {
+      "action": "flag",
+      "fact": {
+        "text": "Digest claim",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "origin": "web",
+        "flagged": true
+      }
+    },
+    {
+      "action": "session",
+      "fact": {
+        "text": "Digest claim",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": false,
+        "source": "model_inferred",
+        "confidence": "high",
+        "origin": "agent"
+      }
+    },
+    {
+      "action": "drop",
+      "fact": {
+        "text": "Digest claim",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "origin": "web"
+      }
+    },
+    {
+      "routes": [
+        {
+          "route": "session",
+          "fact": {
+            "text": "Digest claim",
+            "extractedAt": "2026-01-01T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": false,
+            "source": "model_inferred",
+            "confidence": "high",
+            "origin": "agent"
+          }
+        }
+      ]
+    }
+  ],
+  "final": {
+    "facts:s1": [
+      {
+        "text": "Digest claim",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": false,
+        "source": "model_inferred",
+        "confidence": "high",
+        "origin": "agent"
+      }
+    ]
+  }
+}

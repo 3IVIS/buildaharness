@@ -1,0 +1,10 @@
+{
+  "directive": {
+    "action": "CONTINUE",
+    "rationale": "malformed model output",
+    "strategy_hint": null,
+    "plan_note": null,
+    "investigation": null,
+    "question": null
+  }
+}

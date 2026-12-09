@@ -1,0 +1,34 @@
+{
+  "digest": {
+    "goal": [
+      "ship"
+    ],
+    "steps_taken": 12,
+    "stall_reason": "failure_recurrence",
+    "stall_history": [],
+    "strategies_tried": [
+      {
+        "strategy": "DIRECT_EDIT",
+        "outcome": "compile error"
+      },
+      {
+        "strategy": "TRACE_EXEC",
+        "outcome": ""
+      },
+      {
+        "strategy": "5",
+        "outcome": "6"
+      }
+    ],
+    "failure_classes": [],
+    "reopened_tasks": [
+      "task alpha",
+      "task beta"
+    ],
+    "open_contradictions": [
+      "c1: A vs B is a very long contradiction description that should be truncated at exactly two hundred and forty characters so that the digest stays a bounded summary and never a full dump of belief text pulled straight out of the world model…"
+    ],
+    "blocking_unknowns": [],
+    "budget_remaining": {}
+  }
+}
