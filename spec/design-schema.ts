@@ -146,6 +146,28 @@ const Setting = z
 const Config = z
   .object({
     positive_keys: z.array(Ident).min(1).optional().describe('The positive settings the bad-number check reports, in the order problems are reported. Default: every positive setting, in table order.'),
+    rules: z
+      .array(
+        z
+          .object({
+            when: z.record(Ident, z.union([z.literal(true), z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number(), z.boolean()]))])).describe('Settings and the values that make the rule apply: `true` is a set (truthy) setting, an array is any of those values, anything else is that exact value.'),
+            checks: z
+              .array(
+                z
+                  .object({
+                    if: z.record(Ident, z.union([z.literal(true), z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number(), z.boolean()]))])).optional().describe('Only when these settings have these values (same forms as `when`).'),
+                    missing: z.array(Ident).min(1).describe('The settings that must be set; the message applies when any of them is not.'),
+                    message: z.string().min(1).describe('What is said; `{key}` is replaced by that setting\'s value.'),
+                  })
+                  .strict(),
+              )
+              .min(1),
+          })
+          .strict(),
+      )
+      .min(1)
+      .optional()
+      .describe('Combinations of settings that cannot work, checked in order against the configuration a change would give; the first message wins (the `setting_rules` part).'),
     layers: z
       .object({
         sections: z.array(z.object({ group: Ident, heading: z.string().min(1) }).strict()).min(1).describe('The groups in listing order, each with its heading.'),

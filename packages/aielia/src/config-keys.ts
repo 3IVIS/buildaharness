@@ -1,4 +1,4 @@
-import { choiceOrDefault, formatChoices, formatSwitchMap, parseSettingList, settingTableFromData, settingsEnvView, type EnvKeySpec as SharedEnvKeySpec, type EnvSurface as SharedEnvSurface, type SettingDef, type SettingData, type SettingEnvContext, type SettingsRule } from '@buildaharness/runtime'
+import { choiceOrDefault, formatChoices, formatSwitchMap, parseSettingList, settingRulesFromData, settingTableFromData, settingsEnvView, warnedChoice, type EnvKeySpec as SharedEnvKeySpec, type EnvSurface as SharedEnvSurface, type SettingDef, type SettingData, type SettingEnvContext, type SettingRuleData, type SettingsRule } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 import { MEMORY_WRITE_MODES, resolveMemoryWriteMode } from './memory-governance.js'
 import { normalizeOneLoopMode } from './one-loop-flag.js'
@@ -68,14 +68,8 @@ const HOOKS: Record<string, Pick<SettingDef, 'fromEnv' | 'format' | 'help'>> = {
     },
   },
   emailProvider: { fromEnv: (raw) => (raw === 'smtp' ? 'smtp' : 'resend') },
-  memoryWriteMode: {
-    fromEnv: (raw, { name, warn }) => {
-      const resolved = resolveMemoryWriteMode(raw)
-      // Warn-and-default like every other mode flag: an unrecognised value must be visible, not silently a different mode.
-      if (!(MEMORY_WRITE_MODES as readonly string[]).includes(raw)) warn(`${name}="${raw}" is not one of ${MEMORY_WRITE_MODES.join('/')}; using "${resolved}".`)
-      return resolved
-    },
-  },
+  // Warn-and-default like every other mode flag: an unrecognised value must be visible, not silently a different mode.
+  memoryWriteMode: { fromEnv: warnedChoice(MEMORY_WRITE_MODES, resolveMemoryWriteMode) },
   oneLoopMode: { fromEnv: mode(normalizeOneLoopMode) },
   askMode: { fromEnv: mode(normalizeAskMode) },
   planMode: { fromEnv: mode(normalizePlanMode), help: PLAN_MODE_HELP },
@@ -92,21 +86,8 @@ const HOOKS: Record<string, Pick<SettingDef, 'fromEnv' | 'format' | 'help'>> = {
 // Joining the data with the hooks (and checking they agree) is the runtime part `setting_table_rows`.
 const TABLE = settingTableFromData<keyof AssistantConfig>(tableDesign.settings as Record<string, SettingData>, HOOKS)
 
-const DIRECT_API_BACKENDS: ReadonlySet<AssistantConfig['llmBackend']> = new Set(['anthropic', 'openai', 'openrouter', 'deepseek'])
-
-/** Combinations that cannot work, checked in order against the configuration a patch would give. */
-const RULES: SettingsRule<AssistantConfig>[] = [
-  (c) => (c.enableWeb && !c.braveApiKey ? 'enableWeb requires braveApiKey to be set (Brave Search is the only backend).' : undefined),
-  (c) => (DIRECT_API_BACKENDS.has(c.llmBackend) && !c.apiKey ? `llmBackend "${c.llmBackend}" requires apiKey to be set.` : undefined),
-  (c) => {
-    if (!c.enableEmail) return undefined
-    if (!c.emailFrom) return 'enableEmail requires emailFrom (the sender address) to be set.'
-    if (c.emailProvider === 'resend' && !c.resendApiKey) return 'emailProvider "resend" requires resendApiKey to be set.'
-    if (c.emailProvider === 'smtp' && (!c.smtpHost || !c.smtpPort)) return 'emailProvider "smtp" requires smtpHost and smtpPort to be set.'
-    if (!c.emailProvider) return 'enableEmail requires emailProvider ("resend" or "smtp") to be set.'
-    return undefined
-  },
-]
+/** Combinations that cannot work, checked in order against the configuration a patch would give (`config.rules` of the design data). */
+const RULES: SettingsRule<AssistantConfig>[] = settingRulesFromData<AssistantConfig>(tableDesign.config.rules as readonly SettingRuleData[])
 
 const VIEW = settingsEnvView<AssistantConfig>(TABLE, RULES)
 
