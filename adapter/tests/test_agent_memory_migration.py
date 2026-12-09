@@ -3,6 +3,7 @@
 import importlib.util
 import pathlib
 
+import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -88,3 +89,7 @@ def test_store_works_on_migrated_schema(tmp_path):
         return out
 
     assert asyncio.run(go()) == ([{"text": "a", "extractedAt": "t"}], {"off": True})
+
+
+# The Python memory twin's own test: deleted with harness.agent_memory (skipped while MEMORY_TWIN_BLOCKED=1).
+pytestmark = pytest.mark.memory_twin_own

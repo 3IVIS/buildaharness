@@ -20,10 +20,9 @@ from typing import Any
 
 import pytest
 
-from harness.agent_memory.model import Fact
-from harness.agent_memory.service import AgentMemoryService, MemoryFlags
-from harness.agent_memory.store_memory import InMemoryMemoryStore
-from harness.agent_memory.store_sql import SqlMemoryStore
+# The Python twin (harness.agent_memory) is imported inside the tests that need it, never here: the proxy tests import
+# this module for the case runner, and they must run where the twin is un-importable (the memory-ts-only CI job).
+# Tests and helpers that use the twin are the twin's own tests (marker ``memory_twin_own``) and go with it.
 
 ROOT = Path(__file__).resolve().parents[2]
 CASE_FILE = ROOT / "spec" / "memory-rest-cases.json"
@@ -220,8 +219,11 @@ def _rest_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.mark.memory_twin_own
 @pytest.mark.parametrize("case", _SPEC["cases"], ids=[c["id"] for c in _SPEC["cases"]])
 async def test_rest_case(case, _rest_env, monkeypatch, db_engine, client):
+    from harness.agent_memory.store_sql import SqlMemoryStore
+
     for name, value in case.get("env", {}).items():
         monkeypatch.setenv(name, value)
     await SqlMemoryStore(db_engine).create_all()
@@ -249,12 +251,16 @@ class _Clock:
         return "2026-01-01T00:00:00.000Z"
 
 
-def _cand(text: str, **kw: Any) -> Fact:
+def _cand(text: str, **kw: Any) -> Any:
+    from harness.agent_memory.model import Fact
+
     return Fact(text=text, extracted_at="", source_turn="", durable=kw.pop("durable", True), **kw)
 
 
 async def _write_golden_script(store: Any) -> None:
     """The scripted history both languages replay (the TypeScript twin is the same sequence in golden.test.ts)."""
+    from harness.agent_memory.service import AgentMemoryService, MemoryFlags
+
     svc = AgentMemoryService(
         store,
         OWNER,
@@ -305,6 +311,8 @@ async def _load(store: Any, dump: dict[str, Any]) -> None:
 
 
 async def _read_everything(store: Any) -> dict[str, Any]:
+    from harness.agent_memory.service import AgentMemoryService, MemoryFlags
+
     svc = AgentMemoryService(store, OWNER, clock=_Clock(), flags=MemoryFlags(write_gate=True, audit_log=True))
     loaded = await svc.load_facts("s1", record=False)
     return {
@@ -320,8 +328,11 @@ async def _read_everything(store: Any) -> dict[str, Any]:
     }
 
 
+@pytest.mark.memory_twin_own
 async def test_golden_written_by_python_matches_committed_file():
     """The Python twin replays the scripted history; its store must equal the golden (UPDATE_GOLDEN=1 rewrites)."""
+    from harness.agent_memory.store_memory import InMemoryMemoryStore
+
     store = InMemoryMemoryStore()
     await _write_golden_script(store)
     produced = {"owner": OWNER, "store": await _dump(store), "read": await _read_everything(store)}
@@ -332,8 +343,12 @@ async def test_golden_written_by_python_matches_committed_file():
     assert produced == json.loads(path.read_text())
 
 
+@pytest.mark.memory_twin_own
 @pytest.mark.parametrize("backend", ["memory", "sql"])
 async def test_python_reads_what_typescript_wrote(backend, db_engine):
+    from harness.agent_memory.store_memory import InMemoryMemoryStore
+    from harness.agent_memory.store_sql import SqlMemoryStore
+
     golden = json.loads((GOLDEN_DIR / "ts-written.json").read_text())
     if backend == "memory":
         store: Any = InMemoryMemoryStore()

@@ -3,12 +3,19 @@
 Proof 2 of the Python to TypeScript conversion (`plans/buildaharness_app_design_plan.md`, "Python to TypeScript: replacement
 work"). Service mode is the compiler mode `harnessNodes: 'service'` (adapter: `harness_nodes: service` in a request, or
 `HARNESS_NODES_MODE=service`): the harness canvas nodes of LangGraph, CrewAI and Microsoft Agent Framework flows are calls
-to the node service, not code that runs on the in-process Python `harness` package. Local mode is the default and is
-unchanged.
+to the node service, not code that runs on the in-process Python `harness` package. Since the default flip of
+2026-12-09 the adapter's default is `HARNESS_NODES_MODE=auto`: service when `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET`
+are both set, else local with one warning; `local` and `service` (as a request value or in the variable) still win, and
+`HARNESS_NODES_MODE=local` is the rollback. The TypeScript compiler's own default stays `local` (the adapter always sends
+it an explicit mode). Local mode is unchanged.
 
 ## How the proof runs
 
-`HARNESS_NODES_MODE=service pytest <the suites below>` (CI job `service-mode-proof`, with `REQUIRE_NODE_SERVICE=1`).
+`HARNESS_NODES_MODE=service pytest <the suites below>` (CI job `service-mode-proof`, with `REQUIRE_NODE_SERVICE=1`). With
+the flip there are three ways to run a suite: `HARNESS_NODES_MODE=service` (this proof), `HARNESS_NODES_MODE=local` (the
+rollback, kept as a CI job until the Python harness is deleted) and the default `auto` (no variable; no service
+configured in the test process, so local; `test_harness_service_auto.py` starts a real service and checks `auto` end to
+end).
 
 - `adapter/compiler.py` reads the variable as its default, so every `compile_langgraph/crewai/maf` call of every test
   compiles in service mode. The suites' own assertions are the ones of local mode; they were not rewritten.
@@ -33,16 +40,16 @@ unchanged.
 | D2 | Assertions on the **text** of generated code (`IG-CR/LG/MAF-02`: `_HarnessRunState`, `_harness_state` in the code). Service code has no in-process state. | Accepted (no test is skipped: in service mode the three tests assert the client import and the absence of `harness.runtime` instead). |
 | D3 | `test_harness_compiled_nodes_on_runtime_state.py` execs the **local** node code text of `harness-nodes.json` on Python state. Service mode writes other code. Four tests are skipped. | Accepted. The counterpart is `test_harness_service_mode.py` (116 captured cases, each run against the service). |
 | D4 | The service reads a flow-state `world_model_state` strictly (zod): a contradiction without `involved_beliefs` is refused (`422 node_failed`), where Python's `from_dict` fills defaults. `test_run_resume.py` wrote a short contradiction by hand; it now writes the full one (`Contradiction.to_dict()`), which both modes accept. | Accepted: strict is the safer side, and a flow state written by the nodes is always complete. (no test) |
-| D5 | Not served: `list_processes`, `load_process`, `get_current_step`, `complete_step`, `harness_state`, the process helpers of `harness.process_tools`. A flow that names them as a `fn_ref` is **refused at compile time** in service mode; the client's stubs raise `HarnessServiceUnsupported` otherwise. `harness.start` and the in-process loop are not part of the canvas nodes. | Accepted: a `process_concept` node does what the helpers were used for. Refusal is tested in `packages/compiler/src/harness-service.test.ts`. (no test) |
+| D5 | Not served: `list_processes`, `load_process`, `get_current_step`, `complete_step`, `harness_state`, the process helpers of `harness.process_tools`, and a non-string `harness_meta.input_key`. `harness.start` and the in-process loop are not part of the canvas nodes. **Explicit service mode refuses** a flow that uses them **at compile time** (`harness_nodes: "service"` or `HARNESS_NODES_MODE=service`: strict, with the clear error). **`auto` decides per flow** (`harness_nodes_mode_for` in `adapter/compiler.py`, which asks the compiler's own `unservedFeatures(spec)`): such a flow is compiled and run in `local` mode and one structured log line names it (`{"event": "harness_nodes_fallback", "mode": "local", "flow": ..., "unserved": [...]}`), so `auto` never makes a flow that worked before fail to compile. The job record keeps `local`, so a resume stays local. Limit: the decision is made on the flow of the run; a subflow (subgraph) compiles in its parent's mode. | Accepted: a `process_concept` node does what the helpers were used for. Tested in `packages/compiler/src/harness-service.test.ts` (the refusal and `unservedFeatures`) and `adapter/tests/test_harness_service_auto.py` (auto falls back with the log line, a normal harness flow is service, explicit service refuses, resume keeps the stored mode). (no test mark) |
 | D6 | A Microsoft Agent Framework resume runs the flow again from the start. In-process that builds a fresh harness state each time, so the evidence before the pause appears once. In service mode the web adapter gives each attempt its own run (`<job>` then `<job>.r<n>`), which is the same. With `HARNESS_RUN_ID` set (one run for every attempt) the nodes before the pause run again on the same run and **add their evidence again** (`hello` three times, not two). LangGraph is unaffected (its run id is in the checkpointed flow state; a resume continues the run). | Accepted; the default is the equivalent one. Asserted in `test_harness_service_resume.py::test_maf_a_pinned_run_id_keeps_one_run_across_attempts` (not skipped). (no test) |
 | D7 | Error text. A node that fails says `harness node <type>: the node service refused (422 node_failed) <Name: text>` where `Name` is the TypeScript error class (`ZodError`, ...), not the Python exception name. The halt is the client's own `EscalationHalt`/`SurfaceBlocker` (same fields and message, `Escalation halt: <reason>`) when the `harness` package is not importable, the harness package's own class when it is. Tests that catch it take the class from `_halts()`. | Accepted. (no test) |
 | D8 | `experience_store_node` copies Python's `warm_start(...)` call, which raises when the store holds class priors or strategy weights. It does the same (`node_failed`); an empty store works; `experience_store: "shared"` is the service's file store. | Accepted, documented in `docs/node-service-harness-api.md`. (no test) |
-| D9 | Belief inference (`update_world_model`, `integration_mode: infer_beliefs`) asks the **service's** model client (`NODE_SERVICE_MODEL_URL`, `NODE_SERVICE_MODEL_KEY`; in compose LiteLLM), with the flow's `model_defaults.model`; it does not go through the flow's `_make_llm`/`_invoke_with_trace`, so the call is not a span of the flow's Langfuse trace and per-flow model credentials are not used. Without a model no beliefs are inferred (as Python when its call fails). The test asserts the model name and the beliefs against a scripted endpoint. | Accepted for the flip; tracing the call is follow-up work (see below). (no test) |
-| D10 | Each harness node is one HTTP call (latency), and a service that is down or refuses fails the run at that node; nothing falls back to local code. | Accepted by design (`docs/node-service-harness-api.md`). (no test) |
+| D9 | Belief inference (`update_world_model`, `integration_mode: infer_beliefs`) asks the **service's** model client, not the flow's `_make_llm`/`_invoke_with_trace`. **Settled (owner, 2026-12-09): the call stays visible in Langfuse.** Credentials: in compose the service's endpoint is the repo's LiteLLM (`http://litellm:4000`) with `LITELLM_MASTER_KEY`, the proxy and key the adapter's own model calls use (one key for the deployment; per-flow model credentials are not used). Langfuse: *verified in the repo's config* that LiteLLM forwards to Langfuse (`adapter/litellm_config.yaml`: `success_callback` and `failure_callback` are `["langfuse"]`; compose gives the litellm container `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST`), so every model call the service makes through the proxy is recorded as a generation. Nesting: the client sends the flow's Langfuse `trace_id` (and `parent_observation_id` when it has one) with the node request, and the service passes them as LiteLLM request metadata (`existing_trace_id`, `parent_observation_id`, `generation_name`), so the generation is **nested under the flow's trace when a trace id is available**, and otherwise a top-level generation named `harness:<node type>`. A trace id is available when the calling code has a live Langfuse context (the adapter's observed run functions) or the adapter gave one (`use_trace`); *not verified end to end*: that LiteLLM's installed version honours `existing_trace_id`/`parent_observation_id` (the image is `litellm:main-latest`, unpinned; the keys are those of LiteLLM's Langfuse integration documentation) and that LangGraph's worker threads inherit the context: a flow whose nodes run without a trace context gets the top-level generation. The service also logs one JSON line per node call (run id, node type, outcome, duration, model or `null`, trace id or `null`). Tests: the service sends the metadata to a fake model endpoint; the client sends the fields only when it has a trace. Without a model no beliefs are inferred (as Python when its call fails). | Settled. Remaining difference: the generation is a LiteLLM-recorded one, not one written by the flow's SDK. (no test) |
+| D10 | Each harness node is one HTTP call (latency). A service that is down or refuses fails the run at that node; nothing falls back to local code, **also in `auto`** (when both `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET` are set, the operator has said the service is there; running the nodes elsewhere silently would hide an outage and split a run's state between two places). Decided 2026-12-09: the error names the address and the rollback: "...the node service at NODE_SERVICE_URL=<url> cannot be reached or answered unreadably: ... Start it (docker compose up node-service), fix NODE_SERVICE_URL, or set HARNESS_NODES_MODE=local ...". What does degrade to local in `auto`: no URL or secret configured, and a flow the service cannot run (D5). | Accepted by design (`docs/node-service-harness-api.md`). Asserted in `test_harness_service_auto.py::test_a_service_that_is_configured_but_down_fails_the_run_and_says_so`. (no test mark) |
 
 `GET /run/{job}/harness-state` and `POST /run/{job}/escalation/respond` use the Python `state_store` (Postgres). Generated
 code never wrote to it in either mode, so nothing changes; a service-mode run's state is read from the service
-(`GET /v1/harness/runs/<job id>`, or `<job id>.r<n>`).
+(MAF: `GET /v1/harness/runs/<job id>`, or `<job id>.r<n>` for a resume; LangGraph: the uuid its flow state keeps under `_harness_run`, in the job's result; CrewAI: not checked here).
 
 ## Results
 
@@ -68,35 +75,40 @@ suites could have found (unserved functions, strict flow state, error text) are 
 safe to remove (D4 would make the service accept less well-formed state, D5 and D8 follow Python's own behaviour).
 
 
-## Remaining work for the default flip PR
+## The default flip (2026-12-09) and what is left
 
-The default flip is a separate PR (owner's yes). What it still needs, in order:
+The owner approved the flip, D9 and production hardening on 2026-12-09. Status of the checklist that this section used to
+hold:
 
-1. **Decide D9.** Belief inference runs on the service's model client. Either give the service the flow's model route and
-   a way to write the call into the flow's Langfuse trace (a `trace_id`/headers field of the node request), or accept
-   that node-level model calls are not spans. Also decide who owns `NODE_SERVICE_MODEL_KEY` per organisation.
-2. **Flip the defaults.** `HARNESS_NODES_MODE` default `service` in `compiler.py`, `docker-compose.yml` and
-   `.env.example`; take `node-service` out of its profile and make the adapter's `depends_on` required; make
-   `scripts/setup-env.sh` and `scripts/check-env.sh` require `NODE_SERVICE_SECRET`; document in `docs/deployment.md`.
-   One more reason to decide first: a plain `docker compose up` then starts a ninth long-running service.
-3. **Run the whole adapter suite once with the default flipped** (not only the files above), and the CI `exports` job
-   with a harness flow. The exports job reads its cases from `spec/support.json`, which has no harness flow, so a case
-   (flow, scripted model, expected outcome) has to be added there by the owner of that file; until then the harness flow
-   is exercised in the exports frameworks only through `service-mode-proof` (`run_export.py` subprocesses).
-4. **Production service**: persistent volume and backup of `node_service_data` (runs, shared experience store), retention
-   (`maxRuns` 1000) against the number of concurrent paused flows, health/restart policy, the secret rotation, and a
-   decision on running more than one adapter worker (a run id is global, so several workers can share one service; the
-   adapter's own paused-flow memory `_lg_runtime_state` / `_maf_runtime_state` is still per process, as before).
-5. **Deletion batch D-A** (only after 1 to 4 and one green CI run on the flipped default): `harness/runtime.py`, the
-   modules it alone uses, the `__init__.py` re-exports and `build_harness_run_state` -- but note what still imports the
-   Python harness: `run_api.py` (`harness.process_concept` registry check at `POST /run`, the harness-state and
+1. **D9**: settled above (LiteLLM credentials in compose; the call is a Langfuse generation through LiteLLM, nested in the flow's trace when a trace id is available; request log line). [done]
+2. **Defaults flipped** [done]: the adapter's `HARNESS_NODES_MODE` has the value `auto`, and it is the default
+   (`adapter/compiler.py: harness_nodes_mode`, per flow in `harness_nodes_mode_for`); the compiler library default stays
+   `local`; `docker-compose.yml` has no profile on `node-service` and the adapter's `depends_on` for it is
+   `required: false`; `scripts/setup-env.sh` writes `NODE_SERVICE_SECRET` and `NODE_SERVICE_URL`; `.env.example`,
+   `docs/env-vars.md`, `docs/deployment.md` say so. Reworded from the old plan: `scripts/check-env.sh` does **not** require
+   `NODE_SERVICE_SECRET`, because without it `auto` runs local, which is the supported degrade; and `required: false`
+   instead of "required" for the same reason. `auto` is **per flow**: a flow the service cannot run (D5) stays local with a
+   log line; a configured but unreachable service fails the run with a message that names `NODE_SERVICE_URL` and
+   `HARNESS_NODES_MODE=local` (D10); nothing else falls back.
+3. **The whole adapter suite with the flip**: run once with the default (`auto`, no service configured: local) at the end
+   of the batch; results in the batch report. The CI `exports` job still needs a harness flow case in `spec/support.json`
+   (not edited here: a row for the owner of that file is listed in the batch report). [partly open]
+4. **Production service** [done, see the list in `docs/deployment.md` and `docs/node-service-harness-api.md`, "Operating
+   it"]: volume and backup advice; `NODE_SERVICE_RUN_LIMIT`; request timeout; graceful shutdown; health reports store
+   writability; single-replica rule stated; compose memory and cpu limits, restart policy, log rotation. Not done: secret
+   rotation without restart; a replicated service (needs a shared queue); a metrics endpoint.
+5. **Deletion batch D-A** (only after one green CI run on the flipped default, and the owner's go): `harness/runtime.py`,
+   the modules it alone uses, the `__init__.py` re-exports and `build_harness_run_state` -- but note what still imports
+   the Python harness: `run_api.py` (`harness.process_concept` registry check at `POST /run`, the harness-state and
    escalation endpoints through `harness.state_store`/`harness.escalation`), the conformance comparators and the tests
    that build state with it (`RunMirror` uses `HarnessRunState`, `build_harness_run_state`, and the structures'
    `from_dict`). Those uses must move first (the process-concept check to the service or the TypeScript registry; the
-   mirror to reading the service's JSON). The frozen-python check loosens only by the files actually deleted.
-6. **Unserved functions** (D5): decide whether `list_processes`, `load_process`, `get_current_step`, `complete_step`
-   get service endpoints or the flows that use them are migrated to `process_concept`; today the compiler refuses them in
-   service mode.
+   mirror to reading the service's JSON). The frozen-python check loosens only by the files actually deleted. The
+   `local` mode of `harness_nodes_mode`, the `local_only` marks and rows D1 and D3 go with the Python.
+6. **Unserved functions** (D5) [handled for the flip]: `auto` keeps such a flow local (log line `harness_nodes_fallback`),
+   so the flip breaks no flow; explicit `service` refuses at compile time. **Still to decide before deleting Python**:
+   whether `list_processes`, `load_process`, `get_current_step`, `complete_step` get service endpoints or the flows that
+   use them are migrated to `process_concept`; until then those flows depend on the Python harness, which blocks its
+   deletion.
 7. **Keep the proof live after the flip**: keep one job running the harness suites with `HARNESS_NODES_MODE=local` until
-   the Python code is deleted, then drop the `local_only` marks (every row D1 and D3 disappears with the Python).
-
+   the Python code is deleted, then drop the `local_only` marks.

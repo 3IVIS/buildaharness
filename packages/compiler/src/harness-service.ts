@@ -71,18 +71,38 @@ function* refsOf(spec: Node): Generator<[where: string, ref: string]> {
  *  - a harness node that reads its input from a key that is not a string.
  */
 export function checkServiceSupported(spec: Node): void {
+  const [first] = unservedFeatures(spec)
+  if (first) throw new SpecError(first.message)
+}
+
+export interface UnservedFeature {
+  /** What the flow uses, e.g. `node 'a' fn_ref` + the reference. */
+  feature: string
+  /** The refusal text `checkServiceSupported` throws. */
+  message: string
+}
+
+/**
+ * What a flow uses that service mode refuses (the reasons `checkServiceSupported` refuses on), in flow order; empty when
+ * the flow compiles in service mode. Pure: a host can ask before it chooses the mode (the web adapter's `auto`).
+ */
+export function unservedFeatures(spec: Node): UnservedFeature[] {
+  const found: UnservedFeature[] = []
   for (const [where, ref] of refsOf(spec)) {
     if (UNSERVED_REF.test(ref)) {
-      throw new SpecError(
-        `harnessNodes 'service' cannot compile ${where} ${repr(ref)}: the node service does not serve ${UNSERVED.join(', ')} or the Python harness state (harness_state); ` +
+      found.push({
+        feature: `${where} ${repr(ref)}`,
+        message:
+          `harnessNodes 'service' cannot compile ${where} ${repr(ref)}: the node service does not serve ${UNSERVED.join(', ')} or the Python harness state (harness_state); ` +
           "use a process_concept node, or compile with harnessNodes 'local'",
-      )
+      })
     }
   }
   const meta = get<Node>(spec, 'harness_meta', {})
   if (meta && typeof meta === 'object' && 'input_key' in meta && typeof meta['input_key'] !== 'string') {
-    throw new SpecError(`harnessNodes 'service': harness_meta.input_key must be a string, not ${repr(meta['input_key'])}`)
+    found.push({ feature: 'harness_meta.input_key that is not a string', message: `harnessNodes 'service': harness_meta.input_key must be a string, not ${repr(meta['input_key'])}` })
   }
+  return found
 }
 
 // ─── The code of a node ──────────────────────────────────────────────────────

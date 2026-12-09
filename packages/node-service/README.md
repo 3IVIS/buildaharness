@@ -24,7 +24,7 @@ request).
 `/v1/harness/*` runs the thirteen harness canvas nodes and the action gate on a per-run state the service keeps in files
 (`--data`/runs), with a file-backed experience store. Contract: `docs/node-service-harness-api.md`. `--probe-tools` looks
 tools up on PATH; `NODE_SERVICE_MODEL_URL` (+ `NODE_SERVICE_MODEL_KEY`) gives `update_world_model` a model for
-`infer_beliefs`. Docker: `Dockerfile.node-service`, compose profile `node-service`.
+`infer_beliefs`. Docker: `Dockerfile.node-service`, compose service `node-service` (in a plain `docker compose up`).
 
 ## Rules
 

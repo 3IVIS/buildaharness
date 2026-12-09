@@ -432,3 +432,7 @@ def test_undo_index_out_of_range_appends():
     old = mk("old")
     log = build_entries([], [draft("remove", fact_id(old), before=old, index=99)], T0)
     assert plan_undo(log, 1, UndoSnapshot(durable=[mk("x")])).durable == [mk("x"), old]
+
+
+# The Python memory twin's own test: deleted with harness.agent_memory (skipped while MEMORY_TWIN_BLOCKED=1).
+pytestmark = pytest.mark.memory_twin_own

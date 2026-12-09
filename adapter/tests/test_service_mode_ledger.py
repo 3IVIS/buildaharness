@@ -32,11 +32,51 @@ def _spec() -> dict:
     }
 
 
-def test_the_default_is_local(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("HARNESS_NODES_MODE", raising=False)
-    assert harness_nodes_mode() == "local"
+def _unconfigured(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("HARNESS_NODES_MODE", "NODE_SERVICE_URL", "NODE_SERVICE_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(compiler, "_warned_no_service", False)
+
+
+def test_the_default_is_auto_and_without_a_service_it_is_local_with_one_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _unconfigured(monkeypatch)
+    with caplog.at_level("WARNING", logger="compiler"):
+        assert harness_nodes_mode() == "local"
+        assert harness_nodes_mode() == "local"
+        assert harness_nodes_mode("auto") == "local"
+    warnings = [r for r in caplog.records if "node service is not configured" in r.getMessage()]
+    assert len(warnings) == 1  # once per process, not per compile
     code, _ = compile_langgraph(_spec())
     assert "from buildaharness_harness_client import" not in code and "HarnessRunState" in code
+
+
+def test_auto_is_service_when_the_url_and_the_secret_are_both_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    _unconfigured(monkeypatch)
+    monkeypatch.setenv("NODE_SERVICE_URL", "http://127.0.0.1:1")
+    assert harness_nodes_mode() == "local"  # the secret is missing
+    monkeypatch.setenv("NODE_SERVICE_SECRET", "x" * 20)
+    assert harness_nodes_mode() == "service"
+    assert harness_nodes_mode("auto") == "service"
+    monkeypatch.setenv("HARNESS_NODES_MODE", "auto")
+    assert harness_nodes_mode() == "service"
+    assert "from buildaharness_harness_client import" in compile_langgraph(_spec())[0]
+    monkeypatch.delenv("NODE_SERVICE_URL")
+    assert harness_nodes_mode() == "local"
+
+
+def test_an_explicit_value_beats_auto_either_way(monkeypatch: pytest.MonkeyPatch) -> None:
+    _unconfigured(monkeypatch)
+    monkeypatch.setenv("NODE_SERVICE_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("NODE_SERVICE_SECRET", "x" * 20)
+    assert harness_nodes_mode("local") == "local"
+    monkeypatch.setenv("HARNESS_NODES_MODE", "local")  # the rollback
+    assert harness_nodes_mode() == "local" and harness_nodes_mode("service") == "service"
+    assert "from buildaharness_harness_client import" not in compile_langgraph(_spec())[0]
+    monkeypatch.setenv("HARNESS_NODES_MODE", "service")
+    monkeypatch.delenv("NODE_SERVICE_URL")
+    assert harness_nodes_mode() == "service"  # explicit: not downgraded because nothing is configured
 
 
 def test_the_request_wins_over_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

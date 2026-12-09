@@ -191,3 +191,74 @@ describe('approval', () => {
     await expect(operator().decide('../x', true)).rejects.toThrow('not an approval id')
   })
 })
+
+describe('operating the service', () => {
+  it('answers 504 when a request takes longer than the limit, and a quick one still works', async () => {
+    const slow = defineNode({
+      ...base,
+      id: 'test.slow',
+      input: z.object({}),
+      output: z.object({}),
+      failure: 'closed',
+      ports: [],
+      run: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 400))
+        return {}
+      },
+    })
+    const timed = await listen({ registry: createRegistry([slow, counter('test.counter', 'none')]), secret: SECRET, dataDir, requestTimeoutMs: 100 })
+    try {
+      const call = async (body: unknown) => {
+        const r = await fetch(`${timed.url}/v1/run`, { method: 'POST', headers: { Authorization: `Bearer ${SECRET}` }, body: JSON.stringify(body) })
+        return { status: r.status, body: (await r.json()) as Record<string, any> }
+      }
+      const late = await call(request({ node: 'test.slow', input: {} }))
+      expect([late.status, late.body['code']]).toEqual([504, 'timeout'])
+      expect((await call(request())).status).toBe(200)
+    } finally {
+      await timed.drain(1000)
+    }
+  })
+
+  it('drains: finishes the call in progress, writes its result, then stops taking connections', async () => {
+    const slow = defineNode({
+      ...base,
+      id: 'test.slow',
+      input: z.object({}),
+      output: z.object({ done: z.boolean() }),
+      failure: 'closed',
+      ports: [],
+      run: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        return { done: true }
+      },
+    })
+    const stopping = await listen({ registry: createRegistry([slow]), secret: SECRET, dataDir })
+    const inProgress = fetch(`${stopping.url}/v1/run`, { method: 'POST', headers: { Authorization: `Bearer ${SECRET}` }, body: JSON.stringify(request({ node: 'test.slow', input: {} })) })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const drained = stopping.drain(5000)
+    const reply = await inProgress
+    expect(reply.status).toBe(200)
+    expect(((await reply.json()) as Record<string, any>)['output']).toEqual({ done: true })
+    await drained
+    await expect(fetch(`${stopping.url}/v1/health`, { headers: { Authorization: `Bearer ${SECRET}` } })).rejects.toThrow()
+  })
+
+  it('gives up waiting after the grace period', async () => {
+    const hung = defineNode({
+      ...base,
+      id: 'test.hung',
+      input: z.object({}),
+      output: z.object({}),
+      failure: 'closed',
+      ports: [],
+      run: () => new Promise<Record<string, never>>(() => {}),
+    })
+    const stopping = await listen({ registry: createRegistry([hung]), secret: SECRET, dataDir })
+    void fetch(`${stopping.url}/v1/run`, { method: 'POST', headers: { Authorization: `Bearer ${SECRET}` }, body: JSON.stringify(request({ node: 'test.hung', input: {} })) }).catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const started = Date.now()
+    await stopping.drain(150)
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+})

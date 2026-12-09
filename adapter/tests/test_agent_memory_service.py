@@ -441,3 +441,7 @@ async def test_restart_persistence_across_engines(tmp_path):
     assert [e.op for e in log] == ["add", "replace"]
     assert (await s2.undo_audit(log[-1].seq)).ok
     await e2.dispose()
+
+
+# The Python memory twin's own test: deleted with harness.agent_memory (skipped while MEMORY_TWIN_BLOCKED=1).
+pytestmark = pytest.mark.memory_twin_own
