@@ -1,4 +1,4 @@
-// The storage port of the memory service. It has the shape of the Python `MemoryStore` (adapter/harness/agent_memory/store.py): lists and
+// The storage port of the memory service. It has the shape of the deleted Python `MemoryStore` protocol, whose rows are still what the database holds: lists and
 // single-object states under contract keys, per owner, with "absent" (null) kept distinct from "empty" ([]), and one `transaction` that
 // serialises the writers of an owner and makes everything inside it land together or not at all.
 //

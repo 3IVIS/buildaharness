@@ -1,0 +1,180 @@
+{
+  "world_model": {
+    "generation_id": 3,
+    "observations": [],
+    "beliefs": [
+      {
+        "id": "b1",
+        "statement": "the build is green",
+        "confidence": 0.8,
+        "derived_from": [
+          "o1"
+        ],
+        "recorded_at": "2026-12-09T00:00:00.000Z"
+      }
+    ],
+    "assumptions": [],
+    "contradictions": [],
+    "environment_change_log": [],
+    "completeness_flags": {
+      "test_region": false
+    },
+    "stale_flags": {}
+  },
+  "caller_state": {
+    "current_constraints": [],
+    "clarification_history": [],
+    "last_update": "2026-12-09T00:00:00.000Z",
+    "output_preferences": {},
+    "success_criteria": [],
+    "constraints_changed": false,
+    "escalation_pending": false,
+    "pending_clarification": null
+  },
+  "output_contract": {
+    "format": "text",
+    "required_sections": [],
+    "required_interface_fields": [],
+    "interface_constraints": {},
+    "validation_rules": [],
+    "caller_specific_constraints": []
+  },
+  "evidence_store": {
+    "observations": [],
+    "tool_reliability_envelopes": {},
+    "tool_availability_manifest": {
+      "bash": {
+        "available": true,
+        "fallback_tool": null
+      }
+    }
+  },
+  "hypothesis_set": {
+    "active": [],
+    "eliminated": [],
+    "elimination_policy": {
+      "conditions": [
+        "contradicting_evidence",
+        "prediction_failure_count"
+      ],
+      "retention_k": 10,
+      "floor": 0.05
+    }
+  },
+  "belief_dep_graph": {
+    "belief_nodes": [],
+    "derived_from_edges": [],
+    "invalidation_frontier": [],
+    "propagation_queue": [],
+    "unverified_edge_ratio": 0,
+    "confidence_decay_rate": 0.05
+  },
+  "diagnostics": {
+    "belief_health": {
+      "freshness": 1,
+      "consistency": 1,
+      "support": 1
+    },
+    "coverage_health": {
+      "symptom_coverage": 0.5,
+      "explanation_coverage": 0.5
+    },
+    "verification_health": {
+      "strength": 1,
+      "feasibility": 1
+    },
+    "execution_health": {
+      "progress_rate": 1,
+      "failure_recurrence": 0,
+      "oscillation_score": 0
+    },
+    "dep_class_gap_annotation": "",
+    "provenance": {}
+  },
+  "control_state": {
+    "generation_id": 3,
+    "permission": "ALLOW",
+    "execution_mode": "CAUTIOUS",
+    "escalation": "NONE",
+    "risk_estimate": 0,
+    "confidence_estimate": 1,
+    "escalation_reason": null,
+    "block_mask": [],
+    "notes": [
+      "some annotation"
+    ]
+  },
+  "task_graph": {
+    "tasks": [
+      {
+        "id": "task_1",
+        "description": "do thing",
+        "status": "PENDING",
+        "risk_level": "HIGH",
+        "depends_on": [],
+        "parallel_write_domains": [
+          "src/auth.ts"
+        ],
+        "abstraction_level": 1,
+        "assigned_strategy": "DIRECT_EDIT"
+      }
+    ],
+    "conflict_probability_cache": {
+      "src/auth.ts::src/db.ts": 0.3
+    },
+    "changed": false
+  },
+  "memory_state": {
+    "token_budget": {
+      "total": 200000,
+      "used": 0
+    },
+    "compression_risk": {
+      "compressed_structures": [],
+      "pruned_regions": [],
+      "dependent_tasks": []
+    },
+    "journal": [],
+    "journal_retention_policy": {
+      "retain_failures_permanently": true,
+      "max_passing_verbatim": 20,
+      "compress_older_passing": true
+    },
+    "rollback_points": [],
+    "max_steps": 100
+  },
+  "strategy_state": {
+    "current_strategy": "DIRECT_EDIT",
+    "switch_triggers": [],
+    "prior_strategy_weights": {
+      "DIRECT_EDIT": 0.16666666666666666,
+      "TRACE_EXEC": 0.16666666666666666,
+      "BROADER_SEARCH": 0.16666666666666666,
+      "REIMPLEMENT": 0.16666666666666666,
+      "MINIMAL_FIX": 0.16666666666666666,
+      "ESCALATE": 0.16666666666666666
+    },
+    "recovery_strategy_order": [
+      "DIRECT_EDIT",
+      "TRACE_EXEC",
+      "BROADER_SEARCH",
+      "REIMPLEMENT",
+      "MINIMAL_FIX",
+      "ESCALATE"
+    ],
+    "switch_count": 0,
+    "stall_reason": "",
+    "completion_history": [],
+    "risk_state_history": [],
+    "recovery_was_used": false,
+    "last_failure_class": ""
+  },
+  "failure_diagnostics": {
+    "matched_pattern": null,
+    "failure_history": [],
+    "failure_mode_library_data": {
+      "entries": [],
+      "class_priors": {}
+    }
+  }
+}

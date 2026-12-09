@@ -1,4 +1,4 @@
-import { clipItemLabel, issueCount as countIssues, renderIssueLines, spanTouches } from '@buildaharness/runtime'
+import { collectIssueBatches, issueCount as countIssues, recordInRange, renderIssueLines } from '@buildaharness/runtime'
 import { currentLookup } from './article-verify.js'
 import type { ArticleMeta, Claim } from './article-model.js'
 import { effectiveSourceStatus } from './article-rules.js'
@@ -46,8 +46,6 @@ const CATEGORY_TITLE: Record<IssueCategory, string> = {
 
 export const ISSUE_CATEGORIES: IssueCategory[] = ['suggestions', 'comments', 'checkable', 'unsupported', 'sections', 'links', 'stale']
 
-const clip = clipItemLabel
-
 /** The factual claims that can be checked right now: a stored passage is attached and nothing valid has been said about the claim yet. */
 export function checkableClaims(meta: ArticleMeta): Claim[] {
   return meta.claims.filter((c) => {
@@ -72,34 +70,8 @@ function unsupportedDetail(meta: ArticleMeta, c: Claim): string {
   return status.replace('_', ' ')
 }
 
-export function collectIssues(meta: ArticleMeta): IssueBatch[] {
-  const open = meta.comments.filter((c) => c.state === 'open')
-  const sectionName = (id: string): string => meta.sections.find((s) => s.id === id)?.heading || '(opening)'
-  const proposedSectionLinks = meta.links.filter((l) => l.origin === 'proposed' && l.from.type === 'section')
-  const proposedSourceLinks = meta.links.filter((l) => l.origin === 'proposed' && l.kind === 'supported_by')
-  const all: IssueBatch[] = [
-    { category: 'suggestions', title: CATEGORY_TITLE.suggestions, items: meta.suggestions.filter((s) => s.state === 'pending').map((s) => ({ id: s.id, label: clip(`${s.span.quote} → ${s.replacement}`), detail: s.reason })) },
-    {
-      category: 'comments',
-      title: CATEGORY_TITLE.comments,
-      items: open.filter((c) => c.conflictsWith.length === 0).map((c) => ({ id: c.id, label: `${c.label ?? c.id}: ${clip(c.text)}`, detail: c.decision })),
-      needsYourChoice: open.filter((c) => c.conflictsWith.length > 0).map((c) => ({ id: c.id, label: `${c.label ?? c.id}: ${clip(c.text)}` })),
-    },
-    { category: 'checkable', title: CATEGORY_TITLE.checkable, items: checkableClaims(meta).map((c) => ({ id: c.id, label: clip(c.quote) })) },
-    { category: 'unsupported', title: CATEGORY_TITLE.unsupported, items: unsupportedClaims(meta).map((c) => ({ id: c.id, label: clip(c.quote), detail: unsupportedDetail(meta, c) })) },
-    { category: 'sections', title: CATEGORY_TITLE.sections, items: meta.sections.filter((s) => s.review.state === 'needs_review').map((s) => ({ id: s.id, label: sectionName(s.id), detail: s.review.reason })) },
-    {
-      category: 'links',
-      title: CATEGORY_TITLE.links,
-      items: [
-        ...proposedSectionLinks.map((l) => ({ id: l.id, label: `${sectionName(l.from.id)} ${l.kind === 'repeats' ? 'repeats' : 'rests on'} ${sectionName(l.to.id)}`, detail: l.reason })),
-        ...proposedSourceLinks.map((l) => ({ id: l.id, label: `A source for: ${clip(meta.claims.find((c) => c.id === l.from.id)?.quote ?? l.from.id, 60)}`, detail: l.reason })),
-      ],
-    },
-    { category: 'stale', title: CATEGORY_TITLE.stale, items: meta.suggestions.filter((s) => s.state === 'stale').map((s) => ({ id: s.id, label: clip(`${s.span.quote} → ${s.replacement}`) })) },
-  ]
-  return all.filter((b) => b.items.length > 0 || (b.needsYourChoice?.length ?? 0) > 0)
-}
+export const collectIssues = (meta: ArticleMeta): IssueBatch[] =>
+  collectIssueBatches<ArticleMeta, Claim>(meta, { checkable: checkableClaims, unsupported: unsupportedClaims, unsupportedDetail, titles: CATEGORY_TITLE }) as IssueBatch[]
 
 export const issueCount = (batches: readonly IssueBatch[]): number => countIssues(batches)
 
@@ -113,17 +85,4 @@ export const renderIssuesForChat = (meta: ArticleMeta, perGroup = 15): string =>
  * The article's records cut down to what bears on one piece of text, so `collectIssues` on the result lists only the issues there: suggestions and
  * comments on that text, claims in it, and the section it is in (with the links that start from that section or from a claim in the text).
  */
-export function issuesInRange(meta: ArticleMeta, range: { start: number; end: number }): ArticleMeta {
-  const touches = (a: { start: number; end: number }): boolean => spanTouches(range, a)
-  const claims = meta.claims.filter((c) => touches({ start: c.position, end: c.position + c.quote.length }))
-  const sections = meta.sections.filter((s) => touches(s.span))
-  return {
-    ...meta,
-    suggestions: meta.suggestions.filter((s) => touches(s.span)),
-    comments: meta.comments.filter((c) => c.span && touches(c.span)),
-    claims,
-    sections,
-    links: meta.links.filter((l) => (l.from.type === 'section' && sections.some((s) => s.id === l.from.id)) || (l.from.type === 'claim' && claims.some((c) => c.id === l.from.id))),
-    corrections: [],
-  }
-}
+export const issuesInRange = (meta: ArticleMeta, range: { start: number; end: number }): ArticleMeta => recordInRange(meta, range)

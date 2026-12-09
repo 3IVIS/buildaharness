@@ -48,11 +48,24 @@ except Exception:  # the exported flow has no harness package
 
 
 class HarnessServiceError(RuntimeError):
-    """The node did not run, or the service's answer cannot be used. The run has failed."""
+    """The node did not run, or the service's answer cannot be used. The run has failed. `code` is the service's error code
+    when it refused the call ("" when it did not answer); `detail` is its message."""
+
+    code: str = ""
+    detail: str = ""
 
 
 class HarnessServiceUnsupported(HarnessServiceError):
-    """Something the node service does not serve (the in-process harness state and process helpers)."""
+    """Something the node service does not serve. Nothing raises it any more (the process helpers and `harness_state` are
+    served); kept so that code that imports it keeps working."""
+
+
+try:  # what the process helpers raise for an unknown concept, as harness.process_concept does
+    from harness.process_concept import ProcessConceptNotFoundError
+except Exception:
+
+    class ProcessConceptNotFoundError(KeyError):  # type: ignore[no-redef]
+        """Raised when a requested concept ID is not registered."""
 
 
 _RUN_ID = re.compile(r"^[A-Za-z0-9._:@-]{1,128}$")
@@ -142,19 +155,23 @@ def harness_run_id(given: str | None = None, create: bool = True) -> str:
 
 
 def _post(path: str, body: dict[str, Any], what: str) -> dict[str, Any]:
+    return _call("POST", path, body, what)
+
+
+def _call(method: str, path: str, body: dict[str, Any] | None, what: str) -> dict[str, Any]:
     url = os.environ.get("NODE_SERVICE_URL", "")
     secret = os.environ.get("NODE_SERVICE_SECRET", "")
     if not url.startswith(("http://", "https://")) or not secret:
         raise HarnessServiceError("NODE_SERVICE_URL and NODE_SERVICE_SECRET are not set: the node service is needed")
     try:
-        data = json.dumps(body).encode()
+        data = None if body is None else json.dumps(body).encode()
     except (TypeError, ValueError) as exc:
         raise HarnessServiceError(f"{what}: the flow state cannot be sent as JSON: {exc}") from exc
     request = urllib.request.Request(
         url.rstrip("/") + path,
         data=data,
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {secret}"},
-        method="POST",
+        method=method,
     )
     try:
         with _OPENER.open(request, timeout=float(os.environ.get("NODE_SERVICE_TIMEOUT_S", "300"))) as response:
@@ -166,9 +183,12 @@ def _post(path: str, body: dict[str, Any], what: str) -> dict[str, Any]:
             detail, code = str(reply.get("message", "")), str(reply.get("code", ""))
         except Exception:
             detail, code = "", ""
-        raise HarnessServiceError(
+        refused = HarnessServiceError(
             f"{what}: the node service refused ({exc.code}{' ' + code if code else ''}) {detail}".strip()
-        ) from exc
+        )
+        refused.code = code
+        refused.detail = detail
+        raise refused from exc
     except (OSError, ValueError) as exc:
         raise HarnessServiceError(
             f"{what}: the node service at NODE_SERVICE_URL={url} cannot be reached or answered unreadably: {exc}. "
@@ -247,22 +267,68 @@ def harness_gate(run_id: str | None, node_id: str) -> None:
     _raise_on_halt(reply, what)
 
 
-# ─── What the node service does not serve ────────────────────────────────────
+# ─── The process helpers and the harness state ───────────────────────────────
+# list_processes, load_process, get_current_step and complete_step of harness/process_tools.py, served by the node service
+# (POST /v1/harness/process); harness_state reads the run (GET /v1/harness/runs/<id>). The run is the one the call belongs
+# to (`harness_run_id`): LangGraph passes the `_harness_run` of its flow state as `run_id`, CrewAI and Microsoft Agent
+# Framework leave it out. A transform node's `fn_ref` calls a function with the flow state as its one argument, so a dict
+# is read as that state (its `_harness_run`, when it has one).
 
 
-def _unsupported(name: str) -> Any:
-    def refuse(*_args: Any, **_kwargs: Any) -> Any:
-        raise HarnessServiceUnsupported(
-            f"{name}() needs the in-process harness state, which the node service does not serve; "
-            "use a process_concept node, or compile the flow with harnessNodes 'local'"
-        )
-
-    refuse.__name__ = name
-    return refuse
+def _run_of(given: Any) -> str:
+    if isinstance(given, dict):  # the flow state, as a fn_ref passes it
+        given = given.get("_harness_run") or None
+    if given is not None and not isinstance(given, str):
+        raise TypeError(f"run_id must be a string (or the flow state), not {type(given).__name__}")
+    return harness_run_id(given)
 
 
-harness_state = _unsupported("harness_state")
-list_processes = _unsupported("list_processes")
-load_process = _unsupported("load_process")
-get_current_step = _unsupported("get_current_step")
-complete_step = _unsupported("complete_step")
+def _process(function: str, run_id: Any = None, **fields: Any) -> Any:
+    what = f"process helper {function}"
+    body: dict[str, Any] = {"protocol": PROTOCOL, "function": function, **fields}
+    if function != "list_processes":
+        body["run_id"] = _run_of(run_id)
+    try:
+        return _post("/v1/harness/process", body, what).get("result")
+    except HarnessServiceError as exc:
+        # what Python raises: ProcessConceptNotFoundError (a KeyError) for an unknown concept, ValueError for a bad step
+        if exc.code == "unknown_concept":
+            raise ProcessConceptNotFoundError(fields.get("concept_id")) from exc
+        if exc.code == "bad_step":
+            raise ValueError(exc.detail or str(exc)) from exc
+        raise
+
+
+def list_processes(_state: Any = None) -> list[dict[str, Any]]:
+    """Summary of every process concept, sorted by id (`id`, `name`, `description`, `step_count`)."""
+    return _process("list_processes")  # type: ignore[no-any-return]
+
+
+def load_process(concept_id: str, run_id: Any = None) -> dict[str, Any]:
+    """Seeds the run's task graph from a concept (once: loading it again changes nothing) and returns
+    `{concept_id, seeded_steps, first_step}`. Raises ProcessConceptNotFoundError for an unknown concept."""
+    return _process("load_process", run_id, concept_id=concept_id)  # type: ignore[no-any-return]
+
+
+def get_current_step(run_id: Any = None) -> dict[str, Any] | None:
+    """The next actionable step of the run's task graph, or None."""
+    return _process("get_current_step", run_id)  # type: ignore[no-any-return]
+
+
+def complete_step(step_id: str, run_id: Any = None) -> dict[str, Any]:
+    """Marks one step COMPLETE and returns `{completed, next_step}`. Raises ValueError for an unknown or finished step."""
+    return _process("complete_step", run_id, step_id=step_id)  # type: ignore[no-any-return]
+
+
+def harness_state(run_id: Any = None) -> dict[str, Any]:
+    """The harness state of the run as JSON-shaped data (`{format, run_id, state: {...}, ...}`): a READ-ONLY SNAPSHOT.
+    In local mode `harness_state()` is the live object, and changing it changes the run; here a change is not sent back.
+    Change the run through the harness nodes or the process helpers."""
+    run = _run_of(run_id)
+    # a run that does not exist yet is made, as the local harness_state makes one
+    _post("/v1/harness/runs", {"protocol": PROTOCOL, "run_id": run}, "harness_state")
+    reply = _call("GET", f"/v1/harness/runs/{run}", None, "harness_state")
+    snapshot = reply.get("run")
+    if not isinstance(snapshot, dict):
+        raise HarnessServiceError("harness_state: the node service gave an answer that cannot be read")
+    return snapshot

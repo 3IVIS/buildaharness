@@ -1587,7 +1587,7 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
 function compileMafIn(input: RawSpec, extraToolImpls: Record<string, MafToolImpl>): CompileResult {
   checkShape(input)
   if (svc.serviceMode()) svc.checkServiceSupported(input)
-  const spec = prepareForCodegen(input)
+  const spec = prepareForCodegen(svc.serviceMode() ? svc.forService(input) : input)
   const warnings: string[] = []
   if (!truthy(get<Node[]>(spec, 'nodes', []))) return { code: `# Empty spec — no nodes to compile.
 `, warnings: [] }

@@ -40,39 +40,49 @@ export function withHarnessMode<T>(requested: unknown, fn: () => T): T {
 
 // ─── What the service does not serve ─────────────────────────────────────────
 
-/** The process helpers of the Python harness (`harness.process_tools`), which the node service does not serve. */
-const UNSERVED = ['list_processes', 'load_process', 'get_current_step', 'complete_step']
-const UNSERVED_REF = new RegExp(`(^|[.:/])(${UNSERVED.join('|')})$|(^|[./@])process_tools([.:/]|$)|(^|[:/.])harness_state$`)
-
-/** Every fn_ref-like string of a spec: a transform's, a join's, a branch condition's, a tool's, a speaker selection's. */
-function* refsOf(spec: Node): Generator<[where: string, ref: string]> {
-  const tools = get<Node>(spec, 'tools', {})
-  if (tools && typeof tools === 'object') {
-    for (const [id, tool] of Object.entries(tools)) if (tool && typeof tool === 'object' && typeof (tool as Node)['tool_ref'] === 'string') yield [`tool '${id}' tool_ref`, (tool as Node)['tool_ref']]
-  }
-  for (const node of get<Node[]>(spec, 'nodes', [])) {
-    if (!node || typeof node !== 'object') continue
-    const at = `node '${String(node['id'])}'`
-    if (typeof node['fn_ref'] === 'string') yield [`${at} fn_ref`, node['fn_ref']]
-    if (typeof node['join_fn_ref'] === 'string') yield [`${at} join_fn_ref`, node['join_fn_ref']]
-    const cfg = node['config']
-    if (cfg && typeof cfg === 'object' && typeof cfg['speaker_selection_fn_ref'] === 'string') yield [`${at} speaker_selection_fn_ref`, cfg['speaker_selection_fn_ref']]
-    for (const branch of Array.isArray(node['branches']) ? node['branches'] : []) {
-      const condition = branch && typeof branch === 'object' ? branch['condition'] : null
-      if (condition && typeof condition === 'object' && typeof condition['fn_ref'] === 'string') yield [`${at} branch condition fn_ref`, condition['fn_ref']]
-    }
-  }
-}
+/**
+ * The process helpers of the Python harness (`harness.process_tools`: list_processes, load_process, get_current_step,
+ * complete_step) are served by the node service. A reference to them (`harness.process_tools:get_current_step`) is
+ * compiled to the client module of the same functions, so the generated code needs no `harness` package for them.
+ */
+export const PROCESS_TOOLS_MODULE = 'harness.process_tools'
+export const CLIENT_MODULE = 'buildaharness_harness_client'
+const REF_KEYS = new Set(['fn_ref', 'join_fn_ref', 'speaker_selection_fn_ref', 'reducer_fn_ref', 'tool_ref'])
 
 /**
  * Compile-time refusal of what the node service cannot do, so that a flow never fails on it half way through a run:
- *  - a fn_ref naming `list_processes`, `load_process`, `get_current_step` or `complete_step` (or `harness.process_tools`, or
- *    `harness_state`): those run on the Python harness state, which does not exist in this mode.
- *  - a harness node that reads its input from a key that is not a string.
+ *  - a harness node that reads its input from a key that is not a string (the API's `input_key` is a string).
+ * (The process helpers and `harness_state` used to be refused here; they are served now.)
  */
 export function checkServiceSupported(spec: Node): void {
   const [first] = unservedFeatures(spec)
   if (first) throw new SpecError(first.message)
+}
+
+/**
+ * The spec a service-mode compile works on: references to `harness.process_tools:<function>` name the client module
+ * instead (the same four functions, served by the node service). The given spec is not changed; a spec with no such
+ * reference is returned as it is.
+ */
+export function forService(spec: Node): Node {
+  let changed = false
+  const walk = (value: unknown, key?: string): unknown => {
+    if (typeof value === 'string') {
+      if (key !== undefined && REF_KEYS.has(key)) {
+        const at = value.lastIndexOf(':')
+        if (at !== -1 && value.slice(0, at) === PROCESS_TOOLS_MODULE) {
+          changed = true
+          return `${CLIENT_MODULE}${value.slice(at)}`
+        }
+      }
+      return value
+    }
+    if (Array.isArray(value)) return value.map((item) => walk(item, key))
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, k)]))
+    return value
+  }
+  const result = walk(spec) as Node
+  return changed ? result : spec
 }
 
 export interface UnservedFeature {
@@ -88,16 +98,6 @@ export interface UnservedFeature {
  */
 export function unservedFeatures(spec: Node): UnservedFeature[] {
   const found: UnservedFeature[] = []
-  for (const [where, ref] of refsOf(spec)) {
-    if (UNSERVED_REF.test(ref)) {
-      found.push({
-        feature: `${where} ${repr(ref)}`,
-        message:
-          `harnessNodes 'service' cannot compile ${where} ${repr(ref)}: the node service does not serve ${UNSERVED.join(', ')} or the Python harness state (harness_state); ` +
-          "use a process_concept node, or compile with harnessNodes 'local'",
-      })
-    }
-  }
   const meta = get<Node>(spec, 'harness_meta', {})
   if (meta && typeof meta === 'object' && 'input_key' in meta && typeof meta['input_key'] !== 'string') {
     found.push({ feature: 'harness_meta.input_key that is not a string', message: `harnessNodes 'service': harness_meta.input_key must be a string, not ${repr(meta['input_key'])}` })

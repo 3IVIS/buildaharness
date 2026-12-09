@@ -146,6 +146,28 @@ const Setting = z
 const Config = z
   .object({
     positive_keys: z.array(Ident).min(1).optional().describe('The positive settings the bad-number check reports, in the order problems are reported. Default: every positive setting, in table order.'),
+    rules: z
+      .array(
+        z
+          .object({
+            when: z.record(Ident, z.union([z.literal(true), z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number(), z.boolean()]))])).describe('Settings and the values that make the rule apply: `true` is a set (truthy) setting, an array is any of those values, anything else is that exact value.'),
+            checks: z
+              .array(
+                z
+                  .object({
+                    if: z.record(Ident, z.union([z.literal(true), z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number(), z.boolean()]))])).optional().describe('Only when these settings have these values (same forms as `when`).'),
+                    missing: z.array(Ident).min(1).describe('The settings that must be set; the message applies when any of them is not.'),
+                    message: z.string().min(1).describe('What is said; `{key}` is replaced by that setting\'s value.'),
+                  })
+                  .strict(),
+              )
+              .min(1),
+          })
+          .strict(),
+      )
+      .min(1)
+      .optional()
+      .describe('Combinations of settings that cannot work, checked in order against the configuration a change would give; the first message wins (the `setting_rules` part).'),
     layers: z
       .object({
         sections: z.array(z.object({ group: Ident, heading: z.string().min(1) }).strict()).min(1).describe('The groups in listing order, each with its heading.'),
@@ -511,6 +533,46 @@ const CustomAction = z
       .enum(['text_create', 'text_save', 'text_undo', 'text_versions', 'text_comment', 'text_comments', 'claim_add', 'claim_check', 'text_suggest', 'text_accept', 'text_reject', 'text_section_versions', 'text_section_undo'])
       .optional()
       .describe('The generator writes the body over the design\'s `texts` (and `claims`): text_create (title, markdown: gives id), text_save (article, markdown, label?: gives version), text_undo (article: gives version, 0 when there is nothing earlier), text_versions and text_comments (article: give lines), text_comment (article, quote, text: gives id), claim_add (article, claim, passage: gives id), claim_check (article: gives lines), text_suggest (article, instruction: gives id of the suggestion the model proposed; needs `ask_and_apply.system`; nothing changes until text_accept), text_accept and text_reject (article, suggestion: give status), text_section_versions (article, heading: gives lines) and text_section_undo (article, heading: gives version, 0 when nothing earlier; both need `texts.versions: per_section`). `article` is the input name unless `texts.name` says another. The action is then not yours to write.'),
+  })
+  .strict()
+
+/** A function the design names: an export of a described part, or of an app module the design declares (`app_modules`). */
+const FnRef = z.union([
+  z.object({ part: z.string().min(1).describe('A part of the catalogue (`parts.article_ops`).'), export: z.string().min(1).describe('One of the part\'s exports (an operation the catalogue describes).') }).strict(),
+  z.object({ module: Ident.describe('An app module of `app_modules`.'), export: z.string().min(1).describe('One of the module\'s declared exports.') }).strict(),
+])
+
+/** One argument of a record operation, in order (the first is the record's id, or the index for an operation that picks one). */
+const RecordOpArg = z
+  .object({
+    name: Ident,
+    type: z.enum(['string', 'number', 'boolean', 'string_list']).describe('`string_list` is a list of texts.'),
+    enum: z.array(z.string().min(1)).min(1).optional().describe('A string argument that is one of these.'),
+    optional: z.boolean().optional().describe('The argument may be left out.'),
+  })
+  .strict()
+
+/**
+ * An operation on a stored record, written as a function reference: `fn` is called as `fn(config)` when `config` is given (a factory, such as
+ * `parts.article_ops` `declaredOp`) and used as it is otherwise; either way it is `(record, ...args) => outcome`. The generator writes a typed
+ * table of them (`src/record-ops.ts`) and the methods over a record store (`createRecordOps`), each taking the record id first, then `args`.
+ */
+const RecordOp = z
+  .object({
+    description: z.string().min(1),
+    fn: FnRef,
+    config: z.record(z.string(), z.unknown()).optional().describe('The data the function is built from (for `declaredOp`: the declared operation).'),
+    context: z.boolean().optional().describe('For a module function: it is a factory of the context (`fn(context)`, or `fn(config, context)` when `config` is given) that gives the operation; the context holds the clock.'),
+    args: z.array(RecordOpArg).optional().describe('What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index). A module function without `args` brings its own argument and result types (it must be generic in the record).'),
+    result: z.enum(['none', 'string', 'number', 'boolean', 'record']).optional().describe('What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record. Not for a module function without `args`.'),
+  })
+  .strict()
+
+/** A hand-written module of the app, declared so that a design can refer to what it exports. Refused by exports. */
+const AppModule = z
+  .object({
+    path: z.string().min(1).describe('Relative to the project, ending `.ts` (`src/app/article-ops.ts`). The generator never writes it.'),
+    exports: z.array(z.string().min(1)).min(1).describe('What the module exports that the design may use.'),
   })
   .strict()
 
@@ -1251,6 +1313,8 @@ export const AppDesign = z
     decisions: z.record(Ident, Decision).optional(),
     actions: z.record(Kebab, Action),
     app_steps: z.record(Ident, AppStep).optional(),
+    app_modules: z.record(Ident, AppModule).optional().describe('Hand-written modules whose exports `record_ops` may call.'),
+    record_ops: z.record(Ident, RecordOp).optional().describe('Operations on a stored record, each a function reference with declared arguments: the generator writes the typed table and the methods (src/record-ops.ts).'),
     custom_actions: z.record(Kebab, CustomAction).optional().describe('Actions written by hand: the generator writes a stub for each that is never overwritten.'),
     cases: z.string().min(1).optional().describe('Folder of behaviour cases, relative to the project.'),
     exports: z.array(AdapterName).optional().describe('The frameworks the author wants exports for. Whether every part supports them is checked when exporting.'),
@@ -1261,6 +1325,8 @@ export const AppDesign = z
 export type AppDesign = z.infer<typeof AppDesign>
 export type DesignSetting = z.infer<typeof Setting>
 export type DesignConfig = z.infer<typeof Config>
+export type DesignRecordOp = z.infer<typeof RecordOp>
+export type DesignAppModule = z.infer<typeof AppModule>
 export type DesignFeature = z.infer<typeof Feature>
 export type DesignFolderPort = z.infer<typeof FolderPort>
 export type DesignExtractorPort = z.infer<typeof ExtractorPort>

@@ -1841,7 +1841,7 @@ export function compileLangGraph(input: RawSpec, options: svc.HarnessOptions = {
 function compileLangGraphIn(input: RawSpec): CompileResult {
   checkShape(input)
   if (svc.serviceMode()) svc.checkServiceSupported(input)
-  const spec = prepareForCodegen(input)
+  const spec = prepareForCodegen(svc.serviceMode() ? svc.forService(input) : input)
   const warnings: string[] = []
   const nodes = get<Node[]>(spec, 'nodes', [])
   const edges = get<any[]>(spec, 'edges', [])

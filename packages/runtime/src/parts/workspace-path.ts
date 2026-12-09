@@ -53,3 +53,11 @@ export async function assertRealPathInWorkspace(backend: FsBackend, workspaceRoo
   const realTarget = await realpathOfNearestExisting(backend, resolvedPath)
   if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}/`)) throw new PathOutsideWorkspaceError(resolvedPath)
 }
+
+/** A workspace file path in one comparable form: relative to the workspace root, no leading "./" or "/". An absolute path inside the workspace and a relative one name the same file. */
+export function workspaceRelative(workspaceRoot: string, requestedPath: string): string {
+  const root = workspaceRoot.replace(/\/+$/, '')
+  let p = requestedPath.trim()
+  if (root && (p === root || p.startsWith(root + '/'))) p = p.slice(root.length)
+  return p.replace(/^(\.\/|\/)+/, '').replace(/\/{2,}/g, '/')
+}

@@ -603,6 +603,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
               <option value="junk_move">junk_move (mail)</option><option value="restore">restore (puts mail back)</option>
             </select>)}
           {section('app_steps', 'App steps', (name) => ({ type: 'addAppStep', name }), 'New app step name')}
+          {section('app_modules', 'App modules', (name) => ({ type: 'addAppModule', name }), 'New app module name')}
+          {section('record_ops', 'Record operations', (name) => ({ type: 'addRecordOp', name }), 'New record operation name')}
           {section('custom_actions', 'Custom actions', (name) => ({ type: 'addCustomAction', name }), 'New custom action name')}
           <LoopsSection state={state} send={send} issues={validation.issues} />
           <MemorySection state={state} send={send} issues={validation.issues} />

@@ -1,0 +1,505 @@
+{
+  "design_version": "0.1",
+  "identity": {
+    "id": "write-ops",
+    "name": "Aielia Write operations",
+    "version": "0.1.0",
+    "envPrefix": "WRITEOPS"
+  },
+  "settings": {},
+  "actions": {},
+  "record_ops": {
+    "setCommentState": {
+      "description": "The writer marks a comment open, addressed or dismissed.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "meta",
+          "comments"
+        ],
+        "set": {
+          "state": {
+            "arg": 1
+          }
+        },
+        "missing": "No comment {id}."
+      },
+      "args": [
+        {
+          "name": "commentId",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "enum": [
+            "open",
+            "addressed",
+            "dismissed"
+          ]
+        }
+      ]
+    },
+    "setScratchpad": {
+      "description": "The scratchpad: the writer's free notes, kept as one block of text.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "set_field",
+        "path": [
+          "meta",
+          "scratchpad"
+        ],
+        "arg": 0
+      },
+      "args": [
+        {
+          "name": "text",
+          "type": "string"
+        }
+      ]
+    },
+    "setSectionPurpose": {
+      "description": "The one-line purpose the outline shows under a section. An empty text removes it.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "meta",
+          "sections"
+        ],
+        "set": {
+          "purpose": {
+            "arg": 1,
+            "blankIsUndefined": true
+          }
+        },
+        "missing": "No section {id}."
+      },
+      "args": [
+        {
+          "name": "sectionId",
+          "type": "string"
+        },
+        {
+          "name": "purpose",
+          "type": "string"
+        }
+      ]
+    },
+    "deleteComment": {
+      "description": "Removes a comment, and takes its id out of what the other comments conflict with.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "remove_item",
+        "list": [
+          "meta",
+          "comments"
+        ],
+        "refs": "conflictsWith"
+      },
+      "args": [
+        {
+          "name": "commentId",
+          "type": "string"
+        }
+      ]
+    },
+    "deleteIdea": {
+      "description": "Removes an idea.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "remove_item",
+        "list": [
+          "meta",
+          "ideas"
+        ]
+      },
+      "args": [
+        {
+          "name": "ideaId",
+          "type": "string"
+        }
+      ]
+    },
+    "confirmClaim": {
+      "description": "The writer confirms a claim (and may change its kind). A confirmed claim is matched first on re-extraction and never dropped silently.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "meta",
+          "claims"
+        ],
+        "missing": "No claim {id}.",
+        "set": {
+          "confirmed": {
+            "value": true
+          },
+          "needsRecheck": {
+            "unset": true
+          },
+          "kind": {
+            "arg": 1,
+            "orItem": "kind"
+          },
+          "author": {
+            "mapItem": "author",
+            "map": {
+              "model": "mixed"
+            }
+          }
+        }
+      },
+      "args": [
+        {
+          "name": "claimId",
+          "type": "string"
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "enum": [
+            "factual",
+            "opinion",
+            "framing"
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "setLookup": {
+      "description": "Keeps the last search for a source of a claim that found none, so the page can say so.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "meta",
+          "claims"
+        ],
+        "set": {
+          "lookup": {
+            "object": {
+              "at": {
+                "now": true
+              },
+              "claimText": {
+                "item": "quote"
+              },
+              "outcome": {
+                "arg": 1
+              },
+              "tried": {
+                "arg": 2
+              }
+            }
+          }
+        }
+      },
+      "args": [
+        {
+          "name": "claimId",
+          "type": "string"
+        },
+        {
+          "name": "outcome",
+          "type": "string",
+          "enum": [
+            "no_results",
+            "none_supported",
+            "unavailable"
+          ]
+        },
+        {
+          "name": "tried",
+          "type": "string_list"
+        }
+      ]
+    },
+    "getVersion": {
+      "description": "One saved version by its index.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "pick_index",
+        "list": [
+          "snapshots"
+        ],
+        "missing": "No version {index}."
+      },
+      "args": [
+        {
+          "name": "index",
+          "type": "number"
+        }
+      ],
+      "result": "record"
+    },
+    "setReview": {
+      "description": "Only the writer clears a section's needs-review (or sets it held or clean).",
+      "fn": {
+        "module": "articleOps",
+        "export": "setReviewOp"
+      },
+      "context": true
+    },
+    "addDependency": {
+      "description": "The writer draws a link between two sections by hand.",
+      "fn": {
+        "module": "articleOps",
+        "export": "addDependencyOp"
+      },
+      "context": true
+    },
+    "confirmDependency": {
+      "description": "Only the writer confirms a proposed link.",
+      "fn": {
+        "module": "articleOps",
+        "export": "confirmDependencyOp"
+      }
+    },
+    "removeDependency": {
+      "description": "Only the writer removes a link.",
+      "fn": {
+        "module": "articleOps",
+        "export": "removeDependencyOp"
+      }
+    },
+    "attachSourceToText": {
+      "description": "Attaches a stored source to the text in a range, creating a claim for that text if there is none.",
+      "fn": {
+        "module": "articleOps",
+        "export": "attachSourceToTextOp"
+      },
+      "context": true
+    },
+    "detachSource": {
+      "description": "The writer removes a source from a claim: the link only, the stored source stays.",
+      "fn": {
+        "module": "articleOps",
+        "export": "detachSourceOp"
+      }
+    },
+    "addIdea": {
+      "description": "Adds an idea, by the writer or by the model.",
+      "fn": {
+        "module": "articleOps",
+        "export": "addIdeaOp"
+      },
+      "context": true
+    },
+    "updateIdea": {
+      "description": "Changes an idea: its text, its section or its state.",
+      "fn": {
+        "module": "articleOps",
+        "export": "updateIdeaOp"
+      }
+    },
+    "appendToScratchpad": {
+      "description": "Adds a block to the end of the scratchpad (a chat answer worth keeping).",
+      "fn": {
+        "module": "articleOps",
+        "export": "appendToScratchpadOp"
+      }
+    },
+    "setBrief": {
+      "description": "Sets what the article is for.",
+      "fn": {
+        "module": "articleOps",
+        "export": "setBriefOp"
+      }
+    },
+    "addComment": {
+      "description": "The writer comments on a quoted stretch of the text.",
+      "fn": {
+        "module": "articleOps",
+        "export": "addCommentOp"
+      },
+      "context": true
+    },
+    "editComment": {
+      "description": "Changes a comment's text or the writer's decision on it.",
+      "fn": {
+        "module": "articleOps",
+        "export": "editCommentOp"
+      }
+    },
+    "editCorrection": {
+      "description": "Changes a correction's note or what it supersedes.",
+      "fn": {
+        "module": "articleOps",
+        "export": "editCorrectionOp"
+      }
+    },
+    "editSource": {
+      "description": "Changes a source's address, note or passage; a new passage replaces the old as the writer's own text.",
+      "fn": {
+        "module": "articleOps",
+        "export": "editSourceOp"
+      },
+      "context": true
+    },
+    "renameVersion": {
+      "description": "Renames a saved version. A published version is frozen, label included.",
+      "fn": {
+        "module": "articleOps",
+        "export": "renameVersionOp"
+      }
+    },
+    "editSuggestion": {
+      "description": "The writer changes the replacement text of a waiting suggestion before accepting it.",
+      "fn": {
+        "module": "articleOps",
+        "export": "editSuggestionOp"
+      }
+    },
+    "rejectSuggestionById": {
+      "description": "The writer turns a waiting suggestion down.",
+      "fn": {
+        "module": "articleOps",
+        "export": "rejectSuggestionByIdOp"
+      }
+    },
+    "attachSource": {
+      "description": "The writer ties a claim to a source with a hand-drawn link, which the assistant can never remove.",
+      "fn": {
+        "module": "articleOps",
+        "export": "attachSourceOp"
+      },
+      "context": true
+    },
+    "acceptSourceChange": {
+      "description": "The writer takes the new text a re-read of a source found.",
+      "fn": {
+        "module": "articleOps",
+        "export": "acceptSourceChangeOp"
+      },
+      "context": true
+    },
+    "history": {
+      "description": "Every version, newest first, each with what changed since the version before it.",
+      "fn": {
+        "module": "articleOps",
+        "export": "historyOp"
+      }
+    },
+    "changeSinceLastVersion": {
+      "description": "What the working article has changed since the latest saved version.",
+      "fn": {
+        "module": "articleOps",
+        "export": "changeSinceLastVersionOp"
+      }
+    },
+    "compareWithCurrent": {
+      "description": "What changed between a stored version and the article now.",
+      "fn": {
+        "module": "articleOps",
+        "export": "compareWithCurrentOp"
+      }
+    },
+    "stageRestore": {
+      "description": "What an approval of restoring a version shows and signs.",
+      "fn": {
+        "module": "articleOps",
+        "export": "stageRestoreOp"
+      }
+    },
+    "addSource": {
+      "description": "Stores a source (a link, a pasted passage, a file or a repository file).",
+      "fn": {
+        "module": "articleOps",
+        "export": "addSourceOp"
+      },
+      "context": true
+    },
+    "attachProposed": {
+      "description": "Ties a claim to a page found by a search with a proposed link.",
+      "fn": {
+        "module": "articleOps",
+        "export": "attachProposedOp"
+      },
+      "context": true
+    },
+    "dropFoundSources": {
+      "description": "Removes sources a run added and the links to them.",
+      "fn": {
+        "module": "articleOps",
+        "export": "dropFoundSourcesOp"
+      }
+    },
+    "saveVersion": {
+      "description": "Saves the article as it is now as a named version.",
+      "fn": {
+        "module": "articleOps",
+        "export": "saveVersionOp"
+      },
+      "context": true
+    },
+    "publish": {
+      "description": "A dated, frozen snapshot of the article, which then counts as published.",
+      "fn": {
+        "module": "articleOps",
+        "export": "publishOp"
+      },
+      "context": true
+    }
+  },
+  "app_modules": {
+    "articleOps": {
+      "path": "src/writer/article-op-functions.ts",
+      "exports": [
+        "setReviewOp",
+        "addDependencyOp",
+        "confirmDependencyOp",
+        "removeDependencyOp",
+        "attachSourceToTextOp",
+        "detachSourceOp",
+        "addIdeaOp",
+        "updateIdeaOp",
+        "appendToScratchpadOp",
+        "setBriefOp",
+        "addCommentOp",
+        "editCommentOp",
+        "editCorrectionOp",
+        "editSourceOp",
+        "renameVersionOp",
+        "editSuggestionOp",
+        "rejectSuggestionByIdOp",
+        "attachSourceOp",
+        "acceptSourceChangeOp",
+        "historyOp",
+        "changeSinceLastVersionOp",
+        "compareWithCurrentOp",
+        "stageRestoreOp",
+        "addSourceOp",
+        "attachProposedOp",
+        "dropFoundSourcesOp",
+        "saveVersionOp",
+        "publishOp"
+      ]
+    }
+  }
+}

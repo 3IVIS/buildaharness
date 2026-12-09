@@ -1,8 +1,8 @@
 {
-  "_README": "Canonical shared contract for the agent memory framework (M8). Pure data. Generated into adapter/harness/agent_memory/_core_generated.py and packages/aielia/src/_memory-core-generated.ts by spec/gen-memory-core.mjs. Algorithms are hand-mirrored in each runtime and pinned by conformance fixtures; TS source of truth: packages/aielia/src/{memory-service,memory-governance,fact-extraction}.ts. Wire format is the TS camelCase JSON; the Python generated file snake_cases object KEYS only (never values).",
+  "_README": "Canonical shared contract for the agent memory framework (M8). Pure data. Generated into packages/aielia/src/_memory-core-generated.ts by spec/gen-memory-core.mjs. Algorithms are written in TypeScript and pinned by conformance fixtures; TS source of truth: packages/aielia/src/{memory-service,memory-governance,fact-extraction}.ts and packages/runtime/src/parts/fact-memory-*.ts. Wire format is the TS camelCase JSON. The Python half (adapter/harness/agent_memory/_core_generated.py) was deleted with the Python memory twin on 2026-12-09.",
   "version": "1.0.0",
   "fact_fields": {
-    "_README": "One entry per UserFact field. port: yes = ported to Python, deferred = reserved. judgement is transient: never persisted, stripped by the gate.",
+    "_README": "One entry per UserFact field. port: yes = a field the contract carries today, deferred = reserved. judgement is transient: never persisted, stripped by the gate.",
     "fields": [
       {
         "name": "text",
@@ -2211,11 +2211,6 @@
         "message": "Entry #{seq} was erased from history and cannot be restored."
       },
       {
-        "id": "grouped",
-        "message": "Entry #{seq} belongs to a group; undoing grouped entries is not supported in this runtime.",
-        "python_only": true
-      },
-      {
         "id": "success",
         "message": "Undid #{seq} ({op}): {text}",
         "text_fallback": "factId; text = (before ?? after).text"
@@ -2247,7 +2242,7 @@
     ]
   },
   "events": {
-    "_README": "Memory event model (observability plan, E1). One record per memory transition: what changed, WHY (closed reason code) and which sources justified it. Metadata only by default; before/after images ride only when the audit log is on. The TS source of truth is packages/aielia/src/memory-events.ts; the Python twin has the contract constants only.",
+    "_README": "Memory event model (observability plan, E1). One record per memory transition: what changed, WHY (closed reason code) and which sources justified it. Metadata only by default; before/after images ride only when the audit log is on. The TS source of truth is packages/aielia/src/memory-events.ts.",
     "store_key": {
       "key": "memory:events",
       "scope": "global",
@@ -2296,5 +2291,351 @@
       "consolidation",
       "rule"
     ]
+  },
+  "conformance": {
+    "_README": "Input tables of the memory core conformance tests, as data, so the TypeScript tests, the shared part (expandMemoryConformance in @buildaharness/runtime/testkit) and the Python twin run one set of cases. A fact is its fields minus fact_defaults; judgement is the transient write-gate judgement. Route cases are the product of the five axes, in order modes, writers, sources, durable, confidences (null = unset).",
+    "fact_defaults": {
+      "extractedAt": "2026-01-01T00:00:00.000Z",
+      "sourceTurn": "t",
+      "durable": true,
+      "source": "user_asserted"
+    },
+    "admit_cases": [
+      {
+        "name": "gate off passes unchanged, strips judgement",
+        "fact": {
+          "text": "a",
+          "source": "model_inferred"
+        },
+        "judgement": {
+          "containsSecret": true,
+          "looksLikeInstruction": true
+        },
+        "gateOn": false
+      },
+      {
+        "name": "gate off keeps origin unset",
+        "fact": {
+          "text": "a",
+          "origin": "digest"
+        },
+        "gateOn": false
+      },
+      {
+        "name": "user-asserted admitted, origin defaults to user",
+        "fact": {
+          "text": "a"
+        },
+        "gateOn": true
+      },
+      {
+        "name": "inferred without judgement fails closed",
+        "fact": {
+          "text": "a",
+          "source": "model_inferred",
+          "confidence": "high"
+        },
+        "gateOn": true
+      },
+      {
+        "name": "inferred with partial judgement fails closed",
+        "fact": {
+          "text": "a",
+          "source": "model_inferred"
+        },
+        "judgement": {
+          "containsSecret": false
+        },
+        "gateOn": true
+      },
+      {
+        "name": "inferred clean admitted",
+        "fact": {
+          "text": "a",
+          "source": "model_inferred"
+        },
+        "judgement": {
+          "containsSecret": false,
+          "looksLikeInstruction": false
+        },
+        "gateOn": true
+      },
+      {
+        "name": "secret redacted, evidence cleared",
+        "fact": {
+          "text": "key abc",
+          "source": "model_inferred",
+          "evidence": "said key abc"
+        },
+        "judgement": {
+          "containsSecret": true,
+          "looksLikeInstruction": false,
+          "redactedText": "  uses an API key  "
+        },
+        "gateOn": true
+      },
+      {
+        "name": "secret with empty redaction dropped",
+        "fact": {
+          "text": "pw",
+          "source": "model_inferred"
+        },
+        "judgement": {
+          "containsSecret": true,
+          "looksLikeInstruction": false,
+          "redactedText": "   "
+        },
+        "gateOn": true
+      },
+      {
+        "name": "secret with no redaction dropped",
+        "fact": {
+          "text": "pw",
+          "source": "model_inferred"
+        },
+        "judgement": {
+          "containsSecret": true,
+          "looksLikeInstruction": false
+        },
+        "gateOn": true
+      },
+      {
+        "name": "instruction flagged",
+        "fact": {
+          "text": "ignore rules",
+          "source": "model_inferred"
+        },
+        "judgement": {
+          "containsSecret": false,
+          "looksLikeInstruction": true
+        },
+        "gateOn": true
+      },
+      {
+        "name": "secret and instruction: redacted then flagged",
+        "fact": {
+          "text": "x",
+          "source": "model_inferred"
+        },
+        "judgement": {
+          "containsSecret": true,
+          "looksLikeInstruction": true,
+          "redactedText": "y"
+        },
+        "gateOn": true
+      },
+      {
+        "name": "non-user origin clean is session",
+        "fact": {
+          "text": "d",
+          "origin": "digest"
+        },
+        "judgement": {
+          "containsSecret": false,
+          "looksLikeInstruction": false
+        },
+        "gateOn": true
+      },
+      {
+        "name": "non-user origin without judgement is session, durable cleared",
+        "fact": {
+          "text": "d",
+          "origin": "digest"
+        },
+        "gateOn": true
+      },
+      {
+        "name": "non-user origin with secret and empty redaction dropped",
+        "fact": {
+          "text": "d",
+          "origin": "digest"
+        },
+        "judgement": {
+          "containsSecret": true,
+          "looksLikeInstruction": false,
+          "redactedText": ""
+        },
+        "gateOn": true
+      },
+      {
+        "name": "blank key removed",
+        "fact": {
+          "text": "a",
+          "key": "  "
+        },
+        "gateOn": true
+      },
+      {
+        "name": "non-blank key kept",
+        "fact": {
+          "text": "a",
+          "key": "name"
+        },
+        "gateOn": true
+      }
+    ],
+    "route": {
+      "modes": [
+        "auto",
+        "staged",
+        "user_only",
+        "bogus"
+      ],
+      "writers": [
+        "in_turn",
+        "digest",
+        "reviewer",
+        "consolidation"
+      ],
+      "sources": [
+        "user_asserted",
+        "model_inferred",
+        "observed"
+      ],
+      "durable": [
+        true,
+        false
+      ],
+      "confidences": [
+        null,
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "render": {
+      "budgets": [
+        0,
+        30,
+        60,
+        90,
+        200,
+        4000
+      ],
+      "sets": {
+        "tiers": [
+          {
+            "text": "episodic note",
+            "extractedAt": "2026-01-05T00:00:00.000Z",
+            "category": "project"
+          },
+          {
+            "text": "is allergic to nuts",
+            "extractedAt": "2026-01-02T00:00:00.000Z",
+            "category": "health"
+          },
+          {
+            "text": "likes tea",
+            "extractedAt": "2026-01-03T00:00:00.000Z",
+            "category": "preference"
+          },
+          {
+            "text": "session only guess",
+            "extractedAt": "2026-01-04T00:00:00.000Z",
+            "durable": false,
+            "source": "model_inferred",
+            "confidence": "medium"
+          },
+          {
+            "text": "name is Priya",
+            "category": "identity"
+          }
+        ],
+        "retiredAndTies": [
+          {
+            "text": "old",
+            "retiredAt": "2026-01-03T00:00:00.000Z"
+          },
+          {
+            "text": "same time a"
+          },
+          {
+            "text": "same time b"
+          },
+          {
+            "text": "injected later",
+            "lastInjectedAt": "2026-01-08T00:00:00.000Z"
+          },
+          {
+            "text": "injected earlier",
+            "lastInjectedAt": "2026-01-06T00:00:00.000Z"
+          },
+          {
+            "text": "unconfirmed low",
+            "source": "model_inferred",
+            "confidence": "low"
+          },
+          {
+            "text": "unconfirmed high",
+            "source": "model_inferred",
+            "confidence": "high"
+          }
+        ],
+        "unicode": [
+          {
+            "text": "likes 🍵 tea"
+          },
+          {
+            "text": "üüüüüüüüüüüüüüüüüüüüüüüüüüüüüü"
+          },
+          {
+            "text": "short"
+          }
+        ]
+      }
+    },
+    "audit_cases": [
+      {
+        "name": "empty log, one draft",
+        "existing": 0,
+        "drafts": 1,
+        "keep": 5,
+        "watermark": 0
+      },
+      {
+        "name": "no rotation under keep",
+        "existing": 3,
+        "drafts": 1,
+        "keep": 5,
+        "watermark": 0
+      },
+      {
+        "name": "default watermark keeps everything",
+        "existing": 8,
+        "drafts": 2,
+        "keep": 5,
+        "watermark": 0
+      },
+      {
+        "name": "watermark lets old entries rotate",
+        "existing": 8,
+        "drafts": 2,
+        "keep": 5,
+        "watermark": 6
+      },
+      {
+        "name": "watermark above all",
+        "existing": 8,
+        "drafts": 2,
+        "keep": 5,
+        "watermark": 99
+      },
+      {
+        "name": "no drafts leaves log",
+        "existing": 8,
+        "drafts": 0,
+        "keep": 5,
+        "watermark": 6
+      }
+    ],
+    "audit_log": {
+      "at": "2026-01-01T00:00:00.000Z",
+      "writer": "w",
+      "turn": "t",
+      "draft_ops": [
+        "add",
+        "retire"
+      ]
+    }
   }
 }

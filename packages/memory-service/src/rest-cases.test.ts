@@ -1,6 +1,6 @@
 // @vitest-environment node
-// Runs spec/memory-rest-cases.json against the TypeScript handler (no network: the Hono app's fetch is called directly). The Python router runs
-// the same file in adapter/tests/test_memory_rest_cases.py; every case passing on both is the proof of replacement.
+// Runs spec/memory-rest-cases.json against the TypeScript handler (no network: the Hono app's fetch is called directly). The Python proxy runs
+// the same file against the built service in adapter/tests/test_memory_proxy.py.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'

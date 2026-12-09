@@ -1,5 +1,5 @@
-// The runner of the language-neutral REST case file (spec/memory-rest-cases.json). The Python twin of this file is
-// adapter/tests/test_memory_rest_cases.py; the two must stay equivalent (same expansions, same matchers). A runner needs a `CaseDriver`:
+// The runner of the language-neutral REST case file (spec/memory-rest-cases.json). The Python runner of this file is
+// adapter/tests/test_memory_rest_cases.py (it drives the FastAPI proxy); the two must stay equivalent (same expansions, same matchers). A runner needs a `CaseDriver`:
 // something that starts a fresh service with a case's environment flags and sends one request as a named actor. It knows nothing about Hono,
 // so the same runner can drive the TypeScript handler directly, a server over the network or (with a Python driver) the FastAPI app.
 
@@ -40,7 +40,7 @@ export interface CaseStep {
   query?: Record<string, unknown>
   body?: unknown
   rawBody?: string
-  expect?: StepExpect & { python?: StepExpect; typescript?: StepExpect }
+  expect?: StepExpect
   save?: Record<string, string>
   parallel?: CaseStep[]
 }
@@ -146,8 +146,7 @@ async function sendStep(session: CaseSession, step: CaseStep, saved: Saved): Pro
   if (step.rawBody !== undefined) request.rawBody = step.rawBody
   else if (step.body !== undefined) request.body = expand(step.body, saved)
   const res = await session.send(step.as ?? null, request)
-  const full = step.expect as NonNullable<CaseStep['expect']>
-  const expect = (full.typescript ?? full) as StepExpect // a divergence case has one expectation per runner
+  const expect = step.expect as StepExpect
   const allowed = Array.isArray(expect.status) ? expect.status : [expect.status]
   const errors: string[] = []
   if (!allowed.includes(res.status)) errors.push(`status ${res.status} not in ${show(allowed)}: ${res.text.slice(0, 300)}`)

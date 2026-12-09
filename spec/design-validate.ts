@@ -35,6 +35,8 @@ export interface CataloguePart {
   support?: Record<string, string>
   /** The reviewed code templates a generator has for the part. A part with none cannot be used in a design. */
   codegen?: CodegenEntry[]
+  /** Where the part's code is imported from and what it exports. */
+  implementation?: { import: string; exports: string[] }
 }
 
 /** One code template of a part (`PartCodegen` of @buildaharness/nodes). */
@@ -286,6 +288,8 @@ class Checker {
     this.decisions()
     this.appSteps()
     this.customActions()
+    this.appModules()
+    this.recordOps()
     this.claims()
     this.askAndApply()
     this.readTools()
@@ -315,6 +319,7 @@ class Checker {
       ['decisions', Object.keys(this.d.decisions ?? {})],
       ['app_steps', Object.keys(this.d.app_steps ?? {})],
       ['custom_actions', Object.keys(this.d.custom_actions ?? {})],
+      ['record_ops', Object.keys(this.d.record_ops ?? {})],
       ['loops', Object.keys(this.d.loops ?? {})],
       ['turn', Object.keys(this.d.turn ?? {})],
     ]
@@ -986,6 +991,17 @@ class Checker {
       if (!s) this.bad(`config.positive_keys[${i}]`, `"${key}" is not a setting`)
       else if (s.type !== 'positive') this.bad(`config.positive_keys[${i}]`, `"${key}" is a ${s.type} setting, not a positive number`)
     })
+    const known = (at: string, keys: string[]): void => {
+      for (const key of keys) if (!this.d.settings[key]) this.bad(at, `"${key}" is not a setting`)
+    }
+    c.rules?.forEach((rule, i) => {
+      known(`config.rules[${i}].when`, Object.keys(rule.when))
+      rule.checks.forEach((check, j) => {
+        known(`config.rules[${i}].checks[${j}].if`, Object.keys(check.if ?? {}))
+        known(`config.rules[${i}].checks[${j}].missing`, [...check.missing])
+        for (const ref of check.message.matchAll(/\{(\w+)\}/g)) known(`config.rules[${i}].checks[${j}].message`, [ref[1]!])
+      })
+    })
     const layers = c.layers
     if (!layers) return
     const groups = new Set<string>()
@@ -1467,6 +1483,129 @@ class Checker {
     }
   }
 
+  private appModules(): void {
+    const seen = new Map<string, string>()
+    for (const [name, m] of Object.entries(this.d.app_modules ?? {})) {
+      const at = `app_modules.${name}`
+      if (!/^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.ts$/.test(m.path) || m.path.split('/').some((x) => x === '..' || x === '.' || x === '')) this.bad(`${at}.path`, `"${m.path}" must be a path inside the project that ends .ts (no "..")`)
+      else if (m.path.endsWith('.d.ts') || m.path.endsWith('.test.ts')) this.bad(`${at}.path`, 'must be a module of the app, not a declaration or a test')
+      const other = seen.get(m.path)
+      if (other) this.bad(`${at}.path`, `is also the path of "${other}"`)
+      seen.set(m.path, name)
+      for (const e of m.exports) if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(e)) this.bad(`${at}.exports`, `"${e}" is not a name a module can export`)
+      if (new Set(m.exports).size !== m.exports.length) this.bad(`${at}.exports`, 'names an export twice')
+    }
+  }
+
+  /** Each operation names a function that exists (an export of a described part or of a declared module) and a shape that function can be called with. */
+  private recordOps(): void {
+    for (const [name, op] of Object.entries(this.d.record_ops ?? {})) {
+      const at = `record_ops.${name}`
+      if (this.d.actions[name] || this.d.custom_actions?.[name]) this.bad(at, `"${name}" is also an action: use another name`)
+      const args = op.args ?? []
+      const seen = new Set<string>()
+      args.forEach((a, i) => {
+        if (seen.has(a.name)) this.bad(`${at}.args[${i}].name`, `"${a.name}" is named twice`)
+        seen.add(a.name)
+        if (a.enum && a.type !== 'string') this.bad(`${at}.args[${i}].enum`, 'only a text argument can be one of a list')
+        const later = args.slice(0, i).some((b) => b.optional)
+        if (later && !a.optional) this.bad(`${at}.args[${i}].optional`, 'an argument after an optional one must be optional too')
+      })
+      if ('part' in op.fn) {
+        const part = this.part(op.fn.part)
+        if (!part) {
+          this.bad(`${at}.fn.part`, `the part descriptions have no "${op.fn.part}"`)
+          continue
+        }
+        const exported = part.operations.some((o) => o.export === op.fn.export) && (part.implementation?.exports ?? []).includes(op.fn.export)
+        if (!exported) this.bad(`${at}.fn.export`, `"${op.fn.export}" is not an export of ${op.fn.part} (${part.operations.map((o) => o.export).join(', ') || 'none'})`)
+        if (op.fn.export === 'declaredOp' && op.fn.part === 'parts.article_ops') this.declaredRecordOp(at, op)
+        else if (op.fn.part === 'parts.article_ops' && ['createRecordOps', 'saves', 'gives'].includes(op.fn.export)) this.bad(`${at}.fn.export`, `"${op.fn.export}" builds the methods or an outcome: it is not an operation of the table (use declaredOp, or an app module's function)`)
+      } else {
+        const m = this.d.app_modules?.[op.fn.module]
+        if (!m) this.bad(`${at}.fn.module`, `"${op.fn.module}" is not in app_modules`)
+        else if (!m.exports.includes(op.fn.export)) this.bad(`${at}.fn.export`, `"${op.fn.export}" is not an export of "${op.fn.module}" (${m.exports.join(', ')})`)
+        if (op.args === undefined && op.result !== undefined) this.bad(`${at}.result`, 'a module function without `args` brings its own result type: leave `result` out, or declare `args`')
+      }
+      if (op.context && !('module' in op.fn)) this.bad(`${at}.context`, 'only a function of an app module can be a factory of the context')
+      if (op.config !== undefined && !(('part' in op.fn) && op.fn.export === 'declaredOp') && !('module' in op.fn)) this.bad(`${at}.config`, `"${op.fn.export}" takes no config`)
+    }
+  }
+
+  /** `declaredOp` is built from a declared operation: its kind, where it works and which arguments it reads must fit the arguments the design declares. */
+  private declaredRecordOp(at: string, op: NonNullable<AppDesignType['record_ops']>[string]): void {
+    const spec = op.config as Record<string, unknown> | undefined
+    if (!spec) return this.bad(`${at}.config`, '`declaredOp` is built from a declared operation: `config` is needed')
+    const args = op.args ?? []
+    const kinds = ['set_field', 'patch_item', 'remove_item', 'pick_index']
+    const kind = spec.kind
+    if (typeof kind !== 'string' || !kinds.includes(kind)) return this.bad(`${at}.config.kind`, `must be one of ${kinds.join(', ')}`)
+    const allowed: Record<string, string[]> = { set_field: ['kind', 'path', 'arg'], patch_item: ['kind', 'list', 'set', 'missing'], remove_item: ['kind', 'list', 'refs'], pick_index: ['kind', 'list', 'missing'] }
+    for (const k of Object.keys(spec)) if (!allowed[kind]!.includes(k)) this.bad(`${at}.config.${k}`, `${kind} does not read "${k}"`)
+    const pathOf = (key: 'path' | 'list'): void => {
+      const v = spec[key]
+      if (!Array.isArray(v) || v.length === 0 || !v.every((x) => typeof x === 'string' && x !== '')) this.bad(`${at}.config.${key}`, 'must be a list of keys from the record down (`["meta", "comments"]`)')
+    }
+    const argIndex = (v: unknown, where: string): void => {
+      if (!Number.isInteger(v) || (v as number) < 0) return this.bad(where, 'must be the position of an argument (0, 1, ...)')
+      if ((v as number) >= args.length) this.bad(where, `argument ${v} is not declared: the operation declares ${args.length}`)
+    }
+    const first = args[0]
+    if (kind !== 'set_field' && first?.optional) this.bad(`${at}.args[0].optional`, 'the first argument (the id or index) is needed')
+    if (kind === 'set_field') {
+      pathOf('path')
+      argIndex(spec.arg, `${at}.config.arg`)
+    } else {
+      pathOf('list')
+      if (!first) this.bad(`${at}.args`, `${kind} reads the id (or the index) as the first argument: declare it`)
+      else if (kind === 'pick_index' ? first.type !== 'number' : first.type !== 'string') this.bad(`${at}.args[0].type`, `${kind} reads its first argument as ${kind === 'pick_index' ? 'a number (the index)' : 'text (the id)'}`)
+      if (kind === 'pick_index' && typeof spec.missing !== 'string') this.bad(`${at}.config.missing`, 'pick_index needs the text of the failure (`{index}` is replaced)')
+      if (kind === 'patch_item' && spec.missing !== undefined && typeof spec.missing !== 'string') this.bad(`${at}.config.missing`, 'must be text')
+      if (kind === 'remove_item' && spec.refs !== undefined && typeof spec.refs !== 'string') this.bad(`${at}.config.refs`, 'must be the name of a field')
+    }
+    if (kind === 'patch_item') {
+      const set = spec.set
+      if (typeof set !== 'object' || set === null || Array.isArray(set) || Object.keys(set).length === 0) this.bad(`${at}.config.set`, 'must name the fields to change')
+      else for (const [field, source] of Object.entries(set)) this.fieldSource(`${at}.config.set.${field}`, source, args.length)
+    }
+    const result = op.result ?? 'none'
+    if (kind === 'pick_index' && result !== 'record') this.bad(`${at}.result`, 'pick_index gives the entry it picked: `result` must be `record`')
+    if (kind !== 'pick_index' && result !== 'none') this.bad(`${at}.result`, `${kind} saves and gives nothing: \`result\` must be \`none\``)
+  }
+
+  private fieldSource(at: string, source: unknown, argCount: number): void {
+    if (typeof source !== 'object' || source === null || Array.isArray(source)) return this.bad(at, 'must be one of: { arg }, { value }, { unset: true }, { now: true }, { item }, { mapItem, map }, { object }')
+    const o = source as Record<string, unknown>
+    const keys = Object.keys(o)
+    const only = (...allowed: string[]): void => {
+      for (const k of keys) if (!allowed.includes(k)) this.bad(`${at}.${k}`, `is not read here (allowed: ${allowed.join(', ')})`)
+    }
+    if ('arg' in o) {
+      only('arg', 'blankIsUndefined', 'orItem')
+      if (!Number.isInteger(o.arg) || (o.arg as number) < 0 || (o.arg as number) >= argCount) this.bad(`${at}.arg`, `must be the position of a declared argument (the operation declares ${argCount})`)
+    } else if ('value' in o) only('value')
+    else if ('unset' in o) {
+      only('unset')
+      if (o.unset !== true) this.bad(`${at}.unset`, 'must be true')
+    }
+    else if ('now' in o) {
+      only('now')
+      if (o.now !== true) this.bad(`${at}.now`, 'must be true')
+    } else if ('item' in o) {
+      only('item')
+      if (typeof o.item !== 'string') this.bad(`${at}.item`, 'must be a field name')
+    } else if ('mapItem' in o) {
+      only('mapItem', 'map')
+      if (typeof o.mapItem !== 'string') this.bad(`${at}.mapItem`, 'must be a field name')
+      if (typeof o.map !== 'object' || o.map === null || Array.isArray(o.map)) this.bad(`${at}.map`, 'must be a map of values')
+    } else if ('object' in o) {
+      only('object')
+      const inner = o.object
+      if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) this.bad(`${at}.object`, 'must name the fields')
+      else for (const [k, v] of Object.entries(inner)) this.fieldSource(`${at}.object.${k}`, v, argCount)
+    } else this.bad(at, 'must be one of: { arg }, { value }, { unset: true }, { now: true }, { item }, { mapItem, map }, { object }')
+  }
+
   /** What a generated body takes and gives: the names and types the body reads, so a design that renames one is told. */
   private customBody(name: string, action: NonNullable<AppDesignType["custom_actions"]>[string]): void {
     const at = `custom_actions.${name}`
@@ -1923,6 +2062,8 @@ class Checker {
     if (this.d.config) this.bad('config', 'exports do not carry the typed settings table or the layer rows: they are for the generated project')
     for (const [name, s] of Object.entries(this.d.settings)) for (const field of ['env_exact', 'build_env', 'build_env_display_only', 'read_only', 'choices_error', 'hooks', 'json'] as const) if (field === 'json' ? s.type === 'json' : s[field] !== undefined) this.bad(field === 'json' ? `settings.${name}.type` : `settings.${name}.${field}`, 'exports do not carry this: it is for the generated project')
     if (this.d.features) this.bad('features', 'exports do not carry features: an exported flow has no settings of its own to switch them with. Remove `features` (and `needs_features`) to export, or use the generated project')
+    for (const name of Object.keys(this.d.app_modules ?? {})) this.bad(`app_modules.${name}`, 'exports refuse a hand-written module: an export is made from the design alone, and would lack it')
+    for (const [name, op] of Object.entries(this.d.record_ops ?? {})) if ('module' in op.fn) this.bad(`record_ops.${name}.fn`, 'exports refuse a function of a hand-written module: an export is made from the design alone, and would lack it')
     if (Object.keys(this.d.app_steps ?? {}).length) this.bad('app_steps', 'exports refuse a hand-written step: an export is made from the design alone, and would lack it')
     for (const name of Object.keys(this.d.custom_actions ?? {})) this.bad(`custom_actions.${name}`, 'exports refuse a hand-written action: an export is made from the design alone, and would lack its body')
     const used: [string, string][] = []

@@ -19,6 +19,7 @@ import {
   startupProblem,
   createLazyPrompt,
   narrowPlanNodes,
+  emailSenderFor,
   type SessionState,
   type ILLMClient,
   type TokenUsage,
@@ -127,26 +128,11 @@ const defaultNonInteractiveApprovalMode = resolveNonInteractiveApprovalMode(proc
 const defaultBackend = createNodeFsBackend()
 
 /**
- * Builds the SendEmail transport for an approved `send_email` action, or undefined when email
- * isn't fully configured (validateConfig already rejects `enableEmail` without a usable transport,
- * so in practice this only returns undefined when `enableEmail` is off). The model never reaches
- * this — it only ever proposes; delivery happens here after approval.
+ * Builds the SendEmail transport for an approved `send_email` action, or undefined when email isn't fully configured (validateConfig already rejects
+ * `enableEmail` without a usable transport). The model never reaches this: it only proposes; delivery happens here after approval. Which transport
+ * the settings name is the shared `emailSenderFor`; the two transports are this surface's.
  */
-function buildEmailSender(config: AssistantConfig): SendEmail | undefined {
-  if (!config.enableEmail || !config.emailFrom) return undefined
-  if (config.emailProvider === 'smtp' && config.smtpHost && config.smtpPort) {
-    return createSmtpSender({
-      host: config.smtpHost,
-      port: config.smtpPort,
-      auth: config.smtpUser && config.smtpPass ? { user: config.smtpUser, pass: config.smtpPass } : undefined,
-      from: config.emailFrom,
-    })
-  }
-  if (config.emailProvider === 'resend' && config.resendApiKey) {
-    return createResendSender({ apiKey: config.resendApiKey, from: config.emailFrom })
-  }
-  return undefined
-}
+const buildEmailSender = (config: AssistantConfig): SendEmail | undefined => emailSenderFor<SendEmail>(config, { smtp: createSmtpSender, resend: createResendSender })
 
 /**
  * Picks the ILLMClient for config.llmBackend. The switch over the five backends is the shared

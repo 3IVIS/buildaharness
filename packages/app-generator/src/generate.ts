@@ -7,6 +7,7 @@ import { validateDesign, type PartCatalogue } from '@buildaharness/flow-spec/des
 import { parseCase } from '@buildaharness/runtime/testkit'
 import { approvalsFile, appFile, identityFile, judgementFile, modelFile, moveFile, portsFile, settingsFile } from './emit-core.js'
 import { compileCustom } from './emit-custom.js'
+import { recordOpsFiles } from './emit-record-ops.js'
 import { configFiles } from './emit-config.js'
 import { featuresFile } from './emit-features.js'
 import { mailboxesFile, mailboxPorts } from './emit-mailbox.js'
@@ -181,6 +182,11 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   at = 'texts'
   for (const f of textsFiles(d, header)) add(f.path, f.content)
   for (const f of writePartFiles(d, header)) add(f.path, f.content)
+  at = 'record_ops'
+  for (const f of recordOpsFiles(d, header, catalogue)) {
+    add(f.path, f.content)
+    if (f.yours) files[files.length - 1]!.yours = true
+  }
   at = 'turn'
   for (const f of turnFiles(d, header)) add(f.path, f.content)
   at = 'judges'

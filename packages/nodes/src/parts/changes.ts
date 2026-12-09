@@ -86,8 +86,9 @@ export const changeParts = [
     description: 'Keeps a path inside a workspace folder, as text and after following links.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['resolveInWorkspace', 'assertRealPathInWorkspace', 'PathOutsideWorkspaceError'] },
+    implementation: { import: RUNTIME, exports: ['resolveInWorkspace', 'assertRealPathInWorkspace', 'PathOutsideWorkspaceError', 'workspaceRelative'] },
     operations: [
+      { export: 'workspaceRelative', description: 'A path in one comparable form: relative to the root, no leading ./ or /.', input: obj({ workspaceRoot: str, requestedPath: str }, ['workspaceRoot', 'requestedPath']), code: [], output: str },
       { export: 'resolveInWorkspace', description: 'Resolve against the root.', input: obj({ workspaceRoot: str, requestedPath: str }, ['workspaceRoot', 'requestedPath']), code: [], output: str },
       { export: 'assertRealPathInWorkspace', description: 'Check where links lead.', input: obj({ workspaceRoot: str, resolvedPath: str }, ['workspaceRoot', 'resolvedPath']), code: [code('backend', 'Files.', 'FsBackend')] },
     ],

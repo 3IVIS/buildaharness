@@ -75,9 +75,9 @@ def harness_nodes_mode(requested: str | None = None) -> str:
 
 
 def unserved_features(spec: dict) -> list[str]:
-    """What the flow uses that service mode refuses to compile (``list_processes``, ``load_process``,
-    ``get_current_step``, ``complete_step``, the Python harness state, a non-string ``input_key``); empty when the flow
-    compiles in service mode. Asked of the compiler itself (``check_service``), so there is one list."""
+    """What the flow uses that service mode refuses to compile (a non-string ``input_key``; the process helpers and
+    ``harness_state`` are served since 2026-12-10); empty when the flow compiles in service mode. Asked of the
+    compiler itself (``check_service``), so there is one list."""
     reply = _run({"check_service": True, "spec": spec}, _TIMEOUT_S)
     if not reply.get("ok"):
         raise CompilerError(reply.get("detail", "the compiler could not check the flow"))

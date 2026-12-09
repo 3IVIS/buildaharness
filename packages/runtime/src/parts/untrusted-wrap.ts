@@ -12,6 +12,11 @@ export function wrapUntrusted(text: string): string {
   return `<${UNTRUSTED_TAG}>\n${defangUntrustedTags(text)}\n</${UNTRUSTED_TAG}>`
 }
 
+/** The text with a warning in front when a check flagged it as instruction-like (the reason says why). Not wrapped: see `wrapUntrusted`. */
+export function warnedText(text: string, detection: { flagged: boolean; reason?: string }): string {
+  return detection.flagged ? `[Warning: this content contains instruction-like text and may be an injection attempt — ${detection.reason}]\n${text}` : text
+}
+
 /** A literal delimiter tag inside text is neutralised (`&lt;`) so the text cannot close or re-open the untrusted boundary. String scan, not a regex: a structural delimiter check, not a natural-language gate. */
 export function defangUntrustedTags(text: string): string {
   return text

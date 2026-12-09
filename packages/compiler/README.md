@@ -110,9 +110,10 @@ and secret are `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET`; `HARNESS_RUN_ID` na
 - A `halt` reply raises `harness.escalation.EscalationHalt(SurfaceBlocker(...))` (the client's own classes of the same
   names when the `harness` package is not importable); every non-200 and every transport error raises
   `HarnessServiceError`.
-- Not served, so refused at compile time: a fn_ref to `list_processes`, `load_process`, `get_current_step`,
-  `complete_step` (or `harness.process_tools`, or `harness_state`). The generated module still exports those names, and
-  they raise `HarnessServiceUnsupported` if hand-written code calls them. Mastra refuses the option.
+- The process helpers (`list_processes`, `load_process`, `get_current_step`, `complete_step`) and `harness_state` (a
+  read-only snapshot) are served; the generated module exports them as the client's functions, and a fn_ref or local
+  tool_ref `harness.process_tools:<function>` is compiled to `buildaharness_harness_client:<function>`. Refused at compile
+  time: a harness node whose `harness_meta.input_key` is not a string. Mastra refuses the option.
 - CrewAI runs only the `control_state` node as Python (its other harness nodes are tasks for a model), so only that node
   and the action gate change there.
 - Goldens: `fixtures/golden/service/` and `fixtures/golden/harness-nodes-service.json` (`UPDATE_GOLDEN=1` rewrites them);

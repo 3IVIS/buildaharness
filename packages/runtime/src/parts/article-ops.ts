@@ -47,6 +47,36 @@ export function createRecordOps<B, T extends { [name: string]: (record: B, ...ar
   return methods as RecordOps<B, T>
 }
 
+// ----------------------------------------------------------------------------- functions written by hand, for any record
+
+/**
+ * The entry a hand-written function makes in a table over the record `B`: the function's own arguments and result, with `B` where the function is
+ * generic in the record (`<R extends Article>(record: R, ...) => OpOutcome<R, X>`). The type is read from the function, so nothing is declared twice.
+ */
+export type OpOf<B, F> = F extends (record: never, ...args: infer A) => infer O
+  ? (record: B, ...args: A) => OpOutcome<B, Awaited<O> extends OpOutcome<any, infer R> ? R : never> | Promise<OpOutcome<B, Awaited<O> extends OpOutcome<any, infer R> ? R : never>>
+  : never
+
+/** Puts a hand-written function, generic in the record, in a table over `B`: `moduleOp<B>()(fn)`. Changes nothing at run time. */
+export function moduleOp<B>(): <F extends (record: never, ...args: never[]) => unknown>(fn: F) => OpOf<B, F> {
+  return (fn) => fn as never
+}
+
+/**
+ * The outcome of a change that checks itself: when `r` is not ok it is given as the result and nothing is saved; when ok, the record with `path`
+ * replaced is saved (by default the `meta` field of `r`; `value` says otherwise) and `result` (default `{ ok: true }`) is given.
+ */
+export function checkedChange<B, X extends { ok: boolean }, S = { ok: true }>(
+  record: B,
+  path: RecordPath,
+  r: X,
+  take: { value?: (ok: Extract<X, { ok: true }>) => unknown; result?: (ok: Extract<X, { ok: true }>) => S } = {},
+): OpOutcome<B, Exclude<X, { ok: true }> | S> {
+  if (!r.ok) return gives(r as Exclude<X, { ok: true }>) as OpOutcome<B, Exclude<X, { ok: true }> | S>
+  const ok = r as Extract<X, { ok: true }>
+  return saves(writePath(record, path, take.value ? take.value(ok) : (r as Record<string, unknown>)[path[path.length - 1]!]), (take.result ? take.result(ok) : { ok: true }) as S)
+}
+
 // ----------------------------------------------------------------------------- operations declared as data
 
 /** Where in the record something lives: a list of keys from the record down (`['meta', 'comments']`). */
@@ -54,12 +84,13 @@ export type RecordPath = readonly string[]
 
 /**
  * Where one field's value comes from: the operation's argument at `arg` (`blankIsUndefined` trims a text to undefined when blank; `orItem` falls back to the
- * item's own field when the argument is undefined), a fixed `value`, the time now, the item's own field, the item's field looked up in a small map (itself when
+ * item's own field when the argument is undefined), a fixed `value`, `unset` (undefined, which is not a JSON value), the time now, the item's own field, the item's field looked up in a small map (itself when
  * not in the map), or an object of such sources.
  */
 export type FieldSource =
   | { arg: number; blankIsUndefined?: boolean; orItem?: string }
   | { value: unknown }
+  | { unset: true }
   | { now: true }
   | { item: string }
   | { mapItem: string; map: Record<string, unknown> }
@@ -99,6 +130,7 @@ function writePath<B>(root: B, path: RecordPath, value: unknown): B {
 
 function fieldValue(source: FieldSource, args: unknown[], item: Record<string, unknown>, ctx: DeclaredOpContext): unknown {
   if ('value' in source) return source.value
+  if ('unset' in source) return undefined
   if ('now' in source) return (ctx.now ?? (() => new Date().toISOString()))()
   if ('item' in source) return item[source.item]
   if ('mapItem' in source) {

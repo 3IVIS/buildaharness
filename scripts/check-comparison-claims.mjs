@@ -123,7 +123,7 @@ export const CLAIMS = [
     expected: true, // F2(a) — send_email; flip to false only if action-tools.ts is removed
     resolve: () =>
       sourceHas("name:\\s*['\\\"]send_email['\\\"]") &&
-      fileHas('packages/aielia/src/file-tools.ts', /kind: 'email'/),
+      fileHas('packages/runtime/src/parts/chat-action-tools.ts', /kind: 'email'/), // the staging moved from file-tools.ts to the shared part (group 105)
   },
   {
     id: 'os_level_shell_sandbox',

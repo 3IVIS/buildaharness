@@ -1,0 +1,12 @@
+{ "case_version": "0.1", "name": "list then read",
+  "files": { "dune.txt": "Sandworms. Loved it.", "emma.txt": "Matchmaking." },
+  "model": [
+    { "when": { "system": "Decide what the message asks for" }, "reply": { "json": { "intent": "books", "riskLevel": "LOW", "riskReason": "test", "requiresApproval": false } } },
+    { "when": { "system": "You help a person with their reading list", "afterTool": false }, "reply": { "toolCalls": [ { "id": "c1", "name": "list_books", "input": {} } ] } },
+    { "when": { "system": "You help a person with their reading list", "afterTool": true },
+      "replies": [ { "toolCalls": [ { "id": "c2", "name": "read_book", "input": { "name": "dune.txt" } } ] }, "You loved Dune." ] }
+  ],
+  "steps": [ { "run": "ask", "input": { "message": "what did I think of Dune?" } } ],
+  "expect": { "outcomes": [ { "status": "ok", "reply": "You loved Dune.", "risk": "LOW", "approvalRequired": "false" } ],
+    "toolResults": [ "Sandworms. Loved it." ],
+    "files": { "dune.txt": "Sandworms. Loved it.", "emma.txt": "Matchmaking." } } }

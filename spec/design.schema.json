@@ -231,6 +231,117 @@
               "minItems": 1,
               "description": "The positive settings the bad-number check reports, in the order problems are reported. Default: every positive setting, in table order."
             },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "description": "Settings and the values that make the rule apply: `true` is a set (truthy) setting, an array is any of those values, anything else is that exact value."
+                  },
+                  "checks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "if": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "boolean",
+                                "const": true
+                              },
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean"
+                                  ]
+                                }
+                              }
+                            ]
+                          },
+                          "propertyNames": {
+                            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                          },
+                          "description": "Only when these settings have these values (same forms as `when`)."
+                        },
+                        "missing": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                          },
+                          "minItems": 1,
+                          "description": "The settings that must be set; the message applies when any of them is not."
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "What is said; `{key}` is replaced by that setting's value."
+                        }
+                      },
+                      "required": [
+                        "missing",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "when",
+                  "checks"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "description": "Combinations of settings that cannot work, checked in order against the configuration a change would give; the first message wins (the `setting_rules` part)."
+            },
             "layers": {
               "type": "object",
               "properties": {
@@ -8506,6 +8617,163 @@
           "propertyNames": {
             "pattern": "^[a-z][a-zA-Z0-9_]*$"
           }
+        },
+        "app_modules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Relative to the project, ending `.ts` (`src/app/article-ops.ts`). The generator never writes it."
+              },
+              "exports": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "description": "What the module exports that the design may use."
+              }
+            },
+            "required": [
+              "path",
+              "exports"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+          },
+          "description": "Hand-written modules whose exports `record_ops` may call."
+        },
+        "record_ops": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "fn": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A part of the catalogue (`parts.article_ops`)."
+                      },
+                      "export": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "One of the part's exports (an operation the catalogue describes)."
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "export"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "module": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                        "description": "An app module of `app_modules`."
+                      },
+                      "export": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "One of the module's declared exports."
+                      }
+                    },
+                    "required": [
+                      "module",
+                      "export"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "config": {
+                "type": "object",
+                "additionalProperties": {},
+                "description": "The data the function is built from (for `declaredOp`: the declared operation)."
+              },
+              "context": {
+                "type": "boolean",
+                "description": "For a module function: it is a factory of the context (`fn(context)`, or `fn(config, context)` when `config` is given) that gives the operation; the context holds the clock."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "string_list"
+                      ],
+                      "description": "`string_list` is a list of texts."
+                    },
+                    "enum": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1,
+                      "description": "A string argument that is one of these."
+                    },
+                    "optional": {
+                      "type": "boolean",
+                      "description": "The argument may be left out."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index). A module function without `args` brings its own argument and result types (it must be generic in the record)."
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "string",
+                  "number",
+                  "boolean",
+                  "record"
+                ],
+                "description": "What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record. Not for a module function without `args`."
+              }
+            },
+            "required": [
+              "description",
+              "fn"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+          },
+          "description": "Operations on a stored record, each a function reference with declared arguments: the generator writes the typed table and the methods (src/record-ops.ts)."
         },
         "custom_actions": {
           "type": "object",

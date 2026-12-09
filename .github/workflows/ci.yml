@@ -56,13 +56,16 @@ jobs:
       - name: Check support tables are current
         run: node spec/gen-support.mjs --check
 
-      # M8 (agent memory): the same shared-contract pattern for the memory
-      # port — spec/memory-core.json generates adapter/harness/agent_memory/_core_generated.py
-      # and packages/aielia/src/_memory-core-generated.ts. Fail if either is stale.
-      # The cross-runtime half of the contract (field/tier/route agreement, no
-      # hand-typed contract literals) runs in the adapter job, which has Python.
+      # M8 (agent memory): spec/memory-core.json generates
+      # packages/aielia/src/_memory-core-generated.ts. Fail if it is stale.
+      # (The Python output went with the Python memory twin, 2026-12-09.)
       - name: Check memory core generated files are current
         run: node spec/gen-memory-core.mjs --check
+
+      # Item F (Python to TypeScript): the harness-state endpoints validate against
+      # adapter/harness_state_schema.json, generated from packages/harness/src/harness-state-wire.ts.
+      - name: Check harness state schema is current
+        run: npx tsx packages/harness/scripts/gen-harness-state.mts --check
 
       # Adoption plan F1: default model ids live only in
       # packages/runtime/src/model-defaults.ts — fail if a previous-generation
@@ -234,20 +237,15 @@ jobs:
           npm run build:harness
           npm run build:runtime
 
-      # M8: contract sync that generation cannot guarantee — UserFact/Fact field
-      # coverage, TS and Python tier/route functions agreeing with the contract tables,
-      # and no hand-typed contract literal in adapter/harness/agent_memory/.
-      - name: Check memory core sync (TS + Python vs spec/memory-core.json)
+      # M8: contract sync that generation cannot guarantee: the generated file is
+      # fresh and the TS constants, tier rules, write-route table, gate rules and undo
+      # messages equal spec/memory-core.json (memory-core-contract.test.ts).
+      - name: Check memory core sync (TS vs spec/memory-core.json)
         run: node scripts/check-memory-core-sync.mjs
 
-      # M8: the MEMORY-EQUIVALENCE CONTRACT. fixtures-memory/ scenarios (budgeted
-      # render, keyed supersession, write gate, write-route table, tier rule, audit
-      # log + undo) run through the real TS MemoryService and the Python
-      # AgentMemoryService with an injected clock and plain-data judgements (no model);
-      # { steps, final } must match, and each fixture's own `expected` oracle must hold on
-      # both. Tracked divergences in known-discrepancies-memory.json exit 0, untracked exit 1.
-      - name: Harness TS/Python conformance — memory
-        run: node scripts/harness-conformance/compare-memory.mjs
+      # The memory fixtures (fixtures-memory/) no longer have a live Python side (the
+      # Python memory twin was deleted 2026-12-09): they are checked against their frozen
+      # goldens in the frozen-golden step below (`check-goldens.mjs`, set `memory`).
 
       # Frozen-golden path (E-freeze): the same eight comparators, but each TypeScript runner is compared to the committed
       # PYTHON golden output (scripts/harness-conformance/goldens*/) and never starts Python. Sits beside the live
@@ -769,9 +767,11 @@ jobs:
       - name: Build
         run: npm run build -w packages/memory-service
 
-  # Proof 3 of the memory replacement: the /memory/* REST case file and the Python router's own tests, run through the Python app with
-  # MEMORY_BACKEND=ts against the built TypeScript service (packages/memory-service/dist/server.mjs in a subprocess).
-  # MEMORY_PROXY_REQUIRED turns a missing node or a missing build into a failure instead of a skip.
+  # The /memory/* path, which is the only one since 2026-12-09 (the Python memory twin is deleted, so rule (c) of the replacement
+  # method, "the new path alone is green", holds by construction): the /memory/* REST case file and the old router's own suite,
+  # run through the Python app and its authenticating proxy against the built TypeScript service
+  # (packages/memory-service/dist/server.mjs in a subprocess). MEMORY_PROXY_REQUIRED turns a missing node or a missing build
+  # into a failure instead of a skip.
   memory-proxy:
     name: Memory proxy path (Python app -> TypeScript service)
     runs-on: ubuntu-latest
@@ -799,63 +799,12 @@ jobs:
         run: npm run build -w spec && npm run build:harness && npm run build:runtime && npm run build -w packages/memory-service
 
       - name: Test (proxy path)
-        run: cd adapter && pytest tests/test_memory_proxy.py tests/test_memory_proxy_api.py -v
+        run: cd adapter && pytest tests/test_memory_proxy.py tests/test_memory_proxy_api.py tests/test_memory_rest_cases.py tests/test_memory_migration.py -v
         env:
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           TESTING: "true"
           MEMORY_PROXY_REQUIRED: '1'
-
-      # The default choice (MEMORY_BACKEND=auto, service configured) answers every test of the router's suite from the service too.
-      - name: Test (auto, the default)
-        run: cd adapter && pytest tests/test_memory_proxy_api.py -v
-        env:
-          JWT_SECRET: test-secret-for-ci-only
-          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
-          TESTING: "true"
-          MEMORY_PROXY_REQUIRED: '1'
-          MEMORY_PROXY_MODE: auto
-
-  # Proof 3 of the memory replacement, rule (c): the new path alone is green. The same /memory/* REST cases and every test of
-  # test_memory_api.py run with MEMORY_BACKEND=ts while the Python memory twin (harness.agent_memory) is un-importable
-  # (MEMORY_TWIN_BLOCKED=1: tests/memory_twin_blocker.py, installed by conftest before the app loads). The twin's own tests and
-  # the tests of the Python router path are marked memory_twin_own and are skipped here; test_memory_twin_blocked.py proves the
-  # cut is real. When this job is green the deletion PR can remove the twin without changing this job.
-  memory-ts-only:
-    name: Memory TypeScript path only (Python twin un-importable)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: |
-            adapter/requirements.txt
-            adapter/requirements-dev.txt
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Install adapter + dev deps
-        run: pip install -r adapter/requirements.txt -r adapter/requirements-dev.txt
-
-      - name: Install node deps
-        run: npm ci
-
-      - name: Build the service and what it bundles
-        run: npm run build -w spec && npm run build:harness && npm run build:runtime && npm run build -w packages/memory-service
-
-      - name: Test (REST cases and the router's suite through the proxy, twin cut off)
-        run: cd adapter && pytest tests/test_memory_proxy.py tests/test_memory_proxy_api.py tests/test_memory_twin_blocked.py -v
-        env:
-          JWT_SECRET: test-secret-for-ci-only
-          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
-          TESTING: "true"
-          MEMORY_PROXY_REQUIRED: '1'
-          MEMORY_BACKEND: ts
-          MEMORY_TWIN_BLOCKED: '1'
 
   # Proof 2 of the Python to TypeScript conversion (docs/service-mode-differences.md): the suites that compile and run
   # flows with harness nodes run a second time with HARNESS_NODES_MODE=service, against a REAL node service process, with
@@ -912,9 +861,70 @@ jobs:
             tests/test_generated_mastra_maf.py tests/test_generated_mastra_state.py \
             tests/test_harness_integration_CR.py tests/test_harness_integration_LG.py tests/test_harness_integration_MAF.py \
             tests/test_harness_integration_MA.py tests/test_harness_compiled_nodes_on_runtime_state.py tests/test_harness_e2e.py \
-            tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py
+            tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py \
+            tests/test_harness_service_process.py
         env:
           HARNESS_NODES_MODE: service
+          REQUIRE_NODE_SERVICE: '1'
+          JWT_SECRET: test-secret-for-ci-only
+          DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
+          TESTING: 'true'
+
+  # Proof that the Python harness is not needed to run a flow in the DEFAULT mode (HARNESS_NODES_MODE unset = auto, which
+  # picks service because the session's node service is configured). Unlike service-mode-proof, which cuts `harness` off
+  # for the generated code only, here `sys.modules['harness'] = None` for the whole process: the adapter, the tests and
+  # the generated code. The files that need the package as a fixture library or test local mode are left out by
+  # adapter/tests/service_mode.py (ABSENT_NEEDS_HARNESS, each with its reason; docs/service-mode-differences.md D12).
+  harness-absent-proof:
+    name: 'Harness absent proof — default mode, `harness` un-importable'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            adapter/requirements.txt
+            adapter/requirements-dev.txt
+            adapter/tests/exports/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install the adapter and the pinned frameworks
+        run: pip install -r adapter/requirements.txt -r adapter/requirements-dev.txt -r adapter/tests/exports/requirements.txt
+      - name: Install node deps
+        run: npm ci
+      - name: Build the node service and the compiler
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build -w packages/nodes
+          npm run build -w packages/app-node
+          npm run build -w packages/compiler
+          npm run bundle -w packages/compiler
+          npm run build -w packages/node-service
+      - name: Build the Mastra runner
+        working-directory: mastra-runner
+        run: npm ci && npm run build
+      - name: The suites, default mode, harness package absent
+        run: |
+          # not listed: test_generated_harness_export, test_harness_compiled_nodes_on_runtime_state, test_harness_e2e (they
+          # need the package; ABSENT_NEEDS_HARNESS in adapter/tests/service_mode.py gives the reason of each). Named
+          # files are not left out by that list, a directory run is.
+          cd adapter && pytest -v \
+            tests/test_generated_code_parses.py tests/test_generated_conditions.py tests/test_generated_crewai_debate.py \
+            tests/test_generated_crewai_loops.py tests/test_generated_crewai.py tests/test_generated_crewai_subgraph.py \
+            tests/test_generated_langgraph.py tests/test_generated_mastra_loops.py \
+            tests/test_generated_mastra_maf.py tests/test_generated_mastra_state.py \
+            tests/test_harness_integration_CR.py tests/test_harness_integration_LG.py tests/test_harness_integration_MAF.py \
+            tests/test_harness_integration_MA.py \
+            tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py \
+            tests/test_harness_service_process.py
+        env:
+          HARNESS_ABSENT: '1'
           REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: 'sqlite+aiosqlite:///:memory:'

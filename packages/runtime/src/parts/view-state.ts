@@ -66,3 +66,27 @@ export function stripLeadingLabel(text: string, label: string, spaceAfter: 'one'
   const rest = head.slice(label.length)
   return spaceAfter === 'one' ? (/^\s/.test(rest) ? rest.slice(1) : rest) : rest.trimStart()
 }
+
+/**
+ * Takes what arrives faster than a screen should redraw (the words of a streaming answer, the text of a draft as it grows) and shows the newest
+ * value at most once per interval: the first value starts a timer, later ones only replace (or, with `merge`, add to) the value, and when the timer
+ * fires `show` gets the value as it is then. `end` drops a pending show (the finished value is shown by the caller).
+ */
+export function createThrottledSink<T>(show: (value: T) => void, options: { intervalMs?: number; start?: T; merge?: (current: T, pushed: T) => T } = {}): { push: (value: T) => void; end: () => void } {
+  let value = options.start as T
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const fire = (): void => {
+    timer = undefined
+    show(value)
+  }
+  return {
+    push: (pushed) => {
+      value = options.merge ? options.merge(value, pushed) : pushed
+      if (!timer) timer = setTimeout(fire, options.intervalMs ?? 80)
+    },
+    end: () => {
+      if (timer) clearTimeout(timer)
+      timer = undefined
+    },
+  }
+}

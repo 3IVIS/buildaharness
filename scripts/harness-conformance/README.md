@@ -31,7 +31,7 @@ table below lists them:
 | `compare-checkpoint.mjs` | pause/resume checks | cross-runtime checkpoint resume (both directions) |
 | `compare-runtime.mjs` | 69 scenarios | `HarnessRuntime` end to end |
 | `compare-nodes.mjs` | 107 | per-node post-state (diagnostics, risk, VOI, hypotheses, contradictions, ...) |
-| `compare-memory.mjs` | 40 (2 tracked) | the agent-memory port (aielia `MemoryService` vs `agent_memory`) |
+| ~~`compare-memory.mjs`~~ (deleted 2026-12-09) | 40 (2 tracked) | the agent-memory port; now only `check-goldens.mjs memory` (TypeScript against the frozen Python output in `goldens-memory/`) |
 
 Extending this pattern (new fixtures + a `run-ts*`/`run_py*` pair) to
 another harness node file is the natural way to grow coverage
@@ -98,7 +98,7 @@ runners can be checked with no Python installed. The live `compare*.mjs` steps a
 | `compare-supervisor.mjs` | `goldens-supervisor/` | 20 |
 | `compare-runtime.mjs` | `goldens-runtime/` (random `rebuilt-task-N-xxxx` suffixes normalised) | 71 |
 | `compare-nodes.mjs` | `goldens-nodes/<fixture>.json` (the Python run is one process; its map is split per fixture) | 107 |
-| `compare-memory.mjs` | `goldens-memory/` (`{ steps, final }` only) | 40 |
+| _(frozen)_ `compare-memory.mjs` was deleted with the Python memory twin | `goldens-memory/` (`{ steps, final }` only; the last Python output, never regenerated) | 40 |
 | `compare-checkpoint.mjs` | `goldens-checkpoint/`: `py-baseline.json` plus two checkpoints written by Python (`py-pause-proposal.json`, `py-pause-iteration.json`) | 3 |
 
 - **CI / local check, no Python:** `node scripts/harness-conformance/check-goldens.mjs [--only=<set>]`
@@ -527,7 +527,9 @@ Reviewed differences go in `known-discrepancies-nodes.json`.
 Usage: `node scripts/harness-conformance/compare-nodes.mjs` (uses `python3` (must be 3.12), or set `PYTHON`).
 
 
-## MEMORY-EQUIVALENCE CONTRACT (`compare-memory.mjs`)
+## MEMORY-EQUIVALENCE CONTRACT (frozen goldens: `check-goldens.mjs memory`)
+
+> **2026-12-09 (deletion batch D-B):** the Python memory twin (`adapter/harness/agent_memory`), its runner `run_py_memory.py` and the live comparator `compare-memory.mjs` are deleted. `fixtures-memory/` and `goldens-memory/` stay: the goldens are the last Python output, `check-goldens.mjs memory` runs the TypeScript runner against them (and each fixture's own `expected` oracle), and `gen-goldens.mjs` leaves that set alone (`frozen`). Where this section says "Python" or "both runtimes", read "the frozen Python output". A behaviour change in the TypeScript memory part now ships with a hand-reviewed edit of the affected fixture and golden.
 
 **MEMORY-EQUIVALENCE CONTRACT.** The `fixtures-memory/*.json` set is the executable definition of "the same" for the agent-memory
 port: `packages/aielia`'s `MemoryService` (budgeted render, keyed supersession, write gate, write-route table, audit log and undo,
@@ -598,7 +600,7 @@ is never trimmed (fixtures 35 vs 36).
 
 ### Usage
 
-`node scripts/harness-conformance/compare-memory.mjs` (needs `python3.12`, `npx tsx`, and `packages/harness` + `packages/runtime`
-built, because aielia resolves them from `dist`; CI builds them first). `--ts-only` checks the TS runner against each fixture's
-`expected` and `mustNotContain` only. Adding a fixture: write the JSON in `fixtures-memory/` (numbered, one scenario each), run the
-comparer, and hand-review the `expected` oracle before trusting a green run.
+`node scripts/harness-conformance/check-goldens.mjs memory` (needs `npx tsx`, and `packages/harness` + `packages/runtime`
+built, because aielia resolves them from `dist`; CI builds them first). It compares the TS runner with the frozen goldens and with each fixture's
+`expected` and `mustNotContain`. Adding a fixture: write the JSON in `fixtures-memory/` (numbered, one scenario each), run
+`check-goldens.mjs`, and hand-review the `expected` oracle before trusting a green run.

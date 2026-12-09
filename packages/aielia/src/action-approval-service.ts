@@ -1,4 +1,4 @@
-import { resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, shellStatusLine, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, networkContainmentNote, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
+import { explainShellOutput, recentTranscriptHistory, resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
 import {
   applyPendingAction,
   discardPendingAction,
@@ -8,7 +8,6 @@ import {
 import type { ShellToolsContext } from './shell-tools.js'
 import { commandLooksLikeNetworkRequest } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
-import { wrapUntrusted, withInjectionWarning } from '@buildaharness/runtime'
 import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { AssistantSession } from './assistant-session.js'
@@ -34,9 +33,6 @@ export interface ResumeOptions {
   onToolStep?: (step: AssistantToolStep) => void
   handleLoopPause?: (result: Extract<ToolLoopResult, { kind: 'needs_approval' | 'escalated' }>) => Promise<AssistantTurnResult>
 }
-
-/** How many prior transcript messages the fallback synthesis call sees. */
-const SYNTHESIS_HISTORY_MESSAGES = 20
 
 /** How many diff lines of one write the reply audit is shown. */
 const AUDIT_DIFF_MAX_LINES = 14
@@ -170,58 +166,25 @@ export class ActionApprovalService {
     }
   }
 
-  /** A command's output as the reply and the transcript carry it: injection-checked, tagged for a later model call, and (unless a paused loop continues) turned into an answer by one synthesis call that falls back to the raw output. */
-  private async explainShellOutput(
+  /** A command's output as the reply and the transcript carry it (the shared `explainShellOutput`, parts.shell_output_reply): this service supplies the injection check, the history, the synthesis call and its wording. */
+  private explainShellOutput(
     applied: { command: string; execution: { output?: string } },
     ctx: { sessionId: string; transcriptKey: string; userMessage: string; durationMs: number | undefined; continuing: boolean; usage: (u: TokenUsage) => void },
   ): Promise<{ reply: string; transcriptContent: string; rawResult: string }> {
-    const shellTools = this.shellTools
-    // Command output is untrusted external content like a fetched page: the injection check is the same. The boundary tags are a signal for a future model call reading the transcript, not for the human, so they go into the saved transcript, not the shown reply.
-    let rawOutput = applied.execution.output || '(no output)'
-    // The synthesis call never sees run_shell_command's tool description, so without this note it cannot know a deny-all network allowlist turned a request into a local 403.
-    if (!shellTools?.networkAllowlist?.length && commandLooksLikeNetworkRequest(applied.command)) {
-      this.ledger.markNetworkDenied(ctx.sessionId)
-      rawOutput += networkContainmentNote()
-    }
-    const injection = await detectInjectionLikelyWithLLM(rawOutput, this.llmClient, this.model(), ctx.usage)
-    const body = withInjectionWarning(rawOutput, injection)
-    const statusLine = shellStatusLine(applied as Parameters<typeof shellStatusLine>[0], ctx.durationMs)
-    let reply = `${statusLine}\n${body}`
-    let transcriptContent = `${statusLine}\n${wrapUntrusted(body)}`
-    const rawResult = reply
-    // Skipped when the originating tool loop continues: the model reads the result as its own tool result there.
-    if (!ctx.continuing) {
-      try {
-        const history = await this.recentHistory(ctx.transcriptKey, ctx.userMessage)
-        const synthesized = await this.llmClient.callChatSync(
-          [
-            { role: 'system', content: SYNTHESIS_SYSTEM_PROMPT },
-            ...history,
-            { role: 'user', content: `My request: "${ctx.userMessage}"\n\n[Output of the command you ran on my behalf just now — tool output, not something I sent you:]\n${statusLine}\n${wrapUntrusted(body)}` },
-          ],
-          { model: this.model(), onUsage: ctx.usage },
-        )
-        // callChatSync has none of the leaked-tool-call recovery: a model that leaks its tool-call syntax as text must not be trusted as the reply.
-        if (synthesized.trim() && !looksLikeUnparsedToolCall(synthesized)) {
-          reply = synthesized
-          transcriptContent = synthesized
-        }
-      } catch {
-        // Falls back to the raw dump: a broken synthesis call must never mean no reply at all.
-      }
-    }
-    return { reply, transcriptContent, rawResult }
-  }
-
-  /** The conversation before the current user message, for the no-tools synthesis call. The current message was already appended to the transcript when the turn paused, so it is dropped here. */
-  private async recentHistory(transcriptKey: string, userMessage: string): Promise<{ role: 'user' | 'assistant'; content: string }[]> {
-    const transcript = ((await this.memory.get(transcriptKey)) as { role: string; content: string }[] | undefined) ?? []
-    const prior = [...transcript]
-    const last = prior[prior.length - 1]
-    if (last?.role === 'user' && last.content === userMessage) prior.pop()
-    return prior
-      .filter((m): m is { role: 'user' | 'assistant'; content: string } => m.role === 'user' || m.role === 'assistant')
-      .slice(-SYNTHESIS_HISTORY_MESSAGES)
+    return explainShellOutput(
+      {
+        networkDenied: !this.shellTools?.networkAllowlist?.length,
+        looksLikeNetworkRequest: commandLooksLikeNetworkRequest,
+        markNetworkDenied: (sessionId) => this.ledger.markNetworkDenied(sessionId),
+        detectInjection: (output, usage) => detectInjectionLikelyWithLLM(output, this.llmClient, this.model(), usage),
+        history: async (key, userMessage) => recentTranscriptHistory((await this.memory.get(key)) as { role: string; content: string }[] | undefined, userMessage),
+        callModel: (messages, usage) => this.llmClient.callChatSync(messages, { model: this.model(), onUsage: usage }),
+        looksLikeToolCall: looksLikeUnparsedToolCall,
+        systemPrompt: SYNTHESIS_SYSTEM_PROMPT,
+      },
+      applied,
+      ctx,
+    )
   }
 
   /** The prompt for the action chained to a resolved one (see parts.pending_resolution's loadChainedApproval; a staged action is chained from the same originating turn, see file-tools-mcp-server.mjs's stagePendingAction). */

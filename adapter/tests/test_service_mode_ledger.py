@@ -132,3 +132,36 @@ def test_every_local_only_mark_names_a_row_of_the_ledger_and_every_row_is_used()
         assert "no test" in line, (
             f"{row} is in the ledger, no test is marked with it, and the row does not say '(no test)'"
         )
+
+
+_TOP_LEVEL_HARNESS_IMPORT = re.compile(r"^(from harness[. ]|import harness)", re.M)
+
+
+def test_the_files_that_need_the_harness_package_are_listed_with_a_reason_and_really_import_it() -> None:
+    """HARNESS_ABSENT=1 (ledger D12) leaves out these files; a file that no longer imports `harness` must leave the
+    list (it can run without)."""
+    from tests.service_mode import ABSENT_NEEDS_HARNESS
+
+    for name, reason in ABSENT_NEEDS_HARNESS.items():
+        text = (TESTS / name).read_text(encoding="utf-8")
+        assert reason.strip()
+        assert _TOP_LEVEL_HARNESS_IMPORT.search(text) or "run_py_canvas_nodes" in text, (
+            f"{name} no longer needs the harness package: take it off the list"
+        )
+
+
+def test_the_suites_of_the_absent_proof_do_not_import_the_harness_package_at_module_level() -> None:
+    """The CI job `harness-absent-proof` collects these with `harness` un-importable (a file that imports it at the top
+    would fail to collect there; the listed ones are left out by tests/conftest.py)."""
+    from tests.service_mode import ABSENT_NEEDS_HARNESS
+
+    ci = (TESTS.parents[1] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "harness-absent-proof:" in ci, "the job harness-absent-proof is missing from ci.yml"
+    job = re.split(r"^  [a-z][\w-]*:\s*$", ci.split("harness-absent-proof:")[1], maxsplit=1, flags=re.M)[0]
+    names = re.findall(r"tests/(test_\w+\.py)", job)
+    assert names
+    for name in names:
+        if name in ABSENT_NEEDS_HARNESS:
+            continue
+        text = (TESTS / name).read_text(encoding="utf-8")
+        assert not _TOP_LEVEL_HARNESS_IMPORT.search(text), f"{name} imports harness at module level"

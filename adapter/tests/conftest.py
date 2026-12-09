@@ -7,8 +7,13 @@ so the startup guards in main.py and db.py don't exit(1).
 """
 
 import os
+import sys
 
-import pytest
+if os.environ.get("HARNESS_ABSENT"):
+    # Proof that the Python harness can go (docs/service-mode-differences.md, D12): `import harness` and
+    # `import harness.x` raise ImportError for the adapter, the tests and the generated code alike.
+    sys.modules["harness"] = None  # type: ignore[assignment]
+
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -22,18 +27,23 @@ os.environ.setdefault("TESTING", "true")
 # Speed up Mastra polling in tests so background tasks resolve immediately.
 os.environ.setdefault("MASTRA_POLL_INTERVAL_S", "0")
 
-# memory-ts-only CI job (tests/memory_twin_blocker.py): the Python memory twin cannot be imported in this run.
-if os.environ.get("MEMORY_TWIN_BLOCKED") == "1":
-    from tests import memory_twin_blocker
-
-    memory_twin_blocker.install()
-    collect_ignore_glob = ["test_agent_memory_*.py"]  # the twin's own tests cannot even be imported
-
 # Now safe to import
 import run_api as _run_api
 from db import Base, get_session
 from main import app
-from tests.service_mode import ServiceSession, apply_local_only, service, service_mode_session  # noqa: F401  (fixtures)
+from tests.service_mode import (  # noqa: F401  (fixtures)
+    ABSENT_NEEDS_HARNESS,
+    ServiceSession,
+    apply_local_only,
+    service,
+    service_mode_session,
+)
+
+
+def pytest_ignore_collect(collection_path, config):
+    if os.environ.get("HARNESS_ABSENT") and collection_path.name in ABSENT_NEEDS_HARNESS:
+        return True
+    return None
 
 
 def pytest_configure(config):
@@ -42,30 +52,10 @@ def pytest_configure(config):
         "local_only(reason): cannot be asserted with HARNESS_NODES_MODE=service; the reason starts with a row id of "
         "docs/service-mode-differences.md",
     )
-    config.addinivalue_line(
-        "markers",
-        "memory_twin_own: a test of the Python memory twin (harness.agent_memory) or of the Python /memory router "
-        "path; deleted with the twin; skipped while MEMORY_TWIN_BLOCKED=1",
-    )
 
 
 def pytest_collection_modifyitems(config, items):
     apply_local_only(items)
-    if os.environ.get("MEMORY_TWIN_BLOCKED") == "1":
-        skip = pytest.mark.skip(reason="the Python memory twin is un-importable in this run (MEMORY_TWIN_BLOCKED=1)")
-        for item in items:
-            if item.get_closest_marker("memory_twin_own"):
-                item.add_marker(skip)
-
-
-@pytest.fixture(autouse=True)
-def _reset_memory_backend_state():
-    """The /memory backend choice caches a reachability probe and remembers which warnings it gave: start clean."""
-    import memory_api
-
-    memory_api.reset_backend_state()
-    yield
-    memory_api.reset_backend_state()
 
 
 @pytest_asyncio.fixture(scope="function")

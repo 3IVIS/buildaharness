@@ -68,3 +68,39 @@ export function createResendTransport<M extends TransportMessage>(
     return { provider: 'resend', id: parsed.id }
   }
 }
+
+/** The settings that decide which transport sends: email on, a sender address, a provider and what that provider needs. */
+export interface EmailSenderSettings {
+  enableEmail?: boolean
+  emailFrom?: string
+  emailProvider?: string
+  smtpHost?: string
+  smtpPort?: number
+  smtpUser?: string
+  smtpPass?: string
+  resendApiKey?: string
+}
+
+/**
+ * The transport the settings name, or undefined when email is off or not fully set up (no sender, no provider, or the provider's own fields missing).
+ * The two builders are the app's (the SMTP one is Node-only, so a browser build passes none for it); the choice and the fields each one needs are shared.
+ */
+export function emailSenderFor<S>(
+  settings: EmailSenderSettings,
+  make: {
+    smtp?: (options: { host: string; port: number; auth?: { user: string; pass: string }; from: string }) => S
+    resend?: (options: { apiKey: string; from: string }) => S
+  },
+): S | undefined {
+  if (!settings.enableEmail || !settings.emailFrom) return undefined
+  if (settings.emailProvider === 'smtp' && settings.smtpHost && settings.smtpPort) {
+    return make.smtp?.({
+      host: settings.smtpHost,
+      port: settings.smtpPort,
+      auth: settings.smtpUser && settings.smtpPass ? { user: settings.smtpUser, pass: settings.smtpPass } : undefined,
+      from: settings.emailFrom,
+    })
+  }
+  if (settings.emailProvider === 'resend' && settings.resendApiKey) return make.resend?.({ apiKey: settings.resendApiKey, from: settings.emailFrom })
+  return undefined
+}
