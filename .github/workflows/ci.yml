@@ -805,3 +805,66 @@ jobs:
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           TESTING: "true"
           MEMORY_PROXY_REQUIRED: '1'
+
+  # Proof 2 of the Python to TypeScript conversion (docs/service-mode-differences.md): the suites that compile and run
+  # flows with harness nodes run a second time with HARNESS_NODES_MODE=service, against a REAL node service process, with
+  # the Python `harness` package un-importable for the generated code and the client (tests/service_mode.py). The
+  # suites' own assertions are the ones of local mode; a case that cannot be asserted carries @pytest.mark.local_only with
+  # a row of the ledger. REQUIRE_NODE_SERVICE makes a missing build a failure, not a skip.
+  service-mode-proof:
+    name: 'Service mode proof — harness suites against a real node service'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            adapter/requirements.txt
+            adapter/requirements-dev.txt
+            adapter/tests/exports/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install the adapter and the pinned frameworks
+        run: pip install -r adapter/requirements.txt -r adapter/requirements-dev.txt -r adapter/tests/exports/requirements.txt
+      - name: Install node deps
+        run: npm ci
+      - name: Build the node service and the compiler
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build -w packages/nodes
+          npm run build -w packages/app-node
+          npm run build -w packages/compiler
+          npm run bundle -w packages/compiler
+          npm run build -w packages/node-service
+      - name: Build the Mastra runner
+        working-directory: mastra-runner
+        run: npm ci && npm run build
+      # What the ledger lists: every local_only id is a row, every row is used.
+      - name: Ledger and the service-mode switch (local mode)
+        run: cd adapter && pytest tests/test_service_mode_ledger.py tests/test_compiler_bridge.py -v
+        env:
+          JWT_SECRET: test-secret-for-ci-only
+          DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
+          TESTING: 'true'
+      - name: The suites, in service mode
+        run: |
+          cd adapter && pytest -v \
+            tests/test_generated_code_parses.py tests/test_generated_conditions.py tests/test_generated_crewai_debate.py \
+            tests/test_generated_crewai_loops.py tests/test_generated_crewai.py tests/test_generated_crewai_subgraph.py \
+            tests/test_generated_harness_export.py tests/test_generated_langgraph.py tests/test_generated_mastra_loops.py \
+            tests/test_generated_mastra_maf.py tests/test_generated_mastra_state.py \
+            tests/test_harness_integration_CR.py tests/test_harness_integration_LG.py tests/test_harness_integration_MAF.py \
+            tests/test_harness_integration_MA.py tests/test_harness_compiled_nodes_on_runtime_state.py tests/test_harness_e2e.py \
+            tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py
+        env:
+          HARNESS_NODES_MODE: service
+          REQUIRE_NODE_SERVICE: '1'
+          JWT_SECRET: test-secret-for-ci-only
+          DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
+          TESTING: 'true'

@@ -165,6 +165,12 @@ services:
       - MEMORY_BACKEND=${MEMORY_BACKEND:-python}
       - MEMORY_SERVICE_URL=http://memory-service:8010
       - MEMORY_SERVICE_KEY=${MEMORY_SERVICE_KEY:-}
+      # Where the harness canvas nodes of LangGraph, CrewAI and MAF flows run: `local` (default, the in-process harness
+      # package) or `service` (the node-service container below; a run request can also ask with "harness_nodes").
+      # Service mode needs `docker compose --profile node-service up` and NODE_SERVICE_SECRET in .env.
+      - HARNESS_NODES_MODE=${HARNESS_NODES_MODE:-local}
+      - NODE_SERVICE_URL=${NODE_SERVICE_URL:-http://node-service:8790}
+      - NODE_SERVICE_SECRET=${NODE_SERVICE_SECRET:-}
     # Fix #46: healthcheck so canvas (and CI) knows when the adapter is ready.
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
@@ -187,6 +193,10 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
+      # Only when the node-service profile is on; a plain `docker compose up` neither starts nor waits for it.
+      node-service:
+        condition: service_healthy
+        required: false
 
   # ── Memory service (TypeScript /memory/* backend) ──────────────────────────
   # Used only while the adapter runs with MEMORY_BACKEND=ts: the adapter authenticates the caller and forwards each
