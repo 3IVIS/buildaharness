@@ -25,6 +25,19 @@ os.environ.setdefault("MASTRA_POLL_INTERVAL_S", "0")
 import run_api as _run_api
 from db import Base, get_session
 from main import app
+from tests.service_mode import ServiceSession, apply_local_only, service, service_mode_session  # noqa: F401  (fixtures)
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "local_only(reason): cannot be asserted with HARNESS_NODES_MODE=service; the reason starts with a row id of "
+        "docs/service-mode-differences.md",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    apply_local_only(items)
 
 
 @pytest_asyncio.fixture(scope="function")

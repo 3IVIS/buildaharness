@@ -15,6 +15,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 ADAPTER = HERE.parents[1]
@@ -188,15 +189,14 @@ CASES: tuple[Case, ...] = (
 
 def compile_flow(runtime: str, spec: dict) -> str:
     sys.path.insert(0, str(ADAPTER))
-    if runtime == "langgraph":
-        from compiler import compile_langgraph as compile_
-    elif runtime == "crewai":
-        from compiler import compile_crewai as compile_
-    elif runtime == "mastra":
-        from compiler import compile_mastra as compile_
-    else:
-        from compiler import compile_maf as compile_
-    return compile_(spec)[0]
+    import compiler
+
+    compile_: Any = {
+        "langgraph": compiler.compile_langgraph,
+        "crewai": compiler.compile_crewai,
+        "mastra": compiler.compile_mastra,
+    }.get(runtime, compiler.compile_maf)
+    return str(compile_(spec)[0])
 
 
 def _environment(home: str, base_url: str) -> dict[str, str]:
@@ -222,6 +222,12 @@ def _environment(home: str, base_url: str) -> dict[str, str]:
         "CREWAI_DISABLE_TELEMETRY": "true",
         "OTEL_SDK_DISABLED": "true",
         "MASTRA_EXEC_TIMEOUT_MS": "30000",
+        # service mode (HARNESS_NODES_MODE=service): the process compiles in that mode and finds the node service
+        **{
+            k: os.environ[k]
+            for k in ("HARNESS_NODES_MODE", "NODE_SERVICE_URL", "NODE_SERVICE_SECRET")
+            if k in os.environ
+        },
     }
 
 

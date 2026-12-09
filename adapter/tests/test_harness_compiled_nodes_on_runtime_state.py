@@ -6,7 +6,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from harness.runtime import HarnessRunOptions, HarnessRuntime, initialize_harness_state
+
+# Tests the text of the in-process ('local') node code on Python state; service mode writes other code, whose
+# counterpart is test_harness_service_mode.py (116 captured cases against a real service).
+pytestmark = pytest.mark.local_only("D3: runs the local node code text in-process on Python state")
 
 # The code strings come from the TypeScript compiler's golden file (packages/compiler/src/harness-nodes.ts is the
 # only generator now); this test checks they still run on the state the runtime builds.

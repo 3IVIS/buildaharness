@@ -77,6 +77,15 @@ def _events(job: dict) -> dict[str, list[str]]:
     return seen
 
 
+def _broken() -> dict:
+    """A contradiction that blocks, in full: the node service checks a flow-state world model strictly (D4)."""
+    from harness.world_model import Contradiction
+
+    return Contradiction(
+        id="c1", type="pairwise", severity="SYSTEM_BREAKING", scope="global", description="d"
+    ).to_dict()
+
+
 def _typed(*keys: str) -> dict:
     return {"type": "object", "properties": {key: {"type": "string"} for key in keys}}
 
@@ -288,7 +297,7 @@ async def test_langgraph_shows_a_node_that_took_its_fail_branch_as_failed(
 
 
 async def test_langgraph_reports_a_blocked_control_state_as_a_failed_run(client, auth_headers, lg) -> None:
-    broken = {"id": "c1", "type": "pairwise", "severity": "SYSTEM_BREAKING", "scope": "global", "description": "d"}
+    broken = _broken()
     spec = _flow(
         {"id": "gate", "type": "control_state"},
         _copy("last", "message", "after"),
@@ -306,7 +315,7 @@ async def test_langgraph_reports_a_blocked_control_state_as_a_failed_run(client,
 @pytest.mark.parametrize("runtime", ["crewai", MAF])
 async def test_a_blocked_control_state_is_reported_as_a_failed_run(client, auth_headers, request, runtime) -> None:
     request.getfixturevalue("maf" if runtime == MAF else "crewai")
-    broken = {"id": "c1", "type": "pairwise", "severity": "SYSTEM_BREAKING", "scope": "global", "description": "d"}
+    broken = _broken()
     spec = _flow(
         {"id": "gate", "type": "control_state"},
         {"id": "save", "type": "memory_write", "store_id": "s", "key_expr": "$.state.message", "value_expr": "1"},

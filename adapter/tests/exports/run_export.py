@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -125,6 +126,11 @@ RUNNERS = {"langgraph": run_langgraph, "crewai": run_crewai, "microsoft_agent_fr
 
 def main() -> None:
     sys.path.insert(0, str(ADAPTER))
+    if os.environ.get("HARNESS_NODES_MODE") == "service":
+        # the flow must run where the Python harness package does not exist (proof 2)
+        from tests.exports.harness_blocker import HarnessBlocker
+
+        HarnessBlocker().install()
     if len(sys.argv) > 3 and sys.argv[3] == "--code":
         CODE.append(Path(sys.argv.pop(4)).read_text())
         sys.argv.pop(3)

@@ -6,23 +6,28 @@ each node did to the harness state and added to the flow state is checked. No mo
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import re
 import subprocess
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from compiler import compile_crewai, compile_langgraph, compile_maf, compile_mastra
 from harness.escalation import EscalationHalt
 from harness.evidence import Evidence
+from harness.task_graph import Task
 from harness.world_model import Belief, Contradiction
 from tests.exports.baseline import HARNESS_TYPES
+from tests.service_mode import SERVICE_MODE, LazyRun, RunMirror, current_run_id, state_of
 from tests.test_generated_crewai import _execute, model
 from tests.test_generated_mastra_maf import RUNNER_BUILT, TESTS
 
@@ -55,6 +60,16 @@ def _flow(*nodes: tuple[str, dict | None], meta: dict | None = None, **extra: An
     }
 
 
+def _halts() -> type[EscalationHalt]:
+    """What a halt raises: the harness package's class in local mode, the client's own in service mode (where the flow
+    runs without the harness package; the two have the same fields)."""
+    if not SERVICE_MODE:
+        return EscalationHalt
+    import buildaharness_harness_client as client
+
+    return cast(type[EscalationHalt], client.EscalationHalt)
+
+
 class Export:
     def __init__(self, runtime: str, spec: dict) -> None:
         pytest.importorskip(_MODULE[runtime])
@@ -65,15 +80,38 @@ class Export:
         exec(compile(code, "<generated>", "exec", dont_inherit=True), self.ns)
         # an export builds a harness state per run: give every run of this one a single object, to seed and inspect
         self.harness: Any = None
-        if "_build_harness_run_state" in self.ns:
+        self.mirror: RunMirror | None = None
+        if SERVICE_MODE:
+            # the run is in the node service: the object stands for it, sent before and read back after each run
+            self.mirror = RunMirror(os.environ["NODE_SERVICE_URL"])
+            self.harness = self.mirror.harness
+        elif "_build_harness_run_state" in self.ns:
             self.harness = self.ns["_build_harness_run_state"]("pinned")
             self.ns["_build_harness_run_state"] = lambda _run_id: self.harness
 
+    @contextlib.contextmanager
+    def syncing(self) -> Iterator[None]:
+        """For a test that calls the compiled flow itself: what `run` does around a run, in service mode."""
+        if self.mirror is not None:
+            self.mirror.before_run()
+        try:
+            yield
+        finally:
+            if self.mirror is not None:
+                self.mirror.after_run()
+
     def run(self, **inputs: Any) -> dict:
         state = {"message": "hello", **inputs}
-        if self.runtime == "langgraph":
-            return self.ns["compiled"].invoke(state)
-        return asyncio.run(self.ns["_run_flow_async"](state))
+        if self.mirror is not None:
+            self.mirror.before_run()
+        try:
+            if self.runtime == "langgraph":
+                return self.ns["compiled"].invoke(state)
+            return asyncio.run(self.ns["_run_flow_async"](state))
+        finally:
+            if self.mirror is not None:
+                self.mirror.after_run()
+                self.harness = self.mirror.harness
 
 
 def _contradiction(severity: Any, description: str = "two beliefs disagree") -> Contradiction:
@@ -138,21 +176,34 @@ def test_a_saved_world_model_is_restored(runtime: str) -> None:
 
 
 @pytest.mark.parametrize("runtime", RUNTIMES)
-def test_update_world_model_infers_beliefs_with_the_default_model(runtime: str) -> None:
+def test_update_world_model_infers_beliefs_with_the_default_model(runtime: str, request: pytest.FixtureRequest) -> None:
     node = ("update_world_model", {"integration_mode": "infer_beliefs"})
     export = Export(runtime, _flow(GATHER, node, model_defaults={"model": "my-model"}))
     asked: list[str] = []
 
-    def answer(_node_id: str, model: str, _llm: Any, _messages: list) -> Any:
-        asked.append(model)
-        evidence_id = export.harness.world_model.observations[0].id
-        return SimpleNamespace(
-            content=f'{{"beliefs": [{{"statement": "greeted", "derived_from": ["{evidence_id}"]}}]}}'
-        )
+    def reply(evidence_id: str) -> Any:
+        return f'{{"beliefs": [{{"statement": "greeted", "derived_from": ["{evidence_id}"]}}]}}'
 
-    export.ns["_make_llm"] = lambda *a, **kw: None
-    export.ns["_invoke_with_trace"] = answer
-    export.run()
+    if SERVICE_MODE:
+        # the node service asks its model (a scripted endpoint): the reply names the evidence the prompt shows
+        model = request.getfixturevalue("service").model
+        model.models.clear()
+        evidence_id = re.compile(r"\bev[-_][\w-]+|[0-9a-f]{8}-[0-9a-f-]{27}")
+        model.respond = lambda prompt: reply(str(evidence_id.search(prompt)[0]))  # type: ignore[index]
+        try:
+            export.run()
+        finally:
+            model.respond = None
+        asked = list(model.models)
+    else:
+
+        def answer(_node_id: str, model: str, _llm: Any, _messages: list) -> Any:
+            asked.append(model)
+            return SimpleNamespace(content=reply(export.harness.world_model.observations[0].id))
+
+        export.ns["_make_llm"] = lambda *a, **kw: None
+        export.ns["_invoke_with_trace"] = answer
+        export.run()
     assert asked == ["my-model"]
     assert [b.statement for b in export.harness.world_model.beliefs] == ["greeted"]
 
@@ -225,11 +276,10 @@ def test_evidence_store_node_keeps_the_tool_manifest(runtime: str) -> None:
 def test_reviewer_findings_reach_the_next_control_state(runtime: str) -> None:
     export = Export(runtime, _flow(GATHER, ("reviewer_pass", None)))
     export.harness.world_model.add_contradiction(_contradiction("HIGH", "task t1 was not done"))
-    task = SimpleNamespace(id="t1", status="COMPLETE", abstraction_level=0, description="t", depends_on=[])
-    export.harness.task_graph.tasks.append(task)
+    export.harness.task_graph.tasks.append(Task(id="t1", description="t", status="COMPLETE"))
     export.run()
     assert export.harness.pending_reviewer_verdict.severity in ("MEDIUM", "HIGH")
-    assert task.status == "PENDING"
+    assert [t.status for t in export.harness.task_graph.tasks if t.id == "t1"] == ["PENDING"]
     assert any("hello" in h.explanation for h in export.harness.hypothesis_set.active)
 
     after = Export(runtime, _flow(("reviewer_pass", None), ("control_state", None)))
@@ -278,6 +328,8 @@ def _compiled(spec: dict) -> dict:
 
 def _seen(ns: dict, state: dict) -> list[str]:
     """What the evidence store of the run that ended in `state` holds."""
+    if SERVICE_MODE:  # the run is in the node service, by the id its flow state carries
+        return [e.obs for e in state_of(state["_harness_run"]).evidence_store.observations]
     return [e.obs for e in ns["harness_state"](state["_harness_run"]).evidence_store.observations]
 
 
@@ -326,6 +378,9 @@ def test_runs_at_the_same_time_do_not_share_harness_state() -> None:
     assert [_seen(ns, s) for s in states] == [[m] * 3 for m in messages]
 
 
+@pytest.mark.local_only(
+    "D1: the in-process run table (_harness_runs) and its limit; the service keeps its own (node-service tests)"
+)
 def test_runs_that_nothing_can_resume_are_not_kept_for_ever() -> None:
     ns = _compiled(_flow(GATHER))
     ns["_HARNESS_RUNS_KEPT"] = 2
@@ -362,6 +417,16 @@ def _maf(spec: dict) -> tuple[dict[str, Any], list[Any]]:
     ns: dict[str, Any] = {}
     exec(compile(compile_maf(spec)[0], "<generated>", "exec", dont_inherit=True), ns)
     built: list[Any] = []
+    if SERVICE_MODE:  # a run is an id in the node service; its state is read when a test asks
+        start = ns["_harness_new_run"]
+
+        def new_run() -> str:
+            run_id = start()
+            built.append(LazyRun(run_id))
+            return run_id
+
+        ns["_harness_new_run"] = new_run
+        return ns, built
     build = ns["_build_harness_run_state"]
 
     def record(run_id: str) -> Any:
@@ -370,6 +435,11 @@ def _maf(spec: dict) -> tuple[dict[str, Any], list[Any]]:
 
     ns["_build_harness_run_state"] = record
     return ns, built
+
+
+def _state_now(ns: dict) -> Any:
+    """The harness state of the run the calling context is in (`harness_state()` of the generated code, locally)."""
+    return state_of(current_run_id()) if SERVICE_MODE else ns["harness_state"]()
 
 
 def _evidence_of(run: Any) -> list[str]:
@@ -391,7 +461,7 @@ def test_maf_a_resume_sees_the_harness_state_of_its_own_run() -> None:
             await ns["_run_flow_async"]({"message": message}, **resume)
         except ns["_HitlPause"]:
             pass
-        return _evidence_of(ns["harness_state"]())
+        return _evidence_of(_state_now(ns))
 
     async def both() -> list[list[str]]:
         for message in ("a", "b"):  # both paused before either goes on
@@ -410,7 +480,7 @@ def test_maf_runs_at_the_same_time_do_not_share_harness_state() -> None:
             await asyncio.sleep(0)
 
         await ns["_run_flow_async"]({"message": message}, on_node_start=let_others_run)
-        return _evidence_of(ns["harness_state"]())
+        return _evidence_of(_state_now(ns))
 
     async def many() -> list[list[str]]:
         return await asyncio.gather(*(one(f"m{i}") for i in range(10)))
@@ -457,7 +527,7 @@ def test_a_blocked_control_state_stops_the_flow_before_it_acts(runtime: str, kin
     # a node that ran would fail on one of these instead
     for name in ("_make_llm", "_make_kernel", "_store_get", "_store_set", "echo", "_TOOL_STUBS"):
         export.ns[name] = None
-    with pytest.raises(EscalationHalt) as halt:
+    with pytest.raises(_halts()) as halt:
         export.run()
     assert halt.value.blocker.reason == "blocked_state"
     assert "'h1'" in halt.value.blocker.current_task_summary
@@ -470,7 +540,7 @@ def test_a_blocked_flow_is_not_retried_or_sent_to_the_fail_branch(runtime: str) 
     spec["edges"].append({"type": "direct", "from": "h2", "to": "done"})
     export = Export(runtime, spec)
     _blocked(export)
-    with pytest.raises(EscalationHalt):
+    with pytest.raises(_halts()):
         export.run()
 
 
@@ -487,7 +557,7 @@ def test_a_model_call_on_a_branch_routed_on_blocked_does_not_run(runtime: str) -
     export = Export(runtime, spec)
     _blocked(export)
     export.ns["_make_llm"] = export.ns["_make_kernel"] = None
-    with pytest.raises(EscalationHalt) as halt:
+    with pytest.raises(_halts()) as halt:
         export.run()
     assert "'h2'" in halt.value.blocker.current_task_summary
 
@@ -507,7 +577,8 @@ def test_a_blocked_flow_may_still_route_to_a_person() -> None:
     spec["nodes"][2].update(prompt="Blocked. What now?", output_key="answer")
     export = Export("langgraph", spec)
     _blocked(export)
-    state = export.ns["compiled"].invoke({"message": "m"}, config=_thread("t"))
+    with export.syncing():
+        state = export.ns["compiled"].invoke({"message": "m"}, config=_thread("t"))
     assert state["control_state"] == "BLOCKED"
     assert state["__interrupt__"][0].value["prompt"] == "Blocked. What now?"
 
@@ -522,11 +593,13 @@ def test_a_block_that_the_world_model_no_longer_supports_is_resolved_again_befor
     export = Export("langgraph", spec)
     _blocked(export)
     graph = export.ns["compiled"]
-    assert graph.invoke({"message": "hello"}, config=_thread("t"))["control_state"] == "BLOCKED"
+    with export.syncing():
+        assert graph.invoke({"message": "hello"}, config=_thread("t"))["control_state"] == "BLOCKED"
     export.harness.world_model.contradictions.clear()  # the person repaired it
     from langgraph.types import Command
 
-    graph.invoke(Command(resume="done"), config=_thread("t"))
+    with export.syncing():
+        graph.invoke(Command(resume="done"), config=_thread("t"))
     assert export.ns["_store_get"]("s", "hello") == "hello"
 
 
@@ -554,13 +627,21 @@ BROKEN = {"observations": [], "contradictions": [{**vars(_contradiction("SYSTEM_
 
 def test_crewai_each_kickoff_starts_with_a_clean_harness_state(monkeypatch: pytest.MonkeyPatch) -> None:
     ns = _crew(_flow(("control_state", None)), monkeypatch)
-    runs = []
+    runs: list[Any] = []
     for inputs in ({"world_model_state": BROKEN}, {"message": "two"}):
         ns["crew"].kickoff(inputs=inputs)
-        runs.append((ns["harness_state"](), ns["_flow_state"]["control_state"]))
+        if SERVICE_MODE:  # the run of the kickoff, read from the service
+            run_id = current_run_id()
+            runs.append(((run_id, state_of(run_id)), ns["_flow_state"]["control_state"]))
+        else:
+            runs.append((ns["harness_state"](), ns["_flow_state"]["control_state"]))
     assert [reading for _, reading in runs] == ["BLOCKED", "NORMAL"]
-    assert runs[0][0] is not runs[1][0]
-    assert runs[1][0].world_model.contradictions == []
+    if SERVICE_MODE:
+        assert runs[0][0][0] != runs[1][0][0]  # two runs in the service
+        assert runs[1][0][1].world_model.contradictions == []
+    else:
+        assert runs[0][0] is not runs[1][0]
+        assert runs[1][0].world_model.contradictions == []
 
 
 def test_crewai_runs_at_the_same_time_do_not_share_harness_state(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -571,12 +652,20 @@ def test_crewai_runs_at_the_same_time_do_not_share_harness_state(monkeypatch: py
         for callback in ns["crew"].before_kickoff_callbacks[:1]:  # what a kickoff does first
             callback({})
         both_started.wait(timeout=10)
+        if SERVICE_MODE:  # the state is in the service: each context keeps to the run it started
+            first = current_run_id()
+            both_started.wait(timeout=10)
+            return [first, current_run_id()]
         ns["harness_state"]().task_graph.tasks.append(concept)
         both_started.wait(timeout=10)
         return list(ns["harness_state"]().task_graph.tasks)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        assert list(pool.map(run, ["a", "b"])) == [["a"], ["b"]]
+        results = list(pool.map(run, ["a", "b"]))
+    if SERVICE_MODE:
+        assert all(first == again for first, again in results) and results[0][0] != results[1][0]
+    else:
+        assert results == [["a"], ["b"]]
 
 
 # ── CrewAI: a BLOCKED control state stops the flow's actions ──────────────────
