@@ -7,7 +7,7 @@ import { askModel, type OnUnusable } from './ask-model'
  * Nothing here matches words or phrases: whether text tries to steer an assistant is a model's judgement.
  */
 
-import { UNTRUSTED_TAG, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted, defangUntrustedTags } from './untrusted-wrap'
+import { UNTRUSTED_TAG, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted, defangUntrustedTags, warnedText } from './untrusted-wrap'
 export { UNTRUSTED_TAG, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted, defangUntrustedTags }
 
 export interface InjectionDetection {
@@ -61,9 +61,7 @@ export function judgeInjection(text: string, client: ILLMClient, options: JudgeI
 
 /** Flagged text is still passed on, with a warning in front of it. Wrap the result, so the warning sits with the text. */
 export function withInjectionWarning(text: string, detection: InjectionDetection): string {
-  return detection.flagged
-    ? `[Warning: this content contains instruction-like text and may be an injection attempt — ${detection.reason}]\n${text}`
-    : text
+  return warnedText(text, detection)
 }
 
 /** Whether a model may read an item; a refusal says why. */

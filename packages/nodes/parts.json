@@ -6397,6 +6397,184 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "ctx",
+          "type": "WorkspaceToolsContext",
+          "description": "The workspace files.",
+          "required": true,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "reads workspace files; writes nothing but the staged record through `stage`"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.chat_action_tools",
+      "description": "The executors of a workspace assistant's tools: read_file, list_directory, write_file (only staged; the file's final newline is kept), run_shell_command (cwd resolved and checked; only staged) and send_email (arguments checked; only staged). Every check runs on the call's own concrete arguments, whatever the person's message said. A read that finds nothing is a typed not-found answer, not a tool fault.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "executeFileTool",
+          "executeShellTool",
+          "executeEmailTool",
+          "readCurrentFileContent",
+          "resolveAndVerify",
+          "ToolNotFoundError"
+        ],
+        "types": [
+          "WorkspaceToolsContext",
+          "StageAction",
+          "FileToolResult",
+          "ShellToolResult",
+          "EmailToolResult",
+          "EmailToolPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "executeFileTool",
+          "description": "Run one of the three file tools by name.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "toolName",
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "ctx",
+              "description": "The files and the workspace root.",
+              "required": true,
+              "type": "WorkspaceToolsContext"
+            },
+            {
+              "name": "stage",
+              "description": "Stages an action for approval.",
+              "required": true,
+              "type": "StageAction"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "executeShellTool",
+          "description": "Stage a command after checking its working folder.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "toolName",
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "ctx",
+              "description": "The files and the workspace root.",
+              "required": true,
+              "type": "WorkspaceToolsContext"
+            },
+            {
+              "name": "stage",
+              "description": "Stages an action for approval.",
+              "required": true,
+              "type": "StageAction"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "executeEmailTool",
+          "description": "Stage an email after checking its arguments.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "toolName",
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "ctx",
+              "description": "The files and the workspace root.",
+              "required": true,
+              "type": "WorkspaceToolsContext"
+            },
+            {
+              "name": "stage",
+              "description": "Stages an action for approval.",
+              "required": true,
+              "type": "StageAction"
+            },
+            {
+              "name": "ports",
+              "description": "The error class, the address check and the outgoing-text check.",
+              "required": true,
+              "type": "EmailToolPorts"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Throws on a path outside the workspace, a bad argument, an unknown tool name; a missing file is a ToolNotFoundError.",
+        "statuses": [],
+        "throws": [
+          "Error",
+          "ToolNotFoundError",
+          "PathOutsideWorkspaceError"
+        ]
+      },
+      "limits": "What is staged and how it is applied are the staged-action store and the apply part.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Chat action tools"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -6769,6 +6947,261 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "backend",
+          "type": "FsBackend",
+          "description": "Where the records live.",
+          "required": true,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "files under the workspace's pending-actions folder"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.chat_staged_actions",
+      "description": "Actions a model proposes (write a file, run a command, send an email, undo) kept as files in Chat's record format until the person says yes in the conversation, then applied by id through the shared approve: stage, load, discard, sweep the abandoned (older than 24 hours), and apply, which leaves the record in place when the work throws and refuses an unknown id, another kind, an overlapping apply or a payload edited since staging. New records are version 1 bytes or the version 2 superset while the app's switch says so; both are always read.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createChatStagedActions",
+          "PENDING_ACTION_MAX_AGE_MS"
+        ],
+        "types": [
+          "StagedActionPayload",
+          "StagedActionRecord",
+          "ChatStagedActions",
+          "ChatStagedActionsOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createChatStagedActions",
+          "description": "The staged-action store from its options.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "Folder name, the version 2 switch, the age cap, id and clock.",
+              "required": false,
+              "type": "ChatStagedActionsOptions"
+            }
+          ],
+          "returns": "ChatStagedActions"
+        },
+        {
+          "export": "createChatStagedActions",
+          "method": "stage",
+          "description": "Stage an action; returns its id.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "workspaceRoot": {
+                "type": "string"
+              },
+              "payload": {}
+            },
+            "required": [
+              "workspaceRoot",
+              "payload"
+            ]
+          },
+          "code": [
+            {
+              "name": "backend",
+              "description": "Files.",
+              "required": true,
+              "type": "FsBackend"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "export": "createChatStagedActions",
+          "method": "apply",
+          "description": "Approve by id and carry the record out with the given function.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "workspaceRoot": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workspaceRoot",
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "backend",
+              "description": "Files.",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "run",
+              "description": "Carries the merged record out.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Throws on an unsafe id, an unknown id, a record of another kind, an overlapping apply or an edited payload; what the apply function throws reaches the caller and the record stays.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "What a record does is the app's function. The claim is in this process only: two processes can both claim a record.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Chat staged actions"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "StagedApplyPorts",
+          "description": "The undo log and the outgoing-text check: the app's.",
+          "required": true
+        },
+        {
+          "name": "backend",
+          "type": "FsBackend",
+          "description": "The workspace files.",
+          "required": true,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "workspace files",
+          "the undo log",
+          "the command run and the email sent through the injected ports"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.chat_staged_apply",
+      "description": "Carries out one staged action after a yes: a write (path checked again, what was there recorded for undo, then written), a command (cwd checked, workspace snapshots before and after, an undo entry from the difference), an undo (restore and remove; never itself logged) and an email (the outgoing-text check repeated, then the injected transport). A failure to record the undo entry after the action landed is logged and never fails the action, so a second approval cannot repeat it.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "applyStagedRecord"
+        ],
+        "types": [
+          "StagedApplyResult",
+          "StagedApplyOptions",
+          "StagedApplyPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "applyStagedRecord",
+          "description": "Apply one staged record; gives the record with what the action produced.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "workspaceRoot": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "record": {}
+            },
+            "required": [
+              "workspaceRoot",
+              "id",
+              "record"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The undo log, the outgoing-text check and where failures are logged.",
+              "required": true,
+              "type": "StagedApplyPorts"
+            },
+            {
+              "name": "backend",
+              "description": "Files.",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "options",
+              "description": "The command runner and the mail transport.",
+              "required": false,
+              "type": "StagedApplyOptions"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Throws on a path outside the workspace, a missing runner or transport, a malformed record, a failed outgoing-text check, or what the runner or transport throws.",
+        "statuses": [],
+        "throws": [
+          "Error",
+          "PathOutsideWorkspaceError"
+        ]
+      },
+      "limits": "Running a command and delivering mail are the injected ports; the part has no Node import.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Chat staged apply"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -6813,6 +7246,132 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Chat turn run"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "backend",
+          "type": "FsBackend",
+          "description": "Where the entries live.",
+          "required": true,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "files under the workspace's undo-log folder"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.chat_undo_log",
+      "description": "The undo log of an app that applies writes and commands after a yes: one flat entry per applied action in Chat's `.undo-log` shape (newest 20 kept across kinds), what a write target holds before it is overwritten (a binary file is not undoable), the entry of a command from its before and after workspace snapshots (only a truncated walk makes it not undoable), and the revert plan of an entry.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createChatUndoLog",
+          "undoWorkspaceDiff",
+          "UNDO_LOG_MAX_ENTRIES"
+        ],
+        "types": [
+          "UndoLogEntry",
+          "SnapshotBeforeWriteResult",
+          "UndoWorkspaceDiff",
+          "ChatUndoLog",
+          "ChatUndoLogOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createChatUndoLog",
+          "description": "The log from its options.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "Folder name, cap, the version 2 switch, id and clock.",
+              "required": false,
+              "type": "ChatUndoLogOptions"
+            }
+          ],
+          "returns": "ChatUndoLog"
+        },
+        {
+          "export": "createChatUndoLog",
+          "method": "list",
+          "description": "The entries, newest first; a corrupt one is skipped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "workspaceRoot": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workspaceRoot"
+            ]
+          },
+          "code": [
+            {
+              "name": "backend",
+              "description": "Files.",
+              "required": true,
+              "type": "FsBackend"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        },
+        {
+          "export": "undoWorkspaceDiff",
+          "description": "What changed between two snapshots, as an undo entry stores it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "before": {},
+              "after": {}
+            },
+            "required": [
+              "before",
+              "after"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Throws on an unsafe entry id and on a read error other than a missing file; a corrupt stored entry is skipped.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Entries hold no after-state, so there is no \"changed since\" check; the shared change log has one.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Chat undo log"
       }
     },
     {
@@ -41784,6 +42343,133 @@
       "version": 1,
       "ports": [
         {
+          "name": "ports",
+          "type": "ShellReplyPorts",
+          "description": "The app's injection check, history, model call and system prompt.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0-2",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.shell_output_reply",
+      "description": "A command's output as the reply and the transcript carry it: the output is injection-checked as untrusted external content; a request-looking command under a deny-all network allowlist gets the containment note; the boundary tags go into the saved transcript only; and, unless a paused tool loop continues, one synthesis call answers from the output, falling back to the raw output when it fails, is blank or leaks a tool call. Also the conversation history that call sees (the message being answered dropped, the last 20 turns).",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "explainShellOutput",
+          "recentTranscriptHistory",
+          "SYNTHESIS_HISTORY_MESSAGES"
+        ],
+        "types": [
+          "ShellReplyPorts",
+          "ShellReplyContext"
+        ]
+      },
+      "operations": [
+        {
+          "export": "explainShellOutput",
+          "description": "The reply, the transcript text and the raw result for an applied command.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "applied": {},
+              "ctx": {}
+            },
+            "required": [
+              "applied",
+              "ctx"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The injection check, the history, the model call, the system prompt and the network predicates.",
+              "required": true,
+              "type": "ShellReplyPorts"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "reply": {
+                "type": "string"
+              },
+              "transcriptContent": {
+                "type": "string"
+              },
+              "rawResult": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reply",
+              "transcriptContent",
+              "rawResult"
+            ]
+          }
+        },
+        {
+          "export": "recentTranscriptHistory",
+          "description": "The earlier conversation for the synthesis call.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "userMessage": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "userMessage"
+            ]
+          },
+          "code": [
+            {
+              "name": "transcript",
+              "description": "The stored messages.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A failed synthesis call falls back to the raw output; the injection check's own failure is the port's.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The synthesis wording of the user turn is fixed; the system prompt is the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Shell output reply"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "options",
           "type": "FetchSourceOptions",
           "description": "The page reader (fetchWeb) and the rest of the options.",
@@ -47496,6 +48182,126 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_server_support",
+      "description": "Small checks a stdio tool server runs in its own process: whether a recipient looks like an address, a feature switch read from the environment variables a parent hands down (first set wins; `1`, `true`, `on`, `yes` are on, any other value is off), and the lexical families a parent resolved as off. Plain functions with no imports, so the tool-server entry stays light.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime/tool-server",
+        "exports": [
+          "isLikelyEmailAddress",
+          "switchFromEnv",
+          "offFamiliesFromEnv"
+        ]
+      },
+      "operations": [
+        {
+          "export": "isLikelyEmailAddress",
+          "description": "Whether a text looks like an address.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "switchFromEnv",
+          "description": "A switch from the first variable that is set.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "env": {
+                "type": "object",
+                "properties": {}
+              },
+              "names": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "whenUnset": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "env",
+              "names",
+              "whenUnset"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "offFamiliesFromEnv",
+          "description": "The families a parent resolved as off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "allFamilies": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "allFamilies"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "No failure of its own.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The names of the variables and the families are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool server support"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",
@@ -52802,10 +53608,34 @@
         "exports": [
           "resolveInWorkspace",
           "assertRealPathInWorkspace",
-          "PathOutsideWorkspaceError"
+          "PathOutsideWorkspaceError",
+          "workspaceRelative"
         ]
       },
       "operations": [
+        {
+          "export": "workspaceRelative",
+          "description": "A path in one comparable form: relative to the root, no leading ./ or /.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "workspaceRoot": {
+                "type": "string"
+              },
+              "requestedPath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workspaceRoot",
+              "requestedPath"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
         {
           "export": "resolveInWorkspace",
           "description": "Resolve against the root.",
@@ -52892,6 +53722,7 @@
           "wrapUntrusted",
           "defangUntrustedTags",
           "withInjectionWarning",
+          "warnedText",
           "UNTRUSTED_TAG",
           "UNTRUSTED_CONTENT_PROMPT"
         ],

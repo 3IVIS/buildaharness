@@ -148,7 +148,7 @@ export const modelParts = [
     description: 'Marks outside text as data for a model: tags around it, tags inside it neutralised, and a warning in front of flagged text.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['wrapUntrusted', 'defangUntrustedTags', 'withInjectionWarning', 'UNTRUSTED_TAG', 'UNTRUSTED_CONTENT_PROMPT'], types: ['InjectionDetection'] },
+    implementation: { import: RUNTIME, exports: ['wrapUntrusted', 'defangUntrustedTags', 'withInjectionWarning', 'warnedText', 'UNTRUSTED_TAG', 'UNTRUSTED_CONTENT_PROMPT'], types: ['InjectionDetection'] },
     operations: [
       { export: 'wrapUntrusted', description: 'Wrap text.', input: obj({ text: str }, ['text']), code: [], output: str },
       { export: 'defangUntrustedTags', description: 'Only neutralise tags inside the text.', input: obj({ text: str }, ['text']), code: [], output: str },

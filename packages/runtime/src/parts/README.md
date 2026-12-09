@@ -1845,3 +1845,27 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 ## Assistant assembly support
 
 `sessionKnowsFile({ sourcesRead, appliedActions, relative, relativeOf })` (`assistant-assembly-support.ts`) is true when the session read the file (`read_file: <path>`) or wrote it (`wrote <path>`), matched by workspace-relative path; a write over an existing file is refused otherwise. `consolidationOutcome(status, stagedCount, wording)` says why a consolidation run that did not happen (`disabled`, `needs_audit_log`, `failed`) changed nothing, without counting; a finished run is counted and reported as none or as how many proposals wait for the user.
+
+## Chat staged actions
+
+`createChatStagedActions({ versionTwo?, dirName?, maxAgeMs? })` keeps the actions a model proposes (a write, a command, an email, an undo) as `<root>/.pending-actions/<id>.json` in Chat's format, until the person says yes. `stage(backend, root, payload)` returns `{ id }` (version 1 bytes, or the version 2 superset while `versionTwo()` is on); `load`, `discard` and `sweep(backend, root, now?)` (records older than 24 hours; a corrupt record is left) do what they say. `apply(backend, root, id, run)` approves by id through the shared approve over the `trusted_by_conversation` kind and calls `run(record)`; what `run` throws leaves the record in place and reaches the caller, and an unknown id, another kind, an overlapping apply or a payload edited since staging throw. What a record does is the app's `run`; see `applyStagedRecord`.
+
+## Chat staged apply
+
+`applyStagedRecord({ undo, outgoingProblem?, logError? }, backend, root, id, record, { executeShell?, sendEmail? })` carries a staged record out: a write (path checked again, what was there recorded, the write, then the undo entry; a failure to record the entry is logged and does not fail the write), a command (cwd checked, workspace snapshot before and after, an undo entry from the difference), an undo (restore and remove, the reverted entry deleted, never itself logged) and an email (the outgoing-text check repeated, then the injected transport). The runner and the transport are injected; the part has no Node import.
+
+## Chat undo log
+
+`createChatUndoLog({ versionTwo?, retain?, dirName? })` keeps one flat entry per applied action as `<root>/.undo-log/<id>.json` (Chat's shape, newest 20 kept): `record`, `load`, `list` (newest first, corrupt skipped), `remove`, `snapshotBeforeWrite` (what a write target holds now; a binary file is not undoable), `buildShellEntry(actionId, command, before, after)` (only a truncated walk makes it not undoable) and `revertPlan(entry)`. `undoWorkspaceDiff` is the snapshot diff without new content.
+
+## Chat action tools
+
+`executeFileTool(ctx, stage, name, input)` runs `read_file`, `list_directory` and `write_file` (a read that finds nothing throws `ToolNotFoundError`; a write keeps the file's final newline and is only staged). `executeShellTool` resolves and checks the cwd and stages a command. `executeEmailTool(ctx, stage, { invalid, isAddress, outgoingProblem }, name, input)` checks the arguments and stages an email. Every check runs on the call's own concrete arguments, whatever the person's message said. `stage` is the app's (usually `createChatStagedActions().stage`).
+
+## Shell output reply
+
+`explainShellOutput(ports, applied, ctx)` turns a command's output into the reply and the transcript text: the output is injection-checked (untrusted external content), a request-looking command under a deny-all allowlist gets the containment note, the boundary tags go into the saved transcript only, and unless a paused tool loop continues one synthesis call answers from the output, falling back to the raw output when it fails, is blank or leaks a tool call. `recentTranscriptHistory(transcript, userMessage, limit = 20)` is the history for that call. The check, the call and the system prompt are the app's ports.
+
+## Tool server support
+
+`isLikelyEmailAddress(text)`, `switchFromEnv(env, names, whenUnset)` (first variable set wins; `1`, `true`, `on`, `yes` are on, any other value is off) and `offFamiliesFromEnv(value, allFamilies)` (unset: every family off; empty: none) are the small checks a stdio tool server needs without importing the rest of the runtime. `warnedText(text, detection)` puts the injection warning in front of flagged text; `wrapUntrusted` wraps it.
