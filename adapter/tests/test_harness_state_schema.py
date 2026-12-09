@@ -1,7 +1,7 @@
 """Item F proof: the schema-backed harness-state layer against the typed Python models it replaces.
 
 1. A populated TypeScript HarnessRunState.toJSON() (adapter/tests/fixtures/ts_harness_run_state.json, written by
-   spec/gen-harness-state.mts) goes through PUT and GET unchanged.
+   packages/harness/scripts/gen-harness-state.mts) goes through PUT and GET unchanged.
 2. Differential on documents: the old path (HarnessRunState.from_dict) and the new path (merge_put + schema) accept
    or reject the same documents, except the listed, deliberate differences.
 3. Documents persisted in the stored-row format (written by the old state_store.save) read back the same through

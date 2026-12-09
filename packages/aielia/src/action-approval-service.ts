@@ -1,4 +1,4 @@
-import { explainShellOutput, recentTranscriptHistory, resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, networkContainmentNote, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
+import { explainShellOutput, recentTranscriptHistory, resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
 import {
   applyPendingAction,
   discardPendingAction,
