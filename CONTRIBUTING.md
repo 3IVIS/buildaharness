@@ -374,11 +374,11 @@ pytest adapter/tests/ -v
 pytest adapter/tests/test_maf_adapter.py -v    # MAF suite
 pytest adapter/tests/test_sso.py -v            # SSO/OIDC + SCIM suite
 
-# Harness suite (all infrastructure-free, uses --noconftest)
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py adapter/tests/test_harness_process_concepts.py -v --noconftest
+# Harness (TypeScript; the Python harness was deleted on 2026-12-10)
+npm run test:harness
 
-# Harness integration + E2E + invariants
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_integration_*.py adapter/tests/test_harness_e2e.py adapter/tests/test_harness_invariants.py -v --noconftest
+# What adapter/tests keeps of it: compile switches, service mode and the harness-state endpoints
+pytest adapter/tests/test_harness_p0.py adapter/tests/test_harness_state_schema.py adapter/tests/test_harness_q3_ask_question.py adapter/tests/test_harness_integration_*.py -v
 ```
 
 Tests use an in-memory SQLite database via the `client` fixture in `conftest.py`. New test files must:

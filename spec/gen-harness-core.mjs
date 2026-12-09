@@ -2,11 +2,12 @@
 /**
  * Phase C1 (harness consolidation plan; ADR-004, shared semantic core).
  *
- * Generates the harness's pure-data decision constants into BOTH runtimes from
+ * Generates the harness's pure-data decision constants into the TypeScript harness from
  * one canonical source, spec/harness-core.json:
  *
- *   spec/harness-core.json  ──►  adapter/harness/_core_generated.py
- *                           ──►  packages/harness/src/_core-generated.ts
+ *   spec/harness-core.json  ──►  packages/harness/src/_core-generated.ts
+ *
+ * (Until 2026-12-10 it also wrote adapter/harness/_core_generated.py for the Python harness, which is deleted.)
  *
  * The constants (CRITICAL/CAUTION thresholds, RECOVERY_ACTION_DEPENDENCIES,
  * DIMENSION_RECOVERY, the risk/confidence dimension pools, the sub-dimension
@@ -20,8 +21,8 @@
  * that tree, so nothing may be read cross-tree at runtime.
  *
  * Usage:
- *   node spec/gen-harness-core.mjs            # regenerate both files
- *   node spec/gen-harness-core.mjs --check    # CI mode: exit 1 if either is stale
+ *   node spec/gen-harness-core.mjs            # regenerate the file
+ *   node spec/gen-harness-core.mjs --check    # CI mode: exit 1 if it is stale
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -31,7 +32,6 @@ const CHECK = process.argv.includes('--check')
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const SOURCE = join(repoRoot, 'spec/harness-core.json')
-const PY_OUT = join(repoRoot, 'adapter/harness/_core_generated.py')
 const TS_OUT = join(repoRoot, 'packages/harness/src/_core-generated.ts')
 
 const core = JSON.parse(readFileSync(SOURCE, 'utf8'))
@@ -68,82 +68,6 @@ const GEN_HEADER_LINES = [
   'Run `node spec/gen-harness-core.mjs` after editing the source. CI fails if this file is stale.',
   'See ADR-004 (shared semantic core, Phase C1).',
 ]
-
-// ── Python ───────────────────────────────────────────────────────────────────
-
-function pyStr(s) {
-  return JSON.stringify(s)
-}
-
-function pyList(items) {
-  return '[' + items.map(pyStr).join(', ') + ']'
-}
-
-function pySetLiteral(items) {
-  return '{' + items.map(pyStr).join(', ') + '}'
-}
-
-// Emit `NAME: frozenset[str] = frozenset(\n    {...}\n)` — the shape `ruff format`
-// produces for a frozenset literal that does not fit on one line under line-length 120.
-function pyFrozenset(name, items) {
-  return [
-    `${name}: frozenset[str] = frozenset(`,
-    `    ${pySetLiteral(items)}`,
-    ')',
-  ]
-}
-
-function renderPy() {
-  const lines = []
-  lines.push('"""')
-  for (const l of GEN_HEADER_LINES) lines.push(l)
-  lines.push('"""')
-  lines.push('')
-  lines.push('from __future__ import annotations')
-  lines.push('')
-  lines.push(`CRITICAL_THRESHOLD: float = ${thresholds.critical}`)
-  lines.push(`CAUTION_THRESHOLD: float = ${thresholds.caution}`)
-  lines.push(`EXECUTION_RATIO_MIN_ATTEMPTS: int = ${executionRatioMinAttempts.value}`)
-  lines.push('')
-  lines.push('RECOVERY_ACTION_DEPENDENCIES: dict[str, set[str]] = {')
-  for (const [k, v] of Object.entries(recoveryDeps)) {
-    lines.push(`    ${pyStr(k)}: ${pySetLiteral(v)},`)
-  }
-  lines.push('}')
-  lines.push('')
-  lines.push('DIMENSION_RECOVERY: dict[str, str] = {')
-  for (const [k, v] of Object.entries(dimensionRecovery)) {
-    lines.push(`    ${pyStr(k)}: ${pyStr(v)},`)
-  }
-  lines.push('}')
-  lines.push('')
-  lines.push('SUB_DIMENSION_ORDER: tuple[str, ...] = (')
-  for (const name of subDimensionOrder) {
-    lines.push(`    ${pyStr(name)},`)
-  }
-  lines.push(')')
-  lines.push('')
-  lines.push(...pyFrozenset('CONFIDENCE_DIMENSIONS', confidenceDimensions))
-  lines.push(...pyFrozenset('RISK_DIMENSIONS', riskDimensions))
-  lines.push('')
-  lines.push('LAYER_TIER: dict[str, str] = {')
-  for (const [k, v] of Object.entries(layerTier)) {
-    lines.push(`    ${pyStr(k)}: ${pyStr(v)},`)
-  }
-  lines.push('}')
-  lines.push('')
-  lines.push(`DEP_CLASS_GAP_NOTE_PREFIX: str = ${pyStr(depClassGapNotePrefix)}`)
-  lines.push('')
-  lines.push(`MODEL_PROVENANCE_NOTE_PREFIX: str = ${pyStr(modelProvenanceNotePrefix)}`)
-  lines.push('')
-  lines.push('RECOVERY_CLASSIFICATION_TABLE: dict[str, dict[str, str]] = {')
-  for (const [k, v] of Object.entries(recoveryClassificationTable)) {
-    lines.push(`    ${pyStr(k)}: {"policy": ${pyStr(v.policy)}, "action": ${pyStr(v.action)}},`)
-  }
-  lines.push('}')
-  lines.push('')
-  return lines.join('\n')
-}
 
 // ── TypeScript ───────────────────────────────────────────────────────────────
 
@@ -205,7 +129,6 @@ function renderTs() {
 // ── Emit / check ─────────────────────────────────────────────────────────────
 
 const targets = [
-  { path: PY_OUT, content: renderPy(), label: 'adapter/harness/_core_generated.py' },
   { path: TS_OUT, content: renderTs(), label: 'packages/harness/src/_core-generated.ts' },
 ]
 

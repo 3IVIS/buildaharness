@@ -209,8 +209,8 @@ npm test
 # Adapter (2773 tests)
 pytest adapter/tests/ -v
 
-# Harness unit tests
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py -v --noconftest
+# Harness unit tests (TypeScript: the Python harness is deleted)
+npm run test:harness
 ```
 
 See [tests-and-scripts.md](./tests-and-scripts.md) for the full test reference.

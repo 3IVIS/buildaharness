@@ -1,6 +1,6 @@
 // Shared description of the eight conformance comparators for the frozen-golden path
-// (gen-goldens.mjs writes/checks goldens from PYTHON; check-goldens.mjs compares the TypeScript runners to the
-// committed goldens WITHOUT Python). See README.md, "Frozen goldens".
+// (check-goldens.mjs compares the TypeScript runners to the committed goldens, which are the last output of the Python
+// harness: deleted 2026-12-10, so the goldens are never regenerated). See README.md, "Frozen goldens".
 //
 // A "kind" has: fixtures dir, goldens dir, how to run each side for ONE fixture, and how to compare.
 // Comparison semantics are copied from the matching compare-*.mjs so the frozen check means the same thing.
@@ -10,7 +10,6 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const here = dirname(fileURLToPath(import.meta.url))
-export const PY = process.env.PYTHON ?? 'python3.12'
 
 export function run(cmd, args, env) {
   return new Promise((resolve, reject) => {
@@ -21,7 +20,6 @@ export function run(cmd, args, env) {
   })
 }
 const tsx = (script, ...args) => run('npx', ['tsx', join(here, script), ...args])
-const py = (script, ...args) => run(PY, [join(here, script), ...args])
 
 export function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical)
@@ -75,30 +73,26 @@ const runtimeNorm = (o) => JSON.parse(JSON.stringify(o).replace(/(rebuilt-task-\
 const runtimeEnv = (f) => ({ ...process.env, ...(readJson(f).env ?? {}) })
 const rel = (dir, file) => join(dir, file)
 
-// Per-fixture kinds. runPy/runTs take the fixture file name and return the parsed output;
+// Per-fixture kinds. runTs takes the fixture file name and return the parsed output;
 // problems(tsOut, golden, fixture) returns a list of mismatch lines (empty = match).
 export const KINDS = [
   {
     id: 'resolver', fixtures: 'fixtures', goldens: 'goldens', known: 'known-discrepancies.json',
-    runPy: async (f) => JSON.parse(await py('run_py.py', rel('fixtures', f))),
     runTs: async (f) => JSON.parse(await tsx('run-ts.mts', rel('fixtures', f))),
     problems: (ts, g) => (jsonEq(ts, g) ? [] : [`ts: ${JSON.stringify(ts)}`, `golden: ${JSON.stringify(g)}`]),
   },
   {
     id: 'verify', fixtures: 'fixtures-verify', goldens: 'goldens-verify', known: 'known-discrepancies-verify.json',
-    runPy: async (f) => JSON.parse(await py('run_py_verify.py', rel('fixtures-verify', f))),
     runTs: async (f) => JSON.parse(await tsx('run-ts-verify.mts', rel('fixtures-verify', f))),
     problems: (ts, g) => (jsonEq(ts, g) ? [] : [`ts: ${JSON.stringify(ts)}`, `golden: ${JSON.stringify(g)}`]),
   },
   {
     id: 'ask-question', fixtures: 'fixtures-ask-question', goldens: 'goldens-ask-question', known: 'known-discrepancies-ask-question.json',
-    runPy: async (f) => JSON.parse(await py('run_py_ask_question.py', rel('fixtures-ask-question', f))),
     runTs: async (f) => JSON.parse(await tsx('run-ts-ask-question.mts', rel('fixtures-ask-question', f))),
     problems: (ts, g) => (jsonEq(canonical(ts), canonical(g)) ? [] : [`ts: ${JSON.stringify(ts)}`, `golden: ${JSON.stringify(g)}`]),
   },
   {
     id: 'supervisor', fixtures: 'fixtures-supervisor', goldens: 'goldens-supervisor', known: 'known-discrepancies-supervisor.json',
-    runPy: async (f) => JSON.parse(await py('run_py_supervisor.py', rel('fixtures-supervisor', f))),
     runTs: async (f) => JSON.parse(await tsx('run-ts-supervisor.mts', rel('fixtures-supervisor', f))),
     problems: (ts, g) => (jsonEq(canonical(ts), canonical(g)) ? [] : [`ts: ${JSON.stringify(ts)}`, `golden: ${JSON.stringify(g)}`]),
   },
@@ -112,8 +106,8 @@ export const KINDS = [
   {
     id: 'memory', fixtures: 'fixtures-memory', goldens: 'goldens-memory', known: 'known-discrepancies-memory.json',
     // Golden = the Python { steps, final } only (the compared part); the fixture's own oracle is checked on the TS output too.
-    // FROZEN (2026-12-09, deletion batch D-B): the Python memory twin is gone, so no `runPy` exists and gen-goldens leaves
-    // goldens-memory alone. The files are the last Python output; only a hand-reviewed edit of the TS behaviour changes them.
+    // FROZEN (2026-12-09, deletion batch D-B): the Python memory twin is gone, so the files
+    // of goldens-memory are never regenerated. The files are the last Python output; only a hand-reviewed edit of the TS behaviour changes them.
     frozen: true,
     runTs: async (f) => { const o = JSON.parse(await tsx('run-ts-memory.mts', join(here, 'fixtures-memory', f))); return o },
     problems: (ts, g, fixture) => {
@@ -132,12 +126,9 @@ export function listFixtures(kind) {
 }
 export const goldenText = (value) => JSON.stringify(value, null, 2) + '\n'
 
-// Node-level: ONE process per side prints { id: projection } for every fixture.
+// Node-level: ONE process prints { id: projection } for every fixture.
 export const NODES = {
   id: 'nodes', fixtures: 'fixtures-nodes', goldens: 'goldens-nodes', known: 'known-discrepancies-nodes.json',
-  // the fixtures of the five nodes whose Python module is gone (risk, voi, parallel merge, learn_from_journal) have no live
-  // Python side: run_py_nodes.py skips them and their goldens are the reference
-  runPyAll: async () => JSON.parse(await py('run_py_nodes.py')),
   runTsAll: async () => JSON.parse(await tsx('run-ts-nodes.mts')),
 }
 

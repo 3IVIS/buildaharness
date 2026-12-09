@@ -35,16 +35,11 @@ jobs:
       - name: Check CLI version sync
         run: node scripts/check-cli-version-sync.mjs
 
-      # Guards against the independent copies (TS <-> Python) of the harness-core lexical
-      # patterns drifting apart — see scripts/check-lexical-patterns-sync.mjs.
-      - name: Check lexical patterns sync
-        run: node scripts/check-lexical-patterns-sync.mjs
-
       # Phase C1 (ADR-004, shared semantic core): the harness decision
       # constants (thresholds, recovery-action maps, dimension pools, LAYER_TIER,
       # dep_class_gap note prefix) are generated from spec/harness-core.json into
-      # adapter/harness/_core_generated.py and packages/harness/src/_core-generated.ts.
-      # Fail if either generated file is stale. (Replaced the old regex-diff
+      # packages/harness/src/_core-generated.ts (the Python copy went with the Python harness).
+      # Fail if the generated file is stale. (Replaced the old regex-diff
       # drift detector scripts/check-harness-constants-sync.mjs — generation makes
       # that drift structurally impossible.)
       - name: Check harness core generated files are current
@@ -191,44 +186,6 @@ jobs:
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           TESTING: "true"
 
-      # Phase 3 completion: cross-language conformance harness for
-      # resolve_control_state() (TS vs Python) — see scripts/harness-conformance/.
-      # Exits 1 only on an untracked MISMATCH; tracked discrepancies in
-      # known-discrepancies.json still exit 0.
-      - name: Harness TS/Python conformance
-        run: node scripts/harness-conformance/compare.mjs
-
-      # ADR-004 Phase C2 residual: the verify() conformance pair — same
-      # cross-language check for the nine-layer verification-layer runner.
-      # Narrower contract (layer status, not detail prose); tracked
-      # divergences in known-discrepancies-verify.json exit 0, untracked
-      # exit 1. See scripts/harness-conformance/README.md's
-      # VERIFY-EQUIVALENCE CONTRACT.
-      - name: Harness TS/Python conformance — verify()
-        run: node scripts/harness-conformance/compare-verify.mjs
-
-      # Trajectory Supervisor S0 (the internal plan):
-      # the SupervisorDirective / TrajectoryDigest serialisation + enum-safety +
-      # payload-shape + length-cap coercion rules, pinned byte-identical across
-      # the twins. Tracked divergences in known-discrepancies-supervisor.json
-      # exit 0, untracked exit 1.
-      - name: Harness TS/Python conformance — trajectory supervisor
-        run: node scripts/harness-conformance/compare-supervisor.mjs
-
-      # Q8 of the internal plan: the generic ask-question
-      # mechanism's deterministic parts (schema validation, degradation rules,
-      # INV-26/27/28/29/34/37), pinned byte-identical across the twins. Tracked
-      # divergences in known-discrepancies-ask-question.json exit 0, untracked exit 1.
-      - name: Harness TS/Python conformance — ask-question
-        run: node scripts/harness-conformance/compare-ask-question.mjs
-
-      # Node-level differential: diagnostics, risk, VOI, hypothesis generation, contradiction detection, belief
-      # propagation, context compression, parallel merge, warm start and experience learning, each run on TS-wire-format
-      # state in both runtimes and compared on the full post-state. Reviewed differences go in
-      # known-discrepancies-nodes.json (tracked = exit 0, untracked = exit 1).
-      - name: Harness TS/Python conformance — node-level
-        run: node scripts/harness-conformance/compare-nodes.mjs
-
       # M8 (agent memory): the TS memory service (packages/aielia) resolves
       # @buildaharness/harness and @buildaharness/runtime from dist, so build them
       # first (the older conformance runners import harness src directly and need no build).
@@ -247,10 +204,9 @@ jobs:
       # Python memory twin was deleted 2026-12-09): they are checked against their frozen
       # goldens in the frozen-golden step below (`check-goldens.mjs`, set `memory`).
 
-      # Frozen-golden path (E-freeze): the same eight comparators, but each TypeScript runner is compared to the committed
-      # PYTHON golden output (scripts/harness-conformance/goldens*/) and never starts Python. Sits beside the live
-      # steps above; once the Python twins are retired these goldens are the conformance check.
-      - name: Harness conformance — frozen goldens (no Python)
+      # Conformance: each TypeScript runner is compared to the committed golden output of the Python harness
+      # (scripts/harness-conformance/goldens*/), deleted 2026-12-10, so these goldens are the whole check.
+      - name: Harness conformance — frozen goldens
         run: node scripts/harness-conformance/check-goldens.mjs
 
   runtime-package:
@@ -750,11 +706,11 @@ jobs:
       - name: Build
         run: npm run build -w packages/memory-service
 
-  # The node service's Postgres experience store against the tables Alembic makes (migrations 0011/0012) and against Python's
-  # ExperienceStore on the same database: the language-neutral case file (Python gave its expectations; --check repeats that),
-  # rows written by each language read by the other, and the harness endpoints on it. docs/service-mode-differences.md, D13.
+  # The node service's Postgres experience store against the tables Alembic makes (migrations 0011/0012): the language-neutral
+  # case file (its expectations were written by the Python store, deleted 2026-12-10) and the harness endpoints on it.
+  # docs/service-mode-differences.md, D13.
   node-service-experience-postgres:
-    name: Node service experience store on Postgres (TypeScript and Python on one database)
+    name: Node service experience store on Postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -781,8 +737,8 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Install adapter deps and a sync Postgres driver for the Python half
-        run: pip install -r adapter/requirements.txt psycopg2-binary
+      - name: Install adapter deps (Alembic makes the tables)
+        run: pip install -r adapter/requirements.txt
 
       - name: Install node deps
         run: npm ci
@@ -795,11 +751,10 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:pw@localhost:5432/experience
 
-      - name: Test the store, TypeScript and Python
+      - name: Test the store
         run: npm test -w packages/node-service
         env:
           DATABASE_URL: postgresql://postgres:pw@localhost:5432/experience
-          EXPERIENCE_PYTHON: python
 
   # The /memory/* path, which is the only one since 2026-12-09 (the Python memory twin is deleted, so rule (c) of the replacement
   # method, "the new path alone is green", holds by construction): the /memory/* REST case file and the old router's own suite,
@@ -894,7 +849,7 @@ jobs:
             tests/test_generated_harness_export_service.py tests/test_generated_langgraph.py tests/test_generated_mastra_loops.py \
             tests/test_generated_mastra_maf.py tests/test_generated_mastra_state.py \
             tests/test_harness_integration_CR.py tests/test_harness_integration_LG.py tests/test_harness_integration_MAF.py \
-            tests/test_harness_integration_MA.py tests/test_harness_e2e.py \
+            tests/test_harness_integration_MA.py \
             tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py \
             tests/test_harness_service_process.py tests/test_harness_service_mode.py
         env:
@@ -906,7 +861,7 @@ jobs:
   # Proof that the Python harness is not needed to run a flow with harness nodes. Unlike service-mode-proof, which cuts `harness` off
   # for the generated code only, here `sys.modules['harness'] = None` for the whole process: the adapter, the tests and
   # the generated code. The files that need the package as a fixture library or test local mode are left out by
-  # adapter/tests/service_mode.py (ABSENT_NEEDS_HARNESS, each with its reason; docs/service-mode-differences.md D12).
+  # adapter/tests/service_mode.py (ABSENT_NEEDS_HARNESS, empty since 2026-12-10; docs/service-mode-differences.md D12).
   harness-absent-proof:
     name: 'Harness absent proof — default mode, `harness` un-importable'
     runs-on: ubuntu-latest
@@ -943,8 +898,7 @@ jobs:
         run: npm ci && npm run build
       - name: The suites, default mode, harness package absent
         run: |
-          # not listed: test_harness_compiled_nodes_on_runtime_state, test_harness_e2e (they
-          # need the package; ABSENT_NEEDS_HARNESS in adapter/tests/service_mode.py gives the reason of each). Named
+          # no file needs the package any more (ABSENT_NEEDS_HARNESS in adapter/tests/service_mode.py is empty). Named
           # files are not left out by that list, a directory run is.
           cd adapter && pytest -v \
             tests/test_generated_code_parses.py tests/test_generated_conditions.py tests/test_generated_crewai_debate.py \

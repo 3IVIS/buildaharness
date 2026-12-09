@@ -184,17 +184,19 @@ Host apps access the store via `useCanvasStore()` which reads from the nearest `
 
 ## Harness layer
 
-The harness layer (`adapter/harness/`) is the reasoning and control architecture that sits above the execution nodes. It makes agents *reliable*, not merely capable. 
+The harness layer is the reasoning and control architecture that sits above the execution nodes. **Since 2026-12-10 it is TypeScript only** (`packages/harness`, served to generated flows by `packages/node-service`): the Python harness (`adapter/harness/`, 12,683 lines) was deleted with local mode, the private planner, `loop.py` and `policy.py`; only `adapter/harness/langfuse_tracing.py` is left, kept on purpose. The module names in the Python-file columns below are the deleted Python modules, kept as the map from this design to the TypeScript files of the same name (`world_model.py` is `state/world-model.ts`, and so on); the harness-state endpoints of the adapter validate against `adapter/harness_state_schema.json`, generated from `packages/harness/src/harness-state-wire.ts`. It makes agents *reliable*, not merely capable. 
 
 ### Shared semantic core (Python ↔ TypeScript)
+
+> Historical since 2026-12-10: the Python side no longer exists. `spec/gen-harness-core.mjs` now writes only `packages/harness/src/_core-generated.ts`, and the conformance suite is `scripts/harness-conformance/check-goldens.mjs` (the TypeScript runners against the last Python output, frozen). The paragraph below describes how it was built.
 
 The Python harness (`adapter/harness/`) and the TypeScript harness (`@buildaharness/harness`) used to duplicate their pure-data constants (thresholds, the recovery-dependency table, `LAYER_TIER`) by hand, checked for drift by `scripts/check-harness-constants-sync.mjs`. That script is now retired: `spec/harness-core.json` is the single source, `spec/gen-harness-core.mjs` generates `adapter/harness/_core_generated.py` and `packages/harness/src/_core-generated.ts` from it (also `RECOVERY_CLASSIFICATION_TABLE`, added in Phase C2 — see the Recovery layer below), and both languages' `control_state.py` / `resolve-control-state.ts` import from the generated module instead of declaring the constants themselves — CI fails (`node spec/gen-harness-core.mjs --check`) if either generated file is stale. The ~150-line resolver *algorithm* stays hand-mirrored per language rather than generated (the conformance run showed the two implementations were already byte-identical, so generating the algorithm would solve a problem that doesn't exist); the `scripts/harness-conformance/` fixture suite is the named equivalence contract instead, run against both interpreters on every PR — 53 fixtures for the resolver (`compare.mjs`, INV-13, backed by committed goldens), plus a second pair for `verify()` (`compare-verify.mjs`, 25 fixtures, layer-status projection) whose `output_contract_partial` divergence between the two runtimes is now tracked rather than silent. The suite has since grown beyond the resolver and `verify()`: further fixture sets cover the node implementations (107), the runtime and checkpoints (69), the supervisor (20), the ask-question mechanism (49) and the agent-memory twin (40), each with its own `compare-*.mjs` and a `known-discrepancies*.json` file where the two sides are known to differ. See ADR-004 (shared semantic core) for the options considered and why.
 
 ### 11-layer architecture
 
-The 11 fundamental layers are the core reasoning and control design; the Trajectory Supervisor (last row) was added on top of them as a stall-edge meta-controller. Six supporting modules were introduced in later phases and are listed separately below. The Python harness is the reference for the adapter API; the TypeScript harness (`@buildaharness/harness`) is what Aielia runs, and the two are held equivalent by the conformance suite (see "Shared semantic core").
+The 11 fundamental layers are the core reasoning and control design; the Trajectory Supervisor (last row) was added on top of them as a stall-edge meta-controller. Six supporting modules were introduced in later phases and are listed separately below. (Until 2026-12-10 the Python harness was the reference for the adapter API.) The TypeScript harness (`@buildaharness/harness`) is what Aielia runs, and the two are held equivalent by the conformance suite (see "Shared semantic core").
 
-| Layer | Module(s) | Responsibility |
+| Layer | Module(s) (the deleted Python files; see the note above) | Responsibility |
 |---|---|---|
 | World Model | `world_model.py`, `staleness.py` | Typed beliefs and observations with `generation_id` staleness tracking |
 | Evidence & Reasoning | `evidence.py`, `tool_manifest.py` | Evidence store, tool availability manifest (the reliability envelopes run in the TypeScript harness) |
@@ -222,7 +224,7 @@ The 11 fundamental layers are the core reasoning and control design; the Traject
 
 ### Architectural invariants
 
-`adapter/tests/test_harness_invariants.py` permanently enforces INV-01 through INV-10 (below), plus black-box tests for INV-11, the plan-load/export invariants, the supervisor invariants INV-20 to INV-25 (one-shot directive, resolver untouched, ignored when not stalled, no write/shell/email tools, depth capped at 1, bounded budget) and the memory-tier invariant INV-16:
+`packages/harness/src/invariants.test.ts` permanently enforces INV-01 through INV-10 (below; the Python `adapter/tests/test_harness_invariants.py` was deleted on 2026-12-10), plus black-box tests for INV-11, the plan-load/export invariants, the supervisor invariants INV-20 to INV-25 (one-shot directive, resolver untouched, ignored when not stalled, no write/shell/email tools, depth capped at 1, bounded budget) and the memory-tier invariant INV-16:
 
 - **INV-01** Observations and beliefs are separate structures; HIGH-reliability tool output never auto-promotes to a belief without an explicit `derived_from[]` chain.
 - **INV-02** Every diagnostic sub-dimension entering `resolve_control_state()` is normalised `[0,1]`.
@@ -299,7 +301,7 @@ POST /run/{job_id}/escalation/respond    Respond to a surface_blocker escalation
 
 ### Harness Langfuse tracing
 
-`adapter/harness/langfuse_tracing.py` emits per-iteration spans with 10 diagnostic attributes, strategy change events, and escalation events. All tracing is no-op when Langfuse is absent (`TESTING=true`).
+`adapter/harness/langfuse_tracing.py` (the one Python harness file left; nothing imports it now) emits per-iteration spans with 10 diagnostic attributes, strategy change events, and escalation events. All tracing is no-op when Langfuse is absent (`TESTING=true`).
 
 ---
 

@@ -17,15 +17,9 @@ npm test --workspace=packages/proxy
 # Adapter — full suite (1764 tests, SQLite in-memory, no server needed)
 pytest adapter/tests/ -v
 
-# Adapter — harness phase unit tests (P0–P10 + process concepts + primitives, 521 tests, infrastructure-free)
-# (drop --noconftest for test_harness_p0.py: three of its tests use the conftest `client` fixture)
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py adapter/tests/test_harness_process_concepts.py -v
-
-# Adapter — harness integration + E2E + invariants (126 tests, all infrastructure-free)
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_integration_*.py adapter/tests/test_harness_e2e.py adapter/tests/test_harness_invariants.py -v --noconftest
-
-# Adapter — harness benchmarks (50 runs per operation; not part of the pytest suite)
-PYTHONPATH=adapter python3.12 adapter/tests/benchmark_harness.py
+# Adapter — what is left of the harness files (FlowSpec migration, harness-state and escalation endpoints, compile switches)
+pytest adapter/tests/test_harness_p0.py adapter/tests/test_harness_state_schema.py adapter/tests/test_harness_q3_ask_question.py \
+  adapter/tests/test_harness_integration_*.py adapter/tests/test_service_mode_ledger.py -v
 
 # Single file
 pytest adapter/tests/test_maf_adapter.py -v
@@ -106,53 +100,21 @@ Each flow test class (`TestLangGraphCompile`, `TestMAFCompile`, `TestCrewAICompi
 
 ## Adapter — harness tests (`adapter/tests/test_harness_*.py`)
 
-1018 tests across `adapter/tests/test_harness_*.py`. All infrastructure-free — no Postgres, no LLM keys, no running services. Most files also run with `--noconftest` (skipping the SQLite fixtures in `conftest.py`); a handful (for example three tests in `test_harness_p0.py` and some in `test_harness_q3_ask_question.py`) use the conftest `client` fixture and need it.
+The Python harness is deleted (2026-12-10: local mode, the private planner, `loop.py`, `policy.py` and every module only they
+kept; `adapter/harness/` holds only `langfuse_tracing.py`), and so are the tests that imported it (about 14,000 lines in 40
+files, and `benchmark_harness.py`). The harness is TypeScript: its tests are in `packages/harness`, `packages/node-service`
+and `packages/compiler`. `scripts/test-ledger.json` says, file by file, which TypeScript test took over (`port`, `covered-by`)
+or why the behaviour was retired (`retire`). The harness files `adapter/tests` still has:
 
-### Phase unit tests
+| File | What it covers |
+|---|---|
+| `test_harness_p0.py` | FlowSpec migration of the reference flows (needs Node), the adapter's refusal of a harness node without `harness_meta.enabled`, and the harness-state endpoints (T20, T21) |
+| `test_harness_state_schema.py` | The schema-backed harness-state layer (`adapter/harness_state_layer.py`): a TypeScript `HarnessRunState.toJSON()` round trip, which documents are accepted or rejected, `validateAskResponse` semantics |
+| `test_harness_q3_ask_question.py` | `POST /run/{id}/escalation/respond` with batched questions |
+| `test_harness_integration_{LG,CR,MA,MAF}.py` | Each adapter compiles a harness flow against the node service (client preamble, node functions, non-harness path unaffected) |
+| `test_harness_service_{mode,process,resume,auto}.py`, `test_service_mode_ledger.py` | Service mode: the client, process helpers, resume, the compile switch |
 
-| File | Tests | What it covers |
-|---|---|---|
-| `test_harness_p0.py` | 35 | Foundation: `WorldModel`, `generation_id`, staleness tracking, `CallerState`, `OutputContract` stubs, `HarnessRunState` |
-| `test_harness_p1.py` | 17 | Evidence: `Evidence`, `EvidenceStore`, `ToolAvailabilityManifest`, hypothesis generation (4 sources), elimination policy, diversity enforcement |
-| `test_harness_p2.py` | 26 | World Model: `BeliefDepGraph`, belief propagation, contradiction detection (pairwise / temporal / abstraction), resolution policy, staleness sweep |
-| `test_harness_p3.py` | 31 | Diagnostics: 10 normalised sub-dimensions, `resolve_control_state` 5-tier, deadlock detection, `select_best_action`, `run_one_iteration` |
-| `test_harness_p4.py` | 9 | Planning: `TaskGraph`, 6-state task status, `ConflictProbabilityCache` |
-| `test_harness_p5.py` | 13 | Execution: `verify` (9 layers), `contract_shadow_check` (risk, VOI, the review gate and `execute` went with the Python runtime, 2026-12-10) |
-| `test_harness_p6.py` | 26 | Recovery: `StrategyState`, `FailureModeLibrary`, `cannot_make_progress` (4 stall proxies), `diagnose_and_replan`, `compress_memory`, `check_max_steps` |
-| `test_harness_p7.py` | 9 | Caller updates & escalation: `UpdateChannel`, `check_external_updates`, `apply_constraint_change_propagation`, `escalate`, `await_clarification` |
-| `test_harness_p8.py` | 24 | Experience store: `warm_start`, `update_experience_store`, softmax strategy weights, no-op path when `experience_store.available = False` |
-| `test_harness_p9.py` | 18 | Reviewer pass: `seed_adversarial_prior`, `compute_causal_proximity`, `reviewer_pass` (10-step), adversarial prior discarded after use (INV-09), `completion_check_final`, `validate_output_contract` |
-| `test_harness_p10.py` | 18 | Canvas harness nodes: schema validation (the compile and `exec()` tests moved to the compiler's `harness-service.test.ts` and `harness-integration.test.ts`) |
-| `test_harness_process_concepts.py` | 30 | Process concepts: `ProcessConcept`, `ProcessRegistry`, `seed_task_graph`, idempotency (INV-PC-05), hard error on missing concept (INV-PC-04) |
-
-### Later harness test files (not covered by the table above)
-
-Beyond the phase files, `adapter/tests/` also holds per-feature harness suites: `test_harness_supervisor_s0/s1/s3/s4/s6/s8.py` (Trajectory Supervisor), `test_harness_q{0,1,3,4,7}_ask_question.py` (ask-question mechanism), `test_harness_execution_boundary.py` (bounded subprocess checks), `test_harness_verification.py`, `test_harness_provenance.py`, `test_harness_conformance_gate.py`, `test_harness_ts_parity.py` (Python/TypeScript shape parity), `test_harness_semantic_hypotheses.py`, `test_harness_lexical_default_off.py`, and others. The `/memory/*` proxy has `test_memory_proxy.py`, `test_memory_proxy_api.py`, `test_memory_rest_cases.py` (the case runner) and `test_memory_migration.py` (the Python twin's `test_agent_memory_*.py` and `test_memory_api.py` went with it on 2026-12-09; the cases live in `spec/memory-rest-cases.json` and `packages/memory-service`); `test_capability_manifest.py` covers the per-adapter capability grades.
-
-### Integration, E2E, and invariant tests
-
-| File | Tests | What it covers |
-|---|---|---|
-| `test_harness_integration_LG.py` | 16 | LangGraph adapter: harness spec compiles, preamble generated, all 12 node types compile, non-harness path unaffected |
-| `test_harness_integration_CR.py` | 16 | CrewAI adapter: same 4 checks |
-| `test_harness_integration_MA.py` | 16 | Mastra adapter: same 4 checks (TypeScript stubs) |
-| `test_harness_integration_MAF.py` | 16 | MS Agent Framework adapter: same 4 checks |
-| `test_harness_e2e.py` | 32 | 8 scenarios × 4 frameworks: happy path, BLOCKED escalation, recovery cycle, warm-start, parallel branch merge, context compression, reviewer re-entry, max_steps budget |
-| `test_harness_invariants.py` | 30 | INV-01 through INV-10 as permanent CI gate — black-box observable-behaviour assertions; includes multi-case tests for INV-03, INV-04, INV-05, INV-06, INV-10 and three plan-level invariant tests |
-
-INV-11 through INV-18 (added by the harness-consolidation plan, ADR-003) live in their own per-phase test files instead of `test_harness_invariants.py`: `test_harness_c2.py` / `nodes-c2.test.ts` (INV-12), `turn-policy.test.ts` (INV-14), `harness-runtime-suspend.test.ts` (INV-15), `memory-tiers.test.ts` (INV-16), `test_harness_h.py` / `nodes-h.test.ts` (INV-17), `test_harness_i.py` / `nodes-i.test.ts` (INV-18). INV-11 (`Diagnostics.provenance`) lives in `test_harness_c2.py` / `nodes-c2.test.ts` plus a pair in `test_harness_invariants.py`; INV-13 (TS/Python resolver conformance as an invariant) is `scripts/harness-conformance/compare.mjs` plus `test_harness_conformance_gate.py` / `conformance-gate.test.ts`. See `docs/architecture.md` for each invariant's statement.
-
-### Performance benchmarks
-
-`adapter/tests/benchmark_harness.py` — 50-run benchmarks with `time.perf_counter()`. Results as measured at P11 (a point-in-time run; re-run the script for current figures):
-
-| Operation | Mean (ms) | Target | Status |
-|---|---|---|---|
-| `run_one_iteration` (full loop overhead) | 0.11 | < 500 ms | **✓** |
-| `generate_hypotheses` | 0.23 | < 200 ms | **✓** |
-| `propagate_beliefs` | < 0.01 | < 100 ms | **✓** |
-
-Harness adds negligible overhead relative to any LLM inference call. See `docs/harness_benchmark_report.md` for full results.
+There is no performance benchmark any more (`benchmark_harness.py` was retired with `loop.py`).
 
 ---
 
@@ -213,7 +175,6 @@ All run scripts accept `BASE_URL` (default `http://localhost:8000`) and `POLL_IN
 | Script | What it checks |
 |---|---|
 | `check-memory-core-sync.mjs` | `spec/memory-core.json` generated files are fresh and the TS contract test passes |
-| `check-lexical-patterns-sync.mjs` | Lexical pattern JSON files that exist in two copies stay identical |
 | `check-lexical-gates.mjs` / `lexical-gate-scan.mjs` | Scans shipped source for natural-language regex/keyword decisions not registered in `lexical-gates.json` |
 | `check-model-defaults.mjs` | Per-provider default model ids live only in `packages/runtime/src/model-defaults.ts` |
 | `check-cli-version-sync.mjs` | `packages/aielia/src/version.ts` matches `packages/aielia/package.json` |
@@ -221,7 +182,7 @@ All run scripts accept `BASE_URL` (default `http://localhost:8000`) and `POLL_IN
 | `check-comparison-claims.mjs` | Factual claims on the comparison page and README still match the code |
 | `gen-stats.mjs` | Regenerates `docs/stats.md` and the counts quoted in the READMEs and docs (`--check` verifies it is current; this is what CI runs) |
 | `generate-aielia-manifest.mjs` | Builds the `aielia-latest.json` update manifest (run by the publish workflow) |
-| `harness-conformance/` | Runs the TypeScript and Python harness over shared fixtures and compares results (`compare*.mjs`, known discrepancies in `known-discrepancies*.json`) |
+| `harness-conformance/` | Runs the TypeScript harness over shared fixtures and compares it with the frozen goldens of the deleted Python harness (`check-goldens.mjs`, known discrepancies in `known-discrepancies*.json`) |
 
 ---
 

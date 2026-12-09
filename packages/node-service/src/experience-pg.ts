@@ -1,6 +1,6 @@
 // The shared experience store of the harness nodes on Postgres, over the tables Alembic migrations 0011 and 0012 already create
-// (experience_entries, experience_strategy_weights): the same rows Python's `ExperienceStore` (adapter/harness/experience_store.py)
-// reads and writes, so a database filled by either side is read by the other. No new migration; the schema stays under Alembic.
+// (experience_entries, experience_strategy_weights): the same rows Python's `ExperienceStore` (deleted 2026-12-10)
+// read and wrote, so a database filled by the old Python side is read here. No new migration; the schema stays under Alembic.
 //
 // The harness's `ExperienceStore` interface is synchronous, a database is not. So the store keeps a read-only cache of what is
 // PROMOTED (loaded by `refresh()`) and sends writes to the database one after the other in the background (`flush()` waits for them).

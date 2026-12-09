@@ -3,11 +3,11 @@
 // result to the committed PYTHON golden. Needs node + tsx only; it never starts Python.
 //
 //   node scripts/harness-conformance/check-goldens.mjs                  # all eight comparators
-//   node scripts/harness-conformance/check-goldens.mjs --only=verify    # one set (ids as in gen-goldens.mjs)
+//   node scripts/harness-conformance/check-goldens.mjs --only=verify    # one set (ids: resolver, verify, ask-question, supervisor, runtime, memory, nodes, checkpoint)
 //
-// This sits BESIDE the live compare*.mjs steps (which still run both languages). Same rules as they have: a fixture
+// This is the whole conformance check since the live compare*.mjs comparators went with the Python harness. Rules: a fixture
 // listed in the comparator's known-discrepancies-*.json is reported as tracked (exit 0); any other mismatch exits 1.
-// Goldens are written by gen-goldens.mjs --write (needs Python); see README.md, "Frozen goldens".
+// The goldens are the last output of the Python harness (deleted 2026-12-10) and are never regenerated; see README.md, "Frozen goldens".
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHECKPOINT, KINDS, NODES, diff, here, listFixtures, pool } from './golden-kinds.mjs'
@@ -71,7 +71,7 @@ if (selected(NODES.id)) {
 
 if (selected(CHECKPOINT.id)) {
   // Frozen Python-written checkpoints must resume in TypeScript to the same outcome as an uninterrupted run, and the
-  // uninterrupted TS run must equal the Python one. (TS-written -> Python-resume needs Python: live comparator only.)
+  // uninterrupted TS run must equal the Python one. 
   const counts = { pass: 0, tracked: 0, bad: 0 }
   const dir = join(here, CHECKPOINT.goldens)
   const golden = readJson(join(dir, 'py-baseline.json'))

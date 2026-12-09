@@ -42,15 +42,11 @@ CLIENT_DIR = ROOT / "packages" / "compiler" / "python"
 SECRET = "service-mode-proof-secret-0123456789"
 
 # HARNESS_ABSENT=1: the whole `harness` package is un-importable (conftest.py puts None in sys.modules before anything
-# is imported, so the adapter and the tests lose it too). Whatever cannot run without the package is listed in
-# ABSENT_NEEDS_HARNESS below, and the CI job `harness-absent-proof` runs the rest.
+# is imported, so the adapter and the tests lose it too). Since the Python harness was deleted (2026-12-10) only
+# `langfuse_tracing` is left in it and nothing imports that, so no file needs the package: the list is empty and stays
+# as the place to say why if one ever does. The CI job `harness-absent-proof` keeps proving it.
 ABSENT = bool(os.environ.get("HARNESS_ABSENT"))
-# HARNESS_ABSENT=1 (docs/service-mode-differences.md, D12): the files that cannot be collected without the Python
-# harness package, and why (each still needs local mode, or the package as a fixture library).
-# tests/test_service_mode_ledger.py checks that every file here really imports it.
-ABSENT_NEEDS_HARNESS = {
-    "test_harness_e2e.py": "tests the Python harness runtime and loop itself (not generated code)",
-}
+ABSENT_NEEDS_HARNESS: dict[str, str] = {}
 
 
 _CLIENT_MODULE = CLIENT_MODULE
