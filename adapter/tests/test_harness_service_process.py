@@ -23,7 +23,9 @@ from tests.exports.harness_blocker import HarnessBlocker
 # the fixtures that start a real node service and the helpers that compile and run a flow in either mode
 from tests.test_harness_service_mode import (  # noqa: F401
     _FLOW_RUNTIMES,
+    _NODE,
     SECRET,
+    SERVICE,
     _compile,
     _flow,
     _run_flow,
@@ -34,6 +36,13 @@ from tests.test_harness_service_mode import (  # noqa: F401
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# the tests that start a real node service skip, as in test_harness_service_mode, when it is not built
+# (the service-mode-proof job builds it)
+_SKIP_NO_NODE = pytest.mark.skipif(_NODE is None, reason="needs node")
+_SKIP_NO_SERVICE = pytest.mark.skipif(
+    not SERVICE.exists(), reason="the node service is not built (npm run build -w packages/node-service)"
+)
 FIXTURE = ROOT / "packages" / "node-service" / "fixtures" / "process-helpers.cases.json"
 sys.path.append(str(ROOT / "packages" / "compiler" / "python"))
 
@@ -114,12 +123,16 @@ def _service_calls() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("case", json.loads(FIXTURE.read_text())["cases"], ids=lambda c: c["name"])
+@_SKIP_NO_NODE
+@_SKIP_NO_SERVICE
 @pytest.mark.usefixtures("live")
 def test_the_service_gives_what_python_gave(case: dict[str, Any]) -> None:
     got = run_steps(case["steps"], _service_calls())
     assert got == case["expected"]
 
 
+@_SKIP_NO_NODE
+@_SKIP_NO_SERVICE
 @pytest.mark.usefixtures("live")
 def test_the_helpers_follow_the_run_not_the_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two runs have two task graphs; LangGraph's flow passes its run as `run_id`, and so does a fn_ref's state."""
@@ -133,6 +146,8 @@ def test_the_helpers_follow_the_run_not_the_process(monkeypatch: pytest.MonkeyPa
         client.get_current_step(3)
 
 
+@_SKIP_NO_NODE
+@_SKIP_NO_SERVICE
 @pytest.mark.usefixtures("live")
 def test_harness_state_is_a_read_only_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
     client.load_process("code_review")
@@ -165,6 +180,8 @@ def _steps_flow() -> dict[str, Any]:
     return spec
 
 
+@_SKIP_NO_NODE
+@_SKIP_NO_SERVICE
 @pytest.mark.usefixtures("live")
 @pytest.mark.parametrize("runtime", list(_FLOW_RUNTIMES))
 def test_a_flow_that_asks_for_the_current_step_runs_in_service_mode(runtime: str) -> None:

@@ -34,11 +34,15 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.capped_client`](#partscapped_client) | code / wiring | A model client with a spending cap in dollars and a record of what each type of call cost. |
 | [`parts.capture_turn`](#partscapture_turn) | code / wiring | One turn of chat-held state: what a message adds (comments, decisions, corrections) is read by the app's own step and stored per text; a message that cannot be placed is held until the person says which text; the system prompt gets the record, the text (clipped, wrapped as outside content when asked), the ideas, the style, the sources and what is still open, in a fixed order. A failure of any kind gives the not-captured note, so an assistant cannot claim something was saved that was not. Also a port backed by a key-value memory. |
 | [`parts.change_log`](#partschange_log) | code / step | Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since. |
+| [`parts.chat_action_tools`](#partschat_action_tools) | code / helper | The executors of a workspace assistant's tools: read_file, list_directory, write_file (only staged; the file's final newline is kept), run_shell_command (cwd resolved and checked; only staged) and send_email (arguments checked; only staged). Every check runs on the call's own concrete arguments, whatever the person's message said. A read that finds nothing is a typed not-found answer, not a tool fault. |
 | [`parts.chat_app_state`](#partschat_app_state) | code / helper | The state decisions of a chat screen: the live turn as a reducer (start, progress, token, tool step, end), which entries an undo removes, how an approval or plan card is marked resolved, what a typed message does (ignore, ask for setup, steer a running turn, send), whether a saved setting waits for the running turn, what a declined request does, what to release when a turn ends, the entry a finished turn leaves (reply, stop marker, cards, escalation), the usage total and the order of the health checks. |
 | [`parts.chat_edit_flow`](#partschat_edit_flow) | model / wiring | The skeleton of a chat edit: the present text is saved as a version first, the model is asked (the listener hears asking), the answer is dropped when the person stopped the run, a failed answer ends with the app's failed result, else it is applied (applying, with a short note). |
 | [`parts.chat_history`](#partschat_history) | code / wiring | The conversation so far as the earlier messages of a model call that changes a document, so an instruction like "add the rest of those" can be followed: the newest turns, each clipped, runs by one side joined, the oldest dropped to fit, starting with the person and ending with the assistant. Put before the document so what stays the same from one request to the next stays at the start. |
 | [`parts.chat_session_actions`](#partschat_session_actions) | code / helper | The header and panel actions of a chat screen around the assistant, over ports: undo the last exchange (the notice clears itself after five seconds; the lines that go are the screen's), clear the conversation and reset what was derived from it, export the transcript when it has something in it, delete everything the browser keeps after a yes, open a panel as loading and then with data, and run one memory-panel action with a busy flag and a reload; what Send does with the composer's text (a command the screen answers, the setup prompt, a steering message while a turn runs, or a turn); and what a declined approval does (resume a staged action, or record the decline now or when the running turn ends). None does anything while the assistant is still starting. |
+| [`parts.chat_staged_actions`](#partschat_staged_actions) | code / helper | Actions a model proposes (write a file, run a command, send an email, undo) kept as files in Chat's record format until the person says yes in the conversation, then applied by id through the shared approve: stage, load, discard, sweep the abandoned (older than 24 hours), and apply, which leaves the record in place when the work throws and refuses an unknown id, another kind, an overlapping apply or a payload edited since staging. New records are version 1 bytes or the version 2 superset while the app's switch says so; both are always read. |
+| [`parts.chat_staged_apply`](#partschat_staged_apply) | code / helper | Carries out one staged action after a yes: a write (path checked again, what was there recorded for undo, then written), a command (cwd checked, workspace snapshots before and after, an undo entry from the difference), an undo (restore and remove; never itself logged) and an email (the outgoing-text check repeated, then the injected transport). A failure to record the undo entry after the action landed is logged and never fails the action, so a second approval cannot repeat it. |
 | [`parts.chat_turn_run`](#partschat_turn_run) | code / helper | What a chat screen does around one model turn, over ports: say there is no assistant (with the fields Retry needs), start the live turn, call the assistant with callbacks that feed the live state, the tool steps and the plan tasks, show what the shared presentation made of the result, refresh the plan views, turn a failure into a retryable error entry, and at the end release what was held back while it ran (messages sent mid-turn, declined approvals, settings saved mid-turn, the steering queue), in that order. |
+| [`parts.chat_undo_log`](#partschat_undo_log) | code / helper | The undo log of an app that applies writes and commands after a yes: one flat entry per applied action in Chat's `.undo-log` shape (newest 20 kept across kinds), what a write target holds before it is overwritten (a binary file is not undoable), the entry of a command from its before and after workspace snapshots (only a truncated walk makes it not undoable), and the revert plan of an entry. |
 | [`parts.claim_check`](#partsclaim_check) | code / wiring | Checking a claim against the passages stored for it: one bounded model question, a verdict (supported, partly supported, not supported, contradicted) with a reason, and what the verdict ran on (the claim text and each passage's fingerprint) so a later reader can refuse a verdict that no longer applies. A check that could not run is never a pass, and a claim backed only by the person's own say-so is never fully supported. Passages are shown to the model wrapped as untrusted. |
 | [`parts.claim_reconcile`](#partsclaim_reconcile) | code / wiring | Matching the claims a model found in a text with the claims already stored, by rules that keep a person's work safe: a sure match keeps the id, an unsure one is kept and marked for a check, a confirmed claim the model no longer finds is kept and marked, an unconfirmed one that is gone is dropped but reported, a confirmed claim never changes kind, a quote that is not in the text is reported and not stored, and the same stretch of text is never one claim twice. Also reading the model's list of claims, grouping sections so one call stays within a size, and taking out links to records that no longer exist. |
 | [`parts.claim_verify_flow`](#partsclaim_verify_flow) | code / wiring | The order of work when claims are verified, over the app's own steps as ports: a repository is searched first and a claim it does not settle goes on to the web (unless only the repository was asked for, no web is available or a stop was signalled); otherwise claim by claim with a stop honoured between claims and progress reported. A claim with a stored passage is checked against it; one without is searched for, the first pages are read and kept as proposed sources, one check says whether they back it, and if none does they are dropped and the lookup recorded. |
@@ -220,6 +224,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.settings_table`](#partssettings_table) | code / wiring | An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked. |
 | [`parts.settings_view`](#partssettings_view) | code / helper | The settings screen's view model: the connection options and how they read, whether a field is pinned by the environment, the patch a save sends (only what changed), a layer choice stored only when it differs from the default, the usage table, the health rows and the on/off state of a group of layers. |
 | [`parts.shell_command`](#partsshell_command) | code / wiring | Runs an already approved shell command with a reduced environment, a time limit and limited network. |
+| [`parts.shell_output_reply`](#partsshell_output_reply) | code / helper | A command's output as the reply and the transcript carry it: the output is injection-checked as untrusted external content; a request-looking command under a deny-all network allowlist gets the containment note; the boundary tags go into the saved transcript only; and, unless a paused tool loop continues, one synthesis call answers from the output, falling back to the raw output when it fails, is blank or leaks a tool call. Also the conversation history that call sees (the message being answered dropped, the last 20 turns). |
 | [`parts.source_intake`](#partssource_intake) | code / wiring | Bringing a source's text in: deciding whether a source can be read, reading its address, making the text readable and cutting it, and saying why when it cannot; then applying the text: the first text becomes the passage, the same text keeps it current, a different text is held aside (the stored passage and every check stay) while the caller judges what it touches, and the writer can accept the held text. |
 | [`parts.source_passages`](#partssource_passages) | code / wiring | Stored source passages: a passage as read with its address, date and a change fingerprint (white space does not count), the lines of a file a source keeps, a repository file link, reading a source again (current, changed, unreachable) without moving a stored passage until accepted, and the sources as text for a model with every outside passage wrapped as untrusted. |
 | [`parts.source_upkeep`](#partssource_upkeep) | code / wiring | Looking after a text's sources over ports: opening a page or a file as a new text, keeping only some lines of a source (a dropped file can be narrowed, not widened), reading the web sources again (at most 30, one after another) or the files of a folder, and looking for pages that might back a claim (a web search on the claim's own words, pages already stored left out). |
@@ -256,6 +261,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.tool_server_reminders`](#partstool_server_reminders) | code / helper | Reminders in one file that a tool server and its parent process both read and write, in the entry shape of the runtime's file memory adapter; creates are serialized and the write is the host's atomic one. |
 | [`parts.tool_server_skeleton`](#partstool_server_skeleton) | code / helper | The shape every read-only tool of a stdio tool server shares: ask the gate, refuse on a deny, run, report the outcome, and report and return an error on a throw; the MCP result shape; and the eval harness's injected failures. |
 | [`parts.tool_server_staging`](#partstool_server_staging) | code / helper | Stages a proposal from a tool server in its own process as a pending-action file in Chat's record shape, for the parent to approve or decline. It never applies the action. Proposals of one process are chained so none is dropped; staging is serialized. |
+| [`parts.tool_server_support`](#partstool_server_support) | code / helper | Small checks a stdio tool server runs in its own process: whether a recipient looks like an address, a feature switch read from the environment variables a parent hands down (first set wins; `1`, `true`, `on`, `yes` are on, any other value is off), and the lexical families a parent resolved as off. Plain functions with no imports, so the tool-server entry stays light. |
 | [`parts.tool_staging`](#partstool_staging) | code / step | Finds the calls of a model reply that must be staged for approval instead of run: a table of staging tools in lookup order (the first one proposed wins and the rest of the reply is not run), refusals before staging, rejections the model can correct, and adoption of a call a backend already staged. |
 | [`parts.tool_step_summaries`](#partstool_step_summaries) | code / helper | One readable line per tool call from a table the app supplies (tool name to summariser), the same on every surface and backend; a tool not in the table reads `Calling <tool>`. A second table says how a line reads once the turn is over. Also strips a tool-server prefix from a qualified tool name. |
 | [`parts.tool_step_wiring`](#partstool_step_wiring) | code / helper | What a tool step reports while it runs: the step line before a call and a second line when the gate refused it, a trace and debug-log entry per call (the result cut at a limit), the call kept as a source, the outcome folded into the turn's live state; and the chat options for a backend that runs its own tool loop (its steps shown live, the gate before each read-only call, the calls answered on this side, each result reported back, a missing file a negative outcome rather than a fault). |
@@ -1128,6 +1134,28 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
 
+## parts.chat_action_tools
+
+The executors of a workspace assistant's tools: read_file, list_directory, write_file (only staged; the file's final newline is kept), run_shell_command (cwd resolved and checked; only staged) and send_email (arguments checked; only staged). Every check runs on the call's own concrete arguments, whatever the person's message said. A read that finds nothing is a typed not-found answer, not a tool fault.
+
+- **Import:** `@buildaharness/runtime`: `executeFileTool`, `executeShellTool`, `executeEmailTool`, `readCurrentFileContent`, `resolveAndVerify`, `ToolNotFoundError`
+- **Types:** `WorkspaceToolsContext`, `StageAction`, `FileToolResult`, `ShellToolResult`, `EmailToolResult`, `EmailToolPorts`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: reads workspace files; writes nothing but the staged record through `stage`
+- **Ports it needs:** `ctx` (WorkspaceToolsContext, required): The workspace files.
+- **Failure:** closed. Throws on a path outside the workspace, a bad argument, an unknown tool name; a missing file is a ToolNotFoundError. Throws: `Error`, `ToolNotFoundError`, `PathOutsideWorkspaceError`.
+- **Limits:** What is staged and how it is applied are the staged-action store and the apply part.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `executeFileTool` | Run one of the three file tools by name. | toolName: string, input: object | none |
+| `executeShellTool` | Stage a command after checking its working folder. | toolName: string, input: object | none |
+| `executeEmailTool` | Stage an email after checking its arguments. | toolName: string, input: object | none |
+
+### Usage note
+
+`executeFileTool(ctx, stage, name, input)` runs `read_file`, `list_directory` and `write_file` (a read that finds nothing throws `ToolNotFoundError`; a write keeps the file's final newline and is only staged). `executeShellTool` resolves and checks the cwd and stages a command. `executeEmailTool(ctx, stage, { invalid, isAddress, outgoingProblem }, name, input)` checks the arguments and stages an email. Every check runs on the call's own concrete arguments, whatever the person's message said. `stage` is the app's (usually `createChatStagedActions().stage`).
+
 ## parts.chat_app_state
 
 The state decisions of a chat screen: the live turn as a reducer (start, progress, token, tool step, end), which entries an undo removes, how an approval or plan card is marked resolved, what a typed message does (ignore, ask for setup, steer a running turn, send), whether a saved setting waits for the running turn, what a declined request does, what to release when a turn ends, the entry a finished turn leaves (reply, stop marker, cards, escalation), the usage total and the order of the health checks.
@@ -1211,6 +1239,48 @@ The header and panel actions of a chat screen around the assistant, over ports: 
 
 `undoLastTurnFlow`, `clearConversationFlow`, `exportTranscriptFlow`, `deleteAllDataFlow`, `openPanelFlow` and `memoryPanelActionFlow` are the header and panel actions of a chat screen around the assistant: undo the last exchange (with a notice that clears itself), end the conversation and reset what the screen derived, export a transcript that has something in it, delete everything the browser keeps after a yes, open a panel as loading and then with data, and run one memory action with its busy flag and reload. `submitChatMessage` is what Send does with the composer's text (a command the screen answers, the setup prompt, a steering message while busy, or a turn) and `declineApprovalFlow` what a declined approval does (resume a staged action, or record the decline now or when the running turn ends). Each does nothing while the assistant is starting.
 
+## parts.chat_staged_actions
+
+Actions a model proposes (write a file, run a command, send an email, undo) kept as files in Chat's record format until the person says yes in the conversation, then applied by id through the shared approve: stage, load, discard, sweep the abandoned (older than 24 hours), and apply, which leaves the record in place when the work throws and refuses an unknown id, another kind, an overlapping apply or a payload edited since staging. New records are version 1 bytes or the version 2 superset while the app's switch says so; both are always read.
+
+- **Import:** `@buildaharness/runtime`: `createChatStagedActions`, `PENDING_ACTION_MAX_AGE_MS`
+- **Types:** `StagedActionPayload`, `StagedActionRecord`, `ChatStagedActions`, `ChatStagedActionsOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: files under the workspace's pending-actions folder
+- **Ports it needs:** `backend` (FsBackend, required): Where the records live.
+- **Failure:** closed. Throws on an unsafe id, an unknown id, a record of another kind, an overlapping apply or an edited payload; what the apply function throws reaches the caller and the record stays. Throws: `Error`.
+- **Limits:** What a record does is the app's function. The claim is in this process only: two processes can both claim a record.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createChatStagedActions` | The staged-action store from its options. |  | ChatStagedActions |
+| `createChatStagedActions` | Stage an action; returns its id. | workspaceRoot: string, payload: any | id: string |
+| `createChatStagedActions` | Approve by id and carry the record out with the given function. | workspaceRoot: string, id: string | none |
+
+### Usage note
+
+`createChatStagedActions({ versionTwo?, dirName?, maxAgeMs? })` keeps the actions a model proposes (a write, a command, an email, an undo) as `<root>/.pending-actions/<id>.json` in Chat's format, until the person says yes. `stage(backend, root, payload)` returns `{ id }` (version 1 bytes, or the version 2 superset while `versionTwo()` is on); `load`, `discard` and `sweep(backend, root, now?)` (records older than 24 hours; a corrupt record is left) do what they say. `apply(backend, root, id, run)` approves by id through the shared approve over the `trusted_by_conversation` kind and calls `run(record)`; what `run` throws leaves the record in place and reaches the caller, and an unknown id, another kind, an overlapping apply or a payload edited since staging throw. What a record does is the app's `run`; see `applyStagedRecord`.
+
+## parts.chat_staged_apply
+
+Carries out one staged action after a yes: a write (path checked again, what was there recorded for undo, then written), a command (cwd checked, workspace snapshots before and after, an undo entry from the difference), an undo (restore and remove; never itself logged) and an email (the outgoing-text check repeated, then the injected transport). A failure to record the undo entry after the action landed is logged and never fails the action, so a second approval cannot repeat it.
+
+- **Import:** `@buildaharness/runtime`: `applyStagedRecord`
+- **Types:** `StagedApplyResult`, `StagedApplyOptions`, `StagedApplyPorts`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: workspace files; the undo log; the command run and the email sent through the injected ports
+- **Ports it needs:** `ports` (StagedApplyPorts, required): The undo log and the outgoing-text check: the app's.; `backend` (FsBackend, required): The workspace files.
+- **Failure:** closed. Throws on a path outside the workspace, a missing runner or transport, a malformed record, a failed outgoing-text check, or what the runner or transport throws. Throws: `Error`, `PathOutsideWorkspaceError`.
+- **Limits:** Running a command and delivering mail are the injected ports; the part has no Node import.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `applyStagedRecord` | Apply one staged record; gives the record with what the action produced. | workspaceRoot: string, id: string, record: any | none |
+
+### Usage note
+
+`applyStagedRecord({ undo, outgoingProblem?, logError? }, backend, root, id, record, { executeShell?, sendEmail? })` carries a staged record out: a write (path checked again, what was there recorded, the write, then the undo entry; a failure to record the entry is logged and does not fail the write), a command (cwd checked, workspace snapshot before and after, an undo entry from the difference), an undo (restore and remove, the reverted entry deleted, never itself logged) and an email (the outgoing-text check repeated, then the injected transport). The runner and the transport are injected; the part has no Node import.
+
 ## parts.chat_turn_run
 
 What a chat screen does around one model turn, over ports: say there is no assistant (with the fields Retry needs), start the live turn, call the assistant with callbacks that feed the live state, the tool steps and the plan tasks, show what the shared presentation made of the result, refresh the plan views, turn a failure into a retryable error entry, and at the end release what was held back while it ran (messages sent mid-turn, declined approvals, settings saved mid-turn, the steering queue), in that order.
@@ -1225,6 +1295,28 @@ What a chat screen does around one model turn, over ports: say there is no assis
 ### Usage note
 
 `runChatTurn(ports, message, request)` is what a chat screen does around one model turn: say so (with the Retry fields) when there is no assistant, start the live turn, call the assistant with callbacks that feed the live state and the plan tasks, show what the shared presentation made of the result, refresh the plan views, turn a failure into an error entry that Retry can send again, and at the end release what was held back while it ran (messages sent mid-turn, declined approvals, settings saved mid-turn, the steering queue). The presentation, the error classification and the screen's state are ports.
+
+## parts.chat_undo_log
+
+The undo log of an app that applies writes and commands after a yes: one flat entry per applied action in Chat's `.undo-log` shape (newest 20 kept across kinds), what a write target holds before it is overwritten (a binary file is not undoable), the entry of a command from its before and after workspace snapshots (only a truncated walk makes it not undoable), and the revert plan of an entry.
+
+- **Import:** `@buildaharness/runtime`: `createChatUndoLog`, `undoWorkspaceDiff`, `UNDO_LOG_MAX_ENTRIES`
+- **Types:** `UndoLogEntry`, `SnapshotBeforeWriteResult`, `UndoWorkspaceDiff`, `ChatUndoLog`, `ChatUndoLogOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: files under the workspace's undo-log folder
+- **Ports it needs:** `backend` (FsBackend, required): Where the entries live.
+- **Failure:** closed. Throws on an unsafe entry id and on a read error other than a missing file; a corrupt stored entry is skipped. Throws: `Error`.
+- **Limits:** Entries hold no after-state, so there is no "changed since" check; the shared change log has one.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createChatUndoLog` | The log from its options. |  | ChatUndoLog |
+| `createChatUndoLog` | The entries, newest first; a corrupt one is skipped. | workspaceRoot: string | array |
+| `undoWorkspaceDiff` | What changed between two snapshots, as an undo entry stores it. | before: any, after: any | none |
+
+### Usage note
+
+`createChatUndoLog({ versionTwo?, retain?, dirName? })` keeps one flat entry per applied action as `<root>/.undo-log/<id>.json` (Chat's shape, newest 20 kept): `record`, `load`, `list` (newest first, corrupt skipped), `remove`, `snapshotBeforeWrite` (what a write target holds now; a binary file is not undoable), `buildShellEntry(actionId, command, before, after)` (only a truncated walk makes it not undoable) and `revertPlan(entry)`. `undoWorkspaceDiff` is the snapshot diff without new content.
 
 ## parts.claim_check
 
@@ -6316,6 +6408,27 @@ Runs an already approved shell command with a reduced environment, a time limit 
 |---|---|---|---|
 | `runShellCommand` | Run one command. | command: string, cwd: string, timeoutMs?: number, maxOutputBytes?: number, networkAllowlist?: array<string>, env?: array<string> | output?: string, exitCode?: number, timedOut?: boolean |
 
+## parts.shell_output_reply
+
+A command's output as the reply and the transcript carry it: the output is injection-checked as untrusted external content; a request-looking command under a deny-all network allowlist gets the containment note; the boundary tags go into the saved transcript only; and, unless a paused tool loop continues, one synthesis call answers from the output, falling back to the raw output when it fails, is blank or leaks a tool call. Also the conversation history that call sees (the message being answered dropped, the last 20 turns).
+
+- **Import:** `@buildaharness/runtime`: `explainShellOutput`, `recentTranscriptHistory`, `SYNTHESIS_HISTORY_MESSAGES`
+- **Types:** `ShellReplyPorts`, `ShellReplyContext`
+- **Model calls:** 0-2. **Approval:** none. **Effects:** none
+- **Ports it needs:** `ports` (ShellReplyPorts, required): The app's injection check, history, model call and system prompt.
+- **Failure:** reports. A failed synthesis call falls back to the raw output; the injection check's own failure is the port's.
+- **Limits:** The synthesis wording of the user turn is fixed; the system prompt is the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `explainShellOutput` | The reply, the transcript text and the raw result for an applied command. | applied: any, ctx: any | reply: string, transcriptContent: string, rawResult: string |
+| `recentTranscriptHistory` | The earlier conversation for the synthesis call. | userMessage: string, limit?: number | array |
+
+### Usage note
+
+`explainShellOutput(ports, applied, ctx)` turns a command's output into the reply and the transcript text: the output is injection-checked (untrusted external content), a request-looking command under a deny-all allowlist gets the containment note, the boundary tags go into the saved transcript only, and unless a paused tool loop continues one synthesis call answers from the output, falling back to the raw output when it fails, is blank or leaks a tool call. `recentTranscriptHistory(transcript, userMessage, limit = 20)` is the history for that call. The check, the call and the system prompt are the app's ports.
+
 ## parts.source_intake
 
 Bringing a source's text in: deciding whether a source can be read, reading its address, making the text readable and cutting it, and saying why when it cannot; then applying the text: the first text becomes the passage, the same text keeps it current, a different text is held aside (the stored passage and every check stay) while the caller judges what it touches, and the writer can accept the held text.
@@ -7169,6 +7282,26 @@ Stages a proposal from a tool server in its own process as a pending-action file
 ### Usage note
 
 `createToolServerStager({ fs, versionTwo? }).stage(workspaceRoot, { kind, ...payload })` writes a proposal as `<root>/.pending-actions/<id>.json` in Chat's record shape (`fileStore` with `chatPendingCodec`; a version 2 record when `versionTwo()` is on) and returns `{ id }`. It never applies anything. A second proposal of the same process links the first one (`nextPendingActionId`, and `chainedFrom` on itself) so the parent surfaces both; if the first file is gone it starts its own chain. Calls are serialized. The earlier record is read, one key set and written back, so fields it does not know are kept.
+
+## parts.tool_server_support
+
+Small checks a stdio tool server runs in its own process: whether a recipient looks like an address, a feature switch read from the environment variables a parent hands down (first set wins; `1`, `true`, `on`, `yes` are on, any other value is off), and the lexical families a parent resolved as off. Plain functions with no imports, so the tool-server entry stays light.
+
+- **Import:** `@buildaharness/runtime/tool-server`: `isLikelyEmailAddress`, `switchFromEnv`, `offFamiliesFromEnv`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. No failure of its own.
+- **Limits:** The names of the variables and the families are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `isLikelyEmailAddress` | Whether a text looks like an address. | value: string | boolean |
+| `switchFromEnv` | A switch from the first variable that is set. | env: object, names: array<string>, whenUnset: boolean | boolean |
+| `offFamiliesFromEnv` | The families a parent resolved as off. | value?: string, allFamilies: array<string> | array |
+
+### Usage note
+
+`isLikelyEmailAddress(text)`, `switchFromEnv(env, names, whenUnset)` (first variable set wins; `1`, `true`, `on`, `yes` are on, any other value is off) and `offFamiliesFromEnv(value, allFamilies)` (unset: every family off; empty: none) are the small checks a stdio tool server needs without importing the rest of the runtime. `warnedText(text, detection)` puts the injection warning in front of flagged text; `wrapUntrusted` wraps it.
 
 ## parts.tool_staging
 
@@ -8028,7 +8161,7 @@ const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, us
 
 Keeps a path inside a workspace folder, as text and after following links.
 
-- **Import:** `@buildaharness/runtime`: `resolveInWorkspace`, `assertRealPathInWorkspace`, `PathOutsideWorkspaceError`
+- **Import:** `@buildaharness/runtime`: `resolveInWorkspace`, `assertRealPathInWorkspace`, `PathOutsideWorkspaceError`, `workspaceRelative`
 - **Model calls:** 0. **Approval:** none. **Effects:** read; stores: file system paths
 - **Ports it needs:** `backend` (FsBackend, optional): For the link check.
 - **Failure:** closed. Throws on a path outside the root or one that cannot be followed. The link check does nothing on a backend without realpath. Throws: `PathOutsideWorkspaceError`.
@@ -8036,6 +8169,7 @@ Keeps a path inside a workspace folder, as text and after following links.
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
+| `workspaceRelative` | A path in one comparable form: relative to the root, no leading ./ or /. | workspaceRoot: string, requestedPath: string | string |
 | `resolveInWorkspace` | Resolve against the root. | workspaceRoot: string, requestedPath: string | string |
 | `assertRealPathInWorkspace` | Check where links lead. | workspaceRoot: string, resolvedPath: string |  |
 
@@ -8043,7 +8177,7 @@ Keeps a path inside a workspace folder, as text and after following links.
 
 Marks outside text as data for a model: tags around it, tags inside it neutralised, and a warning in front of flagged text.
 
-- **Import:** `@buildaharness/runtime`: `wrapUntrusted`, `defangUntrustedTags`, `withInjectionWarning`, `UNTRUSTED_TAG`, `UNTRUSTED_CONTENT_PROMPT`
+- **Import:** `@buildaharness/runtime`: `wrapUntrusted`, `defangUntrustedTags`, `withInjectionWarning`, `warnedText`, `UNTRUSTED_TAG`, `UNTRUSTED_CONTENT_PROMPT`
 - **Types:** `InjectionDetection`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. No failure of its own.

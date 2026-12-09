@@ -153,7 +153,7 @@ export interface ResolveResultOf<M, L> {
   skipped: string[]
 }
 
-export interface ResolveConfig<M, L> {
+export interface ResolveConfig<M> {
   callType: string
   system: string
   /** The kinds whose links choose where to look first, and that a proposed link can have (the first is the default). */
@@ -172,7 +172,7 @@ export const linkedSections = (links: readonly GraphLink[], kinds: readonly stri
 export async function resolveSectionImpact<M extends { sections: SectionLike[]; links: L[] }, L extends LinkRecord & { origin: string }>(
   input: { meta: M; markdown: string; change: ChangeKind; now: string },
   call: ArticleJudgeCall,
-  config: ResolveConfig<M, L>,
+  config: ResolveConfig<M>,
 ): Promise<ResolveResultOf<M, L>> {
   const { meta, markdown, change, now } = input
   const failed: ResolveResultOf<M, L> = { status: 'not_resolved', meta, flagged: [], proposedLinks: [], skipped: [] }
