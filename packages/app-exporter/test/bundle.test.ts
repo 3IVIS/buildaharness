@@ -25,6 +25,8 @@ describe.skipIf(!built)('a bundled export', () => {
     const bundled = await bundleHost(out)
     expect(bundled).toEqual({ host: 'host/host.mjs', service: 'service/service.mjs', client: 'service/python/buildaharness_nodes.py' })
     for (const f of Object.values(bundled)) expect(existsSync(join(out, f)), f).toBe(true)
+    // beside it, the client of flows compiled with harnessNodes 'service'
+    expect(existsSync(join(out, 'service/python/buildaharness_harness_client.py'))).toBe(true)
   })
 
   it('has a registry and a manifest equal to the one the flows were compiled against', async () => {

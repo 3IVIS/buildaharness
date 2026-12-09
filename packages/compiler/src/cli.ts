@@ -17,6 +17,8 @@ interface Request {
   node_manifest?: NodeCatalogue
   /** Mastra only: import the code steps from a module instead of calling the node service. {mode:'import', module, exports?} */
   code_nodes?: unknown
+  /** Python targets: 'local' (default) writes in-process harness code, 'service' calls the node service. */
+  harness_nodes?: 'local' | 'service'
 }
 
 function failure(error: unknown) {
@@ -28,9 +30,9 @@ function answer(request: Request): unknown {
   try {
     if (request.codegen_only) {
       const runtime = String(request.runtime)
-      return { ok: true, runtime, ...generateCode(request.spec, runtime, request.extra_tool_impls, request.node_manifest, request.code_nodes) }
+      return { ok: true, runtime, ...generateCode(request.spec, runtime, request.extra_tool_impls, request.node_manifest, request.code_nodes, { harnessNodes: request.harness_nodes }) }
     }
-    return { ok: true, ...compileSpec(request.spec, request.runtime, request.node_manifest, request.code_nodes) }
+    return { ok: true, ...compileSpec(request.spec, request.runtime, request.node_manifest, request.code_nodes, { harnessNodes: request.harness_nodes }) }
   } catch (error) {
     return failure(error)
   }

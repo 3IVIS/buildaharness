@@ -93,3 +93,27 @@ swapped). `transform` is different: {state key: source path}.
 
 Code nodes are exported as calls to the node service (`packages/node-service/README.md`); all four targets, Mastra
 included, since the node package is not published. Model nodes and nodes that declare a target `missing` are refused.
+
+## harnessNodes: 'service' (LangGraph, CrewAI, Microsoft Agent Framework)
+
+`harnessNodes: 'local' | 'service'` on `compileLangGraph`, `compileCrewAI`, `compileMaf`, `compileSpec` and `generateCode`
+(`harness_nodes` in the command-line request). **`local` is the default and writes what it always wrote.** In `service`
+mode a harness canvas node is one call to the node service (`POST /v1/harness/node`) and the action gate is
+`POST /v1/harness/action-gate` (`docs/node-service-harness-api.md`); no `harness` package is imported by the generated
+code. The Python side is `packages/compiler/python/buildaharness_harness_client.py` (standard library only; the endpoint
+and secret are `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET`; `HARNESS_RUN_ID` names the run). It is copied beside
+`buildaharness_nodes.py` by `--bundle`.
+
+- Run id: LangGraph keeps it in the flow state (`_harness_run`); CrewAI and MAF make one per run of the flow. Setting
+  `HARNESS_RUN_ID` pins it, which is how a resume finds its run.
+- The observations reducer: LangGraph `appends_observations: true`, CrewAI and MAF `false`.
+- A `halt` reply raises `harness.escalation.EscalationHalt(SurfaceBlocker(...))` (the client's own classes of the same
+  names when the `harness` package is not importable); every non-200 and every transport error raises
+  `HarnessServiceError`.
+- Not served, so refused at compile time: a fn_ref to `list_processes`, `load_process`, `get_current_step`,
+  `complete_step` (or `harness.process_tools`, or `harness_state`). The generated module still exports those names, and
+  they raise `HarnessServiceUnsupported` if hand-written code calls them. Mastra refuses the option.
+- CrewAI runs only the `control_state` node as Python (its other harness nodes are tasks for a model), so only that node
+  and the action gate change there.
+- Goldens: `fixtures/golden/service/` and `fixtures/golden/harness-nodes-service.json` (`UPDATE_GOLDEN=1` rewrites them);
+  proof: `adapter/tests/test_harness_service_mode.py` against a real service process.

@@ -13,6 +13,7 @@ import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
 import * as harness from './harness-nodes.js'
 import * as wiring from './harness-wiring.js'
+import * as svc from './harness-service.js'
 import { conditionalEdgesAsNodes, uniqueNames, warnUnwiredRoutes } from './mastra.js'
 import { get, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
@@ -227,7 +228,23 @@ function buildContextMap(edges: Dict[]): Map<unknown, unknown[]> {
 
 // ─── Harness code ────────────────────────────────────────────────────────────
 
-const harnessPreamble = (): string => `# ─── Harness state ───────────────────────────────────────────────────────────
+const SERVICE_PREAMBLE = `# ─── Harness state (node service) ────────────────────────────────────────────
+${svc.SERVICE_IMPORT}
+import json, re
+
+
+# One run in the node service for each run of the flow. A resume runs the flow again from the start; keep HARNESS_RUN_ID
+# the same to find the run again.
+def _new_harness_state() -> None:
+    _harness_new_run()
+
+
+def _harness_run_of_flow() -> str:
+    return _harness_run_id(None, create=False)
+
+`
+
+const harnessPreamble = (): string => svc.serviceMode() ? SERVICE_PREAMBLE : `# ─── Harness state ───────────────────────────────────────────────────────────
 import sys as _sys, pathlib as _pl, os as _os
 # __file__ is undefined when the code is exec()'d — fall back to cwd (/app in container)
 _sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).resolve().parent
@@ -339,6 +356,9 @@ function harnessStep(node: Dict, spec: RawSpec, model: unknown): string {
   checkHarnessSettings(node)
   const core = (HARNESS[node['type']] as (n: Dict, model: unknown) => string)(node, model)
   const inputKey = get<unknown>(dictOr(spec['harness_meta'], 'harness_meta'), 'input_key', 'input')
+  if (svc.serviceMode()) {
+    return `${indentLines(splitLines(svc.serviceBody(node, { run: '_harness_run_of_flow()', inputKey, appends: false, model, checkpointed: false })))}\n`
+  }
   const body = `_harness_state = harness_state()\n${wiring.harnessBody(node, { core, inputKey, appends: false, repr })}`
   return `${indentLines(splitLines(body))}\n`
 }
@@ -1560,8 +1580,13 @@ if __name__ == "__main__":
 // ─── Public API ──────────────────────────────────────────────────────────────
 
 /** `extraToolImpls` maps a tool id to its implementation, replacing a built-in one of the same id. */
-export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToolImpl> = {}): CompileResult {
+export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToolImpl> = {}, options: svc.HarnessOptions = {}): CompileResult {
+  return svc.withHarnessMode(options.harnessNodes, () => compileMafIn(input, extraToolImpls))
+}
+
+function compileMafIn(input: RawSpec, extraToolImpls: Record<string, MafToolImpl>): CompileResult {
   checkShape(input)
+  if (svc.serviceMode()) svc.checkServiceSupported(input)
   const spec = prepareForCodegen(input)
   const warnings: string[] = []
   if (!truthy(get<Node[]>(spec, 'nodes', []))) return { code: `# Empty spec — no nodes to compile.
@@ -1582,7 +1607,9 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
     toolStubs(graphSpec, extraToolImpls),
     hasOutputMap(spec) ? toolFieldHelper : '',
     usesHarness(graphSpec) ? harnessPreamble() : '',
-    wiring.hasControlState(nodes) ? wiring.actionGate('node_id: str', 'harness_state()') : '',
+    wiring.hasControlState(nodes)
+      ? svc.serviceMode() ? svc.serviceActionGate('node_id: str', '_harness_run_of_flow()') : wiring.actionGate('node_id: str', 'harness_state()')
+      : '',
   ]
 
   const nodeFunctions: string[] = ['# ─── Node functions ──────────────────────────────────────────────────────────', '']

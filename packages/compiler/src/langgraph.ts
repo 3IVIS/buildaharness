@@ -8,6 +8,7 @@ import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import * as harness from './harness-nodes.js'
 import * as wiring from './harness-wiring.js'
+import * as svc from './harness-service.js'
 import { parseExpression, toPython, type Expression, terminationKeyword } from './expression.js'
 import { dumps, get, isName, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
@@ -328,14 +329,26 @@ except ImportError:
 `
 
 // a run that can be resumed is kept, as its checkpoint is
+const SERVICE_PREAMBLE = `# ─── Harness state (node service) ────────────────────────────────────────────
+import uuid as _uuid_run
+${svc.SERVICE_IMPORT}
+
+# A run gets an id when it starts, kept in its flow state, so a resume finds its own run in the node service.
+def _harness_start(state) -> dict:
+    return {'_harness_run': _uuid_run.uuid4().hex}
+
+`
+
 const harnessPreamble = (spec: RawSpec): string =>
-  `${HARNESS_PREAMBLE}# runs kept in memory: all of them when a run can be resumed, else only the latest
+  svc.serviceMode() ? SERVICE_PREAMBLE : `${HARNESS_PREAMBLE}# runs kept in memory: all of them when a run can be resumed, else only the latest
 _HARNESS_RUNS_KEPT: int | None = ${checkpointed(spec) ? 'None' : '1000'}
 
 `
 
 /** In a flow with a control_state node, what a node that acts calls first. */
-const ACTION_GATE = wiring.actionGate('state: dict, node_id: str', "harness_state(state.get('_harness_run', ''))")
+const RUN_OF_STATE = "state.get('_harness_run', '')"
+const actionGate = (): string =>
+  svc.serviceMode() ? svc.serviceActionGate('state: dict, node_id: str', RUN_OF_STATE) : wiring.actionGate('state: dict, node_id: str', "harness_state(state.get('_harness_run', ''))")
 
 
 const QDRANT_HELPER = `def _qdrant_search(
@@ -1008,6 +1021,11 @@ function nodeCode(node: Node, { spec, failRoutes, contexts, outputKeys, warnings
   const compiler = HARNESS_COMPILERS.get(ntype)
   if (compiler) {
     dictOrEmpty(get(node, 'harness_config', null), 'harness_config')
+    if (svc.serviceMode()) {
+      compiler(node, modelDefault) // the node's settings are checked as in local mode; the text is not used
+      const body = svc.serviceBody(node, { run: RUN_OF_STATE, inputKey: harnessInputKeyOf(spec), appends: true, model: modelDefault, checkpointed: checkpointed(spec) })
+      return nodeFunction(label, vid, `${ctx}${body}`)
+    }
     const body = wiring.harnessBody(node, { core: compiler(node, modelDefault), inputKey: harnessInputKeyOf(spec), appends: true, repr })
     return nodeFunction(label, vid, `${ctx}_harness_state = harness_state(state.get('_harness_run', ''))\n${body}`)
   }
@@ -1816,8 +1834,13 @@ if __name__ == "__main__":
 
 // ─── Public API ──────────────────────────────────────────────────────────────
 
-export function compileLangGraph(input: RawSpec): CompileResult {
+export function compileLangGraph(input: RawSpec, options: svc.HarnessOptions = {}): CompileResult {
+  return svc.withHarnessMode(options.harnessNodes, () => compileLangGraphIn(input))
+}
+
+function compileLangGraphIn(input: RawSpec): CompileResult {
   checkShape(input)
+  if (svc.serviceMode()) svc.checkServiceSupported(input)
   const spec = prepareForCodegen(input)
   const warnings: string[] = []
   const nodes = get<Node[]>(spec, 'nodes', [])
@@ -1833,7 +1856,7 @@ export function compileLangGraph(input: RawSpec): CompileResult {
     imports(spec),
     helpers(spec),
     usesHarness(spec) ? harnessPreamble(spec) : '',
-    hasControlState(spec) ? ACTION_GATE : '',
+    hasControlState(spec) ? actionGate() : '',
     stateTypedDict(spec, warnings),
     memoryStores(spec),
     toolStubs(spec),
