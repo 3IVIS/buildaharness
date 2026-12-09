@@ -19,13 +19,20 @@
       "description": "Give a book a rating from 1 to 5.",
       "fn": { "module": "rating", "export": "rateBook" },
       "args": [ { "name": "stars", "type": "number" } ],
-      "result": "number"
+      "result": "number",
+      "cases": [
+        { "name": "rates a book within 1 to 5", "record": { "title": "Dune" }, "args": [9], "result": 5, "saved": { "title": "Dune", "rating": 5 } },
+        { "name": "rounds to a whole star", "record": { "title": "Dune", "rating": 1 }, "args": [3.4], "result": 3, "saved": { "title": "Dune", "rating": 3 } }
+      ]
     },
     "setNote": {
       "description": "Set the note on a book.",
       "fn": { "part": "parts.article_ops", "export": "declaredOp" },
       "config": { "kind": "set_field", "path": ["note"], "arg": 0 },
-      "args": [ { "name": "note", "type": "string" } ]
+      "args": [ { "name": "note", "type": "string" } ],
+      "cases": [
+        { "name": "sets the note and keeps the rest", "record": { "title": "Dune", "rating": 5 }, "args": ["Sandworms."], "saved": { "title": "Dune", "rating": 5, "note": "Sandworms." } }
+      ]
     }
   },
   "features": [

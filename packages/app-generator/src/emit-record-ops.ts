@@ -137,9 +137,81 @@ export function appModuleStub(d: AppDesign, name: string, header: string): strin
   return assemble(header, code.toString(), [type(RT, 'OpOutcome'), ...(ctx ? [type(relative(name), 'RecordOpsContext')] : [])])
 }
 
+/** An argument that fits a declared one, for a call that fails before the function reads it. */
+const placeholder = (a: Arg): unknown => (a.enum ? a.enum[0] : a.type === 'string' ? 'x' : a.type === 'number' ? 1 : a.type === 'boolean' ? true : [])
+
+/** The clock of the generated test, which a case may read in its `saved`. */
+export const RECORD_OPS_TEST_NOW = '2026-01-01T00:00:00.000Z'
+
+/**
+ * test/record-ops.test.ts: each operation run against an in-memory record store. Its declared `cases` (the record, the arguments, the result and
+ * the record saved, or a refusal) and, for every operation, a check that a missing record is refused and nothing is saved.
+ */
+export function recordOpsTestFile(d: AppDesign, header: string): string {
+  const ops = Object.entries(d.record_ops!)
+  const code = new Lines()
+  code.push(
+    `const NOW = ${str(RECORD_OPS_TEST_NOW)}`,
+    'type Rec = Record<string, unknown>',
+    '',
+    '/** One record store in memory: what is saved is kept in `data`, and what is read is a copy of it. */',
+    'function store(initial: Record<string, Rec>) {',
+    '  const data: Record<string, Rec> = structuredClone(initial)',
+    '  const saved: string[] = []',
+    '  const port: RecordOpsPort<Rec> = {',
+    '    get: async (id) => {',
+    '      const record = data[id]',
+    '      if (!record) throw new Error(`no record ${id}`)',
+    '      return structuredClone(record)',
+    '    },',
+    '    save: async (id, record) => {',
+    '      saved.push(id)',
+    '      data[id] = structuredClone(record)',
+    '    },',
+    '  }',
+    '  return { data, saved, port }',
+    '}',
+    '',
+    '/** The operations of the design as methods taking the record id first. */',
+    'const methods = (port: RecordOpsPort<Rec>) => createAppRecordOps<Rec>(port, { now: () => NOW }) as unknown as Record<string, (id: string, ...args: unknown[]) => Promise<unknown>>',
+    '',
+  )
+  code.block("describe('the record operations of the design', () => {", () => {
+    code.push(`it('has the operations of the design, each a method of the table', () => {`, `  expect(Object.keys(recordOpsTable<Rec>({ now: () => NOW }))).toEqual(${lit(ops.map(([n]) => n))})`, `  expect(Object.keys(methods(store({}).port))).toEqual(${lit(ops.map(([n]) => n))})`, '})')
+    for (const [name, op] of ops) {
+      code.blank()
+      code.block(`describe(${str(name)}, () => {`, () => {
+        const placeholders = (op.args ?? []).filter((a) => !a.optional).map(placeholder)
+        code.push(`it('refuses a record that is not there and saves nothing', async () => {`, '  const s = store({})', `  await expect(methods(s.port)[${str(name)}]!('missing'${placeholders.map((p) => `, ${lit(p)}`).join('')})).rejects.toThrow('no record missing')`, '  expect(s.saved).toEqual([])', '})')
+        for (const c of op.cases ?? []) {
+          code.blank()
+          const args = (c.args ?? []).map((a) => `, ${lit(a)}`).join('')
+          code.block(`it(${str(c.name)}, async () => {`, () => {
+            code.push(`const s = store({ r1: ${lit(c.record)} })`)
+            if (c.error !== undefined) {
+              code.push(`await expect(methods(s.port)[${str(name)}]!('r1'${args})).rejects.toThrow(${str(c.error)})`, 'expect(s.saved).toEqual([])', `expect(s.data.r1).toEqual(${lit(c.record)})`)
+              return
+            }
+            code.push(`const result = await methods(s.port)[${str(name)}]!('r1'${args})`)
+            if (c.result !== undefined) code.push(`expect(result).toEqual(${lit(c.result)})`)
+            else code.push('void result')
+            if (c.saved === null) code.push('expect(s.saved).toEqual([])', `expect(s.data.r1).toEqual(${lit(c.record)})`)
+            else if (c.saved !== undefined) code.push(`expect(s.data.r1).toEqual(${lit(c.saved)})`, "expect(s.saved).toEqual(['r1'])")
+          }, '})')
+        }
+      }, '})')
+    }
+  }, '})')
+  const pre = '\n// The operations of the design (`record_ops`) run over an in-memory record store: its declared cases, and a missing record for each operation.\n'
+  return assemble(header, code.toString(), [value('vitest', 'describe'), value('vitest', 'expect'), value('vitest', 'it'), value('../src/record-ops.js', 'createAppRecordOps'), value('../src/record-ops.js', 'recordOpsTable'), type(RT, 'RecordOpsPort')], pre)
+}
+
 export function recordOpsFiles(d: AppDesign, header: string, catalogue?: PartCatalogue): SectionFile[] {
   if (!d.record_ops || Object.keys(d.record_ops).length === 0) return []
-  const files: SectionFile[] = [{ path: 'src/record-ops.ts', content: recordOpsFile(d, header, catalogue) }]
+  const files: SectionFile[] = [
+    { path: 'src/record-ops.ts', content: recordOpsFile(d, header, catalogue) },
+    { path: 'test/record-ops.test.ts', content: recordOpsTestFile(d, header) },
+  ]
   for (const [name, mod] of Object.entries(d.app_modules ?? {})) {
     if (Object.values(d.record_ops).some((op) => 'module' in op.fn && op.fn.module === name)) files.push({ path: mod.path, content: appModuleStub(d, name, header), yours: true })
   }
