@@ -89,6 +89,12 @@ describe('record_ops: the validator', () => {
     expect(edit((d) => (d.record_ops.tag.args[1].type = 'bogus'))).toContain('record_ops.tag.args[1].type')
   })
 
+  it('refuses a context factory that is not a module function and a result for a module function without args', () => {
+    expect(edit((d) => (d.record_ops.rename.context = true))).toContain('record_ops.rename.context: only a function of an app module can be a factory of the context')
+    expect(edit((d) => (d.record_ops.stamp = { description: 'Stamp.', fn: { module: 'tidy', export: 'tidyUp' }, result: 'number' }))).toContain('record_ops.stamp.result: a module function without `args` brings its own result type')
+    expect(edit((d) => (d.record_ops.stamp = { description: 'Stamp.', fn: { module: 'tidy', export: 'tidyUp' }, context: true }))).toBe('')
+  })
+
   it('refuses a module path that leaves the project, a duplicate path, a bad export name and an operation named like an action', () => {
     expect(edit((d) => (d.app_modules.tidy.path = '../tidy.ts'))).toContain('app_modules.tidy.path')
     expect(edit((d) => (d.app_modules.tidy.path = 'src/tidy.js'))).toContain('app_modules.tidy.path')
@@ -119,6 +125,16 @@ describe('record_ops: the generator', () => {
     expect(text('src/index.ts')).toContain("export { createAppRecordOps, recordOpsTable, type RecordOpsContext } from './record-ops.js'")
   })
 
+  it('puts a module function without args in the table typed by the function itself, built from the context when it says so', () => {
+    const d = base()
+    d.record_ops.stamp = { description: 'Stamp.', fn: { module: 'tidy', export: 'makeCounter' }, config: { start: 1 }, context: true }
+    d.record_ops.plain = { description: 'Plain.', fn: { module: 'tidy', export: 'tidyUp' } }
+    const ops = generateProject(d).find((f) => f.path === 'src/record-ops.ts')!.content
+    expect(ops).toContain('moduleOp,')
+    expect(ops).toContain('stamp: moduleOp<B>()(makeCounter({"start":1}, context)),')
+    expect(ops).toContain('plain: moduleOp<B>()(tidyUp),')
+  })
+
   it('writes nothing for a design without the section, and is repeatable', () => {
     const d = base()
     delete d.record_ops
@@ -139,7 +155,7 @@ describe('record_ops: the generator', () => {
     const design = JSON.parse(await readFile(WRITE_OPS, 'utf8'))
     const generated = generateProject(design).find((f) => f.path === 'src/record-ops.ts')!.content
     const committed = await readFile(join(REPO, 'packages/aielia/src/writer/_article-ops-generated.ts'), 'utf8')
-    expect(committed.endsWith(generated.replace(/^(\/\/ .*\n)+/, ''))).toBe(true)
+    expect(committed.endsWith(generated.replace(/^(\/\/ .*\n)+/, '').replaceAll("'./writer/", "'./"))).toBe(true)
   })
 
   it.skipIf(problem)('a generated project typechecks and runs the operations over a store', async () => {

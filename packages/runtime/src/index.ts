@@ -332,7 +332,7 @@ export type { ReleaseAsset, ReleaseInfo, UpdateCheckCache, ReleaseSource, FetchO
 // View models: pure logic a screen draws (queue item 22)
 export { formatTimestamp, stripMarkdown, clipAtWord, highlightSegments, searchSnippet, LIVENESS_COUNTER_AFTER_S, formatLivenessLabel, timestampedFileName } from './parts/view-text'
 export type { TextSegment } from './parts/view-text'
-export { SettableViewStore, createViewStore, classifyLogBlock, stripLeadingLabel } from './parts/view-state'
+export { SettableViewStore, createViewStore, classifyLogBlock, stripLeadingLabel, createThrottledSink } from './parts/view-state'
 export type { ViewStore, LineKind, LineClassRules } from './parts/view-state'
 export { groupListRows, dayKey, todayOrEarlier, windowRange, scrollToRow, itemIndices, nextActive, rangeKeys } from './parts/list-view'
 export type { ListRow, WindowRange, NavKey } from './parts/list-view'
@@ -512,8 +512,8 @@ export type { AppliedActionFields, ChainedAction, ApprovalLedgerOptions, Approva
 export { resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval } from './parts/pending-resolution'
 export type { PendingResolutionPorts, BatchResolutionPorts, ChainedApprovalPorts, LoopContinuation, StagedShape, AppliedShape } from './parts/pending-resolution'
 // Operations declared as a table over a record store (parts.article_ops).
-export { createRecordOps, saves, gives, declaredOp } from './parts/article-ops'
-export type { OpOutcome, RecordOpsPort, RecordOp, RecordOps, DeclaredRecordOp, FieldSource, RecordPath } from './parts/article-ops'
+export { createRecordOps, saves, gives, declaredOp, moduleOp, checkedChange } from './parts/article-ops'
+export type { OpOutcome, RecordOpsPort, RecordOp, RecordOps, DeclaredRecordOp, FieldSource, RecordPath, OpOf } from './parts/article-ops'
 export { bindId, createRepoSessions, repoSearchPorts, repoRecordPorts, webVerifyPorts } from './parts/article-flow-ports'
 export type { WithoutId, RepoSessions } from './parts/article-flow-ports'
 // The model-judged steps over an article's record and the issue batches (parts.article_judges).

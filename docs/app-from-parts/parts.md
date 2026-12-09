@@ -750,8 +750,8 @@ The model-judged steps over an article record and the issue batches. `proposeSec
 
 Operations that load a record by id, compute a change from it and (usually) save it, declared as a table and turned into methods: the loading, the saving and the order (load, compute, save only when the operation says so, give the result) are written once, and each entry says only what it computes.
 
-- **Import:** `@buildaharness/runtime`: `createRecordOps`, `saves`, `gives`, `declaredOp`
-- **Types:** `OpOutcome`, `RecordOpsPort`, `RecordOp`, `RecordOps`, `DeclaredRecordOp`, `FieldSource`, `RecordPath`
+- **Import:** `@buildaharness/runtime`: `createRecordOps`, `saves`, `gives`, `declaredOp`, `moduleOp`, `checkedChange`
+- **Types:** `OpOutcome`, `RecordOpsPort`, `RecordOp`, `RecordOps`, `DeclaredRecordOp`, `FieldSource`, `RecordPath`, `OpOf`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Ports it needs:** `port` (undefined, required): Where the records are kept: a load that throws on a missing record, and a save.
 - **Failure:** reports. A missing record or an entry that throws rejects the method; nothing is saved then.
@@ -764,6 +764,8 @@ Operations that load a record by id, compute a change from it and (usually) save
 | `saves` | An outcome that saves a record and gives a result. | record: any, result: any | none |
 | `gives` | An outcome that saves nothing and gives a result. | result: any | none |
 | `declaredOp` | An operation written as data, for the same table: set_field puts an argument at a path of the record; patch_item finds the item whose id is the first argument in the list at a path, sets the named fields (from an argument, trimmed to undefined when blank, or a fixed value) and throws the declared missing text when there is no such item. remove_item takes the item with that id out of the list (and, with refs, out of the id lists the others keep); pick_index gives the entry at an index, saving nothing. The first three save and give no result. A design names it as the `fn` of a `record_ops` entry, with the declared operation as `config`. | spec: any | none |
+| `moduleOp` | Puts a hand-written function that is generic in the record in a table over a record type: `moduleOp<B>()(fn)` (a function (record, ...args) that gives an outcome, generic in the record: `<B extends Article>(record: B, ...) => OpOutcome<B, X>`) is `fn` typed as an entry of that table, with the function's own arguments and result (read from the function, so nothing is declared twice). Changes nothing at run time. A design names such a function as the `fn` of a `record_ops` entry of an app module that declares no `args`. |  | none |
+| `checkedChange` | The outcome of a change that checks itself: a refusal (not ok) is given as the result and nothing is saved; an ok result saves the record with the value at a path replaced (by default the field of the result named like the last key of the path, or what `value` says) and gives `{ ok: true }` (or what `result` says). |  | none |
 
 ### Usage note
 
@@ -7870,7 +7872,7 @@ Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drop
 
 State a screen subscribes to: a store with `subscribe` and `getSnapshot` (the shape React and Ink take) that tells its listeners on every `set`, and the classing of a block of captured output as error, plan, assistant, tool or system from the prefixes the app gives.
 
-- **Import:** `@buildaharness/runtime`: `SettableViewStore`, `createViewStore`, `classifyLogBlock`, `stripLeadingLabel`
+- **Import:** `@buildaharness/runtime`: `SettableViewStore`, `createViewStore`, `classifyLogBlock`, `stripLeadingLabel`, `createThrottledSink`
 - **Types:** `ViewStore`, `LineKind`, `LineClassRules`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Cannot fail on typed input; a listener that throws throws from `set`.
@@ -7883,6 +7885,7 @@ State a screen subscribes to: a store with `subscribe` and `getSnapshot` (the sh
 | `createViewStore` | Replace the value and tell every listener. |  |  |
 | `classifyLogBlock` | The kind of a merged output block: standard error is `error`; a plan marker `plan`; an open stream or the assistant label `assistant`; a tool prefix `tool`; else `system`. | mergedText: string, streamedReplyWasOpen: boolean, stream: "stdout" \| "stderr" | string |
 | `stripLeadingLabel` | The text without a leading label, the blank line before it and the white space after it (one space only with `spaceAfter: "one"`). | text: string, label: string, spaceAfter?: "one" \| "all" | string |
+| `createThrottledSink` | Shows the newest value of something that arrives faster than a screen should redraw (the words of a streaming answer, a draft as it grows) at most once per interval (default 80 ms): the first value starts a timer, later ones replace it (or, with `merge`, are added to it), and `show` gets the value as it is when the timer fires. `end` drops a pending show. Gives `push` and `end`. |  | none |
 
 ### Usage note
 

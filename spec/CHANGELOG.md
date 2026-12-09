@@ -20,6 +20,10 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
   generator writes `src/record-ops.ts` (a typed table and `createAppRecordOps`). Optional and additive; exports refuse `app_modules` and a function of
   a module. Example: `packages/aielia/design/write-ops.app.json` (the eight declared Write article operations).
 
+- `record_ops.<name>.context` (boolean, module functions only: the export is a factory of the context, `fn(context)` or `fn(config, context)`), and a module
+  function without `args` brings its own argument and result types (`moduleOp` of `parts.article_ops`; the validator refuses `result` then). Optional and
+  additive. The Write article service moved its 27 other get-compute-save operations onto this (`packages/aielia/src/writer/article-op-functions.ts`).
+
 - `config.rules` (`[{ when, checks: [{ if?, missing, message }] }]`): the combinations of settings that cannot work, as data over `parts.setting_rules` (`when` and `if` test a setting as set, one of a list, or an exact value; `{key}` in a message is that setting's value; the first message in order wins). The generator writes them into `src/settings.ts`. Optional and additive; exports refuse it with `config`.
 
 - `turn.*.steering` (`{ note, goal_identity? }`): messages sent while a turn runs are accepted at once and judged when the harness polls (the shared

@@ -1525,7 +1525,9 @@ class Checker {
         const m = this.d.app_modules?.[op.fn.module]
         if (!m) this.bad(`${at}.fn.module`, `"${op.fn.module}" is not in app_modules`)
         else if (!m.exports.includes(op.fn.export)) this.bad(`${at}.fn.export`, `"${op.fn.export}" is not an export of "${op.fn.module}" (${m.exports.join(', ')})`)
+        if (op.args === undefined && op.result !== undefined) this.bad(`${at}.result`, 'a module function without `args` brings its own result type: leave `result` out, or declare `args`')
       }
+      if (op.context && !('module' in op.fn)) this.bad(`${at}.context`, 'only a function of an app module can be a factory of the context')
       if (op.config !== undefined && !(('part' in op.fn) && op.fn.export === 'declaredOp') && !('module' in op.fn)) this.bad(`${at}.config`, `"${op.fn.export}" takes no config`)
     }
   }
