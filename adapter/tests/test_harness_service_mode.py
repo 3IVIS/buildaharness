@@ -70,7 +70,7 @@ def _load(name: str, path: Path) -> ModuleType:
 _capture: Any = (
     None if os.environ.get("HARNESS_ABSENT") else _load("_canvas_nodes_capture", FIXTURES / "run_py_canvas_nodes.py")
 )
-canon = _capture.canon if _capture is not None else None
+canon: Any = _capture.canon if _capture is not None else None
 client = _load("buildaharness_harness_client", CLIENT)
 
 CASES: list[dict[str, Any]] = json.loads((FIXTURES / "canvas-nodes.json").read_text(encoding="utf-8"))["cases"]
