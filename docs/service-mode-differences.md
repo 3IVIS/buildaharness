@@ -4,6 +4,9 @@
 > The node service is the only home of the harness nodes. `HARNESS_NODES_MODE`, `auto`, the `harness_nodes: local`
 > request value, the `local_only` test mark and the local node code are gone; this file is kept as the record of what
 > differed and why each difference was accepted. Its rows and tables describe the state before the change.
+> The 11 Python modules of "What retiring local mode would let the Python harness lose" (`runtime`, `checkpoint`,
+> `execution`, `experience_learning`, `parallel_merge`, `process_tools`, `review_gate`, `risk`, `tool_reliability`, `voi`,
+> `world_model_ops`) are deleted (commit K4): **done**.
 
 Proof 2 of the Python to TypeScript conversion (`plans/buildaharness_app_design_plan.md`, "Python to TypeScript: replacement
 work"). Service mode is the compiler mode `harnessNodes: 'service'` (adapter: `harness_nodes: service` in a request, or

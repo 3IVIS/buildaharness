@@ -12,7 +12,6 @@ from harness.caller_state import CallerState, update_success_criteria
 from harness.contradiction import detect_pairwise_contradictions, detect_set_level_contradictions
 from harness.lexical_off import HARNESS_LEXICAL_CHECKS, harness_lexical_active
 from harness.output_contract import OutputContract, validate_output_contract
-from harness.review_gate import check_code_quality, check_world_model_consistency
 from harness.world_model import Belief, WorldModel
 
 
@@ -53,34 +52,6 @@ def test_negation_pairs_covers_pairwise_and_set_level(monkeypatch):
     )
     assert off == ([], [])
     assert on[0] and on[1]
-
-
-def test_review_negation(monkeypatch):
-    wm = WorldModel()
-    belief = _belief("b1", "caching is enabled")
-    belief.reliability = "HIGH"  # the review gate reads this attribute
-    wm.beliefs.append(belief)
-    off, on = _both(
-        monkeypatch,
-        "review-negation",
-        lambda: check_world_model_consistency({"description": "removes caching is enabled in the module"}, wm).passed,
-    )
-    assert off is True
-    assert on is False
-
-
-def test_review_phrases(monkeypatch):
-    class _Store:
-        def check_tool_availability(self, name: str) -> bool:
-            return name == "linter"
-
-    off, on = _both(
-        monkeypatch,
-        "review-phrases",
-        lambda: check_code_quality({"description": "this change has a syntax error"}, _Store()).passed,
-    )
-    assert off is True
-    assert on is False
 
 
 def test_constraint_negation(monkeypatch):

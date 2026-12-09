@@ -18,8 +18,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+
 from harness.control_state import ControlState
-from harness.execution import execute
 from harness.policy import select_best_action
 from harness.task_graph import Task, TaskGraph, TaskOutcome, apply_task_outcome
 
@@ -118,37 +118,3 @@ def test_select_best_action_allow_returns_noop_exploration() -> None:
 
 # ── Characterization: execute() fails the task through apply_task_outcome() (as the execution layer) and, like TS,
 #    leaves a successful task's status to the driver ──
-
-
-def test_execute_success_lifecycle_via_apply_task_outcome() -> None:
-    task = Task(id="t1", description="do it", status="PENDING")
-    tg = TaskGraph(tasks=[task])
-    result = execute(
-        proposed_change={"change_type": "read-only"},
-        tool_workflow=lambda: "ok",
-        world_model=None,
-        task_graph=tg,
-        current_task=task,
-        evidence_store=None,
-    )
-    assert result.success is True
-    assert _get(tg, "t1").status == "PENDING"
-
-
-def test_execute_failure_lifecycle_via_apply_task_outcome() -> None:
-    task = Task(id="t1", description="do it", status="PENDING")
-    tg = TaskGraph(tasks=[task])
-
-    def _boom() -> None:
-        raise RuntimeError("nope")
-
-    result = execute(
-        proposed_change={"change_type": "read-only"},
-        tool_workflow=_boom,
-        world_model=None,
-        task_graph=tg,
-        current_task=task,
-        evidence_store=None,
-    )
-    assert result.success is False
-    assert _get(tg, "t1").status == "FAILED"

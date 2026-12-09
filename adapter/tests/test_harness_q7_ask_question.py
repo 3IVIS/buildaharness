@@ -7,6 +7,8 @@ off (flag-off byte-identical is asserted directly, not just implied).
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from harness.ask_question import (
@@ -24,7 +26,6 @@ from harness.output_contract import (
     completion_check_final,
     validate_output_contract,
 )
-from harness.review_gate import DimensionResult, ReviewResult, escalate_review_failure
 from harness.task_graph import Task, TaskGraph
 from harness.world_model import WorldModel
 
@@ -60,8 +61,9 @@ def test_build_budget_exhausted_question_static_options() -> None:
     ]
 
 
-def _dim(dimension: str, reason: str = "r") -> DimensionResult:
-    return DimensionResult(dimension=dimension, passed=False, reason=reason)  # type: ignore[arg-type]
+def _dim(dimension: str, reason: str = "r") -> SimpleNamespace:
+    """A failed review dimension (what the deleted review gate produced); escalation reads only these three fields."""
+    return SimpleNamespace(dimension=dimension, passed=False, reason=reason)
 
 
 def test_diagnose_review_failure_options_two_dimensions() -> None:
@@ -100,48 +102,6 @@ def test_build_review_failure_question_wraps_options() -> None:
     assert q.id == "review-failure-resolution"
     assert q.question == "The proposed change failed review. Which fix should I apply?"
     assert q.options == opts
-
-
-def _failed_review(dims: list[str], escalate: bool = True) -> ReviewResult:
-    return ReviewResult(
-        passed=False,
-        failed_dimensions=[_dim(d, f"{d} failed") for d in dims],
-        consecutive_failures=2,
-        escalation_triggered=escalate,
-    )
-
-
-def test_escalate_review_failure_ask_mode_off_is_a_plain_halt(monkeypatch) -> None:
-    monkeypatch.delenv("HARNESS_ASK_QUESTION", raising=False)
-    with pytest.raises(EscalationHalt) as exc:
-        escalate_review_failure(_failed_review(["task_alignment", "code_quality"]), "do it", _RunState(), "r1")
-    blocker = exc.value.blocker
-    assert blocker.reason == "review_failure"
-    assert blocker.questions is None
-    assert blocker.question is None
-    assert blocker.missing_info == ["task_alignment failed", "code_quality failed"]
-    assert blocker.current_task_summary == "do it"
-
-
-def test_escalate_review_failure_ask_mode_on_two_dimensions_builds_a_question(monkeypatch) -> None:
-    monkeypatch.setenv("HARNESS_ASK_QUESTION", "true")
-    with pytest.raises(EscalationHalt) as exc:
-        escalate_review_failure(_failed_review(["task_alignment", "code_quality"]), "do it", _RunState(), "r1")
-    blocker = exc.value.blocker
-    assert blocker.reason == "review_failure"
-    assert blocker.questions is not None
-    assert len(blocker.questions) == 1
-    assert len(blocker.questions[0].options or []) == 2
-
-
-def test_escalate_review_failure_single_dimension_or_not_triggered_falls_back(monkeypatch) -> None:
-    monkeypatch.setenv("HARNESS_ASK_QUESTION", "true")
-    with pytest.raises(EscalationHalt) as exc:
-        escalate_review_failure(_failed_review(["code_quality"]), "t", _RunState(), "r1")
-    assert exc.value.blocker.questions is None
-
-    # below the consecutive-failure limit: no halt at all
-    escalate_review_failure(_failed_review(["task_alignment", "code_quality"], escalate=False), "t", _RunState())
 
 
 def test_completion_check_final_halts_plainly_on_a_contract_violation() -> None:
