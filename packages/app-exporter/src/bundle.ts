@@ -55,5 +55,8 @@ export async function bundleHost(out: string): Promise<{ host: string; service: 
   await mkdir(join(root, 'service', 'python'), { recursive: true })
   await copyFile(service, join(root, 'service', 'service.mjs'))
   await copyFile(client, join(root, 'service', 'python', 'buildaharness_nodes.py'))
+  // the client of flows compiled with harnessNodes 'service' (packages/compiler/python); nothing imports it otherwise
+  const harnessClient = join(checkout, 'packages', 'compiler', 'python', 'buildaharness_harness_client.py')
+  if (existsSync(harnessClient)) await copyFile(harnessClient, join(root, 'service', 'python', 'buildaharness_harness_client.py'))
   return { host: 'host/host.mjs', service: 'service/service.mjs', client: 'service/python/buildaharness_nodes.py' }
 }

@@ -24,6 +24,11 @@ Safety (structural, not textual): the record endpoint accepts only candidates wh
 stored unredacted and unflagged through this router. The extractor (``harness.agent_memory.
 extractor``) is deliberately NOT wired to any route here.
 
+Backend switch (``MEMORY_BACKEND``, read on every request): ``python`` (default) answers from this module; ``ts``
+forwards each request to the TypeScript service (``packages/memory-service``) on ``MEMORY_SERVICE_URL`` (default
+``http://127.0.0.1:8010``) after authenticating it here, with the shared secret ``MEMORY_SERVICE_KEY`` in
+``x-memory-service-key`` and the owner in ``x-memory-owner`` (``<org_id>:<user_id>``). See ``_TsOnlyRoute`` below.
+
 Not ported from the TS MemoryService (behaviour differs; do not assume parity beyond the shared
 contract ``spec/memory-core.json``): corroboration and the entry/promotion-time contradiction
 checks, the lexical fact pass, episodic digests, the post-turn reviewer and consolidation. The
@@ -34,13 +39,18 @@ audit log is empty unless ``AUDIT_MEMORY_AUDIT_LOG`` is on. Write mode comes fro
 from __future__ import annotations
 
 import os
+import re
 import weakref
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.routing import Match
 
 from auth import current_user
 from db import User, get_session
@@ -58,7 +68,110 @@ from harness.agent_memory.store import MemoryStore
 from harness.agent_memory.store_sql import SqlMemoryStore
 from org_context import OrgDep
 
+
+def memory_backend() -> str:
+    """``python`` (default) or ``ts``; read per request so a deployment can switch without a code change."""
+    return "ts" if os.getenv("MEMORY_BACKEND", "python").strip().lower() == "ts" else "python"
+
+
+class _TsOnlyRoute(APIRoute):
+    """A route that exists only while ``MEMORY_BACKEND=ts``: otherwise it never matches and the Python routes answer."""
+
+    def matches(self, scope: Any) -> tuple[Match, Any]:
+        if memory_backend() != "ts":
+            return Match.NONE, {}
+        return super().matches(scope)
+
+
 router = APIRouter(prefix="/memory", tags=["memory"])
+
+# ── Proxy to the TypeScript service (MEMORY_BACKEND=ts) ───────────────────────────────────────────────────────
+# Registered before the Python routes. Python keeps authentication (bearer token, active org); the TypeScript service
+# does validation, storage and the response. A request for a known route authenticates first (as the Python routes
+# do); anything else (unknown path, wrong method) is forwarded without an owner and the service answers 404/405
+# before authentication, as FastAPI does.
+
+_PROXY_ROUTES: list[tuple[str, list[str]]] = [
+    ("/facts", ["GET", "POST"]),
+    ("/render", ["GET"]),
+    ("/facts/{index}", ["DELETE"]),
+    ("/pending", ["GET"]),
+    ("/pending/{index}/confirm", ["POST"]),
+    ("/pending/{index}/reject", ["POST"]),
+    ("/history", ["GET"]),
+    ("/history/{seq}/undo", ["POST"]),
+    ("/export", ["GET"]),
+    ("/status", ["GET"]),
+    ("/off", ["POST"]),
+    ("/on", ["POST"]),
+]
+_KNOWN_PATHS = re.compile(
+    r"^/memory/(facts(/[^/]+)?|render|pending(/[^/]+/(confirm|reject))?|history(/[^/]+/undo)?|export|status|off|on)$"
+)
+_PROXY_TIMEOUT_S = 30.0
+
+
+async def _forward(request: Request, owner: str | None) -> Response:
+    key = os.getenv("MEMORY_SERVICE_KEY", "")
+    if not key:
+        raise HTTPException(status_code=503, detail="memory service is not configured (MEMORY_SERVICE_KEY)")
+    base = os.getenv("MEMORY_SERVICE_URL", "http://127.0.0.1:8010").rstrip("/")
+    url = base + request.url.path.rstrip("/") if request.url.path != "/memory/" else base + "/memory/"
+    if request.url.query:
+        url += "?" + request.url.query
+    headers = {"x-memory-service-key": key}
+    if owner is not None:
+        headers["x-memory-owner"] = owner
+    if ctype := request.headers.get("content-type"):
+        headers["content-type"] = ctype
+    try:
+        async with httpx.AsyncClient(timeout=_PROXY_TIMEOUT_S) as http:
+            upstream = await http.request(request.method, url, headers=headers, content=await request.body())
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="memory service unavailable") from exc
+    return Response(
+        content=upstream.content,
+        status_code=upstream.status_code,
+        media_type=upstream.headers.get("content-type"),
+    )
+
+
+async def _proxy_known(
+    request: Request,
+    org: OrgDep,
+    user: Annotated[User, Depends(current_user)],
+) -> Response:
+    return await _forward(request, owner_id_for(org, user))
+
+
+async def _proxy_other(request: Request) -> Response:
+    path = request.url.path
+    if path.endswith("/") and _KNOWN_PATHS.match(path.rstrip("/")):
+        # What FastAPI does for a known route with a trailing slash: redirect to the canonical path (307, query kept).
+        target = path.rstrip("/") + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(target, status_code=307)
+    return await _forward(request, None)
+
+
+for _path, _methods in _PROXY_ROUTES:
+    router.add_api_route(
+        _path, _proxy_known, methods=_methods, route_class_override=_TsOnlyRoute, include_in_schema=False
+    )
+router.add_api_route(
+    "",
+    _proxy_other,
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    route_class_override=_TsOnlyRoute,
+    include_in_schema=False,
+)
+router.add_api_route(
+    "/{rest:path}",
+    _proxy_other,
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    route_class_override=_TsOnlyRoute,
+    include_in_schema=False,
+)
+
 
 _MAX_CANDIDATES = 50
 _MAX_TEXT = 2000

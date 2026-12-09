@@ -1,0 +1,17 @@
+# Scoped to `docker build -f Dockerfile.node-service` (BuildKit prefers it to the shared .dockerignore).
+.env
+.env.*
+.git/
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+**/target/
+adapter/
+agents/
+plans/
+docs/
+mastra-runner/
+src/
+**/__pycache__/
+*.py[cod]

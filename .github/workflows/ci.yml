@@ -255,6 +255,23 @@ jobs:
       - name: Harness conformance — frozen goldens (no Python)
         run: node scripts/harness-conformance/check-goldens.mjs
 
+      # H3 (compiler mode harnessNodes: 'service'): the generated code of the 13 harness canvas nodes and of the action
+      # gate runs against a REAL node service process (ephemeral loopback port) and must equal what the in-process Python
+      # code does (the 116 Python-captured cases of packages/harness/fixtures/canvas-nodes), flows included. Needs the
+      # service, the harness it runs and the compiler built; REQUIRE_NODE_SERVICE makes a missing build a failure.
+      - name: Harness service mode — generated code against a real node service
+        run: |
+          npm run build -w spec
+          npm run build -w packages/nodes
+          npm run build -w packages/node-service
+          npm run build -w packages/compiler
+          cd adapter && pytest tests/test_harness_service_mode.py -v
+        env:
+          JWT_SECRET: test-secret-for-ci-only
+          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+          TESTING: "true"
+          REQUIRE_NODE_SERVICE: "1"
+
   runtime-package:
     name: '@buildaharness/runtime — typecheck, test, build'
     runs-on: ubuntu-latest
@@ -707,8 +724,22 @@ jobs:
           TESTING: 'true'
 
   memory-service-package:
-    name: '@buildaharness/memory-service — typecheck, test, build'
+    name: '@buildaharness/memory-service — typecheck, test (incl. Postgres), build'
     runs-on: ubuntu-latest
+    # A real Postgres, so the store contract (rollback, 15 racing writers, the golden bytes) and the REST case file run against it too.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: pw
+          POSTGRES_DB: memory
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -726,10 +757,51 @@ jobs:
       - name: Type-check
         run: npm run typecheck -w packages/memory-service
 
-      # Runs spec/memory-rest-cases.json against the TypeScript handler and the golden-record checks. The Postgres store tests run only when
-      # DATABASE_URL points at Postgres (not set here, so they are skipped); the Python half of the proof is in the adapter job.
+      # Runs spec/memory-rest-cases.json against the TypeScript handler (in-memory, file and Postgres stores) and the golden-record checks,
+      # and the Postgres store contract. MEMORY_POSTGRES_REQUIRED makes a missing database a failure instead of a skip. The Python half of
+      # the proof is in the adapter job; the proxy path is in the memory-proxy job below.
       - name: Test
         run: npm test -w packages/memory-service
+        env:
+          DATABASE_URL: postgresql://postgres:pw@localhost:5432/memory
+          MEMORY_POSTGRES_REQUIRED: '1'
 
       - name: Build
         run: npm run build -w packages/memory-service
+
+  # Proof 3 of the memory replacement: the /memory/* REST case file and the Python router's own tests, run through the Python app with
+  # MEMORY_BACKEND=ts against the built TypeScript service (packages/memory-service/dist/server.mjs in a subprocess).
+  # MEMORY_PROXY_REQUIRED turns a missing node or a missing build into a failure instead of a skip.
+  memory-proxy:
+    name: Memory proxy path (Python app -> TypeScript service)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            adapter/requirements.txt
+            adapter/requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install adapter + dev deps
+        run: pip install -r adapter/requirements.txt -r adapter/requirements-dev.txt
+
+      - name: Install node deps
+        run: npm ci
+
+      - name: Build the service and what it bundles
+        run: npm run build -w spec && npm run build:harness && npm run build:runtime && npm run build -w packages/memory-service
+
+      - name: Test (proxy path)
+        run: cd adapter && pytest tests/test_memory_proxy.py tests/test_memory_proxy_api.py -v
+        env:
+          JWT_SECRET: test-secret-for-ci-only
+          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+          TESTING: "true"
+          MEMORY_PROXY_REQUIRED: '1'

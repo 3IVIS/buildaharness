@@ -37,6 +37,7 @@ These are generated with `openssl` and written to `.env` on first run. They must
 | `CLICKHOUSE_PASSWORD` | `openssl rand -hex 24` | ClickHouse default user password for Langfuse analytics storage. |
 | `MASTRA_RUNNER_API_KEY` | `openssl rand -base64 32` | Shared secret between the adapter and the Mastra Node.js sidecar. Empty = no auth (dev-only, warns on check). |
 | `BRIDGE_API_KEY` | `openssl rand -base64 32` | Shared by the adapter and the Mastra runner for the runner's calls back into the adapter (`fn_ref`, flow memory). Unset: those calls are refused. |
+| `NODE_SERVICE_SECRET` | `openssl rand -base64 32` | Bearer secret of the node service (`docker compose --profile node-service up node-service`), 16 characters or more. Every request must carry it. See `docs/node-service-harness-api.md`. |
 | `LANGFUSE_PUBLIC_KEY` | `pk-lf-$(openssl rand -hex 16)` | Generated as a `pk-lf-…` key pair with `LANGFUSE_SECRET_KEY`. Must match `VITE_LANGFUSE_PUBLIC_KEY` in `.env.local`. |
 | `LANGFUSE_SECRET_KEY` | `sk-lf-$(openssl rand -hex 16)` | Generated alongside `LANGFUSE_PUBLIC_KEY`. |
 

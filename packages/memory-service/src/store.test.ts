@@ -35,6 +35,11 @@ afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true 
 defineStoreContract(memory)
 defineStoreContract(file)
 
+// CI sets MEMORY_POSTGRES_REQUIRED=1: there, a missing database is a failure, not a quiet skip.
+it.runIf(process.env.MEMORY_POSTGRES_REQUIRED === '1')('a Postgres database was provided (MEMORY_POSTGRES_REQUIRED=1)', () => {
+  expect(databaseUrl).toMatch(/^postgres(ql)?:\/\//)
+})
+
 describe.skipIf(!/^postgres(ql)?:\/\//.test(databaseUrl))('postgres (DATABASE_URL)', () => {
   defineStoreContract(postgres)
 })

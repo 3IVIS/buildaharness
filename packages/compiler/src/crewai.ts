@@ -10,6 +10,7 @@ import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
 import * as harnessNodes from './harness-nodes.js'
 import * as wiring from './harness-wiring.js'
+import * as svc from './harness-service.js'
 import { get, isName, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -996,11 +997,38 @@ const GATED_TASK = `class _GatedTask(Task):
 
 `
 
+/** The node-service preamble: the client's functions, and a run that starts with each kickoff. */
+const SERVICE_PREAMBLE = `# ─── Harness state (node service) ────────────────────────────────────────────
+${svc.SERVICE_IMPORT}
+
+# One run in the node service for each kickoff; keep HARNESS_RUN_ID the same to find a run again.
+def _new_harness_state():
+    return _harness_new_run()
+
+
+`
+
+const SERVICE_START_HYBRID_RUN = `_harness_kicked = False
+
+
+def _start_run(inputs):
+    global _harness_kicked
+    # the Python steps that ran when this module was loaded belong to the first run
+    if _harness_kicked:
+        _new_harness_state()
+    else:
+        _harness_run_id()
+    _harness_kicked = True
+    return inputs
+
+`
+
 /** The harness state of a run, and in a flow with a control_state node the gate its tasks and steps pass. */
 function harnessSection(nodes: Node[], hybrid: boolean): string {
-  const parts = [HARNESS_PREAMBLE, hybrid ? START_HYBRID_RUN : START_RUN]
+  const service = svc.serviceMode()
+  const parts = service ? [SERVICE_PREAMBLE, hybrid ? SERVICE_START_HYBRID_RUN : START_RUN] : [HARNESS_PREAMBLE, hybrid ? START_HYBRID_RUN : START_RUN]
   if (wiring.hasControlState(nodes)) {
-    parts.push(wiring.actionGate('node_id: str', 'harness_state()'))
+    parts.push(service ? svc.serviceActionGate('node_id: str', 'None') : wiring.actionGate('node_id: str', 'harness_state()'))
     if (hybrid) parts.push(GATED_TASK)
     else {
       // every task asks a model or acts, apart from the Python steps that only move or read values
@@ -1016,10 +1044,13 @@ function controlStateFunction(spec: RawSpec, node: Node): string[] {
   dictOrEmpty(get(node, 'harness_config', null), 'node.harness_config')
   const inputKey = get<unknown>(dictOrEmpty(get(spec, 'harness_meta', null), 'spec.harness_meta'), 'input_key', 'input')
   const core = harnessNodes.controlState(node, 'diagnostics', 'world_model')
-  const body = wiring.harnessBody(node, { core, inputKey, appends: false, repr })
+  const service = svc.serviceMode()
+  const body = service
+    ? svc.serviceBody(node, { run: 'None', inputKey, appends: false, model: null, checkpointed: false })
+    : wiring.harnessBody(node, { core, inputKey, appends: false, repr })
   const lines = body.split('\n').map((line) => (line ? `    ${line}` : ''))
   while (lines[lines.length - 1] === '') lines.pop()
-  return [`def _harness_node_${safeId(node.id)}(state: dict) -> dict:`, '    _harness_state = harness_state()', ...lines, '']
+  return [`def _harness_node_${safeId(node.id)}(state: dict) -> dict:`, ...(service ? [] : ['    _harness_state = harness_state()']), ...lines, '']
 }
 
 function header(spec: RawSpec): string {
@@ -1842,8 +1873,13 @@ function postCrew(sortedNodes: Node[], deferred: string[]): string {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-export function compileCrewAI(input: RawSpec): CompileResult {
+export function compileCrewAI(input: RawSpec, options: svc.HarnessOptions = {}): CompileResult {
+  return svc.withHarnessMode(options.harnessNodes, () => compileCrewAIIn(input))
+}
+
+function compileCrewAIIn(input: RawSpec): CompileResult {
   checkShape(input)
+  if (svc.serviceMode()) svc.checkServiceSupported(input)
   const spec = prepareForCodegen(input)
   const warnings: string[] = []
   const nodes = get<Node[]>(spec, 'nodes', [])

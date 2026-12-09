@@ -11,6 +11,15 @@ docker compose up
 
 Compose starts eleven long-running services (canvas, adapter, mastra-runner, postgres, redis, litellm, qdrant, clickhouse, minio, langfuse, langfuse-worker) plus a one-shot `minio-init` that creates the Langfuse bucket. Langfuse initialises its own database schema on first boot. The adapter runs `alembic upgrade head` before uvicorn starts.
 
+### With the node service
+
+```bash
+./scripts/setup-env.sh                                   # writes NODE_SERVICE_SECRET into .env if it is missing
+docker compose --profile node-service up node-service
+```
+
+Adds one service, `node-service` (`Dockerfile.node-service`): the TypeScript service that runs registered code nodes and the harness canvas nodes for compiled flows. It is in a profile, so a plain `docker compose up` does not start it and no other service depends on it yet. It is reachable from the compose network as `http://node-service:8790` and from this machine on `127.0.0.1:8790` only. Every request needs `NODE_SERVICE_SECRET` as a bearer token (the health check sends it). Harness run state, approvals and the experience store are files in the `node_service_data` volume, so they survive a restart of the container. Belief inference goes through LiteLLM (`NODE_SERVICE_MODEL_URL`, default `http://litellm:4000`, with `LITELLM_MASTER_KEY`); without a model the nodes infer no beliefs. The request and reply formats, errors, halt semantics and run lifecycle are in `docs/node-service-harness-api.md`.
+
 ### With real-time collaboration
 
 ```bash
