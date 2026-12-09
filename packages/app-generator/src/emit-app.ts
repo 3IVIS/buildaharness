@@ -58,6 +58,8 @@ function facts(d: AppDesign) {
     hooks,
     memory: turn.stages.some((s) => s.use === 'memory') && d.memory !== undefined,
     gate: turn.stages.some((s) => s.use === 'gate'),
+    plans: d.plans !== undefined,
+    goals: d.goals !== undefined,
     untrusted: used.some((t) => tools[t]?.output === 'untrusted'),
     featured: featureRefs(turn).length > 0,
     apps: [...new Set(turn.stages.map((s) => s.use).filter((u) => u.startsWith('app:')).map((u) => u.slice(4)))],
@@ -90,6 +92,25 @@ function chatActionSpecs(d: AppDesign): { name: string; description: string; inp
     specs.push(
       { name: 'confirm-fact', description: 'Keep the fact that is waiting for a yes at this number (0 first).', inputs: { index: { type: 'integer', description: 'The number shown with the waiting fact.' } }, required: ['index'], call: 'deps.chat.confirmFact(input.index)', fn: 'confirmFact' },
       { name: 'reject-fact', description: 'Drop the fact that is waiting for a yes at this number (0 first).', inputs: { index: { type: 'integer', description: 'The number shown with the waiting fact.' } }, required: ['index'], call: 'deps.chat.rejectFact(input.index)', fn: 'rejectFact' },
+    )
+  }
+  if (d.plans) {
+    const id = { id: { type: 'string', description: 'The approval id shown with the plan.' } }
+    specs.push(
+      { name: 'plan-show', description: 'Show the plan: its steps, how far it is, and what waits for a yes.', inputs: {}, required: [], call: 'deps.chat.planShow()', fn: 'planShow' },
+      { name: 'plan-add', description: 'Draft a plan and put it up for a yes. Nothing runs until it is approved.', inputs: { criteria: { type: 'string', description: 'What done looks like.' }, steps: { type: 'string', description: 'The steps, separated by semicolons (default: one step, the criteria).' } }, required: ['criteria'], call: 'deps.chat.planAdd(input.criteria, input.steps)', fn: 'planAdd' },
+      { name: 'plan-approve', description: 'Say yes to the plan that is waiting.', inputs: id, required: ['id'], call: "deps.chat.planDecide(input.id, 'approve')", fn: 'planApprove' },
+      { name: 'plan-decline', description: 'Say no to the plan that is waiting: it is dropped.', inputs: id, required: ['id'], call: "deps.chat.planDecide(input.id, 'decline')", fn: 'planDecline' },
+      { name: 'plan-done', description: 'Mark one step of the approved plan as done.', inputs: { step: { type: 'string', description: 'The step id shown in the plan (s1, s2, ...).' } }, required: ['step'], call: 'deps.chat.planDone(input.step)', fn: 'planDone' },
+    )
+  }
+  if (d.goals) {
+    const id = { id: { type: 'string', description: 'The goal id shown in the list.' } }
+    specs.push(
+      { name: 'goal-list', description: 'List the goals, how far each is, and which has focus.', inputs: {}, required: [], call: 'deps.chat.goalList()', fn: 'goalList' },
+      { name: 'goal-add', description: 'Add a goal. It waits its turn unless it is given focus now.', inputs: { text: { type: 'string', description: 'What the goal is.' }, focus: { type: 'boolean', description: 'Give it focus now (the goal that had it is paused).' } }, required: ['text'], call: 'deps.chat.goalAdd(input.text, input.focus === true)', fn: 'goalAdd' },
+      { name: 'goal-focus', description: 'Give a goal focus.', inputs: id, required: ['id'], call: 'deps.chat.goalFocus(input.id)', fn: 'goalFocus' },
+      { name: 'goal-abandon', description: 'Drop a goal.', inputs: id, required: ['id'], call: 'deps.chat.goalAbandon(input.id)', fn: 'goalAbandon' },
     )
   }
   return specs
@@ -126,7 +147,7 @@ export function ${camel(spec.name)}(deps: ${Pascal}Deps): ActionSpec<z.infer<typ
     input: Input,
     stop: 'soft',
     takesMessages: false,
-    async run(input) {
+    async run(${Object.keys(spec.inputs).length ? 'input' : ''}) {
       return ${spec.call}
     },
   }
@@ -178,6 +199,7 @@ export function chatFile(m: Model, header: string): string {
     '  riskLevel?: string',
     '  requiresApproval?: boolean',
     ...(f.memory ? ['  /** The facts waiting for a yes, in order: `confirm-fact` or `reject-fact` takes the number. */', '  waitingFacts?: string[]'] : []),
+    ...(f.plans || f.goals ? ['  /** What a plan or goal action shows, one line each. */', '  lines?: string[]'] : []),
     '}',
     '',
     '/** What a person\'s answer to a held call did. */',
@@ -213,6 +235,7 @@ export function chatFile(m: Model, header: string): string {
     '}',
     '',
     `const SESSION = ${str('cli')}`,
+    ...(f.plans || f.goals ? ['', "/** The app's small saved values as the key-value store the plan and goal parts keep their records in. */", 'const memoryOver = (store: SettingsStore): MemoryAdapter => ({', '  get: (key) => store.getSetting(key),', '  set: (key, value) => store.setSetting(key, value),', '  search: async () => [],', '  delete: (key) => store.setSetting(key, undefined),', '})'] : []),
     ...(f.guard ? [`/** What was carried out after a yes, kept for the session: the reply check reads it, so a real action is not taken for a claim that has no record. */`, `const APPLIED_KEY = ${str(`${d.identity.id}:applied-actions`)}`] : []),
     '',
   )
@@ -290,6 +313,38 @@ export function chatFile(m: Model, header: string): string {
       '',
     )
   }
+  if (f.plans) {
+    push(
+      `  const plansOf = async () => createPlans({ memory: memoryOver(deps.settings)${hasFeatures ? ', features: await featureSet()' : ''} })`,
+      '  /** Runs a plan action: plans being off and a plan the part refuses are answered in words, never thrown. */',
+      '  const planWork = async (work: (plans: Plans) => Promise<ChatResult>): Promise<ChatResult> => {',
+      '    try {',
+      '      return await work(await plansOf())',
+      '    } catch (e) {',
+      '      if (e instanceof PlansOffError) return { status: \'off\', reason: e.message }',
+      '      if (e instanceof Error) return { status: \'refused\', reason: e.message }',
+      '      throw e',
+      '    }',
+      '  }',
+      '  const planLines = (plan: PlanRecord, text: string): string[] => [text, ...(plan.mode === \'awaiting_approval\' && plan.planApprovalId ? [`To go ahead: plan-approve --id ${plan.planApprovalId}. To refuse: plan-decline --id ${plan.planApprovalId}.`] : [])]',
+      '',
+    )
+  }
+  if (f.goals) {
+    push(
+      `  const goalsOf = async () => createGoals({ memory: memoryOver(deps.settings)${hasFeatures ? ', features: await featureSet()' : ''} })`,
+      '  /** Runs a goal action: goals being off is answered in words, never thrown. */',
+      '  const goalWork = async (work: (goals: Goals) => Promise<ChatResult>): Promise<ChatResult> => {',
+      '    try {',
+      '      return await work(await goalsOf())',
+      '    } catch (e) {',
+      '      if (e instanceof GoalsOffError) return { status: \'off\', reason: e.message }',
+      '      throw e',
+      '    }',
+      '  }',
+      '',
+    )
+  }
   push('  return {', '    /** One turn on one message: what the design\'s turn does, with the model behind the spending cap. */')
   const asked = f.gate ? 'async ask(message: string, options: { approved?: boolean } = {}): Promise<ChatResult> {' : 'async ask(message: string): Promise<ChatResult> {'
   push(`    ${asked}`, '      return guarded(async () => {')
@@ -344,6 +399,75 @@ export function chatFile(m: Model, header: string): string {
       '    memory: memoryOf,',
     )
   }
+  if (f.plans) {
+    push(
+      '    /** The plan, how far it is, and what waits for a yes. */',
+      '    planShow(): Promise<ChatResult> {',
+      '      return planWork(async (plans) => {',
+      '        const status = await plans.status(SESSION)',
+      "        return status ? { status: 'ok', lines: planLines(status.plan, status.text) } : { status: 'not_found', reason: 'There is no plan yet. Draft one with: plan-add' }",
+      '      })',
+      '    },',
+      '    /** Drafts a plan from its steps (separated by semicolons or lines; none given: one step, the criteria) and puts it up for a yes. */',
+      '    planAdd(criteria: string, steps?: string): Promise<ChatResult> {',
+      '      return planWork(async (plans) => {',
+      '        const listed = (steps ?? \'\').split(/[;\\n]/).map((s) => s.trim()).filter((s) => s !== \'\')',
+      '        await plans.draft(SESSION, { successCriteria: criteria, templateName: criteria, steps: (listed.length ? listed : [criteria]).map((description, i) => ({ id: `s${i + 1}`, description })) })',
+      '        const staged = await plans.stage(SESSION)',
+      "        return { status: 'ok', lines: planLines(staged, formatPlanProgress(staged)) }",
+      '      })',
+      '    },',
+      '    /** A person\'s answer to the plan that is waiting. */',
+      "    planDecide(id: string, decision: 'approve' | 'decline'): Promise<ChatResult> {",
+      '      return planWork(async (plans) => {',
+      '        const answer = await plans.resolve(SESSION, { planApprovalId: id, decision })',
+      "        if (answer.kind === 'stale') return { status: 'gone', reason: 'No plan is waiting under that id.' }",
+      "        if (answer.kind === 'approved') return { status: 'ok', lines: ['The plan is approved.', ...((await plans.status(SESSION))?.text.split('\\n') ?? [])] }",
+      "        if (answer.kind === 'declined') return { status: 'ok', lines: ['The plan was declined and dropped.'] }",
+      "        return { status: 'refused', reason: 'The plan could not be changed.' }",
+      '      })',
+      '    },',
+      '    /** Marks one step of the plan as done; the plan is done once every step is. */',
+      '    planDone(step: string): Promise<ChatResult> {',
+      '      return planWork(async (plans) => {',
+      '        const status = await plans.status(SESSION)',
+      "        if (!status) return { status: 'not_found', reason: 'There is no plan yet. Draft one with: plan-add' }",
+      "        if (status.plan.mode !== 'active') return { status: 'refused', reason: `The plan is ${status.plan.mode}: only an approved plan has steps to do.` }",
+      "        if (!status.plan.tasks.some((t) => t.id === step)) return { status: 'not_found', reason: `The plan has no step ${step}.` }",
+      "        await plans.recordRun(SESSION, [{ id: step, status: 'COMPLETE' }])",
+      "        return { status: 'ok', lines: (await plans.status(SESSION))!.text.split('\\n') }",
+      '      })',
+      '    },',
+    )
+  }
+  if (f.goals) {
+    push(
+      '    /** Each goal, how far it is, and which has focus. */',
+      '    goalList(): Promise<ChatResult> {',
+      '      return goalWork(async (goals) => {',
+      '        const view = await goals.view(SESSION)',
+      "        if (view.threads.length === 0) return { status: 'ok', lines: ['There are no goals yet. Add one with: goal-add'] }",
+      "        return { status: 'ok', lines: view.threads.map((t) => `${t.isActive ? '*' : ' '} ${t.id} [${t.status}] ${t.successCriteria} (${t.tasks.complete}/${t.tasks.total} steps done)`) }",
+      '      })',
+      '    },',
+      '    /** A new goal: it waits its turn, or takes focus at once (the goal that had it is paused). */',
+      '    goalAdd(text: string, focus: boolean): Promise<ChatResult> {',
+      '      return goalWork(async (goals) => {',
+      '        await (focus ? goals.start(SESSION, text) : goals.add(SESSION, text))',
+      "        return { status: 'ok', lines: ['The goal is added.'] }",
+      '      })',
+      '    },',
+      '    goalFocus(id: string): Promise<ChatResult> {',
+      '      return goalWork(async (goals) => ((await goals.focus(SESSION, id)) ? { status: \'ok\', lines: [`${id} has focus.`] } : { status: \'refused\', reason: `${id} cannot take focus: it is done, dropped, blocked or not a goal.` }))',
+      '    },',
+      '    goalAbandon(id: string): Promise<ChatResult> {',
+      '      return goalWork(async (goals) => {',
+      '        await goals.abandon(SESSION, id)',
+      "        return { status: 'ok', lines: [`${id} is dropped.`] }",
+      '      })',
+      '    },',
+    )
+  }
   push('  }', '}', '', 'export type Chat = ReturnType<typeof createChat>', '')
   // what a person reads
   push(
@@ -360,7 +484,8 @@ export function chatFile(m: Model, header: string): string {
     "  } else if (r.status === 'escalated') lines.push(`Stopped: ${r.reason ?? 'the assistant could not finish'}`)",
     "  else if (r.status === 'spend_cap') lines.push(r.reason ?? 'The spending cap was reached.')",
     "  else if (r.status === 'gone') lines.push(r.reason ?? 'Nothing is waiting.')",
-    "  else if (r.status === 'not_found') lines.push('There is nothing at that number.')",
+    "  else if (r.status === 'not_found') lines.push(r.reason ?? 'There is nothing at that number.')",
+    ...(f.plans || f.goals ? ["  else if (r.status === 'off' || r.status === 'refused') lines.push(r.reason ?? 'That is not possible now.')", '  lines.push(...(r.lines ?? []))'] : []),
     ...(f.memory ? ['  ;(r.waitingFacts ?? []).forEach((text, i) => lines.push(`Waiting for a yes, ${i}: ${text}  (confirm-fact --index ${i} or reject-fact --index ${i})`))'] : []),
     '  return lines',
     '}',
@@ -372,7 +497,16 @@ export function chatFile(m: Model, header: string): string {
     value(RT, 'UNTRUSTED_CONTENT_PROMPT'),
     type(RT, 'Features'),
     type(RT, 'FsBackend'),
+    type(RT, 'MemoryAdapter'),
     type(RT, 'SettingsStore'),
+    value(RT, 'formatPlanProgress'),
+    value('./plans.js', 'createPlans'),
+    value('./plans.js', 'PlansOffError'),
+    type('./plans.js', 'Plans'),
+    type('./plans.js', 'PlanRecord'),
+    value('./goals.js', 'createGoals'),
+    value('./goals.js', 'GoalsOffError'),
+    type('./goals.js', 'Goals'),
     ...turnLoops.map((n) => value('./loops.js', n)),
     ...f.loops.map((l) => type('./loops.js', `${pascal(l)}LoopPorts`)),
     type('./loops.js', 'LoopResult'),
@@ -560,6 +694,62 @@ export function chatTestFile(m: Model, header: string): string {
       '    const app = createApp(config(), platform(scriptedModel([])))',
       "    expect(await app.chat.approve('nothing-here')).toMatchObject({ status: 'gone' })",
       "    expect(await app.chat.decline('nothing-here')).toMatchObject({ status: 'gone' })",
+      '  })',
+    )
+  }
+  const envPart = m.hasFeatures ? ', env: {}' : ''
+  const switchOn = (id: string | undefined): string[] => {
+    const feature = id ? d.features?.find((x) => x.id === id) : undefined
+    return feature ? [`    await app.features.set(${str(feature.id)}, ${str(feature.kind === 'mode' ? feature.choices![feature.choices!.length - 1]! : 'on')})`] : []
+  }
+  if (f.plans) {
+    const gate = d.plans!.feature
+    push(
+      '',
+      "  it('plans: a plan is drafted, put up for a yes, approved, and worked through; nothing is thrown for what cannot be done', async () => {",
+      `    const app = createApp(config(), { ...platform(scriptedModel([]))${envPart} })`,
+      ...(gate ? ["    expect(await app.chat.planAdd('read two books', 'pick one; read it')).toMatchObject({ status: 'off' })", ...switchOn(gate)] : []),
+      "    expect(await app.chat.planShow()).toMatchObject({ status: 'not_found' })",
+      "    const added = await app.chat.planAdd('read two books', 'pick one; read it')",
+      "    expect(added.status).toBe('ok')",
+      "    const id = /plan-approve --id (\\S+)\\./.exec((added.lines ?? []).join('\\n'))?.[1]",
+      '    expect(id).toBeDefined()',
+      "    expect(await app.chat.planDone('s1')).toMatchObject({ status: 'refused' })",
+      "    expect(await app.chat.planDecide('not-it', 'approve')).toMatchObject({ status: 'gone' })",
+      "    expect(await app.chat.planDecide(id!, 'approve')).toMatchObject({ status: 'ok' })",
+      "    expect(await app.chat.planDone('nope')).toMatchObject({ status: 'not_found' })",
+      "    expect(await app.chat.planDone('s1')).toMatchObject({ status: 'ok' })",
+      "    expect(((await app.chat.planDone('s2')).lines ?? []).join('\\n')).toContain('100.0% complete')",
+      "    expect(await app.chat.planAdd('x', ''.padEnd(40, 'a;'))).toMatchObject({ status: 'refused' })",
+      '  })',
+      '',
+      "  it('plan-decline drops the plan that is waiting', async () => {",
+      `    const app = createApp(config(), { ...platform(scriptedModel([]))${envPart} })`,
+      ...switchOn(gate),
+      "    const added = await app.chat.planAdd('read one book')",
+      "    const id = /plan-decline --id (\\S+)\\./.exec((added.lines ?? []).join('\\n'))?.[1]",
+      "    expect(await app.chat.planDecide(id!, 'decline')).toMatchObject({ status: 'ok' })",
+      "    expect(await app.chat.planDone('s1')).toMatchObject({ status: 'refused' })",
+      '  })',
+    )
+  }
+  if (f.goals) {
+    const gate = d.goals!.feature
+    push(
+      '',
+      "  it('goals: added, listed, given focus and dropped; off while the feature that enables them is off', async () => {",
+      `    const app = createApp(config(), { ...platform(scriptedModel([]))${envPart} })`,
+      ...(gate ? ["    expect(await app.chat.goalAdd('learn rust', false)).toMatchObject({ status: 'off' })", ...switchOn(gate)] : []),
+      "    expect((await app.chat.goalList()).lines).toEqual(['There are no goals yet. Add one with: goal-add'])",
+      "    expect(await app.chat.goalAdd('learn rust', false)).toMatchObject({ status: 'ok' })",
+      "    expect(await app.chat.goalAdd('write notes', true)).toMatchObject({ status: 'ok' })",
+      "    const listed = (await app.chat.goalList()).lines ?? []",
+      '    expect(listed).toHaveLength(2)',
+      "    const ids = listed.map((line) => /^[* ] (\\S+) \\[/.exec(line)![1]!)",
+      "    expect(listed.filter((line) => line.startsWith('*'))).toHaveLength(1)",
+      "    expect(await app.chat.goalFocus(ids[0]!)).toMatchObject({ status: 'ok' })",
+      "    expect(await app.chat.goalFocus('nope')).toMatchObject({ status: 'refused' })",
+      "    expect(await app.chat.goalAbandon(ids[1]!)).toMatchObject({ status: 'ok' })",
       '  })',
     )
   }

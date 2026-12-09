@@ -35,6 +35,16 @@ describe('the reading-list example', () => {
     expect(chat).not.toContain('answerHeld')
     // the design's config.rules is tested by the generated config test
     expect(files.find((f) => f.path === 'test/config.test.ts')!.content).toContain('The anthropic provider needs an API key.')
+    // and where a configuration is loaded: the command line refuses a saved configuration that breaks it, and the settings file exports the check
+    expect(files.find((f) => f.path === 'src/settings.ts')!.content).toContain('export function configProblem(config: Config)')
+    expect(files.find((f) => f.path === 'src/cli.ts')!.content).toContain('const problem = configProblem(config)')
+    expect(files.find((f) => f.path === 'test/cli.test.ts')!.content).toContain('refuses to start on a saved configuration that breaks a rule of the design')
+    expect(files.find((f) => f.path === 'test/config.test.ts')!.content).toContain('configProblem(settings.resolve({"provider":"anthropic"} as never).config)')
+    // plans and goals are commands of the generated app (over the existing parts), not code to write
+    expect(chat).toContain('planAdd(criteria: string, steps?: string)')
+    expect(chat).toContain('goalAdd(text: string, focus: boolean)')
+    const cli = files.find((f) => f.path === 'src/cli.ts')!.content
+    for (const name of ['plan-show', 'plan-add', 'plan-approve', 'plan-decline', 'plan-done', 'goal-list', 'goal-add', 'goal-focus', 'goal-abandon']) expect(cli).toContain(`${JSON.stringify(name).replace(/"/g, "'")}: { help:`)
     expect(chat).toContain('createFolderTools({ config: deps.config, fs: deps.fs })')
   })
 
@@ -52,6 +62,9 @@ describe('the reading-list example', () => {
       expect(ran.code, ran.out).toBe(0)
       expect(ran.out).toContain('cases.test.ts  (4 tests)')
       expect(ran.out).toContain('record-ops.test.ts  (6 tests)')
+      // plans and goals are reachable from the generated app: a chat test drives them, and the command line has their commands
+      expect(ran.out).toContain('chat.test.ts  (5 tests)')
+      expect(ran.out).toContain('cli.test.ts  (4 tests)')
     } finally {
       await rm(dirname(dir), { recursive: true, force: true })
     }

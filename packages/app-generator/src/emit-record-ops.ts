@@ -203,7 +203,7 @@ export function recordOpsTestFile(d: AppDesign, header: string): string {
     }
   }, '})')
   const pre = '\n// The operations of the design (`record_ops`) run over an in-memory record store: its declared cases, and a missing record for each operation.\n'
-  return assemble(header, code.toString(), [value('vitest', 'describe'), value('vitest', 'expect'), value('vitest', 'it'), value('../src/record-ops.js', 'createAppRecordOps'), value('../src/record-ops.js', 'recordOpsTable'), type(RT, 'RecordOpsPort')], pre)
+  return assemble(header, `${pre.trim()}\n\n${code.toString()}`, [value('vitest', 'describe'), value('vitest', 'expect'), value('vitest', 'it'), value('../src/record-ops.js', 'createAppRecordOps'), value('../src/record-ops.js', 'recordOpsTable'), type(RT, 'RecordOpsPort')])
 }
 
 export function recordOpsFiles(d: AppDesign, header: string, catalogue?: PartCatalogue): SectionFile[] {

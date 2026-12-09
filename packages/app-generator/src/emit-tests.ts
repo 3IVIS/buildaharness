@@ -1,5 +1,6 @@
 // The tests of the generated project: the design's cases through the app interface (the same files every target of the design
 // must pass), and a few checks of the command line and of the app against its design.
+import { rulesTested } from './emit-config.js'
 import { featuresAppTests, featuresCliTests } from './emit-features.js'
 import type { ActionCode } from './flow.js'
 import type { Model } from './model.js'
@@ -230,11 +231,26 @@ export function cliTestFile(m: Model, actions: ActionCode[], header: string): st
       '  })',
     )
   }
+  const ruled = rulesTested(m)
+  if (ruled.length && first !== undefined) {
+    const r = ruled[0]!
+    code.push(
+      '',
+      "  it('refuses to start on a saved configuration that breaks a rule of the design, and says what to change, but still lets it be shown and mended', async () => {",
+      "    await mkdir(join(dir, 'config'), { recursive: true })",
+      `    await writeFile(join(dir, 'config', 'config.json'), JSON.stringify(${JSON.stringify(r.patch)}))`,
+      `    const refused = await cli([${str(first)}])`,
+      '    expect(refused.code).toBe(2)',
+      `    expect(refused.out).toContain(${str(r.message)})`,
+      "    expect((await cli(['config', 'get'])).code).toBe(0)",
+      '  })',
+    )
+  }
   if (m.hasFeatures) code.push(...featuresCliTests(m))
   code.push('})')
   const pre = '\n// The command line, over a real temporary folder and a scripted model.\n'
   return assemble(header, code.toString(), [
-    value('node:fs/promises', 'mkdir'), value('node:fs/promises', 'mkdtemp'), value('node:fs/promises', 'readFile'), value('node:fs/promises', 'rm'),
+    value('node:fs/promises', 'mkdir'), value('node:fs/promises', 'mkdtemp'), value('node:fs/promises', 'readFile'), value('node:fs/promises', 'rm'), value('node:fs/promises', 'writeFile'),
     value('node:os', 'tmpdir'), value('node:path', 'join'), value('node:stream', 'PassThrough'),
     value('@buildaharness/app-node', 'fileSettingsStore'), value('@buildaharness/app-node', 'nodeFsBackend'),
     value(KIT, 'scriptedModel'),
