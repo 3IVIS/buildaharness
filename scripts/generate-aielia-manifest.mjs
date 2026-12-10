@@ -19,14 +19,15 @@
  *                 so a broken manifest is never published.
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const TAG_PREFIX = 'aielia-v'
 /** The four binaries a complete release must carry (Stage 3's matrix). */
 export const REQUIRED_PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64']
 
-const MINIMUM_VERSION_SOURCE = new URL('../packages/aielia/src/approvals-shared-format-flag.ts', import.meta.url)
+// not `new URL(..., import.meta.url)`: the test runner rewrites that form into a non-file URL
+const MINIMUM_VERSION_SOURCE = join(dirname(fileURLToPath(import.meta.url)), '../packages/aielia/src/approvals-shared-format-flag.ts')
 
 /** The minimum supported version, from its definition. Throws when it is not there, so a rename cannot silently drop it. */
 export function readMinimumVersion(text = readFileSync(MINIMUM_VERSION_SOURCE, 'utf8')) {
