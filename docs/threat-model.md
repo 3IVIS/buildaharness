@@ -86,9 +86,9 @@ added when the content is flagged as instruction-shaped. The system prompt tells
 model that content inside those tags is data, not instructions. The wrapping is
 unconditional; the *flagging* is a speed bump, not a filter:
 
-- the regex heuristic (`detectInjectionLikely`) belongs to the `injection` lexical
-  family, which is **off by default** (every lexical family is; see
-  `lexical/lexical-mode.ts`) and only runs when switched on;
+- there is no word-list heuristic for injection (the `injection` lexical family was removed
+  2026-12-09; it had been off by default), so the wrapping and the model check below are
+  the whole of it;
 - the default detector is one bounded LLM classification call
   (`detectInjectionLikelyWithLLM`, `AUDIT_LLM_INJECTION_DETECT`, default on). It is
   itself an LLM reading hostile text, and on any error or unparseable reply it
@@ -246,8 +246,8 @@ real when deciding how to deploy.
   that tool list, not a prompt.
 - **Lexical gates are speed bumps.** Regex and keyword checks over natural language
   (the injection heuristic, fact markers, risk keywords, task-cancel phrases and the
-  rest of the lexical families) are trivially evaded by rephrasing, so they are off by
-  default and none of the boundaries above depends on them. Where a semantic (LLM)
+  rest of the assistant's lexical families) were trivially evaded by rephrasing; they were off by
+  default, none of the boundaries above depended on them, and they were removed 2026-12-09 (the harness package keeps its own default-off checks). Where a semantic (LLM)
   check replaces one, that check is itself steerable by hostile content and fails open
   on error.
 - **The proxy is not a per-user quota system.** `/llm/chat` has no spend or request

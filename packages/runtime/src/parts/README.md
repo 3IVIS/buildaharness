@@ -1150,7 +1150,7 @@ Four slots of at most `FRAGMENT_SLOT_CAP` characters, one per `FRAGMENT_PHASES` 
 
 ## Reminder tools
 
-`CREATE_REMINDER_TOOL`, `LIST_REMINDERS_TOOL` and `REMINDER_TOOLS` are the tool definitions. `executeReminderToolWith(store, { isFactShaped, isReminderRequest }, toolName, input, sourceUserMessage?)` runs one: create refuses text, or a source message without a reminder request of its own, that reads as a fact about the person; list gives one line per reminder. An unknown tool throws. The two judgements are the app's.
+`CREATE_REMINDER_TOOL`, `LIST_REMINDERS_TOOL` and `REMINDER_TOOLS` are the tool definitions. `executeReminderToolWith(store, toolName, input)` runs one: create stores the text as a reminder; list gives one line per reminder. An unknown tool throws. Whether a "reminder" is really a fact about the person is the model's call from the tool description; no word list refuses it (removed 2026-12-09).
 
 ## Jsonl log
 
@@ -1412,11 +1412,7 @@ suggestionReport(category, added, none, model); acceptedReport(category, accepte
 
 ## Plan task match
 
-`matchTaskCancel(message, plan, { verbs, reference, stopwords })` finds the one unfinished task a message asks to cancel or skip.
-
-- A verb pattern AND a pattern that references the plan or a step must both match; then a distinctive word of the task's id or description (4+ letters, or any non-stopword CJK token) must occur in the message. Anything else returns null and falls through to the ordinary risk gate ("cancel my travel insurance policy" never hits a step that shares the word).
-- The word lists are the app's (a pattern file per language); the part holds none. Whether the shortcut is on (a lexical mode) is checked by the caller before it.
-- `newActivePlanRecord(plan)` makes a plan that is `active` and executing at once, every task PENDING, in the stored key order. `recordRunAndSummarize(store, sessionId, plan, statuses, notes)` saves a run into the plan and returns the plan, its percent and the status block of a turn result.
+`newActivePlanRecord(plan)` makes a plan that is `active` and executing at once, every task PENDING, in the stored key order. `recordRunAndSummarize(store, sessionId, plan, statuses, notes)` saves a run into the plan and returns the plan, its percent and the status block of a turn result. (The task-cancel word match was removed 2026-12-09.)
 
 ## Settings environment view
 
@@ -1439,10 +1435,6 @@ suggestionReport(category, added, none, model); acceptedReport(category, accepte
 `modeReaders(def)` is the readers of one `mode` feature definition: `normalize(raw, varName?)` (the word a variable holds; unset or empty is the default; a word that is not one of the choices, an exact match with no trimming, warns once on stderr naming `varName` and reads as the default), `resolve(env)` (the definition's own variable in an environment object), `enabled(mode)` (an undefined mode counts as the default) and `default`. `modeFromEnv(def, raw, varName)` is the same rule for one word.
 
 `choiceOrDefault(choices, fallback)` is a reader that gives a word that is a choice and the fallback for anything else; `formatSwitchMap(value, empty)` shows a saved map of switches as `id=on id=off`, or `empty`.
-
-## Family switches
-
-`createFamilySwitches({ families, modeVar, onVar, offVar, defaultMode })` is a family of checks switched together. `resolveMode(env?)` reads `enabled` or `disabled` (trimmed, lower case; unset or empty is the default silently, anything else warns once). `resolveOff(env?)` is every family named in the off list, and, while the mode is `disabled`, every family not named in the on list (`all` names every family); off wins. `active(family, env?)`, `offEnvValue(env?)` (a comma list for a helper process) and `isFamily(word)`. The environment defaults to `process.env` when there is one.
 
 ## Layer telemetry
 
@@ -1762,7 +1754,7 @@ The model-judged steps over an article record and the issue batches. `proposeSec
 
 ## Tool yield
 
-`yieldOfToolResult(toolName, text, ports)` (`tool-yield.ts`) says whether a web tool result was productive or a dead end with no model call: the empty-search literal is always a dead end, the marker check (a port) decides the rest. The literal and the markers are the app's.
+`yieldOfToolResult(toolName, text, ports)` (`tool-yield.ts`) says whether a web tool result was productive or a dead end with no model call: the empty-search literal is always a dead end, anything else is productive. `ports.looksLikeDeadEnd` is an optional check an app may add; none ships.
 
 ## Answer claim
 
@@ -1782,7 +1774,7 @@ The model-judged steps over an article record and the issue batches. `proposeSec
 
 ## Keyword pick
 
-`scoreByKeywords`, `bestScoring`, `pickByKeywords`, `pickIfConfident`, `lookupOwn` (`keyword-pick.ts`) pick one named item from a table by counting keyword hits in a text: a point per keyword inside the lower-cased text, the first name wins a tie, a switched-off check scores every name zero. `pickByKeywords` falls back to a default name on zero hits, `pickIfConfident` returns null so "no real match" can be told from a weak one. `lookupOwn` is the safe lookup of a name that may come from model output (own names only: "constructor" is not found). The lists, the default and the table are the app's.
+`lookupOwn(all, name, describe)` (`keyword-pick.ts`) is the safe lookup of a name that may come from model output: an own property only, so "constructor" is not found; an unknown name throws `describe(name)`. (The keyword-counting picks were removed 2026-12-09 with the other word-list parts.)
 
 ## Resend transport
 
@@ -1810,10 +1802,6 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 
 `sampleNineTaskPlan()` (`sample-plan.ts`) returns a nine-task plan with every task status (complete, running, pending, human required, blocked, failed, cancelled) as plain data, for demos and the plan viewer's tests. The app turns it into its viewer snapshot.
 
-## Pattern tables
-
-`compileField`, `compileSource`, `compileSourceLists`, `compileStringLists`, `compileJoinedSource`, `firstLanguageText`, `mergeWordSets`, `mergeKeywordTables`, `testAny`, `splitOnAny` (`pattern-tables.ts`) compile a table keyed by language code (each language a record of regex source strings, lists of `{source, reason}` or word lists) across every language present: one regex per language, sources with their reasons, a joined source with the first reason, word sets and keyword lists merged. `testAny` is a match in any language; `splitOnAny` splits on each pattern in turn and drops empty pieces. A new language is a data addition. No pattern is declared in code.
-
 ## Scripted search fixture
 
 `fixtureRequestMessage`, `fixtureModelScript`, `fixtureSearch` (`scripted-search-fixture.ts`) build the test doubles for a batch of list items from a table of `{ item, searchYields, finalAnswer }`: the request (one item per line), the ordered model script (one `web_search` call per yield, then the answer unless the last three yields were dead ends) and a stateful search mock that plays the yields back in order. For tests and demos.
@@ -1828,15 +1816,11 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 
 ## Turn facts
 
-`buildTurnFactsWith(ports, sessionId, userMessage, statedFacts, policyEnabled = true)` (`turn-facts.ts`) is the list of facts one turn gives: the lexical pass over the message plus, when the model-inferred switch is on, the classifier's stated facts (each with the turn's time and origin `turn:<sessionId>`), merged and de-duplicated by `mergeTurnFacts`. The harness bridge (current-turn facts for contradiction detection) and the memory writer both call it, so they see the same list. Ports: the lexical pass, the stated-fact constructor, the single read of the switch and the clock.
+`buildTurnFactsWith(ports, sessionId, statedFacts, policyEnabled = true)` (`turn-facts.ts`) is the list of facts one turn gives: the classifier's stated facts, each with the turn's time and origin `turn:<sessionId>`, when the model-inferred switch is on (the layer policy's verdict unless a flag was set explicitly), else none. The harness bridge and the memory writer call it, so both see the identical list. No word pass runs on the message.
 
 ## Turn result assembly
 
 `assembleTrivialResult`, `assemblePausedResult`, `assembleSuccessResult` and `assembleEscalatedResult` (`turn-result-assembly.ts`) build the result of a turn that ends ok (or escalates) in one fixed order, over the steps of `turn-results.ts`. A trivial turn writes the exchange and returns an empty but present trace. A pause saves the plan first, lands the run's evidence on the goal thread, keeps the shown answer and adds the pacing question, and grounds the answer without the note. A finished run adds the plan stop note (unless the reply already says the task was not accomplished) and a suffix, saves the plan only on that path, and grounds the full reply. An escalation records only the user message. The app reduces its checkpoint or run result to a `RunView` and supplies the ports (`ResultAssemblyPorts`: exchange, plan progress, goal sync, sources, risk state, stop note, claim builder, optional grounding).
-
-## Turn interpreter support
-
-`planCancelOutcome(updatedPlan, match, ports, wording)` (`turn-interpreter-support.ts`) is the outcome of a per-task plan cancel: the reply (the next task, or that the cancelled one was the last), a harness-skipped result with an empty but present trace and the plan's status (a cancelled task shows as CANCELLED), and what the plan trace records. `reframeAllowedUnderPolicy(mode, { resolvePlan, reframeEnabled })` is true under a static policy without resolving, asks the resolved plan under an adaptive one, and is true when resolving throws.
 
 ## Assistant assembly support
 
@@ -1864,4 +1848,4 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 
 ## Tool server support
 
-`isLikelyEmailAddress(text)`, `switchFromEnv(env, names, whenUnset)` (first variable set wins; `1`, `true`, `on`, `yes` are on, any other value is off) and `offFamiliesFromEnv(value, allFamilies)` (unset: every family off; empty: none) are the small checks a stdio tool server needs without importing the rest of the runtime. `warnedText(text, detection)` puts the injection warning in front of flagged text; `wrapUntrusted` wraps it.
+`isLikelyEmailAddress(text)` and `switchFromEnv(env, names, whenUnset)` (first variable set wins; `1`, `true`, `on`, `yes` are on, any other value is off) are the small checks a stdio tool server needs without importing the rest of the runtime. `warnedText(text, detection)` puts the injection warning in front of flagged text; `wrapUntrusted` wraps it.

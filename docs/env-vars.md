@@ -245,7 +245,7 @@ Aielia reads its own variables, separate from the Docker stack. In the CLI they 
 | `ASSISTANT_TUI` | `enabled` | Terminal UI mode; `disabled` gives the plain readline CLI. |
 | `ASSISTANT_UPDATE_CHECK` | `enabled` | `disabled` turns off the CLI update check. |
 | `ASSISTANT_ACTIVE_PROJECT` | — | Active project name. |
-| `ASSISTANT_LEXICAL_MODE`, `ASSISTANT_LEXICAL_ON=<family,...>`, `ASSISTANT_LEXICAL_OFF=<family,...>`, `HARNESS_LEXICAL_MODE`/`_ON`/`_OFF` | `disabled` | Every lexical (regex/keyword) family is off by default; `enabled` turns all on, `_ON` turns listed families on, `_OFF` wins over both (see `packages/aielia/src/lexical/lexical-mode.ts`). |
+| `HARNESS_LEXICAL_MODE`, `HARNESS_LEXICAL_ON=<check,...>`, `HARNESS_LEXICAL_OFF=<check,...>` | `disabled` | The harness package's own lexical checks are off by default; `enabled` turns all on, `_ON` turns listed checks on, `_OFF` wins over both (see `packages/harness/src/lexical/lexical-off.ts`). The assistant's `ASSISTANT_LEXICAL_*` variables were removed 2026-12-09 and are ignored. |
 | `HARNESS_TRAJECTORY_SUPERVISOR` | on in Aielia, off in the library | `0` disables the supervisor in Aielia. |
 | `HARNESS_ASK_QUESTION` | `disabled` | Global ask-question switch for the harness library. |
 | `AUDIT_*` | per flag | Per-feature escape hatches read in one place each (for example `AUDIT_SEMANTIC_CONSTRAINT_CHECK`, `AUDIT_RETRY_SYSTEM_ERRORS`, `AUDIT_MEMORY_BUDGETED_RENDER`, `AUDIT_MEMORY_WRITE_GATE`, `AUDIT_EPISODIC_DIGEST`, `AUDIT_RECALL_TOOL`); `=0`/`off` restores the old behaviour. Users normally change the layer-related ones via `/layers` or Settings rather than by hand. |
