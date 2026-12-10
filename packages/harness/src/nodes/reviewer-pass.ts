@@ -96,7 +96,7 @@ export interface ReviewPassResult {
 // BFS over the belief dep graph, returning beliefs within hop_limit of the success criteria chain
 function seedAdversarialPrior(
   worldModel: WorldModel,
-  successCriteria: string[],
+  _successCriteria: string[],
   beliefDepGraph: BeliefDepGraph,
   maxSeeds: number,
 ): Belief[] {
