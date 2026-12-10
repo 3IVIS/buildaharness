@@ -29,8 +29,9 @@ describe('readBatchRequest', () => {
 })
 
 describe('batchResearchEnabled', () => {
-  it('defaults on; a falsy value turns it off', () => {
-    expect(batchResearchEnabled({})).toBe(true)
-    for (const v of ['0', 'false', 'off', 'no', 'disabled']) expect(batchResearchEnabled({ AUDIT_BATCH_RESEARCH: v })).toBe(false)
+  it('defaults off (as the old lexical batch research was); a truthy value turns it on', () => {
+    expect(batchResearchEnabled({})).toBe(false)
+    for (const v of ['0', 'false', 'off', 'no', 'disabled', 'nonsense']) expect(batchResearchEnabled({ AUDIT_BATCH_RESEARCH: v })).toBe(false)
+    for (const v of ['1', 'true', 'on', 'yes', 'enabled']) expect(batchResearchEnabled({ AUDIT_BATCH_RESEARCH: v })).toBe(true)
   })
 })

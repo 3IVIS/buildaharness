@@ -1,16 +1,17 @@
-import { flagDefaultOn } from '@buildaharness/runtime'
+import { flagDefaultOff } from '@buildaharness/runtime'
 
 /**
  * Batch research is started by the turn-intent classifier, not by a text pattern (owner decision 2026-12-10, after the
  * lexical batch-list detector was removed): the model's `batchItems` judgement says which lookup targets the user listed
  * and asked to have researched one by one. This file only checks what the model answered, with no reading of meaning.
  *
- * `AUDIT_BATCH_RESEARCH` gate. Default **ON**: a message the classifier judged a batch request runs the batch loop.
- * A falsy value (`0` / `false` / `off` / `no` / `disabled`) never starts batch research (the flat tool loop answers).
+ * `AUDIT_BATCH_RESEARCH` gate. Default **OFF**, as the old lexical batch research was (defaults that are off stay off): with
+ * `1` / `true` / `on` / `yes` / `enabled` (or the layer setting `batch_research`), a message the classifier judged a batch request runs
+ * the batch loop; otherwise the flat tool loop answers.
  * Read at exactly one site: assistant.ts, where the draft stage is wired.
  */
 export function batchResearchEnabled(env?: Record<string, string | undefined>): boolean {
-  return flagDefaultOn('AUDIT_BATCH_RESEARCH', env)
+  return flagDefaultOff('AUDIT_BATCH_RESEARCH', env)
 }
 
 /** Fewer than this is not a batch (same floor the old detector had). */

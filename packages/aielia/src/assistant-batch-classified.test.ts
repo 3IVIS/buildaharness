@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import type { LLMStructuredResponse } from '@buildaharness/runtime'
 import { PersonalAssistant } from './assistant.js'
 import { createScriptedLLMClient } from './scripted-llm-client.js'
@@ -21,7 +21,11 @@ function build(opts: { batchItems?: unknown; responses?: Array<string | LLMStruc
   return new PersonalAssistant({ llmClient: client, webTools })
 }
 
+// Batch research is off unless switched on (defaults that are off stay off): the tests that run the loop switch it on.
 const saved = process.env.AUDIT_BATCH_RESEARCH
+beforeEach(() => {
+  process.env.AUDIT_BATCH_RESEARCH = '1'
+})
 afterEach(() => {
   if (saved === undefined) delete process.env.AUDIT_BATCH_RESEARCH
   else process.env.AUDIT_BATCH_RESEARCH = saved
@@ -48,7 +52,10 @@ describe('batch research started by the classifier', () => {
     }
   })
 
-  it('AUDIT_BATCH_RESEARCH=0 keeps a classified batch request on the normal path', async () => {
+  it('batch research is off by default and when switched off: a classified batch request stays on the normal path', async () => {
+    delete process.env.AUDIT_BATCH_RESEARCH
+    const byDefault = await build({ batchItems: SHOPS, responses: ['Plain answer.'] }).turn(BATCH_MESSAGE)
+    expect(byDefault.trace?.batchBudget).toBeUndefined()
     process.env.AUDIT_BATCH_RESEARCH = '0'
     const result = await build({ batchItems: SHOPS, responses: ['Plain answer.'] }).turn(BATCH_MESSAGE)
     expect(result.trace?.batchBudget).toBeUndefined()
