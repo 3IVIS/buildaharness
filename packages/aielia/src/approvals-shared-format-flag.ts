@@ -27,7 +27,8 @@ export const APPROVALS_SHARED_FORMAT_FEATURE: FeatureDef = {
  * The guard for R4 (plans/approvals_migration_plan.md, section 11): the first Aielia version whose readers decode format v2
  * records through the shared codecs. The release that ships the v2 default must carry a version at or above this one, and must
  * not list an older version as supported. (v2 is a superset of v1, so an older reader still finds every v1 key; this is the
- * floor for "reads v2 on purpose".) The self-update manifest has no minimum-version field yet; see the plan.
+ * floor for "reads v2 on purpose".) The update manifest carries it as `minimumVersion` (`scripts/generate-aielia-manifest.mjs`
+ * reads this line), and the update notice says the update is required below it.
  */
 export const APPROVAL_V2_MIN_READER_VERSION = '0.3.15'
 

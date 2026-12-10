@@ -42,6 +42,10 @@ needs the runtime's app-to-screen interface.
 Above `runtime`, beside `nodes`. It may import `flow-spec`, `harness` and `runtime`, and Node's built-in modules.
 `aielia` and `node-service` may import it. Browser code must not (`scripts/eslint-layers.mjs`).
 
+## Release notes
+
+**0.3.0**: no source change; depends on `@buildaharness/runtime` ^0.5.0 (see its release notes for the breaking changes), so move both together.
+
 ## Development
 
 ```bash

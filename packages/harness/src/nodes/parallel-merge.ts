@@ -46,8 +46,8 @@ export function reconcileParallelBranches(
   taskGraph: TaskGraph,
   diagnostics: Diagnostics,
   failureDiagnostics: FailureDiagnostics,
-  evidenceStore: EvidenceStore,
-  hypothesisSet: HypothesisSet,
+  _evidenceStore: EvidenceStore,
+  _hypothesisSet: HypothesisSet,
   resolver: ControlStateResolverFn,
   parallelDomainPairs?: Array<[string, string]>,
 ): ReconcileResult {

@@ -241,6 +241,19 @@ different contract fields on each runtime (TS `required_sections` vs Python
 `required_interface_fields`), now a tracked discrepancy rather than an
 invisible one.
 
+## Release notes
+
+**0.4.0** (breaking; a 0.x minor, so `^0.3.x` ranges do not pick it up).
+
+- Removed: the twelve word-list checks and their switch (`HARNESS_LEXICAL_MODE`). Exports gone: `setHarnessLexicalMode`,
+  `resolveHarnessLexicalMode`, `resolveHarnessLexicalOff`, `harnessLexicalActive`, `HARNESS_LEXICAL_CHECKS`, `DEFAULT_HARNESS_LEXICAL_MODE`,
+  `HarnessLexicalCheck`, `HarnessLexicalMode`, `containsCJK`, `tokenize`, `tokenCount`, `sharedTokens`, `jaccardSimilarity`, `splitClauses`,
+  `checkAbstractionAlignment`, `AbstractionContext`, `updateSuccessCriteria`, `revalidateTaskGraph`, `OutputValidationOptions`,
+  `makePreferenceExtractor`, `PreferenceSignal`, `ReliabilityLevel`, `makeMultiSourceReducer`, `BranchConfig`. The checks were off by default;
+  anything that switched them on now gets only the structural and model-judged paths.
+- Added: the harness canvas nodes and their run state (`runCanvasNode`, `createCanvasRun`, `serializeCanvasRun`, `deserializeCanvasRun`, ...),
+  process helpers (`listProcesses`, `loadProcess`, `getCurrentStep`, `completeStep`) and the harness state wire schema.
+
 ## Package structure
 
 | Path | Contents |

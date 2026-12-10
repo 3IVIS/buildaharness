@@ -20,7 +20,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@buildaharness/flow-spec": "^1.1.0",
+    "@buildaharness/flow-spec": "^1.3.0",
     "@buildaharness/nodes": "^0.1.0"
   },
   "devDependencies": {

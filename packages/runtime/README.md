@@ -203,6 +203,39 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 
 ## Release notes
 
+**0.5.0** (depends on `@buildaharness/flow-spec` ^1.3.0, `@buildaharness/harness` ^0.4.0). **Breaking** (a 0.x minor; `^0.4.0` ranges do not pick it up).
+All the removals below are from the root entry point; the other entry points only gain names.
+
+Removed, with no replacement (word-list checks: what a message means is judged by a model):
+
+- Pattern tables (`parts.pattern_tables`): `compileField`, `compileSource`, `compileSourceLists`, `compileStringLists`, `compileJoinedSource`,
+  `firstLanguageText`, `mergeWordSets`, `mergeKeywordTables`, `testAny`, `splitOnAny` and the types `PatternSource`, `CompiledPattern`, `LanguageTable`.
+- The keyword risk judge (`parts.pattern_risk_judge`): `judgeRisk`, `judgeRiskByPatterns`, `splitSentences`, `RISK_NOT_JUDGED`, `PatternRiskLevel`,
+  `PatternRiskJudgment`, `RiskPatternTables`, `RiskJudgePorts`.
+- Family switches: `createFamilySwitches`, `FamilySwitches`, `FamilySwitchesOptions`.
+- Turn interpreter support: `planCancelOutcome`, `reframeAllowedUnderPolicy`, `PlanCancelPlan`, `PlanCancelPorts`, `PlanCancelWording`; also
+  `decompositionReframeEnabled`.
+- Plan cancel by wording: `matchTaskCancel`, `CancelMatchTask`, `TaskCancelTables`, `TaskCancelMatch`.
+- Keyword picking: `scoreByKeywords`, `bestScoring`, `pickByKeywords`, `pickIfConfident`, `KeywordTable` (`lookupOwn` stays).
+- Fact text matching: `isNearDuplicateText`, `mergeTurnFacts`; the type `ReminderJudgements`.
+
+Changed signatures and behaviour:
+
+- `executeReminderToolWith(store, toolName, input)`: the `judgements` and `sourceUserMessage` arguments are gone, and a reminder is no longer
+  refused for looking like a fact. The tool handlers' reminder port loses `textIsFact` and `messageIsFactOnly`.
+- `buildTurnFactsWith(ports, sessionId, statedFacts, policyEnabled)`: no user message argument and no `lexical` port; only classifier-stated facts.
+- `landingTier(fact)` takes no `byText` argument; a durable fact with no category is `semantic`.
+- Turn interpretation and stages: no `bypass` result and no plan-cancel or reframe ports (`matchTaskCancel`, `cancelTask`, `cancelOutcome`,
+  `looksLikeCodingFact`, `reframeAllowed`, `reframe`, `taskId`); `InterpretPorts` loses its `Match` type parameter.
+- `isCancel` (plan drafting), `looksLikeDeadEnd` (tool yield) and `detectBatch` (draft stage) are optional ports.
+- Mail: folders in `excludedFolders` are no longer offered, found by name, filed into or counted.
+
+Added: `harnessNodes: 'execute'` on the execution context runs the harness canvas nodes (default: pass-through as before); the manifest
+`minimumVersion` field in self-update (`updateAvailableNotice` takes it and says when an update is required); the Chat action parts (staged actions
+and their apply, undo log, file/shell/email tools, shell output reply), `moduleOp` and `checkedChange`, the article judges, `settingRulesFromData`,
+`emailSenderFor`, `adoptStagedCall`, `describeStagedResult`, `createThrottledSink`, `warnedText`, `workspaceRelative`, and
+`expandMemoryConformance` in `/testkit`.
+
 **0.4.0** (depends on `@buildaharness/flow-spec` ^1.2.0, `@buildaharness/harness` ^0.3.3). New since 0.3.5, all additive: the entry points
 `/app`, `/approval`, `/changes`, `/tool-server`, `/mail`, `/mail/testkit`, `/plan-viewer/testkit` and `/testkit`; the parts the generated
 apps use (tool loop and control plane, memory with budgeted render and audit log, plans, goal tree, turn stages and commands, feature

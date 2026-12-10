@@ -77,6 +77,13 @@ Naming and layout only, except as listed. The tests (`test/behaviour.test.ts`) c
 - A kept record cuts every free-text field at 500 characters; the reference cuts `due` at 100.
 - Progress label: `Judging needs action` (reference: `Reviewing`). Help texts come from the design as written.
 
+## Release notes
+
+**0.2.0** (depends on `@buildaharness/flow-spec` ^1.3.0 and `runtime` ^0.5.0; generated projects ask for `runtime` ^0.5.0 and `app-node` ^0.3.0).
+New: `record_ops` and `app_modules` (typed operations on a stored record, with declared `cases` written as tests), `custom_actions.<name>.fn`,
+`config.rules` checked where a configuration is loaded, plan and goal commands in a generated chat app, and a `reading-list` example. Projects
+already generated are not read or changed; moving one to the new libraries means following the runtime's breaking changes.
+
 ## Tests
 
 `npm test` in this package. `test/fidelity.test.ts` generates the document app into a temporary folder, links the built libraries as `npm install` would, typechecks, builds, runs its own tests and runs the shared case runner against the reference app and the generated one; it does the same for the second design (`examples/notes`). `test/variants.test.ts` does it for designs that use the options the document app does not. The tests need the libraries built (`npm run build -w spec`, then `build:runtime` and `build:app-node`) and say so, skipping, when they are not.

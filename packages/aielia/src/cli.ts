@@ -882,7 +882,7 @@ async function mainInner(argv: readonly string[]): Promise<void> {
   if (isSea) cleanupStaleUpdateFiles()
   if (shouldRunPassiveUpdateCheck({ updateCheck: config.updateCheck, env: process.env, stdinIsTty: Boolean(process.stdin.isTTY) })) {
     void checkForUpdate().then((result) => {
-      if (result?.updateAvailable) console.log(updateAvailableNotice(result.latestVersion, CLI_VERSION, isSea))
+      if (result?.updateAvailable) console.log(updateAvailableNotice(result.latestVersion, CLI_VERSION, isSea, result.minimumVersion))
     })
   }
 

@@ -41,7 +41,7 @@ function generateFromSource(
   worldModel: WorldModel,
   evidenceStore: EvidenceStore,
   hypothesisSet: HypothesisSet,
-  failureDiagnostics: FailureDiagnostics,
+  _failureDiagnostics: FailureDiagnostics,
   pass: number,
 ): Hypothesis[] {
   const suffix = pass > 0 ? `_p${pass}` : ''

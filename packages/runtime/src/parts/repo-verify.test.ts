@@ -105,7 +105,7 @@ describe('a backend without native tool calls (claude -p)', () => {
 
 describe('over the OpenAI-compatible client (OpenAI, OpenRouter)', () => {
   it('runs the lookups through native tool_calls and reports the answer', async () => {
-    const { OpenAICompatibleLLMClient } = await import('@buildaharness/runtime')
+    const { OpenAICompatibleLLMClient } = await import('../openai-compatible-client')
     const index = createRepoIndex(new Map([['src/save.ts', 'export const SAVE_DELAY_MS = 800\n']]))
     const answer = JSON.stringify([{ id: 'k1', verdict: 'supported', reason: 'r', evidence: [{ file: 'src/save.ts', excerpt: 'SAVE_DELAY_MS = 800' }] }])
     const bodies: { messages: { role: string; tool_call_id?: string }[]; tools?: unknown[] }[] = []

@@ -85,8 +85,8 @@ export function checkForUpdate(options: SelfUpdateOptions = {}): Promise<UpdateC
 }
 
 /** One-line notice; the instruction branches on how this copy was installed. */
-export function updateAvailableNotice(latestVersion: string, currentVersion: string, isSea: boolean): string {
-  return sharedUpdateAvailableNotice(latestVersion, currentVersion, isSea, WORDING)
+export function updateAvailableNotice(latestVersion: string, currentVersion: string, isSea: boolean, minimumVersion?: string): string {
+  return sharedUpdateAvailableNotice(latestVersion, currentVersion, isSea, WORDING, minimumVersion)
 }
 
 /** `isSea` the way the rest of the CLI decides it: false under npm/tsx, where nothing can be self-replaced. */

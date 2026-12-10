@@ -57,6 +57,12 @@ describe('updateAvailableNotice', () => {
     expect(updateAvailableNotice('0.4.0', '0.3.1', true)).toContain('aielia update')
     expect(updateAvailableNotice('0.4.0', '0.3.1', false)).toContain('npm update -g @buildaharness/aielia')
   })
+
+  it('says the update is required below the manifest minimum, and only then', () => {
+    expect(updateAvailableNotice('0.4.0', '0.3.1', false, '0.3.15')).toContain('This update is required.')
+    expect(updateAvailableNotice('0.4.0', '0.3.15', false, '0.3.15')).not.toContain('required')
+    expect(updateAvailableNotice('0.4.0', '0.3.1', false)).not.toContain('required')
+  })
 })
 
 interface Mock {
