@@ -1303,7 +1303,7 @@ classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requires
 
 ## Layer policy
 
-`resolveEscalationPlan(mode, signals, state, rules, budget, enabledOptIn)` gives the policy that executes; `escalationEnabled`, `optInLayerEnabled`, `decompositionReframeEnabled` and `injectionDetectionEnabled` answer whether a layer runs.
+`resolveEscalationPlan(mode, signals, state, rules, budget, enabledOptIn)` gives the policy that executes; `escalationEnabled`, `optInLayerEnabled` and `injectionDetectionEnabled` answer whether a layer runs.
 
 - **Order:** explicit environment value, then the plan's decision (adaptive only), then on. A plan only restricts.
 - **Failure:** any error gives the static behaviour; the injection check stays on unless there is no untrusted content or no tool-capable next step.

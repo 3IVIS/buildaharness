@@ -85,9 +85,9 @@ export const BUDGET_WARNING_FLOOR = 0.5
  * Absent ⇒ today's behaviour. A hook that throws is treated as `done: true`.
  */
 /**
- * The host's judgment of whether a finished reply breaks a constraint the caller set mid-run. When supplied it
- * REPLACES the lexical word match in output validation; a positive violation fails validation exactly as the
- * lexical check did, and a judge that throws or answers nothing passes the reply (fail-open).
+ * The host's judgment of whether a finished reply breaks a constraint the caller set mid-run. It is the only
+ * check of caller constraints (there is no word match); a positive violation fails validation, and a judge that
+ * throws or answers nothing passes the reply (fail-open).
  */
 export type SemanticConstraintJudge = (input: { constraints: string[]; reply: string }) => Promise<{ violated: Array<{ constraint: string; reason?: string }> }>
 export type SemanticTaskCompletion = (input: { taskDescription: string; output: unknown }) => Promise<{ done: boolean; reason?: string }>
@@ -327,30 +327,26 @@ export interface HarnessRunOptions extends HarnessInitOptions {
    */
   rollbackExecutors?: Record<string, () => void>
   /**
-   * Optional semantic contradiction check, layered on top of (never replacing) the always-on
-   * lexical/negation-pair check detectContradictions already does for free. Called at most
+   * Optional semantic contradiction check, the only detector of conflicts between beliefs
+   * (detectContradictions itself finds only temporal ones). Called at most
    * once per iteration, only when the belief set actually grew since the last call — never
    * per-pair, and never re-sent beliefs already covered by a prior call. Receives exactly the
    * beliefs added since the last check (`newBeliefs`) and everything already known
    * (`existingBeliefs`); returns any contradictions found among newBeliefs∪existingBeliefs
    * (new-vs-existing or new-vs-new — old-vs-old was already cleared by a previous call, so
    * never needs re-checking). A caller can cheaply return `[]` without an LLM call at all for
-   * a delta it judges the lexical check already covers — see personal-assistant's
-   * looksLikeCodingFact for that routing.
+   * a delta it judges needs no check.
    */
   contradictionChecker?: (
     newBeliefs: Array<{ id: string; statement: string }>,
     existingBeliefs: Array<{ id: string; statement: string }>,
   ) => Promise<ExternalContradictionInput[]>
   /**
-   * Optional semantic escalation layered on top of review-proposed-change.ts's lexical
-   * `isNegation` check (fixed phrases like "not X"/"removes X"/"no longer X") — called only
-   * when the lexical checks already passed, and only when there's a HIGH-confidence belief or
-   * an active hypothesis prediction to actually check the proposed change against. A conflict
-   * a paraphrase would let slip past the lexical check gets identical treatment (consecutive-
-   * failure tracking, escalation) via applyReviewOutcome. A caller can cheaply return
-   * `{ conflict: false }` without an LLM call for a change description it judges the lexical
-   * check already covers.
+   * Optional semantic review of the proposed change — the only check of a change against beliefs
+   * and hypothesis predictions (there is no word match). Called only when the task-alignment check
+   * passed, and only when there's a HIGH-confidence belief or an active hypothesis prediction to
+   * check against. A reported conflict is advisory (see onReviewConflict). A caller can cheaply
+   * return `{ conflict: false }` without an LLM call for a change description it judges needs no check.
    */
   semanticChangeReviewer?: (input: {
     changeDescription: string
@@ -389,25 +385,21 @@ export interface HarnessRunOptions extends HarnessInitOptions {
   /** With `experienceLearning` on, a LEARNED ranking (not the default order) picked the next recovery strategy — see nodes/rollback-replan.ts's RollbackReplanResult.learnedSwitch. Bookkeeping only unless the host surfaces this to the proposer. */
   onLearnedStrategySwitch?: (event: { taskId: string; failure_class: string; strategy: string }) => void
   /**
-   * Optional semantic escalation layered on top of FailureModeLibrary's own exact-string-
-   * overlap `match()` — called only when the exact match found nothing (matched_pattern is
-   * still null) and there are both symptoms and library entries to check. Assigning a real
-   * failure_class here (instead of leaving matched_pattern null) feeds Hypothesis generation's
-   * failure_mode_library source and Reviewer Pass's failure-class priors, which otherwise stay
-   * essentially inert for organically-generated observations (exact string equality against a
-   * curated symptom list almost never happens by chance). A caller can cheaply return `null`
-   * without an LLM call for a symptom set it judges the exact match already covers.
+   * Optional semantic failure matcher — the only way matched_pattern is ever set (the library has no
+   * substring match). Called when matched_pattern is still null and there are both symptoms and library
+   * entries to check. Assigning a real failure_class here feeds the recovery bias and Reviewer Pass's
+   * failure-class priors. A caller can cheaply return `null` without an LLM call for a symptom set it
+   * judges needs no classification.
    */
   semanticFailureMatcher?: (
     symptoms: string[],
     libraryEntries: readonly FailureModeEntry[],
   ) => Promise<{ failure_class: string; confidence: number; matched_pattern: string } | null>
   /**
-   * Optional semantic escalation layered on top of reviewerPass's implementer lens, which
-   * otherwise only checks success-criteria coverage via a plain `.includes()` substring match —
-   * called only for a criterion that substring check found no coverage for. A caller can cheaply
-   * return `false` without an LLM call for a criterion it judges the substring check already
-   * covers. See Phase 2/Decision 3b of the internal plan.
+   * Optional semantic check of success-criteria coverage for reviewerPass's implementer lens — the
+   * only coverage check (there is no substring match): without it every checkable criterion is
+   * reported as uncovered. A caller can cheaply return `false` without an LLM call for a criterion it
+   * judges needs no check. See Phase 2/Decision 3b of the internal plan.
    */
   semanticCriterionCoverage?: SemanticCriterionCoverage
   /**
@@ -1302,19 +1294,16 @@ async function* driveMainLoop(ctx: LoopContext): AsyncGenerator<HarnessCheckpoin
     // this stop being permanently a no-op (Phase 2, layer 4).
     detectContradictions(ctx.worldModel, undefined, undefined, undefined, ctx.beliefDepGraph)
 
-    // Semantic check, layered on top of the lexical one above — one call for whatever's new
-    // since the last check (never per-pair, never a full re-scan: old-vs-old was already
-    // cleared by a previous call and never changes). Only actually reaches an LLM when the
-    // caller's contradictionChecker decides the delta warrants it (e.g. it isn't all
-    // coding/system-state facts the lexical check already handles — see personal-assistant's
-    // looksLikeCodingFact).
+    // Semantic check — one call for whatever's new since the last check (never per-pair, never a
+    // full re-scan: old-vs-old was already cleared by a previous call and never changes). Only
+    // actually reaches an LLM when the caller's contradictionChecker decides the delta warrants it.
     if (ctx.contradictionChecker && hookOn(ctx, 'semantic_contradiction')) {
       let skipCoverageMark = false
       const newBeliefs = ctx.worldModel.beliefs.slice(ctx.lastContradictionCheckCount)
       const existingBeliefs = ctx.worldModel.beliefs.slice(0, ctx.lastContradictionCheckCount)
       if (newBeliefs.length > 0 && (existingBeliefs.length > 0 || newBeliefs.length >= 2)) {
         // Fails open like the other semantic hooks: a throwing checker (LLM/network error) leaves the
-        // lexical result as is, and its beliefs stay uncovered so a later iteration asks again.
+        // result as is, and its beliefs stay uncovered so a later iteration asks again.
         let found: ExternalContradictionInput[] | null = null
         try {
           found = await ctx.contradictionChecker(
@@ -1330,8 +1319,7 @@ async function* driveMainLoop(ctx: LoopContext): AsyncGenerator<HarnessCheckpoin
         }
       }
       // Marks these beliefs covered regardless of whether the checker actually called an LLM
-      // — a "these are coding facts, skip" decision is still a completed check, courtesy of
-      // the always-on lexical pass above.
+      // — a "nothing to check" decision is still a completed check.
       if (!skipCoverageMark) ctx.lastContradictionCheckCount = ctx.worldModel.beliefs.length
     }
 
@@ -1837,8 +1825,7 @@ async function* driveMainLoop(ctx: LoopContext): AsyncGenerator<HarnessCheckpoin
     // caution is otherwise not reported until the next iteration, if that iteration is ever reached.
     reportDiagnosticsHealth(ctx, true)
 
-    // Semantic escalation layered on top of FailureModeLibrary's own exact-string-overlap
-    // match() above — only when the exact match found nothing, there are symptoms and library
+    // Semantic failure match — only when matched_pattern is still null, there are symptoms and library
     // entries to check, the symptom set actually changed since the last attempt (avoids
     // re-asking the same question every iteration when nothing new happened), AND a real failure
     // has actually been recorded this run. That last condition didn't exist before the library

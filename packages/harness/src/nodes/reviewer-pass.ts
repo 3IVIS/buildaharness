@@ -142,14 +142,12 @@ function seedAdversarialPrior(
 }
 
 /**
- * Optional semantic escalation layered on top of the plain `.includes()` substring check below —
- * called only for a criterion the substring check found no coverage for, so a belief that covers
- * a success criterion in different words (a paraphrase, or any non-English phrasing) isn't
- * wrongly reported as an uncovered gap. See Phase 2/Decision 3b of
+ * Optional semantic check of whether a belief covers a success criterion (in any words or language).
+ * It is the only coverage check: with none, every checkable criterion is reported as uncovered. See Phase 2/Decision 3b of
  * the internal plan — mirrors the existing
  * contradictionChecker/semanticChangeReviewer/semanticFailureMatcher hooks on HarnessRuntime
  * (packages/harness/src/harness-runtime.ts). A caller can cheaply return `false` without an LLM
- * call for a criterion it judges the substring check already covers.
+ * call for a criterion it judges needs no check.
  */
 export type SemanticCriterionCoverage = (criterion: string, beliefs: Belief[]) => Promise<boolean>
 

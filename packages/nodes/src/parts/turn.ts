@@ -215,7 +215,7 @@ export const turnParts = [
     description: "Routes the harness's optional layers through its layer policy: the five semantic escalations, the opt-in layers and the model's injection check. An explicit environment value for a layer always wins, then the policy's decision (adaptive mode only), then the default (on). A plan only restricts: it never switches a layer on, and the injection check can be skipped only on a proof that no untrusted content or no tool-capable next step exists. Any error gives the static behaviour.",
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['SEMANTIC_ESCALATIONS', 'ESCALATION_ENV', 'explicitEnvOverride', 'optInLayerEnabled', 'turnPolicyBudget', 'resolveEscalationPlan', 'resolveOptInPlanFrom', 'escalationEnabled', 'escalationHookWired', 'harnessGatePolicy', 'decompositionReframeEnabled', 'injectionDetectionEnabled', 'decisionNote'], types: ['SemanticEscalation', 'EscalationPlan'] },
+    implementation: { import: RUNTIME, exports: ['SEMANTIC_ESCALATIONS', 'ESCALATION_ENV', 'explicitEnvOverride', 'optInLayerEnabled', 'turnPolicyBudget', 'resolveEscalationPlan', 'resolveOptInPlanFrom', 'escalationEnabled', 'escalationHookWired', 'harnessGatePolicy', 'injectionDetectionEnabled', 'decisionNote'], types: ['SemanticEscalation', 'EscalationPlan'] },
     operations: [
       { export: 'resolveEscalationPlan', description: "The policy that executes for a turn's signals.", input: obj(), code: [] },
       { export: 'escalationEnabled', description: "Whether a layer's model form runs this turn.", input: obj(), code: [] },

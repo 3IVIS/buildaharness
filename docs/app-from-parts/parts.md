@@ -3336,7 +3336,7 @@ The safe lookup of a name that may come from model output: an own property of a 
 
 Routes the harness's optional layers through its layer policy: the five semantic escalations, the opt-in layers and the model's injection check. An explicit environment value for a layer always wins, then the policy's decision (adaptive mode only), then the default (on). A plan only restricts: it never switches a layer on, and the injection check can be skipped only on a proof that no untrusted content or no tool-capable next step exists. Any error gives the static behaviour.
 
-- **Import:** `@buildaharness/runtime`: `SEMANTIC_ESCALATIONS`, `ESCALATION_ENV`, `explicitEnvOverride`, `optInLayerEnabled`, `turnPolicyBudget`, `resolveEscalationPlan`, `resolveOptInPlanFrom`, `escalationEnabled`, `escalationHookWired`, `harnessGatePolicy`, `decompositionReframeEnabled`, `injectionDetectionEnabled`, `decisionNote`
+- **Import:** `@buildaharness/runtime`: `SEMANTIC_ESCALATIONS`, `ESCALATION_ENV`, `explicitEnvOverride`, `optInLayerEnabled`, `turnPolicyBudget`, `resolveEscalationPlan`, `resolveOptInPlanFrom`, `escalationEnabled`, `escalationHookWired`, `harnessGatePolicy`, `injectionDetectionEnabled`, `decisionNote`
 - **Types:** `SemanticEscalation`, `EscalationPlan`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. Nothing is swallowed here: an error of a port goes out unchanged, except where the description says a failure gives a safe answer.
@@ -3350,7 +3350,7 @@ Routes the harness's optional layers through its layer policy: the five semantic
 
 ### Usage note
 
-`resolveEscalationPlan(mode, signals, state, rules, budget, enabledOptIn)` gives the policy that executes; `escalationEnabled`, `optInLayerEnabled`, `decompositionReframeEnabled` and `injectionDetectionEnabled` answer whether a layer runs.
+`resolveEscalationPlan(mode, signals, state, rules, budget, enabledOptIn)` gives the policy that executes; `escalationEnabled`, `optInLayerEnabled` and `injectionDetectionEnabled` answer whether a layer runs.
 
 - **Order:** explicit environment value, then the plan's decision (adaptive only), then on. A plan only restricts.
 - **Failure:** any error gives the static behaviour; the injection check stays on unless there is no untrusted content or no tool-capable next step.

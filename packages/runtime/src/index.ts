@@ -456,7 +456,7 @@ export { EXECUTION_MODE_GUARANTEES, classifyExecutionMode, classifyAndTraceExecu
 export type { ExecutionMode, ExecutionModeInput } from './parts/execution-mode'
 export {
   SEMANTIC_ESCALATIONS, ESCALATION_ENV, explicitEnvOverride, optInLayerEnabled, turnPolicyBudget, resolveEscalationPlan, resolveOptInPlanFrom, escalationEnabled, escalationHookWired,
-  harnessGatePolicy, decompositionReframeEnabled, injectionDetectionEnabled, decisionNote,
+  harnessGatePolicy, injectionDetectionEnabled, decisionNote,
 } from './parts/layer-policy'
 export type { SemanticEscalation, EscalationPlan } from './parts/layer-policy'
 export { AskClarification, createAskClarification, OneShotAnswerChannel } from './parts/ask-clarification'

@@ -37,8 +37,7 @@ export type FailureModeEntry = z.infer<typeof FailureModeEntrySchema>
 /**
  * Generic, model-agnostic seed patterns — same 4 failure classes as
  * adapter/harness/failure_modes.py's build_default_library(), re-expressed as short
- * free-text symptom phrases (this class's match() looks for substring containment against
- * observation text, not Python's required-condition keyword set). Curated once here; a fresh
+ * free-text symptom phrases that a semantic matcher reads (the library has no substring match). Curated once here; a fresh
  * run's FailureDiagnostics is seeded with these (see nodes/initialize.ts) so the library has
  * something to match against from the start — a run resumed from an older checkpoint keeps
  * whatever it was persisted with, seeded or not.
@@ -98,7 +97,7 @@ export class FailureModeLibrary {
  * it has no reason to know about `strategy_affinity`, since that's a property of the curated
  * entry, not something an LLM call about symptom text would invent. Looking the id back up in the
  * library is what lets a semantic match drive rollback-replan.ts's failure-mode bias exactly like
- * an exact match() already does. `undefined` when the id isn't found (a stale/hallucinated id).
+ * a direct match would. `undefined` when the id isn't found (a stale/hallucinated id).
  */
 export function resolveSemanticMatchStrategy(
   semanticMatch: { matched_pattern: string },

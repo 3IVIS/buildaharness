@@ -50,8 +50,8 @@ describe('AL9a per-turn LLM-call budget', () => {
   })
 
   it('a custom priority is honoured ahead of the default order', () => {
-    const p = resolveLayerPolicy(sig(), st(), { remainingCalls: 1, priority: ['decomposition_reframe'] })
-    expect(p.decomposition_reframe.decision).toBe('full')
+    const p = resolveLayerPolicy(sig(), st(), { remainingCalls: 1, priority: ['model_inferred_facts'] })
+    expect(p.model_inferred_facts.decision).toBe('full')
     expect(p.semantic_contradiction.trigger).toBe('budget_exhausted')
   })
 

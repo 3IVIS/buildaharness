@@ -147,18 +147,6 @@ export function harnessGatePolicy(plan: EscalationPlan | undefined): LayerPolicy
   return plan !== undefined && plan.mode === 'adaptive' ? plan.policy : undefined
 }
 
-/** The decomposition reframe: an explicit value for `envVar` wins, then the policy's decision, then on. Only `full` reframes. */
-export function decompositionReframeEnabled(plan: EscalationPlan | undefined, envVar: string, env?: Env): boolean {
-  const override = explicitEnvOverride(envVar, env)
-  if (override !== undefined) return override
-  try {
-    const d = plan?.policy.decomposition_reframe
-    return d === undefined ? true : d.decision === 'full'
-  } catch {
-    return true
-  }
-}
-
 /**
  * The model's injection check on fetched content. Skippable ONLY on a non-linguistic proof of safety: no untrusted content in context, or
  * no tool-capable next step. Anything the policy says short of `full` without such a proof is overridden back to on, so a hand-built plan

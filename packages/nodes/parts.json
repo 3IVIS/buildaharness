@@ -25257,7 +25257,6 @@
           "escalationEnabled",
           "escalationHookWired",
           "harnessGatePolicy",
-          "decompositionReframeEnabled",
           "injectionDetectionEnabled",
           "decisionNote"
         ],
