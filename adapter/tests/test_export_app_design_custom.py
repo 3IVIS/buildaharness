@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_export_app_design import EXPORTER, _run_action, _skip_unless_ready
 from tests.exports.baseline import _environment
+from tests.test_export_app_design import EXPORTER, _run_action, _skip_unless_ready
 
 pytestmark = pytest.mark.skipif(os.environ.get("EXPORT_BASELINE") != "1", reason="needs the frameworks and builds")
 
@@ -42,7 +42,11 @@ DESIGN = {
             "description": "Upper-case a text.",
             "fn": {"module": "words", "export": "shout"},
             "effect": "none",
-            "input": {"type": "object", "properties": {"text": {"type": "string"}, "times": {"type": "integer"}}, "required": ["text"]},
+            "input": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}, "times": {"type": "integer"}},
+                "required": ["text"],
+            },
             "output": {"type": "object", "properties": {"loud": {"type": "string"}}, "required": ["loud"]},
         },
         "count-letters": {
@@ -70,7 +74,16 @@ def test_custom_action_fn(runtime: str, tmp_path: Path) -> None:
     (project / "src" / "app" / "words.ts").write_text(WORDS)
     out = tmp_path / "out"
     done = subprocess.run(
-        ["node", str(EXPORTER), str(project / "design" / "words-app.app.json"), "--runtime", runtime, "--out", str(out), "--bundle"],
+        [
+            "node",
+            str(EXPORTER),
+            str(project / "design" / "words-app.app.json"),
+            "--runtime",
+            runtime,
+            "--out",
+            str(out),
+            "--bundle",
+        ],
         capture_output=True,
         text=True,
     )
@@ -100,7 +113,7 @@ RUN_MASTRA = Path(__file__).resolve().parent / "exports" / "run_mastra_import.mj
     reason="needs mastra-runner/node_modules and the built exporter",
 )
 def test_custom_action_fn_mastra(tmp_path: Path) -> None:
-    """The case `custom_action_fn` in Mastra: the flow imports its steps from host/mastra-steps.mjs, the module bundled in."""
+    """The case `custom_action_fn` in Mastra: the flow imports its steps from the bundled host/mastra-steps.mjs."""
     project = tmp_path / "project"
     (project / "design").mkdir(parents=True)
     (project / "src" / "app").mkdir(parents=True)
@@ -108,7 +121,16 @@ def test_custom_action_fn_mastra(tmp_path: Path) -> None:
     (project / "src" / "app" / "words.ts").write_text(WORDS)
     out = tmp_path / "out"
     done = subprocess.run(
-        ["node", str(EXPORTER), str(project / "design" / "words-app.app.json"), "--runtime", "mastra", "--out", str(out), "--bundle"],
+        [
+            "node",
+            str(EXPORTER),
+            str(project / "design" / "words-app.app.json"),
+            "--runtime",
+            "mastra",
+            "--out",
+            str(out),
+            "--bundle",
+        ],
         capture_output=True,
         text=True,
         env={"PATH": os.environ["PATH"]},
@@ -117,7 +139,10 @@ def test_custom_action_fn_mastra(tmp_path: Path) -> None:
     (out / "node_modules").symlink_to(MASTRA_MODULES)
     (out / "run.mjs").write_text(RUN_MASTRA.read_text())
     env = _environment(str(tmp_path), "http://127.0.0.1:9")
-    for flow, given, key, want in [("shout", {"text": "hi", "times": 2}, "loud", "HI!!"), ("count_letters", {"text": "abcd"}, "n", 4)]:
+    for flow, given, key, want in [
+        ("shout", {"text": "hi", "times": 2}, "loud", "HI!!"),
+        ("count_letters", {"text": "abcd"}, "n", 4),
+    ]:
         proc = subprocess.run(
             ["node", str(out / "run.mjs"), str(out / "mastra" / f"{flow}.mjs"), json.dumps(given)],
             capture_output=True,
