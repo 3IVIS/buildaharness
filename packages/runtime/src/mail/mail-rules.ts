@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { parseModelJson } from '../parts/model-json'
 import { buildMailModelInput } from './mail-input'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
+import { folderExcluded } from './privacy'
 import type { Account, FilingAction, FilingMatch, FilingRule, Folder, Message } from './model'
 
 /**
@@ -168,7 +169,7 @@ export async function proposeDescribedRules(filed: readonly Message[], o: Propos
   const maxBody = o.maxBodyChars ?? 600
   const blocks: string[] = []
   const shown = new Map<string, string[]>()
-  for (const folder of o.folders.filter((f) => f.kind === 'custom')) {
+  for (const folder of o.folders.filter((f) => f.kind === 'custom' && !folderExcluded(o.account.excludedFolders, f))) {
     const sample: string[] = []
     const ids: string[] = []
     for (const m of filed.filter((x) => x.folderIds.includes(folder.id) && !o.skipMessageIds?.has(x.id))) {

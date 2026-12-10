@@ -55,6 +55,18 @@ describe('an excluded folder', () => {
   })
 })
 
+describe('archive and snooze with excluded folders', () => {
+  it('never pick an excluded archive or custom folder: they answer as if none existed', async () => {
+    const { d, p, c } = await setup()
+    const fs = await p.listFolders()
+    d.account.excludedFolders = fs.filter((f) => f.kind === 'archive' || f.kind === 'custom').map((f) => f.name)
+    const [id] = await inbox(c, 1)
+    expect((await runMailOrganiseTool('mail_archive', { messageIds: [id] }, d)).text).toBe('This account has no archive folder.')
+    expect((await runMailOrganiseTool('mail_snooze', { messageIds: [id], until: '2026-11-14T08:00:00.000Z' }, d)).text).toBe('This account has no folder to hold snoozed mail.')
+    expect((await p.getMessage(id!)).folderIds).toEqual(['fld-inbox'])
+  })
+})
+
 describe('one message', () => {
   it('runs at once, reports an action id, and undo restores exactly', async () => {
     const { d, p, c } = await setup()

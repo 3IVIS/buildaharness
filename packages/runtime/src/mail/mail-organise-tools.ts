@@ -146,7 +146,7 @@ export async function runMailOrganiseTool(name: string, args: Record<string, unk
 
   let change: EmailChange
   let snoozeUntil: string | undefined
-  const folders = await d.action.cache.getFolders(d.account.id)
+  const folders = (await d.action.cache.getFolders(d.account.id)).filter((x) => !folderExcluded(d.account.excludedFolders, x))
   switch (name) {
     case 'mail_move': case 'mail_label': {
       const f = await folderByRef(d, args.folder)
