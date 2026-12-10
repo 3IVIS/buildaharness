@@ -12,6 +12,7 @@ export type Step =
   | { op: 'promote_entries'; entry_type?: string }
   | { op: 'promote_weights'; keys?: string[] }
   | { op: 'pipeline'; min_sample_size?: number; min_success_rate?: number }
+  | { op: 'query'; entry_type: string; task_class?: string; limit?: number; expect: unknown }
   | { op: 'observe'; expect: unknown }
 
 export interface Case {
@@ -49,7 +50,6 @@ export async function runCase(pool: PgPoolLike, c: Case): Promise<unknown[]> {
   await clearTables(pool)
   const store = new PgExperienceStore(pool, { entryLimit: c.entry_limit ?? DEFAULT_LIMIT })
   await store.refresh()
-  const counts = new Map<string, { successes: number; attempts: number }>()
   const evaluations: unknown[] = []
   const seen: unknown[] = []
   for (const step of c.steps) {
@@ -66,17 +66,14 @@ export async function runCase(pool: PgPoolLike, c: Case): Promise<unknown[]> {
       case 'recovery':
         store.addRecoverySequence({ failure_class: step.failure_class, strategy_sequence: step.sequence, success_rate: 1 })
         break
-      case 'attempts': {
-        const n = counts.get(step.key) ?? { successes: 0, attempts: 0 }
+      case 'attempts':
+        // each outcome is one attempt told to the store; the weight the harness would set next is deliberately NOT the rate (0.123),
+        // to show that the counts decide, as in Python's upsert_strategy_weight
         for (const ok of step.outcomes) {
-          n.attempts += 1
-          if (ok) n.successes += 1
+          store.recordStrategyAttempt(step.key, ok)
+          store.setStrategyWeight(step.key, 0.123)
         }
-        counts.set(step.key, n)
-        store.setStrategyEvidence(step.key, { attempts: n.attempts, successes: n.successes, weightedAttempts: n.attempts, weightedSuccesses: n.successes, lastUsedAt: 0, context: '', recent: [], runIds: [], promoted: false })
-        store.setStrategyWeight(step.key, n.successes / n.attempts)
         break
-      }
       case 'promote_entries':
         await store.promoteEntries(step.entry_type !== undefined ? { entryType: step.entry_type } : {})
         break
@@ -86,6 +83,11 @@ export async function runCase(pool: PgPoolLike, c: Case): Promise<unknown[]> {
       case 'pipeline': {
         const results = await store.runOfflineEvalPipeline(step.min_sample_size, step.min_success_rate)
         evaluations.push(results.map((r) => ({ key: r.key, rate: r.candidateRate, sample_size: r.sampleSize, promoted: r.promoted, reason: r.reason })).sort((a, b) => a.key.localeCompare(b.key)))
+        break
+      }
+      case 'query': {
+        const rows = await store.queryByType(step.entry_type, { ...(step.task_class !== undefined ? { taskClass: step.task_class } : {}), ...(step.limit !== undefined ? { limit: step.limit } : {}) })
+        seen.push({ query: rows.map((r) => ({ task_class: r.taskClass, failure_class: r.failureClass, payload: r.payload })) })
         break
       }
       case 'observe': {

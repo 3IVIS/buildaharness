@@ -97,7 +97,7 @@ describe.skipIf(!/^postgres(ql)?:\/\//.test(databaseUrl))('on Postgres (DATABASE
   describe('the language-neutral cases (fixtures/experience-store.cases.json), as Python gave them', () => {
     for (const c of doc.cases) {
       it(c.name, async () => {
-        const want = c.steps.filter((s) => s.op === 'observe').map((s) => s.expect)
+        const want = c.steps.filter((s) => s.op === 'observe' || s.op === 'query').map((s) => s.expect)
         expect(JSON.parse(JSON.stringify(await runCase(pool, c)))).toEqual(want)
       })
     }
@@ -181,13 +181,60 @@ describe.skipIf(!/^postgres(ql)?:\/\//.test(databaseUrl))('on Postgres (DATABASE
     expect((await tableRows(pool)).weight_rows.length).toBe(6) // the class's six strategies start at the prior, TRACE_EXEC moves
     await store.promoteStrategyWeights()
     await store.promoteEntries()
-    expect(store.getStrategyWeights()['TRACE_EXEC:x']).toBe(0.65)
+    // D13 (3), 2026-12-10: the rate is Python's successes / attempts, not the harness's moving average (was 0.65 and 0.755)
+    expect(store.getStrategyWeights()['TRACE_EXEC:x']).toBe(1)
     expect(store.getStrategyWeights()['DIRECT_EDIT:x']).toBe(0.5)
+    expect((await tableRows(pool)).weight_rows.find((r) => (r as { strategy_type: string }).strategy_type === 'TRACE_EXEC')).toMatchObject({ success_count: 1, attempt_count: 1 })
     expect(store.getClassPriors()).toEqual({ x: 0.3 })
     learnFromJournal(journal, store) // a second run reads the promoted values and moves them again
     await store.flush()
     await store.promoteStrategyWeights()
-    expect(store.getStrategyWeights()['TRACE_EXEC:x']).toBe(0.755)
+    expect((await tableRows(pool)).weight_rows.find((r) => (r as { strategy_type: string }).strategy_type === 'TRACE_EXEC')).toMatchObject({ success_count: 2, attempt_count: 2, rate: 1 })
+    expect(store.getStrategyWeights()['TRACE_EXEC:x']).toBe(1)
+  })
+
+  it('queries one task class straight from the database, beyond the cache limit, newest first, promoted only (Python query_by_type)', async () => {
+    const store = await open({ entryLimit: 2 })
+    for (const [type, i] of [['build', 1], ['test', 1], ['build', 2], ['build', 3], ['test', 2]] as const) store.addDecomposition({ task_type: type, decomposition: [`${type}${i}`], success_rate: 1 })
+    await store.flush()
+    expect(await store.queryByType('DECOMPOSITION', { taskClass: 'build' })).toEqual([])
+    await store.promoteEntries()
+    expect(store.getDecompositions().length).toBe(2) // the cache holds the newest two of any class
+    const steps = async (o: { taskClass?: string; limit?: number }) => (await store.queryByType('DECOMPOSITION', o)).map((r) => (r.payload['decomposition'] as string[])[0])
+    expect(await steps({ taskClass: 'build' })).toEqual(['build3', 'build2', 'build1'])
+    expect(await steps({ taskClass: 'build', limit: 1 })).toEqual(['build3'])
+    expect(await steps({ limit: 3 })).toEqual(['test2', 'build3', 'build2'])
+    expect(await steps({ taskClass: 'none' })).toEqual([])
+    const [row] = await store.queryByType('DECOMPOSITION', { taskClass: 'test', limit: 1 })
+    expect(row).toMatchObject({ entryType: 'DECOMPOSITION', taskClass: 'test', failureClass: null })
+    expect(row!.runId).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it('an empty list of weight keys promotes every row (Python), and the offline evaluation still promotes only what passed', async () => {
+    const store = await open()
+    store.recordStrategyAttempt('DIRECT_EDIT:a', true)
+    store.recordStrategyAttempt('REIMPLEMENT:b', false)
+    await store.flush()
+    expect(await store.promoteStrategyWeights(['DIRECT_EDIT:a'])).toBe(true)
+    expect(store.getStrategyWeights()).toEqual({ 'DIRECT_EDIT:a': 1 })
+    await store.promoteStrategyWeights([])
+    expect(store.getStrategyWeights()).toEqual({ 'DIRECT_EDIT:a': 1, 'REIMPLEMENT:b': 0 })
+    store.recordStrategyAttempt('ESCALATE:c', true)
+    expect((await store.runOfflineEvalPipeline(5, 0.5)).map((r) => r.promoted)).toEqual([false]) // nothing passed: the empty list must not promote all
+    expect(store.getStrategyWeights()['ESCALATE:c']).toBeUndefined()
+  })
+
+  it('a weight set after an attempt is ignored; a weight set alone (a prior) is written as given, with no counts', async () => {
+    const store = await open()
+    store.setStrategyWeight('TRACE_EXEC:x', 0.5)
+    store.recordStrategyAttempt('TRACE_EXEC:x', true)
+    store.setStrategyWeight('TRACE_EXEC:x', 0.9)
+    store.setStrategyWeight('ESCALATE:x', 0.5)
+    await store.flush()
+    expect((await tableRows(pool)).weight_rows).toEqual([
+      { strategy_type: 'ESCALATE', failure_class: 'x', success_count: 0, attempt_count: 0, rate: 0.5, promoted: false },
+      { strategy_type: 'TRACE_EXEC', failure_class: 'x', success_count: 1, attempt_count: 1, rate: 1, promoted: false },
+    ])
   })
 
   describe('the node service with it', () => {
@@ -208,11 +255,15 @@ describe.skipIf(!/^postgres(ql)?:\/\//.test(databaseUrl))('on Postgres (DATABASE
       try {
         const node = (run: string) => call('POST', '/v1/harness/node', { protocol: 1, run_id: run, node_type: 'experience_store_node', experience_store: 'shared', flow: {} })
         expect((await node('empty')).body['locals'].warm_start_result).toMatchObject({ loaded: true, strategy_weights_loaded: false })
-        // a row another process promoted is not seen until refresh
+        // a row another process promoted is not seen by a run that already exists until refresh; a NEW run attaching the store refreshes it first
         await pool.query(`INSERT INTO experience_strategy_weights (id, strategy_type, failure_class, rate, promoted) VALUES (gen_random_uuid(), 'DIRECT_EDIT', 'x', 0, true)`)
-        expect((await node('before')).body['locals'].warm_start_result.strategy_weights_loaded).toBe(false)
+        expect((await node('empty')).body['locals'].warm_start_result.strategy_weights_loaded).toBe(false)
         expect((await call('POST', '/v1/harness/experience/refresh', { protocol: 1 })).body).toEqual({ status: 'ok', refreshed: true })
-        expect((await node('after')).body['locals'].warm_start_result.strategy_weights_loaded).toBe(true)
+        expect((await node('empty')).body['locals'].warm_start_result.strategy_weights_loaded).toBe(true)
+        await pool.query(`TRUNCATE experience_strategy_weights`)
+        await store.refresh()
+        await pool.query(`INSERT INTO experience_strategy_weights (id, strategy_type, failure_class, rate, promoted) VALUES (gen_random_uuid(), 'DIRECT_EDIT', 'x', 0, true)`)
+        expect((await node('after')).body['locals'].warm_start_result.strategy_weights_loaded).toBe(true) // a new run: read at attach
         // Python's warm_start raises on a store with weights that add up to more than 0 (D8): the service does the same
         store.setStrategyWeight('TRACE_EXEC:x', 0.5)
         await store.flush()
@@ -242,6 +293,27 @@ describe.skipIf(!/^postgres(ql)?:\/\//.test(databaseUrl))('on Postgres (DATABASE
         expect(store.getStrategyWeights()).toEqual({ 'DIRECT_EDIT:x': 1 })
         for (const bad of [{ weights: 'some' }, { entries: 'yes' }, { entry_type: 'X' }, { min_sample_size: -1 }, { surprise: 1 }]) {
           expect((await call('POST', '/v1/harness/experience/promote', { protocol: 1, ...bad })).body['code']).toBe('bad_request')
+        }
+      } finally {
+        await done()
+      }
+    })
+
+    it('serves the per-class query: promoted entries only, newest first, validated', async () => {
+      const store = await open()
+      const { call, done } = await start(store)
+      try {
+        for (const [t, n] of [['build', 'a'], ['build', 'b'], ['test', 'c']]) store.addDecomposition({ task_type: t!, decomposition: [n!], success_rate: 1 })
+        await store.flush()
+        const query = (body: Record<string, unknown>) => call('POST', '/v1/harness/experience/query', { protocol: 1, ...body })
+        expect((await query({ entry_type: 'DECOMPOSITION', task_class: 'build' })).body).toMatchObject({ status: 'ok', entries: [] })
+        await call('POST', '/v1/harness/experience/promote', { protocol: 1, entries: true })
+        const got = (await query({ entry_type: 'DECOMPOSITION', task_class: 'build' })).body['entries'] as Record<string, any>[]
+        expect(got.map((e) => e['payload'].decomposition[0])).toEqual(['b', 'a'])
+        expect(got[0]).toMatchObject({ entry_type: 'DECOMPOSITION', task_class: 'build', failure_class: null })
+        expect(((await query({ entry_type: 'DECOMPOSITION', limit: 1 })).body['entries'] as unknown[]).length).toBe(1)
+        for (const bad of [{}, { entry_type: 3 }, { entry_type: 'X', task_class: 4 }, { entry_type: 'X', limit: 0 }, { entry_type: 'X', limit: 1.5 }, { entry_type: 'X', surprise: 1 }]) {
+          expect((await query(bad)).body['code']).toBe('bad_request')
         }
       } finally {
         await done()

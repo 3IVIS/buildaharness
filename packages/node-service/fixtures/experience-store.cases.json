@@ -1,5 +1,5 @@
 {
-  "description": "Language-neutral cases for the Postgres experience store. Each case is a list of operations run against empty experience tables, then an `observe` step. Run by packages/node-service/src/experience-pg.ts on a Postgres; it must give the `expect` of every observe step. `expect` was written by the Python store (adapter/harness/experience_store.py, deleted 2026-12-10) and is frozen: change it only by a reviewed edit of the TypeScript behaviour. Operations: decomposition, tool_workflow, verification_plan, recovery (an entry each, always written unpromoted), attempts (outcomes of one strategy:failure_class key, in order), promote_entries (all, or one entry_type), promote_weights (all, or the listed keys), pipeline (offline evaluation: evaluates and promotes). observe: `view` is what a reader sees (promoted rows only); `rows` is what is in the tables (entry type, columns, payload, promoted flag; without ids, run ids and times); `pending` and `evaluation` are the weight candidates and the offline verdicts.",
+  "description": "Language-neutral cases for the Postgres experience store. Each case is a list of operations run against empty experience tables, then an `observe` step. Run by packages/node-service/src/experience-pg.ts on a Postgres; it must give the `expect` of every observe step. `expect` was written by the Python store (adapter/harness/experience_store.py, deleted 2026-12-10) and is frozen: change it only by a reviewed edit of the TypeScript behaviour. Operations: decomposition, tool_workflow, verification_plan, recovery (an entry each, always written unpromoted), attempts (outcomes of one strategy:failure_class key, in order), promote_entries (all, or one entry_type), promote_weights (all, or the listed keys), pipeline (offline evaluation: evaluates and promotes). observe: `view` is what a reader sees (promoted rows only); `rows` is what is in the tables (entry type, columns, payload, promoted flag; without ids, run ids and times); `pending` and `evaluation` are the weight candidates and the offline verdicts. Weight counts and per-class queries (cases 8-10, 2026-12-10): `attempts` is one recorded outcome each (counts + 1, rate = successes / attempts, as Python's upsert_strategy_weight); `query` is Python's query_by_type(entry_type, task_class, limit) (promoted only, newest first, limit default 10), its observation is {query: [...]}. Their `expect` values were captured from adapter/harness/experience_store.py at commit 41333b60b^ (run from a scratch checkout against Postgres 16 with the old scripts/harness-conformance/run_py_experience.py plus a `query` op that calls query_by_type).",
   "cases": [
     {
       "name": "empty store",
@@ -1138,6 +1138,686 @@
             "weight_rows": [],
             "pending": {},
             "evaluations": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "weight counts: every attempt adds one to the counts and the rate is successes over attempts",
+      "steps": [
+        {
+          "op": "attempts",
+          "key": "DIRECT_EDIT:syntax_error",
+          "outcomes": [
+            true,
+            false,
+            false,
+            true,
+            true
+          ]
+        },
+        {
+          "op": "attempts",
+          "key": "TRACE_EXEC:syntax_error",
+          "outcomes": [
+            false
+          ]
+        },
+        {
+          "op": "attempts",
+          "key": "ESCALATE:timeout",
+          "outcomes": [
+            true
+          ]
+        },
+        {
+          "op": "observe",
+          "expect": {
+            "view": {
+              "weights": {},
+              "decompositions": [],
+              "tool_workflows": [],
+              "verification_plans": [],
+              "recovery_sequences": []
+            },
+            "rows": [],
+            "weight_rows": [
+              {
+                "strategy_type": "DIRECT_EDIT",
+                "failure_class": "syntax_error",
+                "success_count": 3,
+                "attempt_count": 5,
+                "rate": 0.6,
+                "promoted": false
+              },
+              {
+                "strategy_type": "ESCALATE",
+                "failure_class": "timeout",
+                "success_count": 1,
+                "attempt_count": 1,
+                "rate": 1.0,
+                "promoted": false
+              },
+              {
+                "strategy_type": "TRACE_EXEC",
+                "failure_class": "syntax_error",
+                "success_count": 0,
+                "attempt_count": 1,
+                "rate": 0.0,
+                "promoted": false
+              }
+            ],
+            "pending": {
+              "DIRECT_EDIT:syntax_error": [
+                0.6,
+                3,
+                5
+              ],
+              "TRACE_EXEC:syntax_error": [
+                0.0,
+                0,
+                1
+              ],
+              "ESCALATE:timeout": [
+                1.0,
+                1,
+                1
+              ]
+            },
+            "evaluations": []
+          }
+        },
+        {
+          "op": "promote_weights",
+          "keys": [
+            "DIRECT_EDIT:syntax_error"
+          ]
+        },
+        {
+          "op": "observe",
+          "expect": {
+            "view": {
+              "weights": {
+                "DIRECT_EDIT:syntax_error": 0.6
+              },
+              "decompositions": [],
+              "tool_workflows": [],
+              "verification_plans": [],
+              "recovery_sequences": []
+            },
+            "rows": [],
+            "weight_rows": [
+              {
+                "strategy_type": "DIRECT_EDIT",
+                "failure_class": "syntax_error",
+                "success_count": 3,
+                "attempt_count": 5,
+                "rate": 0.6,
+                "promoted": true
+              },
+              {
+                "strategy_type": "ESCALATE",
+                "failure_class": "timeout",
+                "success_count": 1,
+                "attempt_count": 1,
+                "rate": 1.0,
+                "promoted": false
+              },
+              {
+                "strategy_type": "TRACE_EXEC",
+                "failure_class": "syntax_error",
+                "success_count": 0,
+                "attempt_count": 1,
+                "rate": 0.0,
+                "promoted": false
+              }
+            ],
+            "pending": {
+              "TRACE_EXEC:syntax_error": [
+                0.0,
+                0,
+                1
+              ],
+              "ESCALATE:timeout": [
+                1.0,
+                1,
+                1
+              ]
+            },
+            "evaluations": []
+          }
+        },
+        {
+          "op": "attempts",
+          "key": "DIRECT_EDIT:syntax_error",
+          "outcomes": [
+            false
+          ]
+        },
+        {
+          "op": "observe",
+          "expect": {
+            "view": {
+              "weights": {},
+              "decompositions": [],
+              "tool_workflows": [],
+              "verification_plans": [],
+              "recovery_sequences": []
+            },
+            "rows": [],
+            "weight_rows": [
+              {
+                "strategy_type": "DIRECT_EDIT",
+                "failure_class": "syntax_error",
+                "success_count": 3,
+                "attempt_count": 6,
+                "rate": 0.5,
+                "promoted": false
+              },
+              {
+                "strategy_type": "ESCALATE",
+                "failure_class": "timeout",
+                "success_count": 1,
+                "attempt_count": 1,
+                "rate": 1.0,
+                "promoted": false
+              },
+              {
+                "strategy_type": "TRACE_EXEC",
+                "failure_class": "syntax_error",
+                "success_count": 0,
+                "attempt_count": 1,
+                "rate": 0.0,
+                "promoted": false
+              }
+            ],
+            "pending": {
+              "TRACE_EXEC:syntax_error": [
+                0.0,
+                0,
+                1
+              ],
+              "ESCALATE:timeout": [
+                1.0,
+                1,
+                1
+              ],
+              "DIRECT_EDIT:syntax_error": [
+                0.5,
+                3,
+                6
+              ]
+            },
+            "evaluations": []
+          }
+        },
+        {
+          "op": "pipeline",
+          "min_sample_size": 1,
+          "min_success_rate": 0.5
+        },
+        {
+          "op": "observe",
+          "expect": {
+            "view": {
+              "weights": {
+                "ESCALATE:timeout": 1.0,
+                "DIRECT_EDIT:syntax_error": 0.5
+              },
+              "decompositions": [],
+              "tool_workflows": [],
+              "verification_plans": [],
+              "recovery_sequences": []
+            },
+            "rows": [],
+            "weight_rows": [
+              {
+                "strategy_type": "DIRECT_EDIT",
+                "failure_class": "syntax_error",
+                "success_count": 3,
+                "attempt_count": 6,
+                "rate": 0.5,
+                "promoted": true
+              },
+              {
+                "strategy_type": "ESCALATE",
+                "failure_class": "timeout",
+                "success_count": 1,
+                "attempt_count": 1,
+                "rate": 1.0,
+                "promoted": true
+              },
+              {
+                "strategy_type": "TRACE_EXEC",
+                "failure_class": "syntax_error",
+                "success_count": 0,
+                "attempt_count": 1,
+                "rate": 0.0,
+                "promoted": false
+              }
+            ],
+            "pending": {
+              "TRACE_EXEC:syntax_error": [
+                0.0,
+                0,
+                1
+              ]
+            },
+            "evaluations": [
+              [
+                {
+                  "key": "DIRECT_EDIT:syntax_error",
+                  "rate": 0.5,
+                  "sample_size": 6,
+                  "promoted": true,
+                  "reason": "passed"
+                },
+                {
+                  "key": "ESCALATE:timeout",
+                  "rate": 1.0,
+                  "sample_size": 1,
+                  "promoted": true,
+                  "reason": "passed"
+                },
+                {
+                  "key": "TRACE_EXEC:syntax_error",
+                  "rate": 0.0,
+                  "sample_size": 1,
+                  "promoted": false,
+                  "reason": "below_min_success_rate"
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an empty list of weight keys promotes every row, as Python's falsy list does",
+      "steps": [
+        {
+          "op": "attempts",
+          "key": "DIRECT_EDIT:a",
+          "outcomes": [
+            true,
+            true
+          ]
+        },
+        {
+          "op": "attempts",
+          "key": "REIMPLEMENT:b",
+          "outcomes": [
+            false
+          ]
+        },
+        {
+          "op": "promote_weights",
+          "keys": []
+        },
+        {
+          "op": "observe",
+          "expect": {
+            "view": {
+              "weights": {
+                "DIRECT_EDIT:a": 1.0,
+                "REIMPLEMENT:b": 0.0
+              },
+              "decompositions": [],
+              "tool_workflows": [],
+              "verification_plans": [],
+              "recovery_sequences": []
+            },
+            "rows": [],
+            "weight_rows": [
+              {
+                "strategy_type": "DIRECT_EDIT",
+                "failure_class": "a",
+                "success_count": 2,
+                "attempt_count": 2,
+                "rate": 1.0,
+                "promoted": true
+              },
+              {
+                "strategy_type": "REIMPLEMENT",
+                "failure_class": "b",
+                "success_count": 0,
+                "attempt_count": 1,
+                "rate": 0.0,
+                "promoted": true
+              }
+            ],
+            "pending": {},
+            "evaluations": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "per-class query: promoted entries of one task class, newest first, up to a limit (default 10)",
+      "steps": [
+        {
+          "op": "decomposition",
+          "task_type": "build",
+          "steps": [
+            "b1"
+          ]
+        },
+        {
+          "op": "decomposition",
+          "task_type": "test",
+          "steps": [
+            "t1"
+          ]
+        },
+        {
+          "op": "decomposition",
+          "task_type": "build",
+          "steps": [
+            "b2"
+          ]
+        },
+        {
+          "op": "decomposition",
+          "task_type": "build",
+          "steps": [
+            "b3"
+          ]
+        },
+        {
+          "op": "decomposition",
+          "task_type": "deploy",
+          "steps": [
+            "d1"
+          ]
+        },
+        {
+          "op": "decomposition",
+          "task_type": "test",
+          "steps": [
+            "t2"
+          ]
+        },
+        {
+          "op": "verification_plan",
+          "task_type": "build",
+          "layers": [
+            "syntax"
+          ]
+        },
+        {
+          "op": "verification_plan",
+          "task_type": "test",
+          "layers": [
+            "tests"
+          ]
+        },
+        {
+          "op": "query",
+          "entry_type": "DECOMPOSITION",
+          "task_class": "build",
+          "expect": {
+            "query": []
+          }
+        },
+        {
+          "op": "promote_entries",
+          "entry_type": "DECOMPOSITION"
+        },
+        {
+          "op": "query",
+          "entry_type": "DECOMPOSITION",
+          "task_class": "build",
+          "expect": {
+            "query": [
+              {
+                "task_class": "build",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "b3"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "b3"
+                  ]
+                }
+              },
+              {
+                "task_class": "build",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "b2"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "b2"
+                  ]
+                }
+              },
+              {
+                "task_class": "build",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "b1"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "b1"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "query",
+          "entry_type": "DECOMPOSITION",
+          "task_class": "build",
+          "limit": 2,
+          "expect": {
+            "query": [
+              {
+                "task_class": "build",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "b3"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "b3"
+                  ]
+                }
+              },
+              {
+                "task_class": "build",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "b2"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "b2"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "query",
+          "entry_type": "DECOMPOSITION",
+          "task_class": "test",
+          "expect": {
+            "query": [
+              {
+                "task_class": "test",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "t2"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "t2"
+                  ]
+                }
+              },
+              {
+                "task_class": "test",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "t1"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "t1"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "query",
+          "entry_type": "DECOMPOSITION",
+          "task_class": "nothing",
+          "expect": {
+            "query": []
+          }
+        },
+        {
+          "op": "query",
+          "entry_type": "DECOMPOSITION",
+          "limit": 3,
+          "expect": {
+            "query": [
+              {
+                "task_class": "test",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "t2"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "t2"
+                  ]
+                }
+              },
+              {
+                "task_class": "deploy",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "d1"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "d1"
+                  ]
+                }
+              },
+              {
+                "task_class": "build",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "b3"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "b3"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "query",
+          "entry_type": "VERIFICATION_PLAN",
+          "task_class": "build",
+          "expect": {
+            "query": []
+          }
+        },
+        {
+          "op": "decomposition",
+          "task_type": "build",
+          "steps": [
+            "b4 (a candidate)"
+          ]
+        },
+        {
+          "op": "query",
+          "entry_type": "DECOMPOSITION",
+          "task_class": "build",
+          "limit": 1,
+          "expect": {
+            "query": [
+              {
+                "task_class": "build",
+                "failure_class": null,
+                "payload": {
+                  "tasks": [
+                    {
+                      "id": "t1",
+                      "status": "COMPLETE",
+                      "description": "b3"
+                    }
+                  ],
+                  "success_rate": 1,
+                  "decomposition": [
+                    "b3"
+                  ]
+                }
+              }
+            ]
           }
         }
       ]
