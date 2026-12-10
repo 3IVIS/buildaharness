@@ -182,7 +182,11 @@ describe('soak: 1,000 consecutive updates', () => {
     }
     expect(sizes.size).toBe(1)
     expect(lastLines).toBeGreaterThan(0)
-    globalThis.gc?.()
-    expect(process.memoryUsage().heapUsed - heapBefore).toBeLessThan(150 * 1024 * 1024)
+    // Heap growth means something only after a forced collection: without `--expose-gc` heapUsed counts the garbage of every other
+    // test that ran in this worker (it measured 266 MB in a busy full run), so the check runs only when gc is available.
+    if (globalThis.gc) {
+      globalThis.gc()
+      expect(process.memoryUsage().heapUsed - heapBefore).toBeLessThan(150 * 1024 * 1024)
+    }
   }, 60_000)
 })
