@@ -5,6 +5,7 @@
 import { posix } from 'node:path'
 import type { AppDesign, DesignRecordOp, PartCatalogue } from '@buildaharness/flow-spec/design'
 import { RT, assemble, lit, type SectionFile, type, value } from './section-support.js'
+import { customIo } from './emit-custom.js'
 import { Lines, oneLine, prop, str } from './text.js'
 
 type Arg = NonNullable<DesignRecordOp['args']>[number]
@@ -114,6 +115,14 @@ export function appModuleStub(d: AppDesign, name: string, header: string): strin
   }
   const code = new Lines()
   const seen = new Set<string>()
+  for (const [actionName, a] of Object.entries(d.custom_actions ?? {})) {
+    if (!a.fn || a.fn.module !== name || seen.has(a.fn.export)) continue
+    seen.add(a.fn.export)
+    const io = customIo(a)
+    code.push(`/** YOURS TO WRITE: ${oneLine(a.description)} */`)
+    code.block(`export function ${a.fn!.export}(_input: ${io.input}): ${io.output} | Promise<${io.output}> {`, () => code.push(`throw new Error(${str(`${a.fn!.export} is not written yet (module "${name}", used by the action "${actionName}" of custom_actions)`)})`), '}')
+    code.blank()
+  }
   for (const [opName, op] of Object.entries(d.record_ops ?? {})) {
     if (!('module' in op.fn) || op.fn.module !== name || seen.has(op.fn.export)) continue
     seen.add(op.fn.export)
@@ -207,13 +216,17 @@ export function recordOpsTestFile(d: AppDesign, header: string): string {
 }
 
 export function recordOpsFiles(d: AppDesign, header: string, catalogue?: PartCatalogue): SectionFile[] {
-  if (!d.record_ops || Object.keys(d.record_ops).length === 0) return []
-  const files: SectionFile[] = [
-    { path: 'src/record-ops.ts', content: recordOpsFile(d, header, catalogue) },
-    { path: 'test/record-ops.test.ts', content: recordOpsTestFile(d, header) },
-  ]
+  const ops = Object.values(d.record_ops ?? {})
+  const files: SectionFile[] = ops.length
+    ? [
+        { path: 'src/record-ops.ts', content: recordOpsFile(d, header, catalogue) },
+        { path: 'test/record-ops.test.ts', content: recordOpsTestFile(d, header) },
+      ]
+    : []
+  // a module is written (as a stub) when an operation or a custom action calls it
   for (const [name, mod] of Object.entries(d.app_modules ?? {})) {
-    if (Object.values(d.record_ops).some((op) => 'module' in op.fn && op.fn.module === name)) files.push({ path: mod.path, content: appModuleStub(d, name, header), yours: true })
+    const called = ops.some((op) => 'module' in op.fn && op.fn.module === name) || Object.values(d.custom_actions ?? {}).some((a) => a.fn?.module === name)
+    if (called) files.push({ path: mod.path, content: appModuleStub(d, name, header), yours: true })
   }
   return files
 }

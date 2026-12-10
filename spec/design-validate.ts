@@ -1480,6 +1480,12 @@ class Checker {
         for (const r of action[side].required ?? []) if (!action[side].properties[r]) this.bad(`${at}.${side}.required`, `"${r}" is not a property`)
       }
       if (action.body !== undefined) this.customBody(name, action)
+      if (action.fn !== undefined) {
+        if (action.body !== undefined) this.bad(`${at}.fn`, '`fn` and `body` both write the action: use one')
+        const m = this.d.app_modules?.[action.fn.module]
+        if (!m) this.bad(`${at}.fn.module`, `"${action.fn.module}" is not in app_modules`)
+        else if (!m.exports.includes(action.fn.export)) this.bad(`${at}.fn.export`, `"${action.fn.export}" is not an export of "${action.fn.module}" (${m.exports.join(', ')})`)
+      } else if (action.effect !== undefined) this.bad(`${at}.effect`, '`effect` describes the function of `fn`: there is none')
     }
   }
 
@@ -2078,10 +2084,17 @@ class Checker {
     if (this.d.config) this.bad('config', 'exports do not carry the typed settings table or the layer rows: they are for the generated project')
     for (const [name, s] of Object.entries(this.d.settings)) for (const field of ['env_exact', 'build_env', 'build_env_display_only', 'read_only', 'choices_error', 'hooks', 'json'] as const) if (field === 'json' ? s.type === 'json' : s[field] !== undefined) this.bad(field === 'json' ? `settings.${name}.type` : `settings.${name}.${field}`, 'exports do not carry this: it is for the generated project')
     if (this.d.features) this.bad('features', 'exports do not carry features: an exported flow has no settings of its own to switch them with. Remove `features` (and `needs_features`) to export, or use the generated project')
-    for (const name of Object.keys(this.d.app_modules ?? {})) this.bad(`app_modules.${name}`, 'exports refuse a hand-written module: an export is made from the design alone, and would lack it')
+    // a module that a custom action's `fn` calls is copied into the export (the exporter is given its source); any other is refused
+    const carried = new Set(Object.values(this.d.custom_actions ?? {}).flatMap((a) => (a.fn ? [a.fn.module] : [])))
+    for (const name of Object.keys(this.d.app_modules ?? {})) if (!carried.has(name)) this.bad(`app_modules.${name}`, 'exports refuse a hand-written module that no custom action calls with `fn`: an export is made from the design alone, and would lack it')
     for (const [name, op] of Object.entries(this.d.record_ops ?? {})) if ('module' in op.fn) this.bad(`record_ops.${name}.fn`, 'exports refuse a function of a hand-written module: an export is made from the design alone, and would lack it')
     if (Object.keys(this.d.app_steps ?? {}).length) this.bad('app_steps', 'exports refuse a hand-written step: an export is made from the design alone, and would lack it')
-    for (const name of Object.keys(this.d.custom_actions ?? {})) this.bad(`custom_actions.${name}`, 'exports refuse a hand-written action: an export is made from the design alone, and would lack its body')
+    for (const [name, a] of Object.entries(this.d.custom_actions ?? {})) {
+      if (a.fn) {
+        for (const side of ['input', 'output'] as const) for (const [k, p] of Object.entries(a[side].properties as Record<string, { enum?: string[]; type: string }>)) if (p.enum && p.type !== 'string') this.bad(`custom_actions.${name}.${side}.properties.${k}`, 'an enum on a non-text property cannot be checked by an export')
+        if (a.needs_features?.length) this.bad(`custom_actions.${name}.needs_features`, 'exports do not carry features')
+      } else this.bad(`custom_actions.${name}`, a.body ? `exports refuse a generated body (\`${a.body}\`): it runs over the generated project's texts. Give the action an \`fn\` from an app module, or use the generated project` : 'exports refuse a hand-written action with no `fn`: an export is made from the design alone, and would lack its body. Name the function with `fn` ({ module, export }) to export it')
+    }
     const used: [string, string][] = []
     for (const [name, action] of Object.entries(this.d.actions)) {
       for (const [i, n] of (action.flow.nodes as unknown as LooseNode[]).entries()) if (n.type === 'registered_node' && n.node_id) used.push([n.node_id, `actions.${name}.flow.nodes[${i}].node_id`])
