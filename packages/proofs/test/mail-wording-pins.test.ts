@@ -46,11 +46,14 @@ describe('mailJudgeParts.render shows what Aielia shows (D2)', () => {
     const p = box(many)
     const threads = (await p.listThreads('inbox')).items
     const loaded = await Promise.all(threads.map(async (t) => ({ thread: t, messages: (await p.getThread(t.id)).messages })))
-    await triageThreads(loaded, { account, folders, model: async (_s, u) => (asked.push(u), '{}'), store })
+    // triage says today's date, so the shared parts do too, from the same clock
+    const now = (): string => '2026-03-01T00:00:00Z'
+    await triageThreads(loaded, { account, folders, model: async (_s, u) => (asked.push(u), '{}'), store, now })
     const i = items(many)
     const shared: string[] = []
-    await judgeBatchFrom(i, spec(i), { store: memoryRecordStore(), ask: async (_s, u) => (shared.push(u), '{}') })
+    await judgeBatchFrom(i, { ...spec(i), ...mailJudgeParts(i, { today: true, now }) }, { store: memoryRecordStore(), ask: async (_s, u) => (shared.push(u), '{}') })
     expect(shared).toEqual(asked)
+    expect(shared[0]).toMatch(/^Today is Sunday 2026-03-01 \(UTC\)\./)
     expect(shared[0]).not.toContain('SECRET')
     expect(shared[0]).toContain('To: me@example.com, bo@x.example')
     expect(shared[0]).toContain('From: Ann Lee <ann@x.example>')
