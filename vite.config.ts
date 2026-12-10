@@ -43,6 +43,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // The blanket run uses every core and the jsdom App tests render whole screens: at the default 5 s they time out when the machine
+    // is busy (several suites, the pre-push hook) although they pass alone. A longer limit changes no result, only the flake.
+    testTimeout: 20_000,
     // packages/chat-ui's own tests need jest-dom matchers + a scrollIntoView
     // polyfill (jsdom doesn't implement it) — root's blanket test run picks up
     // that package's *.test.* files too, so it needs the same setup.

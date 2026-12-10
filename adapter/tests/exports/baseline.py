@@ -222,12 +222,8 @@ def _environment(home: str, base_url: str) -> dict[str, str]:
         "CREWAI_DISABLE_TELEMETRY": "true",
         "OTEL_SDK_DISABLED": "true",
         "MASTRA_EXEC_TIMEOUT_MS": "30000",
-        # service mode (HARNESS_NODES_MODE=service): the process compiles in that mode and finds the node service
-        **{
-            k: os.environ[k]
-            for k in ("HARNESS_NODES_MODE", "NODE_SERVICE_URL", "NODE_SERVICE_SECRET")
-            if k in os.environ
-        },
+        # harness nodes run in the node service: the process finds it
+        **{k: os.environ[k] for k in ("NODE_SERVICE_URL", "NODE_SERVICE_SECRET") if k in os.environ},
     }
 
 

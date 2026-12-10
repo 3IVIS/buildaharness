@@ -1,5 +1,7 @@
 # Harness Loop Performance Benchmark Report
 
+> **Historical (2026-12-10).** The Python harness loop it measured (`loop.py`) and the script that measured it (`adapter/tests/benchmark_harness.py`) are deleted; the commands below no longer exist and the figures are kept only as a record of the Python loop at P11.5.
+
 **Phase:** P11.5  
 **Date:** 2026-06-07  
 **Python:** 3.12  

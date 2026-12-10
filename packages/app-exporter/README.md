@@ -2,6 +2,8 @@
 
 Writes a framework export from an **app design file** (`<id>.app.json`): one flow per action, compiled for LangGraph, CrewAI, Microsoft Agent Framework or Mastra, plus the steps they call. A design that uses a section an export cannot carry (for example `tools`, `loops`, `memory`) is refused with the reason; use `@buildaharness/app-generator` for those.
 
+A custom action that names a function (`custom_actions.<name>.fn`, a function of an `app_modules` module) is exported as one code step, and its module is copied to `host/modules/`. The command line reads the module from the project the design sits in (the folder above `design/`, or the design's own folder); as a library, pass `modules` (`{ "src/app/words.ts": source }`). The function runs as the step's `effect` says: the default, `irreversible`, is held for approval. A custom action without `fn`, a generated `body`, and a module no `fn` calls are refused. Lists of entries inside an answer entry and `parts.report_file` are exported; an object inside an answer entry is refused.
+
 ```
 npm install @buildaharness/app-exporter
 npx buildaharness-export note-check.app.json --runtime langgraph --out ../note-check-export

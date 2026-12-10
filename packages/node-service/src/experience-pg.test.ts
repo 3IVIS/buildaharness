@@ -1,8 +1,8 @@
 // @vitest-environment node
 // The Postgres experience store (experience-pg.ts). The tests that need a database run only when DATABASE_URL points at Postgres
 // (CI starts one; the tables are made with `IF NOT EXISTS` unless Alembic made them); otherwise they are reported as skipped.
-// The cross-language tests also need EXPERIENCE_PYTHON, a Python 3.12 with sqlalchemy and psycopg2 (adapter requirements + psycopg2-binary).
-import { execFileSync } from 'node:child_process'
+// (Until 2026-12-10 the cross-language tests ran Python's ExperienceStore on the same database; it is deleted, and the
+// `expect` values of the case file are the last thing it gave.)
 import { mkdtemp, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,9 +16,7 @@ import { createNodeService } from './service'
 import { readSettings } from './config'
 
 const databaseUrl = process.env.DATABASE_URL ?? ''
-const python = process.env.EXPERIENCE_PYTHON ?? ''
 const REPO = resolve(__dirname, '../../..')
-const RUN_PY = join(REPO, 'scripts/harness-conformance/run_py_experience.py')
 const doc = JSON.parse(readFileSync(join(REPO, 'packages/node-service/fixtures/experience-store.cases.json'), 'utf8')) as { cases: (Case & { steps: { op: string; expect?: unknown }[] })[] }
 
 describe('the settings that choose the store', () => {
@@ -259,46 +257,6 @@ describe.skipIf(!/^postgres(ql)?:\/\//.test(databaseUrl))('on Postgres (DATABASE
       } finally {
         await rm(dir, { recursive: true, force: true })
       }
-    })
-  })
-
-  describe.skipIf(!python)('with Python on the same database (EXPERIENCE_PYTHON)', () => {
-    const py = (...args: string[]) => execFileSync(python, [RUN_PY, ...args], { env: process.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-
-    it('Python still gives the expectations the cases hold (the file is current)', () => {
-      expect(py('--check').trim()).toBe('ok')
-    })
-
-    it('rows Python wrote with its own payload shapes are read by TypeScript', async () => {
-      py('--native')
-      const store = await open()
-      await store.promoteEntries()
-      await store.promoteStrategyWeights()
-      expect(store.getDecompositions()).toEqual([{ task_type: 'parse', decomposition: ['write the parser'], success_rate: 1 }])
-      expect(store.getToolWorkflows()).toEqual([{ tool_id: '', workflow_steps: ['read_file', 'run_tests'], success_rate: 1 }])
-      expect(store.getVerificationPlans()).toEqual([{ task_type: 'parse', layers: ['syntax', 'tests'], success_rate: 1 }])
-      expect(store.getRecoverySequences()).toEqual([{ failure_class: 'timeout', strategy_sequence: ['TRACE_EXEC'], success_rate: 1 }])
-      expect(store.getStrategyWeights()).toEqual({ 'TRACE_EXEC:timeout': 1 })
-    })
-
-    it('rows TypeScript wrote are read by Python, and Python writes on top of them', async () => {
-      const store = await open()
-      store.addDecomposition({ task_type: 'ts', decomposition: ['x', 'y'], success_rate: 1 })
-      store.addToolWorkflow({ tool_id: 'ruff', workflow_steps: ['lint'], success_rate: 1 })
-      store.addRecoverySequence({ failure_class: 'oom', strategy_sequence: ['REIMPLEMENT'], success_rate: 1 })
-      store.setStrategyEvidence('MINIMAL_FIX:oom', { attempts: 3, successes: 2, weightedAttempts: 3, weightedSuccesses: 2, lastUsedAt: 0, context: '', recent: [], runIds: [], promoted: true })
-      store.setStrategyWeight('MINIMAL_FIX:oom', 2 / 3)
-      await store.promoteEntries()
-      await store.promoteStrategyWeights()
-      const seen = JSON.parse(py('--read')) as { view: Record<string, unknown>; weight_rows: unknown[] }
-      expect(seen.view['decompositions']).toEqual([{ task_type: 'ts', steps: ['x', 'y'] }])
-      expect(seen.view['tool_workflows']).toEqual([{ tool_id: 'ruff', steps: ['lint'] }])
-      expect(seen.view['recovery_sequences']).toEqual([{ failure_class: 'oom', sequence: ['REIMPLEMENT'] }])
-      expect(seen.view['weights']).toEqual({ 'MINIMAL_FIX:oom': 2 / 3 })
-      // Python adds an attempt to the row TypeScript wrote: counts continue from the stored 2 of 3
-      py('--write', String(doc.cases.findIndex((c) => c.name === 'a new attempt un-promotes its weight row')))
-      expect((await tableRows(pool)).weight_rows).toContainEqual({ strategy_type: 'MINIMAL_FIX', failure_class: 'oom', success_count: 2, attempt_count: 3, rate: 2 / 3, promoted: true })
-      expect((await tableRows(pool)).weight_rows).toContainEqual({ strategy_type: 'DIRECT_EDIT', failure_class: 'x', success_count: 2, attempt_count: 3, rate: 2 / 3, promoted: false })
     })
   })
 })

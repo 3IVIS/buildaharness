@@ -665,12 +665,10 @@ export type { HiddenInput, SafeStyleInput, SenderCheck } from './parts/mail-html
 export { sampleNineTaskPlan } from './parts/sample-plan'
 export type { SamplePlan, SamplePlanTask } from './parts/sample-plan'
 
-// Pattern tables, the keyword risk judgment and batch search fixtures (step G, wave 20)
+// Pattern tables and batch search fixtures (step G, wave 20)
 export { compileField, compileSource, compileSourceLists, compileStringLists, compileJoinedSource, firstLanguageText, mergeWordSets, mergeKeywordTables, testAny, splitOnAny } from './parts/pattern-tables'
 export type { PatternSource, CompiledPattern, LanguageTable } from './parts/pattern-tables'
 export { isLikelyEmailAddress, switchFromEnv, offFamiliesFromEnv } from './parts/tool-server-support'
-export { judgeRisk, judgeRiskByPatterns, splitSentences, RISK_NOT_JUDGED } from './parts/pattern-risk-judge'
-export type { PatternRiskLevel, PatternRiskJudgment, RiskPatternTables, RiskJudgePorts } from './parts/pattern-risk-judge'
 export { fixtureRequestMessage, fixtureModelScript, fixtureSearch, DEAD_END_WINDOW } from './parts/scripted-search-fixture'
 export type { SearchFixtureItem } from './parts/scripted-search-fixture'
 export { settingDefFromData, settingTableFromData, layerSettingsFromRows, advisorLayerSurfaces } from './parts/setting-table-rows'

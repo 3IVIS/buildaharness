@@ -482,12 +482,10 @@ describe('classifyTurnIntent — fail-safe fallback', () => {
   })
 })
 
-// A representative slice of risk-classifier.ts's 45 "found via live testing" English regressions —
-// full parity coverage for classifyRisk's own keyword patterns already lives in
-// risk-classifier.test.ts (unchanged, still exercised directly at the per-task-risk call site in
-// assistant.ts). These confirm the same sentences flow correctly end-to-end through
+// A representative slice of the "found via live testing" English regressions of the keyword risk classifier
+// (removed 2026-12-09). These confirm the same sentences flow correctly end-to-end through
 // classifyTurnIntent's parsing once a real model (stood in for here by a scripted response
-// matching what classifyRisk itself would say) returns the expected verdict — plumbing parity,
+// matching the expected verdict) returns the expected verdict — plumbing parity,
 // not a second copy of the regex corpus. Real multilingual/accuracy validation against these and
 // new non-English cases is scripts/eval-turn-intent.ts's job (Phase 3b), run against a real LLM.
 describe('classifyTurnIntent — representative English regression parity', () => {

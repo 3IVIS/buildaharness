@@ -192,8 +192,7 @@ def _call(method: str, path: str, body: dict[str, Any] | None, what: str) -> dic
     except (OSError, ValueError) as exc:
         raise HarnessServiceError(
             f"{what}: the node service at NODE_SERVICE_URL={url} cannot be reached or answered unreadably: {exc}. "
-            "Start it (docker compose up node-service), fix NODE_SERVICE_URL, or set HARNESS_NODES_MODE=local to run the "
-            "harness nodes in the adapter instead."
+            "Start it (docker compose up node-service) or fix NODE_SERVICE_URL."
         ) from exc
     if status != 200 or not isinstance(answer, dict) or answer.get("status") != "ok":
         raise HarnessServiceError(f"{what}: the node service gave an answer that cannot be used (HTTP {status})")

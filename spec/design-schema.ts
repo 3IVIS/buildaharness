@@ -520,7 +520,8 @@ const AppStep = z
 /**
  * An action whose body is written by hand. The design says what it is called, what it takes and what it gives; the generator writes
  * a stub (`src/actions/<name>.ts`) that the person fills in, wires it into the app and the command line like any action, and never
- * overwrites that file. Refused by exports: an export is made from the design alone and would lack the body.
+ * overwrites that file. With `fn` the body is a function of an app module (the generator calls it; an export copies the module and runs it as a
+ * code step). Without `fn` it is refused by exports: an export is made from the design alone and would lack the body.
  */
 const CustomAction = z
   .object({
@@ -533,6 +534,12 @@ const CustomAction = z
       .enum(['text_create', 'text_save', 'text_undo', 'text_versions', 'text_comment', 'text_comments', 'claim_add', 'claim_check', 'text_suggest', 'text_accept', 'text_reject', 'text_section_versions', 'text_section_undo'])
       .optional()
       .describe('The generator writes the body over the design\'s `texts` (and `claims`): text_create (title, markdown: gives id), text_save (article, markdown, label?: gives version), text_undo (article: gives version, 0 when there is nothing earlier), text_versions and text_comments (article: give lines), text_comment (article, quote, text: gives id), claim_add (article, claim, passage: gives id), claim_check (article: gives lines), text_suggest (article, instruction: gives id of the suggestion the model proposed; needs `ask_and_apply.system`; nothing changes until text_accept), text_accept and text_reject (article, suggestion: give status), text_section_versions (article, heading: gives lines) and text_section_undo (article, heading: gives version, 0 when nothing earlier; both need `texts.versions: per_section`). `article` is the input name unless `texts.name` says another. The action is then not yours to write.'),
+    fn: z
+      .object({ module: Ident.describe('An app module of `app_modules`.'), export: z.string().min(1).describe('One of the module\'s declared exports.') })
+      .strict()
+      .optional()
+      .describe('The action\'s body is this function of an app module: `(input) => output` (it may be async), over the declared `input` and `output`. The generator calls it from the action; an export runs it as a code step and copies the module. Not with `body`.'),
+    effect: z.enum(['none', 'read', 'reversible', 'irreversible']).optional().describe('With `fn`: what the function does to the world, as the nodes declare it. Default `irreversible`, which an export holds for approval before every run.'),
   })
   .strict()
 
@@ -581,7 +588,7 @@ const RecordOp = z
   })
   .strict()
 
-/** A hand-written module of the app, declared so that a design can refer to what it exports. Refused by exports. */
+/** A hand-written module of the app, declared so that a design can refer to what it exports. An export carries it only for a custom action's `fn`. */
 const AppModule = z
   .object({
     path: z.string().min(1).describe('Relative to the project, ending `.ts` (`src/app/article-ops.ts`). The generator never writes it.'),

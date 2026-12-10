@@ -3,6 +3,7 @@ import {
   type ActionContext, type BulkPreview, type EmailChange, type MailAction, type UndoResult,
 } from './mail-change'
 import type { Account, Folder } from './model'
+import { folderExcluded } from './privacy'
 
 /** The action context with a cache that can list an account's folders (the app's `EmailCache` can). */
 export interface OrganiseActionContext extends ActionContext {
@@ -126,7 +127,9 @@ const err = (gate: OrganiseGate, text: string): OrganiseResult => ({ status: 'er
 async function folderByRef(d: OrganiseDeps, ref: unknown): Promise<Folder | undefined> {
   if (typeof ref !== 'string' || !ref.trim()) return undefined
   const folders = await d.action.cache.getFolders(d.account.id)
-  return folders.find((f) => f.id === ref) ?? folders.find((f) => f.name.toLowerCase() === ref.trim().toLowerCase())
+  // An excluded folder is not found: its name must not be confirmed to a model, and nothing is filed into it.
+  const open = folders.filter((f) => !folderExcluded(d.account.excludedFolders, f))
+  return open.find((f) => f.id === ref) ?? open.find((f) => f.name.toLowerCase() === ref.trim().toLowerCase())
 }
 
 function idsOf(args: Record<string, unknown>): string[] {
@@ -143,7 +146,7 @@ export async function runMailOrganiseTool(name: string, args: Record<string, unk
 
   let change: EmailChange
   let snoozeUntil: string | undefined
-  const folders = await d.action.cache.getFolders(d.account.id)
+  const folders = (await d.action.cache.getFolders(d.account.id)).filter((x) => !folderExcluded(d.account.excludedFolders, x))
   switch (name) {
     case 'mail_move': case 'mail_label': {
       const f = await folderByRef(d, args.folder)

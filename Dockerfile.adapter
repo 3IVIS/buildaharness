@@ -27,7 +27,7 @@ ENV BUILDAHARNESS_COMPILER=/opt/buildaharness/compile.mjs
 
 # Copy source after deps so code changes don't bust the pip cache layer
 COPY adapter/ .
-# What compiled flows import in harness_nodes 'service' mode (standard library only); found through BUILDAHARNESS_HARNESS_CLIENT_DIR
+# What compiled flows import in a flow with harness nodes (standard library only); found through BUILDAHARNESS_HARNESS_CLIENT_DIR
 COPY packages/compiler/python/buildaharness_harness_client.py /opt/buildaharness/harness-client/
 ENV BUILDAHARNESS_HARNESS_CLIENT_DIR=/opt/buildaharness/harness-client
 

@@ -464,10 +464,8 @@ const turnIntentSystemPrompt = (): string => {
  * UNKNOWN risk requiring approval / not trivial / no decomposition / no abandon / no template
  * match / no stated fact — i.e. "do the careful thing" (run the full harness, require approval
  * rather than guessing LOW, don't auto-abandon, return no stated facts when the call failed).
- * Per-task riskLevel (Phase 1 of the internal plan) is this call's
- * LLM-backed backstop for what used to be a pure-lexical, no-fallback judgment —
- * risk-classifier.ts's standalone per-task classifyRisk — which stays as the free, zero-latency
- * first check; this call is only trusted when it finds nothing (see assistant.ts's call site).
+ * Per-task riskLevel is this call's judgment; the keyword classifier that used to be the first check was removed
+ * 2026-12-09 (a plan step saved without a risk level is HIGH, see task-mapping.ts).
  * statesDurableFacts (Phase 1 of
  * the internal plan) is, as of that plan, the
  * *primary* fact-extraction path rather than a fallback — see that plan for how memory-service.ts

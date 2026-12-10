@@ -12,6 +12,7 @@ import { writeExport } from './write.js'
 const USAGE = `buildaharness-export <design.json> --runtime <name> --out <dir> [--only a,b]
 
 Writes a framework export from an app design file (<id>.app.json): one flow per action, compiled for the framework, and the steps they call.
+A custom action with "fn" is exported with its module, read from the app project (the folder above design/, or the design's own folder).
 
   -r, --runtime <name>  ${EXPORT_RUNTIMES.join(' | ')}
   -o, --out <dir>       where to write it: a new or empty folder. Nothing is ever overwritten.

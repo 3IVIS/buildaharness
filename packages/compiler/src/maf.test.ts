@@ -1140,14 +1140,14 @@ const CASES: Case[] = [
       }
     },
     "contains": [
-      "        _ev_reliability = 'LOW'",
-      "        _enabled_layers = {'b', 'a'}",
-      "        _enabled_layers = set()",
-      "            _harness_state.process_concept_id = ''",
-      "# \u2500\u2500\u2500 Harness state \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
+      "{'source_tool': 'web', 'reliability_override': 'LOW'}",
+      "{'enabled_layers': ['b', 'a', 'b']}",
+      "{'enabled_layers': []}",
+      "{'read_only': True}",
+      "# \u2500\u2500\u2500 Harness state (node service)"
     ],
     "warnings": [],
-    "sha256": "bb08716a4ab1a1ab8e63f8192960f9e5887bae54601c53901ded1326e61d253e"
+    "sha256": "aba2dbfadf7628394b473595cd8f4eefcdec4ded68d6dbec249a967efa185b2f"
   },
   {
     "name": "names that exist on every JavaScript object",

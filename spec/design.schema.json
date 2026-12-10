@@ -8988,6 +8988,37 @@
                   "text_section_undo"
                 ],
                 "description": "The generator writes the body over the design's `texts` (and `claims`): text_create (title, markdown: gives id), text_save (article, markdown, label?: gives version), text_undo (article: gives version, 0 when there is nothing earlier), text_versions and text_comments (article: give lines), text_comment (article, quote, text: gives id), claim_add (article, claim, passage: gives id), claim_check (article: gives lines), text_suggest (article, instruction: gives id of the suggestion the model proposed; needs `ask_and_apply.system`; nothing changes until text_accept), text_accept and text_reject (article, suggestion: give status), text_section_versions (article, heading: gives lines) and text_section_undo (article, heading: gives version, 0 when nothing earlier; both need `texts.versions: per_section`). `article` is the input name unless `texts.name` says another. The action is then not yours to write."
+              },
+              "fn": {
+                "type": "object",
+                "properties": {
+                  "module": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "An app module of `app_modules`."
+                  },
+                  "export": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "One of the module's declared exports."
+                  }
+                },
+                "required": [
+                  "module",
+                  "export"
+                ],
+                "additionalProperties": false,
+                "description": "The action's body is this function of an app module: `(input) => output` (it may be async), over the declared `input` and `output`. The generator calls it from the action; an export runs it as a code step and copies the module. Not with `body`."
+              },
+              "effect": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "read",
+                  "reversible",
+                  "irreversible"
+                ],
+                "description": "With `fn`: what the function does to the world, as the nodes declare it. Default `irreversible`, which an export holds for approval before every run."
               }
             },
             "required": [

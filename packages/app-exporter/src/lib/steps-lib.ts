@@ -117,6 +117,23 @@ export interface StepsUndo {
   of: string
 }
 
+/** One scalar property of a custom action's input or output, as the design declares it. */
+export interface StepsCustomProperty {
+  type: 'string' | 'boolean' | 'number' | 'integer'
+  enum?: string[]
+}
+
+/** A custom action: a hand-written function of an app module, run as one code step. `module` and `export` say where the host finds it. */
+export interface StepsCustom {
+  description: string
+  module: string
+  export: string
+  /** What the function does to the world; `irreversible` (the default) holds every run for approval. */
+  effect: 'none' | 'read' | 'reversible' | 'irreversible'
+  input: { properties: Record<string, StepsCustomProperty>; required: string[] }
+  output: { properties: Record<string, StepsCustomProperty>; required: string[] }
+}
+
 export interface StepsDesign {
   appId: string
   /** The environment variable that holds the folder the app keeps its records in; default `./.<appId>-data`. */
@@ -126,6 +143,8 @@ export interface StepsDesign {
   decisions: Record<string, StepsMove | StepsUndo>
   /** Report files, by `<action>.<node>`. Left out when the design has none. */
   reports?: Record<string, StepsReport>
+  /** Custom actions that name a function (`custom_actions.<name>.fn`), by action name. Left out when the design has none. */
+  custom?: Record<string, StepsCustom>
   support: { langgraph: 'partial' | 'full' | 'missing'; crewai: 'partial' | 'full' | 'missing'; mastra: 'partial' | 'full' | 'missing'; microsoft_agent_framework: 'partial' | 'full' | 'missing' }
 }
 
@@ -144,6 +163,8 @@ export const stepIds = {
   apply: (app: string, decision: string): string => `${app}.${decision}.apply`,
   /** `key` is `<action>.<node>` of the design's step that writes the report. */
   reportFile: (app: string, key: string): string => `${app}.report_file.${key}`,
+  /** `name` is the custom action's name. */
+  custom: (app: string, name: string): string => `${app}.custom.${name}`,
 }
 
 // ---------------------------------------------------------------------------
@@ -328,7 +349,22 @@ export interface StepNode {
   readonly ref: string
 }
 
-export function createSteps(design: StepsDesign): StepNode[] {
+/** The function of a custom action as the host supplies it: `(input) => output`, sync or async. */
+export type CustomFunction = (input: Record<string, unknown>) => unknown
+
+const customScalar = (p: StepsCustomProperty): z.ZodTypeAny => {
+  if (p.enum) return z.enum(p.enum as [string, ...string[]])
+  // a whole number is a `number` here: the flow's state has no integer type, and a step whose input type differs from its wiring is refused
+  return p.type === 'integer' || p.type === 'number' ? z.number() : p.type === 'boolean' ? z.boolean() : z.string()
+}
+const customObject = (o: StepsCustom['input']): z.ZodObject<Record<string, z.ZodTypeAny>> =>
+  z.object(Object.fromEntries(Object.entries(o.properties).map(([k, p]) => [k, o.required.includes(k) ? customScalar(p) : customScalar(p).optional()])))
+
+/**
+ * Every step of the design as registered nodes. `functions` are the hand-written functions of the custom actions, by action name (the
+ * host imports them from the copied modules); the exporter itself passes none, because describing a node does not run it.
+ */
+export function createSteps(design: StepsDesign, functions: Record<string, CustomFunction> = {}): StepNode[] {
   const app = design.appId
   const c = common(design)
   const nodes: StepNode[] = []
@@ -550,6 +586,29 @@ export function createSteps(design: StepsDesign): StepNode[] {
             ...(r.itemsField !== undefined ? { itemsField: r.itemsField } : {}),
           })
           return result
+        },
+      }),
+    )
+  }
+
+  for (const [name, a] of Object.entries(design.custom ?? {})) {
+    nodes.push(
+      defineNode({
+        ...c,
+        id: stepIds.custom(app, name),
+        description: `${a.description} A hand-written function (${a.export} of ${a.module}); its effects are the ones the design declares (${a.effect}).`,
+        kind: 'code',
+        effects: { level: a.effect, network: [], storage: a.effect === 'none' ? [] : ['whatever the hand-written function touches'] },
+        approval: a.effect === 'irreversible' ? 'required' : 'none',
+        budget: { modelCalls: 0, timeMs: 300_000 },
+        input: customObject(a.input),
+        output: customObject(a.output),
+        failure: 'closed',
+        ports: [],
+        run: async (input: Record<string, unknown>) => {
+          const fn = functions[name]
+          if (!fn) throw new Error(`The function ${a.export} of ${a.module} is not available here: the host supplies it`)
+          return (await fn(input)) as Record<string, unknown>
         },
       }),
     )

@@ -51,37 +51,40 @@ const worldModel = () => harnessSpec('world_model', { display_mode: 'summary', m
 const PYTHON = [
   {
     runtime: 'LangGraph', compile: compileLangGraph, unit: ['def node_wm_1('],
-    setup: "_harness_state = harness_state(state.get('_harness_run', ''))",
-    nodeMark: (_type: string) => '# Write back mutated harness structures',
+    setup: 'def _harness_start(state) -> dict:',
+    nodeMark: (_type: string) => '_hn = _harness_node(',
   },
   {
     runtime: 'CrewAI', compile: compileCrewAI, unit: ['task_wm_1', 'Task('],
-    setup: '_harness_latest = _build_harness_run_state(',
-    // control_state is carried out in Python; the other harness nodes are tasks for a model
-    nodeMark: (type: string) => (type === 'control_state' ? '# Write back mutated harness structures' : `Harness ${type} node executed`),
+    setup: 'def _new_harness_state():',
+    // control_state is carried out in Python (a call to the service); the other harness nodes are tasks for a model
+    nodeMark: (type: string) => (type === 'control_state' ? '_hn = _harness_node(' : `Harness ${type} node executed`),
   },
   {
     runtime: 'Microsoft Agent Framework', compile: compileMaf, unit: ['wm_1'],
-    setup: '_harness_state = harness_state()',
-    nodeMark: (_type: string) => '# Write back mutated harness structures',
+    setup: 'def _harness_run_of_flow() -> str:',
+    nodeMark: (_type: string) => '_hn = _harness_node(',
   },
 ]
 
 describe.each(PYTHON)('$runtime harness flows', ({ compile, unit, setup, nodeMark }) => {
-  it('sets up the run harness state and gives the harness node its own unit', () => {
+  it('sets up the run through the node service client and gives the harness node its own unit', () => {
     const code = compile(worldModel()).code
-    for (const expected of ['_build_harness_run_state', setup, ...unit]) expect(code).toContain(expected)
+    expect(code).toContain('from buildaharness_harness_client import')
+    expect(code).not.toContain('from harness.')
+    for (const expected of [setup, ...unit]) expect(code).toContain(expected)
   })
 
   it('adds no harness code to a flow without harness nodes', () => {
     const code = compile(plainSpec()).code
     expect(code).not.toContain('_harness_state')
     expect(code).not.toContain('HarnessRunState')
+    expect(code).not.toContain('buildaharness_harness_client')
   })
 
   it.each(NODE_TYPES)('compiles a %s node as a harness node', (type, config) => {
     const code = compile(harnessSpec(type, config, `node-${type}`)).code
-    expect(code).toContain('_harness_state')
+    expect(code).toContain('buildaharness_harness_client')
     expect(code).toContain(nodeMark(type))
   })
 })

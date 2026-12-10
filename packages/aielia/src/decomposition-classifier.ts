@@ -128,20 +128,12 @@ function isFactThenSingleReminder(trimmed: string): boolean {
 /**
  * True if `message` looks like an enumeration of multiple distinct items — the strong signals
  * above (sequencing markers, comma/semicolon/numbered lists), deliberately WITHOUT a word-count
- * fallback: a single long reminder isn't multiple reminders just because it's wordy. Used by
- * risk-classifier.ts to gate bulk reminder creation on confirmation instead of letting the model
- * silently create several reminders in one turn.
+ * fallback: a single long reminder isn't multiple reminders just because it's wordy. 
  */
 export function looksLikeEnumeratedItems(message: string): boolean {
   // lexicalMode: with the enumeration family off this decomposition heuristic reports nothing and
-  // only the LLM's own `decomposedTasks` split applies. The bulk-reminder safety gate uses the
-  // un-gated `looksLikeEnumeratedItemsLexical` below, so turning this family off never removes it.
+  // only the LLM's own `decomposedTasks` split applies.
   if (!lexicalActive('enumeration')) return false
-  return looksLikeEnumeratedItemsLexical(message)
-}
-
-/** The raw lexical enumeration check, used inside `classifyRisk`'s bulk-reminder gate — which is itself switched by lexicalMode's `risk` family. */
-export function looksLikeEnumeratedItemsLexical(message: string): boolean {
   const trimmed = message.trim()
   if (isFactThenSingleReminder(trimmed)) return false
   return testAny(SEQUENCING_MARKERS, trimmed) || isEnumeratedListShape(trimmed) || testAny(SEMICOLON_LIST_MARKER, trimmed) || hasNumberedList(trimmed)

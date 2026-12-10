@@ -45,7 +45,7 @@ export const CLAIMS = [
     expected: true,
     resolve: () =>
       fileHas('packages/harness/src/nodes/resolve-control-state.ts', /export function resolveControlState\b/) &&
-      fileHas('adapter/harness/control_state.py', /\bCAUTION_THRESHOLD\b|\bBLOCKED\b/),
+      fileHas('packages/harness/src/nodes/resolve-control-state.ts', /\bCAUTION_THRESHOLD\b|\bBLOCKED\b/),
   },
   {
     id: 'reviewer_pass',
@@ -162,7 +162,7 @@ export const CLAIMS = [
     description: 'The Control State resolver applies five tiers in strict order (the NORMAL / CAUTIOUS / BLOCKED reading is derived from split fields).',
     expected: true,
     resolve: () =>
-      fileHas('adapter/harness/control_state.py', /five tiers/i) &&
+      fileHas('packages/harness/src/nodes/resolve-control-state.ts', /TIER 5: NORMAL/) &&
       fileHas('packages/harness/src/state/control-state.ts', /NORMAL' \| 'CAUTIOUS' \| 'BLOCKED'/),
   },
   {

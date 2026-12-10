@@ -10,6 +10,12 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ### Added — the app design file
 
+- `custom_actions.<name>.fn` (`{ module, export }`) and `custom_actions.<name>.effect` (`none | read | reversible | irreversible`, default `irreversible`): the action's
+  body is a function of an `app_modules` entry, `(input) => output` (sync or async), over the declared `input` and `output`. The validator refuses an unknown
+  module or undeclared export, `fn` with `body`, and `effect` without `fn`. The generator calls the function from the action and writes a stub of the module
+  (yours, never overwritten) when it calls one. Exports now carry a custom action with `fn` as one code step and copy its module (the exporter is given the
+  source); they still refuse a custom action without `fn`, a generated `body`, and an `app_modules` entry that no `fn` calls. Optional and additive.
+
 - `record_ops.<name>.cases` (`[{ name, record, args?, result?, saved?, error? }]`): declared cases of an operation, in the record's stored form. The
   generator writes `test/record-ops.test.ts` from them (each case run over an in-memory record store with the clock at 2026-01-01T00:00:00.000Z; `saved`
   is the record kept afterwards, `null` for nothing saved; `error` a refusal) and, for every operation, a check that a missing record is refused and

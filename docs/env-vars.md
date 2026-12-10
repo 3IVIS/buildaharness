@@ -38,7 +38,6 @@ These are generated with `openssl` and written to `.env` on first run. They must
 | `MASTRA_RUNNER_API_KEY` | `openssl rand -base64 32` | Shared secret between the adapter and the Mastra Node.js sidecar. Empty = no auth (dev-only, warns on check). |
 | `BRIDGE_API_KEY` | `openssl rand -base64 32` | Shared by the adapter and the Mastra runner for the runner's calls back into the adapter (`fn_ref`, flow memory). Unset: those calls are refused. |
 | `NODE_SERVICE_SECRET` | `openssl rand -base64 32` (`setup-env.sh` writes it) | Bearer secret of the node service (part of a plain `docker compose up`), 16 characters or more. Every request must carry it. See `docs/node-service-harness-api.md`. |
-| `HARNESS_NODES_MODE` | `auto` (default), `service` or `local` | Where the harness canvas nodes of LangGraph, CrewAI and Microsoft Agent Framework flows run in the adapter. `auto`, decided per flow: the node service when `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET` are both set and the flow compiles in service mode (a flow with a non-string `harness_meta.input_key` stays local, with a log line; the process helpers are served), else the in-process Python `harness` package with one warning. `service`: always the node service (a run fails at its first harness node if it is not configured or reachable). `local`: always in process (the rollback). A `POST /run` or `POST /compile` body can set `harness_nodes` for one request; the variable is the default. A paused job keeps the mode it resolved. Mastra ignores it. The compiler library's own default stays `local`. Differences from local: `docs/service-mode-differences.md`. |
 | `NODE_SERVICE_URL` | `http://node-service:8790` (`setup-env.sh` writes it) | Address of the node service, read by the adapter and by compiled service-mode flows. With `NODE_SERVICE_SECRET` it is what makes `auto` choose the service. |
 | `NODE_SERVICE_MODEL_URL` | `http://litellm:4000` (compose) | OpenAI-compatible base URL the node service asks for belief inference (`infer_beliefs`). Unset: no beliefs are inferred. |
 | `NODE_SERVICE_MODEL_KEY` | `LITELLM_MASTER_KEY` (compose) | Bearer key for that endpoint. |
@@ -117,9 +116,9 @@ Set these in `.env` to override defaults. All are optional.
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | — | Langfuse API keys used by the adapter for tracing (see the secrets table above). |
 | `LANGFUSE_PUBLIC_URL` | `http://localhost:3001` | Browser-reachable Langfuse URL used in trace links. (`LANGFUSE_BASE_URL`/`LANGFUSE_HOST` are set to the internal `http://langfuse:3000` by `docker-compose.yml`.) |
 | `AGENT_MEMORY_WRITE_MODE` | _(empty)_ | Write mode for the agent-memory REST surface: read by the memory service (`packages/memory-service`); the `AUDIT_MEMORY_*` flags that gate it are read there too and default OFF. |
-| `HARNESS_TRAJECTORY_SUPERVISOR` | off | Truthy (`1`/`true`/`yes`/`on`/`enabled`) enables the stall-edge Trajectory Supervisor in the Python harness. |
-| `HARNESS_ASK_QUESTION` | off | Global switch for the generic ask-question mechanism (`adapter/harness/ask_question.py`). |
-| `STALL_WINDOW` / `MAX_SWITCHES` / `RECURRENCE_THRESHOLD` / `OSCILLATION_WINDOW` | `5` / `3` / `3` / `6` | Harness progress-detection tuning (`adapter/harness/progress.py`): steps without completion before a stall, strategy switches before a loop, same-failure repeats before recurrence, and the risk-oscillation window. |
+| `HARNESS_TRAJECTORY_SUPERVISOR` | off | Truthy (`1`/`true`/`yes`/`on`/`enabled`) enables the stall-edge Trajectory Supervisor (the TypeScript harness; the Python harness is deleted). |
+| `HARNESS_ASK_QUESTION` | off | Global switch for the generic ask-question mechanism (`packages/harness/src/ask-question.ts`). |
+| `STALL_WINDOW` / `MAX_SWITCHES` / `RECURRENCE_THRESHOLD` / `OSCILLATION_WINDOW` | `5` / `3` / `3` / `6` | Harness progress-detection tuning (read by the TypeScript harness, `packages/aielia/src/harness-bridge.ts`): steps without completion before a stall, strategy switches before a loop, same-failure repeats before recurrence, and the risk-oscillation window. |
 
 ---
 
