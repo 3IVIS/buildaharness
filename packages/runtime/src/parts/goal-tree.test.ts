@@ -79,7 +79,8 @@ describe('goal tree part', () => {
     expect(r.threads[0].tasks.map((t) => t.status)).toEqual(['PENDING', 'COMPLETE'])
     r = syncThreadFromTaskGraph(r, id, [{ id: 't1', status: 'COMPLETE' }])
     expect(r.threads[0].status).toBe('DONE')
-    expect(syncThreadFromTaskGraph(r, 'gone', [])).toEqual(r)
+    // the record's own stamp moves with the clock (millisecond ISO time): only the threads must stay as they were
+    expect(syncThreadFromTaskGraph(r, 'gone', []).threads).toEqual(r.threads)
   })
 
   it('de-duplicates suggestions and drops session-only ones', () => {
