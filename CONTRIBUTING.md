@@ -2,26 +2,19 @@
 
 ## Current state
 
-v0.8.0 — fully implemented. All four adapter runtimes are executable. Full 11-layer harness architecture is in place.
+v0.8.0, public alpha. The repository holds the shared libraries, the apps built from them and the workflow platform:
 
-**What's shipped:**
-- FlowSpec schema v1.0.0, 27 canvas node types (14 base + 13 harness), 5 reference flows, ADR-001 closed
-- XYFlow canvas, LangGraph + CrewAI + Mastra + MAF adapters, auth, Langfuse, execution, HITL
-- Observability stack (ClickHouse + Redis + Langfuse), OTel traces, token counts
-- Team RBAC, JWT revocation, offline/online eval, prompt versioning, A2A, deploy, marketplace
-- SSO/OIDC + SCIM, Helm chart, Yjs real-time collab, `@buildaharness/canvas` package
-- Full harness architecture: 11-layer reasoning and control system, harness tests (P0–P11, P-PC, integration, E2E, invariants)
-- **Aielia** — an everyday assistant running the full harness client-side every turn (`@buildaharness/aielia`), with a CLI, a browser build (`@buildaharness/chat-ui`), and a native desktop app (`@buildaharness/desktop`)
-- npm packages: `@buildaharness/harness`, `@buildaharness/runtime`, `@buildaharness/react`, `@buildaharness/canvas`, `@buildaharness/aielia`, `@buildaharness/proxy`
+- **Libraries** — `@buildaharness/harness`, `runtime`, `app-node`, `flow-spec`, `react`, `canvas`, `proxy`, and the app tools `app-generator` and `app-exporter`
+- **Apps** — Aielia (`@buildaharness/aielia`: Chat, Write and, in development, Email), with a CLI, a browser build (`packages/chat-ui`) and a desktop app (`packages/desktop`)
+- **Platform** — FlowSpec v1.0.0 with 29 node types (16 execution + 13 harness), the canvas, the LangGraph, CrewAI, Mastra and MS Agent Framework compilers, the adapter API (auth, runs, HITL, deploy, marketplace, eval), the node service, Langfuse tracing, Helm chart and Yjs collaboration
 
-**Not in this repo:** a few pieces referenced in internal docs are maintained in a private overlay
-and aren't part of this public clone — most visibly the planner agent's Python
-implementation and canonical plan templates, and a deeper pseudo-code/state-model architecture
-write-up (the public [docs/architecture.md](docs/architecture.md) covers the same system at a level
-intended for external contributors). `packages/aielia`'s TypeScript plan templates are self-contained
-and don't need the private copies to build or run. Optional extension points — a plugin manifest for
-the adapter, an `overlay/` directory of extra example flows, a Compose override, and hook directories
-for the setup and stats scripts — are picked up when present; a plain clone has none of them.
+The documentation index is [docs/README.md](docs/README.md).
+
+**Not in this repo:** a few things referenced in internal docs are maintained in a private overlay and are not part of
+this public clone, for example a deeper architecture write-up (the public [docs/architecture.md](docs/architecture.md)
+covers the same system for contributors). Optional extension points — a plugin manifest for the adapter, an `overlay/`
+directory of extra example flows, a Compose override, and hook directories for the setup and stats scripts — are picked
+up when present; a plain clone has none of them.
 
 ---
 
@@ -39,7 +32,7 @@ Significant design decisions are recorded as ADRs and referenced throughout the 
 
 **Adapter runtime feedback** — if you use LangGraph, CrewAI, Mastra, or MAF seriously, tell us where the adapter generates wrong or unidiomatic code. Open an `[adapter]` issue with the spec JSON, generated output, and the correct output.
 
-**New node types** — what flow pattern can't you express with the 14 existing types? Open a `[node-type]` issue with a concrete use case, proposed schema shape, and per-adapter mapping for all four runtimes.
+**New node types** — what flow pattern can't you express with the existing 29 types? Open a `[node-type]` issue with a concrete use case, proposed schema shape, and per-adapter mapping for all four runtimes.
 
 **Community components** — publish tool wrappers to the marketplace via `POST /marketplace`. Especially needed: database connectors, cloud API wrappers, data transformation tools. See [Publishing a marketplace component](#publishing-a-marketplace-component).
 
@@ -280,7 +273,7 @@ code, not a second copy.
 - **Adding a setting that an environment variable can pin:** one entry in `ENV_KEYS` (`config-keys.ts`), read by both
   the CLI (`ASSISTANT_*`) and the Vite build (`VITE_ASSISTANT_*`), plus the key in `CONFIG_KEYS` and the type.
 - **When two copies already exist:** do not just keep one. Read both, list every difference, take the best as the base
-  and fold in what the other does better, and record it. See `plans/surface_unification_plan.html`, section 1.
+  and fold in what the other does better, and record it in the pull request.
 
 If you touch a counted number quoted in `README.md` / `README_CN.md` / `docs/`,
 run `node scripts/gen-stats.mjs` (CI runs `--check`).
@@ -360,7 +353,7 @@ Example flows live in `flows/`. A valid flow must:
 - Pass validation against `spec/schema.json`
 - Include `position` coordinates on all nodes
 - Have a `description` field
-- Exercise at least one feature not covered by the existing five flows
+- Exercise at least one feature not covered by the flows already there
 - Follow naming: `NN-descriptive-name.json`
 
 ---

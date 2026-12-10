@@ -192,54 +192,24 @@ state and compares the result, the flow-state update, the values the node leaves
 may change. The fixtures are FROZEN (2026-12-10: the Python code that captured them is deleted; see `fixtures/canvas-nodes/README.md`). Known differences: layer `detail` text of the verification gate (not compared), and
 `float` values that are whole numbers print as integers when a dict or list tool output is turned into text.
 
-## Relationship to the Python harness (deleted 2026-12-10)
+## History: the Python harness
 
-> The Python harness (`adapter/harness/`) no longer exists: local mode was retired and the private planner, `loop.py`,
-> `policy.py` and every module only they kept were deleted (only `langfuse_tracing.py` is left). This package is the
-> harness. The text below describes how the two were kept equivalent; `scripts/harness-conformance/check-goldens.mjs`
-> still checks this package against the last Python output (frozen goldens), and `spec/gen-harness-core.mjs` now writes
-> only this package's `src/_core-generated.ts`.
+A Python implementation was the reference until 2026-12-10, when it was deleted with local mode.
+`scripts/harness-conformance/check-goldens.mjs` still checks this package against its last output (frozen goldens).
 
-State shapes are mirrored 1:1 (all 13 structures round-trip via
-`toJSON()`/`fromJSON()`, matching Python's `to_dict()`/`from_dict()`). Storage
-is not mirrored 1:1 by design — Python's `state_store.py` and
-`experience_store.py` are Postgres-backed because the Python harness runs
-server-side; this package stays storage-agnostic so it can run fully
-client-side. The one thing that *is* now equivalent in capability (not
-implementation) is pause/resume: Python gets it from an async graph runtime
-with DB-backed checkpoints, this package gets it from the async-generator
-`HarnessRuntime` described above.
+State shapes round-trip through `toJSON()`/`fromJSON()` (all 13 structures). Storage is the host's: this package stays
+storage-agnostic so it can run fully client-side, and pause/resume comes from the async-generator `HarnessRuntime`
+described above.
 
-**Shared semantic core.** The pure-data constants both languages' resolvers
-read — `CRITICAL_THRESHOLD`/`CAUTION_THRESHOLD`, the recovery-dependency
-tables, `LAYER_TIER` — are generated from one file, `spec/harness-core.json`,
-by `spec/gen-harness-core.mjs`, into this package's `src/_core-generated.ts` (and, until
-2026-12-10, `adapter/harness/_core_generated.py`). Neither generated file is
-hand-edited (each is stamped "DO NOT EDIT" at the top); CI fails if either is
-stale relative to the source. The `~150`-line resolver *algorithm*
-(`resolve-control-state.ts` here, `control_state.py` in Python) is still
-hand-mirrored, not generated — the conformance run
-(`scripts/harness-conformance/`, 53 resolver fixtures + committed goldens)
-found the two implementations already byte-identical, so generating the
-algorithm too would solve a problem that doesn't exist. That fixture suite is
-the actual equivalence contract, run against both interpreters on every PR; it
-replaced an earlier field-by-field sync-checking script. See ADR-004 (shared
-semantic core).
+**Shared constants.** `CRITICAL_THRESHOLD`/`CAUTION_THRESHOLD`, the recovery-dependency tables and `LAYER_TIER` are
+generated from `spec/harness-core.json` by `spec/gen-harness-core.mjs` into `src/_core-generated.ts` (stamped "DO NOT
+EDIT"); CI fails if it is stale. See ADR-004 (shared semantic core).
 
-**Verification's validator-list model.** `verify.ts` (mirroring Python's
-`verification.py`) is a typed list of validators, each classified into one of
-three epistemic tiers via the shared `LAYER_TIER` map — `mechanical` (a real
-subprocess-backed check, e.g. syntax/unit tests), `environmental` (a real
-state inspection, e.g. consistency), or `model` (an LLM judgment). A `model`
-tier result is never counted as independent confirmation of a `mechanical`
-one — `VerificationResult.critical_failure_tiers` names which tiers
-contributed a FAIL, and a structural check enforces it's non-empty if and
-only if `has_critical_failure` is true. `verify()` has its own TS/Python
-conformance pair (`compare-verify.mjs`, 25 fixtures) comparing the per-layer
-status projection; it surfaced that `output_contract_partial` inspects
-different contract fields on each runtime (TS `required_sections` vs Python
-`required_interface_fields`), now a tracked discrepancy rather than an
-invisible one.
+**Verification's validator-list model.** `verify.ts` is a typed list of validators, each in one of three epistemic tiers
+from `LAYER_TIER`: `mechanical` (a real subprocess-backed check, such as syntax or unit tests), `environmental` (real
+state inspection, such as consistency) or `model` (a model's judgement). A `model` result is never counted as independent
+confirmation of a `mechanical` one: `VerificationResult.critical_failure_tiers` names which tiers contributed a FAIL, and
+a structural check enforces that it is non-empty exactly when `has_critical_failure` is true.
 
 ## Release notes
 

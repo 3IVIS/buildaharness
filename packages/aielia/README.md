@@ -514,20 +514,19 @@ without ever exposing the filesystem or shell.
 
 ## Batch research budget
 
-> Batch research starts only when the app passes a `batchListReader` (a function that reads a list of lookup targets out of a message). No
-> word list ships with this package (removed 2026-12-09), so no surface starts it.
+> **Off by default.** Turn it on with the `batch_research` layer setting or `AUDIT_BATCH_RESEARCH=1`. Real-model
+> recall of the detection has not been measured.
 
 The flat `maxSteps` cap that governs an ordinary chat turn (see below) doesn't
 know the difference between a one-question turn and a turn asking for the same
 lookup across many items — a 7-item batch and a 1-item question get the same
-budget. When `webTools` is configured, a message is *also* checked against
-`detectHomogeneousBatchList` (`batch-list-detector.ts`) before the flat loop
-starts: a syntactically explicit list — newline/bullet/numbered lines, ≥3
-qualifying entries, name-shaped content (a capitalization-ratio heuristic, not
-an LLM call) — routes the turn through a separate, self-calibrating budget
-instead. Anything else (open-ended discovery, free-text comma-enumeration, a
-list already mid-`HarnessRuntime` plan run) falls straight through to the flat
-loop, unchanged.
+budget. With batch research on and `webTools` configured, the turn classifier
+also reports which lookup targets the user listed (`batchItems`).
+`readBatchRequest` (`batch-request.ts`) keeps only items copied from the message,
+needs at least 3, and routes the turn through a separate, self-calibrating
+budget. No word list or text heuristic decides it. Anything else (open-ended
+discovery, a list already mid-`HarnessRuntime` plan run) falls straight through
+to the flat loop, unchanged.
 
 Once triggered, `runBatchToolLoop` resolves each item in **its own bounded
 sub-loop**, never a shared pool:
@@ -909,7 +908,7 @@ ignored. Untrusted content (web results, shell output) is always wrapped in the 
 (`AUDIT_LLM_INJECTION_DETECT`, default on) judges every tool output. What the lexical families used to do, and what happens now: facts come only from
 the classifier; `create_reminder` always creates; "skip that step" and "cancel the plan" are read by the classifier or done with `/new` and the
 approval buttons; plan templates are chosen by the classifier; the single-task reframe call is gone; a batch dead end is only the search tool's own
-"No results found." The harness package keeps its own default-off lexical checks (see its README).
+"No results found." The harness package holds none either (see its README).
 
 ## REPL commands
 
@@ -950,6 +949,7 @@ ends the session.
 | `/plan sketch <request>` | One-shot, advisory plan sketch: no plan record, nothing staged, cannot execute |
 | `/goals` | Review every known goal thread this session: status, tasks and visibility (freshly computed, carried over, done, suggested) |
 | `/plan graph [thread-id]` | Draw the active plan as a read-only dependency graph (needs `planGraphMode` enabled; full-screen pane in the terminal UI with arrows/Tab/Enter/q, one static render in the plain REPL). Glyphs, mapping and keys: `docs/plan-visualization.md` |
+| `/email <review\|catchup\|spam\|todo\|reply\|file\|rules\|undo>` | Work with mail. In the CLI this runs a sample mailbox over a fake provider: no real account can be connected from the CLI yet, and nothing leaves the machine |
 | `/checkpoint [clear]` | Inspect a stuck in-progress harness checkpoint (step, node, failed-resume count so far), or `/checkpoint clear` to discard it — see "Recovering a stuck checkpoint" above. Scoped to just the checkpoint: unlike `/clear`, transcript/facts/plan are untouched |
 
 ### `/cost` and real vs. estimated dollar figures
