@@ -1,10 +1,11 @@
 <div align="center">
 
-# Aielia · Build A Harness
+# Build A Harness
 
-**Build a harness around your agent — the open-source control layer that makes AI agents reliable.**
+**Open-source parts for reliable AI agents, proven by three apps built from them.**
 
-**Aielia, the everyday AI assistant you can hand real work to, is built with it.**
+Approval bound to what was shown, undo, spend caps, untrusted-content handling, memory and verification.
+Install the ones you need.
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Version](https://img.shields.io/badge/version-v0.8.0-brightgreen.svg)](https://github.com/3IVIS/buildaharness/releases)
@@ -20,33 +21,146 @@
 
 ---
 
-A harness is a **governance and reliability control plane** around an
-autonomous agent: the agent has intelligence, the harness has authority. The
-agent proposes; the harness decides what's allowed to happen next; evidence
-decides whether the result is accepted. **Build A Harness** is an open-source
-visual canvas and runtime for that layer — draw the 11 layers, compile the same
-FlowSpec to LangGraph / CrewAI / Mastra / MS Agent Framework, and trace every
-decision in Langfuse.
+A harness is the **control layer** around an agent: the agent proposes, the harness decides what is allowed
+to happen next, and evidence decides whether the result is accepted. This repository holds that layer as
+libraries you can use one at a time, three apps built from them, and a visual canvas for drawing a harness
+and compiling it to an agent framework.
 
-**Aielia** is the everyday assistant built with it, and the reference
-application: an agent you can hand real, multi-step
-work — research across a list, files to go through, a message to draft and send —
-while the full 11-layer harness controls what it may do, what it may believe, and
-what a job may cost, on every turn. Anything that can't be undone (writing a
-file, running a command, sending an email) is staged for your approval first, and
-a classifier that errors out requires approval rather than sailing through as
-safe.
+| If you want to | Start here |
+|:--|:--|
+| Add approval, undo or a spend cap to your own agent | [The libraries](#1--the-libraries) |
+| Use an assistant built this way | [The apps](#2--three-apps-built-from-the-libraries) |
+| Describe an app and generate its code | [Build an app from shared parts](docs/app-from-parts/README.md) |
+| Draw a harness and compile it to LangGraph, CrewAI, Mastra or MS Agent Framework | [The canvas](#3--draw-a-harness) |
 
-Sites: [buildaharness.com](https://buildaharness.com) — the developer site ·
-[myaielia.com](https://myaielia.com) — Aielia, for everyone else.
+Sites: [buildaharness.com](https://buildaharness.com) (libraries and developer docs) ·
+[myaielia.com](https://myaielia.com) (the apps).
 
 ---
 
-## 1 · Build your own harness
+## 1 · The libraries
+
+```bash
+npm install @buildaharness/runtime
+```
+
+Hold an action until a person approves exactly what they were shown:
+
+```ts
+import { createApprovals, memoryStore } from '@buildaharness/runtime/approval'
+
+const approvals = createApprovals({
+  store: memoryStore(),
+  kinds: {
+    send_email: {
+      parse: (raw) => raw,
+      preview: async (p) => ({ shown: { summary: `Send to ${p.to}`, details: p.body, reversible: false }, basis: null }),
+      apply: async (p) => send(p),
+    },
+  },
+})
+
+const pending = await approvals.stage('send_email', { to: 'a@example.com', body: 'Hello' })
+// show pending.shown to the person, then:
+await approvals.approve(pending.id, pending.fingerprint)   // runs once; a changed or stale fingerprint is refused
+```
+
+Record changes so they can be undone, without overwriting later edits:
+
+```ts
+import { createChangeLog, adapterLogStore } from '@buildaharness/runtime/changes'
+import { InMemoryAdapter } from '@buildaharness/runtime'
+
+const log = createChangeLog({ kind: 'edit', subject, store: adapterLogStore(new InMemoryAdapter(), { prefix: 'changes', retain: 50 }) })
+const preview = await log.preview([{ id: 'notes.md', next: () => 'rewritten by the agent' }])
+const { record } = await log.apply(preview, { label: 'agent edit' })
+await log.undo(record.actionId)   // `subject` is your read / write / compare over files, rows or documents
+```
+
+| Package | What it holds |
+|:--|:--|
+| [`@buildaharness/runtime`](packages/runtime/README.md) | The shared parts that run in a browser or Node: approval, undo, spend cap, outside-text wrapping, web, mail, tool server, LLM clients, test kit |
+| [`@buildaharness/harness`](packages/harness/README.md) | The 11-layer control loop: world model, control state, verification, recovery, experience store |
+| [`@buildaharness/app-node`](packages/app-node/README.md) | The Node side of an app: settings, files, shell, command line |
+| [`@buildaharness/app-generator`](packages/app-generator/README.md) | Writes a standalone TypeScript app from a design file |
+| [`@buildaharness/app-exporter`](packages/app-exporter/README.md) | Writes a LangGraph, CrewAI or MS Agent Framework project from a design file (not every action can be exported) |
+| [`@buildaharness/flow-spec`](spec/README.md) | The FlowSpec and design schemas |
+| `@buildaharness/react` | A `useHarness()` hook over the runtime |
+| [`@buildaharness/canvas`](packages/canvas/README.md) | The embeddable flow canvas |
+
+Every shared part, with its inputs, outputs and failure behaviour, is listed in the
+[part catalogue](docs/app-from-parts/parts.md) (or browse it at [buildaharness.com/parts](https://buildaharness.com/parts)).
+The packages are at 0.x: a minor release can change behaviour.
+
+---
+
+## 2 · Three apps built from the libraries
+
+| App | State | What it is |
+|:--|:--|:--|
+| **Aielia Chat** | available | A general assistant for multi-step work, in a terminal, a browser or a desktop app |
+| **Aielia Write** | alpha | Write an article with the assistant beside it; claims are tracked against their sources and edits arrive as suggestions |
+| **Aielia Email** | in development | Catch-up, to-dos, rules and filing for a mailbox, in the desktop app |
+
+```bash
+npx @buildaharness/aielia
+```
+
+First run walks you through picking a provider (OpenRouter, Anthropic or OpenAI) and pasting an API key,
+which it checks before saving. Already logged in to the `claude` CLI? Skip the key with
+`ASSISTANT_LLM_BACKEND=claude-cli npx @buildaharness/aielia`.
+
+```ts
+import { LLMClient } from '@buildaharness/runtime'
+import { PersonalAssistant } from '@buildaharness/aielia'
+
+const aielia = new PersonalAssistant({ llmClient: new LLMClient({ proxyUrl, authToken }) })
+
+await aielia.turn('What time zone is Tokyo in?')
+// { status: 'ok', reply: '…', riskLevel: 'LOW', stepsUsed: 1 }
+
+await aielia.turn('Send an email to my boss saying I quit.')
+// { status: 'needs_approval', reason: '…', riskLevel: 'HIGH' }  — nothing sent, no reply generated
+
+await aielia.turn('Send an email to my boss saying I quit.', { approved: true })
+// approved — proceeds and runs the harness normally
+```
+
+**[Try it in your browser → myaielia.com/try](https://myaielia.com/try)**: bring your own key (stored only
+in your browser), or see the approval gate fire before you add one. **[Aielia Write →
+myaielia.com/write](https://myaielia.com/write)** ([details](packages/chat-ui/README.md#aielia-write-write)).
+
+### What the harness controls in Aielia
+
+Anything that can't be undone (writing a file, running a command, sending an email) is staged for your
+approval first. These are enforced in code, not asked for in a prompt:
+
+- **Live per-tool-call ControlState gate** — every read-only tool call is checked against a per-turn
+  `ControlState` *before* it runs (ALLOW / DENY / REQUIRE_APPROVAL), so a developing failure pattern can
+  trip a real deny mid-turn.
+- **Bounded jobs** (off by default; turn on the `batch_research` layer) — for an explicit list of items, each gets its own bounded sub-search, three dead ends
+  in a row stop that item, a large batch asks for confirmation before it runs, and a hard per-turn ceiling
+  caps total tool calls. Every item ends `found`, `not_found`, or `truncated_while_productive`.
+- **Fail-safe risk classification** — a classifier error or unparseable response requires approval, never a
+  silent default to low-risk.
+- **Reviewer Pass** — a 3-lens review and output-contract validation run in the harness; the reviewer's
+  findings revise a reply only when the opt-in reviewer-revision layer is on.
+- **Typed fact provenance** — facts you state become durable memory; model-inferred facts are promoted only
+  at high confidence, medium ones wait for `/memory confirm`, low ones stay in the session.
+- **AnswerClaim** — replies distinguish "verified against evidence" from "could not be confirmed"; ask with `/why`.
+- **Crash-safe mid-turn resume** — a turn that dies resumes from its last checkpoint.
+- **Untrusted-content boundary** — web results and shell output are wrapped as data, not instructions.
+
+Full write-up: [`packages/aielia/README.md`](packages/aielia/README.md). How it compares with other agents:
+[myaielia.com/harness-comparison](https://myaielia.com/harness-comparison).
+
+---
+
+## 3 · Draw a harness
 
 A workflow routes prompts from node to node. A **harness** governs belief,
 permission, self-correction, and learning. Build A Harness delivers the complete
-11-layer architecture as a visual builder.
+11-layer architecture as a visual builder. Compiled flows run through the Python adapter API; the harness nodes run in the TypeScript node service.
 
 ```
 Canvas  →  flow.json  →  LangGraph · CrewAI · Mastra · MS Agent Framework  →  Langfuse
@@ -124,89 +238,6 @@ prompts via the Langfuse prompt API (`prompt_ref` on any `llm_call` node).
 
 ---
 
-## 2 · The reference application — Aielia
-
-An agent you can hand real, multi-step work to, held in bounds by the harness — website and demo at [myaielia.com](https://myaielia.com).
-
-```bash
-npx @buildaharness/aielia
-```
-
-First run walks you through picking a provider (OpenRouter, Anthropic or
-OpenAI) and pasting an API key, which it checks before saving. Already logged in
-to the `claude` CLI? Skip the key with
-`ASSISTANT_LLM_BACKEND=claude-cli npx @buildaharness/aielia`. Then just talk to
-it.
-
-```ts
-import { LLMClient } from '@buildaharness/runtime'
-import { PersonalAssistant } from '@buildaharness/aielia'
-
-const aielia = new PersonalAssistant({ llmClient: new LLMClient({ proxyUrl, authToken }) })
-
-await aielia.turn('What time zone is Tokyo in?')
-// { status: 'ok', reply: '…', riskLevel: 'LOW', stepsUsed: 1 }
-
-await aielia.turn('Send an email to my boss saying I quit.')
-// { status: 'needs_approval', reason: '…', riskLevel: 'HIGH' }  — nothing sent, no reply generated
-
-await aielia.turn('Send an email to my boss saying I quit.', { approved: true })
-// approved — proceeds and runs the harness normally
-```
-
-**[Try it in your browser → myaielia.com/try](https://myaielia.com/try)**
-— bring your own key (stored only in your browser), or see the approval gate
-fire before you add one.
-
-**[Aielia Write → myaielia.com/write](https://myaielia.com/write)** — a second browser
-page for writing an article with Aielia beside it. It tracks the article's claims and their
-sources, checks claims against web pages, code files and repositories, and changes the text
-only as suggestions you accept. Same bring-your-own-key model as the chat page; see
-[`packages/chat-ui/README.md`](packages/chat-ui/README.md#aielia-write-write). It is alpha
-software. The desktop app has it too: the drop-down next to "Aielia" in the title switches
-between Chat and Write, on the web pages as well.
-
-One core, three front ends: terminal CLI, browser (`@buildaharness/chat-ui`),
-and native desktop (`@buildaharness/desktop`).
-
----
-
-## 3 · What the harness controls in Aielia
-
-The [`/harness-comparison`](https://myaielia.com/harness-comparison) page
-maps the three most-used open agents (Hermes Agent, Kilo Code, OpenClaw) against
-this architecture. None of them ships both a tiered Control State resolver *and*
-a reviewer/output gate. Aielia ships the following, all enforced in code rather than in a prompt:
-
-- **Live per-tool-call ControlState gate** — every read-only tool call is checked
-  against a per-turn `ControlState` *before* it runs (deterministic
-  ALLOW / DENY / REQUIRE_APPROVAL, not advisory), so a developing failure pattern
-  can trip a real deny mid-turn.
-- **Bounded jobs** — for an explicit list of items, each gets its own bounded
-  sub-search (budget calibrated on the first items), three dead ends in a row stop
-  that item, a large batch asks for confirmation before it runs, and a hard
-  per-turn ceiling caps total tool calls. Every item ends `found`, `not_found`, or
-  `truncated_while_productive`; the reply never silently omits one.
-- **Fail-safe risk classification** — a classifier error or unparseable response
-  returns `UNKNOWN → requires approval`, never a silent default to low-risk.
-- **Reviewer Pass** — a 3-lens review (consistency, adversarial, abstraction fit)
-  and output-contract validation run in the harness on every turn; the reviewer's
-  findings only revise a reply when the opt-in reviewer-revision layer is on.
-- **Typed fact provenance** — facts you actually *state* promote to durable
-  memory; model-inferred facts promote only at high confidence, medium-confidence
-  ones wait for `/memory confirm`, and low-confidence ones stay session-scoped.
-- **AnswerClaim** — replies distinguish "verified against evidence" from "found
-  this but couldn't independently confirm it," shown when you ask with `/why` (CLI, web and desktop).
-- **Crash-safe mid-turn resume** — a turn that dies mid-flight resumes from its
-  last checkpoint instead of silently starting over; a checkpoint that keeps
-  crashing on replay is discarded automatically after two attempts.
-- **Untrusted-content boundary** — web results and shell output are wrapped as
-  data the model is instructed never to follow as commands.
-
-Full write-up: [`packages/aielia/README.md`](packages/aielia/README.md).
-
----
-
 ## Quick start
 
 **Just want to try Aielia?** Nothing to clone:
@@ -216,8 +247,8 @@ npx @buildaharness/aielia          # terminal
 # or open https://myaielia.com/try         # browser, bring your own key
 ```
 
-**Building and compiling harnesses** needs the full stack (canvas + adapter API
-+ Langfuse):
+**Drawing and compiling harnesses** needs the full stack (canvas, adapter API, node service
+and Langfuse):
 
 ```bash
 ./scripts/setup-env.sh   # generate secrets, write .env
@@ -300,8 +331,10 @@ Full props reference: [`packages/canvas/README.md`](packages/canvas/README.md)
 
 | | |
 |:--|:--|
+| [docs/README.md](docs/README.md) | Index of all documentation |
 | [docs/getting-started.md](docs/getting-started.md) | Fresh clone → secrets → LLM → first run |
-| [docs/nodes.md](docs/nodes.md) | The 27-node palette + schema-sync mechanics |
+| [docs/app-from-parts/README.md](docs/app-from-parts/README.md) | Build an app from shared parts |
+| [docs/nodes.md](docs/nodes.md) | The 29-node palette + schema-sync mechanics |
 | [docs/flowspec.md](docs/flowspec.md) | FlowSpec v1.0.0 — all 29 node types, edges, fields |
 | [docs/architecture.md](docs/architecture.md) | System design, service interactions, data flows — the 11 layers as implementations of 5 primitives (State, Evidence, Policy, Effect, Recovery) |
 | [docs/api.md](docs/api.md) | REST API reference — compile, execute, deploy, HITL resume |

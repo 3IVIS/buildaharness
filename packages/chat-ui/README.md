@@ -252,9 +252,24 @@ CHAT_UI_BASE=/write/ npm run build:write --workspace=packages/chat-ui   # output
 - **Shared code:** everything that is not rendering lives in `packages/aielia/src/writer/` (exported from `@buildaharness/aielia`). Design: `plans/aielia_write_plan.html` and `plans/aielia_write_article_model_plan.html` (private repo).
 - **Deploy:** `.github/workflows/deploy-write.yml` publishes to `myaielia.com/write`. It runs only when started by hand, never on push.
 
-## Switching between Chat and Write
+## Aielia Email (in development)
 
-The page title has a small drop-down after "Aielia" (`Chat ▾` / `Write ▾`, `src/components/AppSwitcher.tsx`) that lists Aielia Chat and Aielia Write.
+A third screen over the same assistant: review, to-dos, rules and filing for a mailbox, with sending and moving staged
+for approval. It has its own entry (`email/index.html`) and build config (`vite.email.config.ts`); the sources are in
+`src/email/`, and what is not rendering lives in `@buildaharness/aielia` and `@buildaharness/runtime/mail`.
+
+```bash
+npm run dev:email --workspace=packages/chat-ui     # http://localhost:3012
+npm run build:email --workspace=packages/chat-ui   # output: dist-email/
+```
+
+- **Desktop app:** connects to mail already on a Mac (Apple Mail, read-only) or to a provider over IMAP with an app password.
+- **Web page:** opens a sample mailbox with invented mail; connecting a real account there is not wired up yet.
+- **Deploy:** `.github/workflows/deploy-email.yml` publishes to `email.myaielia.com`. It runs only when started by hand.
+
+## Switching between Chat, Write and Email
+
+The page title has a small drop-down after "Aielia" (`src/components/AppSwitcher.tsx`) that lists Aielia Chat, Write and Email where there is a place to switch to.
 
 - **Desktop app:** switches the screen inside the app (`appSwitchHandler` in `src/app-switch.ts`). It is disabled while a turn or a Write command is running.
 - **Hosted web pages:** goes to the other page. The build says where it is: the chat build sets `VITE_APP_URL_WRITE=/write/` and the Write build sets `VITE_APP_URL_CHAT=/chat/` (set in `deploy-chat-ui.yml` and `deploy-write.yml`). Only a path on the same site is accepted. Write saves its draft before leaving. The two pages share the model connection through `src/shared-settings.ts`.

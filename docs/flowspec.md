@@ -260,7 +260,7 @@ Named vector or key-value stores referenced by `memory_read` and `memory_write` 
 
 ---
 
-## Node types — base (14 types)
+## Node types — execution (16 types)
 
 Every node shares these base fields:
 
@@ -646,6 +646,36 @@ Multi-agent conversation loop where multiple agents discuss until a termination 
 | `output_field` | No | State key to write the conversation transcript or last message to. |
 
 **Adapter mapping:** MS Agent Framework uses native `GroupChat`/`AgentGroupChat`. LangGraph, CrewAI, and Mastra synthesise the debate loop.
+
+---
+
+### `registered_node`
+
+A node from the node registry (`@buildaharness/nodes`): a shared part, or one your app registers. The flow only names it
+and wires it; what it takes, returns and may do is declared by the registered node, so a new node needs no schema change.
+
+| Field | Required | Description |
+|---|---|---|
+| `node_id` | Yes | The registered node's id, for example `parts.documents`. |
+| `node_version` | Yes | Its version (a positive integer). |
+| `config` | No | Settings the node declares. |
+| `input_map` | No | Maps node input fields to state references (`$.state.<key>`). |
+| `output_map` | No | Maps node output fields to state keys. Without it the whole output is stored under this flow node's id. |
+
+In exported flows a code node is a call to the node service; a model node on its own is not exported (only as a step of
+`map_nodes`).
+
+### `map_nodes`
+
+Runs a short chain of registered nodes once for each item of a list, so a step can read the one before it for the same
+item. A failing item is recorded for that item and the others carry on.
+
+| Field | Required | Description |
+|---|---|---|
+| `over` | Yes | State reference to the list, for example `$.state.batches`. |
+| `steps` | Yes | One or more steps, each with `id`, `node_id`, `node_version`, optional `config` and `input_map` (which may read `$.item…`, `$.steps.<earlier step id>…` or `$.state.<key>`). |
+| `concurrency` | No | 1 to 32. |
+| `output_key` | Yes | Receives, in item order, `{"status":"ok","outputs":{<step id>: …}}` or `{"status":"error","error"}`. |
 
 ---
 
