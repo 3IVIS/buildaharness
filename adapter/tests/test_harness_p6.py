@@ -405,27 +405,6 @@ class TestContextCompression:
         ms.token_budget.used = 900
         assert should_compress(ms) is True
 
-    def test_T15_action_dep_overlap_detects_pruned_regions(self) -> None:
-        """T15: action_dep_overlap returns non-empty when action depends on a pruned region."""
-        from harness.execution import action_dep_overlap
-        from harness.memory import PrunedRegion, Structure
-
-        ms = MemoryState()
-        ms.compression_risk.pruned_regions.append(
-            PrunedRegion(id="beliefs", description="beliefs", token_count=0, pruned_at="")
-        )
-        ms.compression_risk.compressed_structures.append(
-            Structure(id="observation:xyz", description="observation:xyz", token_count=0)
-        )
-
-        action_pruned = {"required_state_structures": ["beliefs"]}
-        action_compressed = {"required_state_structures": ["observation:xyz"]}
-        action_unaffected = {"required_state_structures": ["other_region"]}
-
-        assert action_dep_overlap(action_pruned, ms) == ["beliefs"]
-        assert action_dep_overlap(action_compressed, ms) == ["observation:xyz"]
-        assert action_dep_overlap(action_unaffected, ms) == []
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # P6.6 — Journal retention + max_steps (T16–T18)

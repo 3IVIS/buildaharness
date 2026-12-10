@@ -18,8 +18,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.service_mode import SERVICE_MODE
-
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from compiler import compile_crewai
@@ -93,11 +91,8 @@ def test_ig_cr_02_harness_preamble_in_generated_code():
         ]
     )
     code, _ = compile_crewai(spec)
-    if SERVICE_MODE:  # the state is in the node service: the preamble imports the client, not the harness package
-        assert "from buildaharness_harness_client import" in code and "harness.runtime" not in code
-        return
-    assert "_HarnessRunState" in code or "HarnessRunState" in code
-    assert "_harness_state" in code
+    # the state is in the node service: the preamble imports the client, not the harness package
+    assert "from buildaharness_harness_client import" in code and "harness.runtime" not in code
 
 
 def test_ig_cr_03_harness_nodes_produce_tasks():

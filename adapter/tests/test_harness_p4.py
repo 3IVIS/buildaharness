@@ -10,21 +10,18 @@ Run: pytest adapter/tests/test_harness_p4.py -v
 from __future__ import annotations
 
 import sys
-import uuid
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+
 from harness.belief_graph import BeliefDepGraph
-from harness.contradiction import detect_contradictions
-from harness.control_state import ControlState, resolve_control_state
+from harness.control_state import ControlState
 from harness.diagnostics import Diagnostics, update_diagnostics
-from harness.evidence import EvidenceStore
 from harness.failure_modes import FailureDiagnostics
 from harness.hypothesis import HypothesisSet
-from harness.parallel_merge import ParallelBranch, merge_world_models, reconcile_parallel_branches
 from harness.task_graph import (
     GraphCycleError,
     Task,
@@ -36,7 +33,7 @@ from harness.task_graph import (
     update_task_graph,
     validate_task_graph,
 )
-from harness.world_model import Belief, Contradiction, WorldModel
+from harness.world_model import Belief, WorldModel
 
 
 @pytest.fixture(autouse=True)
@@ -177,111 +174,6 @@ def test_T06_select_task_runs_second_task_concurrently_unless_pessimistic() -> N
 
 
 # ── P4.3 — Parallel branch merge ─────────────────────────────────────────────
-
-
-def test_T07_merged_generation_id_is_max() -> None:
-    """Merged world model has generation_id = max(branch generation_ids)."""
-    wm_a = _world_model(gen=3)
-    wm_b = _world_model(gen=7)
-    wm_c = _world_model(gen=5)
-    merged = merge_world_models(wm_a, wm_b, wm_c)
-    assert merged.generation_id == 7
-
-
-def test_T08_optimistic_contradiction_detected_at_merge() -> None:
-    """A contradiction present only in the merged model is detected by detect_contradictions()."""
-    belief_present = _belief("b1", "The module is present and available", confidence=0.9)
-    belief_absent = _belief("b2", "The module is absent and unavailable", confidence=0.9)
-
-    # Neither branch individually has both beliefs
-    wm_a = _world_model(belief_present, gen=2)
-    wm_b = _world_model(belief_absent, gen=3)
-
-    assert len(wm_a.contradictions) == 0
-    assert len(wm_b.contradictions) == 0
-
-    merged = merge_world_models(wm_a, wm_b)
-    evidence_store = EvidenceStore()
-    hypothesis_set = HypothesisSet()
-    detect_contradictions(merged, evidence_store, hypothesis_set)
-
-    assert len(merged.contradictions) > 0, "expected at least one contradiction in merged model from opposed beliefs"
-
-
-def test_T09_reconcile_decays_domain_pair_probability() -> None:
-    """reconcile_parallel_branches decays the conflict probability of each given domain pair by x0.9 (only pairs that
-    already have a positive probability), stamps the merged generation_id on the resolved control state."""
-    graph = TaskGraph(tasks=[_task("A", write_domains=["shared"]), _task("B", write_domains=["shared"])])
-    graph.set_conflict_probability("shared", "shared", 1.0)
-
-    result = reconcile_parallel_branches(
-        [ParallelBranch(_world_model(gen=2), ControlState()), ParallelBranch(_world_model(gen=3), ControlState())],
-        graph,
-        _healthy_diagnostics(),
-        FailureDiagnostics(),
-        EvidenceStore(),
-        HypothesisSet(),
-        parallel_domain_pairs=[("shared", "shared"), ("a", "b")],
-    )
-    assert graph.get_conflict_probability("shared", "shared") == pytest.approx(0.9)
-    assert graph.get_conflict_probability("a", "b") == 0
-    assert result.world_model.generation_id == 3
-    assert result.control_state.generation_id == 3
-
-
-def test_T09b_merge_semantics() -> None:
-    """Union by id with the later branch winning; assumptions deduplicated; completeness merged; the environment
-    change log is not carried over (TS mergeWorldModels)."""
-    a = _world_model(_belief("b1", "first"), gen=1)
-    b = _world_model(_belief("b1", "second"), gen=2)
-    a.assumptions = ["x", "y"]
-    b.assumptions = ["y", "z"]
-    a.completeness_flags = {"r": True}
-    b.completeness_flags = {"r": False}
-    a.environment_change_log = [{"id": "c"}]
-    merged = merge_world_models(a, b)
-    assert [x.statement for x in merged.beliefs] == ["second"]
-    assert merged.assumptions == ["x", "y", "z"]
-    assert merged.completeness_flags == {"r": False}
-    assert merged.environment_change_log == []
-
-
-def test_T10_system_breaking_contradiction_at_merge_does_not_raise() -> None:
-    """SYSTEM_BREAKING contradiction found at merge enters contradictions[] without raising;
-    the subsequent resolve returns BLOCKED (INV-05)."""
-    # Two beliefs that will generate a SYSTEM_BREAKING contradiction when combined
-    b1 = _belief("b1", "The system is present and online", confidence=0.9)
-    b2 = _belief("b2", "The system is absent and offline", confidence=0.9)
-
-    wm_a = _world_model(b1, gen=2)
-    wm_b = _world_model(b2, gen=3)
-
-    merged = merge_world_models(wm_a, wm_b)
-
-    # Manually inject a SYSTEM_BREAKING contradiction to simulate the worst case
-    sys_breaking = Contradiction(
-        id=str(uuid.uuid4()),
-        type="pairwise",
-        severity="SYSTEM_BREAKING",
-        scope="global",
-        involved_belief_ids=["b1", "b2"],
-    )
-    merged.add_contradiction(sys_breaking)
-
-    # Merging should never raise
-    assert any(c.severity == "SYSTEM_BREAKING" for c in merged.contradictions)
-
-    # resolve_control_state should return BLOCKED
-    diagnostics = _healthy_diagnostics()
-    control_state = resolve_control_state(
-        diagnostics,
-        merged,
-        failure_diagnostics=None,
-        step=merged.generation_id,
-    )
-    assert control_state.permission == "DENY", (
-        f"expected DENY after SYSTEM_BREAKING contradiction, got {control_state.permission}"
-    )
 
 
 # ── P4.4 — Abstraction fit checking ──────────────────────────────────────────

@@ -13,19 +13,11 @@ from harness.control_state import ControlState, resolve_control_state
 from harness.diagnostics import Diagnostics
 from harness.escalation import AskAnswer, escalate_budget_exhausted, handle_escalation_response
 from harness.evidence import EvidenceStore, gather_evidence
-from harness.experience_learning import (
-    LEARNING_RATE,
-    PRIOR,
-    failure_class_of,
-    journal_entry_for,
-    learn_from_journal,
-    recovery_attempts,
-)
 from harness.experience_store import InMemoryExperienceStore, UnavailableExperienceStore, warm_start_from_store
 from harness.external_updates import PendingUpdate, UpdateChannel, check_external_updates
 from harness.failure_modes import FailureDiagnostics, MatchResult
 from harness.gates import StalenessError, action_gate
-from harness.memory import MemoryState
+from harness.memory import JournalEntry, MemoryState
 from harness.output_contract import OutputContract
 from harness.recovery import STRATEGY_ORDER, StrategyState
 from harness.replanning import rollback_and_replan
@@ -48,49 +40,6 @@ def _graph(*tasks: Task) -> TaskGraph:
 
 
 # ── experience learning / stores ─────────────────────────────────────────────
-
-
-def test_journal_entry_and_failure_class_round_trip():
-    ok = journal_entry_for(1, "DIRECT_EDIT", True, output="x" * 700)
-    assert (ok.outcome, ok.success, len(ok.verbatim)) == ("completed", True, 500)
-    bad = journal_entry_for(2, "TRACE_EXEC", False, "tool_error", output="ignored")
-    assert bad.outcome == "failed:tool_error" and bad.verbatim is None
-    assert failure_class_of(bad) == "tool_error"
-    assert failure_class_of(ok) is None
-
-
-def test_recovery_attempts_pair_a_failure_with_the_strategy_tried_next():
-    journal = [
-        journal_entry_for(1, "DIRECT_EDIT", False, "tool_error"),
-        journal_entry_for(2, "TRACE_EXEC", True),
-        journal_entry_for(3, "not_a_strategy", False, "x"),
-        journal_entry_for(4, "TRACE_EXEC", True),
-    ]
-    attempts = recovery_attempts(journal)
-    assert [(a.strategy, a.failure_class, a.success) for a in attempts] == [
-        ("TRACE_EXEC", "tool_error", True),
-        ("TRACE_EXEC", "x", True),  # a failed entry of any kind is "answered" by a following strategy entry
-    ]
-
-
-def test_learn_from_journal_moves_weights_and_priors_by_the_learning_rate():
-    store = InMemoryExperienceStore()
-    journal = [journal_entry_for(1, "DIRECT_EDIT", False, "tool_error"), journal_entry_for(2, "TRACE_EXEC", True)]
-    learn_from_journal(journal, store)
-
-    weights = store.get_strategy_weights()
-    assert set(weights) == {f"{s}:tool_error" for s in STRATEGY_ORDER}  # all seeded at PRIOR then one updated
-    assert weights["TRACE_EXEC:tool_error"] == pytest.approx(PRIOR * (1 - LEARNING_RATE) + LEARNING_RATE)
-    assert weights["DIRECT_EDIT:tool_error"] == PRIOR
-    assert store.get_class_priors() == {"tool_error": pytest.approx(LEARNING_RATE)}
-
-    learn_from_journal([journal_entry_for(1, "DIRECT_EDIT", True)], store)  # no failure seen -> the prior decays
-    assert store.get_class_priors()["tool_error"] == pytest.approx(round(LEARNING_RATE * (1 - LEARNING_RATE), 4))
-
-    unavailable = UnavailableExperienceStore()
-    learn_from_journal(journal, unavailable)
-    assert unavailable.get_strategy_weights() == {}
-    assert unavailable.available is False
 
 
 def test_in_memory_store_round_trips_and_ignores_newer_schema():
@@ -413,7 +362,7 @@ def test_state_json_round_trips_with_ts_shaped_fields():
     assert again.get_conflict_probability("b", "a") == 0.3
 
     ms = MemoryState()
-    ms.journal.append(journal_entry_for(1, "DIRECT_EDIT", True))
+    ms.journal.append(JournalEntry(step=1, action_class="DIRECT_EDIT", outcome="completed", success=True))
     assert MemoryState.from_dict(ms.to_dict()).journal[0].outcome == "completed"
     assert (
         MemoryState.from_dict(

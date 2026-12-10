@@ -1,7 +1,7 @@
 // The harness canvas node types (gather_evidence ... process_concept) as TypeScript functions on a run's harness
-// state. Each function reproduces what the Python text of packages/compiler/src/harness-nodes.ts (the node's own code)
-// plus harness-wiring.ts (the code around it: seeding the world model on turn 2+, applying the result to the run,
-// what the node adds to the flow state) does today, so a flow can be served without Python. The node-level proof is
+// state. Each function reproduces what the Python text of the compiler's former local-mode harness-nodes.ts (the node's
+// own code) plus harness-wiring.ts (the code around it: seeding the world model on turn 2+, applying the result to the
+// run, what the node adds to the flow state) did, so a flow is served without Python (local mode was retired 2026-12-10). The node-level proof is
 // fixtures/canvas-nodes (captured from running that Python text) and canvas-nodes.test.ts.
 import { HarnessRunState } from '../harness-run-state.js'
 import { initializeHarness } from '../nodes/initialize.js'

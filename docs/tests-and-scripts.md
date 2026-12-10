@@ -113,21 +113,21 @@ Each flow test class (`TestLangGraphCompile`, `TestMAFCompile`, `TestCrewAICompi
 | File | Tests | What it covers |
 |---|---|---|
 | `test_harness_p0.py` | 35 | Foundation: `WorldModel`, `generation_id`, staleness tracking, `CallerState`, `OutputContract` stubs, `HarnessRunState` |
-| `test_harness_p1.py` | 23 | Evidence: `Evidence`, `EvidenceStore`, tool reliability envelopes, `ToolAvailabilityManifest`, hypothesis generation (4 sources), elimination policy, diversity enforcement |
-| `test_harness_p2.py` | 30 | World Model ops: `integrate_evidence`, `BeliefDepGraph`, belief propagation, contradiction detection (pairwise / temporal / abstraction), resolution policy, staleness sweep |
+| `test_harness_p1.py` | 17 | Evidence: `Evidence`, `EvidenceStore`, `ToolAvailabilityManifest`, hypothesis generation (4 sources), elimination policy, diversity enforcement |
+| `test_harness_p2.py` | 26 | World Model: `BeliefDepGraph`, belief propagation, contradiction detection (pairwise / temporal / abstraction), resolution policy, staleness sweep |
 | `test_harness_p3.py` | 31 | Diagnostics: 10 normalised sub-dimensions, `resolve_control_state` 5-tier, deadlock detection, `select_best_action`, `run_one_iteration` |
-| `test_harness_p4.py` | 14 | Planning: `TaskGraph`, 6-state task status, `ConflictProbabilityCache`, `parallel_merge`, `reconcile_parallel_branches` |
-| `test_harness_p5.py` | 48 | Execution: risk estimation, VOI gating, `verify` (9 layers), `review_gate` (5 dimensions), `execute`, `ReversibilityStrategy`, `contract_shadow_check` |
-| `test_harness_p6.py` | 27 | Recovery: `StrategyState`, `FailureModeLibrary`, `cannot_make_progress` (4 stall proxies), `diagnose_and_replan`, `compress_memory`, `check_max_steps` |
+| `test_harness_p4.py` | 9 | Planning: `TaskGraph`, 6-state task status, `ConflictProbabilityCache` |
+| `test_harness_p5.py` | 13 | Execution: `verify` (9 layers), `contract_shadow_check` (risk, VOI, the review gate and `execute` went with the Python runtime, 2026-12-10) |
+| `test_harness_p6.py` | 26 | Recovery: `StrategyState`, `FailureModeLibrary`, `cannot_make_progress` (4 stall proxies), `diagnose_and_replan`, `compress_memory`, `check_max_steps` |
 | `test_harness_p7.py` | 9 | Caller updates & escalation: `UpdateChannel`, `check_external_updates`, `apply_constraint_change_propagation`, `escalate`, `await_clarification` |
 | `test_harness_p8.py` | 24 | Experience store: `warm_start`, `update_experience_store`, softmax strategy weights, no-op path when `experience_store.available = False` |
 | `test_harness_p9.py` | 18 | Reviewer pass: `seed_adversarial_prior`, `compute_causal_proximity`, `reviewer_pass` (10-step), adversarial prior discarded after use (INV-09), `completion_check_final`, `validate_output_contract` |
-| `test_harness_p10.py` | 18 | Canvas harness nodes: schema validation (the compile and `exec()` tests moved to `packages/compiler/src/harness-nodes.test.ts`) |
-| `test_harness_process_concepts.py` | 38 | Process concepts: `ProcessConcept`, `ProcessRegistry`, `seed_task_graph`, `load_process`, `get_current_step`, `complete_step`, idempotency (INV-PC-05), hard error on missing concept (INV-PC-04) |
+| `test_harness_p10.py` | 18 | Canvas harness nodes: schema validation (the compile and `exec()` tests moved to the compiler's `harness-service.test.ts` and `harness-integration.test.ts`) |
+| `test_harness_process_concepts.py` | 30 | Process concepts: `ProcessConcept`, `ProcessRegistry`, `seed_task_graph`, idempotency (INV-PC-05), hard error on missing concept (INV-PC-04) |
 
 ### Later harness test files (not covered by the table above)
 
-Beyond the phase files, `adapter/tests/` also holds per-feature harness suites: `test_harness_supervisor_s0/s1/s3/s4/s6/s8.py` (Trajectory Supervisor), `test_harness_q{0,1,3,4,7}_ask_question.py` (ask-question mechanism), `test_harness_runtime.py`, `test_harness_checkpoint.py`, `test_harness_execution_boundary.py` (bounded subprocess checks), `test_harness_verification.py`, `test_harness_provenance.py`, `test_harness_conformance_gate.py`, `test_harness_ts_parity.py` / `test_harness_ts_state_shapes.py` (Python/TypeScript shape parity), `test_harness_retry_system_errors.py`, `test_harness_semantic_hypotheses.py`, `test_harness_lexical_default_off.py`, and others. The `/memory/*` proxy has `test_memory_proxy.py`, `test_memory_proxy_api.py`, `test_memory_rest_cases.py` (the case runner) and `test_memory_migration.py` (the Python twin's `test_agent_memory_*.py` and `test_memory_api.py` went with it on 2026-12-09; the cases live in `spec/memory-rest-cases.json` and `packages/memory-service`); `test_capability_manifest.py` covers the per-adapter capability grades.
+Beyond the phase files, `adapter/tests/` also holds per-feature harness suites: `test_harness_supervisor_s0/s1/s3/s4/s6/s8.py` (Trajectory Supervisor), `test_harness_q{0,1,3,4,7}_ask_question.py` (ask-question mechanism), `test_harness_execution_boundary.py` (bounded subprocess checks), `test_harness_verification.py`, `test_harness_provenance.py`, `test_harness_conformance_gate.py`, `test_harness_ts_parity.py` (Python/TypeScript shape parity), `test_harness_semantic_hypotheses.py`, `test_harness_lexical_default_off.py`, and others. The `/memory/*` proxy has `test_memory_proxy.py`, `test_memory_proxy_api.py`, `test_memory_rest_cases.py` (the case runner) and `test_memory_migration.py` (the Python twin's `test_agent_memory_*.py` and `test_memory_api.py` went with it on 2026-12-09; the cases live in `spec/memory-rest-cases.json` and `packages/memory-service`); `test_capability_manifest.py` covers the per-adapter capability grades.
 
 ### Integration, E2E, and invariant tests
 
