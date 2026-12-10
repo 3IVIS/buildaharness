@@ -97,7 +97,7 @@ unconditional; the *flagging* is a speed bump, not a filter:
 Content is always still returned to the model, flagged or not.
 
 - Enforced: `wrapUntrusted` (`packages/runtime/src/parts/untrusted.ts`) and
-  `detectInjectionLikely` (`trust-tagging.ts`), mirrored in `file-tools-mcp-server.mjs`.
+  `detectInjectionLikelyWithLLM` (`trust-tagging.ts`; the MCP server wraps the same way and has no word-list check of its own).
 - Tested: `parts/untrusted.test.ts`, `trust-tagging.test.ts`, `file-tools-mcp-server.test.ts`.
 
 ### 5. SSRF guard on URL fetches
@@ -206,7 +206,7 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
   boundary is at *effects*: injected text can make the assistant say something
   wrong, but it cannot make it write a file, run a command, or reach a
   non-allowlisted host without the same staging + approval every other action
-  gets. The `<untrusted_external_content>` tagging and injection heuristic are
+  gets. The `<untrusted_external_content>` tagging and the model's injection check are
   defense-in-depth, not a claimed filter.
 - **The browser build sends keys directly to the provider.** `/chat`, `/write` and `chat-ui`
   in a plain tab put the user's key in `localStorage` and call the provider's API
