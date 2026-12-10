@@ -527,5 +527,19 @@
     "evidence": "no outcome effect on its own; follows control_state",
     "toggleable": false,
     "followers": []
+  },
+  {
+    "id": "batch_research",
+    "group": "escalation",
+    "flag": "AUDIT_BATCH_RESEARCH",
+    "defaultOn": false,
+    "requires": null,
+    "follows": null,
+    "caution": null,
+    "summary": "Researches each item of a list you give, one by one, within a spending ceiling",
+    "cost": "one tool loop per item (up to 50 items) on a classified list request",
+    "evidence": "restored 2026-12-10 without lexical matching: the classifier names the items; real-model recall unmeasured",
+    "toggleable": true,
+    "followers": []
   }
 ]

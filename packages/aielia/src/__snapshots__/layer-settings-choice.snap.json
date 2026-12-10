@@ -823,6 +823,29 @@
     "\"hypothesis\" has no switch of its own; it follows \"control_state\"."
   ],
   [
+    "batch_research",
+    "true",
+    {
+      "supervisor": false,
+      "batch_research": true
+    }
+  ],
+  [
+    "batch_research",
+    "false",
+    {
+      "supervisor": false,
+      "batch_research": false
+    }
+  ],
+  [
+    "batch_research",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
     "nonsense",
     "true",
     "Unknown layer \"nonsense\". Run /layers to see the list."

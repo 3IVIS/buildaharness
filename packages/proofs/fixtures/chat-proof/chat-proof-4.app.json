@@ -325,6 +325,14 @@
       "kind": "switch",
       "who": "user",
       "follows": "control_state"
+    },
+    {
+      "id": "batch_research",
+      "description": "Researches each item of a list you give, one by one, within a spending ceiling",
+      "kind": "switch",
+      "default": false,
+      "who": "user",
+      "env": "AUDIT_BATCH_RESEARCH"
     }
   ],
   "tools": {

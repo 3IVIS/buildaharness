@@ -15,6 +15,7 @@
   },
   {
     "env": {
+      "AUDIT_BATCH_RESEARCH": "0",
       "AUDIT_CODE_PLAN_TEMPLATES": "0",
       "AUDIT_CONTROL_STATE_GATE": "0",
       "AUDIT_CONTROL_STATE_TOOL_POLICY": "0",
@@ -64,6 +65,7 @@
   },
   {
     "env": {
+      "AUDIT_BATCH_RESEARCH": "1",
       "AUDIT_CODE_PLAN_TEMPLATES": "1",
       "AUDIT_CONTROL_STATE_GATE": "1",
       "AUDIT_CONTROL_STATE_TOOL_POLICY": "1",
