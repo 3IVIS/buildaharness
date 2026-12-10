@@ -96,13 +96,17 @@ included, since the node package is not published. Model nodes and nodes that de
 
 ## harnessNodes: 'service' (LangGraph, CrewAI, Microsoft Agent Framework)
 
-`harnessNodes: 'local' | 'service'` on `compileLangGraph`, `compileCrewAI`, `compileMaf`, `compileSpec` and `generateCode`
-(`harness_nodes` in the command-line request). **`local` is the default and writes what it always wrote.** In `service`
-mode a harness canvas node is one call to the node service (`POST /v1/harness/node`) and the action gate is
-`POST /v1/harness/action-gate` (`docs/node-service-harness-api.md`); no `harness` package is imported by the generated
-code. The Python side is `packages/compiler/python/buildaharness_harness_client.py` (standard library only; the endpoint
-and secret are `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET`; `HARNESS_RUN_ID` names the run). It is copied beside
-`buildaharness_nodes.py` by `--bundle`.
+Harness canvas nodes are written for the node service, the only mode since 2026-12-10 (local mode, which wrote Python that
+imported `harness.*`, was retired; the TypeScript library's default changed from `local` to `service` with it). The option
+`harnessNodes` on `compileLangGraph`, `compileCrewAI`, `compileMaf`, `compileSpec` and `generateCode` (`harness_nodes` in
+the command-line request) is kept with one value, `'service'`, so that callers that name it do not break; `'local'` is
+refused with a message that says it was retired. A harness canvas node is one call to the node service
+(`POST /v1/harness/node`) and the action gate is `POST /v1/harness/action-gate` (`docs/node-service-harness-api.md`); no
+`harness` package is imported by the generated code. The Python side is
+`packages/compiler/python/buildaharness_harness_client.py` (standard library only; the endpoint and secret are
+`NODE_SERVICE_URL` and `NODE_SERVICE_SECRET`; `HARNESS_RUN_ID` names the run). It is copied beside `buildaharness_nodes.py`
+by `--bundle`. Code from this compiler for a flow with harness nodes therefore needs the client module and those two
+variables where it runs.
 
 - Run id: LangGraph keeps it in the flow state (`_harness_run`); CrewAI and MAF make one per run of the flow. Setting
   `HARNESS_RUN_ID` pins it, which is how a resume finds its run.
@@ -116,5 +120,6 @@ and secret are `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET`; `HARNESS_RUN_ID` na
   time: a harness node whose `harness_meta.input_key` is not a string. Mastra refuses the option.
 - CrewAI runs only the `control_state` node as Python (its other harness nodes are tasks for a model), so only that node
   and the action gate change there.
-- Goldens: `fixtures/golden/service/` and `fixtures/golden/harness-nodes-service.json` (`UPDATE_GOLDEN=1` rewrites them);
-  proof: `adapter/tests/test_harness_service_mode.py` against a real service process.
+- Goldens: the per-flow files in `fixtures/golden/<runtime>/` (the `harness-*` flows) and
+  `fixtures/golden/harness-nodes-service.json` (`UPDATE_GOLDEN=1` rewrites the latter); proof:
+  `adapter/tests/test_harness_service_mode.py` against a real service process (the comparison with the Python capture is frozen in the fixture; the Python harness is deleted).

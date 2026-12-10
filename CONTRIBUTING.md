@@ -190,9 +190,13 @@ Touches these places:
 
 Harness nodes (those inside `src/canvas/nodes/harness/`) need one additional step:
 
-9. **`packages/compiler/src/harness-nodes.ts`** — add the node type's code generator and a case to
-   `packages/compiler/fixtures/golden/harness-nodes.json` (checked by `harness-nodes.test.ts`). The Python
-   `node_compilers.py` that used to generate the golden was removed on 2026-12-05; the golden is now maintained by hand.
+9. **The node service** — a harness node runs in the node service, so the node type's behaviour is a function in
+   `packages/harness/src/canvas-nodes/canvas-nodes.ts` (served by `packages/node-service`), and the compiler writes the
+   same one-call client code for every type (`serviceBody` in `packages/compiler/src/harness-service.ts`). Add the type to
+   `HARNESS_NODE_TYPES` in `packages/compiler/src/harness-wiring.ts`, a case to
+   `packages/harness/fixtures/canvas-nodes/canvas-nodes.json` (frozen Python capture: add cases by hand) and its
+   service-mode text to `packages/compiler/fixtures/golden/harness-nodes-service.json` (`UPDATE_GOLDEN=1`). The
+   in-process Python code generators (local mode) were retired on 2026-12-10.
 
 ---
 
@@ -370,11 +374,11 @@ pytest adapter/tests/ -v
 pytest adapter/tests/test_maf_adapter.py -v    # MAF suite
 pytest adapter/tests/test_sso.py -v            # SSO/OIDC + SCIM suite
 
-# Harness suite (all infrastructure-free, uses --noconftest)
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py adapter/tests/test_harness_process_concepts.py -v --noconftest
+# Harness (TypeScript; the Python harness was deleted on 2026-12-10)
+npm run test:harness
 
-# Harness integration + E2E + invariants
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_integration_*.py adapter/tests/test_harness_e2e.py adapter/tests/test_harness_invariants.py -v --noconftest
+# What adapter/tests keeps of it: compile switches, service mode and the harness-state endpoints
+pytest adapter/tests/test_harness_p0.py adapter/tests/test_harness_state_schema.py adapter/tests/test_harness_q3_ask_question.py adapter/tests/test_harness_integration_*.py -v
 ```
 
 Tests use an in-memory SQLite database via the `client` fixture in `conftest.py`. New test files must:

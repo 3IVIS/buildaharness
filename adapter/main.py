@@ -273,8 +273,8 @@ SUPPORTED_RUNTIMES = {
 
 class CompileRequest(BaseModel):
     spec: dict
-    # LangGraph, CrewAI, MAF: "local", "service" (the harness nodes call the node service) or "auto".
-    # Unset: HARNESS_NODES_MODE, else auto.
+    # LangGraph, CrewAI, MAF: "service", the only value (the harness nodes call the node service); unset means the same.
+    # "local" was retired on 2026-12-10 and is refused.
     harness_nodes: str | None = None
 
 

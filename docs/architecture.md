@@ -49,7 +49,7 @@ Full mapping (every layer and persistent state object → primitive), the "who w
 │                                                              │
 │  Harness layer (adapter/harness/)                           │
 │  ├── 11-layer reasoning & control system                    │
-│  ├── per-iteration loop (runtime.py HarnessRuntime)         │
+│  ├── harness state layer (TypeScript twin in node-service)  │
 │  ├── HarnessRunState persisted to Postgres                  │
 │  └── Langfuse tracing (10 diagnostic attrs per span)        │
 └────────┬────────────────────────────────────────────────────┘
@@ -184,26 +184,28 @@ Host apps access the store via `useCanvasStore()` which reads from the nearest `
 
 ## Harness layer
 
-The harness layer (`adapter/harness/`) is the reasoning and control architecture that sits above the execution nodes. It makes agents *reliable*, not merely capable. 
+The harness layer is the reasoning and control architecture that sits above the execution nodes. **Since 2026-12-10 it is TypeScript only** (`packages/harness`, served to generated flows by `packages/node-service`): the Python harness (`adapter/harness/`, 12,683 lines) was deleted with local mode, the private planner, `loop.py` and `policy.py`; only `adapter/harness/langfuse_tracing.py` is left, kept on purpose. The module names in the Python-file columns below are the deleted Python modules, kept as the map from this design to the TypeScript files of the same name (`world_model.py` is `state/world-model.ts`, and so on); the harness-state endpoints of the adapter validate against `adapter/harness_state_schema.json`, generated from `packages/harness/src/harness-state-wire.ts`. It makes agents *reliable*, not merely capable. 
 
 ### Shared semantic core (Python ↔ TypeScript)
+
+> Historical since 2026-12-10: the Python side no longer exists. `spec/gen-harness-core.mjs` now writes only `packages/harness/src/_core-generated.ts`, and the conformance suite is `scripts/harness-conformance/check-goldens.mjs` (the TypeScript runners against the last Python output, frozen). The paragraph below describes how it was built.
 
 The Python harness (`adapter/harness/`) and the TypeScript harness (`@buildaharness/harness`) used to duplicate their pure-data constants (thresholds, the recovery-dependency table, `LAYER_TIER`) by hand, checked for drift by `scripts/check-harness-constants-sync.mjs`. That script is now retired: `spec/harness-core.json` is the single source, `spec/gen-harness-core.mjs` generates `adapter/harness/_core_generated.py` and `packages/harness/src/_core-generated.ts` from it (also `RECOVERY_CLASSIFICATION_TABLE`, added in Phase C2 — see the Recovery layer below), and both languages' `control_state.py` / `resolve-control-state.ts` import from the generated module instead of declaring the constants themselves — CI fails (`node spec/gen-harness-core.mjs --check`) if either generated file is stale. The ~150-line resolver *algorithm* stays hand-mirrored per language rather than generated (the conformance run showed the two implementations were already byte-identical, so generating the algorithm would solve a problem that doesn't exist); the `scripts/harness-conformance/` fixture suite is the named equivalence contract instead, run against both interpreters on every PR — 53 fixtures for the resolver (`compare.mjs`, INV-13, backed by committed goldens), plus a second pair for `verify()` (`compare-verify.mjs`, 25 fixtures, layer-status projection) whose `output_contract_partial` divergence between the two runtimes is now tracked rather than silent. The suite has since grown beyond the resolver and `verify()`: further fixture sets cover the node implementations (107), the runtime and checkpoints (69), the supervisor (20), the ask-question mechanism (49) and the agent-memory twin (40), each with its own `compare-*.mjs` and a `known-discrepancies*.json` file where the two sides are known to differ. See ADR-004 (shared semantic core) for the options considered and why.
 
 ### 11-layer architecture
 
-The 11 fundamental layers are the core reasoning and control design; the Trajectory Supervisor (last row) was added on top of them as a stall-edge meta-controller. Six supporting modules were introduced in later phases and are listed separately below. The Python harness is the reference for the adapter API; the TypeScript harness (`@buildaharness/harness`) is what Aielia runs, and the two are held equivalent by the conformance suite (see "Shared semantic core").
+The 11 fundamental layers are the core reasoning and control design; the Trajectory Supervisor (last row) was added on top of them as a stall-edge meta-controller. Six supporting modules were introduced in later phases and are listed separately below. (Until 2026-12-10 the Python harness was the reference for the adapter API.) The TypeScript harness (`@buildaharness/harness`) is what Aielia runs, and the two are held equivalent by the conformance suite (see "Shared semantic core").
 
-| Layer | Module(s) | Responsibility |
+| Layer | Module(s) (the deleted Python files; see the note above) | Responsibility |
 |---|---|---|
-| World Model | `world_model.py`, `world_model_ops.py`, `staleness.py` | Typed beliefs and observations with `generation_id` staleness tracking; `integrate_evidence()` enforces observation/conclusion separation |
-| Evidence & Reasoning | `evidence.py`, `tool_reliability.py`, `tool_manifest.py` | Evidence store, reliability envelopes that cap conclusion reliability per tool type, tool availability manifest |
+| World Model | `world_model.py`, `staleness.py` | Typed beliefs and observations with `generation_id` staleness tracking |
+| Evidence & Reasoning | `evidence.py`, `tool_manifest.py` | Evidence store, tool availability manifest (the reliability envelopes run in the TypeScript harness) |
 | Hypothesis | `hypothesis.py` | 4-source generation (symptom, counterfactual, failure library, analogy), Shannon entropy diversity enforcement (threshold 0.7), K-retention elimination |
 | Contradiction Detection | `contradiction.py`, `belief_graph.py` | Pairwise, set-level, temporal and abstraction-level contradiction detection (`detect_contradictions()` / `detectContradictions` skips a conflict already recorded in the world model, so an iteration never re-records or re-decays it); `SYSTEM_BREAKING` contradictions enter `world_model.contradictions[]` and are picked up by Tier 1 on the next control state resolution |
 | Diagnostics | `diagnostics.py` | 10 normalised `[0,1]` sub-dimensions feeding the 5-tier control state resolver; a parallel `Diagnostics.provenance` map (`DimensionProvenance` = `{source, calibrated, evidence_ids}` per sub-dimension) records where each value came from (INV-11 — defaults to `deterministic` for all ten today, with a `notes[]` annotation when a block is driven by an uncalibrated model-derived value; the resolver fills the default for any un-stamped dimension before reading it) |
 | Control State | `control_state.py` | 5-tier `resolve_control_state()`: Tier 1 SYSTEM_BREAKING → Tier 2 deadlock → Tier 3 block mask → Tier 4 weighted → Tier 5 NORMAL |
-| Planning | `task_graph.py`, `parallel_merge.py` | 6-state task graph, conflict probability cache, parallel branch merge with contradiction detection at join; every status transition writes through the single `apply_task_outcome(task_graph, task_id, outcome)` path (TS: `applyTaskOutcome`, `packages/harness/src/nodes/apply-task-outcome.ts`) rather than direct `TaskGraph` mutation — `select_best_action()` (Policy) now lives in its own `policy.py`, separate from the State primitive (INV-17) |
-| Execution | `execution.py`, `voi.py`, `risk.py`, `review_gate.py` | VOI-gated evidence gathering, risk estimation, reversibility strategies, pre-execution review gate |
+| Planning | `task_graph.py` | 6-state task graph, conflict probability cache; every status transition writes through the single `apply_task_outcome(task_graph, task_id, outcome)` path (TS: `applyTaskOutcome`, `packages/harness/src/nodes/apply-task-outcome.ts`) rather than direct `TaskGraph` mutation — `select_best_action()` (Policy) now lives in its own `policy.py`, separate from the State primitive (INV-17) |
+| Execution | (TypeScript only since 2026-12-10: the Python `execution.py`, `voi.py`, `risk.py` and `review_gate.py` were deleted with local mode) | VOI-gated evidence gathering, risk estimation, reversibility strategies, pre-execution review gate |
 | Verification | `verification.py` | 9-layer verification, each classified `mechanical`/`environmental`/`model` (`LAYER_TIER`); `syntax`/`unit` are real subprocess-backed checks via the execution boundary, `consistency`, `evidence_sufficiency` and `output_contract_partial` are real state inspection, the remaining four (`integration`, `requirements`, `assumptions`, `goal_correctness`) are honestly `SKIPPED` (never a fake `PASS`; `requirements`/`assumptions` can only `FAIL` when criteria exist but no result was produced) pending infrastructure that doesn't exist yet; adversarial pass for HIGH risk actions; `VerificationResult.critical_failure_tiers` (TS: `verify.ts`) names which `LAYER_TIER`s contributed a FAIL — a dataclass `__post_init__` (TS: `assertCriticalFailureTiersConsistent()`) enforces it's non-empty iff `has_critical_failure` is true |
 | Recovery | `recovery.py`, `replanning.py`, `progress.py`, `failure_modes.py`, `memory.py` | Named strategies (DIRECT_EDIT → TRACE_EXEC → ...), stall detection, global/local replanning, context compression with dependency-risk tracking; a hard multi-dimensional `RecoveryBudget` (tool calls, cost, time, plan revisions) is checked before every strategy switch, additive to the existing `STRATEGY_ORDER` bound — exhaustion on any single dimension escalates rather than continuing; `classify_recovery()`/`RecoveryPolicy` (TS: `classifyRecovery()`, `packages/harness/src/recovery-policy.ts`) is a pure lookup over a 12-row failure-class → policy table generated from `spec/harness-core.json`, additive and not yet wired into strategy selection (an unclassified failure still falls through to `STRATEGY_ORDER` + softmax) |
 | Reviewer Pass | `reviewer.py` | 3-lens review (implementer, reviewer, adversarial); adversarial prior discarded after use (INV-09); TS reopens a COMPLETE task only when a reviewer finding names its whole id (`t1` is not reopened by a mention of `t10`; Python's `reviewer.py` still substring-matches, see `HARNESS_PY_VS_TS_MISMATCHES.md`); each pass's highest-severity finding (≥ MEDIUM) becomes a one-shot `ReviewerVerdict` (TS: `reviewer-pass.ts`) that the *next* `resolve_control_state()` call consumes and clears — it can force `execution_mode` to at least `CAUTIOUS` but never sets `permission` itself (INV-18) |
@@ -216,13 +218,13 @@ The 11 fundamental layers are the core reasoning and control design; the Traject
 | Caller State | `caller_state.py` | `CallerState` — mutable constraints, clarification history, success criteria, constraint-change propagation |
 | Caller Updates & Escalation | `external_updates.py`, `constraint_propagation.py`, `escalation.py` | PostgreSQL NOTIFY channel for live constraint changes, `surface_blocker` escalation to HITL |
 | Experience Store | `experience_store.py` | Cross-run learning via softmax strategy weights; warm start from prior decompositions; no-op when absent; every write lands `promoted=false` (migration `0012`) and every read (including `warm_start()`) only sees `promoted=true` rows — nothing learned is live until an explicit `promote_entries()`/`promote_strategy_weights()` call, never auto-invoked |
-| Process Concepts | `process_concept.py`, `process_registry.py`, `process_tools.py` | Static task graph templates that seed planning without locking it; agent-callable `list_processes()`, `load_process()`, `get_current_step()`, `complete_step()` |
+| Process Concepts | `process_concept.py`, `process_registry.py` | Static task graph templates that seed planning without locking it; the agent-callable `list_processes()`, `load_process()`, `get_current_step()`, `complete_step()` are served by the node service |
 | Output Contract | `output_contract.py` | `output_validation()` / `validate_output_contract()`: format, required sections, interface constraints, validation rules and caller-specific constraints |
-| Runtime driver | `runtime.py`, `checkpoint.py` | `HarnessRuntime` — the Python twin of TS `driveMainLoop` (`loop.py`'s `run_one_iteration` is a legacy skeleton kept for tests), with TS-compatible checkpoints that either runtime can resume |
+| Runtime driver | (TypeScript only: `HarnessRuntime` in `packages/harness`; the Python `runtime.py` and `checkpoint.py` were deleted on 2026-12-10, `loop.py`'s `run_one_iteration` is a legacy skeleton) | The TS `driveMainLoop`, with checkpoints |
 
 ### Architectural invariants
 
-`adapter/tests/test_harness_invariants.py` permanently enforces INV-01 through INV-10 (below), plus black-box tests for INV-11, the plan-load/export invariants, the supervisor invariants INV-20 to INV-25 (one-shot directive, resolver untouched, ignored when not stalled, no write/shell/email tools, depth capped at 1, bounded budget) and the memory-tier invariant INV-16:
+`packages/harness/src/invariants.test.ts` permanently enforces INV-01 through INV-10 (below; the Python `adapter/tests/test_harness_invariants.py` was deleted on 2026-12-10), plus black-box tests for INV-11, the plan-load/export invariants, the supervisor invariants INV-20 to INV-25 (one-shot directive, resolver untouched, ignored when not stalled, no write/shell/email tools, depth capped at 1, bounded budget) and the memory-tier invariant INV-16:
 
 - **INV-01** Observations and beliefs are separate structures; HIGH-reliability tool output never auto-promotes to a belief without an explicit `derived_from[]` chain.
 - **INV-02** Every diagnostic sub-dimension entering `resolve_control_state()` is normalised `[0,1]`.
@@ -256,29 +258,9 @@ Eight further invariants (INV-11 through INV-18) were added by the harness-conso
 
 ### Harness canvas nodes (13 types)
 
-The 13 harness node types compiled by `packages/compiler/src/harness-nodes.ts` match the `HarnessNode` union in `spec/schema.ts`. Three were added in Phase 1 alongside the core reasoning layers:
+The 13 harness node types match the `HarnessNode` union in `spec/schema.ts`. Three were added in Phase 1 alongside the core reasoning layers (`gather_evidence`, `apply_tool_reliability`, `update_world_model`); nine more in Phase 10 as first-class canvas nodes with config classes (`world_model`, `hypothesis_set`, `control_state`, `task_graph_node`, `verification_gate`, `recovery_node`, `evidence_store_node`, `experience_store_node`, `reviewer_pass`); `process_concept` is the thirteenth (`ProcessConceptNode`, `harness_config.concept_id` required).
 
-| Node type | Backend compiler |
-|---|---|
-| `gather_evidence` | `compile_gather_evidence` |
-| `apply_tool_reliability` | `compile_apply_tool_reliability` |
-| `update_world_model` | `compile_update_world_model` |
-
-Nine more were added in Phase 10 as first-class canvas nodes with config classes:
-
-| Node type | Config class | Backend compiler |
-|---|---|---|
-| `world_model` | `WorldModelNodeConfig` | `compile_world_model_node` |
-| `hypothesis_set` | `HypothesisSetNodeConfig` | `compile_hypothesis_set_node` |
-| `control_state` | `ControlStateNodeConfig` | `compile_control_state_node` |
-| `task_graph_node` | `TaskGraphNodeConfig` | `compile_task_graph_node` |
-| `verification_gate` | `VerificationGateNodeConfig` | `compile_verification_gate_node` |
-| `recovery_node` | `RecoveryNodeConfig` | `compile_recovery_node` |
-| `evidence_store_node` | `EvidenceStoreNodeConfig` | `compile_evidence_store_node` |
-| `experience_store_node` | `ExperienceStoreNodeConfig` | `compile_experience_store_node` |
-| `reviewer_pass` | `ReviewerPassNodeConfig` | `compile_reviewer_pass_node` |
-
-`process_concept` is the thirteenth: a schema node type (`ProcessConceptNode`, `harness_config.concept_id` required) with its own compiler, `compile_process_concept_node`.
+Since 2026-12-10 every one of them runs in the node service, for the LangGraph, CrewAI and Microsoft Agent Framework targets: the compiler writes one client call per node (`serviceBody` in `packages/compiler/src/harness-service.ts`), and the behaviour is the TypeScript function of the same type in `packages/harness/src/canvas-nodes/canvas-nodes.ts`, served by `packages/node-service` (`docs/node-service-harness-api.md`). The Python code generators of the earlier "local mode" are gone (`docs/service-mode-differences.md` keeps the record).
 
 The `DiagnosticsPanel` (`src/components/panels/DiagnosticsPanel.tsx`) renders all 10 sub-dimensions as `[0,1]` bar charts during live runs.
 
@@ -319,7 +301,7 @@ POST /run/{job_id}/escalation/respond    Respond to a surface_blocker escalation
 
 ### Harness Langfuse tracing
 
-`adapter/harness/langfuse_tracing.py` emits per-iteration spans with 10 diagnostic attributes, strategy change events, and escalation events. All tracing is no-op when Langfuse is absent (`TESTING=true`).
+`adapter/harness/langfuse_tracing.py` (the one Python harness file left; nothing imports it now) emits per-iteration spans with 10 diagnostic attributes, strategy change events, and escalation events. All tracing is no-op when Langfuse is absent (`TESTING=true`).
 
 ---
 

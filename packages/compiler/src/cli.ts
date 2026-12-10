@@ -19,7 +19,8 @@ interface Request {
   /** Mastra only: import the code steps from a module instead of calling the node service. {mode:'import', module, exports?} */
   code_nodes?: unknown
   /** Python targets: 'local' (default) writes in-process harness code, 'service' calls the node service. */
-  harness_nodes?: 'local' | 'service'
+  /** 'service' or absent; 'local' is refused with a message (retired 2026-12-10) */
+  harness_nodes?: unknown
   /** Answers {ok, unserved: [{feature, message}]}: what the spec uses that service mode refuses. Nothing is compiled. */
   check_service?: boolean
 }
@@ -37,9 +38,9 @@ function answer(request: Request): unknown {
     }
     if (request.codegen_only) {
       const runtime = String(request.runtime)
-      return { ok: true, runtime, ...generateCode(request.spec, runtime, request.extra_tool_impls, request.node_manifest, request.code_nodes, { harnessNodes: request.harness_nodes }) }
+      return { ok: true, runtime, ...generateCode(request.spec, runtime, request.extra_tool_impls, request.node_manifest, request.code_nodes, { harnessNodes: request.harness_nodes as 'service' | undefined }) }
     }
-    return { ok: true, ...compileSpec(request.spec, request.runtime, request.node_manifest, request.code_nodes, { harnessNodes: request.harness_nodes }) }
+    return { ok: true, ...compileSpec(request.spec, request.runtime, request.node_manifest, request.code_nodes, { harnessNodes: request.harness_nodes as 'service' | undefined }) }
   } catch (error) {
     return failure(error)
   }

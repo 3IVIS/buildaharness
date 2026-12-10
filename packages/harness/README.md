@@ -7,9 +7,8 @@ plane around an autonomous agent: the agent proposes, the harness decides
 what's allowed to happen next, evidence decides whether the result is
 accepted (see ADR-003, harness consolidation, for the 5-primitive
 model every layer here implements). Its pure-data constants (thresholds, the
-recovery-dependency table, `LAYER_TIER`) are generated from one shared source
-with the Python harness (`adapter/harness/`) rather than hand-copied
-field-for-field — see "Relationship to the Python harness" below. Since the
+recovery-dependency table, `LAYER_TIER`) are generated from `spec/harness-core.json`
+(they were shared with the Python harness, deleted 2026-12-10) — see "Relationship to the Python harness" below. Since the
 HarnessRuntime rewrite it's also a real, resumable execution engine, not just
 a set of types.
 
@@ -167,8 +166,7 @@ place; with no hook the check simply never matches. The full list is in `src/lex
 - `setHarnessLexicalMode('enabled' | 'disabled' | undefined)` sets the mode from the host where there is no
   `process.env` (a browser); an explicit `HARNESS_LEXICAL_MODE` still wins.
 
-The Python twin (`adapter/harness/lexical_off.py`) has the same variables, the same default, and the same
-names for the checks both twins share.
+(The Python twin, `adapter/harness/lexical_off.py`, was deleted on 2026-12-10.)
 
 ## Harness canvas nodes (`canvas-nodes/`)
 
@@ -194,15 +192,19 @@ Python code does when the call fails). `CanvasRun` holds what the Python run sta
 `HarnessRunState` lacks: the tool manifest, the pending reviewer verdict, the process concept id and an attached
 experience store (none by default, as in Python).
 
-The proof is `fixtures/canvas-nodes/`: 116 cases captured by running the Python text of each node (the compiler's
-`harness-nodes.ts` and `harness-wiring.ts`) on Python state; `canvas-nodes.test.ts` runs the TypeScript on the same
+The proof is `fixtures/canvas-nodes/`: 116 cases captured by running the Python text of each node (the compiler's former
+local-mode `harness-nodes.ts` and `harness-wiring.ts`, deleted with local mode) on Python state; `canvas-nodes.test.ts` runs the TypeScript on the same
 state and compares the result, the flow-state update, the values the node leaves in scope and every harness structure it
-may change. `node packages/harness/fixtures/canvas-nodes/regenerate.mjs` rewrites the fixtures (needs Python and a built
-`packages/compiler`); `--check` needs neither Python nor a rebuild of the fixtures and fails when the compiler's Python
-text for a case has changed. Known differences: layer `detail` text of the verification gate (not compared), and
+may change. The fixtures are FROZEN (2026-12-10: the Python code that captured them is deleted; see `fixtures/canvas-nodes/README.md`). Known differences: layer `detail` text of the verification gate (not compared), and
 `float` values that are whole numbers print as integers when a dict or list tool output is turned into text.
 
-## Relationship to the Python harness (`adapter/harness/`)
+## Relationship to the Python harness (deleted 2026-12-10)
+
+> The Python harness (`adapter/harness/`) no longer exists: local mode was retired and the private planner, `loop.py`,
+> `policy.py` and every module only they kept were deleted (only `langfuse_tracing.py` is left). This package is the
+> harness. The text below describes how the two were kept equivalent; `scripts/harness-conformance/check-goldens.mjs`
+> still checks this package against the last Python output (frozen goldens), and `spec/gen-harness-core.mjs` now writes
+> only this package's `src/_core-generated.ts`.
 
 State shapes are mirrored 1:1 (all 13 structures round-trip via
 `toJSON()`/`fromJSON()`, matching Python's `to_dict()`/`from_dict()`). Storage
@@ -217,8 +219,8 @@ with DB-backed checkpoints, this package gets it from the async-generator
 **Shared semantic core.** The pure-data constants both languages' resolvers
 read — `CRITICAL_THRESHOLD`/`CAUTION_THRESHOLD`, the recovery-dependency
 tables, `LAYER_TIER` — are generated from one file, `spec/harness-core.json`,
-by `spec/gen-harness-core.mjs`, into `adapter/harness/_core_generated.py` and
-this package's `src/_core-generated.ts`. Neither generated file is
+by `spec/gen-harness-core.mjs`, into this package's `src/_core-generated.ts` (and, until
+2026-12-10, `adapter/harness/_core_generated.py`). Neither generated file is
 hand-edited (each is stamped "DO NOT EDIT" at the top); CI fails if either is
 stale relative to the source. The `~150`-line resolver *algorithm*
 (`resolve-control-state.ts` here, `control_state.py` in Python) is still

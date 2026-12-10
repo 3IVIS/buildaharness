@@ -137,15 +137,29 @@ jobs:
       - name: Build the compiler
         working-directory: .
         run: npm ci
+      # The harness nodes of a compiled flow run in the node service (the only mode since 2026-12-10); the tests start one.
+      - name: Build the node service
+        working-directory: .
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build -w packages/nodes
+          npm run build -w packages/app-node
+          npm run build -w packages/compiler
+          npm run bundle -w packages/compiler
+          npm run build -w packages/node-service
       - name: Unit + integration tests
         run: pytest tests/ -v --tb=short
         env:
+          REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET:   ${{ secrets.JWT_SECRET_TEST || 'test-secret-ci-only' }}
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           TESTING:      'true'
       - name: MAF adapter tests
         run: pytest tests/test_maf_adapter.py -v --tb=short
         env:
+          REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET:   ${{ secrets.JWT_SECRET_TEST || 'test-secret-ci-only' }}
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           TESTING:      'true'

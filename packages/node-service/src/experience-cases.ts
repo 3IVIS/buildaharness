@@ -1,6 +1,6 @@
 // Runs the language-neutral cases of fixtures/experience-store.cases.json against the TypeScript Postgres experience store.
-// scripts/harness-conformance/run_py_experience.py runs the same file against adapter/harness/experience_store.py; the `expect` of every
-// observe step is what Python gave. Used by experience-pg.test.ts (and by tsx for a live comparison).
+// The `expect` of every observe step is what Python's ExperienceStore gave (deleted 2026-12-10; the values are frozen).
+// Used by experience-pg.test.ts.
 import { PgExperienceStore, type PgPoolLike } from './experience-pg'
 
 export type Step =

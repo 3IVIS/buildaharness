@@ -1,5 +1,7 @@
 # Python harness vs TS harness: mismatches (make Python follow TS)
 
+> **Historical (2026-12-10).** The Python harness is deleted; this file records the comparison that was made while both existed. The live comparators and `gen-goldens.mjs` it mentions are gone; `check-goldens.mjs` checks the TypeScript harness against the last Python output.
+
 Scope: `adapter/harness/*.py` vs `packages/harness/src/**`. TS is the reference.
 
 **How to read this file.** The "Fix status" table and the refresh sections are the current state. Sections 0-19 further down are the original findings of the first static pass, written before Python was brought in line with TS; where the table marks an item fixed, the section text describing the mismatch is historical and no longer true (for example the Python task-status set, `detect_contradictions` applying the resolution policy, and the belief-graph shapes now match TS). Section 20 and the "Refresh" sections are kept up to date. Items still open are listed under "Refresh 2026-10-07" below and marked ⬜/🟡 in the table.

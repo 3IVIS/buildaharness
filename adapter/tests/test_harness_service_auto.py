@@ -1,10 +1,8 @@
-"""The default of the adapter: ``HARNESS_NODES_MODE=auto`` (service when the node service is configured, else local),
-against a REAL node service process, and the service's operating knobs through its real entry point (SIGTERM, the run
-limit, the request log, the health report).
+"""The adapter with the node service as the only home of the harness nodes (local mode was retired on 2026-12-10),
+against a REAL node service process of each test, and the service's operating knobs through its real entry point
+(SIGTERM, the run limit, the request log, the health report).
 
-Runs in the default mode (no ``HARNESS_NODES_MODE``); skipped in a service-mode session, whose own fixture owns the
-environment. Needs node and ``packages/node-service/dist/service.mjs`` (``REQUIRE_NODE_SERVICE=1`` makes a missing build
-a failure).
+Needs node and ``packages/node-service/dist/service.mjs`` (``REQUIRE_NODE_SERVICE=1`` makes a missing build a failure).
 """
 
 from __future__ import annotations
@@ -26,7 +24,6 @@ import run_api
 from tests.service_mode import (
     SECRET,
     SERVICE,
-    SERVICE_MODE,
     _call,
     _Model,
     _ModelHandler,
@@ -34,8 +31,6 @@ from tests.service_mode import (
     start_service,
 )
 from tests.test_run_resume import MAF, _flow, _pause, _paused_at, _resumed, _start, _state, _status, _typed
-
-pytestmark = pytest.mark.skipif(SERVICE_MODE, reason="default (auto) mode only")
 
 GATHER = {
     "id": "gather",
@@ -73,11 +68,9 @@ def model() -> Iterator[_Model]:
 
 @pytest.fixture
 def auto_service(model: _Model, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """A real service, its address and secret in the adapter's environment, and nothing else chosen: auto."""
+    """A real service of this test, its address and secret in the adapter's environment."""
     _need_service()
-    monkeypatch.delenv("HARNESS_NODES_MODE", raising=False)
     monkeypatch.delenv("HARNESS_RUN_ID", raising=False)
-    monkeypatch.setattr(compiler, "_warned_no_service", False)
     with tempfile.TemporaryDirectory(prefix="auto-mode-") as raw:
         proc, url = start_service(Path(raw), f"http://127.0.0.1:{model.server_address[1]}")
         monkeypatch.setenv("NODE_SERVICE_URL", url)
@@ -97,99 +90,81 @@ def _observed(run_id: str, url: str) -> list[str]:
 _DATA: dict[str, Path] = {}
 
 
-def _assert_no_service_run(job: dict[str, Any], url: str) -> None:
-    """The flow ran in process: the service holds no run at all (each test has a service of its own)."""
-    assert list((_DATA[url] / "data" / "runs").glob("*.json")) == [], "the service was called"
-
-
 def _spec() -> dict[str, Any]:
     return _flow(GATHER, **FLOW)  # type: ignore[arg-type]
 
 
-async def test_auto_compiles_and_runs_the_harness_nodes_in_the_service(client, auth_headers, auto_service) -> None:
+async def test_a_flow_compiles_and_runs_its_harness_nodes_in_the_service(client, auth_headers, auto_service) -> None:
     pytest.importorskip("langgraph")
     code, _ = compiler.compile_langgraph(_spec())
     assert "from buildaharness_harness_client import" in code
-    job_id = await _start(client, auth_headers, "langgraph", _spec(), {"message": "via-auto"})
+    job_id = await _start(client, auth_headers, "langgraph", _spec(), {"message": "via-service"})
     job = await _status(client, auth_headers, job_id)
     assert job["status"] == "done", job
     run_id = _state(job)["_harness_run"]  # a LangGraph flow keeps its harness run id in its flow state
-    assert _observed(run_id, auto_service) == ["via-auto"]  # the run is in the service
+    assert _observed(run_id, auto_service) == ["via-service"]  # the run is in the service
 
 
-async def test_the_request_can_still_choose_local_while_the_service_is_configured(
-    client, auth_headers, auto_service
-) -> None:
-    pytest.importorskip("langgraph")
+async def test_the_request_can_no_longer_choose_local(client, auth_headers, auto_service) -> None:
+    for value in ("local", "elsewhere"):
+        r = await client.post(
+            "/run?runtime=langgraph", json={"spec": _spec(), "harness_nodes": value}, headers=auth_headers
+        )
+        assert r.status_code == 400 and "harness_nodes" in r.text, (value, r.text)
     r = await client.post(
-        "/run?runtime=langgraph",
-        json={"spec": _spec(), "inputs": {"message": "local-please"}, "harness_nodes": "local"},
-        headers=auth_headers,
+        "/run?runtime=langgraph", json={"spec": _spec(), "harness_nodes": "local"}, headers=auth_headers
     )
-    assert r.status_code == 202
-    job = await _status(client, auth_headers, r.json()["job_id"])
-    assert job["status"] == "done"
-    _assert_no_service_run(job, auto_service)  # it ran in process
+    assert "retired" in r.text
 
 
-async def test_the_rollback_variable_runs_local_whatever_is_configured(
-    client, auth_headers, auto_service, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pytest.importorskip("langgraph")
-    monkeypatch.setenv("HARNESS_NODES_MODE", "local")
-    job_id = await _start(client, auth_headers, "langgraph", _spec(), {"message": "rolled-back"})
-    job = await _status(client, auth_headers, job_id)
-    assert job["status"] == "done"
-    _assert_no_service_run(job, auto_service)
-
-
-async def test_without_a_service_auto_runs_local_and_the_flow_still_works(
+async def test_without_a_service_a_flow_with_harness_nodes_fails_with_a_clear_message(
     client, auth_headers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("langgraph")
-    for name in ("HARNESS_NODES_MODE", "NODE_SERVICE_URL", "NODE_SERVICE_SECRET"):
+    for name in ("NODE_SERVICE_URL", "NODE_SERVICE_SECRET"):
         monkeypatch.delenv(name, raising=False)
-    job_id = await _start(client, auth_headers, "langgraph", _spec(), {"message": "in-process"})
-    assert (await _status(client, auth_headers, job_id))["status"] == "done"
+    with pytest.raises(compiler.CompilerError, match="NODE_SERVICE_URL and NODE_SERVICE_SECRET"):
+        compiler.compile_langgraph(_spec())
+    job_id = await _start(client, auth_headers, "langgraph", _spec(), {"message": "nowhere"})
+    job = await _status(client, auth_headers, job_id)
+    assert job["status"] == "error" and "NODE_SERVICE_URL" in (job.get("error") or ""), job
+    # a flow without harness nodes is unaffected
+    plain = {"state_schema": _typed("message"), "nodes": [{"id": "i", "type": "input"}, {"id": "o", "type": "output"}]}
+    assert "buildaharness_harness_client" not in compiler.compile_langgraph(_flow(**plain))[0]  # type: ignore[arg-type]
 
 
 async def test_a_service_that_is_configured_but_down_fails_the_run_and_says_so(
     client, auth_headers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("langgraph")
-    monkeypatch.delenv("HARNESS_NODES_MODE", raising=False)
     monkeypatch.setenv("NODE_SERVICE_URL", "http://127.0.0.1:9")  # nothing listens (D10: no silent fallback)
     monkeypatch.setenv("NODE_SERVICE_SECRET", SECRET)
     job_id = await _start(client, auth_headers, "langgraph", _spec(), {"message": "x"})
     job = await _status(client, auth_headers, job_id)
     assert job["status"] == "error", job
     error = job.get("error") or ""
-    # D10: the message names the address and the rollback
-    assert "NODE_SERVICE_URL=http://127.0.0.1:9" in error and "HARNESS_NODES_MODE=local" in error
+    # D10: the message names the address
+    assert "NODE_SERVICE_URL=http://127.0.0.1:9" in error
 
 
-async def test_a_resume_keeps_the_mode_the_run_started_in(
-    client, auth_headers, auto_service, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The mode is resolved when the run starts and stored with the pause: setting the rollback variable afterwards does
-    not move a paused MAF run (which compiles its flow again at the resume) to local code."""
+async def test_a_resume_runs_in_the_service_too(client, auth_headers, auto_service) -> None:
+    """A paused MAF run compiles its flow again at the resume: that run is in the service as well."""
     pytest.importorskip("semantic_kernel")
     spec = _flow(GATHER, _pause("review", output_key="answer"), GATHER2, **PAUSING)  # type: ignore[arg-type]
     job_id = await _start(client, auth_headers, MAF, spec, {"message": "hello"})
     assert _paused_at(await _status(client, auth_headers, job_id)) == "review"
     assert _observed(job_id, auto_service) == ["hello"]
-    monkeypatch.setenv("HARNESS_NODES_MODE", "local")
-    run_api._maf_runtime_state.clear()  # the flow is compiled again, in the mode stored with the pause
+    run_api._maf_runtime_state.clear()  # the flow is compiled again
     job = await _resumed(client, auth_headers, job_id, {"ok": True}, spec)
     assert _state(job)["answer"] == {"ok": True}
     assert _observed(f"{job_id}.r1", auto_service) == ["hello", "hello"]
 
 
-def test_a_service_run_names_the_stored_mode_not_the_environment(auto_service, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_service_run_is_service_whatever_was_stored(auto_service) -> None:
     assert run_api._service_run("job-a", None) == "service"
-    monkeypatch.setenv("HARNESS_NODES_MODE", "local")
-    assert run_api._service_run("job-b", "service") == "service"  # what a resume passes: the stored value
-    assert run_api._service_run("job-c", None) == "local"
+    assert run_api._service_run("job-b", "service") == "service"
+    with pytest.raises(ValueError, match="retired"):
+        run_api._service_run("job-c", "local")
 
 
 # ─── the service as an operator runs it ──────────────────────────────────────
@@ -361,7 +336,7 @@ def test_the_live_langfuse_context_of_the_caller_wins_over_the_job_trace(monkeyp
     client.use_trace(None)
 
 
-# ─── auto is decided per flow ─────────────────────────────────────────────────
+# ─── what the service serves ──────────────────────────────────────────────────
 
 PROCESS_HELPER = {
     "id": "steps",
@@ -376,54 +351,23 @@ def _helper_flow(**extra: Any) -> dict[str, Any]:
 
 
 def _unserved_flow() -> dict[str, Any]:
-    """A flow service mode cannot compile (its input key is not a string); the process helpers are served now."""
+    """A flow service mode cannot compile (its input key is not a string); the process helpers are served."""
     return _flow(GATHER, **{**FLOW, "harness_meta": {"enabled": True, "input_key": 3}})  # type: ignore[arg-type]
 
 
-def test_auto_with_a_process_helper_is_service_since_d5_is_served(
-    auto_service, caplog: pytest.LogCaptureFixture
-) -> None:
-    spec = _helper_flow()
-    with caplog.at_level("WARNING", logger="compiler"):
-        assert compiler.harness_nodes_mode_for(spec) == "service"
-        code, _ = compiler.compile_langgraph(spec)
+def test_a_process_helper_compiles_to_the_client(auto_service) -> None:
+    code, _ = compiler.compile_langgraph(_helper_flow())
     assert "buildaharness_harness_client" in code and "harness.process_tools" not in code.replace("# fn_ref:", "")
-    assert not [r for r in caplog.records if "harness_nodes_fallback" in r.getMessage()]
 
 
-def test_auto_with_what_the_service_cannot_run_compiles_local_and_logs_one_structured_line(
-    auto_service, caplog: pytest.LogCaptureFixture
-) -> None:
-    spec = _unserved_flow()
-    with caplog.at_level("WARNING", logger="compiler"):
-        assert compiler.harness_nodes_mode_for(spec) == "local"
-        code, _ = compiler.compile_langgraph(spec)
-    assert "from buildaharness_harness_client import" not in code
-    lines = [json.loads(r.getMessage()) for r in caplog.records if r.getMessage().startswith("{")]
-    assert lines and lines[0]["event"] == "harness_nodes_fallback" and lines[0]["mode"] == "local"
-    assert lines[0]["flow"] == "resume-flow"
-    assert any("input_key" in u for u in lines[0]["unserved"])
-
-
-def test_auto_with_a_normal_harness_flow_is_service(auto_service, caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level("WARNING", logger="compiler"):
-        assert compiler.harness_nodes_mode_for(_spec()) == "service"
-    assert not [r for r in caplog.records if "harness_nodes_fallback" in r.getMessage()]
-
-
-async def test_an_explicit_service_still_refuses_what_the_service_cannot_run(
-    auto_service, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    spec = _unserved_flow()
+def test_what_the_service_cannot_run_is_refused_at_compile_time(auto_service) -> None:
     with pytest.raises(compiler.CompilerError, match="input_key must be a string"):
-        compiler.compile_langgraph(spec, "service")
-    monkeypatch.setenv("HARNESS_NODES_MODE", "service")
+        compiler.compile_langgraph(_unserved_flow())
     with pytest.raises(compiler.CompilerError, match="input_key must be a string"):
-        compiler.compile_langgraph(spec)
-    assert compiler.harness_nodes_mode_for(spec) == "service"  # strict: decided by the variable, not by the flow
+        compiler.compile_langgraph(_unserved_flow(), "service")
 
 
-async def test_a_run_of_a_flow_with_a_process_helper_runs_on_the_service_in_auto(
+async def test_a_run_of_a_flow_with_a_process_helper_runs_on_the_service(
     client, auth_headers, auto_service, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("langgraph")
@@ -433,24 +377,3 @@ async def test_a_run_of_a_flow_with_a_process_helper_runs_on_the_service_in_auto
     assert job["status"] != "queued"
     assert "does not serve" not in (job.get("error") or "")
     assert list((_DATA[auto_service] / "data" / "runs").glob("*.json"))  # the service held its run
-
-
-async def test_a_resume_of_a_flow_that_fell_back_stays_local(
-    client, auth_headers, auto_service, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pytest.importorskip("semantic_kernel")
-    # a flow the service cannot run (every flow that compiles in service mode is served, so stand in for the compiler's
-    # answer; the rest is the real path)
-    monkeypatch.setattr(compiler, "unserved_features", lambda spec: ["harness_meta.input_key that is not a string"])
-    spec = _flow(GATHER, _pause("review", output_key="answer"), GATHER2, **PAUSING)  # type: ignore[arg-type]
-    job_id = await _start(client, auth_headers, MAF, spec, {"message": "hello"})
-    job = await _status(client, auth_headers, job_id)
-    if job["status"] != "paused":
-        pytest.skip(f"the flow did not reach its pause locally: {job.get('error')}")
-    assert list((_DATA[auto_service] / "data" / "runs").glob("*.json")) == []
-    # the stored mode is `local`: a resume does not move to the service although it is configured and the flow is
-    # compiled again
-    assert run_api._service_run(job_id, "local", 1) == "local"
-    run_api._maf_runtime_state.clear()
-    await _resumed(client, auth_headers, job_id, {"ok": True}, spec)
-    assert list((_DATA[auto_service] / "data" / "runs").glob("*.json")) == []

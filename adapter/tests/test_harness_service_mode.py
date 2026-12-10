@@ -1,8 +1,9 @@
-"""Compiler mode harnessNodes: 'service' (H3): the generated code of the 13 harness canvas nodes and of the action gate,
-run against a REAL node service process, must do what the in-process Python code does.
+"""The generated code of the 13 harness canvas nodes and of the action gate, run against a REAL node service process,
+must do what the in-process Python code did.
 
-The 116 cases of packages/harness/fixtures/canvas-nodes/canvas-nodes.json were captured from the in-process ('local')
-Python code, so their expectations (flow-state update, locals, error, halt) are what 'local' gives. Here the
+The 116 cases of packages/harness/fixtures/canvas-nodes/canvas-nodes.json were captured from the in-process Python code
+(frozen 2026-12-10, when local mode was retired: the capture can no longer be regenerated), so their expectations
+(flow-state update, locals, error, halt) are what the Python harness gave. Here the
 service-mode text of each case (packages/compiler/fixtures/golden/harness-nodes-service.json) is run with the Python
 client (packages/compiler/python/buildaharness_harness_client.py) against `node packages/node-service/dist/service.mjs`,
 and the outcome is compared. Skipped where node or the built service is missing; CI builds it first.
@@ -64,13 +65,49 @@ def _load(name: str, path: Path) -> ModuleType:
     return module
 
 
-# the comparison form of the Python capture (instants, ids, rounding): the same function that wrote the fixtures
-# (not loaded when the harness package is absent, HARNESS_ABSENT=1: the module is then only a source of fixtures for
-# tests/test_harness_service_process.py, and its own comparison tests are not collected, see tests/conftest.py)
-_capture: Any = (
-    None if os.environ.get("HARNESS_ABSENT") else _load("_canvas_nodes_capture", FIXTURES / "run_py_canvas_nodes.py")
-)
-canon: Any = _capture.canon if _capture is not None else None
+ISO = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?$")
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+BELIEF = re.compile(r"^belief-[0-9a-f]{8}$")
+
+
+def _instant(text: str) -> datetime | None:
+    try:
+        value = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def canon(value: Any, window: tuple[float, float]) -> Any:
+    """The comparison form of the captured cases: instants as UTC ISO text (the ones made while the node ran as
+    '<now>'), generated ids as placeholders, numbers rounded, sets as sorted lists."""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        return round(value, 9)
+    if isinstance(value, str):
+        if UUID.match(value):
+            return "<uuid>"
+        if BELIEF.match(value):
+            return "<belief-id>"
+        if ISO.match(value):
+            moment = _instant(value)
+            if moment is not None:
+                if window[0] - 2 <= moment.timestamp() <= window[1] + 2:
+                    return "<now>"
+                return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return value
+    if isinstance(value, datetime):
+        return canon(value.isoformat(), window)
+    if isinstance(value, (set, frozenset)):
+        return sorted(canon(v, window) for v in value)
+    if isinstance(value, dict):
+        return {str(k): canon(v, window) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [canon(v, window) for v in value]
+    return value
+
+
 client = _load("buildaharness_harness_client", CLIENT)
 
 CASES: list[dict[str, Any]] = json.loads((FIXTURES / "canvas-nodes.json").read_text(encoding="utf-8"))["cases"]
@@ -219,7 +256,7 @@ def test_the_fixture_is_whole() -> None:
 
 
 @pytest.mark.parametrize("index", range(len(CASES)), ids=[f"{c['type']}-{i}" for i, c in enumerate(CASES)])
-def test_service_mode_equals_local(
+def test_the_service_gives_what_the_python_code_gave(
     index: int,
     monkeypatch: pytest.MonkeyPatch,
     model: _Model,
@@ -422,7 +459,7 @@ def test_the_helpers_that_were_unserved_are_served(live: str) -> None:
         client.complete_step("nope")
 
 
-# ─── Whole flows: the same flow compiled 'local' and 'service', run both ways, equal results ─────────────────────
+# ─── Whole flows ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 COMPILER = ROOT / "packages" / "compiler" / "dist" / "buildaharness-compile.mjs"
 _FLOW_RUNTIMES = {"langgraph": "langgraph", "microsoft_agent_framework": "semantic_kernel"}
@@ -458,22 +495,14 @@ def _flow(*nodes: tuple[str, dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _run_flow(runtime: str, code: str, state: dict[str, Any], harness: Any = None) -> dict[str, Any]:
+def _run_flow(runtime: str, code: str, state: dict[str, Any]) -> dict[str, Any]:
     import asyncio
 
     ns: dict[str, Any] = {}
     exec(compile(code, "<generated>", "exec", dont_inherit=True), ns)
-    if harness is not None:
-        ns["_build_harness_run_state"] = lambda _run_id: harness
     if runtime == "langgraph":
         return ns["compiled"].invoke(state)  # type: ignore[no-any-return]
     return asyncio.run(ns["_run_flow_async"](state))  # type: ignore[no-any-return]
-
-
-def _stable(value: dict[str, Any]) -> dict[str, Any]:
-    window = (0.0, datetime.now(UTC).timestamp() + 10)
-    out = {k: v for k, v in value.items() if k != "_harness_run"}
-    return _locals_form(canon(out, window))  # type: ignore[no-any-return]
 
 
 FLOW: tuple[tuple[str, dict[str, Any]], ...] = (
@@ -486,22 +515,17 @@ FLOW: tuple[tuple[str, dict[str, Any]], ...] = (
 
 
 @pytest.mark.parametrize("runtime", list(_FLOW_RUNTIMES))
-def test_a_flow_gives_the_same_state_in_both_modes(runtime: str, monkeypatch: pytest.MonkeyPatch, live: str) -> None:
+def test_a_flow_runs_without_the_harness_package(runtime: str, monkeypatch: pytest.MonkeyPatch, live: str) -> None:
     pytest.importorskip(_FLOW_RUNTIMES[runtime])
-    spec = _flow(*FLOW)
-    local = _run_flow(runtime, _compile(spec, runtime, "local"), {"message": "hello"})
-    service_code = _compile(spec, runtime, "service")
+    service_code = _compile(_flow(*FLOW), runtime, "service")
     assert "from harness" not in service_code
-    # the Python harness package is not importable: nothing in the service-mode flow reaches for it
+    # the Python harness package is not importable: nothing in the flow reaches for it
     monkeypatch.setitem(sys.modules, "harness", None)
-    monkeypatch.setitem(sys.modules, "harness.runtime", None)
     monkeypatch.setitem(sys.modules, "harness.escalation", None)
     service = _run_flow(runtime, service_code, {"message": "hello"})
-    assert set(service) - {"_harness_run"} == set(local) - {"_harness_run"}
-    for key in ("control_state", "verification_result", "message"):
-        assert _stable({key: service[key]}) == _stable({key: local[key]})
-    assert _stable({"w": service["world_model_state"]}) == _stable({"w": local["world_model_state"]})
-    assert [o["content"] for o in service["observations"]] == [o["content"] for o in local["observations"]] == ["hello"]
+    for key in ("control_state", "verification_result", "world_model_state"):
+        assert service[key], key
+    assert [o["content"] for o in service["observations"]] == ["hello"]
 
 
 @pytest.mark.parametrize("runtime", list(_FLOW_RUNTIMES))
@@ -510,7 +534,7 @@ def test_a_blocked_run_halts_the_flow_before_a_node_that_acts(
 ) -> None:
     pytest.importorskip(_FLOW_RUNTIMES[runtime])
     index = next(i for i, c in enumerate(CASES) if c["kind"] == "action_gate" and c["expected"]["halt"])
-    case = CASES[index]
+    expected = CASES[index]["expected"]["halt"]
     spec = _flow(("control_state", {}))
     spec["nodes"].insert(1, {"id": "ask", "type": "llm_call", "prompt_template": "hi", "output_key": "answer"})
     spec["edges"] = [
@@ -518,14 +542,7 @@ def test_a_blocked_run_halts_the_flow_before_a_node_that_acts(
         {"type": "direct", "from": "ask", "to": "h0"},
         {"type": "direct", "from": "h0", "to": "done"},
     ]
-    # in-process: the run's state is the case's starting state
-    from harness.escalation import EscalationHalt
-
-    with pytest.raises(EscalationHalt) as local_stop:
-        _run_flow(
-            runtime, _compile(spec, runtime, "local"), {"message": "hi"}, harness=_capture.build_state(case["init"])
-        )
-    # the service: the same state, imported under the run id
+    # the case's starting state, imported under the run id
     run_id = f"blocked-{runtime}"
     _api(
         services[""],
@@ -536,11 +553,16 @@ def test_a_blocked_run_halts_the_flow_before_a_node_that_acts(
     monkeypatch.setenv("NODE_SERVICE_URL", services[""])
     monkeypatch.setenv("NODE_SERVICE_SECRET", SECRET)
     monkeypatch.setenv("HARNESS_RUN_ID", run_id)
-    with pytest.raises(client.EscalationHalt) as service_stop:
+    # by name: a session that loads the client afresh for the generated code (HARNESS_ABSENT) has its own class
+    with pytest.raises(Exception, match="Escalation halt: blocked_state") as service_stop:
         _run_flow(runtime, _compile(spec, runtime, "service"), {"message": "hi"})
-    for field in ("reason", "missing_info", "current_task_summary"):
-        assert getattr(service_stop.value.blocker, field) == getattr(local_stop.value.blocker, field)
-    assert service_stop.value.blocker.reason == "blocked_state"
+    assert type(service_stop.value).__name__ == "EscalationHalt"
+    blocker = service_stop.value.blocker  # type: ignore[attr-defined]
+    assert blocker.reason == expected["reason"]
+    assert list(blocker.missing_info) == expected["missing_info"]
+    # the case names the node it gated (call_model); this flow's acting node is `ask`
+    assert blocker.current_task_summary == expected["current_task_summary"].replace("'call_model'", "'ask'")
+    assert blocker.reason == "blocked_state"
 
 
 def test_service_mode_compiles_the_process_helpers_and_refuses_a_non_string_input_key() -> None:
@@ -561,7 +583,8 @@ def test_service_mode_compiles_the_process_helpers_and_refuses_a_non_string_inpu
     for runtime in ("langgraph", "crewai", "microsoft_agent_framework"):
         served = compile_it(spec, runtime, "service")
         assert served["ok"] is True and "buildaharness_harness_client" in served["code"]
-        assert compile_it(spec, runtime, "local")["ok"]
+        gone = compile_it(spec, runtime, "local")
+        assert gone["ok"] is False and "retired" in gone["detail"]
         reply = compile_it(refused, runtime, "service")
         assert reply["ok"] is False and reply["status"] == 422
         assert "input_key must be a string" in reply["detail"]

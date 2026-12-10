@@ -11,7 +11,6 @@ import { pythonMapStep, pythonNodeStep } from './registered-nodes.js'
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
-import * as harness from './harness-nodes.js'
 import * as wiring from './harness-wiring.js'
 import * as svc from './harness-service.js'
 import { conditionalEdgesAsNodes, uniqueNames, warnUnwiredRoutes } from './mastra.js'
@@ -244,104 +243,8 @@ def _harness_run_of_flow() -> str:
 
 `
 
-const harnessPreamble = (): string => svc.serviceMode() ? SERVICE_PREAMBLE : `# ─── Harness state ───────────────────────────────────────────────────────────
-import sys as _sys, pathlib as _pl, os as _os
-# __file__ is undefined when the code is exec()'d — fall back to cwd (/app in container)
-_sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).resolve().parent
-                        if globals().get('__file__') else _os.getcwd()))
-from harness.runtime import build_harness_run_state as _build_harness_run_state
+const harnessPreamble = (): string => SERVICE_PREAMBLE
 
-import uuid as _uuid_run
-
-# One HarnessRunState per run. A resume runs the flow again from the start, so it builds its state again too.
-_HARNESS: ContextVar[Any] = ContextVar('_harness_state', default=None)
-
-
-def _new_harness_state() -> None:
-    # seeded the way the TS initializeHarness seeds a run
-    _HARNESS.set(_build_harness_run_state(_os.environ.get("HARNESS_RUN_ID") or _uuid_run.uuid4().hex))
-
-
-def harness_state() -> Any:
-    """The HarnessRunState of the run in progress."""
-    run = _HARNESS.get()
-    if run is None:
-        raise RuntimeError('no flow is running: each run has a harness state of its own')
-    return run
-
-
-try:
-    from harness.process_tools import list_processes as _list_processes
-    from harness.process_tools import load_process as _load_process
-    from harness.process_tools import get_current_step as _get_current_step
-    from harness.process_tools import complete_step as _complete_step
-    from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
-    def list_processes(): return _list_processes(_concept_registry)
-    def load_process(concept_id): return _load_process(concept_id, harness_state().task_graph, _concept_registry)
-    def get_current_step(): return _get_current_step(harness_state().task_graph)
-    def complete_step(step_id): return _complete_step(step_id, harness_state().task_graph)
-except ImportError:
-    pass
-
-# ─── LangChain shims for harness node compilers ───────────────────────────
-# Harness node compilers emit code using _make_llm / _invoke_with_trace /
-# HumanMessage — originally written for the LangGraph adapter. These shims
-# make those calls work inside the MAF-generated exec() namespace.
-import json, re
-from langchain_openai import ChatOpenAI as _ChatOpenAI
-from langchain_core.messages import HumanMessage, SystemMessage
-
-def _make_llm(model: str, temperature: float = 0.7, max_tokens: int = 1024):
-    _base_url = _os.environ.get("OPENAI_BASE_URL", "")
-    _api_key  = _os.environ.get("OPENAI_API_KEY", "")
-    kw: dict = {"model": model, "temperature": temperature, "max_tokens": max_tokens}
-    if _base_url:
-        kw["base_url"] = _base_url
-        kw["api_key"]  = _api_key or "ollama"
-    return _ChatOpenAI(**kw)
-
-def _invoke_with_trace(node_id: str, model: str, llm, messages: list):
-    if not _os.environ.get("LANGFUSE_PUBLIC_KEY"):
-        return llm.invoke(messages)
-    try:
-        from langfuse import get_client as _lf_get
-        _lf = _lf_get()
-        _inp = [
-            {"role": "system" if getattr(m, "type", "") == "system" else "user",
-             "content": m.content}
-            for m in messages
-        ]
-        with _lf.start_as_current_observation(
-            name=f"llm-{node_id}", as_type="generation", model=model, input=_inp,
-        ):
-            _resp = llm.invoke(messages)
-            _tok = getattr(_resp, "usage_metadata", {}) or {}
-            _lf.update_current_generation(
-                output=getattr(_resp, "content", None),
-                usage_details={"input": _tok.get("input_tokens", 0), "output": _tok.get("output_tokens", 0)},
-            )
-            return _resp
-    except Exception:
-        return llm.invoke(messages)
-
-`
-
-/** The harness node types, with the variables each one's code works on. */
-const HARNESS: Record<string, (node: Dict, model: any) => string> = {
-  gather_evidence: (node) => harness.gatherEvidence(node, 'evidence_store'),
-  apply_tool_reliability: (node) => harness.applyToolReliability(node, 'evidence_store', 'diagnostics'),
-  update_world_model: (node, model) => harness.updateWorldModel(node, 'world_model', 'evidence_store', model),
-  world_model: (node) => harness.worldModelNode(node, 'world_model'),
-  hypothesis_set: (node) => harness.hypothesisSet(node, 'world_model', 'evidence_store', 'hypothesis_set'),
-  control_state: (node) => harness.controlState(node, 'diagnostics', 'world_model'),
-  task_graph_node: (node) => harness.taskGraph(node, 'task_graph'),
-  verification_gate: wiring.verificationGate,
-  recovery_node: (node) => harness.recovery(node, 'strategy_state'),
-  evidence_store_node: (node) => harness.evidenceStore(node, 'evidence_store', 'tool_manifest'),
-  experience_store_node: (node) => harness.experienceStore(node, '_harness_state.experience_store', 'strategy_state'),
-  reviewer_pass: wiring.reviewerPass,
-  process_concept: (node) => harness.processConcept(node, '_harness_state'),
-}
 // these write fixed code and never read the node's settings
 const HARNESS_WITHOUT_SETTINGS = new Set(['control_state', 'task_graph_node', 'evidence_store_node', 'experience_store_node', 'reviewer_pass'])
 
@@ -354,13 +257,8 @@ function checkHarnessSettings(node: Dict): void {
 
 function harnessStep(node: Dict, spec: RawSpec, model: unknown): string {
   checkHarnessSettings(node)
-  const core = (HARNESS[node['type']] as (n: Dict, model: unknown) => string)(node, model)
   const inputKey = get<unknown>(dictOr(spec['harness_meta'], 'harness_meta'), 'input_key', 'input')
-  if (svc.serviceMode()) {
-    return `${indentLines(splitLines(svc.serviceBody(node, { run: '_harness_run_of_flow()', inputKey, appends: false, model, checkpointed: false })))}\n`
-  }
-  const body = `_harness_state = harness_state()\n${wiring.harnessBody(node, { core, inputKey, appends: false, repr })}`
-  return `${indentLines(splitLines(body))}\n`
+  return `${indentLines(splitLines(svc.serviceBody(node, { run: '_harness_run_of_flow()', inputKey, appends: false, model, checkpointed: false })))}\n`
 }
 
 // ─── Code sections ───────────────────────────────────────────────────────────
@@ -1278,7 +1176,7 @@ raise NotImplementedError(${pyStr(notWired)})
 `)
   }
 
-  if (hasOwn(HARNESS, ntype)) {
+  if (wiring.HARNESS_NODE_TYPES.has(ntype)) {
     const body = `${ctx}# harness node: ${str(ntype)}
 ` + harnessStep(node, spec, modelDefault)
     return asyncFn(`Harness: ${str(label)} (${str(ntype)})`, vid, body)
@@ -1581,13 +1479,14 @@ if __name__ == "__main__":
 
 /** `extraToolImpls` maps a tool id to its implementation, replacing a built-in one of the same id. */
 export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToolImpl> = {}, options: svc.HarnessOptions = {}): CompileResult {
-  return svc.withHarnessMode(options.harnessNodes, () => compileMafIn(input, extraToolImpls))
+  svc.checkHarnessNodes(options.harnessNodes)
+  return compileMafIn(input, extraToolImpls)
 }
 
 function compileMafIn(input: RawSpec, extraToolImpls: Record<string, MafToolImpl>): CompileResult {
   checkShape(input)
-  if (svc.serviceMode()) svc.checkServiceSupported(input)
-  const spec = prepareForCodegen(svc.serviceMode() ? svc.forService(input) : input)
+  svc.checkServiceSupported(input)
+  const spec = prepareForCodegen(svc.forService(input))
   const warnings: string[] = []
   if (!truthy(get<Node[]>(spec, 'nodes', []))) return { code: `# Empty spec — no nodes to compile.
 `, warnings: [] }
@@ -1608,7 +1507,7 @@ function compileMafIn(input: RawSpec, extraToolImpls: Record<string, MafToolImpl
     hasOutputMap(spec) ? toolFieldHelper : '',
     usesHarness(graphSpec) ? harnessPreamble() : '',
     wiring.hasControlState(nodes)
-      ? svc.serviceMode() ? svc.serviceActionGate('node_id: str', '_harness_run_of_flow()') : wiring.actionGate('node_id: str', 'harness_state()')
+      ? svc.serviceActionGate('node_id: str', '_harness_run_of_flow()')
       : '',
   ]
 

@@ -34,7 +34,6 @@ from main import app
 from tests.service_mode import (  # noqa: F401  (fixtures)
     ABSENT_NEEDS_HARNESS,
     ServiceSession,
-    apply_local_only,
     service,
     service_mode_session,
 )
@@ -44,18 +43,6 @@ def pytest_ignore_collect(collection_path, config):
     if os.environ.get("HARNESS_ABSENT") and collection_path.name in ABSENT_NEEDS_HARNESS:
         return True
     return None
-
-
-def pytest_configure(config):
-    config.addinivalue_line(
-        "markers",
-        "local_only(reason): cannot be asserted with HARNESS_NODES_MODE=service; the reason starts with a row id of "
-        "docs/service-mode-differences.md",
-    )
-
-
-def pytest_collection_modifyitems(config, items):
-    apply_local_only(items)
 
 
 @pytest_asyncio.fixture(scope="function")

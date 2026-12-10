@@ -1,5 +1,13 @@
 # TS/Python harness conformance runner (T10)
 
+> **Status (2026-12-10): frozen. The Python harness is deleted.** `adapter/harness/` keeps only `langfuse_tracing.py`.
+> The live comparators (`compare*.mjs`), the Python runners (`run_py*.py`) and `gen-goldens.mjs` are gone; nothing here
+> can be regenerated from Python, ever. What stays is `check-goldens.mjs`: it runs the TypeScript runners (`run-ts*.mts`)
+> over the fixtures and compares them with the committed goldens, the last output of the Python harness
+> (`node scripts/harness-conformance/check-goldens.mjs`). A change of TypeScript behaviour is a hand-reviewed edit of the
+> affected fixture and golden. The sections below describe how the suite was built and what it found; where they say
+> "live", "both languages" or "regenerate", read them as history.
+
 A narrow, standalone cross-language conformance check between
 `@buildaharness/harness` (TS) and `adapter/harness/*.py` (Python) — the two
 independent hand-written reimplementations of the 11-layer harness that,
@@ -28,9 +36,8 @@ table below lists them:
 | `compare-verify.mjs` | 25 | `verify()` layer status projection |
 | `compare-ask-question.mjs` | 49 | the generic ask-question mechanism |
 | `compare-supervisor.mjs` | 20 | Trajectory Supervisor directive/digest serialisation and coercion |
-| `compare-checkpoint.mjs` | pause/resume checks | cross-runtime checkpoint resume (both directions) |
-| `compare-runtime.mjs` | 69 scenarios | `HarnessRuntime` end to end |
-| `compare-nodes.mjs` | 107 | per-node post-state (diagnostics, risk, VOI, hypotheses, contradictions, ...) |
+| ~~`compare-checkpoint.mjs`~~, ~~`compare-runtime.mjs`~~ (deleted 2026-12-10, retiring local mode) | 3 checks, 71 scenarios | the Python `HarnessRuntime` is gone; now only `check-goldens.mjs runtime checkpoint` (TypeScript against the frozen Python output) |
+| `compare-nodes.mjs` | 69 live + 38 frozen-only | per-node post-state (diagnostics, risk, VOI, hypotheses, contradictions, ...) |
 | ~~`compare-memory.mjs`~~ (deleted 2026-12-09) | 40 (2 tracked) | the agent-memory port; now only `check-goldens.mjs memory` (TypeScript against the frozen Python output in `goldens-memory/`) |
 
 Extending this pattern (new fixtures + a `run-ts*`/`run_py*` pair) to
@@ -96,10 +103,10 @@ runners can be checked with no Python installed. The live `compare*.mjs` steps a
 | `compare-verify.mjs` | `goldens-verify/` | 25 |
 | `compare-ask-question.mjs` | `goldens-ask-question/` | 49 |
 | `compare-supervisor.mjs` | `goldens-supervisor/` | 20 |
-| `compare-runtime.mjs` | `goldens-runtime/` (random `rebuilt-task-N-xxxx` suffixes normalised) | 71 |
-| `compare-nodes.mjs` | `goldens-nodes/<fixture>.json` (the Python run is one process; its map is split per fixture) | 107 |
+| _(frozen)_ `compare-runtime.mjs` was deleted with the Python runtime | `goldens-runtime/` (random `rebuilt-task-N-xxxx` suffixes normalised; the last Python output, never regenerated) | 71 |
+| `compare-nodes.mjs` | `goldens-nodes/<fixture>.json` (the Python run is one process; its map is split per fixture; the 38 fixtures of `estimate_risk`, `estimate_voi`, `merge_world_models`, `reconcile_parallel_branches` and `learn_from_journal` have no live Python side since 2026-12-10: `run_py_nodes.py` skips them and their goldens are frozen) | 107 |
 | _(frozen)_ `compare-memory.mjs` was deleted with the Python memory twin | `goldens-memory/` (`{ steps, final }` only; the last Python output, never regenerated) | 40 |
-| `compare-checkpoint.mjs` | `goldens-checkpoint/`: `py-baseline.json` plus two checkpoints written by Python (`py-pause-proposal.json`, `py-pause-iteration.json`) | 3 |
+| _(frozen)_ `compare-checkpoint.mjs` was deleted with the Python runtime | `goldens-checkpoint/`: `py-baseline.json` plus two checkpoints written by Python (`py-pause-proposal.json`, `py-pause-iteration.json`); never regenerated | 3 |
 
 - **CI / local check, no Python:** `node scripts/harness-conformance/check-goldens.mjs [--only=<set>]`
   (sets: `resolver verify ask-question supervisor runtime memory nodes checkpoint`). It runs each TS runner and
@@ -109,56 +116,14 @@ runners can be checked with no Python installed. The live `compare*.mjs` steps a
   golden exits 1. Checkpoints: the baseline of an uninterrupted TS run must equal the Python baseline, and each frozen
   Python-written checkpoint must resume in TS to that same outcome. The memory set needs `packages/aielia`'s
   dependencies built first (`npm run build:harness && npm run build:runtime`), as the live memory step does.
-- **Regenerate (needs Python 3.12 + adapter deps, `PYTHON=<interpreter>` to override):**
-  `node scripts/harness-conformance/gen-goldens.mjs --write` (or `--only=<set>`); without `--write` it re-runs Python and
-  reports STALE/MISSING/ORPHAN goldens. Only do this when behaviour changed on purpose and the live comparators are
-  green (the INV-13 rule above); review the diff of the goldens like code. The two checkpoint files hold wall-clock
-  timestamps and random id suffixes, so the check mode compares them with those masked and `--write` only rewrites them
-  when something else changed.
-- **Not frozen:** the TS-written-checkpoint -> Python-resume direction (it exercises the Python reader, which is what is
-  being retired) and the TS-vs-Python diff itself; both stay live-only.
+- **Frozen sets cannot be regenerated, ever (2026-12-10):** `goldens-runtime/`, `goldens-checkpoint/`, `goldens-memory/` and the node goldens of the five retired Python nodes are the LAST Python output. The Python code that wrote them is deleted; a change of TypeScript behaviour is a hand-reviewed edit of the affected fixture and golden.
 - Goldens contain no absolute paths. Shared code for both scripts: `golden-kinds.mjs`.
 
 ## Usage
 
 ```bash
-node scripts/harness-conformance/compare.mjs        # cross-language diff (CI regression gate)
-node scripts/harness-conformance/gen-goldens.mjs    # --check goldens are current (default)
+node scripts/harness-conformance/check-goldens.mjs   # the TypeScript runners against the frozen goldens (CI gate)
 ```
-
-For each `fixtures/*.json`, `compare.mjs` feeds the same input to both
-languages' own implementation (via `npx tsx run-ts.mts <fixture>` and
-`python3.12 run_py.py <fixture>`), serializes both outputs to the shared
-`ControlState` JSON shape, and diffs them.
-
-- A fixture whose outputs match on both sides: `PASS`.
-- A fixture listed in `known-discrepancies.json`: `DISCREPANCY (tracked)` —
-  a real, already-identified divergence a human still needs to resolve,
-  but not a regression. Exit code stays 0. **`known-discrepancies.json` is
-  currently empty (`{}`) — the two `dep_class_gap` divergences it tracked
-  were resolved in Phase C1 (see below).**
-- Any other mismatch: `MISMATCH (untracked!)` — a new divergence. Exit
-  code 1 — this is the regression gate.
-
-### Goldens and how to regenerate them
-
-`goldens/<fixture-id>.json` holds the expected serialized `ControlState`
-for each fixture — one golden per fixture, same id. They are the **Python
-resolver's own output**, captured by `gen-goldens.mjs`, and are valid for
-the TS gate too only because `compare.mjs` proves the two runtimes agree.
-
-Regenerate **only** when the resolver algorithm legitimately changed and
-both runtimes were updated in lockstep:
-
-```bash
-node scripts/harness-conformance/compare.mjs            # MUST be all PASS, 0 untracked
-node scripts/harness-conformance/gen-goldens.mjs --write # rewrite goldens/*.json
-```
-
-A `--write` that is not backed by a green `compare.mjs` run is precisely
-the one-side drift INV-13 exists to catch — don't do it to "make the
-tests pass". `gen-goldens.mjs` with no flag (`--check`) fails if any
-golden is stale, missing, or orphaned.
 
 ## Coverage
 
@@ -475,15 +440,14 @@ the investigation cap counting (see `HARNESS_PY_VS_TS_MISMATCHES.md`). Tracked d
 Usage: `node scripts/harness-conformance/compare-supervisor.mjs`.
 
 
-## Checkpoint cross-resume (`compare-checkpoint.mjs`)
+## Checkpoint cross-resume (frozen)
 
-A run paused by one runtime must resume in the other and finish exactly as an uninterrupted run does. The script pauses
-each runtime at a proposal and at an iteration end, feeds the checkpoint to the other one and compares a projection of the
-outcome (final result, task statuses, last node). Run it with `PYTHON=<python with the adapter deps> node
-scripts/harness-conformance/compare-checkpoint.mjs` after `npm ci --workspace=packages/harness`.
+> **2026-12-10:** the Python runtime, `run_py_checkpoint.py` and `compare-checkpoint.mjs` are deleted. `goldens-checkpoint/` (the Python baseline and two checkpoints written by Python) stays, and `node scripts/harness-conformance/check-goldens.mjs --only=checkpoint` resumes them in TypeScript. The direction TS-written to Python-resume went with the Python reader.
 
 
-## Differential runtime scenarios (`compare-runtime.mjs`)
+## Differential runtime scenarios (frozen)
+
+> **2026-12-10:** the Python runtime, `run_py_runtime.py` and `compare-runtime.mjs` are deleted. `fixtures-runtime/` and `goldens-runtime/` stay: `check-goldens.mjs --only=runtime` runs the TypeScript runtime on each scenario and compares with the frozen Python trace. Where the text below says "Python" or "both runtimes", read "the frozen Python output".
 
 `fixtures-runtime/*.json` are declarative scenarios (objective/criteria or explicit tasks, per-task tool behaviours `ok` /
 `fail` / `continue` / `seeded-fail`, optional supervisor decider, semantic hooks, caller update, output contract,
