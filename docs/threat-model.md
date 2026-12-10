@@ -247,7 +247,7 @@ real when deciding how to deploy.
 - **Lexical gates are speed bumps.** Regex and keyword checks over natural language
   (the injection heuristic, fact markers, risk keywords, task-cancel phrases and the
   rest of the assistant's lexical families) were trivially evaded by rephrasing; they were off by
-  default, none of the boundaries above depended on them, and they were removed 2026-12-09 (the harness package keeps its own default-off checks). Where a semantic (LLM)
+  default, none of the boundaries above depended on them, and they were removed 2026-12-09 (the harness package's own default-off checks followed on 2026-12-10). Where a semantic (LLM)
   check replaces one, that check is itself steerable by hostile content and fails open
   on error.
 - **The proxy is not a per-user quota system.** `/llm/chat` has no spend or request

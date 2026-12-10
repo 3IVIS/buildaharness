@@ -152,21 +152,15 @@ inline. This package ships two:
 For an implementation that survives a page reload, see `DexieExperienceStore`
 in `@buildaharness/runtime`.
 
-## Lexical checks (off by default)
+## No word-list checks
 
-The harness's own keyword / substring / token-overlap checks over natural-language text (the negation-pair
-contradiction detector, the review gate's negation and phrase checks, the failure library's exact match,
-criterion coverage and scope, the caller-constraint word match, granularity markers, error-symptom phrases,
-and the preference / dedupe primitives) are **all off by default**. A host wires semantic hooks in their
-place; with no hook the check simply never matches. The full list is in `src/lexical/lexical-off.ts`.
-
-- `HARNESS_LEXICAL_MODE=enabled` turns every check back on.
-- `HARNESS_LEXICAL_ON=negation-pairs,…` / `HARNESS_LEXICAL_OFF=…` turn single checks on or off (`all` works
-  in both; OFF wins).
-- `setHarnessLexicalMode('enabled' | 'disabled' | undefined)` sets the mode from the host where there is no
-  `process.env` (a browser); an explicit `HARNESS_LEXICAL_MODE` still wins.
-
-(The Python twin, `adapter/harness/lexical_off.py`, was deleted on 2026-12-10.)
+The harness holds no keyword, substring, regex or token-overlap check over natural-language text. The twelve it
+once had (negation-pair and granularity contradiction detection, the review gate's negation and phrase checks, the
+failure library's substring match, error-symptom phrases, criterion substring / proximity / scope, the caller-constraint
+word match, and the preference and dedupe primitives) were off by default and were removed on 2026-12-10, together
+with their `HARNESS_LEXICAL_*` switches. The decisions they made are made by the semantic hooks a host wires in
+(`contradictionChecker`, `semanticChangeReviewer`, `semanticFailureMatcher`, `semanticCriterionCoverage`,
+`semanticConstraintJudge`); with no hook there is no such check. Old `HARNESS_LEXICAL_*` variables are ignored.
 
 ## Harness canvas nodes (`canvas-nodes/`)
 
@@ -260,7 +254,6 @@ invisible one.
 | `src/supervisor.ts`, `trajectory-digest.ts`, `investigation.ts` | Trajectory Supervisor: a stall-edge-only meta-controller, off unless `HARNESS_TRAJECTORY_SUPERVISOR` is truthy |
 | `src/ask-question.ts` | Generic ask-question mechanism (raises `EscalationHalt` with the questions as the blocker) |
 | `src/layer-policy*.ts`, `layer-budget.ts`, `layer-outcome.ts` | Per-layer policy, budget and outcome bookkeeping |
-| `src/lexical/` | The lexical-checks-off switch described above (`lexical-off.ts`) |
 
 ## Commands
 
