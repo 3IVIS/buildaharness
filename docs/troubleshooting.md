@@ -215,6 +215,23 @@ grep LANGFUSE_ENCRYPTION_KEY .env | awk -F= '{print length($2), $2}'
 
 ---
 
+## Harness flows fail to compile, or `/memory/*` answers 503
+
+**Cause.** The node service and the memory service need their own secrets, which a `.env` from an older checkout does not
+have. A flow with harness nodes fails to compile with a message naming `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET`;
+every `/memory/*` request answers `memory service is not configured (MEMORY_SERVICE_KEY)`.
+
+**Fix.** Run the setup script (it keeps existing values and adds the missing ones), then rebuild:
+
+```bash
+./scripts/setup-env.sh
+docker compose up -d --build
+```
+
+On Kubernetes the Helm chart deploys neither service; see [deployment.md](deployment.md).
+
+---
+
 ## Multiple secrets missing at once
 
 If you are hitting one secret error after another on each restart, verify all required secrets are set before starting again. Run from the project root:

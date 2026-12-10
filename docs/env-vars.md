@@ -117,7 +117,6 @@ Set these in `.env` to override defaults. All are optional.
 | `LANGFUSE_PUBLIC_URL` | `http://localhost:3001` | Browser-reachable Langfuse URL used in trace links. (`LANGFUSE_BASE_URL`/`LANGFUSE_HOST` are set to the internal `http://langfuse:3000` by `docker-compose.yml`.) |
 | `AGENT_MEMORY_WRITE_MODE` | _(empty)_ | Write mode for the agent-memory REST surface: read by the memory service (`packages/memory-service`); the `AUDIT_MEMORY_*` flags that gate it are read there too and default OFF. |
 | `HARNESS_TRAJECTORY_SUPERVISOR` | off | Truthy (`1`/`true`/`yes`/`on`/`enabled`) enables the stall-edge Trajectory Supervisor (the TypeScript harness; the Python harness is deleted). |
-| `HARNESS_ASK_QUESTION` | off | Global switch for the generic ask-question mechanism (`packages/harness/src/ask-question.ts`). |
 | `STALL_WINDOW` / `MAX_SWITCHES` / `RECURRENCE_THRESHOLD` / `OSCILLATION_WINDOW` | `5` / `3` / `3` / `6` | Harness progress-detection tuning (read by the TypeScript harness, `packages/aielia/src/harness-bridge.ts`): steps without completion before a stall, strategy switches before a loop, same-failure repeats before recurrence, and the risk-oscillation window. |
 
 ---
@@ -246,12 +245,24 @@ Aielia reads its own variables, separate from the Docker stack. In the CLI they 
 | `ASSISTANT_ACTIVE_PROJECT` | — | Active project name. |
 | `HARNESS_LEXICAL_MODE`, `HARNESS_LEXICAL_ON`, `HARNESS_LEXICAL_OFF` | removed | The harness package's own lexical checks were removed 2026-12-10; the variables are ignored. The assistant's `ASSISTANT_LEXICAL_*` variables were removed 2026-12-09 and are ignored. |
 | `HARNESS_TRAJECTORY_SUPERVISOR` | on in Aielia, off in the library | `0` disables the supervisor in Aielia. |
-| `HARNESS_ASK_QUESTION` | `disabled` | Global ask-question switch for the harness library. |
 | `AUDIT_*` | per flag | Per-feature escape hatches read in one place each (for example `AUDIT_SEMANTIC_CONSTRAINT_CHECK`, `AUDIT_RETRY_SYSTEM_ERRORS`, `AUDIT_MEMORY_BUDGETED_RENDER`, `AUDIT_MEMORY_WRITE_GATE`, `AUDIT_EPISODIC_DIGEST`, `AUDIT_RECALL_TOOL`); `=0`/`off` restores the old behaviour. Users normally change the layer-related ones via `/layers` or Settings rather than by hand. |
 
 The `claude-cli` backend also passes `TOOL_GATE_PORT`, `WORKSPACE_ROOT`, `REMINDERS_FILE`, `ENABLE_SHELL_TOOLS`, `ENABLE_EMAIL_TOOL` and `ENABLE_RECALL_TOOL` to its MCP file-tools subprocess; these are internal and are set by Aielia, not by you.
 
 ---
+
+## Services and builds
+
+| Variable | Default | Description |
+|---|---|---|
+| `BUILDAHARNESS_COMPILER` | the checkout's bundle | Path of the bundled FlowSpec compiler the adapter runs (set in `Dockerfile.adapter`). |
+| `BUILDAHARNESS_HARNESS_CLIENT_DIR` | set in `Dockerfile.adapter` | Where the Python client that compiled harness flows import is found. |
+| `NODE_SERVICE_TIMEOUT_S` | `300` | How long exported code waits for one call to the node service. |
+| `MEMORY_DATA_DIR` | `.memory-service-data` | Folder of the memory service's file store. |
+| `ANONYMOUS_WEB_ORIGINS` | _(empty)_ | Proxy: exact browser origins, comma-separated, that may call `/web/*` without a token. |
+| `AUDIT_MEMORY_EVENTS` | on | Aielia: metadata-only memory transition events. |
+| `AUDIT_MODEL_INFERRED_FACTS`, `AUDIT_SEMANTIC_CONTRADICTION` | see `packages/aielia/README.md` | Aielia: memory and contradiction gates. |
+| `VITE_ASSISTANT_DEFAULTS_ONLY` | _(unset)_ | chat-ui build: keys, comma-separated, whose built-in value is a default that a stored setting may override, not a pin. |
 
 ## Check and repair
 
