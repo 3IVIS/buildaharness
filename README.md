@@ -138,7 +138,7 @@ approval first. These are enforced in code, not asked for in a prompt:
 - **Live per-tool-call ControlState gate** — every read-only tool call is checked against a per-turn
   `ControlState` *before* it runs (ALLOW / DENY / REQUIRE_APPROVAL), so a developing failure pattern can
   trip a real deny mid-turn.
-- **Bounded jobs** — for an explicit list of items, each gets its own bounded sub-search, three dead ends
+- **Bounded jobs** (off by default; turn on the `batch_research` layer) — for an explicit list of items, each gets its own bounded sub-search, three dead ends
   in a row stop that item, a large batch asks for confirmation before it runs, and a hard per-turn ceiling
   caps total tool calls. Every item ends `found`, `not_found`, or `truncated_while_productive`.
 - **Fail-safe risk classification** — a classifier error or unparseable response requires approval, never a
