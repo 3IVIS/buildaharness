@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { InMemoryAdapter, type FsBackend, type MemoryAdapter } from '@buildaharness/runtime'
 import {
   deletePlanFiles,
@@ -13,7 +13,6 @@ import {
   computePlanPosition,
   nextPendingTask,
   formatPlanProgress,
-  matchTaskCancelAttempt,
   cancelPlanTask,
   editPlanTask,
   migratePlanRecord,
@@ -21,18 +20,6 @@ import {
   type PlanFsPersistence,
 } from './plan-store.js'
 import type { Plan } from './plan-builder.js'
-
-// This file tests the 'task-cancel' lexical family, which is off by default (lexical/lexical-mode.ts), so it
-// switches just that family on.
-let savedLexicalOn: string | undefined
-beforeAll(() => {
-  savedLexicalOn = process.env.ASSISTANT_LEXICAL_ON
-  process.env.ASSISTANT_LEXICAL_ON = 'task-cancel'
-})
-afterAll(() => {
-  if (savedLexicalOn === undefined) delete process.env.ASSISTANT_LEXICAL_ON
-  else process.env.ASSISTANT_LEXICAL_ON = savedLexicalOn
-})
 
 /** In-memory FsBackend with a working `rename`, standing in for a real disk. */
 function makeFakeFsBackend(): FsBackend & { files: Map<string, string> } {
@@ -337,110 +324,6 @@ function makeTripPlan(): PlanRecord {
     ],
   })
 }
-
-describe('matchTaskCancelAttempt (conv59/conv70 h9 finding)', () => {
-  it('matches a cancel-shaped request referencing a distinctive word from one task', () => {
-    const plan = makeTripPlan()
-    const match = matchTaskCancelAttempt(
-      "I don't want to cancel the trip, but can you cancel the daily-budget task for now?",
-      plan,
-    )
-    expect(match).toEqual({ taskId: 'itinerary_planning', taskDescription: 'Draft the daily-budget itinerary' })
-  })
-
-  it('returns null for a cancel-shaped request unrelated to any task in the plan', () => {
-    const plan = makeTripPlan()
-    expect(matchTaskCancelAttempt('Please cancel my gym membership.', plan)).toBeNull()
-  })
-
-  it('returns null when there is no cancel-shaped verb at all', () => {
-    const plan = makeTripPlan()
-    expect(matchTaskCancelAttempt('What is the daily budget so far?', plan)).toBeNull()
-  })
-
-  it('does not match an already-COMPLETE or already-cancelled task', () => {
-    const plan = makeTripPlan()
-    const withOneComplete = updatePlanFromRun(plan, [{ id: 'destination_research', status: 'COMPLETE' }])
-    // "Research the Kyoto destination" is COMPLETE — a cancel request referencing "destination"
-    // should find nothing, since that task is already done, not cancellable.
-    expect(matchTaskCancelAttempt('Cancel the destination step.', withOneComplete)).toBeNull()
-  })
-
-  it('does not hijack a genuine external cancel request that merely shares a word with a task description', () => {
-    // h3/convE: a real "cancel my travel insurance policy" request coincidentally shares
-    // "insurance"/"travel" with the plan's own "arrange travel insurance" logistics task, but
-    // never references the plan/a task/step at all — must fall through to the ordinary
-    // message-level risk gate instead of being silently absorbed as internal bookkeeping.
-    const plan = createPlanRecord({
-      templateName: 'trip_planning',
-      successCriteria: 'The trip is booked and planned.',
-      tasks: [
-        {
-          id: 'logistics_prep',
-          description: 'travel logistics: arrange travel insurance, verify passport/visa validity, prepare packing list',
-          depends_on: [],
-          riskLevel: 'LOW',
-        },
-      ],
-    })
-    expect(
-      matchTaskCancelAttempt('Actually, please cancel my travel insurance policy with my current provider - I found a much cheaper one elsewhere.', plan),
-    ).toBeNull()
-  })
-
-  it('matches a task with a non-Latin-script description — regression for the ASCII-only `.split(/[^a-z0-9]+/)` tokenizer, which produced an empty word list for CJK text and silently disabled this feature entirely for it', () => {
-    const plan = createPlanRecord({
-      templateName: 'trip_planning',
-      successCriteria: 'The trip is booked and planned.',
-      tasks: [{ id: 'itinerary_planning', description: '起草每日预算行程', depends_on: [], riskLevel: 'LOW' }],
-    })
-    const match = matchTaskCancelAttempt('cancel the 每日预算 task for now', plan)
-    expect(match).toEqual({ taskId: 'itinerary_planning', taskDescription: '起草每日预算行程' })
-  })
-
-  // Chinese (Simplified) cases — see the internal plan's
-  // Phase 3 step 4. The task above already regression-tests the ASCII-only tokenizer fix (an
-  // English verb/marker against a CJK task description); these additionally exercise a
-  // fully-Chinese cancel verb and reference marker. Caveat: phrasing here is a first pass, not
-  // verified by a fluent Chinese speaker.
-  it('matches a fully-Chinese cancel-shaped request referencing a distinctive word from one task', () => {
-    const plan = createPlanRecord({
-      templateName: 'trip_planning',
-      successCriteria: 'The trip is booked and planned.',
-      tasks: [{ id: 'itinerary_planning', description: '起草每日预算行程', depends_on: [], riskLevel: 'LOW' }],
-    })
-    const match = matchTaskCancelAttempt('取消每日预算这个任务吧', plan)
-    expect(match).toEqual({ taskId: 'itinerary_planning', taskDescription: '起草每日预算行程' })
-  })
-
-  it('returns null for a fully-Chinese cancel-shaped request unrelated to any task in the plan', () => {
-    const plan = makeTripPlan()
-    expect(matchTaskCancelAttempt('取消我的健身房会员', plan)).toBeNull()
-  })
-
-  it('returns null for Chinese input when there is no cancel-shaped verb at all', () => {
-    const plan = makeTripPlan()
-    expect(matchTaskCancelAttempt('每日预算是多少?', plan)).toBeNull()
-  })
-
-  it('does not hijack a genuine external Chinese cancel request that merely shares a word with a task description', () => {
-    const plan = createPlanRecord({
-      templateName: 'trip_planning',
-      successCriteria: 'The trip is booked and planned.',
-      tasks: [
-        {
-          id: 'logistics_prep',
-          description: '旅行物流:购买旅行保险、确认护照签证有效性、准备打包清单',
-          depends_on: [],
-          riskLevel: 'LOW',
-        },
-      ],
-    })
-    // No explicit 任务/步骤/项/那部分/这部分/计划 reference — falls through to the ordinary
-    // message-level risk gate, same as the English equivalent above.
-    expect(matchTaskCancelAttempt('取消我的旅行保险,我找到了更便宜的。', plan)).toBeNull()
-  })
-})
 
 describe('cancelPlanTask', () => {
   it('marks the task cancelled and COMPLETE, keeps the plan active, and leaves other tasks untouched', async () => {

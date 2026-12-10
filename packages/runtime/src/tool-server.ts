@@ -12,6 +12,4 @@ export { runGatedTool, toolText, toolError, errorMessage, createToolFailureInjec
 export type { ToolServerResult, GatedToolPorts, GatedOutcome, ToolFailureInjector } from './parts/tool-server-skeleton'
 export { createToolHandlers } from './parts/tool-server-handlers'
 export type { ToolHandlerPorts, ToolHandlers } from './parts/tool-server-handlers'
-export { isLikelyEmailAddress, switchFromEnv, offFamiliesFromEnv } from './parts/tool-server-support'
-export { compileField, compileSourceLists, compileJoinedSource, testAny } from './parts/pattern-tables'
-export type { PatternSource, CompiledPattern, LanguageTable } from './parts/pattern-tables'
+export { isLikelyEmailAddress, switchFromEnv } from './parts/tool-server-support'

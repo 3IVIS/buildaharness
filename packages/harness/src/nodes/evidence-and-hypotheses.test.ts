@@ -1,5 +1,5 @@
 // Evidence storage, reliability capping and what a hypothesis pass produces.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { WorldModel } from '../state/world-model.js'
 import { EvidenceStore, type Evidence } from '../state/evidence-store.js'
 import { HypothesisSet, type Hypothesis } from '../state/hypothesis-set.js'
@@ -8,17 +8,6 @@ import { FailureDiagnostics, FailureModeLibrary, DEFAULT_FAILURE_MODE_ENTRIES } 
 import { MemoryState } from '../state/memory-state.js'
 import { applyToolReliability } from './apply-tool-reliability.js'
 import { generateUpdateHypotheses, computeSourceEntropy } from './generate-update-hypotheses.js'
-
-// The failure-mode word match is a lexical check, off by default.
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 const evidence = (id: string, obs: string, over: Partial<Evidence> = {}): Evidence => ({
   id, obs, reliability: 'HIGH', source: 'test_tool', evidence_type: 'OBSERVATION', freshness: '2026-01-01T00:00:00Z', ...over,
@@ -100,13 +89,6 @@ describe('generateUpdateHypotheses — seeds', () => {
     expect(hs.active).toHaveLength(4)
     expect(computeSourceEntropy(hs)).toBeCloseTo(1.0)
     for (const h of hs.active) expect(h.diversity_score).toBeCloseTo(1.0)
-  })
-
-  it('a library match seeds a hypothesis named after the matched entry', () => {
-    const hs = generate({ store: new EvidenceStore({ observations: [evidence('ev1', 'the tool unavailable error again')] }) })
-    const fml = hs.active.find((h) => h.generation_sources.includes('failure_mode_library'))!
-    expect(fml.id).toBe('fml_tool-unavailable-cascade')
-    expect(fml.explanation).toContain('TOOL_UNAVAILABLE_CASCADE')
   })
 
   it('a contradiction that names a hypothesis eliminates it', () => {

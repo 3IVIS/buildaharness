@@ -12,7 +12,6 @@ import { selectTask } from './select-task.js'
 import { mergeWorldModels, reconcileParallelBranches } from './parallel-merge.js'
 import { resolveControlState } from './resolve-control-state.js'
 import { validateTaskGraph } from './initialize.js'
-import { checkAbstractionAlignment } from './update-diagnostics.js'
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
   id, description: `task ${id}`, status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [],
@@ -109,22 +108,5 @@ describe('parallel branch merge', () => {
     const result = reconcile(a, new WorldModel({ generation_id: 3 }))
     expect(result.worldModel.contradictions.map((c) => c.id)).toEqual(['c1'])
     expect(result.controlState.permission).toBe('DENY')
-  })
-})
-
-describe('abstraction fit', () => {
-  it('force computes the score for an unchanged graph, which otherwise reads 1.0', () => {
-    const saved = process.env.HARNESS_LEXICAL_MODE
-    process.env.HARNESS_LEXICAL_MODE = 'enabled'
-    try {
-      const wm = new WorldModel()
-      wm.beliefs.push(belief('b1', 'The deployment module is healthy'))
-      const graph = new TaskGraph({ tasks: [task('T1', { abstraction_level: 2 })], changed: false })
-      expect(checkAbstractionAlignment(graph, wm)).toBe(1)
-      expect(checkAbstractionAlignment(graph, wm, true)).toBe(0)
-    } finally {
-      if (saved === undefined) delete process.env.HARNESS_LEXICAL_MODE
-      else process.env.HARNESS_LEXICAL_MODE = saved
-    }
   })
 })

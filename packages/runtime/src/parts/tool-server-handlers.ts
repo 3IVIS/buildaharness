@@ -38,10 +38,6 @@ export interface ToolHandlerPorts {
     file: string
     create(file: string, text: string): Promise<ReminderFileRecord>
     read(file: string): Promise<ReminderFileRecord[]>
-    /** The reminder-vs-fact guard: true when the text reads as a fact about the user. Lexical, so the host owns it. */
-    textIsFact(text: string): boolean
-    /** True when the turn's raw user message is a fact with no reminder request of its own. */
-    messageIsFactOnly(): boolean
   }
 }
 
@@ -123,13 +119,9 @@ export function createToolHandlers(ports: ToolHandlerPorts) {
       return { text, isError: text.startsWith('Error:'), report: {} }
     },
 
-    /** A refusal (a fact-shaped text) carries no `report`: declining is the tool working. */
     createReminder: async (text: string): Promise<GatedOutcome> => {
       const r = ports.reminders
       if (!r) throw new Error('reminders are not configured')
-      if (r.textIsFact(text) || r.messageIsFactOnly()) {
-        return { text: 'Not created as a reminder — this reads as a fact about the user, not a to-do, and is already captured separately. Just acknowledge it in your reply; no reminder is needed.' }
-      }
       const record = await r.create(r.file, text)
       return { text: `Reminder created: "${record.rawText}" (id ${record.id}).` }
     },

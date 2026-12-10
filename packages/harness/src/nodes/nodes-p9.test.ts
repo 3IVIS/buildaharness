@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { WorldModel } from '../state/world-model.js'
 import { Diagnostics } from '../state/diagnostics.js'
 import { FailureDiagnostics } from '../state/failure-diagnostics.js'
@@ -24,18 +24,6 @@ import { selectTask } from './select-task.js'
 import { reconcileParallelBranches } from './parallel-merge.js'
 import { estimateRisk, type RiskableAction } from './estimate-risk.js'
 import { estimateVOI } from './estimate-voi.js'
-
-// These tests exercise the harness's lexical checks, which are off by default (lexical/lexical-off.ts),
-// so this file switches them on.
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -72,7 +60,6 @@ function makeTask(overrides: Partial<{
   }
 }
 
-const NOW = new Date().toISOString()
 
 // ─── resolve_control_state ────────────────────────────────────────────────────
 
@@ -446,26 +433,6 @@ describe('select_task', () => {
     )
 
     expect(result.worldModel.generation_id).toBe(5)
-  })
-
-  it('parallel branch merge runs contradiction detection on merged world model', () => {
-    const wm1 = new WorldModel({ generation_id: 2 })
-    wm1.beliefs.push({ id: 'b1', statement: 'the deployment was a success', confidence: 1.0, derived_from: ['o1'], recorded_at: NOW })
-    const wm2 = new WorldModel({ generation_id: 3 })
-    wm2.beliefs.push({ id: 'b2', statement: 'the deployment was a failure', confidence: 1.0, derived_from: ['o2'], recorded_at: NOW })
-
-    const result = reconcileParallelBranches(
-      [
-        { worldModel: wm1, controlState: new ControlState() },
-        { worldModel: wm2, controlState: new ControlState() },
-      ],
-      new TaskGraph(),
-      healthyDiagnostics(), new FailureDiagnostics(),
-      new EvidenceStore({ tool_availability_manifest: {} }), new HypothesisSet(),
-      (d, w, f) => resolveControlState(d, w, f),
-    )
-
-    expect(result.worldModel.contradictions.length).toBeGreaterThan(0)
   })
 
   it('cross-domain pairs recorded with conflict_observed=False at merge (refines cache estimates)', () => {

@@ -1150,7 +1150,7 @@ export function App(): React.JSX.Element {
             <>
               Drafting a plan{planState.templateName ? ` — ${planState.templateName}` : ''}
               {planState.rationale ? `: ${planState.rationale}` : ''} ({planState.tasks.length} task
-              {planState.tasks.length === 1 ? '' : 's'} so far) — refine it below, or say &quot;cancel plan&quot; to stop.
+              {planState.tasks.length === 1 ? '' : 's'} so far) — refine it below, or start a new conversation to stop.
             </>
           ) : (
             'Plan staged for approval — see the approval card above.'

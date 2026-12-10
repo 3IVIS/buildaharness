@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { WorldModel, BeliefDepGraph, DepGraphBudget } from '../state/world-model.js'
 import { EvidenceStore } from '../state/evidence-store.js'
 import { HypothesisSet } from '../state/hypothesis-set.js'
@@ -12,19 +12,7 @@ import { applyToolReliability } from './apply-tool-reliability.js'
 import { updateWorldModel, propagateBeliefs } from './update-world-model.js'
 import { detectContradictions, recordExternalContradiction } from './detect-contradictions.js'
 import { generateUpdateHypotheses } from './generate-update-hypotheses.js'
-import { updateDiagnostics, checkAbstractionAlignment } from './update-diagnostics.js'
-
-// These tests exercise the harness's lexical checks, which are off by default (lexical/lexical-off.ts),
-// so this file switches them on.
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
+import { updateDiagnostics } from './update-diagnostics.js'
 
 // ─── gather_evidence ───────────────────────────────────────────────────────
 
@@ -242,61 +230,10 @@ describe('propagate_beliefs', () => {
 // ─── detect_contradictions ──────────────────────────────────────────────────
 
 describe('detect_contradictions', () => {
-  it('SYSTEM_BREAKING enters contradictions[] — does NOT throw, does NOT halt loop', () => {
-    const wm = new WorldModel()
-    // Both HIGH confidence, semantically opposed (success/failure antonym pair)
-    wm.beliefs.push({ id: 'b1', statement: 'the deployment was a success', confidence: 1.0, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the deployment was a failure', confidence: 1.0, derived_from: ['o2'], recorded_at: '' })
-    const store = new EvidenceStore()
-    // An active hypothesis that predicts this exact belief pair as a conflict upgrades HIGH → SYSTEM_BREAKING
-    const hyps = new HypothesisSet({
-      active: [{ id: 'h1', explanation: '', confidence: 0.9, predicted_observations: [], discriminating_evidence: ['b1', 'b2'], generation_sources: [], diversity_score: 0 }],
-    })
-    expect(() => detectContradictions(wm, store, hyps)).not.toThrow()
-    expect(wm.contradictions).toHaveLength(1)
-    expect(wm.contradictions[0].severity).toBe('SYSTEM_BREAKING')
-  })
-
-  it('pairwise type detected on two semantically opposed beliefs', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the service is available', confidence: 0.6, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the service is unavailable', confidence: 0.6, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(1)
-    expect(wm.contradictions[0].type).toBe('pairwise')
-  })
-
   // These pairs mirror personal-assistant's CODING_FACT_MARKERS gate (contradiction-checker.ts):
   // that gate skips the LLM-backed semantic contradiction check for statements matching it, on
   // the assumption this lexical check already covers build/test/service-state claims — so each
   // status word the gate recognizes needs its antonym covered here too.
-  it('pairwise contradiction detected on passed/failed status flip', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the tests passed', confidence: 0.9, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the tests failed', confidence: 0.9, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(1)
-    expect(wm.contradictions[0].type).toBe('pairwise')
-  })
-
-  it('pairwise contradiction detected on running/stopped status flip', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the server is running', confidence: 0.9, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the server is stopped', confidence: 0.9, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(1)
-    expect(wm.contradictions[0].type).toBe('pairwise')
-  })
-
-  it('pairwise contradiction detected on online/offline status flip', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the database is online', confidence: 0.9, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the database is offline', confidence: 0.9, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(1)
-    expect(wm.contradictions[0].type).toBe('pairwise')
-  })
-
   it('temporal type detected when an environment change invalidates a belief\'s source', () => {
     const wm = new WorldModel()
     const recordedAt = '2024-01-01T00:00:00Z'
@@ -310,90 +247,6 @@ describe('detect_contradictions', () => {
     expect(wm.contradictions[0].severity).toBe('MEDIUM')
   })
 
-  // Regression: statementsOpposed used to flag any pair each containing one half of a
-  // NEGATION_PAIRS entry, with no requirement that they share a subject — so two totally
-  // unrelated coding-fact statements (both admissible via CODING_FACT_MARKERS in
-  // personal-assistant's contradiction-checker.ts) got falsely flagged as contradicting.
-  it('does not flag two unrelated statements that merely each contain one half of a negation pair', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the login tests passed after the refactor', confidence: 0.9, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the payment integration build failed this morning', confidence: 0.9, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(0)
-  })
-
-  it('pairwise/set-level/temporal/abstraction contradictions are always scope=local; only a resolved SYSTEM_BREAKING contradiction is promoted to scope=global', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the config file was found', confidence: 0.6, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the config file was not found', confidence: 0.6, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions[0].scope).toBe('local')
-
-    const wmBreaking = new WorldModel()
-    wmBreaking.beliefs.push({ id: 'b3', statement: 'the deployment was a success', confidence: 1.0, derived_from: ['o3'], recorded_at: '' })
-    wmBreaking.beliefs.push({ id: 'b4', statement: 'the deployment was a failure', confidence: 1.0, derived_from: ['o4'], recorded_at: '' })
-    const hyps = new HypothesisSet({
-      active: [{ id: 'h1', explanation: '', confidence: 0.9, predicted_observations: [], discriminating_evidence: ['b3', 'b4'], generation_sources: [], diversity_score: 0 }],
-    })
-    detectContradictions(wmBreaking, new EvidenceStore(), hyps)
-    expect(wmBreaking.contradictions[0].severity).toBe('SYSTEM_BREAKING')
-    expect(wmBreaking.contradictions[0].scope).toBe('global')
-  })
-
-  it('detectAbstractionContradictions now recognizes "statement"/"expression" — regression for LINE_LEVEL_KEYWORDS migrating to the shared, wider granularity-markers.json', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the return statement has an off-by-one expression error', confidence: 0.8, derived_from: ['o1'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet(), { abstraction_level: 'module' })
-    const abstractionFindings = wm.contradictions.filter((c) => c.type === 'abstraction')
-    expect(abstractionFindings).toHaveLength(1)
-    expect(abstractionFindings[0].severity).toBe('LOW')
-  })
-
-  // Chinese-language fixtures — first-pass phrasing, not verified by a fluent Chinese speaker;
-  // see the internal plan's Fixture-writing caveat.
-  it('pairwise contradiction detected on Chinese 通过/失败 (passed/failed) status flip', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: '登录测试通过', confidence: 0.9, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: '登录测试失败', confidence: 0.9, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(1)
-    expect(wm.contradictions[0].type).toBe('pairwise')
-  })
-
-  it('pairwise contradiction detected on Chinese 运行中/已停止 (running/stopped) status flip', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: '服务器运行中', confidence: 0.9, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: '服务器已停止', confidence: 0.9, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(1)
-    expect(wm.contradictions[0].type).toBe('pairwise')
-  })
-
-  it('pairwise contradiction detected on Chinese 在线/离线 (online/offline) status flip', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: '数据库在线', confidence: 0.9, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: '数据库离线', confidence: 0.9, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(1)
-    expect(wm.contradictions[0].type).toBe('pairwise')
-  })
-
-  it('does not flag two unrelated Chinese statements that merely each contain one half of a negation pair (character-level sharedTokens gate)', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: '登录测试通过', confidence: 0.9, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: '数据库连接失败', confidence: 0.9, derived_from: ['o2'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    expect(wm.contradictions).toHaveLength(0)
-  })
-
-  it('detectAbstractionContradictions recognizes Chinese statement-level markers ("语句"/"表达式")', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: '返回语句存在一个表达式错误', confidence: 0.8, derived_from: ['o1'], recorded_at: '' })
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet(), { abstraction_level: 'module' })
-    const abstractionFindings = wm.contradictions.filter((c) => c.type === 'abstraction')
-    expect(abstractionFindings).toHaveLength(1)
-    expect(abstractionFindings[0].severity).toBe('LOW')
-  })
 })
 
 describe('record_external_contradiction', () => {
@@ -600,92 +453,15 @@ describe('update_diagnostics', () => {
     expect(typeof (diagnostics as unknown as Record<string, unknown>)['dep_class_gap_annotation']).not.toBe('number')
   })
 
-  it('abstraction_fit recalculated only when task_graph.changed flag is set', () => {
-    const { wm, hyps, fd, dg, diagnostics } = makeAll()
-    // wm has no beliefs → estimateWorldModelGranularity() = 0 (module level), so any task
-    // with abstraction_level > 1 is mismatched.
-
-    // Task graph with changed=false — check_abstraction_alignment() short-circuits to 1.0
-    // regardless of how mismatched the tasks are.
-    const tgUnchanged = new TaskGraph({
-      tasks: [{ id: 't1', description: 'd', status: 'PENDING', risk_level: 'HIGH', depends_on: [], parallel_write_domains: [], abstraction_level: 2, assigned_strategy: null }],
-      changed: false,
-    })
-    diagnostics.verification_health = { strength: 1.0, feasibility: 0.5 }
-    updateDiagnostics(wm, hyps, tgUnchanged, fd, dg, diagnostics)
-    const feasibilityAfterUnchanged = diagnostics.verification_health.feasibility
-
-    // Same mismatched task graph, but changed=true — abstraction_fit is actually recomputed
-    // from world-model granularity vs task abstraction_level (level=2 > granularity(0)+1 → fit=0.0)
-    const tgChanged = new TaskGraph({
-      tasks: [{ id: 't1', description: 'd', status: 'PENDING', risk_level: 'HIGH', depends_on: [], parallel_write_domains: [], abstraction_level: 2, assigned_strategy: null }],
-      changed: true,
-    })
-    diagnostics.verification_health = { strength: 1.0, feasibility: 0.5 }
-    updateDiagnostics(wm, hyps, tgChanged, fd, dg, diagnostics)
-    const feasibilityAfterChanged = diagnostics.verification_health.feasibility
-
-    expect(feasibilityAfterChanged).not.toBeCloseTo(feasibilityAfterUnchanged, 3)
-    expect(feasibilityAfterChanged).toBeLessThan(feasibilityAfterUnchanged)
-  })
-
-  it('checkAbstractionAlignment() scores against world-model granularity, not a fixed constant', () => {
-    // Beliefs stated at function-level granularity → estimateWorldModelGranularity() = 1
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the parseConfig() function throws on malformed input', confidence: 0.8, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the loadSettings method validates types', confidence: 0.8, derived_from: ['o2'], recorded_at: '' })
-
-    // A task at abstraction_level=1 fits within granularity(1)+1=2 → no mismatch → fit=1.0
-    const fittingGraph = new TaskGraph({
-      tasks: [{ id: 't1', description: 'd', status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [], abstraction_level: 1, assigned_strategy: null }],
-      changed: true,
-    })
-    expect(checkAbstractionAlignment(fittingGraph, wm, true)).toBeCloseTo(1.0)
-
-    // A task at abstraction_level=3 exceeds granularity(1)+1=2 → mismatched → fit=0.0
-    const mismatchedGraph = new TaskGraph({
-      tasks: [{ id: 't1', description: 'd', status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [], abstraction_level: 3, assigned_strategy: null }],
-      changed: true,
-    })
-    expect(checkAbstractionAlignment(mismatchedGraph, wm, true)).toBeCloseTo(0.0)
-  })
-
-  it('estimateWorldModelGranularity now recognizes "column"/"char" as statement-level — regression for update-diagnostics.ts\'s own statementMarkers migrating to the shared, wider granularity-markers.json', () => {
-    // Before this fix, task_graph.py's/update-diagnostics.ts's own statementMarkers list had no
-    // "column "/"char " entries (only detect-contradictions.ts's separate LINE_LEVEL_KEYWORDS
-    // did) — these beliefs would have been misclassified as module-level (0) instead of
-    // statement-level (2), and a task at abstraction_level=3 would have scored a false 0.0 mismatch.
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'the parser fails at column 5, char 12 of the input', confidence: 0.8, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: 'the tokenizer breaks at column 8 of the same line', confidence: 0.8, derived_from: ['o2'], recorded_at: '' })
-
-    const statementLevelGraph = new TaskGraph({
-      tasks: [{ id: 't1', description: 'd', status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [], abstraction_level: 3, assigned_strategy: null }],
-      changed: true,
-    })
-    expect(checkAbstractionAlignment(statementLevelGraph, wm, true)).toBeCloseTo(1.0)
-  })
-
   // Chinese-language fixture — first-pass phrasing, not verified by a fluent Chinese speaker;
   // see the internal plan's Fixture-writing caveat.
-  it('estimateWorldModelGranularity recognizes Chinese "行号"/"字符"/"列" as statement-level', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push({ id: 'b1', statement: '解析器在行号5、字符12处失败', confidence: 0.8, derived_from: ['o1'], recorded_at: '' })
-    wm.beliefs.push({ id: 'b2', statement: '分词器在同一行的第8列处出错', confidence: 0.8, derived_from: ['o2'], recorded_at: '' })
-
-    const statementLevelGraph = new TaskGraph({
-      tasks: [{ id: 't1', description: 'd', status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [], abstraction_level: 3, assigned_strategy: null }],
-      changed: true,
-    })
-    expect(checkAbstractionAlignment(statementLevelGraph, wm, true)).toBeCloseTo(1.0)
-  })
 })
 
 describe('detectContradictions — repeated passes over an unchanged belief set', () => {
   it('does not re-record a known conflict or decay its beliefs again', () => {
     const wm = new WorldModel()
-    wm.addBelief({ id: 'b1', statement: 'the build passed', confidence: 0.9, derived_from: ['e1'], recorded_at: '2026-01-01T00:00:00Z' })
-    wm.addBelief({ id: 'b2', statement: 'the build failed', confidence: 0.9, derived_from: ['e2'], recorded_at: '2026-01-01T00:00:00Z' })
+    wm.addBelief({ id: 'b1', statement: 'config.yaml sets debug=false', confidence: 0.9, derived_from: ['config.yaml'], recorded_at: '2024-01-01T00:00:00Z' })
+    wm.environment_change_log.push({ id: 'change1', description: 'config.yaml edited', affected_paths: ['config.yaml'], timestamp: '2024-01-02T00:00:00Z' })
     detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
     const count = wm.contradictions.length
     const conf = wm.beliefs.map(b => b.confidence)

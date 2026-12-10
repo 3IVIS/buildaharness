@@ -1,9 +1,7 @@
-import { createPlanStore, matchTaskCancel, newActivePlanRecord, migrateLegacyPlanRecord, newDraftPlanRecord, renderPlanFileMarkdown, formatPlanProgress as formatPlanProgressPart, hasPlanTasks, nextPendingTask as nextPendingTaskPart, planCompletionPct as planCompletionPctPart, computePlanPosition as computePlanPositionPart, updatePlanFromRun as updatePlanFromRunPart, type FsBackend, type MemoryAdapter, type PlanStore } from '@buildaharness/runtime'
+import { createPlanStore, newActivePlanRecord, migrateLegacyPlanRecord, newDraftPlanRecord, renderPlanFileMarkdown, formatPlanProgress as formatPlanProgressPart, hasPlanTasks, nextPendingTask as nextPendingTaskPart, planCompletionPct as planCompletionPctPart, computePlanPosition as computePlanPositionPart, updatePlanFromRun as updatePlanFromRunPart, type FsBackend, type MemoryAdapter, type PlanStore } from '@buildaharness/runtime'
 import type { TaskStatus } from '@buildaharness/harness'
 import type { LegacyPlanRecordShape as LegacyPlanRecordShapeOf } from '@buildaharness/runtime'
 import type { Plan } from './plan-builder.js'
-import { getTaskCancelPatterns } from './lexical/patterns.js'
-import { lexicalActive } from './lexical/lexical-mode.js'
 
 // Storage-taxonomy note (Phase 5b): this is the personal-assistant's State tier ("what's true
 // now") — `plan:${sessionId}` records the currently-active task graph and its per-task status,
@@ -25,7 +23,7 @@ export interface PlanTaskRecord {
    */
   riskLevel?: 'LOW' | 'MEDIUM' | 'HIGH'
   /**
-   * True once the user explicitly cancelled this specific task (see matchTaskCancelAttempt/
+   * True once the user explicitly cancelled this specific task (see
    * cancelPlanTask) — distinct from `status`, which gets set to 'COMPLETE' alongside this so the
    * harness's task-graph selection and dependent-unblocking treat it as resolved the same way a
    * genuinely finished task would be (TaskStatus, from @buildaharness/harness, has no CANCELLED
@@ -236,54 +234,6 @@ export async function stagePlanForApproval(memory: MemoryAdapter, sessionId: str
  */
 export async function activatePlanRecord(memory: MemoryAdapter, sessionId: string, plan: PlanRecord, fsPersistence?: PlanFsPersistence): Promise<PlanRecord> {
   return planStore(memory, fsPersistence).activate(sessionId, plan)
-}
-
-export interface TaskCancelMatch {
-  taskId: string
-  taskDescription: string
-}
-
-// Compiled from packages/aielia/src/lexical/patterns/task-cancel-markers.json (see
-// lexical/patterns.ts) — the historical rationale below documents this pattern's current shape;
-// edit the JSON to change it, not this file.
-const { taskCancelVerbs: TASK_CANCEL_VERBS, taskReferenceMarker: TASK_REFERENCE_MARKER, cancelMatchStopwords: CANCEL_MATCH_STOPWORDS } = getTaskCancelPatterns()
-
-// Common words that would spuriously "overlap" with almost any task description if not excluded
-// — matchTaskCancelAttempt needs a genuinely distinctive word in common with a task, not just any
-// shared word, or "cancel that" / "skip this one" would match the first task in every plan.
-
-// A single shared 4+-letter word is not enough on its own — a genuine, unrelated real-world cancel
-// request can coincidentally share a word with an auto-generated task description (e.g. "insurance"
-// appears both in a real "cancel my travel insurance policy" request AND a plan's own
-// "arrange travel insurance" logistics task). Found via live testing: with an active trip-planning
-// plan running, "please cancel my travel insurance policy with my current provider" — a genuine,
-// gateable HIGH-risk request the user actually wants acted on — got silently misrouted into
-// cancelling the plan's internal logistics_prep bookkeeping task instead, with no approval gate,
-// and the real request was never surfaced, gated, or fulfilled at all.
-// Requiring the message itself to explicitly reference the PLAN/a TASK/STEP ("cancel that task",
-// "skip this step", "drop that part of the plan") — not just any cancel-shaped verb plus a
-// coincidentally shared word — keeps this deterministic shortcut scoped to what it was actually
-// built for (conv59/conv70's h9: dropping one step of an active plan the user is talking to the
-// assistant about), and lets anything else fall through to the ordinary message-level risk gate,
-// the same safe default this function already falls back to when no task match is found at all.
-
-/**
- * Detects a request to cancel/skip ONE task within an active plan — distinct from
- * classifyTurnIntent's isAbandonRequest judgment, which is about ending the WHOLE plan (see
- * conv59/conv70's h9 finding: "cancel the daily-budget task" isn't asking to abandon a trip-planning
- * plan entirely, just to drop one of its steps, and there was no feature to route that to at
- * all). Matches a cancel-shaped verb (cancel/skip/drop/remove), an explicit reference to the plan
- * or one of its tasks/steps (TASK_REFERENCE_MARKER), together with a distinctive word (4+ letters,
- * not a common stopword) shared with one of the plan's own not-yet-complete task
- * descriptions/ids — deliberately conservative: a bare "cancel" with no recognizable task
- * reference (e.g. "cancel my gym membership", unrelated to anything in this plan, or "cancel my
- * travel insurance policy with my current provider", a genuine external request that merely
- * happens to share a word with a task description) returns null and falls through to the ordinary
- * message-level risk gate, same as today. Returns the first matching task in plan order, or null.
- */
-export function matchTaskCancelAttempt(message: string, plan: PlanRecord): TaskCancelMatch | null {
-  if (!lexicalActive('task-cancel')) return null // lexicalMode: see lexical/lexical-mode.ts
-  return matchTaskCancel(message, plan, { verbs: TASK_CANCEL_VERBS, reference: TASK_REFERENCE_MARKER, stopwords: CANCEL_MATCH_STOPWORDS })
 }
 
 /**

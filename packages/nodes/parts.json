@@ -12650,7 +12650,6 @@
           "DEFAULT_MEMORY_WRITE_MODE",
           "factLine",
           "isUnconfirmed",
-          "isNearDuplicateText",
           "withoutBlankKey",
           "sameKeyAs",
           "admitCandidate",
@@ -12665,7 +12664,6 @@
           "withholdForgotten",
           "commitDurable",
           "mergeFacts",
-          "mergeTurnFacts",
           "sameFact",
           "factId",
           "DigestStore",
@@ -14144,208 +14142,6 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Failure hint"
-      }
-    },
-    {
-      "version": 1,
-      "ports": [],
-      "modelCalls": "0",
-      "effects": {
-        "level": "reversible",
-        "network": [],
-        "storage": [
-          "one warning line on stderr per distinct message"
-        ]
-      },
-      "approval": "none",
-      "support": {
-        "langgraph": "missing",
-        "crewai": "missing",
-        "mastra": "missing",
-        "microsoft_agent_framework": "missing"
-      },
-      "id": "parts.family_switches",
-      "description": "A family of checks switched together: one mode (`enabled` or `disabled`), a list naming families to turn on (`all` for every family) and a list naming families to turn off (off wins over on and over `enabled`), read from an environment at call time. Unset or empty is the default silently; an unrecognised mode or family name warns once and is ignored.",
-      "kind": "code",
-      "role": "helper",
-      "implementation": {
-        "import": "@buildaharness/runtime",
-        "exports": [
-          "createFamilySwitches"
-        ],
-        "types": [
-          "FamilySwitches",
-          "FamilySwitchesOptions"
-        ]
-      },
-      "operations": [
-        {
-          "export": "createFamilySwitches",
-          "description": "The switches of a list of families and three variables.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "families": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "modeVar": {
-                "type": "string"
-              },
-              "onVar": {
-                "type": "string"
-              },
-              "offVar": {
-                "type": "string"
-              },
-              "defaultMode": {
-                "type": "string",
-                "enum": [
-                  "enabled",
-                  "disabled"
-                ]
-              }
-            },
-            "required": [
-              "families",
-              "modeVar",
-              "onVar",
-              "offVar",
-              "defaultMode"
-            ]
-          },
-          "code": [
-            {
-              "name": "defaultEnv",
-              "description": "The environment when a call passes none (default process.env).",
-              "required": false
-            },
-            {
-              "name": "warn",
-              "description": "Where a warning goes (default stderr).",
-              "required": false
-            }
-          ],
-          "returns": "FamilySwitches"
-        },
-        {
-          "export": "createFamilySwitches",
-          "method": "resolveMode",
-          "description": "The mode of an environment.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "env": {
-                "type": "object",
-                "properties": {}
-              }
-            }
-          },
-          "code": [],
-          "output": {
-            "type": "string",
-            "enum": [
-              "enabled",
-              "disabled"
-            ]
-          }
-        },
-        {
-          "export": "createFamilySwitches",
-          "method": "resolveOff",
-          "description": "Every family switched off.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "env": {
-                "type": "object",
-                "properties": {}
-              }
-            }
-          },
-          "code": [],
-          "output": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        {
-          "export": "createFamilySwitches",
-          "method": "active",
-          "description": "Whether a family is switched on.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "family": {
-                "type": "string"
-              },
-              "env": {
-                "type": "object",
-                "properties": {}
-              }
-            },
-            "required": [
-              "family"
-            ]
-          },
-          "code": [],
-          "output": {
-            "type": "boolean"
-          }
-        },
-        {
-          "export": "createFamilySwitches",
-          "method": "offEnvValue",
-          "description": "The off families as a comma list, for a helper process.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "env": {
-                "type": "object",
-                "properties": {}
-              }
-            }
-          },
-          "code": [],
-          "output": {
-            "type": "string"
-          }
-        },
-        {
-          "export": "createFamilySwitches",
-          "method": "isFamily",
-          "description": "Whether a word names a family.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "value"
-            ]
-          },
-          "code": [],
-          "output": {
-            "type": "boolean"
-          }
-        }
-      ],
-      "failure": {
-        "behaviour": "reports",
-        "description": "Never throws.",
-        "statuses": [],
-        "throws": []
-      },
-      "limits": "The families, the variable names and what a switched-off family does are the app's. Exports to a framework do not carry it (support is missing).",
-      "docs": {
-        "file": "packages/runtime/src/parts/README.md",
-        "heading": "Family switches"
       }
     },
     {
@@ -25375,128 +25171,16 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.keyword_pick",
-      "description": "Picks one named item from a table by counting keyword hits in a text: a point per keyword inside the lower-cased text, the first name wins a tie, a switched-off check scores zero. One variant falls back to a default name on zero hits, the other says null so no real match can be told from a weak one. Also the safe lookup of a name that may come from model output (own names only).",
+      "description": "The safe lookup of a name that may come from model output: an own property of a table only, so a name such as `constructor` is not found.",
       "kind": "code",
       "role": "helper",
       "implementation": {
         "import": "@buildaharness/runtime",
         "exports": [
-          "scoreByKeywords",
-          "bestScoring",
-          "pickByKeywords",
-          "pickIfConfident",
           "lookupOwn"
-        ],
-        "types": [
-          "KeywordTable"
         ]
       },
       "operations": [
-        {
-          "export": "scoreByKeywords",
-          "description": "Hits per name.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string"
-              },
-              "table": {
-                "type": "object",
-                "properties": {}
-              },
-              "active": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "text",
-              "table"
-            ]
-          },
-          "code": [],
-          "output": {
-            "type": "object",
-            "properties": {}
-          }
-        },
-        {
-          "export": "bestScoring",
-          "description": "The first name with the top score.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "scores": {
-                "type": "object",
-                "properties": {}
-              }
-            },
-            "required": [
-              "scores"
-            ]
-          },
-          "code": [],
-          "output": {
-            "type": "array",
-            "items": {}
-          }
-        },
-        {
-          "export": "pickByKeywords",
-          "description": "The best name, or the fallback on zero hits.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string"
-              },
-              "table": {
-                "type": "object",
-                "properties": {}
-              },
-              "fallback": {
-                "type": "string"
-              },
-              "active": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "text",
-              "table",
-              "fallback"
-            ]
-          },
-          "code": [],
-          "output": {
-            "type": "string"
-          }
-        },
-        {
-          "export": "pickIfConfident",
-          "description": "The best name, or null on zero hits.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string"
-              },
-              "table": {
-                "type": "object",
-                "properties": {}
-              },
-              "active": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "text",
-              "table"
-            ]
-          },
-          "code": [],
-          "output": {}
-        },
         {
           "export": "lookupOwn",
           "description": "The item called name; throws with the described message when there is none.",
@@ -25528,13 +25212,13 @@
       ],
       "failure": {
         "behaviour": "closed",
-        "description": "lookupOwn throws for an unknown name; the picks never throw.",
+        "description": "lookupOwn throws for an unknown name.",
         "statuses": [],
         "throws": [
           "Error"
         ]
       },
-      "limits": "The keyword lists, the default and the table are the app's.",
+      "limits": "The table and the message are the app's.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Keyword pick"
@@ -25557,7 +25241,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.layer_policy",
-      "description": "Routes the harness's optional layers through its layer policy: the five semantic escalations, the decomposition reframe, the opt-in layers and the model's injection check. An explicit environment value for a layer always wins, then the policy's decision (adaptive mode only), then the default (on). A plan only restricts: it never switches a layer on, and the injection check can be skipped only on a proof that no untrusted content or no tool-capable next step exists. Any error gives the static behaviour.",
+      "description": "Routes the harness's optional layers through its layer policy: the five semantic escalations, the opt-in layers and the model's injection check. An explicit environment value for a layer always wins, then the policy's decision (adaptive mode only), then the default (on). A plan only restricts: it never switches a layer on, and the injection check can be skipped only on a proof that no untrusted content or no tool-capable next step exists. Any error gives the static behaviour.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -25573,7 +25257,6 @@
           "escalationEnabled",
           "escalationHookWired",
           "harnessGatePolicy",
-          "decompositionReframeEnabled",
           "injectionDetectionEnabled",
           "decisionNote"
         ],
@@ -32396,183 +32079,6 @@
     },
     {
       "version": 1,
-      "ports": [],
-      "modelCalls": "0",
-      "effects": {
-        "level": "none",
-        "network": [],
-        "storage": []
-      },
-      "approval": "none",
-      "support": {
-        "langgraph": "missing",
-        "crewai": "missing",
-        "mastra": "missing",
-        "microsoft_agent_framework": "missing"
-      },
-      "id": "parts.pattern_tables",
-      "description": "Language-keyed pattern tables compiled as data: one regex per language from a field, a list of sources with their reasons, a list of plain strings, one joined source with the first reason, the first language's wording, word sets and keyword tables merged across languages, and the two tests over the result (a match in any language, a split on every pattern). A new language is a data addition; no pattern is declared in code.",
-      "kind": "code",
-      "role": "helper",
-      "implementation": {
-        "import": "@buildaharness/runtime",
-        "exports": [
-          "compileField",
-          "compileSource",
-          "compileSourceLists",
-          "compileStringLists",
-          "compileJoinedSource",
-          "firstLanguageText",
-          "mergeWordSets",
-          "mergeKeywordTables",
-          "testAny",
-          "splitOnAny"
-        ],
-        "types": [
-          "PatternSource",
-          "CompiledPattern",
-          "LanguageTable"
-        ]
-      },
-      "operations": [
-        {
-          "export": "compileField",
-          "description": "One regex per language from the field of the table.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "data": {},
-              "key": {
-                "type": "string"
-              },
-              "flags": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "data",
-              "key"
-            ]
-          },
-          "code": [],
-          "output": {}
-        },
-        {
-          "export": "compileSourceLists",
-          "description": "The sources of the field of every language, compiled with their reasons.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "data": {},
-              "key": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "data",
-              "key"
-            ]
-          },
-          "code": [],
-          "output": {}
-        },
-        {
-          "export": "compileJoinedSource",
-          "description": "One pattern joining the field of every language with a bar, with the first language's reason.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "data": {},
-              "key": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "data",
-              "key"
-            ]
-          },
-          "code": [],
-          "output": {}
-        },
-        {
-          "export": "mergeKeywordTables",
-          "description": "Keyword lists per name merged across languages.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "data": {}
-            },
-            "required": [
-              "data"
-            ]
-          },
-          "code": [],
-          "output": {}
-        },
-        {
-          "export": "testAny",
-          "description": "Whether the text matches any pattern.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "patterns": {},
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "patterns",
-              "text"
-            ]
-          },
-          "code": [],
-          "output": {
-            "type": "boolean"
-          }
-        },
-        {
-          "export": "splitOnAny",
-          "description": "The text split on each pattern in turn, trimmed, without empty pieces.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "patterns": {},
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "patterns",
-              "text"
-            ]
-          },
-          "code": [],
-          "output": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      ],
-      "failure": {
-        "behaviour": "closed",
-        "description": "A table with no language, or a source that is not a valid regex, throws.",
-        "statuses": [],
-        "throws": [
-          "Error",
-          "SyntaxError"
-        ]
-      },
-      "limits": "The tables (the regex sources, the words) are the app's JSON data; the helpers declare no pattern. Other fields (the other helpers) take the same table shape.",
-      "docs": {
-        "file": "packages/runtime/src/parts/README.md",
-        "heading": "Pattern tables"
-      }
-    },
-    {
-      "version": 1,
       "ports": [
         {
           "name": "ports",
@@ -33517,52 +33023,21 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.plan_task_match",
-      "description": "What an app's plan service needs beyond the plan store: the one task a message asks to cancel or skip (a cancel-shaped verb and an explicit reference to the plan or a step must both match, then a distinctive word of the task must occur in the message), a plan that is active and executing from the start, and a run folded into a saved plan with the status block a turn result carries. The word lists are parameters.",
+      "description": "What an app's plan service needs beyond the plan store: a plan that is active and executing from the start, and a run folded into a saved plan with the status block a turn result carries. The word lists are parameters.",
       "kind": "code",
       "role": "helper",
       "implementation": {
         "import": "@buildaharness/runtime",
         "exports": [
-          "matchTaskCancel",
           "newActivePlanRecord",
           "recordRunAndSummarize"
         ],
         "types": [
-          "CancelMatchTask",
-          "TaskCancelTables",
-          "TaskCancelMatch",
           "PlanToActivate",
           "PlanStatusSummary"
         ]
       },
       "operations": [
-        {
-          "export": "matchTaskCancel",
-          "description": "The first unfinished task a message asks to cancel, or null.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "plan": {}
-            },
-            "required": [
-              "message",
-              "plan"
-            ]
-          },
-          "code": [
-            {
-              "name": "tables",
-              "description": "`verbs` and `reference` (lists of patterns that all get tried) and `stopwords` (a set of words too common to identify a task).",
-              "required": true,
-              "type": "TaskCancelTables"
-            }
-          ],
-          "output": {},
-          "returns": "TaskCancelMatch"
-        },
         {
           "export": "newActivePlanRecord",
           "description": "An active, executing plan record with every task PENDING, in the stored key order.",
@@ -33645,11 +33120,11 @@
       ],
       "failure": {
         "behaviour": "reports",
-        "description": "matchTaskCancel and newActivePlanRecord never throw. recordRunAndSummarize throws what the store throws.",
+        "description": "newActivePlanRecord never throws. recordRunAndSummarize throws what the store throws.",
         "statuses": [],
         "throws": []
       },
-      "limits": "The word lists, which language they are in and whether the shortcut is switched on are the app's. The match is conservative on purpose: a message with no explicit reference to the plan or a step is left to the ordinary risk gate. No model call. Exports to a framework do not carry it (support is missing).",
+      "limits": "No model call. Exports to a framework do not carry it (support is missing).",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Plan task match"
@@ -36571,7 +36046,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.reminder_tools",
-      "description": "The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store. A create is refused when the text, or the message it came from, reads as a fact about the person rather than a to-do (a message with a reminder request of its own still creates one). The judgement of what reads as a fact is the app's.",
+      "description": "The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store.",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -36581,9 +36056,6 @@
           "LIST_REMINDERS_TOOL",
           "REMINDER_TOOLS",
           "executeReminderToolWith"
-        ],
-        "types": [
-          "ReminderJudgements"
         ]
       },
       "operations": [
@@ -36599,9 +36071,6 @@
               "input": {
                 "type": "object",
                 "properties": {}
-              },
-              "sourceUserMessage": {
-                "type": "string"
               }
             },
             "required": [
@@ -36615,12 +36084,6 @@
               "description": "The reminder store.",
               "required": true,
               "type": "ReminderStore"
-            },
-            {
-              "name": "judgements",
-              "description": "The app's two judgements: reads as a fact, holds a reminder request.",
-              "required": true,
-              "type": "ReminderJudgements"
             }
           ],
           "output": {
@@ -36636,7 +36099,7 @@
           "Error"
         ]
       },
-      "limits": "Stores the raw text only: there is no due-date parsing. What reads as a fact is the app's judgement.",
+      "limits": "Stores the raw text only: there is no due-date parsing.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Reminder tools"
@@ -47849,7 +47312,7 @@
         "statuses": [],
         "throws": []
       },
-      "limits": "The tool table, descriptions and schemas, the lexical patterns of the reminder guard and everything platform stay in the server.",
+      "limits": "The tool table, descriptions and schemas, everything platform stay in the server.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Tool server handlers"
@@ -48107,15 +47570,14 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.tool_server_support",
-      "description": "Small checks a stdio tool server runs in its own process: whether a recipient looks like an address, a feature switch read from the environment variables a parent hands down (first set wins; `1`, `true`, `on`, `yes` are on, any other value is off), and the lexical families a parent resolved as off. Plain functions with no imports, so the tool-server entry stays light.",
+      "description": "Small checks a stdio tool server runs in its own process: whether a recipient looks like an address, a feature switch read from the environment variables a parent hands down (first set wins; `1`, `true`, `on`, `yes` are on, any other value is off). Plain functions with no imports, so the tool-server entry stays light.",
       "kind": "code",
       "role": "helper",
       "implementation": {
         "import": "@buildaharness/runtime/tool-server",
         "exports": [
           "isLikelyEmailAddress",
-          "switchFromEnv",
-          "offFamiliesFromEnv"
+          "switchFromEnv"
         ]
       },
       "operations": [
@@ -48168,34 +47630,6 @@
           "output": {
             "type": "boolean"
           }
-        },
-        {
-          "export": "offFamiliesFromEnv",
-          "description": "The families a parent resolved as off.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "string"
-              },
-              "allFamilies": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": [
-              "allFamilies"
-            ]
-          },
-          "code": [],
-          "output": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
         }
       ],
       "failure": {
@@ -48204,7 +47638,7 @@
         "statuses": [],
         "throws": []
       },
-      "limits": "The names of the variables and the families are the app's.",
+      "limits": "The names of the variables are the app's.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Tool server support"
@@ -48651,7 +48085,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.tool_yield",
-      "description": "Whether one web tool result was productive or a dead end, with no model call: the empty-search literal is always a dead end, a marker check (a port) decides the rest, and anything not clearly a dead end is productive.",
+      "description": "Whether one web tool result was productive or a dead end, with no model call: the empty-search literal is always a dead end, anything else is productive (an app may pass a check of its own).",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -49550,7 +48984,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.turn_facts",
-      "description": "The facts one turn gives: the lexical pass over the user's message plus, when the model-inferred switch is on, the classifier's stated facts (each stamped with the turn's time and origin), merged and de-duplicated. The harness bridge and the memory writer call the same function, so both see the identical list.",
+      "description": "The facts one turn gives: the classifier's stated facts when the model-inferred switch is on (each stamped with the turn's time and origin). The harness bridge and the memory writer call the same function, so both see the identical list.",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -49565,14 +48999,11 @@
       "operations": [
         {
           "export": "buildTurnFactsWith",
-          "description": "The merged facts of the turn.",
+          "description": "The facts of the turn.",
           "input": {
             "type": "object",
             "properties": {
               "sessionId": {
-                "type": "string"
-              },
-              "userMessage": {
                 "type": "string"
               },
               "statedFacts": {
@@ -49585,14 +49016,13 @@
             },
             "required": [
               "sessionId",
-              "userMessage",
               "statedFacts"
             ]
           },
           "code": [
             {
               "name": "ports",
-              "description": "The lexical pass, the stated-fact constructor, the switch and the clock.",
+              "description": "The stated-fact constructor, the switch and the clock.",
               "required": true,
               "type": "TurnFactsPorts"
             }
@@ -49609,7 +49039,7 @@
         "statuses": [],
         "throws": []
       },
-      "limits": "The lexical pass, the fact shape and the switch are the app's.",
+      "limits": "The fact shape and the switch are the app's.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Turn facts"
@@ -50006,12 +49436,12 @@
     {
       "version": 1,
       "ports": [],
-      "modelCalls": "0 (the classification, the ambiguity check and the reframe are the app's ports)",
+      "modelCalls": "0 (the classification and the ambiguity check are the app's ports)",
       "effects": {
         "level": "reversible",
         "network": [],
         "storage": [
-          "a plan cancel or abandon and a reminder record, through the ports"
+          "a plan abandon and a reminder record, through the ports"
         ]
       },
       "approval": "none",
@@ -50022,7 +49452,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.turn_interpretation",
-      "description": "How a turn reads its message and picks its tasks. Reading: a per-task plan cancel is handled before any classification (no model call), the classification is made once (an audit retry inherits it), a medium-risk reminder request stores a record at once only when no tool loop will offer the reminder tool, a consequential request that names no specific action gets a question before anything is staged (the message-level gate is always checked, the tool-loop case only when the guard is on, never for an unknown risk or an explicit go-ahead), then the approval wait, else go on. Tasks: the message as one task, the decomposition when it is on, the active plan's steps (a question about the plan keeps the plan but runs one task; an abandon request drops it), and a reframe of a single non-low task when the app allows it. Nothing is written to the transcript or traced here.",
+      "description": "How a turn reads its message and picks its tasks. Reading: the classification is made once (an audit retry inherits it), a medium-risk reminder request stores a record at once only when no tool loop will offer the reminder tool, a consequential request that names no specific action gets a question before anything is staged (the message-level gate is always checked, the tool-loop case only when the guard is on, never for an unknown risk or an explicit go-ahead), then the approval wait, else go on. Tasks: the message as one task, the decomposition when it is on, the active plan's steps (a question about the plan keeps the plan but runs one task; an abandon request drops it). Nothing is written to the transcript or traced here.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -50044,7 +49474,7 @@
       "operations": [
         {
           "export": "interpretIntentWithPorts",
-          "description": "The decision for a message: bypass, question, approval or proceed.",
+          "description": "The decision for a message: question, approval or proceed.",
           "input": {
             "type": "object",
             "properties": {
@@ -50084,7 +49514,7 @@
           "code": [
             {
               "name": "ports",
-              "description": "Task building, the plan and the reframe call.",
+              "description": "Task building and the plan.",
               "required": true,
               "type": "ResolveTasksPorts"
             }
@@ -50097,91 +49527,10 @@
         "statuses": [],
         "throws": []
       },
-      "limits": "The classification, its fields beyond the few read here, the wording of a cancel reply and the result shapes are the app's. Exports to a framework do not carry it (support is missing).",
+      "limits": "The classification, its fields beyond the few read here, the result shapes are the app's. Exports to a framework do not carry it (support is missing).",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Turn interpretation"
-      }
-    },
-    {
-      "version": 1,
-      "ports": [],
-      "modelCalls": "0",
-      "effects": {
-        "level": "none",
-        "network": [],
-        "storage": []
-      },
-      "approval": "none",
-      "support": {
-        "langgraph": "missing",
-        "crewai": "missing",
-        "mastra": "missing",
-        "microsoft_agent_framework": "missing"
-      },
-      "id": "parts.turn_interpreter_support",
-      "description": "Two decisions at the front of a turn that need no model call. A per-task plan cancel returns its reply (naming the next task, or saying the cancelled one was the last), a result that says the harness was skipped with an empty but present trace, the plan's status as it now stands with a cancelled task shown as CANCELLED, and what the plan trace records. The single-task reframe call is always allowed under a static layer policy without resolving anything; under an adaptive one the resolved plan decides, and an error in resolving it means the call is allowed.",
-      "kind": "code",
-      "role": "wiring",
-      "implementation": {
-        "import": "@buildaharness/runtime",
-        "exports": [
-          "planCancelOutcome",
-          "reframeAllowedUnderPolicy"
-        ],
-        "types": [
-          "PlanCancelPlan",
-          "PlanCancelPorts",
-          "PlanCancelWording"
-        ]
-      },
-      "operations": [
-        {
-          "export": "planCancelOutcome",
-          "description": "The outcome of a per-task plan cancel.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "updatedPlan": {
-                "type": "object",
-                "properties": {}
-              },
-              "match": {
-                "type": "object",
-                "properties": {}
-              }
-            },
-            "required": [
-              "updatedPlan",
-              "match"
-            ]
-          },
-          "code": [
-            {
-              "name": "ports",
-              "description": "The next pending task and the completion percentage.",
-              "required": true,
-              "type": "PlanCancelPorts"
-            },
-            {
-              "name": "wording",
-              "description": "The two replies.",
-              "required": true,
-              "type": "PlanCancelWording"
-            }
-          ]
-        }
-      ],
-      "failure": {
-        "behaviour": "reports",
-        "description": "Never throws; a failure to resolve the adaptive plan allows the call.",
-        "statuses": [],
-        "throws": []
-      },
-      "limits": "The wording and the plan helpers are the app's (type parameters). Exports to a framework do not carry it (support is missing).",
-      "docs": {
-        "file": "packages/runtime/src/parts/README.md",
-        "heading": "Turn interpreter support"
       }
     },
     {

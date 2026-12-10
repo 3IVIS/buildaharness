@@ -130,18 +130,17 @@ export const plansParts = [
   }),
   part({
     id: 'parts.plan_task_match',
-    description: 'What an app\'s plan service needs beyond the plan store: the one task a message asks to cancel or skip (a cancel-shaped verb and an explicit reference to the plan or a step must both match, then a distinctive word of the task must occur in the message), a plan that is active and executing from the start, and a run folded into a saved plan with the status block a turn result carries. The word lists are parameters.',
+    description: 'What an app\'s plan service needs beyond the plan store: a plan that is active and executing from the start, and a run folded into a saved plan with the status block a turn result carries. The word lists are parameters.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['matchTaskCancel', 'newActivePlanRecord', 'recordRunAndSummarize'], types: ['CancelMatchTask', 'TaskCancelTables', 'TaskCancelMatch', 'PlanToActivate', 'PlanStatusSummary'] },
+    implementation: { import: RUNTIME, exports: ['newActivePlanRecord', 'recordRunAndSummarize'], types: ['PlanToActivate', 'PlanStatusSummary'] },
     operations: [
-      { export: 'matchTaskCancel', description: 'The first unfinished task a message asks to cancel, or null.', input: obj({ message: str, plan: anything }, ['message', 'plan']), code: [code('tables', '`verbs` and `reference` (lists of patterns that all get tried) and `stopwords` (a set of words too common to identify a task).', 'TaskCancelTables')], output: anything, returns: 'TaskCancelMatch' },
       { export: 'newActivePlanRecord', description: 'An active, executing plan record with every task PENDING, in the stored key order.', input: obj({ plan: anything }, ['plan']), code: [optional('now', 'The time stamp.')], output: anything },
       { export: 'recordRunAndSummarize', description: 'Save a run\'s task statuses into the plan and return the updated plan, its percent and the status block.', input: obj({ sessionId: str, plan: anything, taskStatuses: statuses, taskNotes: obj() }, ['sessionId', 'plan', 'taskStatuses']), code: [code('store', 'The plan store of `parts.plans`.', 'PlanStore')], output: anything, returns: 'PlanStatusSummary' },
     ],
     effects: effects('reversible', ['the stored plan (recordRunAndSummarize only)']),
-    failure: reports('matchTaskCancel and newActivePlanRecord never throw. recordRunAndSummarize throws what the store throws.', [], []),
-    limits: 'The word lists, which language they are in and whether the shortcut is switched on are the app\'s. The match is conservative on purpose: a message with no explicit reference to the plan or a step is left to the ordinary risk gate. No model call. Exports to a framework do not carry it (support is missing).',
+    failure: reports('newActivePlanRecord never throws. recordRunAndSummarize throws what the store throws.', [], []),
+    limits: 'No model call. Exports to a framework do not carry it (support is missing).',
     docs: note('Plan task match'),
   }),
 ]

@@ -16,7 +16,6 @@ import {
   escalationEnabled,
   escalationHookWired,
   harnessGatePolicy,
-  decompositionReframeEnabled as sharedDecompositionReframeEnabled,
   injectionDetectionEnabled,
   decisionNote,
   explicitEnvOverride,
@@ -93,10 +92,3 @@ export function resolveEscalationPlan(
   return sharedResolveEscalationPlan(mode, signals, state, rules, budget, () => enabledOptInLayers())
 }
 
-/**
- * Decomposition reframe (`reframeTaskDescriptionWithLLM`). Precedence: explicit `AUDIT_DECOMPOSITION`
- * env > the policy's decision > today's ON. `cheap` has no LLM-free form => off (only `full` reframes).
- */
-export function decompositionReframeEnabled(plan: EscalationPlan | undefined, env?: Record<string, string | undefined>): boolean {
-  return sharedDecompositionReframeEnabled(plan, 'AUDIT_DECOMPOSITION', env)
-}

@@ -61,7 +61,7 @@ export interface PlanDraftingPorts<P extends DraftablePlan, R, Q extends { quest
   results: PlanDraftResults<R, Q>
   texts: PlanDraftTexts
   /** Whether the message asks to stop drafting. */
-  isCancel(message: string): boolean
+  isCancel?(message: string): boolean
   /** The free starting point for a template-seeded draft. */
   seedFromTemplate(templateName: string): { tasks: P['tasks']; successCriteria: string }
   /** One drafting model call over the running draft. */
@@ -176,7 +176,7 @@ export function createPlanDraftingLoop<P extends DraftablePlan, R, Q extends { q
     },
 
     async draftTurn(sessionId, transcriptKey, userMessage, onUsage, seed, threadId) {
-      if (ports.isCancel(userMessage)) return cancelDrafting(sessionId, transcriptKey, userMessage, threadId)
+      if (ports.isCancel?.(userMessage)) return cancelDrafting(sessionId, transcriptKey, userMessage, threadId)
 
       const existing = await plans.load(sessionId)
       // A plan staged for approval is not drafting input: the user resolves it with the approval answer, not with more messages.

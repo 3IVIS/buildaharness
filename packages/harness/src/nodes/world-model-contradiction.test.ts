@@ -1,7 +1,6 @@
 // Belief health, the dependency graph, contradiction resolution and what the staleness sweep leaves alone.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { WorldModel, BeliefDepGraph, DepGraphBudget, type Belief } from '../state/world-model.js'
-import { EvidenceStore } from '../state/evidence-store.js'
 import { HypothesisSet } from '../state/hypothesis-set.js'
 import { Diagnostics } from '../state/diagnostics.js'
 import { MemoryState } from '../state/memory-state.js'
@@ -9,18 +8,8 @@ import { TaskGraph } from '../state/task-graph.js'
 import { ControlState } from '../state/control-state.js'
 import { CallerState } from '../state/caller-state.js'
 import { updateWorldModel, recomputeBeliefHealth, propagateBeliefs } from './update-world-model.js'
-import { detectContradictions, recordExternalContradiction } from './detect-contradictions.js'
+import { recordExternalContradiction } from './detect-contradictions.js'
 import { contextCompression } from './context-compression.js'
-
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 const belief = (id: string, statement: string, confidence = 0.8): Belief => ({
   id, statement, confidence, derived_from: ['o1'], recorded_at: new Date().toISOString(),
@@ -100,23 +89,6 @@ describe('belief dependency graph', () => {
 })
 
 describe('contradiction detection and resolution', () => {
-  it('reports a set-level triple, separately from the pairwise records', () => {
-    const wm = new WorldModel()
-    wm.beliefs.push(
-      belief('a', 'service is available', 0.9),
-      belief('b', 'service is unavailable', 0.9),
-      belief('c', 'service is available online', 0.9),
-    )
-    detectContradictions(wm, new EvidenceStore(), new HypothesisSet())
-    const setLevel = wm.contradictions.filter((c) => c.type === 'set-level')
-    const pairwise = wm.contradictions.filter((c) => c.type === 'pairwise')
-    expect(setLevel).toHaveLength(1)
-    expect(setLevel[0].severity).toBe('HIGH')
-    expect([...setLevel[0].involved_belief_ids].sort()).toEqual(['a', 'b', 'c'])
-    expect(pairwise.length).toBeGreaterThan(0)
-    expect(pairwise.every((c) => c.involved_belief_ids.length === 2)).toBe(true)
-  })
-
   it('LOW severity lowers confidence by a tenth', () => {
     const wm = new WorldModel()
     wm.beliefs.push(belief('x', 'X is present', 0.8))

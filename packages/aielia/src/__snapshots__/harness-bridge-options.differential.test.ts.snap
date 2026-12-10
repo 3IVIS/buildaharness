@@ -71,11 +71,6 @@ exports[`harness run options assembly (snapshots from the code before the harnes
         "reason": "static policy: today's behaviour",
         "trigger": "static",
       },
-      "decomposition_reframe": {
-        "decision": "off",
-        "reason": "single-task turn needs no reframe",
-        "trigger": "single_step",
-      },
       "diagnostics": {
         "decision": "full",
         "reason": "static policy: today's behaviour",
@@ -228,13 +223,8 @@ exports[`harness run options assembly (snapshots from the code before the harnes
       },
       "criterion_coverage": {
         "decision": "cheap",
-        "reason": "routine turn: substring coverage check only",
+        "reason": "routine turn: coverage hook skipped",
         "trigger": "calm_low_risk",
-      },
-      "decomposition_reframe": {
-        "decision": "off",
-        "reason": "single-task turn needs no reframe",
-        "trigger": "single_step",
       },
       "diagnostics": {
         "decision": "full",

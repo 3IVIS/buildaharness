@@ -2539,169 +2539,6 @@ _Verified at: 2026-12-02T10:00:00.000Z_
         "verifiedAt": "2026-12-02T10:00:00.000Z",
       },
     },
-    {
-      "key": "plan:d1",
-      "kind": "memory.set",
-      "value": {
-        "createdAt": "2026-12-02T10:00:00.000Z",
-        "executingOnPlan": false,
-        "mode": "awaiting_approval",
-        "planApprovalId": "00000000-0000-4000-8000-000000000007",
-        "rationale": "Because.",
-        "reviewNotes": [],
-        "successCriteria": "Ship it.",
-        "tasks": [
-          {
-            "depends_on": [],
-            "description": "Task one",
-            "id": "t1",
-            "riskLevel": "LOW",
-            "status": "PENDING",
-          },
-          {
-            "depends_on": [
-              "t1",
-            ],
-            "description": "Task two",
-            "id": "t2",
-            "riskLevel": "MEDIUM",
-            "status": "PENDING",
-          },
-          {
-            "depends_on": [
-              "t2",
-            ],
-            "description": "Task three",
-            "id": "t3",
-            "riskLevel": "LOW",
-            "status": "PENDING",
-          },
-        ],
-        "templateName": null,
-        "updatedAt": "2026-12-02T10:00:00.000Z",
-        "verifiedAt": "2026-12-02T10:00:00.000Z",
-      },
-    },
-    {
-      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp",
-      "kind": "file.write",
-      "value": "{
-  "templateName": null,
-  "successCriteria": "Ship it.",
-  "rationale": "Because.",
-  "tasks": [
-    {
-      "id": "t1",
-      "description": "Task one",
-      "depends_on": [],
-      "status": "PENDING",
-      "riskLevel": "LOW"
-    },
-    {
-      "id": "t2",
-      "description": "Task two",
-      "depends_on": [
-        "t1"
-      ],
-      "status": "PENDING",
-      "riskLevel": "MEDIUM"
-    },
-    {
-      "id": "t3",
-      "description": "Task three",
-      "depends_on": [
-        "t2"
-      ],
-      "status": "PENDING",
-      "riskLevel": "LOW"
-    }
-  ],
-  "mode": "abandoned",
-  "executingOnPlan": false,
-  "createdAt": "2026-12-02T10:00:00.000Z",
-  "updatedAt": "2026-12-02T10:00:00.000Z",
-  "reviewNotes": [],
-  "verifiedAt": "2026-12-02T10:00:00.000Z",
-  "planApprovalId": "00000000-0000-4000-8000-000000000007"
-}",
-    },
-    {
-      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp -> /workspace/.buildaharness/plans/d1.plan.json",
-      "kind": "file.rename",
-      "value": null,
-    },
-    {
-      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp",
-      "kind": "file.write",
-      "value": "# Plan: (custom)
-
-_Mode: abandoned — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
-
-\`\`\`
-Plan: null (0.0% complete)
-
-Task statuses:
-  ○ [PENDING] t1 — Task one
-  ○ [PENDING] t2 — Task two
-  ○ [PENDING] t3 — Task three
-
-Success criteria: Ship it.
-\`\`\`
-
-## Rationale
-Because.
-
-_Verified at: 2026-12-02T10:00:00.000Z_
-",
-    },
-    {
-      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp -> /workspace/.buildaharness/plans/d1.plan.md",
-      "kind": "file.rename",
-      "value": null,
-    },
-    {
-      "key": "plan:d1",
-      "kind": "memory.set",
-      "value": {
-        "createdAt": "2026-12-02T10:00:00.000Z",
-        "executingOnPlan": false,
-        "mode": "abandoned",
-        "planApprovalId": "00000000-0000-4000-8000-000000000007",
-        "rationale": "Because.",
-        "reviewNotes": [],
-        "successCriteria": "Ship it.",
-        "tasks": [
-          {
-            "depends_on": [],
-            "description": "Task one",
-            "id": "t1",
-            "riskLevel": "LOW",
-            "status": "PENDING",
-          },
-          {
-            "depends_on": [
-              "t1",
-            ],
-            "description": "Task two",
-            "id": "t2",
-            "riskLevel": "MEDIUM",
-            "status": "PENDING",
-          },
-          {
-            "depends_on": [
-              "t2",
-            ],
-            "description": "Task three",
-            "id": "t3",
-            "riskLevel": "LOW",
-            "status": "PENDING",
-          },
-        ],
-        "templateName": null,
-        "updatedAt": "2026-12-02T10:00:00.000Z",
-        "verifiedAt": "2026-12-02T10:00:00.000Z",
-      },
-    },
   ],
   "out": {
     "answered": {
@@ -2711,7 +2548,7 @@ _Verified at: 2026-12-02T10:00:00.000Z_
       "planStatus": undefined,
       "questions": undefined,
       "reason": undefined,
-      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or use /new to discard it, before drafting further.",
       "status": "ok",
     },
     "asked": {
@@ -2721,7 +2558,7 @@ _Verified at: 2026-12-02T10:00:00.000Z_
       "planStatus": undefined,
       "questions": undefined,
       "reason": undefined,
-      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or use /new to discard it, before drafting further.",
       "status": "ok",
     },
     "badAnswer": {
@@ -2731,17 +2568,7 @@ _Verified at: 2026-12-02T10:00:00.000Z_
       "planStatus": undefined,
       "questions": undefined,
       "reason": undefined,
-      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
-      "status": "ok",
-    },
-    "cancel": {
-      "pendingClarificationId": undefined,
-      "planApproval": undefined,
-      "planApprovalId": undefined,
-      "planStatus": undefined,
-      "questions": undefined,
-      "reason": undefined,
-      "reply": "Stopped drafting — the plan was discarded. Nothing was run.",
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or use /new to discard it, before drafting further.",
       "status": "ok",
     },
     "fenced": {
@@ -2782,7 +2609,7 @@ _Verified at: 2026-12-02T10:00:00.000Z_
       "planStatus": undefined,
       "questions": undefined,
       "reason": undefined,
-      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or use /new to discard it, before drafting further.",
       "status": "ok",
     },
     "otherSession": {
@@ -2802,7 +2629,7 @@ _Verified at: 2026-12-02T10:00:00.000Z_
       "planStatus": undefined,
       "questions": undefined,
       "reason": undefined,
-      "reply": "I couldn't update the plan draft from that — could you rephrase, or say "cancel plan" to stop drafting?",
+      "reply": "I couldn't update the plan draft from that — could you rephrase, or use /new to stop drafting?",
       "status": "ok",
     },
     "question": {
@@ -2867,7 +2694,7 @@ _Verified at: 2026-12-02T10:00:00.000Z_
       "planStatus": undefined,
       "questions": undefined,
       "reason": undefined,
-      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or use /new to discard it, before drafting further.",
       "status": "ok",
     },
   },
@@ -4181,7 +4008,6 @@ Success criteria: Done.
       "updatedAt": "2026-12-02T10:00:00.000Z",
     },
     "loadedDraft": null,
-    "match": null,
     "next": {
       "depends_on": [
         "t1",
