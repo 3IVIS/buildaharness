@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildManifest, checkAssetUrls, platformKeyFromAssetName } from './generate-aielia-manifest.mjs'
+import { buildManifest, checkAssetUrls, platformKeyFromAssetName, readMinimumVersion } from './generate-aielia-manifest.mjs'
 
 const H = (c) => c.repeat(64)
 const file = (name, c, size = 100) => ({ name, size, sidecar: `${H(c)}  ${name}\n` })
@@ -36,6 +36,17 @@ describe('generate-aielia-manifest', () => {
     expect(() => buildManifest({ tag: 'aielia-v0.3.1', repo: 'o/r', files: FILES.slice(1) })).toThrow(/missing binaries for: darwin-arm64/)
     const bad = [...FILES.slice(1), { name: 'aielia-darwin-arm64', size: 1, sidecar: 'nope' }]
     expect(() => buildManifest({ tag: 'aielia-v0.3.1', repo: 'o/r', files: bad })).toThrow(/No sha256/)
+  })
+
+  it('writes the minimum version from its one definition, and not for a release older than it', () => {
+    const minimumVersion = readMinimumVersion()
+    expect(minimumVersion).toBe('0.3.15')
+    const at = (v, min) => buildManifest({ tag: `aielia-v${v}`, repo: 'o/r', files: FILES, minimumVersion: min })
+    expect(at('0.3.15', minimumVersion).minimumVersion).toBe('0.3.15')
+    expect(at('0.10.0', minimumVersion).minimumVersion).toBe('0.3.15')
+    expect(at('0.3.14', minimumVersion)).not.toHaveProperty('minimumVersion')
+    expect(at('0.3.15', undefined)).not.toHaveProperty('minimumVersion')
+    expect(() => readMinimumVersion('nothing here')).toThrow(/not found/)
   })
 
   it('checkAssetUrls reports every non-200 and any thrown network error', async () => {

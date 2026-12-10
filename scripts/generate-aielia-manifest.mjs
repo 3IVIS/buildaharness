@@ -5,7 +5,10 @@
  * other `*-v*` release line in this repo). Run by `.github/workflows/publish-aielia-manifest.yml`.
  *
  * Schema (must match `parseManifest` in packages/aielia/src/self-update.ts):
- *   { tag, version, assets: { "<platform>-<arch>": { url, sha256, size } } }
+ *   { tag, version, minimumVersion?, assets: { "<platform>-<arch>": { url, sha256, size } } }
+ *
+ * `minimumVersion` is APPROVAL_V2_MIN_READER_VERSION, read from its one definition in packages/aielia/src (this script runs
+ * without a build). It is left out when the release being published is itself older (a re-run for an old tag).
  *
  * Inputs: a directory holding the release's binaries (`aielia-<platform>-<arch>[.exe]`) and their
  * `.sha256` sidecars (as written by packages/aielia/scripts/build-sea-bundle.mjs).
@@ -23,6 +26,17 @@ export const TAG_PREFIX = 'aielia-v'
 /** The four binaries a complete release must carry (Stage 3's matrix). */
 export const REQUIRED_PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64']
 
+const MINIMUM_VERSION_SOURCE = new URL('../packages/aielia/src/approvals-shared-format-flag.ts', import.meta.url)
+
+/** The minimum supported version, from its definition. Throws when it is not there, so a rename cannot silently drop it. */
+export function readMinimumVersion(text = readFileSync(MINIMUM_VERSION_SOURCE, 'utf8')) {
+  const m = /^export const APPROVAL_V2_MIN_READER_VERSION = '(\d+\.\d+\.\d+)'/m.exec(text)
+  if (!m) throw new Error('APPROVAL_V2_MIN_READER_VERSION not found')
+  return m[1]
+}
+
+const olderThan = (a, b) => a.localeCompare(b, 'en', { numeric: true }) < 0
+
 /** `aielia-linux-x64` / `aielia-win32-x64.exe` → `linux-x64` / `win32-x64`; anything else (e.g. `.sha256`) → null. */
 export function platformKeyFromAssetName(name) {
   const m = /^aielia-([a-z0-9]+-[a-z0-9]+?)(?:\.exe)?$/.exec(name)
@@ -33,7 +47,7 @@ export function platformKeyFromAssetName(name) {
  * Pure: `files` is `[{name, size, sidecar}]` where `sidecar` is the text of `<name>.sha256`.
  * Throws on a bad tag, a missing/malformed checksum, or a missing required platform.
  */
-export function buildManifest({ tag, repo, files, requiredPlatforms = REQUIRED_PLATFORMS }) {
+export function buildManifest({ tag, repo, files, minimumVersion, requiredPlatforms = REQUIRED_PLATFORMS }) {
   if (!tag.startsWith(TAG_PREFIX)) throw new Error(`Tag "${tag}" does not start with "${TAG_PREFIX}"`)
   const version = tag.slice(TAG_PREFIX.length)
   if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error(`Tag "${tag}" carries no semver version`)
@@ -52,7 +66,8 @@ export function buildManifest({ tag, repo, files, requiredPlatforms = REQUIRED_P
   const missing = requiredPlatforms.filter((p) => !assets[p])
   if (missing.length) throw new Error(`Release ${tag} is missing binaries for: ${missing.join(', ')}`)
   const sorted = Object.fromEntries(Object.entries(assets).sort(([a], [b]) => a.localeCompare(b)))
-  return { tag, version, assets: sorted }
+  const minimum = minimumVersion && !olderThan(version, minimumVersion) ? { minimumVersion } : {}
+  return { tag, version, ...minimum, assets: sorted }
 }
 
 /** HEADs every asset URL (following redirects — GitHub serves release assets via a CDN redirect). Returns the failures. */
@@ -90,7 +105,7 @@ async function main() {
     console.error('usage: generate-aielia-manifest.mjs --tag <aielia-vX.Y.Z> --repo <owner/repo> --assets-dir <dir> --out <file> [--check-urls]')
     process.exit(2)
   }
-  const manifest = buildManifest({ tag, repo, files: readAssetDir(resolve(dir)) })
+  const manifest = buildManifest({ tag, repo, files: readAssetDir(resolve(dir)), minimumVersion: readMinimumVersion() })
   if (args.includes('--check-urls')) {
     const failures = await checkAssetUrls(manifest)
     if (failures.length) {

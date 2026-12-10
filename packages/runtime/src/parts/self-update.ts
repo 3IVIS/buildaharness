@@ -27,12 +27,15 @@ export interface ReleaseInfo {
   /** Keyed `<platform>-<arch>`, e.g. `linux-x64`, `darwin-arm64`, `win32-x64`. */
   assets: Record<string, ReleaseAsset>
   source: 'manifest' | 'github'
+  /** From the manifest: versions below this one must update. Absent: no minimum. */
+  minimumVersion?: string
 }
 
 export interface UpdateCheckCache {
   checkedAt: number
   latestVersion?: string
   latestTag?: string
+  minimumVersion?: string
   /** ETag of the release-list response, for conditional re-requests. */
   etag?: string
 }
@@ -108,8 +111,16 @@ export function parseUpdateCache(text: string): UpdateCheckCache | null {
   }
 }
 
+/** `{ minimumVersion }` when it is a string, otherwise nothing (so it is left out of results and the cache). */
+const minimumOf = (v: unknown): { minimumVersion?: string } => (typeof v === 'string' ? { minimumVersion: v } : {})
+
+/** Whether `current` is below the release's minimum. False when there is none. */
+function isBelowMinimum(current: string, minimumVersion: string | undefined): boolean {
+  return minimumVersion !== undefined && compareVersions(current, minimumVersion) < 0
+}
+
 export function parseManifest(json: unknown, allowInsecureHttp: boolean): ReleaseInfo {
-  const m = json as { tag?: unknown; version?: unknown; assets?: unknown }
+  const m = json as { tag?: unknown; version?: unknown; assets?: unknown; minimumVersion?: unknown }
   if (typeof m?.tag !== 'string' || typeof m.version !== 'string' || typeof m.assets !== 'object' || m.assets === null) {
     throw new Error('Malformed update manifest')
   }
@@ -123,7 +134,7 @@ export function parseManifest(json: unknown, allowInsecureHttp: boolean): Releas
       size: typeof raw.size === 'number' ? raw.size : undefined,
     }
   }
-  return { tag: m.tag, version: m.version, assets, source: 'manifest' }
+  return { tag: m.tag, version: m.version, assets, source: 'manifest', ...minimumOf(m.minimumVersion) }
 }
 
 export interface GithubRelease {
@@ -209,6 +220,7 @@ export interface UpdateCheckResult {
   latestVersion: string
   latestTag?: string
   updateAvailable: boolean
+  minimumVersion?: string
 }
 
 export interface UpdateCacheStore {
@@ -230,16 +242,17 @@ export async function checkForUpdate(
   const cached = options.cache.read()
   try {
     if (cached?.latestVersion && now - cached.checkedAt < (options.intervalMs ?? DEFAULT_CHECK_INTERVAL_MS)) {
-      return { latestVersion: cached.latestVersion, latestTag: cached.latestTag, updateAvailable: compareVersions(cached.latestVersion, current) > 0 }
+      return { latestVersion: cached.latestVersion, latestTag: cached.latestTag, updateAvailable: compareVersions(cached.latestVersion, current) > 0, ...minimumOf(cached.minimumVersion) }
     }
     const result = await fetchLatestRelease(options, cached?.etag)
     if ('notModified' in result) {
       options.cache.write({ ...cached!, checkedAt: now })
       const v = cached!.latestVersion!
-      return { latestVersion: v, latestTag: cached!.latestTag, updateAvailable: compareVersions(v, current) > 0 }
+      return { latestVersion: v, latestTag: cached!.latestTag, updateAvailable: compareVersions(v, current) > 0, ...minimumOf(cached!.minimumVersion) }
     }
-    options.cache.write({ checkedAt: now, latestVersion: result.release.version, latestTag: result.release.tag, etag: result.etag })
-    return { latestVersion: result.release.version, latestTag: result.release.tag, updateAvailable: compareVersions(result.release.version, current) > 0 }
+    const { version, tag, minimumVersion } = result.release
+    options.cache.write({ checkedAt: now, latestVersion: version, latestTag: tag, etag: result.etag, ...minimumOf(minimumVersion) })
+    return { latestVersion: version, latestTag: tag, updateAvailable: compareVersions(version, current) > 0, ...minimumOf(minimumVersion) }
   } catch {
     return null
   }
@@ -252,10 +265,11 @@ export interface UpdateWording {
   npmHint: string
 }
 
-/** One-line notice; the instruction branches on how this copy was installed. */
-export function updateAvailableNotice(latestVersion: string, currentVersion: string, isSea: boolean, wording: UpdateWording = { appName: 'aielia', npmHint: 'npm update -g @buildaharness/aielia' }): string {
+/** One-line notice; the instruction branches on how this copy was installed. Says so when the running version is below the minimum. */
+export function updateAvailableNotice(latestVersion: string, currentVersion: string, isSea: boolean, wording: UpdateWording = { appName: 'aielia', npmHint: 'npm update -g @buildaharness/aielia' }, minimumVersion?: string): string {
   const how = isSea ? `run \`${wording.appName} update\`` : `run \`${wording.npmHint}\``
-  return `A newer ${wording.appName} is available (${currentVersion} → ${latestVersion}) — ${how}.`
+  const required = isBelowMinimum(currentVersion, minimumVersion) ? ' This update is required.' : ''
+  return `A newer ${wording.appName} is available (${currentVersion} → ${latestVersion}) — ${how}.${required}`
 }
 
 /**
@@ -336,7 +350,7 @@ export async function runUpdate(input: RunUpdateInput): Promise<number> {
     const result = await fetchLatestRelease(input) // no etag: an explicit update always wants a full answer
     if ('notModified' in result) throw new Error('unexpected 304')
     release = result.release
-    input.cache.write({ checkedAt: (input.now ?? Date.now)(), latestVersion: release.version, latestTag: release.tag, etag: result.etag })
+    input.cache.write({ checkedAt: (input.now ?? Date.now)(), latestVersion: release.version, latestTag: release.tag, etag: result.etag, ...minimumOf(release.minimumVersion) })
   } catch (err) {
     log(`Could not check for updates: ${(err as Error).message}`)
     return 1
@@ -346,6 +360,8 @@ export async function runUpdate(input: RunUpdateInput): Promise<number> {
     log(`${wording.appName} ${current} is up to date.`)
     return 0
   }
+
+  if (isBelowMinimum(current, release.minimumVersion)) log(`This update is required (minimum version ${release.minimumVersion}).`)
 
   const key = input.platformKey
   const asset = release.assets[key]

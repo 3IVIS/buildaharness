@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { assetKeyFromName, checkForUpdate, compareVersions, parseSidecarHash, parseUpdateCache, runUpdate, verifyDownloadHashes, type UpdateCacheStore, type UpdateCheckCache, type UpdateFiles } from './self-update'
+import { assetKeyFromName, checkForUpdate, compareVersions, parseSidecarHash, parseUpdateCache, runUpdate, verifyDownloadHashes, parseManifest, updateAvailableNotice, type UpdateCacheStore, type UpdateCheckCache, type UpdateFiles } from './self-update'
 
 const SRC = { manifestUrl: 'https://m.test/latest.json', releasesApiUrl: 'https://api.test/releases', tagPrefix: 'app-v', assetPrefix: 'app-' }
 const json = (v: unknown, init?: ResponseInit): Response => new Response(JSON.stringify(v), init)
@@ -113,5 +113,40 @@ describe('self-update part', () => {
     expect(hits).toBe(1)
     const bad = (async () => { throw new Error('offline') }) as typeof fetch
     expect(await checkForUpdate({ ...o, fetchFn: bad, cache: memCache(), now: () => 5 })).toBeNull()
+  })
+})
+
+describe('self-update minimum version', () => {
+  const release = (extra: Record<string, unknown> = {}) => ({ tag: 'app-v2.0.0', version: '2.0.0', assets: {}, ...extra })
+  const fetching = (extra: Record<string, unknown>): typeof fetch => (async () => json(release(extra))) as typeof fetch
+
+  it('parses it; absent or not a string means none, and unknown keys are ignored', () => {
+    expect(parseManifest(release({ minimumVersion: '1.5.0' }), false).minimumVersion).toBe('1.5.0')
+    expect(parseManifest(release(), false)).not.toHaveProperty('minimumVersion')
+    expect(parseManifest(release({ minimumVersion: 15 }), false)).not.toHaveProperty('minimumVersion')
+    expect(parseManifest(release({ somethingNew: true }), false).version).toBe('2.0.0')
+  })
+
+  it('says the update is required only below the minimum', () => {
+    const wording = { appName: 'app', npmHint: 'npm update -g app' }
+    expect(updateAvailableNotice('2.0.0', '1.0.0', true, wording, '1.5.0')).toContain('This update is required.')
+    expect(updateAvailableNotice('2.0.0', '1.5.0', true, wording, '1.5.0')).not.toContain('required')
+    expect(updateAvailableNotice('2.0.0', '1.0.0', true, wording)).not.toContain('required')
+  })
+
+  it('keeps it through the passive check and its cache', async () => {
+    const base = { ...SRC, cache: memCache(), currentVersion: '1.0.0', now: () => 1000 }
+    expect(await checkForUpdate({ ...base, fetchFn: fetching({ minimumVersion: '1.5.0' }) })).toMatchObject({ updateAvailable: true, minimumVersion: '1.5.0' })
+    expect(await checkForUpdate({ ...base, fetchFn: fetching({}) })).toMatchObject({ minimumVersion: '1.5.0' })
+  })
+
+  it('`update` says so and still carries on (never blocks)', async () => {
+    for (const [minimumVersion, required] of [['1.5.0', true], ['1.0.0', false], [undefined, false]] as const) {
+      const assets = { 'linux-x64': { url: 'https://d.test/app-linux-x64', sha256: H('a') } }
+      const r = await run(fetching({ minimumVersion, assets }), fakeFiles().files, { dryRun: true })
+      expect(r.code).toBe(0)
+      expect(r.logs.some((l) => l.includes('required'))).toBe(required)
+      expect(r.logs.at(-1)).toContain('Would download')
+    }
   })
 })
