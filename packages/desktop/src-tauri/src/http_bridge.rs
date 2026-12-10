@@ -218,6 +218,8 @@ fn client(url: &Url, local_allowed: bool) -> Result<reqwest::Client, String> {
   }
   let built = reqwest::Client::builder()
     .redirect(reqwest::redirect::Policy::none())
+    // Some services (GitHub's among them) refuse a request that does not say what sent it.
+    .user_agent(concat!("Aielia/", env!("CARGO_PKG_VERSION")))
     .connect_timeout(Duration::from_secs(30))
     .dns_resolver(Arc::new(Guard { host: key.0.clone(), local_allowed }))
     .build()
@@ -302,7 +304,8 @@ pub async fn perform(request: HttpRequest, keys: std::sync::Arc<dyn Keys>, emit:
   emit(HttpEvent::Head {
     status: status.as_u16(),
     status_text: status.canonical_reason().unwrap_or("").to_string(),
-    headers: response.headers().iter().map(|(n, v)| (n.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(),
+    // One byte per character, as the web's own Headers holds them: it refuses anything wider.
+    headers: response.headers().iter().map(|(n, v)| (n.as_str().to_string(), v.as_bytes().iter().map(|b| *b as char).collect())).collect(),
     url: url.to_string(),
   });
   loop {
@@ -453,6 +456,7 @@ mod tests {
     let seen = seen.join().unwrap();
     assert!(seen.contains("authorization: Bearer real-authToken"), "{seen}");
     assert!(seen.ends_with("hello"));
+    assert!(seen.contains("user-agent: Aielia/"), "{seen}");
     assert_eq!(keys.asked.lock().unwrap().len(), 1);
     assert!(matches!(&events[0], HttpEvent::Head { status: 200, .. }));
     assert!(matches!(&events[1], HttpEvent::Chunk { data } if data == "aGk="));

@@ -69,6 +69,12 @@ describe('createTauriFetch', () => {
     await expect(response.text()).rejects.toThrow('connection reset')
   })
 
+  it('fails a reply that cannot be a Response instead of waiting for ever', async () => {
+    host = async (_request, send) => send(head(999))
+    await expect(createTauriFetch()('https://example.com/')).rejects.toThrow()
+    expect(calls.at(-1)?.[0]).toBe('http_cancel')
+  })
+
   it('cancels the host request when aborted, before and after the response started', async () => {
     host = () => new Promise<void>(() => {})
     const before = new AbortController()

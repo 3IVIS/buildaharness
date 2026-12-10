@@ -59,14 +59,21 @@ export function createTauriFetch(options: TauriFetchOptions = {}): typeof fetch 
       channel.onmessage = (event) => {
         if (over) return
         if (event.type === 'head') {
-          const empty = event.status === 204 || event.status === 205 || event.status === 304
-          const stream = new ReadableStream<Uint8Array>({
-            start: (controller) => { body = controller },
-            cancel: () => { finish(); cancel() },
-          })
-          const response = new Response(empty ? null : stream, { status: event.status, statusText: event.statusText, headers: event.headers })
-          Object.defineProperty(response, 'url', { value: event.url })
-          resolve(response)
+          try {
+            const empty = event.status === 204 || event.status === 205 || event.status === 304
+            const stream = new ReadableStream<Uint8Array>({
+              start: (controller) => { body = controller },
+              cancel: () => { finish(); cancel() },
+            })
+            const response = new Response(empty ? null : stream, { status: event.status, statusText: event.statusText, headers: event.headers })
+            Object.defineProperty(response, 'url', { value: event.url })
+            resolve(response)
+          } catch (error) {
+            // A reply a Response cannot hold (an out-of-range status) fails the call rather than leaving it waiting.
+            body = undefined
+            cancel()
+            fail(error)
+          }
         } else if (event.type === 'chunk') body?.enqueue(decodeBase64(event.data))
         else if (event.type === 'end') {
           finish()
