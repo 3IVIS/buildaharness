@@ -31,7 +31,7 @@ function makeFakeBackend(): FsBackend {
 
 /** Default: nothing saved in the keychain yet — matches a fresh install. Individual tests override with mockResolvedValueOnce/mockImplementation as needed. */
 function invokeDefault(command: string): unknown {
-  if (command === 'keychain_get_api_key') return null
+  if (command === 'keychain_has_api_key') return false
   return undefined
 }
 
@@ -45,7 +45,7 @@ describe('TauriConfigStore', () => {
   it('load() returns {} (apiKey undefined) when nothing has been saved yet', async () => {
     const store = new TauriConfigStore({ backend: makeFakeBackend(), baseDir: '/data' })
     expect(await store.load()).toEqual({})
-    expect(invokeMock).toHaveBeenCalledWith('keychain_get_api_key')
+    expect(invokeMock).toHaveBeenCalledWith('keychain_has_api_key')
   })
 
   it('save() then load() round-trips exactly for non-apiKey fields', async () => {
@@ -84,13 +84,13 @@ describe('TauriConfigStore', () => {
       expect(persisted.llmBackend).toBe('anthropic')
     })
 
-    it('load() merges the keychain-sourced apiKey back into the resolved config', async () => {
+    it('load() answers a placeholder, never the key, when the keychain holds one', async () => {
       invokeMock.mockImplementation((command: string) => {
-        if (command === 'keychain_get_api_key') return Promise.resolve('sk-from-keychain')
+        if (command === 'keychain_has_api_key') return Promise.resolve(true)
         return Promise.resolve(undefined)
       })
       const store = new TauriConfigStore({ backend: makeFakeBackend(), baseDir: '/data' })
-      expect(await store.load()).toEqual({ apiKey: 'sk-from-keychain' })
+      expect(await store.load()).toEqual({ apiKey: 'keychain:apiKey' })
     })
 
     it('save() with apiKey explicitly cleared (undefined) calls keychain_delete_api_key', async () => {
@@ -114,10 +114,11 @@ describe('TauriConfigStore', () => {
       const rawAdapter = new FileSystemAdapter({ backend, baseDir: '/data', namespace: 'config' })
       await rawAdapter.set('settings', { llmBackend: 'anthropic', apiKey: 'sk-legacy-plaintext' })
 
+      invokeMock.mockImplementation((command: string) => Promise.resolve(command === 'keychain_has_api_key' ? true : undefined))
       const store = new TauriConfigStore({ backend, baseDir: '/data' })
       const loaded = await store.load()
 
-      expect(loaded.apiKey).toBe('sk-legacy-plaintext')
+      expect(loaded.apiKey).toBe('keychain:apiKey')
       expect(invokeMock).toHaveBeenCalledWith('keychain_set_api_key', { secret: 'sk-legacy-plaintext' })
       expect(store.consumeMigrationNotice()).toBe(true)
       // Consuming clears it — a second load() with nothing left to migrate must not re-report it.
@@ -149,7 +150,7 @@ describe('TauriConfigStore', () => {
       const store = new TauriConfigStore({ backend: makeFakeBackend(), baseDir: '/data' })
       await store.save({ enableWeb: true })
       invokeMock.mockImplementation((command: string) =>
-        command === 'keychain_get_api_key' ? Promise.reject(new Error('secret-tool missing')) : Promise.resolve(undefined),
+        command === 'keychain_has_api_key' ? Promise.reject(new Error('secret-tool missing')) : Promise.resolve(undefined),
       )
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       expect(await store.load()).toMatchObject({ enableWeb: true, apiKey: undefined })
@@ -159,7 +160,7 @@ describe('TauriConfigStore', () => {
     it('a keychain error on save() propagates rather than silently falling back to plaintext', async () => {
       invokeMock.mockImplementation((command: string) => {
         if (command === 'keychain_set_api_key') return Promise.reject(new Error('keychain access denied'))
-        if (command === 'keychain_get_api_key') return Promise.resolve(null)
+        if (command === 'keychain_has_api_key') return Promise.resolve(false)
         return Promise.resolve(undefined)
       })
       const backend = makeFakeBackend()

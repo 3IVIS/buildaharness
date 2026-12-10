@@ -19,7 +19,7 @@ export function createProxyWebTools(config: AssistantConfig): { search: (query: 
  * fetchImpl: Brave's Search API (and fetch_url's arbitrary target) aren't CORS-enabled for
  * arbitrary browser origins, so a plain `fetch()` from inside this app fails outright with
  * "Failed to fetch" (verified live). On desktop this is fixed by routing through
- * @tauri-apps/plugin-http's fetch — a real HTTP request made from Rust, no CORS involved.
+ * tauri-http.ts's fetch — a real HTTP request made from Rust, no CORS involved.
  * Scoped via capabilities/default.json's `http:default` entry to any http(s) URL (originally
  * just api.search.brave.com, which left fetch_url's arbitrary targets CORS-blocked on desktop
  * — widened once fetch_url needed real page fetches too); the real gate against SSRF is the
@@ -41,7 +41,7 @@ export function createProxyWebTools(config: AssistantConfig): { search: (query: 
  */
 export async function createWebTools(config: AssistantConfig, isDesktop: boolean): Promise<{ search: (query: string) => Promise<WebSearchResult[]>; fetchImpl?: typeof fetch; dns?: DnsResolver }> {
   if (!isDesktop && config.webBackend === 'proxy') return createProxyWebTools(config)
-  const fetchImpl = isDesktop ? (await import('@tauri-apps/plugin-http')).fetch : undefined
+  const fetchImpl = isDesktop ? (await import('./tauri-http')).createTauriFetch() : undefined
   const dns = isDesktop ? (await import('./tauri-dns-resolver')).tauriDnsResolver : undefined
   const search = (query: string) => braveSearch(query, config.braveApiKey ?? '', { fetchImpl })
   return { search, fetchImpl, dns }

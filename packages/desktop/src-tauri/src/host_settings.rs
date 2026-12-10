@@ -25,6 +25,10 @@ pub struct HostSettings {
   /// Set once the user has answered the question about a folder carried over from the page's own settings.
   pub workspace_decided: bool,
   pub shell_enabled: bool,
+  /// Origins (`scheme://host:port`) the user confirmed as their model endpoint or proxy.
+  pub allowed_endpoints: Vec<String>,
+  /// Mail servers (`account|host:port`) the user confirmed may receive that account's stored sign-in.
+  pub mail_hosts: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -41,6 +45,8 @@ struct Inner {
   pending_pick: Option<String>,
   /// Folders picked for reading only, for this run of the app.
   read_folders: HashSet<PathBuf>,
+  /// Questions the user answered "no" to in this run of the app: they are not asked again until it restarts.
+  declined: HashSet<String>,
 }
 
 pub struct HostState {
@@ -128,6 +134,44 @@ impl HostState {
       Some(root) => WorkspaceInfo { root, chosen: true },
       None => WorkspaceInfo { root: fallback()?, chosen: false },
     })
+  }
+
+  pub fn endpoint_allowed(&self, origin: &str) -> bool {
+    lock(&self.inner).settings.allowed_endpoints.iter().any(|o| o == origin)
+  }
+
+  /// Records `origin` as a model endpoint if `confirm` says so. A "no" holds until the app restarts.
+  pub fn allow_endpoint(&self, origin: &str, confirm: impl FnOnce() -> bool) -> Result<bool, String> {
+    self.remember(origin, |s| &mut s.allowed_endpoints, confirm)
+  }
+
+  /// Records that `account`'s stored sign-in may go to `server` (`host:port`), asking the first time.
+  pub fn allow_mail_host(&self, account: &str, server: &str, confirm: impl FnOnce() -> bool) -> Result<bool, String> {
+    self.remember(&format!("{account}|{server}"), |s| &mut s.mail_hosts, confirm)
+  }
+
+  fn remember(&self, entry: &str, list: fn(&mut HostSettings) -> &mut Vec<String>, confirm: impl FnOnce() -> bool) -> Result<bool, String> {
+    // Held across the question, so calls that arrive together wait for one answer instead of each asking.
+    let _deciding = lock(&self.decision);
+    {
+      let mut inner = lock(&self.inner);
+      if list(&mut inner.settings).iter().any(|e| e == entry) {
+        return Ok(true);
+      }
+      if inner.declined.contains(entry) {
+        return Ok(false);
+      }
+    }
+    let yes = confirm();
+    let mut inner = lock(&self.inner);
+    if !yes {
+      inner.declined.insert(entry.to_string());
+      return Ok(false);
+    }
+    let mut settings = inner.settings.clone();
+    list(&mut settings).push(entry.to_string());
+    self.store(&mut inner, settings)?;
+    Ok(true)
   }
 
   pub fn shell_enabled(&self) -> bool {
@@ -252,7 +296,7 @@ pub fn clamp_timeout_ms(requested: Option<u64>) -> u64 {
 }
 
 /// Characters that are invisible or reorder text are written out, so the dialog shows what will really run.
-fn visible(text: &str) -> String {
+pub fn visible(text: &str) -> String {
   let mut out = String::with_capacity(text.len());
   for c in text.chars() {
     let hidden = (c.is_control() && c != '\n' && c != '\t')
@@ -443,6 +487,24 @@ mod tests {
       std::os::unix::fs::symlink(dir.join("outside"), dir.join("workspace/out")).unwrap();
       assert!(resolve_shell_cwd(&root, &text(dir.join("workspace/out"))).is_err());
     }
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn an_endpoint_is_remembered_only_after_a_yes_and_a_no_holds_for_the_run() {
+    let dir = scratch("endpoint");
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(!state.allow_endpoint("http://localhost:8787", || false).unwrap());
+    assert!(!state.allow_endpoint("http://localhost:8787", || panic!("already answered")).unwrap());
+    assert!(!state.endpoint_allowed("http://localhost:8787"));
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(state.allow_endpoint("http://localhost:8787", || true).unwrap());
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(state.endpoint_allowed("http://localhost:8787"));
+    assert!(!state.endpoint_allowed("http://localhost:8788"));
+    assert!(state.allow_endpoint("http://localhost:8787", || panic!("already allowed")).unwrap());
+    assert!(state.allow_mail_host("a", "imap.example.org:993", || true).unwrap());
+    assert!(!state.allow_mail_host("b", "imap.example.org:993", || false).unwrap());
     fs::remove_dir_all(&dir).ok();
   }
 

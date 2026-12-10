@@ -11,6 +11,7 @@
 //!   returned, logged or put in an error. `LOGIN`, `AUTHENTICATE` and `STARTTLS` are not accepted from the page.
 //! - Commands are one line, no CR, LF or NUL; APPEND is the only command that takes a literal.
 
+use tauri::Manager;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -480,6 +481,41 @@ fn credential(account_id: &str, auth: &AuthCfg) -> Result<Cred, String> {
   }
 }
 
+/// Servers of the large providers: their sign-ins going there is the expected use, so no question is asked.
+const PROVIDER_MAIL_HOSTS: [&str; 8] = [
+  "imap.gmail.com",
+  "smtp.gmail.com",
+  "outlook.office365.com",
+  "smtp.office365.com",
+  "imap.mail.me.com",
+  "smtp.mail.me.com",
+  "imap.mail.yahoo.com",
+  "smtp.mail.yahoo.com",
+];
+
+/// The page names the server, and the stored password or token is sent to it: a server other than a large provider's is
+/// confirmed once per account in a system dialog, so the page cannot send a sign-in to a host of its choosing.
+fn confirm_credential_host(app_handle: &tauri::AppHandle, account_id: &str, server: &ServerCfg) -> Result<(), String> {
+  let host = server.host.trim().to_ascii_lowercase();
+  if PROVIDER_MAIL_HOSTS.contains(&host.as_str()) {
+    return Ok(());
+  }
+  let at = format!("{host}:{}", server.port);
+  let allowed = app_handle.state::<crate::host_settings::HostState>().allow_mail_host(account_id, &at, || {
+    crate::confirm_with_user(
+      app_handle,
+      "Sign in to this mail server?",
+      format!("Aielia will send the saved password or sign-in of this mail account to:\n\n{}", crate::host_settings::visible(&at)),
+      "Sign in",
+    )
+  })?;
+  if allowed {
+    Ok(())
+  } else {
+    Err(format!("host_rejected: signing in to {at} was declined in the system dialog"))
+  }
+}
+
 /// Store an app password in the keychain. The page can write it; nothing can read it back out to the page.
 #[tauri::command]
 pub async fn mail_imap_set_password(account_id: String, password: String) -> Result<(), String> {
@@ -511,9 +547,10 @@ pub struct ImapResult {
 }
 
 #[tauri::command]
-pub async fn mail_imap_run(account_id: String, server: ServerCfg, auth: AuthCfg, commands: Vec<ImapCmd>) -> Result<ImapResult, String> {
+pub async fn mail_imap_run(app_handle: tauri::AppHandle, account_id: String, server: ServerCfg, auth: AuthCfg, commands: Vec<ImapCmd>) -> Result<ImapResult, String> {
   tauri::async_runtime::spawn_blocking(move || {
     check_server(&account_id, &server, IMAP_PORT)?;
+    confirm_credential_host(&app_handle, &account_id, &server)?;
     for c in &commands {
       check_command(c)?;
     }
@@ -529,9 +566,10 @@ pub async fn mail_imap_run(account_id: String, server: ServerCfg, auth: AuthCfg,
 }
 
 #[tauri::command]
-pub async fn mail_smtp_send(account_id: String, server: ServerCfg, auth: AuthCfg, from: String, recipients: Vec<String>, data: String) -> Result<(), String> {
+pub async fn mail_smtp_send(app_handle: tauri::AppHandle, account_id: String, server: ServerCfg, auth: AuthCfg, from: String, recipients: Vec<String>, data: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
     check_server(&account_id, &server, SMTP_PORT)?;
+    confirm_credential_host(&app_handle, &account_id, &server)?;
     let cred = credential(&account_id, &auth)?;
     smtp_session(tls_connect(&server.host, server.port)?, &cred, &from, &recipients, &data)
   })

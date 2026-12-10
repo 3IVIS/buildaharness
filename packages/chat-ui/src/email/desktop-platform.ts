@@ -50,11 +50,11 @@ export function tauriSecretStore(invoke: Invoke): SecretStore {
 
 /** Email inside the desktop app. The Tauri modules are imported when this runs. */
 export async function desktopEmailPlatform(config: AssistantConfig, invokeFn?: Invoke, onSessionOnly?: () => void): Promise<EmailDesktopPlatform> {
-  const [{ TauriClaudeCliLLMClient }, core] = await Promise.all([import('../tauri-claude-cli-llm-client'), invokeFn ? Promise.resolve(undefined) : import('@tauri-apps/api/core')])
+  const [{ TauriClaudeCliLLMClient }, core, { createTauriFetch }] = await Promise.all([import('../tauri-claude-cli-llm-client'), invokeFn ? Promise.resolve(undefined) : import('@tauri-apps/api/core'), import('../tauri-http')])
   const invoke = invokeFn ?? (core!.invoke as Invoke)
   return {
     secrets: new SessionFallbackSecretStore(tauriSecretStore(invoke), onSessionOnly),
-    llm: createLlmClient(config, { claudeCli: () => new TauriClaudeCliLLMClient() }),
+    llm: createLlmClient(config, { fetchImpl: createTauriFetch({ modelEndpoint: true }), claudeCli: () => new TauriClaudeCliLLMClient() }),
     tools: EMAIL_CHAT_TOOLS,
     hostName: 'app',
   }

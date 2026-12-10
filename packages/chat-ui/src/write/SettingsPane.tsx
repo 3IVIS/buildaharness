@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { editedSecret, selectStored } from '../stored-secret'
 import { CLI_DEFAULT_LABEL, activityReport, summarizeActivity, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
 import { ModelPicker } from './ModelPicker'
 import { ConnectionSettings } from './ConnectionSettings'
@@ -46,7 +47,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       {connection && <ConnectionSettings value={connection.value} onSave={connection.onSave} onForget={connection.onForget} />}
       {github && (
         <label>GitHub token<Hint text="Only needed to read a private repository, or to avoid GitHub's request limit. Sent only to GitHub." />
-          <input aria-label="GitHub token" type="password" autoComplete="off" value={ghToken} onChange={(e) => setGhToken(e.target.value)} onBlur={() => { if (ghToken.trim() !== (github.token ?? '')) void github.onSave(ghToken.trim() || undefined) }} />
+          <input aria-label="GitHub token" type="password" autoComplete="off" value={ghToken} onFocus={selectStored} onChange={(e) => setGhToken(editedSecret(ghToken, e.target.value))} onBlur={() => { if (ghToken.trim() !== (github.token ?? '')) void github.onSave(ghToken.trim() || undefined) }} />
         </label>
       )}
       <label><input type="checkbox" checked={perms.captureChat} onChange={(e) => void save({ captureChat: e.target.checked })} /> Remember what I say in chat<Hint text="Reviewer comments, decisions and corrections you mention are kept with the article." /></label>

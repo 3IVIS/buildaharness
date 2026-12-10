@@ -1,4 +1,5 @@
 import { Hint } from './Hint'
+import { editedSecret, selectStored } from '../stored-secret'
 import { useReducer, useRef } from 'react'
 import {
   validateConfig,
@@ -246,7 +247,7 @@ export function SettingsScreen({
                 <input value={form.proxyUrl} disabled={disabled || pinned('proxyUrl')} onChange={(e) => set('proxyUrl', e.target.value)} />
               </FieldRow>
               <FieldRow hint="The access token your proxy asks for, if it asks for one." label="Auth token" pinnedBy={pinned('authToken') ? ENV_VAR_FOR_CONFIG_KEY.authToken : undefined}>
-                <input type="password" value={form.authToken} disabled={disabled || pinned('authToken')} onChange={(e) => set('authToken', e.target.value)} />
+                <input type="password" value={form.authToken} disabled={disabled || pinned('authToken')} onFocus={selectStored} onChange={(e) => set('authToken', editedSecret(form.authToken, e.target.value))} />
               </FieldRow>
             </>
           )}
@@ -258,7 +259,8 @@ export function SettingsScreen({
                   type="password"
                   value={form.apiKey ?? ''}
                   disabled={disabled || pinned('apiKey')}
-                  onChange={(e) => set('apiKey', e.target.value || undefined)}
+                  onFocus={selectStored}
+                  onChange={(e) => set('apiKey', editedSecret(form.apiKey, e.target.value) || undefined)}
                 />
               </FieldRow>
               {isDesktop ? (
@@ -334,7 +336,8 @@ export function SettingsScreen({
                   type="password"
                   value={form.braveApiKey ?? ''}
                   disabled={disabled}
-                  onChange={(e) => set('braveApiKey', e.target.value || undefined)}
+                  onFocus={selectStored}
+                  onChange={(e) => set('braveApiKey', editedSecret(form.braveApiKey, e.target.value) || undefined)}
                 />
               </FieldRow>
               <p className="settings__hint">
