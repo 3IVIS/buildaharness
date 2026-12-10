@@ -10,8 +10,6 @@ export { MEMORY_WRITE_MODES, DEFAULT_MEMORY_WRITE_MODE, resolveMemoryWriteMode }
 export type { GoalGraphState, GoalThreadView, GoalThreadVisibility, GoalTaskSummary } from './goal-graph-service.js'
 export type { AnswerClaim, AnswerClaimSourceType, AnswerClaimVerificationStatus } from './answer-claim.js'
 export { lowerConfidenceSourceLines } from './source-reliability.js'
-export { LEXICAL_FAMILIES, LEXICAL_CHECK_FAMILIES, DEFAULT_LEXICAL_MODE, lexicalActive, resolveLexicalMode, resolveLexicalOff, lexicalOffEnvValue, syncHarnessLexicalEnv } from './lexical/lexical-mode.js'
-export type { LexicalFamily, LexicalMode } from './lexical/lexical-mode.js'
 export { classifyTurnIntent } from './turn-intent-classifier.js'
 // The publicly-exported `RiskLevel` deliberately comes from turn-intent-classifier.js, not
 // risk-classifier.js: it's the type that actually flows through AssistantTurnResult.riskLevel and
@@ -77,13 +75,11 @@ export type { ParsedClaudeCliOutput } from './claude-cli-prompt.js'
 export { stripMcpToolPrefix, summarizeToolStep, summarizeSettledToolStep } from './tool-step.js'
 export type { AssistantToolStep } from './tool-step.js'
 export type { DecomposedTaskSpec } from './decomposition-classifier.js'
-export { detectHomogeneousBatchList } from './batch-list-detector.js'
-export type { BatchListDetection } from './batch-list-detector.js'
 export { classifyToolYield } from './tool-yield-classifier.js'
 export type { ToolYield } from './tool-yield-classifier.js'
 export { buildPlanFromTemplate } from './plan-builder.js'
 export type { Plan } from './plan-builder.js'
-export { loadTemplate, listTemplateNames, pickTemplateForTask, matchTemplateIfConfident } from './plan-templates/index.js'
+export { loadTemplate, listTemplateNames } from './plan-templates/index.js'
 export type { PlanTask, PlanTemplate } from './plan-templates/index.js'
 export {
   loadActivePlan,

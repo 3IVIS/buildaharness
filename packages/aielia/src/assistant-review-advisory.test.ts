@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolDefinition } from '@buildaharness/runtime'
 import { PersonalAssistant } from './assistant.js'
 import { createScriptedLLMClient } from './scripted-llm-client.js'
@@ -40,15 +40,6 @@ function clientWithReviewer(verdict: { conflict: boolean; reason?: string }) {
 }
 
 describe('semantic change review is advisory', () => {
-  // The lexical checks are being rolled back: run with them off, so the semantic reviewer is the
-  // only conflict check and the lexical coding-fact gate ("Build …" reads as code) never skips it.
-  const prev = process.env.ASSISTANT_LEXICAL_MODE
-  beforeEach(() => { process.env.ASSISTANT_LEXICAL_MODE = 'disabled' })
-  afterEach(() => {
-    if (prev === undefined) delete process.env.ASSISTANT_LEXICAL_MODE
-    else process.env.ASSISTANT_LEXICAL_MODE = prev
-  })
-
   it('surfaces a conflict as reviewNotice, keeps the drafted reply, and completes the turn', async () => {
     const { client, seen } = clientWithReviewer({ conflict: true, reason: REASON })
     const assistant = new PersonalAssistant({ llmClient: client })

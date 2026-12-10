@@ -1,6 +1,6 @@
-// Reading a message at the start of a turn: the per-task plan cancel that needs no classification, the classification, the reminder fallback,
+// Reading a message at the start of a turn: the classification, the reminder fallback,
 // the question that asks before a consequential guess is staged, and the approval gate; then which tasks the turn runs (the single task, a
-// decomposition, the active plan's steps, an optional reframe of the description). Shared part (parts.turn_interpretation); the model calls, the
+// decomposition, the active plan's steps). Shared part (parts.turn_interpretation); the model calls, the
 // plan store and the wording of a result are the app's, reached through ports.
 import type { TokenUsage } from '../llm-client'
 
@@ -13,7 +13,6 @@ export interface InterpretedClassification {
 }
 
 export type TurnInterpretation<R, Cl, Plan> =
-  | { kind: 'bypass'; result: R; transcriptAppend: { user: string; assistant: string }; planUpdatedTrace: { templateName: string | null; completionPct: number } }
   | { kind: 'needs_approval'; classification: Cl; result: R }
   | { kind: 'needs_question'; classification: Cl; result: R }
   | { kind: 'proceed'; classification: Cl; planForCancelCheck: Plan | null }
@@ -31,13 +30,8 @@ export interface InterpretParams<Msg, Cl> {
   inheritedClassification?: Cl
 }
 
-export interface InterpretPorts<R, Cl extends InterpretedClassification, Plan, Msg, Match extends { taskId: string }> {
+export interface InterpretPorts<R, Cl extends InterpretedClassification, Plan, Msg>  {
   loadActivePlan(sessionId: string): Promise<Plan | null>
-  /** The plan task a message cancels, if it does. */
-  matchTaskCancel(userMessage: string, plan: Plan): Match | null
-  cancelTask(sessionId: string, plan: Plan, taskId: string): Promise<Plan>
-  /** The result and reply of a cancel, and what the plan trace says (the app's wording and result shape). */
-  cancelOutcome(updatedPlan: Plan, match: Match): { result: R; reply: string; planUpdated: { templateName: string | null; completionPct: number } }
   /** The one classification call, given whether a plan is active; an audit retry passes its inherited one through `inherit`. */
   classify(input: { userMessage: string; hasActivePlan: boolean; standingConstraints?: string[]; knownFactKeys?: { key: string; text: string }[]; onUsage: (usage: TokenUsage) => void }): Promise<Cl>
   inherit(classification: Cl): Cl
@@ -51,22 +45,13 @@ export interface InterpretPorts<R, Cl extends InterpretedClassification, Plan, M
   approvalResult(classification: Cl): R
 }
 
-/** The front of a turn as a decision: a plan cancel, a question, an approval wait, or go on. It writes no transcript and traces nothing. */
-export async function interpretIntentWithPorts<R, Cl extends InterpretedClassification, Plan, Msg, Match extends { taskId: string }>(
+/** The front of a turn as a decision: a question, an approval wait, or go on. It writes no transcript and traces nothing. */
+export async function interpretIntentWithPorts<R, Cl extends InterpretedClassification, Plan, Msg> (
   params: InterpretParams<Msg, Cl>,
-  ports: InterpretPorts<R, Cl, Plan, Msg, Match>,
+  ports: InterpretPorts<R, Cl, Plan, Msg>,
 ): Promise<TurnInterpretation<R, Cl, Plan>> {
   const { userMessage, sessionId, toolLoopWillRun, approved, dangerouslySkipPermissions, onUsage, recentTranscript, standingConstraints, knownFactKeys, inheritedClassification } = params
-  // A per-task plan cancel is internal bookkeeping, handled before the classification call so it spends nothing.
   const planForCancelCheck = await ports.loadActivePlan(sessionId)
-  if (planForCancelCheck) {
-    const match = ports.matchTaskCancel(userMessage, planForCancelCheck)
-    if (match) {
-      const updatedPlan = await ports.cancelTask(sessionId, planForCancelCheck, match.taskId)
-      const outcome = ports.cancelOutcome(updatedPlan, match)
-      return { kind: 'bypass', result: outcome.result, transcriptAppend: { user: userMessage, assistant: outcome.reply }, planUpdatedTrace: outcome.planUpdated }
-    }
-  }
   const classification = inheritedClassification
     ? ports.inherit(inheritedClassification)
     : await ports.classify({ userMessage, hasActivePlan: planForCancelCheck !== null, standingConstraints, knownFactKeys, onUsage })
@@ -112,10 +97,6 @@ export interface ResolveTasksPorts<T, Cl extends InterpretedClassification, Plan
   planTasks(plan: Plan): T[]
   abandonRequested(classification: Cl): boolean
   abandonPlan(sessionId: string, plan: Plan): Promise<unknown>
-  looksLikeCodingFact(userMessage: string): boolean
-  reframeAllowed(classification: Cl, taskCount: number): boolean
-  reframe(userMessage: string, onUsage: (usage: TokenUsage) => void): Promise<string | null | undefined>
-  taskId(task: T): string
 }
 
 /** Which tasks a (non-trivial) turn runs. */
@@ -123,7 +104,7 @@ export async function resolveTasksWithPorts<T, Cl extends InterpretedClassificat
   params: { userMessage: string; sessionId: string; classification: Cl; planForCancelCheck: Plan | null; onUsage: (usage: TokenUsage) => void; planQuestion?: boolean },
   ports: ResolveTasksPorts<T, Cl, Plan>,
 ): Promise<ResolvedTasks<T, Plan>> {
-  const { userMessage, sessionId, classification, planForCancelCheck, onUsage, planQuestion = false } = params
+  const { userMessage, sessionId, classification, planForCancelCheck, planQuestion = false } = params
   const decompose = ports.decompositionOn()
   const single = (description: string): T[] => ports.tasksFromItems([{ id: 'respond', description, depends_on: [] }], classification)
   let initialTasks = single(userMessage)
@@ -144,18 +125,6 @@ export async function resolveTasksWithPorts<T, Cl extends InterpretedClassificat
     initialTasks = ports.planTasks(activePlan)
   } else {
     planClassifiedTrace = { isCandidate: (classification.matchedPlanTemplate ?? null) !== null, matchedTemplate: classification.matchedPlanTemplate ?? null }
-  }
-  // The reframe is a new model call, so it needs the keyword AND a non-low risk (the precondition for the trail belief that makes it matter).
-  if (
-    decompose &&
-    ports.reframeAllowed(classification, initialTasks.length) &&
-    initialTasks.length === 1 &&
-    ports.taskId(initialTasks[0]) === 'respond' &&
-    classification.riskLevel !== 'LOW' &&
-    ports.looksLikeCodingFact(userMessage)
-  ) {
-    const reframed = await ports.reframe(userMessage, onUsage)
-    if (reframed) initialTasks = single(reframed)
   }
   return { initialTasks, activePlan, planClassifiedTrace }
 }

@@ -7,7 +7,7 @@ import {
   activeRemindersView } from '@buildaharness/runtime'
 import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient } from '@buildaharness/runtime'
 import { explicitEnvOverride } from './layer-policy-wiring.js'
-import { extractFactsFromTurn, migrateFact, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
+import { migrateFact, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
 import { checkForContradictions, semanticContradictionEnabled, type Corroboration } from './contradiction-checker.js'
 import { DigestStore, writeDigest, endConversation, type SessionDigest } from './episodic-digest.js'
 import { SUMMARY_HEADER } from './transcript-compaction.js'
@@ -292,22 +292,18 @@ export function modelInferredFactsEnabled(env?: Record<string, string | undefine
 }
 
 /**
- * The exact lexical+LLM merge `recordFacts()` uses to decide what to write to the fact stores,
- * exposed (Phase 4 of the internal plan) so a
- * caller can seed `HarnessRunParams.currentTurnFacts` (harness-bridge.ts's `factExtractor`) with
- * the identical merged, deduplicated list — instead of harness-bridge.ts recomputing only the free
- * lexical half and never seeing an LLM-caught fact at all, which left a same-turn LLM-caught fact
- * invisible to contradiction detection. Two independent calls with the same arguments (one here to
- * build a harness run's currentTurnFacts before the run, one inside `recordFacts()` itself after
- * it) each stamp their own `extractedAt` — harmless, since neither call's result is compared
- * against the other's by identity.
+ * The facts of one turn that `recordFacts()` writes to the fact stores: the classifier's stated facts, when the model-inferred path is on.
+ * Exposed so a caller can seed `HarnessRunParams.currentTurnFacts` (harness-bridge.ts's `factExtractor`) with the identical list, so a same-turn
+ * fact is visible to contradiction detection. Two independent calls with the same arguments (one to build a harness run's currentTurnFacts
+ * before the run, one inside `recordFacts()` after it) each stamp their own `extractedAt` — harmless, since neither result is compared with the
+ * other by identity. `_userMessage` is not read (no word pass runs on the message any more); it stays so callers keep one signature.
  */
-export function buildTurnFacts(sessionId: string, userMessage: string, statedFacts: StatedFact[], policyEnabled: boolean = true, now: () => string = () => new Date().toISOString()): UserFact[] {
+export function buildTurnFacts(sessionId: string, _userMessage: string, statedFacts: StatedFact[], policyEnabled: boolean = true, now: () => string = () => new Date().toISOString()): UserFact[] {
   // The single AUDIT_MODEL_INFERRED_FACTS read: every path a `model_inferred` fact takes into the stores, the prompt or the harness's currentTurnFacts goes through
-  // here, so dropping them (and only here) leaves the classifier call and the lexical pass untouched. An explicit value wins over the layer policy's verdict (AL8a).
+  // here, so dropping them (and only here) leaves the classifier call untouched. An explicit value wins over the layer policy's verdict (AL8a).
   return buildTurnFactsWith<UserFact, StatedFact>(
-    { lexical: extractFactsFromTurn, fromStated: candidateFromStatedFact, modelInferredOn: (policy) => (explicitEnvOverride('AUDIT_MODEL_INFERRED_FACTS') ?? policy) && modelInferredFactsEnabled(), now },
-    sessionId, userMessage, statedFacts, policyEnabled,
+    { fromStated: candidateFromStatedFact, modelInferredOn: (policy) => (explicitEnvOverride('AUDIT_MODEL_INFERRED_FACTS') ?? policy) && modelInferredFactsEnabled(), now },
+    sessionId, statedFacts, policyEnabled,
   )
 }
 

@@ -13,7 +13,6 @@ import { createNodeProcessRunner, createNodeToolGateHost } from '@buildaharness/
 import type { PendingActionRecord } from './file-tools.js'
 import { ALREADY_STAGED_ACTION_TOOL, stagedActionInput } from './claude-cli-prompt.js'
 import { resolveMcpServerPath } from './mcp-server-asset.js'
-import { lexicalOffEnvValue } from './lexical/lexical-mode.js'
 import { recallToolEnabled } from './recall-tool.js'
 import { sharedApprovalFormatEnabled, APPROVALS_SHARED_FORMAT_CHILD_ENV } from './approvals-shared-format-flag.js'
 
@@ -149,8 +148,6 @@ export class ClaudeCliLLMClient implements ILLMClient {
           ...(recallToolEnabled() ? { ENABLE_RECALL_TOOL: '1' } : {}),
           // Feature approvals-shared-format (default on, and the server's own default is on): passed only when it is OFF ('0'), so the env block is unchanged by default.
           ...(sharedApprovalFormatEnabled() ? {} : { [APPROVALS_SHARED_FORMAT_CHILD_ENV]: '0' }),
-          // Always passed (even empty): the server reads an unset value as the default, every family off.
-          ASSISTANT_LEXICAL_RESOLVED_OFF: lexicalOffEnvValue(),
           // Eval harness only: absent in the product, so the env block is unchanged.
           ...(process.env.BENCHMARK_TOOL_FAILURE ? { BENCHMARK_TOOL_FAILURE: process.env.BENCHMARK_TOOL_FAILURE } : {}),
         }),

@@ -4,13 +4,10 @@ import { interpretIntentWithPorts, resolveTasksWithPorts, type InterpretPorts, t
 interface Cl { riskLevel: string; isReminderRequest?: boolean; isAbandonRequest?: boolean; matchedPlanTemplate?: string | null; decomposed?: { id: string; description: string; depends_on: string[] }[] }
 interface Plan { tasks: string[] }
 
-function ports(over: { cl?: Cl; decision?: 'ALLOW' | 'REQUIRE_APPROVAL'; plan?: Plan | null; cancel?: boolean; ambiguous?: boolean; guard?: boolean } = {}) {
+function ports(over: { cl?: Cl; decision?: 'ALLOW' | 'REQUIRE_APPROVAL'; plan?: Plan | null; ambiguous?: boolean; guard?: boolean } = {}) {
   const log: string[] = []
-  const p: InterpretPorts<string, Cl, Plan, string, { taskId: string }> = {
+  const p: InterpretPorts<string, Cl, Plan, string> = {
     loadActivePlan: async () => over.plan ?? null,
-    matchTaskCancel: () => (over.cancel ? { taskId: 't1' } : null),
-    cancelTask: async (_s, plan, id) => { log.push(`cancel ${id}`); return plan },
-    cancelOutcome: () => ({ result: 'cancelled', reply: 'ok', planUpdated: { templateName: null, completionPct: 50 } }),
     classify: async (i) => { log.push(`classify ${i.hasActivePlan}`); return over.cl ?? { riskLevel: 'LOW' } },
     inherit: (c) => ({ ...c, riskLevel: 'INHERITED' }),
     approvalDecision: () => over.decision ?? 'ALLOW',
@@ -25,12 +22,6 @@ function ports(over: { cl?: Cl; decision?: 'ALLOW' | 'REQUIRE_APPROVAL'; plan?: 
 const base = { userMessage: 'm', sessionId: 's', toolLoopWillRun: false, approved: false, dangerouslySkipPermissions: false, onUsage: () => undefined }
 
 describe('interpretIntentWithPorts', () => {
-  it('a plan cancel returns before any classification', async () => {
-    const { p, log } = ports({ plan: { tasks: [] }, cancel: true })
-    const r = await interpretIntentWithPorts(base, p)
-    expect(r).toMatchObject({ kind: 'bypass', result: 'cancelled', transcriptAppend: { user: 'm', assistant: 'ok' } })
-    expect(log).toEqual(['cancel t1'])
-  })
   it('a medium reminder request stores a record only with no tool loop', async () => {
     const cl = { riskLevel: 'MEDIUM', isReminderRequest: true }
     const a = ports({ cl }); await interpretIntentWithPorts(base, a.p)
@@ -73,10 +64,6 @@ function rports(over: Partial<ResolveTasksPorts<string, Cl, Plan>> = {}) {
     planTasks: (plan) => plan.tasks,
     abandonRequested: (c) => c.isAbandonRequest === true,
     abandonPlan: async () => { log.push('abandon') },
-    looksLikeCodingFact: () => true,
-    reframeAllowed: () => true,
-    reframe: async () => { log.push('reframe'); return 'reframed' },
-    taskId: () => 'respond',
     ...over,
   }
   return { p, log }
@@ -84,21 +71,21 @@ function rports(over: Partial<ResolveTasksPorts<string, Cl, Plan>> = {}) {
 const rb = { userMessage: 'do it', sessionId: 's', onUsage: () => undefined }
 
 describe('resolveTasksWithPorts', () => {
-  it('off: the message as one task, no reframe, and the trace of a new plan match', async () => {
+  it('off: the message as one task, and the trace of a new plan match', async () => {
     const { p, log } = rports()
     const r = await resolveTasksWithPorts({ ...rb, classification: { riskLevel: 'HIGH', matchedPlanTemplate: 'x', decomposed: [{ id: 'a', description: 'A', depends_on: [] }] }, planForCancelCheck: null }, p)
     expect(r.initialTasks).toEqual(['do it'])
     expect(r.planClassifiedTrace).toEqual({ isCandidate: true, matchedTemplate: 'x' })
     expect(log).toEqual([])
   })
-  it('on: the decomposition, and a reframe only for a single non-low task', async () => {
+  it('on: the decomposition, and a single task stays the message', async () => {
     const on = rports({ decompositionOn: () => true })
     const r = await resolveTasksWithPorts({ ...rb, classification: { riskLevel: 'HIGH', decomposed: [{ id: 'a', description: 'A', depends_on: [] }, { id: 'b', description: 'B', depends_on: ['a'] }] }, planForCancelCheck: null }, on.p)
     expect(r.initialTasks).toEqual(['A', 'B'])
     expect(on.log).toEqual([])
     const one = rports({ decompositionOn: () => true })
     const r2 = await resolveTasksWithPorts({ ...rb, classification: { riskLevel: 'HIGH' }, planForCancelCheck: null }, one.p)
-    expect(r2.initialTasks).toEqual(['reframed'])
+    expect(r2.initialTasks).toEqual(['do it'])
     const low = rports({ decompositionOn: () => true })
     await resolveTasksWithPorts({ ...rb, classification: { riskLevel: 'LOW' }, planForCancelCheck: null }, low.p)
     expect(low.log).toEqual([])

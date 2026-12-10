@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { ChatMessage, ILLMClient, LLMStructuredResponse, FsBackend, MemoryAdapter } from '@buildaharness/runtime'
 import { InMemoryAdapter } from '@buildaharness/runtime'
 import { PersonalAssistant } from './assistant.js'
@@ -10,16 +10,6 @@ import type { PlanRecord } from './plan-store.js'
 // Differential gate for extracting the generic half of the plan store into the shared `plans` part: the scenarios below run
 // the plan flow with frozen time and numbered ids and record every stored plan record (memory and files) and every model
 // request. The snapshot was taken from the code before the extraction; it must not change.
-
-let savedLexicalOn: string | undefined
-beforeAll(() => {
-  savedLexicalOn = process.env.ASSISTANT_LEXICAL_ON
-  process.env.ASSISTANT_LEXICAL_ON = 'plan-mode'
-})
-afterAll(() => {
-  if (savedLexicalOn === undefined) delete process.env.ASSISTANT_LEXICAL_ON
-  else process.env.ASSISTANT_LEXICAL_ON = savedLexicalOn
-})
 
 let uuidCounter = 0
 beforeEach(() => {
@@ -156,7 +146,6 @@ describe('plan flow snapshot (gate for the plans part)', () => {
     out.position = service.computePlanPosition(failed, failed.tasks)
     out.next = service.nextPendingTask(failed)
     out.pct = service.planCompletionPct(failed)
-    out.match = service.matchTaskCancelAttempt('please cancel task t3', failed)
     const cancelled = await service.cancelPlanTask('a/b', failed, 't3')
     const edited = await service.editPlanTask('a/b', cancelled, 't2', 'Two again')
     out.pctAfterCancel = service.planCompletionPct(edited)
@@ -231,7 +220,6 @@ describe('plan drafting, approval and questions snapshot (gate for the drafting,
     out.otherSession = await assistant.turn('', { sessionId: 'd2', pendingClarificationId: asked.pendingClarificationId, clarificationAnswer: { answers: [{ questionId: 'q3', kind: 'selected', selectedLabels: ['X'] }] } })
     out.answered = await assistant.turn('', { sessionId: 'd1', pendingClarificationId: asked.pendingClarificationId, clarificationAnswer: { answers: [{ questionId: 'q3', kind: 'selected', selectedLabels: ['X'] }] } })
     out.whileStaged = await assistant.turn('more drafting', { sessionId: 'd1' })
-    out.cancel = await assistant.turn('cancel the plan drafting', { sessionId: 'd1' })
     expect({ out: slimAll(out), log, requests: draftRequests(llm) }).toMatchSnapshot()
   })
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { admitCandidate, resolveWriteRoute, resolveMemoryWriteMode, renderFactsBlock, planSupersession, appendAuditEntries, checkUndoable, undoGroupMembers, withholdForgotten, commitDurable, mergeTurnFacts, sameKeyAs, factId, knownFactKeys, planUndoEntry, candidateFromStatedFact, proposalSignature, landingTier, factReliability, migrateFact, factStatusLabel, certaintyLabel, type MemoryFactShape, type FactStorePort } from './fact-memory-core'
+import { admitCandidate, resolveWriteRoute, resolveMemoryWriteMode, renderFactsBlock, planSupersession, appendAuditEntries, checkUndoable, undoGroupMembers, withholdForgotten, commitDurable, sameKeyAs, factId, knownFactKeys, planUndoEntry, candidateFromStatedFact, proposalSignature, landingTier, factReliability, migrateFact, factStatusLabel, certaintyLabel, type MemoryFactShape, type FactStorePort } from './fact-memory-core'
 
 // The app's own fact type: more fields than the core reads.
 interface AppFact extends MemoryFactShape { sourceTurn: string; tier?: string; category?: string }
@@ -71,17 +71,13 @@ describe('fact memory core (the app brings its own fact type and store)', () => 
     expect(recorded).toEqual([['draft']])
   })
 
-  it('merging a turn drops a model fact the free pass already caught', () => {
-    expect(mergeTurnFacts([{ text: 'My name is Priya' }], [{ text: 'name is priya' }, { text: 'likes tea' }]).map((x) => x.text)).toEqual(['My name is Priya', 'likes tea'])
-  })
-
   it('tier, reliability, status and migration read bits only', () => {
-    const byText = (x: string): 'identity' | undefined => (x.startsWith('my name') ? 'identity' : undefined)
-    expect(landingTier(f('my name is A'), byText)).toBe('identity')
-    expect(landingTier(f('x', { category: 'preference' }), byText)).toBe('preference')
-    expect(landingTier(f('x', { source: 'model_inferred', confidence: 'medium' }), byText)).toBe('episodic')
+    expect(landingTier(f('my name is A', { category: 'identity' }))).toBe('identity')
+    expect(landingTier(f('my name is A'))).toBe('semantic')
+    expect(landingTier(f('x', { category: 'preference' }))).toBe('preference')
+    expect(landingTier(f('x', { source: 'model_inferred', confidence: 'medium' }))).toBe('episodic')
     expect(landingTier(f('x', { origin: 'web' }))).toBe('episodic')
-    expect(landingTier(f('my name is A', { durable: false }), byText)).toBe('semantic')
+    expect(landingTier(f('my name is A', { durable: false }))).toBe('semantic')
     expect(factReliability(f('x', { source: 'model_inferred', confidence: 'high' }))).toBe('HIGH')
     expect(factReliability(f('x', { source: 'observed' }))).toBe('MEDIUM')
     expect(factStatusLabel(f('x', { durable: false }), [])).toBe('this conversation only, not saved')

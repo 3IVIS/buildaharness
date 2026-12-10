@@ -1,147 +1,10 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { ExternalContradictionInput } from '@buildaharness/harness'
-import { getCodingFactMarkerPatterns, testAny } from './lexical/patterns.js'
-import { lexicalActive } from './lexical/lexical-mode.js'
 import { defineJudge, flagDefaultOn, flagDefaultOff } from '@buildaharness/runtime'
 
 export interface BeliefCandidate {
   id: string
   statement: string
-}
-
-// The lexical/negation-pair check (detect-contradictions.ts, always-on and free) already
-// covers boolean/system-state-shaped claims well — build passed/failed, file exists/missing,
-// service available/unavailable, and so on. If every newly-added belief looks like that kind
-// of structured, technical claim, there's nothing this LLM call would catch that the lexical
-// pass hasn't already had a fair shot at — so it's skipped entirely, no LLM call spent.
-// "passed"/"passing" alone also matches the entirely unrelated "passed away" (died) idiom —
-// found via live testing: "Actually, Biscuit passed away last month — I adopted a new cat named
-// Pepper instead." got admitted as a fact purely because of this coincidental collision (the
-// original "I have a cat named Biscuit" statement itself was never captured, since nothing else
-// here or in fact-extraction.ts's other markers matches an ordinary pet-ownership statement) —
-// producing a confusing, out-of-context fact entry ("Biscuit passed away...") with no record of
-// what it was correcting. "passed"/"passing" immediately followed by "away" is never the
-// build/test-status sense this list exists for, so it's excluded rather than admitted.
-// batch 10 re-probe (conv166/h12, investigated as staged): "package" only matched the singular
-// form — \bpackage\b's trailing word boundary can't match a directly-appended plural "s", so
-// "...tracking packages..." never looksLikeCodingFact, extractFactsFromTurn's isClaimClause gate
-// fails, and the whole statement is dropped before it ever becomes a belief at all — no
-// contradiction check (lexical or LLM) ever gets a chance to run, since there's no second belief
-// to compare against. Found via live testing: "I never bother insuring or tracking packages,
-// it's not worth the hassle." (a genuine contradiction with an earlier "I always insure and track
-// any package I mail." statement) was silently dropped entirely, while the singular-form version
-// of the same statement was correctly captured and flagged as contradictory. Several other nouns
-// in this list have the same singular-only gap (library, script, command, log, bug, commit,
-// error, exception, server, service, function, database, config, module, variable, schema,
-// endpoint) — left as a known adjacent gap for a future pass rather than widening all of them
-// speculatively without live-testing each one.
-// batch 12 re-probe (conv178/conv198): "repo" and "branch" are two of those named sibling gaps,
-// now live-tested — "I never bother backing up my repos anymore" and "I never bother squashing or
-// rebasing branches anymore" both reproduced the exact same drop, each contradicting an earlier
-// singular-form statement ("...my repo...", "...any branch...") that had been captured fine.
-// Widened just these two (not the rest of the still-untested list above) for the same reason the
-// package fix stayed narrow: confirm each one live rather than widening speculatively.
-// batch 19 (h7/h8, re-probing conv178/conv198): "server" and "commit" are two more of the named
-// sibling gaps, now live-tested — "servers" and "commits" reproduced the same silent-drop shape.
-// Widened just these two for the same reason as before: confirm each live rather than widening
-// the rest of the still-untested list speculatively.
-// batch 20 (h1, re-probing conv178/conv198): "library" is another of the still-named sibling
-// gaps, now live-tested — "libraries" reproduced the same silent-drop shape ("I never bother
-// pinning versions for libraries, floating latest is fine these days." contradicting an earlier
-// "...for any library I use in production." never became a belief at all). Widened just this one
-// for the same reason as before: confirm each live rather than widening the rest speculatively.
-// batch 21 (h2, re-probing conv178/conv198): "database" and "script" are two more of the named
-// sibling gaps, now live-tested — "I always back up every database before deploying." became a
-// belief, but "I never bother backing up my databases anymore, it's not worth the hassle." was
-// silently dropped (never even became a UserFact, let alone a contradiction), and both "scripts"
-// statements in the same session ("I always keep my scripts under version control." / "I never
-// bother versioning my scripts these days, it's not worth it.") were dropped identically since
-// neither ever matched the singular-only "script". Widened just these two for the same reason as
-// before: confirm each live rather than widening the rest of the still-untested list
-// (command, log, bug, error, exception, service, function, config, module, variable, schema,
-// endpoint) speculatively.
-// batch 24 (h2, re-probing conv178/conv198): "module" is another of the still-named sibling gaps,
-// now live-tested — looksLikeCodingFact('I never bother documenting my modules anymore, it is not
-// worth the hassle.') returned false (dropped) while the singular 'I always document every module
-// I write.' returned true, reproducing the exact same silent-drop shape as the other nouns already
-// widened above. Widened just this one for the same reason as before: confirm each live rather
-// than widening the rest of the still-untested list (command, log, bug, error, exception, service,
-// function, config, variable, schema, endpoint) speculatively.
-// batch 25 (re-probing conv178/conv198): "bug", "error", "config", and "endpoint" are four more of
-// the still-named sibling gaps, now live-tested — a four-pair session ("I always triage every bug
-// immediately..." / "I never bother triaging bugs anymore...", and the same always/never shape for
-// error/errors, config/configs, endpoint/endpoints) showed all four plural-form contradicting
-// statements silently dropped from /memory's Facts list entirely, while all four singular-form
-// originals were captured fine. Widened just these four for the same reason as before: confirm each
-// live rather than widening the rest of the still-untested list (command, log, service, function,
-// variable, schema) speculatively.
-// batch 29 (conv3/convR2, re-probing conv178/conv198/conv394): "log" and "command" are two more of
-// the still-named sibling gaps, now live-tested — "The build logs show success right now." /
-// "Actually, the build logs show failure now after the last commit." (conv3) and "All the deploy
-// commands are passing in CI right now." / "Actually, the deploy commands are now failing in the
-// staging environment." (convR2) both reproduced the exact same silent-drop shape: /memory's Facts
-// list showed neither statement at all. Widened just these two for the same reason as before:
-// confirm each live rather than widening the rest of the still-untested list (service, function,
-// variable, schema) speculatively.
-// batch 42 (h1, re-probing conv178/conv198/conv387): "exception", "service", "function",
-// "schema", "variable", and "environment" are six more of the still-named sibling gaps, now
-// live-tested — "My exceptions are all getting caught silently now..." (convLF1) and "My services
-// and functions are all throwing exceptions now, and my schemas and variables seem fine."
-// (convR1) both used only plural forms and neither statement matched CODING_FACT_MARKERS at all,
-// so looksLikeCodingFact returned false and isCheckWorthy treated them as natural-language
-// personal facts instead of skipping the LLM contradiction check — same silent-drop-shaped gap
-// as every other noun already widened above. ("exception" was named in the original batch10 list
-// but dropped from the "still-untested" tracking list without ever actually being fixed — this
-// closes that stray gap too.) Widened all six for the same reason as before: confirm each live
-// rather than widening speculatively. This closes out the last of the batch10-named sibling gaps.
-// "zh" content added (the internal plan Phase 2a step 3,
-// lower priority within that phase — a missed match here just means the LLM contradiction check
-// always runs instead of being skipped, which is strictly safe, just slower). English loanwords
-// (test, bug, API, CI/CD, ...) were deliberately NOT duplicated in the "zh" entry: testAny() ORs
-// every language's pattern, and the "en" entry's \b-wrapped words already match those exact tokens
-// even when embedded inside a Chinese sentence — JS regex treats CJK ideographs as non-word
-// characters, so e.g. "这个API不可用" and "他说这个bug还没修复" already match \bapi\b/\bbugs?\b
-// today, verified directly, with zero Chinese-side changes needed. Native Chinese equivalents were
-// added instead where standard tech-speech usage exists (测试/构建/部署/.../存在/缺失/缺少).
-// Three entries were deliberately translated to a more specific compound rather than the literal
-// single-character noun a mechanical translation would produce — 软件包 instead of bare 包
-// (package), 代码库 instead of bare 库 (library), 代码仓库 instead of bare 仓库 (repository) —
-// because the bare single characters are extremely common, semantically unrelated everyday words
-// (包 = bag/wrap/red-envelope/include; 库 = garage/warehouse/question-bank; 仓库 = warehouse/
-// storage in the ordinary non-tech sense) and this gate's risky direction is over-inclusion, not
-// under-inclusion: a false positive here wrongly classifies an ordinary personal statement as a
-// "coding fact" and skips the LLM contradiction check on it, which is the one outcome this file's
-// whole design is meant to avoid for genuine personal facts. Three remaining entries carry a
-// similar, lower-severity version of that same risk and were kept anyway (matching the existing
-// English list's own accepted looseness, e.g. "available"/"status" also being generic in everyday
-// English) but are flagged here for native-speaker review: 通过 ("pass", as in "the build passed")
-// is at least as commonly used as the ordinary preposition "via/through" (我通过朋友认识了她 — "I
-// got to know her through a friend"), and 状态 ("status") appears in everyday phrases like 婚姻状态
-// (marital status) or 心情状态 (mood/state of mind) — both verified to false-positive-match on
-// exactly those benign sentences during fixture-writing. Unlike English's "passed away" vs. "test
-// passed" collision (excluded via a negative lookahead), Chinese "passed away" uses entirely
-// different characters (去世/过世/走了), so no equivalent lookahead is needed or was added for 通过.
-// 日志 ("log", as in build/system log) does NOT carry the same everyday-ambiguity risk — a fluent
-// speaker confirmed (native-speaker review, the internal plan)
-// that an ordinary personal diary/journal entry is 日记, not 日志; 日志 is close to unambiguously
-// technical (build/system/error log, or a formal record like 航海日志 "ship's log"), so it's kept
-// in this list with no everyday-collision caveat, unlike its 通过/状态 siblings above.
-// Compiled from packages/aielia/src/lexical/patterns/coding-fact-markers.json (see
-// lexical/patterns.ts) — the historical rationale above documents this pattern's current shape;
-// edit the JSON to change it, not this file.
-const CODING_FACT_MARKERS = getCodingFactMarkerPatterns()
-
-// This substring match, and the shared-subject gate in detect-contradictions.ts's
-// statementsOpposed (packages/harness), only catch a real contradiction when the two compared
-// statements lead with the same concrete subject ("the login tests" vs "the login tests", not
-// "the login tests" vs "the auth suite") — which is why decomposition-classifier.ts and
-// plan-builder.ts prompt task descriptions to be phrased subject-first.
-/** Zero-LLM-call gate: true when a belief statement reads like a structured/technical (build, test, service, file) claim rather than a natural-language personal fact. */
-export function looksLikeCodingFact(statement: string): boolean {
-  // lexicalMode: with the coding-fact family off this is always false, so the "the lexical check
-  // already covers it — skip the LLM" gates never skip and every semantic hook they guard runs.
-  if (!lexicalActive('coding-fact')) return false
-  return testAny(CODING_FACT_MARKERS, statement)
 }
 
 // Phase 2 (layer 1, World Model) writes a synthetic "Completed: <task description>" belief as
@@ -152,7 +15,7 @@ export function looksLikeCodingFact(statement: string): boolean {
 const TASK_COMPLETION_TRAIL_PREFIX = /^Completed: /
 
 function isCheckWorthy(statement: string): boolean {
-  return !looksLikeCodingFact(statement) && !TASK_COMPLETION_TRAIL_PREFIX.test(statement)
+  return !TASK_COMPLETION_TRAIL_PREFIX.test(statement)
 }
 
 function contradictionSchema(withSeverity: boolean) {

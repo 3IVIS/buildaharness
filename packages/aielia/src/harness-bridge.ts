@@ -22,7 +22,6 @@ import type { ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runti
 import { DEFAULT_ONE_LOOP_MODE, type OneLoopMode } from './one-loop-flag.js'
 import { tierForFact, isKnowledgeTier, factReliability, type UserFact } from './fact-extraction.js'
 import { checkForContradictions, type BeliefCandidate } from './contradiction-checker.js'
-import { syncHarnessLexicalEnv } from './lexical/lexical-mode.js'
 import { checkSemanticReviewConflict } from './review-checker.js'
 import { checkSemanticFailureMatch } from './failure-mode-matcher.js'
 import { checkSemanticCriterionCoverage, NON_CHECKABLE_DEFAULT_CRITERION } from './semantic-criterion-coverage.js'
@@ -126,12 +125,9 @@ export interface HarnessRunParams {
   facts: UserFact[]
   /**
    * Phase 4 of the internal plan: this turn's
-   * merged lexical+LLM fact list — memory-service.ts's `buildTurnFacts()`, the exact helper
+   * fact list — memory-service.ts's `buildTurnFacts()`, the exact helper
    * `recordFacts()` itself uses to decide what to write to the fact stores — fed into
-   * `factExtractor` below as this turn's "isNew" belief seed. Replaces this file's former direct
-   * `extractFactsFromTurn(objective, runId)` call, which only ever saw the free lexical pass and
-   * left a same-turn LLM-caught fact invisible to contradiction detection until (if ever) a later
-   * turn's re-seed. Defaults to `[]` when omitted, matching pre-Phase-4 behavior for a caller that
+   * `factExtractor` below as this turn's "isNew" belief seed. Defaults to `[]` when omitted, matching pre-Phase-4 behavior for a caller that
    * doesn't supply it.
    */
   currentTurnFacts?: UserFact[]
@@ -308,13 +304,13 @@ export class HarnessBridge {
     // run (harness-runtime.ts's buildInitialContext fixes it to the run's initial objective,
     // always this turn's userMessage for personal-assistant), so re-deriving it per call would
     // just repeat the same work. Phase 4: this is currentTurnFacts (memory-service.ts's
-    // buildTurnFacts() merge of the lexical pass and classifyTurnIntent's statesDurableFacts),
-    // not just the lexical pass — an LLM-caught fact is now visible to this turn's contradiction
+    // buildTurnFacts(), from classifyTurnIntent's statesDurableFacts),
+    // an LLM-caught fact is visible to this turn's contradiction
     // detection immediately, not just written to the session store and left for a later turn's
     // re-seed. Deliberately unfiltered by tier here, same as before this phase: these are new
     // candidate statements to check against Knowledge, not Knowledge themselves.
-    // AL8a: model_inferred_facts policy — a T1/off decision drops the LLM-derived seeds (lexical
-    // user_asserted facts stay); env override and static default keep today's list.
+    // AL8a: model_inferred_facts policy — a T1/off decision drops the LLM-derived seeds;
+    // env override and static default keep today's list.
     const factExtractor = createFactSeeder<UserFact>({
       facts,
       current: currentTurnFacts,
@@ -322,7 +318,7 @@ export class HarnessBridge {
       // Phase E / criticism001 #8: contradiction detection reads the Knowledge tier only — an unconfirmed model_inferred guess
       // from an earlier turn must not re-enter the belief pool unless it earned Knowledge-tier promotion (tierForFact).
       isPriorEligible: (f) => isKnowledgeTier(tierForFact(f)),
-      // AL8a: model_inferred_facts policy — a T1/off decision drops the LLM-derived seeds (lexical user_asserted facts stay).
+      // AL8a: model_inferred_facts policy — a T1/off decision drops the LLM-derived seeds.
       keepCurrent: escalationEnabled('model_inferred_facts', escalationPlan) ? undefined : (f) => f.source !== 'model_inferred',
       cap: FACT_CAP,
     })
@@ -330,8 +326,6 @@ export class HarnessBridge {
     // turns that the user stated or that earned HIGH trust; this turn's own facts are left out on purpose.
     const changeReviewFactList = reviewFactStatements(facts, (f) => isKnowledgeTier(tierForFact(f)) && factReliability(f) === 'HIGH', (f) => f.text, FACT_CAP)
 
-    // lexicalMode → HARNESS_LEXICAL_OFF, so the harness's own lexical floors follow the same switch.
-    syncHarnessLexicalEnv()
     // The options object (order of keys, off switches and gated-off checks present with undefined, the supervisor lines) is the shared
     // harness_run_assembly part; this app supplies its checkers as the table, the gates from its flags and plan, and the event channel.
     const buildRunOptions = (): HarnessRunOptions => assembleHarnessRunOptions<LayerTraceEvent, EscalationPlan>({

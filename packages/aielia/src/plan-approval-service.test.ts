@@ -1,20 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolDefinition } from '@buildaharness/runtime'
 import { InMemoryAdapter } from '@buildaharness/runtime'
 import { PersonalAssistant } from './assistant.js'
 import { loadPlanRecord } from './plan-store.js'
-
-// This file tests the 'plan-mode' lexical family, which is off by default (lexical/lexical-mode.ts), so it
-// switches just that family on.
-let savedLexicalOn: string | undefined
-beforeAll(() => {
-  savedLexicalOn = process.env.ASSISTANT_LEXICAL_ON
-  process.env.ASSISTANT_LEXICAL_ON = 'plan-mode'
-})
-afterAll(() => {
-  if (savedLexicalOn === undefined) delete process.env.ASSISTANT_LEXICAL_ON
-  else process.env.ASSISTANT_LEXICAL_ON = savedLexicalOn
-})
 
 const TURN_INTENT_MARKER = ' independent judgments'
 const DRAFTING_MARKER = 'drafting a multi-step plan'
@@ -341,19 +329,4 @@ describe('plan mode (P2) — mandatory whole-plan approval gate', () => {
     expect(resumed.status).toBe('ok')
   })
 
-  it('an explicit cancel phrase discards a plan staged for approval too, not just a plain draft', async () => {
-    const llm = new ScriptedPlanLLMClient([{ tasks: THREE_LOW_RISK_TASKS, readyForApproval: true }])
-    const assistant = new PersonalAssistant({ llmClient: llm })
-    const sessionId = 'cancel-staged-session'
-    await assistant.enterPlanMode(sessionId)
-    const staged = await assistant.turn('Approve it.', { sessionId })
-    expect(staged.status).toBe('needs_plan_approval')
-
-    const cancelled = await assistant.turn('cancel this plan', { sessionId })
-    expect(cancelled.reply).toMatch(/stopped drafting/i)
-
-    // The staged plan is gone — its ID no longer resolves.
-    const stale = await assistant.turn('go', { sessionId, planApprovalId: staged.planApprovalId, planDecision: 'approve' })
-    expect(stale.reply).toMatch(/no longer pending/i)
-  })
 })

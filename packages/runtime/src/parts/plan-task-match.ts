@@ -1,48 +1,7 @@
-// Plan helpers an app's plan service needs beyond the store: finding the one task a "cancel that step" message means, making a plan that
+// Plan helpers an app's plan service needs beyond the store: making a plan that
 // is active from the start, and folding a run into a plan with the summary a turn result carries. Shared part (parts.plan_task_match).
-// The word lists are parameters (an app keeps its own, per language); this file holds no pattern of its own.
-import { containsCJK, tokenize } from '@buildaharness/harness'
 import { planCompletionPct, type PlanRecordBase, type PlanStore, type PlanTaskBase, type PlanTaskStatus } from './plans'
 import { summarisePlanTasks } from './plan-support'
-
-/** What the match reads of a plan's tasks. */
-export interface CancelMatchTask {
-  id: string
-  description: string
-  status: string
-  cancelled?: boolean
-}
-
-/** The app's word lists: a cancel-shaped verb, an explicit reference to the plan or one of its steps, and words too common to identify a task. */
-export interface TaskCancelTables {
-  verbs: readonly RegExp[]
-  reference: readonly RegExp[]
-  stopwords: ReadonlySet<string>
-}
-
-export interface TaskCancelMatch {
-  taskId: string
-  taskDescription: string
-}
-
-/**
- * The first not-yet-finished task of `plan` that `message` asks to cancel or skip, or null. A verb AND an explicit reference to the plan or
- * a step must both match, and then a distinctive word (4+ letters, or any non-stopword CJK token) of the task's id or description must
- * occur in the message, so "cancel my travel insurance policy" never hits a plan step that happens to share a word.
- */
-export function matchTaskCancel(message: string, plan: { tasks: readonly CancelMatchTask[] }, tables: TaskCancelTables): TaskCancelMatch | null {
-  if (!tables.verbs.some((p) => p.test(message))) return null
-  if (!tables.reference.some((p) => p.test(message))) return null
-  const lower = message.toLowerCase()
-  for (const task of plan.tasks) {
-    if (task.status === 'COMPLETE' || task.cancelled) continue
-    // tokenize, not an ASCII split: a CJK description would give no words and the match would silently never fire. The length rule is an
-    // English heuristic, so a CJK token only has to be no stopword.
-    const words = tokenize(`${task.id} ${task.description}`.toLowerCase()).filter((w) => !tables.stopwords.has(w) && (containsCJK(w) || w.length >= 4))
-    if (words.some((w) => lower.includes(w))) return { taskId: task.id, taskDescription: task.description }
-  }
-  return null
-}
 
 /** What `newActivePlanRecord` reads of a plan an app has built. */
 export interface PlanToActivate {

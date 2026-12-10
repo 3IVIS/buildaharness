@@ -70,7 +70,6 @@ import {
   type MemoryChangePorts,
 } from '@buildaharness/runtime'
 import { gateLlmClient } from './turn-abort.js'
-import { detectHomogeneousBatchList } from './batch-list-detector.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
 import { workspaceRelative, type FileToolsContext } from './file-tools.js'
 import type { ApprovalScope } from './approval-memory.js'
@@ -476,6 +475,12 @@ export interface PersonalAssistantOptions {
    * surface entry point resolves ASSISTANT_AMBIGUITY_GUARD / `/config set ambiguityGuardMode`.
    */
   ambiguityGuardMode?: AmbiguityGuardMode
+  /**
+   * Reads an explicit list of lookup targets out of a message, so a request over several named items runs as batch research. Absent (the
+   * default, and every surface's setting): no message starts batch research. No word list ships with this package any more
+   * (removed 2026-12-09); an app that wants batch research supplies its own reading here.
+   */
+  batchListReader?: (message: string) => { items: string[] } | null
 }
 
 const CONSOLIDATION_WORDING: ConsolidationWording = {
@@ -523,6 +528,7 @@ export class PersonalAssistant {
   private readonly procedureLibrary: ProcedureEntry[] | undefined
   /** R3 of the internal plan — mirrors the same flag HarnessBridge was given at construction, kept here too so runTurn can decide whether to defer the tool loop into a harness-driven proposer instead of precomputing draftReply. See PersonalAssistantOptions.oneLoopMode's doc comment. */
   private readonly oneLoopMode: OneLoopMode
+  private readonly batchListReader: ((message: string) => { items: string[] } | null) | undefined
   private readonly layerPolicyMode: LayerPolicyMode
   /** Q2 — global-flag tier of the ask-question mechanism's three-tier INV-29 resolution. See PersonalAssistantOptions.askMode's doc comment. */
   private readonly askMode: AskMode
@@ -622,6 +628,7 @@ export class PersonalAssistant {
     const spendCap = options.spendCap
     this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools)
     this.oneLoopMode = options.oneLoopMode ?? DEFAULT_ONE_LOOP_MODE
+    this.batchListReader = options.batchListReader
     this.askMode = options.askMode ?? DEFAULT_ASK_MODE
     this.planMode = options.planMode ?? DEFAULT_PLAN_MODE
 
@@ -766,7 +773,7 @@ export class PersonalAssistant {
       }
     }
     this.layerPolicyMode = options.layerPolicyMode ?? 'static'
-    this.turnInterpreter = new TurnInterpreter(this.llmClient, model, this.planService, reminderStore, options.ambiguityGuardMode ?? DEFAULT_AMBIGUITY_GUARD_MODE, options.layerPolicyMode ?? 'static')
+    this.turnInterpreter = new TurnInterpreter(this.llmClient, model, this.planService, reminderStore, options.ambiguityGuardMode ?? DEFAULT_AMBIGUITY_GUARD_MODE)
     this.harnessBridge = new HarnessBridge(
       this.memory, experienceStore, checkpointStore, this.llmClient, model, maxSteps,
       this.planService, this.session, this.onTrace, this.oneLoopMode, options.layerPolicyMode ?? 'static',
@@ -1486,16 +1493,16 @@ export class PersonalAssistant {
         planActive: Boolean(planForCancelCheck),
         oneLoopEnabled: this.oneLoopMode === 'enabled',
         isTrivial: classification.isTrivial,
-        detectBatch: detectHomogeneousBatchList,
+        detectBatch: this.batchListReader,
         setProposerKind: (kind) => { this.lastProposerKind = kind },
         loop: {
-          batchOneLoop: (items) => this.agentLoop.createBatchOneLoopProposer(items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage),
+          batchOneLoop: (items: string[]) => this.agentLoop.createBatchOneLoopProposer(items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage),
           flatOneLoop: () => this.agentLoop.createOneLoopProposer(
             sessionId, transcript, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, classification.riskLevel,
             takeProposerNotes, stepInstruction, shareAnswer,
           ),
           newControlState: () => this.agentLoop.createControlPlaneState(),
-          runBatch: (items, controlState) => this.agentLoop.runBatchToolLoop(items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, controlState),
+          runBatch: (items: string[], controlState) => this.agentLoop.runBatchToolLoop(items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, controlState),
           runFlat: (controlState) => this.agentLoop.runToolLoop(sessionId, transcript, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, classification.riskLevel, controlState),
         },
         plain: {
@@ -1594,7 +1601,7 @@ export class PersonalAssistant {
           sessionId,
           userMessage,
           facts,
-          // Phase 4 of the internal plan: the same merged lexical+LLM list recordFacts() (called later, in responseService's build*Result)
+          // Phase 4 of the internal plan: the same list recordFacts() (called later, in responseService's build*Result)
           // derives its writes from — computed independently here (both calls are pure given the same sessionId/userMessage/statedFacts) so
           // the harness's World Model sees a same-turn LLM-caught fact immediately instead of only after this turn's post-hoc recordFacts call.
           currentTurnFacts: buildTurnFacts(sessionId, userMessage, classification.statesDurableFacts),

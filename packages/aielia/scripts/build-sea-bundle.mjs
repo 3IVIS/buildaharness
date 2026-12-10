@@ -19,7 +19,7 @@
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
@@ -85,10 +85,6 @@ async function main() {
 
   // Asset keys — must match what bin-sea-bootstrap.ts / mcp-server-asset.ts ask sea.getRawAsset() for.
   const assets = { 'app-bundle': appBundle, 'file-tools-mcp-server.mjs': mcpServer }
-  const patternsDir = join(pkgDir, 'src/lexical/patterns')
-  for (const f of readdirSync(patternsDir).filter((n) => n.endsWith('.json')).sort()) {
-    assets[`lexical/patterns/${f}`] = join(patternsDir, f)
-  }
 
   const blob = join(outDir, 'sea-prep.blob')
   const seaConfig = join(outDir, 'sea-config.json')

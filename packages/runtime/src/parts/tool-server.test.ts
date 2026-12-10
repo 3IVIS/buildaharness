@@ -214,22 +214,18 @@ describe('createToolHandlers', () => {
     expect((await r.h.recallMemory('d1')).text).toBe('recall_memory:{"id":"d1"}')
   })
 
-  it('creates and lists reminders, declining a fact-shaped one without a report', async () => {
+  it('creates and lists reminders', async () => {
     const list: { id: string; rawText: string; createdAt: string; dueAt: null; done: boolean }[] = []
     const reminders = {
       file: '/r.json',
       create: async (_f: string, t: string) => { const r = { id: 'r1', rawText: t, createdAt: '', dueAt: null, done: false }; list.push(r); return r },
       read: async () => list,
-      textIsFact: (t: string) => t.startsWith("I'm"),
-      messageIsFactOnly: () => false,
     }
     const { h, reported } = setup({ reminders })
     expect((await h.listReminders()).text).toBe('No reminders yet.')
     expect((await h.createReminder('call mom')).text).toBe('Reminder created: "call mom" (id r1).')
     expect((await h.listReminders()).text).toBe('- call mom')
-    expect((await h.createReminder("I'm vegetarian")).text).toContain('Not created as a reminder')
     expect(list.length).toBe(1)
-    expect((await h.createReminder("I'm vegetarian")).report).toBeUndefined()
     expect(reported).toEqual([])
   })
 })
