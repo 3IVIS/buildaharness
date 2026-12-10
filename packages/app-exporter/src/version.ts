@@ -1,5 +1,5 @@
 export const EXPORTER_NAME = 'buildaharness-export'
-export const EXPORTER_VERSION = '0.1.0'
+export const EXPORTER_VERSION = '0.2.0'
 
 /** The frameworks this exporter writes: the three whose generated code calls the node service, and Mastra, which imports the steps. */
 export const EXPORT_RUNTIMES = ['langgraph', 'crewai', 'microsoft_agent_framework', 'mastra'] as const

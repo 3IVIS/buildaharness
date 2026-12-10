@@ -1,5 +1,5 @@
 {
-  "exporter": "0.1.0",
+  "exporter": "0.2.0",
   "runtime": "langgraph",
   "app": "doc-triage",
   "designSha256": "351a9877b6e7bb86a7d1228b7f8b3b7fb8f023df7bb2fbab8a432c86a8502b41",
