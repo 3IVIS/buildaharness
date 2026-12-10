@@ -108,6 +108,7 @@ import { planQuestionRoutingMode, renderPlanStateBlock, renderStuckPlanNudge, sh
 import { buildStepInstruction, planStepPromptEnabled } from './plan-step-prompt.js'
 import { withInstructionFragments, type InstructionFragments } from './instruction-fragments.js'
 import { decomposedAnswerOnceEnabled } from './decomposed-answer.js'
+import { batchResearchEnabled, readBatchRequest } from './batch-request.js'
 import { withProcedureHint, type ProcedureEntry } from './procedure-library.js'
 import { PlanApprovalService, type PlanDecision, type PlanApprovalEdits } from './plan-approval-service.js'
 import { PlanSketchService } from './plan-sketch-service.js'
@@ -1493,7 +1494,8 @@ export class PersonalAssistant {
         planActive: Boolean(planForCancelCheck),
         oneLoopEnabled: this.oneLoopMode === 'enabled',
         isTrivial: classification.isTrivial,
-        detectBatch: this.batchListReader,
+        // An app-supplied reader wins; otherwise the classifier's batchItems judgement (checked against the message) starts batch research.
+        detectBatch: this.batchListReader ?? (batchResearchEnabled() ? (message: string) => readBatchRequest(message, classification.batchItems) : undefined),
         setProposerKind: (kind) => { this.lastProposerKind = kind },
         loop: {
           batchOneLoop: (items: string[]) => this.agentLoop.createBatchOneLoopProposer(items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage),
