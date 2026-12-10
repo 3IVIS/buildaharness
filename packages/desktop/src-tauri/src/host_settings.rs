@@ -12,6 +12,13 @@ use std::sync::{Mutex, MutexGuard};
 
 const SETTINGS_FILE: &str = "settings.json";
 
+/// The folders in a workspace where the page keeps its own records and may write directly. Every other change to the
+/// workspace goes through a staged action (actions.rs).
+const BOOKKEEPING_DIRS: [&str; 3] = [".pending-actions", ".undo-log", ".buildaharness"];
+/// How much of a file a confirmation shows.
+const PREVIEW_LINES: usize = 15;
+const PREVIEW_LINE_CHARS: usize = 120;
+
 pub const DEFAULT_SHELL_TIMEOUT_MS: u64 = 30_000;
 pub const MAX_SHELL_TIMEOUT_MS: u64 = 600_000;
 /// A command longer than this cannot be shown in full in a system dialog, so it is not run.
@@ -25,6 +32,10 @@ pub struct HostSettings {
   /// Set once the user has answered the question about a folder carried over from the page's own settings.
   pub workspace_decided: bool,
   pub shell_enabled: bool,
+  /// The user confirmed that files may be written and changes undone without a question each time.
+  pub unconfirmed_writes: bool,
+  /// The user said no to that: not asked again until the setting is turned off and on.
+  pub unconfirmed_writes_declined: bool,
   /// Origins (`scheme://host:port`) the user confirmed as their model endpoint or proxy.
   pub allowed_endpoints: Vec<String>,
   /// Mail servers (`account|host:port`) the user confirmed may receive that account's stored sign-in.
@@ -192,6 +203,64 @@ impl HostState {
     Ok(enabled)
   }
 
+  pub fn writes_unconfirmed(&self) -> bool {
+    lock(&self.inner).settings.unconfirmed_writes
+  }
+
+  /// Whether writes happen without a question. Asking again is immediate; stopping needs `confirm`. Returns what is in force.
+  pub fn set_unconfirmed_writes(&self, skip: bool, confirm: impl FnOnce() -> bool) -> Result<bool, String> {
+    let _deciding = lock(&self.decision);
+    let current = lock(&self.inner).settings.clone();
+    let mut settings = current.clone();
+    if !skip {
+      settings.unconfirmed_writes = false;
+      settings.unconfirmed_writes_declined = false;
+    } else if !settings.unconfirmed_writes && !settings.unconfirmed_writes_declined {
+      let yes = confirm();
+      settings.unconfirmed_writes = yes;
+      settings.unconfirmed_writes_declined = !yes;
+    }
+    let result = settings.unconfirmed_writes;
+    if settings != current {
+      let mut inner = lock(&self.inner);
+      let mut latest = inner.settings.clone();
+      latest.unconfirmed_writes = settings.unconfirmed_writes;
+      latest.unconfirmed_writes_declined = settings.unconfirmed_writes_declined;
+      self.store(&mut inner, latest)?;
+    }
+    Ok(result)
+  }
+
+  /// The file a staged action names, resolved as the page resolves it (relative to `root`, `.` and `..` folded away), and
+  /// then checked like any workspace path.
+  pub fn authorize_action_path(&self, root: &str, requested: &str) -> Result<PathBuf, String> {
+    let joined = Path::new(root).join(requested);
+    let mut path = PathBuf::new();
+    for part in joined.components() {
+      match part {
+        Component::CurDir => {}
+        Component::ParentDir => {
+          path.pop();
+        }
+        other => path.push(other),
+      }
+    }
+    self.authorize_path(root, &path.to_string_lossy())
+  }
+
+  /// A path the page may write itself: inside one of the app's record folders in the workspace, links followed.
+  pub fn authorize_record_path(&self, root: &str, path: &str) -> Result<PathBuf, String> {
+    let target = self.authorize_path(root, path)?;
+    let fail = |e: std::io::Error| format!("Couldn't check \"{path}\": {e}");
+    let real_root = Path::new(root).canonicalize().map_err(fail)?;
+    let real = nearest_existing_ancestor(&target).map_err(fail)?;
+    let first = real.strip_prefix(&real_root).ok().and_then(|r| r.components().next());
+    match first {
+      Some(Component::Normal(name)) if BOOKKEEPING_DIRS.iter().any(|d| name == *d) => Ok(target),
+      _ => Err(format!("Path \"{path}\" can only be changed through an approved action.")),
+    }
+  }
+
   /// A path a workspace command may touch: inside `root` and outside the settings folder.
   pub fn authorize_path(&self, root: &str, path: &str) -> Result<PathBuf, String> {
     let target = assert_within_workspace(root, path)?;
@@ -319,6 +388,55 @@ pub fn shell_confirmation_message(command: &str, directory: &str) -> Result<Stri
     ));
   }
   Ok(format!("Directory:\n{}\n\nCommand:\n{}", visible(directory), visible(command)))
+}
+
+/// The first lines of `text`, cut to what a dialog can show, saying how much is left out.
+fn preview(text: &str) -> String {
+  let total = text.lines().count();
+  let mut out: Vec<String> = text
+    .lines()
+    .take(PREVIEW_LINES)
+    .map(|line| {
+      let mut shown: String = line.chars().take(PREVIEW_LINE_CHARS).collect();
+      if line.chars().count() > PREVIEW_LINE_CHARS {
+        shown.push_str(" … (line cut)");
+      }
+      visible(&shown)
+    })
+    .collect();
+  if total > PREVIEW_LINES {
+    out.push(format!("… ({} more lines not shown)", total - PREVIEW_LINES));
+  }
+  out.join("\n")
+}
+
+/// The question before a file is written. `existing` is None for a new file, and the line count of the file it replaces
+/// where that file reads as text.
+pub fn write_confirmation_message(root: &str, path: &str, existing: Option<Option<usize>>, content: &str) -> String {
+  let kind = match existing {
+    None => "new file".to_string(),
+    Some(None) => "replaces the current file".to_string(),
+    Some(Some(lines)) => format!("replaces the current file of {lines} lines"),
+  };
+  format!(
+    "File:\n{}\n({kind})\n\nWorkspace:\n{}\n\nNew content ({} lines, {} characters):\n{}",
+    visible(path),
+    visible(root),
+    content.lines().count(),
+    content.chars().count(),
+    preview(content)
+  )
+}
+
+/// The question before an undo: which files are put back and which are deleted.
+pub fn revert_confirmation_message(root: &str, restore: &[String], remove: &[String]) -> String {
+  let mut parts = vec![format!("Workspace:\n{}", visible(root))];
+  for (what, files) in [("Put back the earlier content of", restore), ("Delete", remove)] {
+    if !files.is_empty() {
+      parts.push(format!("{what} {} file(s):\n{}", files.len(), preview(&files.join("\n"))));
+    }
+  }
+  parts.join("\n\n")
 }
 
 #[cfg(test)]
@@ -506,6 +624,53 @@ mod tests {
     assert!(state.allow_mail_host("a", "imap.example.org:993", || true).unwrap());
     assert!(!state.allow_mail_host("b", "imap.example.org:993", || false).unwrap());
     fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn the_page_writes_only_its_own_record_folders() {
+    let dir = scratch("records");
+    let root = text(dir.join("workspace"));
+    let state = HostState::load(dir.join("host")).unwrap();
+    let at = |p: &str| text(dir.join("workspace").join(p));
+    for ok in [".pending-actions", ".pending-actions/a.json", ".undo-log/b.json", ".buildaharness/plans/s.plan.json"] {
+      assert!(state.authorize_record_path(&root, &at(ok)).is_ok(), "{ok}");
+    }
+    for refused in ["a.txt", "src/main.rs", ".git/config", ".pending-actionsx/a", "sub/.undo-log/a"] {
+      assert!(state.authorize_record_path(&root, &at(refused)).is_err(), "{refused}");
+    }
+    assert!(state.authorize_record_path(&root, &root).is_err());
+    assert!(state.authorize_record_path(&root, &at(".undo-log/../a.txt")).is_err());
+    #[cfg(unix)]
+    {
+      fs::create_dir_all(dir.join("workspace/src")).unwrap();
+      std::os::unix::fs::symlink(dir.join("workspace/src"), dir.join("workspace/.undo-log")).unwrap();
+      assert!(state.authorize_record_path(&root, &at(".undo-log/a.rs")).is_err());
+    }
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn writing_without_asking_is_confirmed_once_and_a_no_holds_until_turned_off() {
+    let dir = scratch("unconfirmed");
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(!state.set_unconfirmed_writes(true, || false).unwrap());
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(!state.set_unconfirmed_writes(true, || panic!("already answered")).unwrap());
+    assert!(!state.set_unconfirmed_writes(false, || panic!("turning off asks nothing")).unwrap());
+    assert!(state.set_unconfirmed_writes(true, || true).unwrap());
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(state.writes_unconfirmed());
+    assert!(!state.set_unconfirmed_writes(false, || panic!("turning off asks nothing")).unwrap());
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn a_write_confirmation_shows_the_start_of_the_content_and_says_what_it_leaves_out() {
+    let content = (1..=40).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+    let message = write_confirmation_message("/w", "/w/a\u{202e}b", None, &content);
+    assert!(message.contains("a\\u{202e}b"), "{message}");
+    assert!(message.contains("40 lines") && message.contains("line 15\n… (25 more lines not shown)") && !message.contains("line 16"), "{message}");
+    assert!(preview(&"x".repeat(500)).ends_with("(line cut)"));
   }
 
   #[test]

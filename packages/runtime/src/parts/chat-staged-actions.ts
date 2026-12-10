@@ -3,6 +3,7 @@
 // the shared approve over the `trusted_by_conversation` kind. The part does not know what an action does: the app passes the function
 // that carries a record out. No Node import. Shared part (parts.chat_staged_actions).
 import type { FsBackend } from '../memory/fs-backend'
+import type { ShellExecutionResult } from './approval-kinds'
 import { createApprovals, NotAppliedError, type Pending, type PendingStore } from './approval'
 import { chatPendingCodec } from './approval-chat-format'
 import { fileStore } from './approval-file-store'
@@ -17,6 +18,24 @@ export type StagedActionPayload =
 
 /** A staged record as the app reads it. `nextPendingActionId` chains a later action of the same turn; `chainedFrom` marks the target of such a chain. */
 export type StagedActionRecord = { id: string; stagedAt: string; nextPendingActionId?: string; chainedFrom?: boolean } & StagedActionPayload
+
+/** The staged actions a host that owns approval keeps and carries out. An email is sent by the mail transport, which asks for itself. */
+export type HostedAction = Exclude<StagedActionPayload, { kind: 'email' }>
+
+/**
+ * A host that owns approval (the desktop app): it keeps each staged action itself and carries one out by its id, after asking
+ * the person. The page's record of the action is then only what it shows, and a command or a file change cannot happen any other way.
+ */
+export interface StagedActionHost {
+  /** Keeps the action; the returned id is the only name it can be carried out by. */
+  stage(action: HostedAction): Promise<string>
+  /** Carries it out. A command answers with its result. Rejects when the person says no, and with a message starting `unknown_action` for an id it does not hold. */
+  execute(id: string): Promise<ShellExecutionResult | undefined>
+  discard(id: string): Promise<void>
+}
+
+/** A workspace backend whose host owns approval. */
+export type HostedFsBackend = FsBackend & { actionHost?: StagedActionHost }
 
 /** Records older than this are abandoned, not pending. */
 export const PENDING_ACTION_MAX_AGE_MS = 24 * 60 * 60 * 1000
@@ -71,7 +90,8 @@ export function createChatStagedActions(options: ChatStagedActionsOptions = {}):
   }
   return {
     async stage(backend, root, payload) {
-      const id = (options.newId ?? (() => crypto.randomUUID()))()
+      const host = (backend as HostedFsBackend).actionHost
+      const id = host && payload.kind !== 'email' ? await host.stage(payload) : (options.newId ?? (() => crypto.randomUUID()))()
       const { kind, ...rest } = payload
       const stagedAt = (options.now?.() ?? new Date()).toISOString()
       if (options.versionTwo?.()) {
@@ -85,6 +105,8 @@ export function createChatStagedActions(options: ChatStagedActionsOptions = {}):
     load,
     async discard(backend, root, id) {
       assertSafe(id)
+      // The record goes even if the host cannot be told: it drops an action nobody approves after a day.
+      await (backend as HostedFsBackend).actionHost?.discard(id).catch(() => undefined)
       await store(backend, root).remove(id)
     },
     async sweep(backend, root, now = Date.now()) {

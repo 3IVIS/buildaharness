@@ -98,7 +98,8 @@ import {
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
 import { createTauriFetch } from './tauri-http'
-import { chooseWorkspaceDirectory, resolveWorkspaceRoot, syncShellEnabled, type WorkspaceInfo } from './tauri-host-settings'
+import { createTauriActionHost } from './tauri-action-host'
+import { chooseWorkspaceDirectory, resolveWorkspaceRoot, syncShellEnabled, syncWriteApprovalOff, type WorkspaceInfo } from './tauri-host-settings'
 import { ChatMessageBubble, ExplainBubble } from './components/ChatMessageBubble'
 import { explainInputFromEntries } from './explain-input'
 import { ApprovalCard } from './components/ApprovalCard'
@@ -260,10 +261,12 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   const backend = createTauriFsBackend()
   const workspace = await resolveWorkspaceRoot(requested.workspaceRoot)
   const enableShell = await syncShellEnabled(requested.enableShell)
+  await syncWriteApprovalOff(requested.dangerouslySkipPermissions)
   onHost?.({ workspace, shellDeclined: requested.enableShell && !enableShell })
   const config = { ...requested, enableShell }
   const workspaceRoot = workspace.root
-  const workspaceBackend = createTauriWorkspaceFsBackend()
+  // Approval is the host's: it keeps each staged action and carries it out by id after its own confirmation (tauri-action-host.ts).
+  const workspaceBackend = { ...createTauriWorkspaceFsBackend(), actionHost: createTauriActionHost({ shellTimeoutMs: config.shellTimeoutMs }) }
   // The webview's CSP blocks the global fetch to remote hosts, so LLM calls are made by the Rust side, which also adds the saved key.
   const modelFetch = createTauriFetch({ modelEndpoint: true })
 
@@ -959,7 +962,7 @@ export function App(): React.JSX.Element {
             <button
               type="button"
               className="app__approvals-off"
-              title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command)' : 'writes and commands run without asking'}. Open Settings to change this.`}
+              title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command, and asked once about writing)' : 'writes and commands run without asking'}. Open Settings to change this.`}
               onClick={() => void handleOpenSettings()}
             >
               Approvals off

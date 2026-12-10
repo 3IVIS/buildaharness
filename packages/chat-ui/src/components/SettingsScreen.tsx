@@ -358,7 +358,7 @@ export function SettingsScreen({
           <p className="settings__info">
             {form.dangerouslySkipPermissions
               ? 'Approvals are off (see Advanced), but a system dialog still asks before each command runs.'
-              : 'Each command asks for your approval before it runs, and again in a system dialog.'}
+              : 'Each command asks for your approval before it runs, and again in a system dialog. Writing and undoing files does too.'}
           </p>
           {form.enableShell && (
             <FieldRow hint="A command that runs longer than this is stopped." label="Timeout (milliseconds)">
@@ -410,7 +410,7 @@ export function SettingsScreen({
               Every approval prompt — risky-message confirmation, file-write review, shell-command review — is
               skipped automatically. Sandboxing itself (workspace scoping, timeouts, output limits) still applies;
               only the "ask first" step is gone. Equivalent to Claude Code's own --dangerously-skip-permissions.
-              {isDesktop && ' The system dialog before a shell command stays.'}
+              {isDesktop && ' The system dialog before a shell command stays, and a system dialog asks once before files are written without asking.'}
             </p>
           )}
         </section>

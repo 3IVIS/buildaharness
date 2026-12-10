@@ -7,6 +7,8 @@ use std::time::SystemTime;
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+mod actions;
+use actions::{Action, ActionStore};
 mod host_settings;
 use host_settings::{HostState, WorkspaceInfo};
 mod http_bridge;
@@ -128,6 +130,13 @@ fn confirm_with_user(app_handle: &tauri::AppHandle, title: &str, message: String
   dialog.blocking_show()
 }
 
+/// A question about an action Aielia is about to take, one at a time, so dialogs never stack up behind each other.
+fn confirm_action(app_handle: &tauri::AppHandle, title: &str, message: &str, accept: &str) -> Result<bool, String> {
+  static ASKING: Mutex<()> = Mutex::new(());
+  let _asking = ASKING.try_lock().map_err(|_| "Nothing was done: another action is waiting for confirmation.".to_string())?;
+  Ok(confirm_with_user(app_handle, title, message.to_string(), accept))
+}
+
 fn dev_workspace_root_string() -> Result<String, String> {
   Ok(dev_workspace_root()?.to_string_lossy().to_string())
 }
@@ -194,9 +203,24 @@ struct ToolCallOutcome {
 /// An entry that cannot be read or parsed (deleted or half-written mid-scan) is skipped, never
 /// ending the scan and losing its siblings.
 fn find_staged_action(workspace_root: &Path, since: SystemTime) -> Option<String> {
-  let dir = workspace_root.join(".pending-actions");
-  let entries = std::fs::read_dir(dir).ok()?;
   let mut earliest: Option<(serde_json::Value, String)> = None;
+  for (record, contents) in fresh_records(workspace_root, since) {
+    let staged_at = record.get("stagedAt").cloned().unwrap_or(serde_json::Value::Null);
+    let is_earlier = match &earliest {
+      None => true,
+      Some((best, _)) => staged_before(&staged_at, best.get("stagedAt").unwrap_or(&serde_json::Value::Null)),
+    };
+    if is_earlier {
+      earliest = Some((record, contents));
+    }
+  }
+  earliest.map(|(_, contents)| contents)
+}
+
+/// Every record written to `.pending-actions/` since the call started, parsed and as written.
+fn fresh_records(workspace_root: &Path, since: SystemTime) -> Vec<(serde_json::Value, String)> {
+  let mut found = Vec::new();
+  let Ok(entries) = std::fs::read_dir(workspace_root.join(".pending-actions")) else { return found };
   for entry in entries.flatten() {
     let path = entry.path();
     if path.extension().and_then(|e| e.to_str()) != Some("json") {
@@ -210,16 +234,9 @@ fn find_staged_action(workspace_root: &Path, since: SystemTime) -> Option<String
     }
     let Ok(contents) = std::fs::read_to_string(&path) else { continue };
     let Ok(record) = serde_json::from_str::<serde_json::Value>(&contents) else { continue };
-    let staged_at = record.get("stagedAt").cloned().unwrap_or(serde_json::Value::Null);
-    let is_earlier = match &earliest {
-      None => true,
-      Some((best, _)) => staged_before(&staged_at, best.get("stagedAt").unwrap_or(&serde_json::Value::Null)),
-    };
-    if is_earlier {
-      earliest = Some((record, contents));
-    }
+    found.push((record, contents));
   }
-  earliest.map(|(_, contents)| contents)
+  found
 }
 
 /// `a < b` for a record's `stagedAt` (an ISO-8601 string, or a number): the same ordering the TypeScript `<` gives.
@@ -399,6 +416,15 @@ async fn run_claude_prompt_with_file_tools(
       eprintln!("[run_claude_prompt_with_file_tools] stream ended with no `result` event (stderr: {stderr_text:?})");
     }
 
+    // What the tool server staged is registered here, so approving it carries out what was staged.
+    let actions = app_handle.state::<ActionStore>();
+    for (record, _) in fresh_records(&workspace_root, call_started_at) {
+      let Some(id) = record.get("id").and_then(|v| v.as_str()).map(str::to_string) else { continue };
+      let Ok(action) = serde_json::from_value::<Action>(record) else { continue };
+      if let Err(e) = actions.register(&id, action) {
+        eprintln!("[run_claude_prompt_with_file_tools] {e}");
+      }
+    }
     let staged_action = find_staged_action(&workspace_root, call_started_at);
     Ok(ToolCallOutcome { stdout: final_result_line.unwrap_or_default(), staged_action })
   })
@@ -602,41 +628,63 @@ fn kill_process_tree(child: &std::process::Child) {
   let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &child.id().to_string()]).status();
 }
 
-/// Actually runs a previously staged, already-sandboxed command — the Rust equivalent of
-/// aielia's shell-executor.ts (which can't run inside a webview because it needs
-/// node:child_process). Invoked only at approval time, via the frontend's ShellCommandExecutor
-/// (tauri-shell-executor.ts) passed into PersonalAssistant's `shellTools.executeCommand` — the
-/// same generic resolvePendingAction path the CLI uses, just backed by a Tauri command instead
-/// of a direct node:child_process.spawn call. Runs only when shell commands are allowed, `cwd` resolves
-/// inside the workspace folder, and the user accepts a system dialog showing both. On timeout, kills the
-/// whole process tree (see kill_process_tree above) rather than just the top-level shell —
-/// parity with shell-executor.ts's `detached` + negative-pid kill, closing the gap this crate's
-/// doc comments and the desktop README previously disclosed.
+/// Keeps an action for later approval and returns the only name it can be carried out by (see actions.rs).
 #[tauri::command]
-async fn run_shell_command(
-  app_handle: tauri::AppHandle,
-  command: String,
-  cwd: String,
-  timeout_ms: Option<u64>,
-) -> Result<ShellCommandOutcome, String> {
+async fn stage_action(app_handle: tauri::AppHandle, action: Action) -> Result<String, String> {
+  tauri::async_runtime::spawn_blocking(move || app_handle.state::<ActionStore>().stage(action))
+    .await
+    .map_err(|e| format!("Internal error staging an action: {e}"))?
+}
+
+#[tauri::command]
+async fn discard_action(app_handle: tauri::AppHandle, id: String) -> Result<(), String> {
+  tauri::async_runtime::spawn_blocking(move || app_handle.state::<ActionStore>().discard(&id))
+    .await
+    .map_err(|e| format!("Internal error discarding an action: {e}"))
+}
+
+/// Carries out a staged action: a write, an undo, or a command (which is the Rust equivalent of aielia's shell-executor.ts,
+/// since a webview cannot start processes). The page names the id and nothing else; the user is shown what will happen in a
+/// system dialog (see actions::carry_out). On timeout a command's whole process tree is killed (see kill_process_tree).
+/// Returns a command's result, and nothing for the others.
+#[tauri::command]
+async fn execute_action(app_handle: tauri::AppHandle, id: String, timeout_ms: Option<u64>) -> Result<Option<ShellCommandOutcome>, String> {
   tauri::async_runtime::spawn_blocking(move || {
-    if !app_handle.state::<HostState>().shell_enabled() {
-      return Err("The command was not run: shell commands are turned off.".to_string());
-    }
-    let directory = host_settings::resolve_shell_cwd(&current_workspace_root(&app_handle)?, &cwd)?;
-    let message = host_settings::shell_confirmation_message(&command, &directory.to_string_lossy())?;
-    {
-      // One question at a time, so dialogs never stack up behind each other.
-      static ASKING: Mutex<()> = Mutex::new(());
-      let _asking = ASKING.try_lock().map_err(|_| "The command was not run: another command is waiting for confirmation.".to_string())?;
-      if !confirm_with_user(&app_handle, "Run this command?", message, "Run") {
-        return Err("The command was not run: it was declined in the system dialog.".to_string());
-      }
-    }
-    execute_shell_command(&command, &directory, host_settings::clamp_timeout_ms(timeout_ms))
+    let root = current_workspace_root(&app_handle)?;
+    let store = app_handle.state::<ActionStore>();
+    let action = store.take(&id)?;
+    let timeout = host_settings::clamp_timeout_ms(timeout_ms);
+    let result = actions::carry_out(
+      &app_handle.state::<HostState>(),
+      &root,
+      &action,
+      actions::Doing {
+        confirm: &|title, message, accept| confirm_action(&app_handle, title, message, accept),
+        run: &|command, directory| execute_shell_command(command, directory, timeout),
+      },
+    );
+    store.release(&id, result.is_ok());
+    result
   })
   .await
-  .map_err(|e| format!("Internal error running shell command: {e}"))?
+  .map_err(|e| format!("Internal error carrying out an action: {e}"))?
+}
+
+/// Records whether files may be written without a question each time, asking before it takes effect. Returns what is in force.
+#[tauri::command]
+async fn set_write_confirmation(app_handle: tauri::AppHandle, skip: bool) -> Result<bool, String> {
+  tauri::async_runtime::spawn_blocking(move || {
+    app_handle.state::<HostState>().set_unconfirmed_writes(skip, || {
+      confirm_with_user(
+        &app_handle,
+        "Write files without asking?",
+        "Approval prompts are turned off in Settings. Allow Aielia to write files and undo changes in the workspace without a system confirmation each time? Shell commands are still shown for confirmation.".to_string(),
+        "Allow",
+      )
+    })
+  })
+  .await
+  .map_err(|e| format!("Internal error changing the write setting: {e}"))?
 }
 
 fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Result<ShellCommandOutcome, String> {
@@ -752,6 +800,11 @@ fn authorize_workspace_path(app_handle: &tauri::AppHandle, path: &str) -> Result
   app_handle.state::<HostState>().authorize_path(&current_workspace_root(app_handle)?, path)
 }
 
+/// For the page's own writes: only inside the app's record folders. Other changes go through a staged action.
+fn authorize_record_path(app_handle: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
+  app_handle.state::<HostState>().authorize_record_path(&current_workspace_root(app_handle)?, path)
+}
+
 fn read_text_file(target: &Path) -> Result<Option<String>, String> {
   match std::fs::read_to_string(target) {
     Ok(contents) => Ok(Some(contents)),
@@ -772,7 +825,7 @@ async fn workspace_read_text_file(app_handle: tauri::AppHandle, path: String) ->
 #[tauri::command]
 async fn workspace_write_text_file(app_handle: tauri::AppHandle, path: String, contents: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = authorize_workspace_path(&app_handle, &path)?;
+    let target = authorize_record_path(&app_handle, &path)?;
     // stagePendingAction (file-tools.ts) calls mkdir(.pending-actions) then
     // writeTextFile(.pending-actions/<id>.json) as two separate FsBackend calls, so this
     // create_dir_all is usually a no-op by the time it runs — kept anyway so this command
@@ -790,7 +843,7 @@ async fn workspace_write_text_file(app_handle: tauri::AppHandle, path: String, c
 #[tauri::command]
 async fn workspace_remove_file(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = authorize_workspace_path(&app_handle, &path)?;
+    let target = authorize_record_path(&app_handle, &path)?;
     match std::fs::remove_file(&target) {
       Ok(()) => Ok(()),
       Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -805,7 +858,7 @@ async fn workspace_remove_file(app_handle: tauri::AppHandle, path: String) -> Re
 #[tauri::command]
 async fn workspace_mkdir(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = authorize_workspace_path(&app_handle, &path)?;
+    let target = authorize_record_path(&app_handle, &path)?;
     std::fs::create_dir_all(&target).map_err(|e| format!("Couldn't create directory \"{path}\": {e}"))
   })
   .await
@@ -1070,7 +1123,10 @@ pub fn run() {
       run_claude_prompt,
       cancel_claude_prompt,
       run_claude_prompt_with_file_tools,
-      run_shell_command,
+      stage_action,
+      execute_action,
+      discard_action,
+      set_write_confirmation,
       resolve_workspace_root,
       choose_workspace_directory,
       set_shell_enabled,
@@ -1143,6 +1199,7 @@ pub fn run() {
       // Next to the local data folder, not inside it: the page's filesystem scope covers that folder.
       let data_dir = app.path().app_local_data_dir()?;
       let host_dir = data_dir.with_file_name(format!("{}.host", app.config().identifier));
+      app.manage(ActionStore::load(host_dir.clone()));
       app.manage(HostState::load(host_dir)?);
       if cfg!(debug_assertions) {
         app.handle().plugin(

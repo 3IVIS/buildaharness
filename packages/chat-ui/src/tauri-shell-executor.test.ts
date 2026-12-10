@@ -10,10 +10,11 @@ afterEach(() => {
 })
 
 describe('tauriExecuteShellCommand', () => {
-  it('invokes run_shell_command and maps the outcome', async () => {
-    invokeMock.mockResolvedValue({ output: 'ok', exit_code: 0, timed_out: false })
+  it('stages the command, runs it by id and maps the outcome', async () => {
+    invokeMock.mockImplementation((command: string) => Promise.resolve(command === 'stage_action' ? 'a1' : { output: 'ok', exit_code: 0, timed_out: false }))
     expect(await tauriExecuteShellCommand('ls', '/ws', { timeoutMs: 1000 })).toEqual({ output: 'ok', exitCode: 0, timedOut: false })
-    expect(invokeMock).toHaveBeenCalledWith('run_shell_command', { command: 'ls', cwd: '/ws', timeoutMs: 1000 })
+    expect(invokeMock).toHaveBeenCalledWith('stage_action', { action: { kind: 'shell', command: 'ls', cwd: '/ws' } })
+    expect(invokeMock).toHaveBeenCalledWith('execute_action', { id: 'a1', timeoutMs: 1000 })
   })
 
   it('rejects with an Error carrying the reason the host gave, so the staged action stays pending', async () => {

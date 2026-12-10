@@ -17,6 +17,8 @@ import {
   applyStagedRecord,
   executeFileTool as executeSharedFileTool,
   type FileToolResult,
+  type HostedFsBackend,
+  type StagedActionHost,
   type StagedActionPayload,
   type StagedActionRecord,
   type StagedApplyResult,
@@ -71,12 +73,15 @@ export const executeFileTool = (ctx: FileToolsContext, toolName: string, input: 
 /**
  * Applies a previously staged action for real, then deletes its staging record. A write is applied through the backend; a command needs
  * the injected `executeShell` and an email the injected `sendEmail`, so this module has no Node dependency (it is bundled into the browser build).
+ * With a `host` (the desktop executor contract) the host makes the file changes and runs the command, after asking the person itself.
  */
 export function applyPendingAction(
   backend: FsBackend,
   workspaceRoot: string,
   id: string,
-  options: { executeShell?: (command: string, cwd: string) => Promise<ShellExecutionResult>; sendEmail?: SendEmail } = {},
+  options: { executeShell?: (command: string, cwd: string) => Promise<ShellExecutionResult>; sendEmail?: SendEmail; host?: StagedActionHost } = {},
 ): Promise<ApplyPendingActionResult> {
-  return staged.apply(backend, workspaceRoot, id, (record) => applyStagedRecord({ undo: undoLog, outgoingProblem: checkOutgoingText }, backend, workspaceRoot, id, record, options))
+  // A backend whose host owns approval (the desktop app) is carried out by that host unless the caller names another.
+  const host = options.host ?? (backend as HostedFsBackend).actionHost
+  return staged.apply(backend, workspaceRoot, id, (record) => applyStagedRecord({ undo: undoLog, outgoingProblem: checkOutgoingText }, backend, workspaceRoot, id, record, { ...options, host }))
 }
