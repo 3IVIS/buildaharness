@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { judgeBatch, readBatchEntries, type JudgeSpec, type RecordStore } from '../parts/judge-batch'
-import { buildMailModelInput } from './mail-input'
+import { buildMailModelInput, mailDatedMessage, mailTodayLine } from './mail-input'
 import { MAIL_UNTRUSTED_PROMPT, structuralMailFlags, type MailFlag } from './mail-flags'
 import { AddressSchema, TriageCategorySchema, parseTriage, type Account, type Folder, type Message, type Thread, type Triage } from './model'
 
@@ -145,6 +145,7 @@ export const triageRecords = (store: TriageStore): RecordStore<Triage> => ({
 export async function triageThreads(items: readonly TriageThread[], opts: TriageOptions): Promise<TriageRunResult> {
   const now = opts.now ?? (() => new Date().toISOString())
   const flags: Record<string, MailFlag[]> = {}
+  const today = mailTodayLine(now())
   const spec: JudgeSpec<TriageThread, z.infer<typeof EntrySchema>, Triage> = {
     id: (item) => item.thread.id,
     render: async (item) => {
@@ -155,6 +156,7 @@ export async function triageThreads(items: readonly TriageThread[], opts: Triage
       return { text: rendered }
     },
     system: TRIAGE_SYSTEM_PROMPT,
+    userMessage: (texts) => mailDatedMessage(today, texts),
     listKey: 'triage',
     entry: EntrySchema,
     entryId: (e) => e.threadId,
