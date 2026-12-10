@@ -117,6 +117,17 @@ describe('mail_list_folders', () => {
   })
 })
 
+describe('an excluded folder is not found by name or id', () => {
+  it('search and count answer as for a folder that does not exist', async () => {
+    const deps = await setup({ excludedFolders: ['Projects'] })
+    for (const tool of ['mail_search', 'mail_count']) for (const ref of ['Projects', 'fld-projects']) {
+      const r = await runMailReadTool(tool, { folder: ref }, deps)
+      expect(r.ok, `${tool} ${ref}`).toBe(false)
+      expect(r.text).toBe(`No folder named "${ref}".`)
+    }
+  })
+})
+
 describe('mail_summarise', () => {
   const client = createScriptedLLMClient({ sideResponses: [['You summarise email for their owner', 'A short summary.']] })
   const summarise = async (system: string, user: string, seen: string[] = []) => {
