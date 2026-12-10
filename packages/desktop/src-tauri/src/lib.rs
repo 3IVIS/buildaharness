@@ -460,7 +460,7 @@ fn running_claude() -> &'static Mutex<HashMap<String, u32>> {
 /// Kills the process group (Unix, where the child leads its own) or process tree (Windows) of `pid`.
 #[cfg(unix)]
 fn kill_pid_tree(pid: u32) {
-  let _ = Command::new("kill").arg("-KILL").arg(format!("-{pid}")).status();
+  let _ = Command::new("kill").args(["-KILL", "--"]).arg(format!("-{pid}")).status();
 }
 
 #[cfg(windows)]
@@ -616,7 +616,7 @@ fn truncate_output(text: String, max_bytes: usize) -> String {
 #[cfg(unix)]
 fn kill_process_tree(child: &std::process::Child) {
   let pgid = child.id();
-  let _ = Command::new("kill").arg("-KILL").arg(format!("-{pgid}")).status();
+  let _ = Command::new("kill").args(["-KILL", "--"]).arg(format!("-{pgid}")).status();
 }
 
 /// Windows has no process-group-signal equivalent to Unix's negative-pid `kill` — `taskkill`'s
