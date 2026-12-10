@@ -925,12 +925,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Make an env file (setup-env.sh in a scratch copy)
+      - name: Make an env file (random values for every secret compose reads)
         run: |
-          mkdir -p "$RUNNER_TEMP/envgen/scripts"
-          cp scripts/setup-env.sh scripts/check-env.sh "$RUNNER_TEMP/envgen/scripts/"
-          cp .env.example "$RUNNER_TEMP/envgen/"
-          (cd "$RUNNER_TEMP/envgen" && printf 'admin@example.com\n\n\n\n\n\n\n\n\n' | bash scripts/setup-env.sh >/dev/null)
+          mkdir -p "$RUNNER_TEMP/envgen"
+          for v in POSTGRES_PASSWORD REDIS_PASSWORD CLICKHOUSE_PASSWORD LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY \
+                   LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_ADMIN_PASSWORD LITELLM_MASTER_KEY JWT_SECRET MASTRA_RUNNER_API_KEY \
+                   BRIDGE_API_KEY NODE_SERVICE_SECRET MEMORY_SERVICE_KEY; do
+            echo "$v=ci-$(openssl rand -hex 16)" >> "$RUNNER_TEMP/envgen/.env"
+          done
+          echo "LANGFUSE_ADMIN_EMAIL=admin@example.com" >> "$RUNNER_TEMP/envgen/.env"
       - name: docker compose config
         run: docker compose --env-file "$RUNNER_TEMP/envgen/.env" config --quiet
       - name: Build the node service, memory service and canvas images
