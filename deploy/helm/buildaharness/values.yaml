@@ -14,6 +14,8 @@
 #     --set secrets.postgresPassword="$(openssl rand -base64 24)" \
 #     --set secrets.redisPassword="$(openssl rand -base64 24)" \
 #     --set secrets.litellmMasterKey="$(openssl rand -base64 24)" \
+#     --set secrets.nodeServiceSecret="$(openssl rand -base64 32)" \
+#     --set secrets.memoryServiceKey="$(openssl rand -base64 32)" \
 #     --set secrets.langfuse.nextauthSecret="$(openssl rand -base64 32)" \
 #     --set secrets.langfuse.salt="$(openssl rand -base64 32)" \
 #     --set secrets.langfuse.encryptionKey="$(openssl rand -hex 32)" \
@@ -58,6 +60,12 @@ secrets:
   # ── Redis ────────────────────────────────────────────────────────────────────
   # Generate: openssl rand -base64 24
   redisPassword: ""
+
+  # ── Node service / memory service ───────────────────────────────────────────
+  # Required while nodeService.enabled / memoryService.enabled. Generate: openssl rand -base64 32
+  # (the node service refuses a secret shorter than 16 characters).
+  nodeServiceSecret: ""
+  memoryServiceKey: ""
 
   # ── LiteLLM ─────────────────────────────────────────────────────────────────
   # Generate: openssl rand -base64 24
@@ -263,6 +271,61 @@ canvas:
   securityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+# ── Node service (code nodes and harness canvas nodes) ───────────────────────
+nodeService:
+  enabled: true
+  image:
+    # Built from Dockerfile.node-service in the repository; CI does not publish it yet.
+    repository: ghcr.io/buildaharness/buildaharness-node-service
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  # Extra environment variables (docker-compose.yml lists the optional ones).
+  extraEnv: []
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    fsGroup: 1000
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  persistence:
+    size: 1Gi
+
+# ── Memory service (/memory/*) ───────────────────────────────────────────────
+memoryService:
+  enabled: true
+  replicaCount: 1
+  image:
+    # Built from Dockerfile.memory-service in the repository; CI does not publish it yet.
+    repository: ghcr.io/buildaharness/buildaharness-memory-service
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "500m"
+      memory: 512Mi
+  # Extra environment variables (docker-compose.yml lists the optional ones).
+  extraEnv: []
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    fsGroup: 1000
+  securityContext:
+    allowPrivilegeEscalation: false
     capabilities:
       drop: ["ALL"]
 

@@ -144,6 +144,25 @@ spec:
               value: {{ .Values.adapter.mastraPollIntervalS | quote }}
             - name: MASTRA_RUNNER_TIMEOUT_S
               value: {{ .Values.adapter.mastraRunnerTimeoutS | quote }}
+            # ── Node service / memory service ─────────────────────────────────
+            {{- if .Values.nodeService.enabled }}
+            - name: NODE_SERVICE_URL
+              value: "http://{{ include "buildaharness.fullname" . }}-node-service:8790"
+            - name: NODE_SERVICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "buildaharness.secretName" . }}
+                  key: node-service-secret
+            {{- end }}
+            {{- if .Values.memoryService.enabled }}
+            - name: MEMORY_SERVICE_URL
+              value: "http://{{ include "buildaharness.fullname" . }}-memory-service:8010"
+            - name: MEMORY_SERVICE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "buildaharness.secretName" . }}
+                  key: memory-service-key
+            {{- end }}
             # ── CORS / limits ─────────────────────────────────────────────────
             - name: CORS_ORIGINS
               value: {{ .Values.adapter.corsOrigins | quote }}

@@ -1,0 +1,103 @@
+{{- if .Values.memoryService.enabled }}
+# Answers /memory/* (docker-compose: memory-service). It trusts whoever knows MEMORY_SERVICE_KEY, so only the adapter may reach it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "buildaharness.fullname" . }}-memory-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "buildaharness.labels" . | nindent 4 }}
+    app.kubernetes.io/component: memory-service
+spec:
+  replicas: {{ .Values.memoryService.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "buildaharness.selectorLabels" (dict "root" . "component" "memory-service") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "buildaharness.selectorLabels" (dict "root" . "component" "memory-service") | nindent 8 }}
+    spec:
+      {{- include "buildaharness.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "buildaharness.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.memoryService.podSecurityContext | nindent 8 }}
+      containers:
+        - name: memory-service
+          image: "{{ .Values.memoryService.image.repository }}:{{ include "buildaharness.imageTag" (dict "image" .Values.memoryService.image "chart" .Chart) }}"
+          imagePullPolicy: {{ .Values.memoryService.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.memoryService.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8010
+              protocol: TCP
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 15
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.memoryService.resources | nindent 12 }}
+          env:
+            - name: MEMORY_STORE
+              value: "postgres"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "buildaharness.secretName" . }}
+                  key: postgres-password
+            - name: DATABASE_URL
+              value: "postgresql://buildaharness:$(POSTGRES_PASSWORD)@{{ include "buildaharness.postgresHost" . }}:{{ include "buildaharness.postgresPort" . }}/buildaharness"
+            - name: MEMORY_SERVICE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "buildaharness.secretName" . }}
+                  key: memory-service-key
+            {{- with .Values.memoryService.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "buildaharness.fullname" . }}-memory-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "buildaharness.labels" . | nindent 4 }}
+    app.kubernetes.io/component: memory-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8010
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "buildaharness.selectorLabels" (dict "root" . "component" "memory-service") | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "buildaharness.fullname" . }}-memory-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "buildaharness.labels" . | nindent 4 }}
+    app.kubernetes.io/component: memory-service
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "buildaharness.selectorLabels" (dict "root" . "component" "memory-service") | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "buildaharness.selectorLabels" (dict "root" . "component" "adapter") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8010
+{{- end }}
