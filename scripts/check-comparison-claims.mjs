@@ -144,13 +144,12 @@ export const CLAIMS = [
   {
     id: 'reviewer_adversarial_lens_conditional',
     description:
-      'The Reviewer Pass always runs the implementer and reviewer lenses (plus a separate abstraction-fit recompute); the adversarial lens runs only on a non-LOW-risk or 3+ task turn — the pages must not call it an unconditional "3-lens" review.',
+      'The Reviewer Pass always runs the implementer and reviewer lenses; the adversarial lens runs only on a non-LOW-risk or 3+ task turn — the pages must not call it an unconditional "3-lens" review.',
     expected: true,
     resolve: () =>
       fileHas('packages/harness/src/nodes/reviewer-pass.ts', /function implementerLens\b/) &&
       fileHas('packages/harness/src/nodes/reviewer-pass.ts', /function reviewerLens\b/) &&
       fileHas('packages/harness/src/nodes/reviewer-pass.ts', /function adversarialLens\b/) &&
-      fileHas('packages/harness/src/nodes/reviewer-pass.ts', /recomputeAbstractionFit/) &&
       // the gate: adversarial only when risk is not LOW or the turn has 3+ tasks
       fileHas(
         'packages/harness/src/harness-runtime.ts',

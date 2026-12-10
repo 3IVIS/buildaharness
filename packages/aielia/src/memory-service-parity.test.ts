@@ -267,24 +267,6 @@ describe('write gate through the service', () => {
     expect(JSON.stringify(await memory.dump())).toContain(CANARY)
   })
 
-  it('the block rendered last turn is stripped from the message before the lexical pass', async () => {
-    const prior = process.env.ASSISTANT_LEXICAL_MODE
-    process.env.ASSISTANT_LEXICAL_MODE = 'enabled'
-    try {
-      const { service, memory } = make()
-      await service.recordFacts('s1', 'hi', [stated('My name is Seedling')])
-      const block = (await service.loadFacts('s1')).factsBlock
-      await service.recordFacts('s2', block.trim(), [])
-      expect(await memory.get('facts:s2')).toBeUndefined()
-      // control: the same words outside the injected block are captured
-      await service.recordFacts('s3', 'My name is Seedling', [])
-      expect(await texts(memory, 'facts:s3')).not.toEqual([])
-    } finally {
-      if (prior === undefined) delete process.env.ASSISTANT_LEXICAL_MODE
-      else process.env.ASSISTANT_LEXICAL_MODE = prior
-    }
-  })
-
   it('with the audit log off no log is written', async () => {
     process.env.AUDIT_MEMORY_AUDIT_LOG = '0'
     const { service, memory } = make()

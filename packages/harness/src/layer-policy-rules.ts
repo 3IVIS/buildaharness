@@ -26,7 +26,6 @@ export const RULE_EVIDENCE: Readonly<Partial<Record<EscalationLayer, RuleEvidenc
   failure_match: 'hypothesis',
   change_review: 'hypothesis',
   injection_detection: 'hypothesis',
-  decomposition_reframe: 'hypothesis',
   model_inferred_facts: 'hypothesis',
   reviewer_adversarial: 'hypothesis',
 }
@@ -89,13 +88,6 @@ export const ADAPTIVE_RULES_V1: PolicyRules = {
     return { decision: 'off', trigger: !untrusted ? 'no_untrusted_content' : 'no_tool_capable_step', reason: 'non-linguistic proof: nothing untrusted can reach a consequential tool' }
   },
 
-  // Decomposition reframe: only when the turn needs a multi-step plan.
-  decomposition_reframe: (ctx) => {
-    const s = ctx.signals
-    if (s.taskCount > 1 || s.hasDurablePlan) return { decision: 'full', trigger: 'needs_multi_step_plan', reason: 'multi-task or durable-plan turn' }
-    return { decision: 'off', trigger: 'single_step', reason: 'single-task turn needs no reframe' }
-  },
-
   // Model-inferred facts: worth the call on a multi-turn session or a directive/exploratory turn
   // that is not routine; skipped on a calm informational one.
   model_inferred_facts: (ctx) => {
@@ -106,9 +98,9 @@ export const ADAPTIVE_RULES_V1: PolicyRules = {
   },
 
   // Everything else is off for LOW-risk single-task work and static otherwise; criterion coverage
-  // has a cheap (substring) form to fall back to.
+  // has a cheap form (the hook is skipped).
   semantic_contradiction: calm('calm_low_risk'),
   failure_match: calm('calm_low_risk'),
   criterion_coverage: (ctx) =>
-    isCalmTurn(ctx) ? { decision: 'cheap', trigger: 'calm_low_risk', reason: 'routine turn: substring coverage check only' } : null,
+    isCalmTurn(ctx) ? { decision: 'cheap', trigger: 'calm_low_risk', reason: 'routine turn: coverage hook skipped' } : null,
 }

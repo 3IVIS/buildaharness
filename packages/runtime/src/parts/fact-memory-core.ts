@@ -81,10 +81,10 @@ export type FactTier = 'episodic' | 'semantic' | 'preference' | 'identity'
 /**
  * The durable tier a fact lands in. A non-user origin, an observed claim and a model guess that is not both durable and high
  * confidence stay `episodic`. Otherwise a durable fact goes by the classifier's `category` (identity, preference, else semantic);
- * one with no category asks `byText` (the app's own reading of its wording, if it has one); everything else is `semantic`.
+ * one with no category is `semantic` (the wording is never read); everything else is `semantic`.
  * Total: every fact maps to exactly one tier.
  */
-export function landingTier(fact: { origin?: string; source: string; durable: boolean; confidence?: string; category?: string; text: string }, byText?: (text: string) => FactTier | undefined): FactTier {
+export function landingTier(fact: { origin?: string; source: string; durable: boolean; confidence?: string; category?: string; text: string }): FactTier {
   if (fact.origin !== undefined && fact.origin !== 'user') return 'episodic'
   if (fact.source === 'observed') return 'episodic'
   if (fact.source === 'model_inferred' && !(fact.durable && fact.confidence === 'high')) return 'episodic'
@@ -94,7 +94,7 @@ export function landingTier(fact: { origin?: string; source: string; durable: bo
       if (fact.category === 'preference') return 'preference'
       return 'semantic'
     }
-    return byText?.(fact.text) ?? 'semantic'
+    return 'semantic'
   }
   return 'semantic'
 }
@@ -236,19 +236,6 @@ export function renderFactsBlock<F extends MemoryFactShape>(facts: F[], budgetCh
 export function mergeFacts<F extends { text: string }>(durableFacts: F[], sessionFacts: F[]): F[] {
   const durableTexts = new Set(durableFacts.map((f) => f.text))
   return [...durableFacts, ...sessionFacts.filter((f) => !durableTexts.has(f.text))]
-}
-
-/** Case-insensitive substring containment, deliberately narrow so a distinct fact is never dropped for sharing a few words. */
-export function isNearDuplicateText(a: string, b: string): boolean {
-  const la = a.toLowerCase()
-  const lb = b.toLowerCase()
-  return la.includes(lb) || lb.includes(la)
-}
-
-/** The free pass first, then any model-derived fact whose text is not a near-duplicate of one the free pass caught. */
-export function mergeTurnFacts<F extends { text: string }>(lexicalFacts: F[], llmFacts: F[]): F[] {
-  const novel = llmFacts.filter((llmFact) => !lexicalFacts.some((lexFact) => isNearDuplicateText(lexFact.text, llmFact.text)))
-  return [...lexicalFacts, ...novel]
 }
 
 // ── keyed supersession ──

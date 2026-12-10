@@ -86,17 +86,17 @@ export const chatParts = [
   }),
   part({
     id: 'parts.reminder_tools',
-    description: 'The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store. A create is refused when the text, or the message it came from, reads as a fact about the person rather than a to-do (a message with a reminder request of its own still creates one). The judgement of what reads as a fact is the app\'s.',
+    description: 'The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['CREATE_REMINDER_TOOL', 'LIST_REMINDERS_TOOL', 'REMINDER_TOOLS', 'executeReminderToolWith'], types: ['ReminderJudgements'] },
+    implementation: { import: RUNTIME, exports: ['CREATE_REMINDER_TOOL', 'LIST_REMINDERS_TOOL', 'REMINDER_TOOLS', 'executeReminderToolWith'] },
     operations: [
-      { export: 'executeReminderToolWith', description: 'Run one reminder tool; the result is the text for the model.', input: obj({ toolName: str, input: obj(), sourceUserMessage: str }, ['toolName', 'input']), code: [code('store', 'The reminder store.', 'ReminderStore'), code('judgements', 'The app\'s two judgements: reads as a fact, holds a reminder request.', 'ReminderJudgements')], output: str },
+      { export: 'executeReminderToolWith', description: 'Run one reminder tool; the result is the text for the model.', input: obj({ toolName: str, input: obj() }, ['toolName', 'input']), code: [code('store', 'The reminder store.', 'ReminderStore')], output: str },
     ],
     ports: [{ name: 'store', type: 'ReminderStore', description: 'Where reminders are kept.', required: true }],
     effects: effects('reversible', ['one record per created reminder, in the reminder store']),
     failure: closed('An unknown tool name throws; a missing text argument throws.', ['Error']),
-    limits: 'Stores the raw text only: there is no due-date parsing. What reads as a fact is the app\'s judgement.',
+    limits: 'Stores the raw text only: there is no due-date parsing.',
     docs: note('Reminder tools'),
   }),
   part({

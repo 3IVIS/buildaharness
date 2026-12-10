@@ -62,7 +62,7 @@ export function reconcileParallelBranches(
   }
   merged.generation_id = maxGenId
 
-  detectContradictions(merged, evidenceStore, hypothesisSet)
+  detectContradictions(merged)
 
   const mergedCS = resolver(diagnostics, merged, failureDiagnostics)
   mergedCS.generation_id = merged.generation_id

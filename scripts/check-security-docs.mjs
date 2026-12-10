@@ -57,7 +57,7 @@ const CITED_SYMBOLS = [
   ['failSafeClassification', 'packages/aielia/src/turn-intent-classifier.ts'],
   ['toTaskRiskLevel', 'packages/aielia/src/task-mapping.ts'],
   ['wrapUntrusted', 'packages/runtime/src/parts/untrusted.ts'],
-  ['detectInjectionLikely', 'packages/aielia/src/trust-tagging.ts'],
+  ['detectInjectionLikelyWithLLM', 'packages/aielia/src/trust-tagging.ts'],
   ['assertPublicHttpUrl', 'packages/runtime/src/web-address.ts'],
   ['ALLOWED_ENV_VARS', 'packages/app-node/src/shell.ts'],
   ['allowlistedEnv', 'packages/app-node/src/shell.ts'],

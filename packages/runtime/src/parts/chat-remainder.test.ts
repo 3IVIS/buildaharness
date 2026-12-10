@@ -108,16 +108,13 @@ describe('jsonl log', () => {
 describe('reminder tools', () => {
   const made: string[] = []
   const store = { create: async (t: string) => { made.push(t); return { id: '1', rawText: t, done: false } }, list: async () => made.map((t) => ({ id: '1', rawText: t, done: false })) } as unknown as ReminderStore
-  const judgements = { isFactShaped: (t: string) => t.includes('allergic'), isReminderRequest: (m: string) => m.includes('remind') }
   it('declares two tools', () => expect(REMINDER_TOOLS.map((t) => t.name)).toEqual(['create_reminder', 'list_reminders']))
-  it('creates a reminder, refuses a fact and a fact-only source, and lists', async () => {
-    expect(await executeReminderToolWith(store, judgements, 'list_reminders', {})).toBe('No reminders yet.')
-    expect(await executeReminderToolWith(store, judgements, 'create_reminder', { text: 'call Ann' })).toBe('Reminder created: "call Ann" (id 1).')
-    expect(await executeReminderToolWith(store, judgements, 'create_reminder', { text: 'allergic to nuts' })).toMatch(/^Not created as a reminder/)
-    expect(await executeReminderToolWith(store, judgements, 'create_reminder', { text: 'x' }, 'I am allergic')).toMatch(/^Not created/)
-    expect(await executeReminderToolWith(store, judgements, 'create_reminder', { text: 'menu' }, 'allergic, so remind me')).toMatch(/^Reminder created/)
-    expect(await executeReminderToolWith(store, judgements, 'list_reminders', {})).toBe('- call Ann\n- menu')
-    await expect(executeReminderToolWith(store, judgements, 'nope', {})).rejects.toThrow('Unknown reminder tool: nope')
+  it('creates a reminder and lists', async () => {
+    expect(await executeReminderToolWith(store, 'list_reminders', {})).toBe('No reminders yet.')
+    expect(await executeReminderToolWith(store, 'create_reminder', { text: 'call Ann' })).toBe('Reminder created: "call Ann" (id 1).')
+    expect(await executeReminderToolWith(store, 'create_reminder', { text: 'menu' })).toMatch(/^Reminder created/)
+    expect(await executeReminderToolWith(store, 'list_reminders', {})).toBe('- call Ann\n- menu')
+    await expect(executeReminderToolWith(store, 'nope', {})).rejects.toThrow('Unknown reminder tool: nope')
   })
 })
 

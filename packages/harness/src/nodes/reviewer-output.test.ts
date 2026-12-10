@@ -1,5 +1,5 @@
 // The three reviewer lenses' exact findings, the verdict they leave behind, and final output validation.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { WorldModel, BeliefDepGraph, DepGraphBudget, type Belief, type Contradiction } from '../state/world-model.js'
 import { FailureDiagnostics } from '../state/failure-diagnostics.js'
 import { HypothesisSet } from '../state/hypothesis-set.js'
@@ -9,17 +9,7 @@ import { EvidenceStore } from '../state/evidence-store.js'
 import { OutputContract } from '../state/output-contract.js'
 import { CallerState } from '../state/caller-state.js'
 import { reviewerPass, type ReviewPassResult, type SemanticCriterionCoverage, type CriterionCheckable } from './reviewer-pass.js'
-import { outputValidation, OutputContractError, type OutputValidationOptions } from './output-validation.js'
-
-let savedLexicalMode: string | undefined
-beforeEach(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterEach(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
+import { outputValidation, OutputContractError } from './output-validation.js'
 
 const belief = (id: string, statement: string, confidence = 0.8, derived_from = ['init']): Belief => ({
   id, statement, confidence, derived_from, recorded_at: new Date().toISOString(),
@@ -61,28 +51,26 @@ describe('adversarial prior', () => {
   const unsourced = (id: string, statement = `${id} says nothing`) => belief(id, statement, 0.9, [])
 
   it('starts at beliefs near the goal and follows edges in both directions', async () => {
-    const beliefs = [unsourced('orphan'), unsourced('far'), belief('derived', 'unrelated but sourced', 0.9), unsourced('named', 'the export job finishes')]
-    expect(await seeds(beliefs, ['the export job finishes'], [['orphan', 'named']])).toEqual(['derived', 'named', 'orphan'])
+    const beliefs = [unsourced('orphan'), unsourced('far'), belief('derived', 'sourced belief', 0.9), unsourced('named', 'the export job finishes')]
+    // only a sourced belief starts the walk (naming the criterion no longer does); 'orphan' joins by its edge, 'far' and 'named' stay out
+    expect(await seeds(beliefs, ['the export job finishes'], [['orphan', 'derived']])).toEqual(['derived', 'orphan'])
   })
 
   it('walks at most three hops and seeds at most ten beliefs', async () => {
-    const chain = [unsourced('b0', 'goal text'), ...[1, 2, 3, 4, 5].map((i) => unsourced(`b${i}`))]
+    const chain = [belief('b0', 'goal text', 0.9), ...[1, 2, 3, 4, 5].map((i) => unsourced(`b${i}`))]
     const edges = [0, 1, 2, 3, 4].map((i): [string, string] => [`b${i}`, `b${i + 1}`])
     expect(await seeds(chain, ['goal text'], edges)).toEqual(['b0', 'b1', 'b2', 'b3'])
     expect(await seeds(Array.from({ length: 30 }, (_, i) => belief(`s${i}`, `s ${i}`, 0.9)), [])).toHaveLength(10)
   })
 
-  it('naming the criterion counts only while the lexical proximity check is on', async () => {
-    expect(await seeds([unsourced('g', 'goal text')], ['goal text'])).toEqual(['g'])
-    delete process.env.HARNESS_LEXICAL_MODE
-    expect(await seeds([unsourced('g', 'goal text')], ['goal text'])).toEqual([])
-  })
 })
 
 describe('reviewer pass findings', () => {
   it('names each uncovered criterion, unless it is semantically covered or not checkable', async () => {
     const wm = () => new WorldModel({ beliefs: [belief('b', 'the report was generated')] })
     expect((await pass({ wm: wm(), criteria: ['report was generated', 'emails were sent'] })).implementer_findings)
+      .toEqual(['Success criterion not covered by any belief: "report was generated"', 'Success criterion not covered by any belief: "emails were sent"'])
+    expect((await pass({ wm: wm(), criteria: ['report was generated', 'emails were sent'], coverage: async (c) => c === 'report was generated' })).implementer_findings)
       .toEqual(['Success criterion not covered by any belief: "emails were sent"'])
     expect((await pass({ wm: wm(), criteria: ['emails were sent'], coverage: async () => true })).implementer_findings).toEqual([])
     expect((await pass({ wm: wm(), criteria: ['emails were sent'], checkable: () => false })).implementer_findings).toEqual([])
@@ -108,17 +96,6 @@ describe('reviewer pass findings', () => {
     expect((await pass({ wm: wm(), fd, adversarial: false })).adversarial_findings).toEqual([])
   })
 
-  it('recomputes feasibility from the abstraction check even for an unchanged task graph', async () => {
-    const diagnostics = new Diagnostics()
-    diagnostics.verification_health.feasibility = 0.9
-    await pass({
-      wm: new WorldModel({ beliefs: [belief('b', 'The deployment module is healthy')] }),
-      tg: new TaskGraph({ tasks: [task('t', 'PENDING', 2)], changed: false }),
-      diagnostics,
-    })
-    expect(diagnostics.verification_health.feasibility).toBe(0)
-  })
-
   it('reopens only finished tasks a finding names, leaving the status change to the caller', async () => {
     const wm = new WorldModel({ beliefs: [belief('b1', 'x', 0.9)], contradictions: [contradiction('HIGH', ['b1'], 'output of T_DONE, T_PENDING and T_FAILED is inconsistent')] })
     const tg = new TaskGraph({ tasks: [task('T_DONE', 'COMPLETE'), task('T_PENDING', 'PENDING'), task('T_FAILED', 'FAILED')] })
@@ -133,9 +110,10 @@ describe('reviewer pass findings', () => {
   })
 
   it('runs contradiction detection on the world model', async () => {
-    const wm = new WorldModel({ beliefs: [belief('p', 'The module is present and available', 0.9), belief('a', 'The module is absent and unavailable', 0.9)] })
+    const wm = new WorldModel({ beliefs: [belief('p', 'config.yaml sets debug=false', 0.9, ['config.yaml'])] })
+    wm.environment_change_log.push({ id: 'change1', description: 'config.yaml edited', affected_paths: ['config.yaml'], timestamp: new Date(Date.now() + 60_000).toISOString() })
     await pass({ wm })
-    expect(wm.contradictions.map((c) => c.type)).toContain('pairwise')
+    expect(wm.contradictions.map((c) => c.type)).toContain('temporal')
   })
 
   it('keeps the highest-severity finding as the verdict, the first of them on a tie', async () => {
@@ -149,9 +127,9 @@ describe('reviewer pass findings', () => {
 })
 
 describe('outputValidation', () => {
-  const violations = (result: unknown, contract: OutputContract, caller = new CallerState(), options?: OutputValidationOptions) => {
+  const violations = (result: unknown, contract: OutputContract, caller = new CallerState()) => {
     try {
-      outputValidation(result, contract, caller, options)
+      outputValidation(result, contract, caller)
       return []
     } catch (error) {
       if (!(error instanceof OutputContractError)) throw error
@@ -171,16 +149,6 @@ describe('outputValidation', () => {
     expect(violations({ ok: false }, contract)).toEqual(['interface_constraints: field "ok" expected true, got false', rule])
     expect(violations('{"a": 1}', new OutputContract({ format: 'json' }))).toEqual([])
     expect(violations('anything', new OutputContract({ format: 'any' }))).toEqual([])
-  })
-
-  it('matches the caller constraints in force now, unless the host judges them or the word match is off', () => {
-    const caller = new CallerState({ current_constraints: ['output must not reference deleted files'] })
-    const result = { summary: 'edited the deleted files in the repo' }
-    expect(violations(result, new OutputContract(), caller))
-      .toEqual(['caller_specific_constraints: constraint violated: "output must not reference deleted files"'])
-    expect(violations(result, new OutputContract(), caller, { skipCallerConstraints: true })).toEqual([])
-    delete process.env.HARNESS_LEXICAL_MODE
-    expect(violations(result, new OutputContract(), caller)).toEqual([])
   })
 
   it('passes when everything holds', () => {

@@ -1,17 +1,9 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { join } from 'node:path'
 import { CLI_VERSION } from './version.js'
 import { extractAssetOnce, seaCacheDir } from './sea-cache.js'
 
 export const MCP_SERVER_FILE_NAME = 'file-tools-mcp-server.mjs'
-
-/**
- * The lexical pattern files file-tools-mcp-server.mjs reads at startup via
- * `join(__dirname, 'lexical/patterns/<name>')` — they have to sit beside the extracted server,
- * so they are embedded as SEA assets (under this same relative key) and extracted with it.
- */
-export const MCP_SERVER_PATTERN_FILES = ['injection-patterns.json', 'fact-markers.json', 'reminder-patterns.json'] as const
 
 export interface SeaModule {
   isSea(): boolean
@@ -44,10 +36,6 @@ export function resolveMcpServerPath(seaOverride?: SeaModule | null, home?: stri
   const sea = seaOverride === undefined ? loadSea() : seaOverride
   if (sea) {
     const dir = seaCacheDir(CLI_VERSION, home)
-    for (const name of MCP_SERVER_PATTERN_FILES) {
-      const key = `lexical/patterns/${name}`
-      extractAssetOnce(join(dir, 'lexical', 'patterns'), name, () => sea.getRawAsset(key))
-    }
     return extractAssetOnce(dir, MCP_SERVER_FILE_NAME, () => sea.getRawAsset(MCP_SERVER_FILE_NAME))
   }
   // Deliberately not `new URL('./file-tools-mcp-server.mjs', import.meta.url)` as a single literal —

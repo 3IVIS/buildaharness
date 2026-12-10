@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import type { AskAnswer, AskQuestion } from '../nodes/escalate.js'
-import { harnessLexicalActive } from '../lexical/lexical-off.js'
 
 /**
  * Q4 (the internal plan) — renders one AskAnswer as a distinct,
@@ -125,38 +124,5 @@ export class CallerState {
   static fromJSON(json: CallerStateData): CallerState {
     const parsed = CallerStateSchema.parse(json)
     return new CallerState(parsed)
-  }
-}
-
-interface BeliefLike {
-  id: string
-  statement: string
-}
-
-interface WorldModelLike {
-  beliefs: BeliefLike[]
-  stale_flags: Record<string, boolean>
-}
-
-/**
- * Matches adapter/harness/caller_state.py's update_success_criteria(): flags beliefs
- * stale (never deletes) when their statement shares no token with any success criterion.
- */
-export function updateSuccessCriteria(callerState: CallerState, worldModel: WorldModelLike): void {
-  if (callerState.success_criteria.length === 0) return
-  // HARNESS_LEXICAL criterion-scope: "no shared word" is a lexical test; off → no belief is flagged stale.
-  if (!harnessLexicalActive('criterion-scope')) return
-
-  const criteriaTokens = new Set<string>()
-  for (const criterion of callerState.success_criteria) {
-    for (const tok of criterion.toLowerCase().split(/\s+/)) criteriaTokens.add(tok)
-  }
-
-  for (const belief of worldModel.beliefs) {
-    const statementTokens = new Set(belief.statement.toLowerCase().split(/\s+/))
-    const overlaps = [...statementTokens].some(t => criteriaTokens.has(t))
-    if (!overlaps) {
-      worldModel.stale_flags[belief.id] = true
-    }
   }
 }

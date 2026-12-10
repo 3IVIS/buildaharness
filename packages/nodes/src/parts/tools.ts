@@ -231,7 +231,7 @@ export const toolParts = [
     modelCalls: '0',
     effects: effects('reversible', ['pending-action files staged for approval', 'the shared reminders file']),
     failure: reports('A throw in a read-only tool is reported to the parent as a failed call and returned as an error; a staging tool returns the error without staging.', []),
-    limits: 'The tool table, descriptions and schemas, the lexical patterns of the reminder guard and everything platform stay in the server.',
+    limits: 'The tool table, descriptions and schemas, everything platform stay in the server.',
     docs: note('Tool server handlers'),
   }),
   part({
@@ -414,19 +414,18 @@ export const toolParts = [
   }),
   part({
     id: 'parts.tool_server_support',
-    description: 'Small checks a stdio tool server runs in its own process: whether a recipient looks like an address, a feature switch read from the environment variables a parent hands down (first set wins; `1`, `true`, `on`, `yes` are on, any other value is off), and the lexical families a parent resolved as off. Plain functions with no imports, so the tool-server entry stays light.',
+    description: 'Small checks a stdio tool server runs in its own process: whether a recipient looks like an address, a feature switch read from the environment variables a parent hands down (first set wins; `1`, `true`, `on`, `yes` are on, any other value is off). Plain functions with no imports, so the tool-server entry stays light.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: '@buildaharness/runtime/tool-server', exports: ['isLikelyEmailAddress', 'switchFromEnv', 'offFamiliesFromEnv'] },
+    implementation: { import: '@buildaharness/runtime/tool-server', exports: ['isLikelyEmailAddress', 'switchFromEnv'] },
     operations: [
       { export: 'isLikelyEmailAddress', description: 'Whether a text looks like an address.', input: obj({ value: str }, ['value']), code: [], output: bool },
       { export: 'switchFromEnv', description: 'A switch from the first variable that is set.', input: obj({ env: obj(), names: list(str), whenUnset: bool }, ['env', 'names', 'whenUnset']), code: [], output: bool },
-      { export: 'offFamiliesFromEnv', description: 'The families a parent resolved as off.', input: obj({ value: str, allFamilies: list(str) }, ['allFamilies']), code: [], output: list(str) },
     ],
     modelCalls: '0',
     effects: effects('none'),
     failure: reports('No failure of its own.', []),
-    limits: 'The names of the variables and the families are the app\'s.',
+    limits: 'The names of the variables are the app\'s.',
     docs: note('Tool server support'),
   }),
 ]

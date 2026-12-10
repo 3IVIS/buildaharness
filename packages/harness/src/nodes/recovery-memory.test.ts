@@ -1,5 +1,5 @@
 // Stall proxies, the strategy ladder, failure-library matching, replanning scope, compression and the step budget.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { StrategyState, type StrategyType } from '../state/strategy-state.js'
 import { FailureDiagnostics, FailureModeLibrary, type MatchResult } from '../state/failure-diagnostics.js'
 import { InMemoryExperienceStore, UnavailableExperienceStore, type ExperienceStore } from '../state/experience-store.js'
@@ -14,16 +14,6 @@ import { cannotMakeProgress, rollbackAndReplan, buildStrategyOrdering, STALL_WIN
 import { resolveControlState } from './resolve-control-state.js'
 import { contextCompression } from './context-compression.js'
 import { HarnessRuntime, BUDGET_WARNING_FLOOR } from '../harness-runtime.js'
-
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
   id, description: `task ${id}`, status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [],
@@ -105,13 +95,6 @@ describe('failure mode library', () => {
     ],
     { E: 0.7 },
   )
-
-  it('returns the entry with the best overlap, with its class, confidence and affinity', () => {
-    expect(library().match(['circular dependency and cycle detected in task graph'])).toEqual({
-      failure_class: 'STRONG', confidence: 1, matched_pattern: 'strong', strategy_affinity: 'BROADER_SEARCH',
-    })
-    expect(library().match(['nothing relevant here'])).toBeNull()
-  })
 
   it('class priors, affinities, the matched pattern and the history survive a checkpoint', () => {
     const matched: MatchResult = { failure_class: 'E', confidence: 0.5, matched_pattern: 'e', strategy_affinity: 'TRACE_EXEC' }

@@ -948,7 +948,7 @@ export class AgentLoop {
         : await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), ctx.onUsage)
       return wrapUntrusted(withInjectionWarning(text, injection))
     }],
-    [['create_reminder', 'list_reminders'], (input, ctx, name) => executeReminderTool(this.reminderStore, name, input, ctx.userMessage)],
+    [['create_reminder', 'list_reminders'], (input, ctx, name) => executeReminderTool(this.reminderStore, name, input)],
     [['recall_memory'], (input) => {
       // Digest text is the assistant's own stored state; the tool wraps it as untrusted itself.
       if (!this.digestReader || !recallToolEnabled()) throw new Error('Tool "recall_memory" called but recall is not enabled')

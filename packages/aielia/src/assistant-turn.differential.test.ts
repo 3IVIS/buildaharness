@@ -304,26 +304,6 @@ describe('turn order differential snapshots', () => {
     snap('plan mode', h)
   })
 
-  it('plan mode: a task can be cancelled by name before the message is classified (lexical task-cancel on)', async () => {
-    const prev = process.env.ASSISTANT_LEXICAL_ON
-    process.env.ASSISTANT_LEXICAL_ON = 'task-cancel'
-    try {
-      const h = harness({
-        options: { planMode: 'gated' },
-        classify: (m) => (m === PLAN_MESSAGE ? { decomposedTasks: TASKS, matchedPlanTemplate: 'project_planning' } : undefined),
-        responses: [planDraft(true), verify(), 'All set.'],
-        streamChunks: ['Working on it.'],
-      })
-      const staged = await h.run(PLAN_MESSAGE, { sessionId: 'plan-session' })
-      await h.run('approve it', { sessionId: 'plan-session', planApprovalId: staged.planApprovalId, planDecision: 'approve' })
-      await h.run('skip the kickoff task', { sessionId: 'plan-session' })
-      snap('plan cancel bypass', h)
-    } finally {
-      if (prev === undefined) delete process.env.ASSISTANT_LEXICAL_ON
-      else process.env.ASSISTANT_LEXICAL_ON = prev
-    }
-  })
-
   it('a stale resume id of each kind ends the turn with the answer that kind gives', async () => {
     const h = harness({ streamChunks: ['Hello.'], tools: true })
     await h.run('Yes.', { approved: true, pendingActionId: 'no-such-action' })

@@ -71,16 +71,6 @@ function generateFromSource(
     }
 
     case 'failure_mode_library': {
-      const symptoms = evidenceStore.observations.map(o => o.obs)
-      const match = failureDiagnostics.failure_mode_library.match(symptoms)
-      if (match) {
-        return [makeSeed(
-          `fml_${match.matched_pattern}${suffix}`,
-          source,
-          `Failure mode match: ${match.failure_class} (confidence ${match.confidence.toFixed(2)})`,
-          match.confidence,
-        )]
-      }
       return [makeSeed(`fml_unknown${suffix}`, source, 'Failure mode: unknown pattern — exploratory', 0.2)]
     }
 

@@ -9,12 +9,12 @@ function fact(overrides: Partial<UserFact>): UserFact {
 
 describe('tierForFact — routing (Phase E / E3)', () => {
   it('routes a durable user_asserted identity statement to identity', () => {
-    const f = fact({ text: 'My name is Priya.', durable: true, source: 'user_asserted' })
+    const f = fact({ text: 'My name is Priya.', durable: true, source: 'user_asserted', category: 'identity' })
     expect(tierForFact(f)).toBe('identity')
   })
 
   it('routes a durable user_asserted preference statement to preference', () => {
-    const f = fact({ text: 'I prefer tea over coffee.', durable: true, source: 'user_asserted' })
+    const f = fact({ text: 'I prefer tea over coffee.', durable: true, source: 'user_asserted', category: 'preference' })
     expect(tierForFact(f)).toBe('preference')
   })
 
@@ -68,9 +68,9 @@ describe('tierForFact — category-first (M8 structural rule shared with the Pyt
     expect(tierForFact(fact({ text: 'Priya', durable: false, category: 'identity' }))).toBe('semantic')
   })
 
-  it('the regexes remain only as a fallback when category is absent (the lexical pass)', () => {
-    expect(tierForFact(fact({ text: 'My name is Priya.', durable: true }))).toBe('identity')
-    expect(tierForFact(fact({ text: 'I prefer tea over coffee.', durable: true }))).toBe('preference')
+  it('a durable fact with no category is semantic: its wording is never read (word fallback removed 2026-12-09)', () => {
+    expect(tierForFact(fact({ text: 'My name is Priya.', durable: true }))).toBe('semantic')
+    expect(tierForFact(fact({ text: 'I prefer tea over coffee.', durable: true }))).toBe('semantic')
   })
 
   it('origin and source rules still run before category', () => {
@@ -102,12 +102,12 @@ describe('isKnowledgeTier — contradiction-detection scope (Phase E)', () => {
 })
 
 describe('migration — old-shape durable facts land in the right tier (Phase 0 mechanism)', () => {
-  it('a pre-source on-disk fact defaults to user_asserted and keeps its durable bit, then routes to identity', () => {
+  it('a pre-source on-disk fact defaults to user_asserted and keeps its durable bit, then, with no category, routes to semantic', () => {
     const onDisk = { text: 'My name is Jordan.', extractedAt: '2026-01-01T00:00:00.000Z', sourceTurn: 'turn:1', durable: true } as UserFact
     const migrated = migrateFact(onDisk)
     expect(migrated.source).toBe('user_asserted')
     expect(migrated.durable).toBe(true)
-    expect(tierForFact(migrated)).toBe('identity')
+    expect(tierForFact(migrated)).toBe('semantic')
   })
 
   it('a pre-source non-durable on-disk fact is not silently demoted, and stays semantic', () => {

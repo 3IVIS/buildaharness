@@ -24,7 +24,7 @@ export const FLOOR_LAYERS = [
 ] as const
 export const ESCALATION_LAYERS = [
   'semantic_contradiction', 'failure_match', 'criterion_coverage', 'change_review', 'injection_detection',
-  'decomposition_reframe', 'model_inferred_facts', 'reviewer_adversarial',
+  'model_inferred_facts', 'reviewer_adversarial',
 ] as const
 /**
  * Layers that ship OFF and exist only when the host turned them on (an `AUDIT_*` flag). Unlike every
@@ -57,7 +57,6 @@ export const LAYER_CLASS: Readonly<Record<Layer, LayerClass>> = {
   criterion_coverage: 'escalation',
   change_review: 'escalation',
   injection_detection: 'escalation',
-  decomposition_reframe: 'escalation',
   model_inferred_facts: 'escalation',
   reviewer_adversarial: 'escalation',
   source_reliability: 'opt_in',
@@ -82,7 +81,6 @@ export const HAS_CHEAP_FORM: Readonly<Record<EscalationLayer, boolean>> = {
   criterion_coverage: true,
   change_review: false,
   injection_detection: false,
-  decomposition_reframe: false,
   model_inferred_facts: false,
   reviewer_adversarial: false,
 }
@@ -144,7 +142,7 @@ export interface PolicyBudget {
  */
 export const DEFAULT_LAYER_PRIORITY: readonly EscalationLayer[] = [
   'injection_detection', 'semantic_contradiction', 'criterion_coverage', 'reviewer_adversarial',
-  'change_review', 'failure_match', 'model_inferred_facts', 'decomposition_reframe',
+  'change_review', 'failure_match', 'model_inferred_facts',
 ]
 
 /** LLM calls a layer draws when it runs at `full`. `cheap`/`off` draw nothing. */
@@ -154,7 +152,6 @@ export const LAYER_CALL_COST: Readonly<Record<EscalationLayer, number>> = {
   criterion_coverage: 1,
   change_review: 1,
   injection_detection: 1,
-  decomposition_reframe: 1,
   model_inferred_facts: 1,
   reviewer_adversarial: 1,
 }
