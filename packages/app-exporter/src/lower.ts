@@ -2,7 +2,7 @@
 // `parts.judge_batch` becomes select (code), map_nodes over the batches (judge: model, generated; record: code) and report (code),
 // and an action with a decision becomes two flows, plan_* and apply_*. Approval never sits inside a flow that also asks a model: the
 // apply flow has no model, so a repeated run cannot change what was shown.
-import type { AppDesign, DesignAction } from '@buildaharness/flow-spec/design'
+import type { AppDesign, DesignAction, DesignCustomAction } from '@buildaharness/flow-spec/design'
 import { stepIds, type StepsDesign } from './lib/steps-lib.js'
 import { reportKey } from './plan.js'
 import type { Issue } from './errors.js'
@@ -27,6 +27,37 @@ function freshKey(taken: Set<string>, base: string): string {
   while (taken.has(key)) key += '_'
   taken.add(key)
   return key
+}
+
+/** A custom action that names a function (`fn`): input, the one code step that calls it, output. The step reads its input from the state the input node fills and writes each output key back under its own name. */
+export function lowerCustomAction(name: string, action: DesignCustomAction, design: AppDesign, steps: StepsDesign): LoweredFlow[] {
+  const id = flowName(name)
+  const props = { ...(action.input.properties as Record<string, unknown>), ...(action.output.properties as Record<string, unknown>) }
+  const keys = (o: DesignCustomAction['input']): string[] => Object.keys(o.properties)
+  const spec: Json = {
+    spec_version: '1.0.0',
+    id: id.replace(/_/g, '-'),
+    name: id,
+    model_defaults: { model: design.model?.export_model ?? 'gpt-5-mini' },
+    state_schema: { type: 'object', properties: Object.fromEntries(Object.entries(props).map(([k, p]) => [k, { type: (p as { type: string }).type === 'integer' ? 'number' : (p as { type: string }).type }])) },
+    nodes: [
+      { id: 'start', type: 'input', output_schema: { type: 'object', properties: Object.fromEntries(Object.entries(action.input.properties as Record<string, { type: string }>).map(([k, p]) => [k, { type: p.type === 'integer' ? 'number' : p.type }])) } },
+      {
+        id: 'run',
+        type: 'registered_node',
+        node_id: stepIds.custom(steps.appId, name),
+        node_version: 1,
+        input_map: Object.fromEntries(keys(action.input).map((k) => [k, `$.state.${k}`])),
+        output_map: Object.fromEntries(keys(action.output).map((k) => [k, k])),
+      },
+      { id: 'done', type: 'output' },
+    ],
+    edges: [
+      { type: 'direct', from: 'start', to: 'run' },
+      { type: 'direct', from: 'run', to: 'done' },
+    ],
+  }
+  return [{ name: id, action: name, role: 'action', spec }]
 }
 
 /** Lowers one action. Returns one flow, or the plan and apply flows of an action with a decision. */

@@ -1,6 +1,7 @@
 // An action the design declares `custom_actions`: the body is written by hand. The generator writes a stub that typechecks, is wired
 // into the app and the command line like any action, and fails with a clear message until the person writes it. The file is theirs:
 // the generator writes it once, into a new project, and never again (it never overwrites anything).
+import { posix } from 'node:path'
 import type { AppDesign, DesignCustomAction } from '@buildaharness/flow-spec/design'
 import { wiresTexts } from './emit-write-parts.js'
 import { COMMENT_LINE, EMPTY_LINES, VERSION_LINE } from './outcome-strings.js'
@@ -39,6 +40,22 @@ const BODIES: Record<NonNullable<DesignCustomAction['body']>, { lines: string[];
   text_section_undo: { what: 'Put one section back to its wording in the newest earlier version that read differently, as a new version of the whole text. With no earlier wording the answer is version 0 and nothing changes.', lines: [...SECTION_WORDING, 'const now = headingOf(bundle.markdown)', "if (!now) throw new AppActionError(`There is no section \"${input.heading}\".`)", 'const current = bundle.markdown.slice(now.start, now.end)', 'let earlier: string | undefined', 'for (let i = bundle.snapshots.length - 1; i >= 0 && earlier === undefined; i--) {', '  const text = wording(bundle.snapshots[i]!.markdown)', '  if (text !== undefined && text !== current.trim()) earlier = text', '}', 'if (earlier === undefined) return { version: 0 }', 'await deps.texts.updateText(input.article, bundle.markdown.slice(0, now.start) + earlier + current.slice(current.trimEnd().length) + bundle.markdown.slice(now.end))', 'await deps.texts.saveVersion(input.article, `Section restored: ${input.heading}`)', 'return { version: (await deps.texts.get(input.article)).snapshots.length }'] },
 }
 
+/** The import of an app module from a file of `src/actions/`. */
+export const customModuleImport = (path: string): string => {
+  const rel = posix.relative('src/actions', path).replace(/\.ts$/, '.js')
+  return rel.startsWith('.') ? rel : `./${rel}`
+}
+
+/** The TypeScript types of what a custom action takes and gives, as the design declares them. */
+export function customIo(action: DesignCustomAction): { input: string; output: string } {
+  const of = (o: DesignCustomAction['input']): string => {
+    const required = new Set(o.required ?? [])
+    const fields = Object.entries(o.properties as Record<string, Scalar>).map(([k, p]) => `${prop(k)}${required.has(k) ? '' : '?'}: ${tsOf(p)}`)
+    return `{ ${fields.join('; ')} }`.replace('{  }', '{}')
+  }
+  return { input: of(action.input), output: of(action.output) }
+}
+
 export function compileCustom(name: string, action: DesignCustomAction, header: string, d?: AppDesign): ActionCode {
   const Pascal = pascal(name)
   const inputs = action.input.properties as Record<string, Scalar & { description?: string }>
@@ -74,6 +91,14 @@ export function compileCustom(name: string, action: DesignCustomAction, header: 
         code.block('async run(input) {', () => code.push(...body.lines.map((l) => l.replaceAll('input.article', `input.${d?.texts?.name ?? 'article'}`))), '},')
       })
     })
+  } else if (action.fn) {
+    code.push(`/** ${oneLine(action.description)} Runs \`${action.fn.export}\` of the module "${action.fn.module}" (custom_actions.${name}.fn). */`)
+    code.block(`export function ${camel(name)}(_deps: ${Pascal}Deps): ActionSpec<z.infer<typeof Input>, ${Pascal}Result> {`, () => {
+      code.block('return {', () => {
+        code.push('input: Input,', `stop: ${str(stop)},`, 'takesMessages: false,')
+        code.block('async run(input) {', () => code.push(`return await ${action.fn!.export}(input)`), '},')
+      })
+    })
   } else {
   code.push(
     `/** ${oneLine(action.description)} */`,
@@ -92,6 +117,7 @@ export function compileCustom(name: string, action: DesignCustomAction, header: 
   }
 
   const candidates: ImportCandidate[] = [
+    ...(action.fn && d?.app_modules?.[action.fn.module] ? [{ module: customModuleImport(d.app_modules[action.fn.module]!.path), name: action.fn.export }] : []),
     { module: 'zod', name: 'z' },
     { module: '@buildaharness/runtime', name: 'ActionSpec', type: true },
     { module: '@buildaharness/runtime', name: 'AppActionError' },

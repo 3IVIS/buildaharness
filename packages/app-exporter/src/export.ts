@@ -6,11 +6,11 @@ import { buildManifest, createRegistry } from '@buildaharness/nodes'
 import { validateDesign, validateDesignShape, type AppDesign, type PartCatalogue, type ValidateOptions } from '@buildaharness/flow-spec/design'
 import { loadPartCatalogue } from './catalogue.js'
 import { ExportError, type Issue } from './errors.js'
-import { lowerAction, type LoweredFlow } from './lower.js'
+import { lowerAction, lowerCustomAction, type LoweredFlow } from './lower.js'
 import { planSteps, refusedKeys } from './plan.js'
 import { createSteps } from './lib/steps-lib.js'
 import { STEPS_LIB_SOURCE } from './lib-source.generated.js'
-import { hostFile, mastraPackageFile, mastraStepsFile, readmeFile, stepsFile, stepExportName } from './emit.js'
+import { hostFile, modulePath, mastraPackageFile, mastraStepsFile, readmeFile, stepsFile, stepExportName } from './emit.js'
 import { EXPORT_RUNTIMES, EXPORTER_VERSION, MASTRA_STEPS_MODULE, type ExportRuntime } from './version.js'
 
 export interface ExportFile {
@@ -25,6 +25,11 @@ export interface ExportOptions {
   only?: readonly string[]
   /** The part descriptions to check the design against. Default: the ones shipped in `@buildaharness/nodes`, with this exporter's support laid over them. */
   catalogue?: PartCatalogue
+  /**
+   * The source of each app module a custom action's `fn` calls, by the module's path in the app project (`src/app/tidy.ts`). The export
+   * copies it to host/modules/; a module that is not given is refused. Only that file is copied: it may import packages, not other files of the app.
+   */
+  modules?: Record<string, string>
 }
 
 export interface ExportedFlow {
@@ -69,7 +74,7 @@ function forSelection(issues: readonly Issue[], design: AppDesign, selected: Rea
     if (dec?.operation === 'undo') decisions.add(dec.of)
   }
   return issues.filter((i) => {
-    const action = /^actions\.([^.[]+)/.exec(i.path)?.[1]
+    const action = /^(?:actions|custom_actions)\.([^.[]+)/.exec(i.path)?.[1]
     if (action !== undefined && all.includes(action)) return selected.has(action)
     const decision = /^decisions\.([^.[]+)/.exec(i.path)?.[1]
     return decision === undefined || decisions.has(decision)
@@ -86,7 +91,10 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
   // `exportTo` is the validator's name for it; `exportTargets` is the name the design notes use, so both are given.
   const checked = validateDesign(raw, catalogue, { exportTo: [runtime], exportTargets: [runtime] } as ValidateOptions)
   const own = refusedKeys(raw)
-  const all = Object.keys(((raw as { actions?: object } | null)?.actions) ?? {})
+  const rawDesign = (raw ?? {}) as { actions?: object; custom_actions?: Record<string, { fn?: unknown } | null> }
+  // an action is a flow of the design or a custom action that names a function; a custom action without one is refused by the validator
+  const customNames = Object.entries(rawDesign.custom_actions ?? {}).filter(([, a]) => a && typeof a === 'object' && a.fn !== undefined).map(([n]) => n)
+  const all = [...Object.keys(rawDesign.actions ?? {}), ...customNames]
 
   const only = options.only?.length ? [...new Set(options.only)] : undefined
   if (only) {
@@ -108,6 +116,12 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
   const leftOut = all.filter((n) => !selected.has(n))
 
   const planned = planSteps(d)
+  if (planned.steps.custom) {
+    // a custom action that is left out brings neither its step nor its module
+    const kept = Object.fromEntries(Object.entries(planned.steps.custom).filter(([n]) => selected.has(n)))
+    if (Object.keys(kept).length) planned.steps.custom = kept
+    else delete planned.steps.custom
+  }
   const issues: Issue[] = [...(checked.ok ? own : []), ...forSelection(planned.issues, d, selected, all)]
   const warnings = [...planned.warnings]
   if (d.exports && !d.exports.includes(runtime)) warnings.push(`The design lists exports ${JSON.stringify(d.exports)}, which does not include ${runtime}.`)
@@ -115,7 +129,17 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
   const flows: LoweredFlow[] = []
   for (const name of all) {
     if (!selected.has(name)) continue
-    flows.push(...lowerAction(name, d.actions[name]!, d, planned.steps, issues))
+    const custom = d.custom_actions?.[name]
+    if (custom?.fn) flows.push(...lowerCustomAction(name, custom, d, planned.steps))
+    else flows.push(...lowerAction(name, d.actions[name]!, d, planned.steps, issues))
+  }
+  // the modules the custom steps call: their source is copied, and a module without one cannot be exported
+  const modulesUsed = [...new Set(Object.values(planned.steps.custom ?? {}).map((c) => c.module))]
+  for (const path of modulesUsed) {
+    if (options.modules?.[path] === undefined) {
+      const caller = Object.entries(d.custom_actions ?? {}).find(([n, a]) => a.fn && planned.steps.custom?.[n]?.module === path)?.[0]
+      if (caller === undefined || selected.has(caller)) issues.push({ path: `custom_actions.${caller}.fn.module`, message: `the source of ${path} is not given: pass it as \`modules\` ({ "${path}": source }), or run the command line from the app project (it reads the file beside the design)` })
+    }
   }
   const seen = new Map<string, string>()
   for (const f of flows) {
@@ -170,6 +194,7 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
   files.push({ path: `design/${id}.app.json`, content: designText })
   files.push({ path: 'manifest.json', content: json(manifest) })
   files.push({ path: 'host/steps-lib.ts', content: STEPS_LIB_SOURCE })
+  for (const path of modulesUsed) if (options.modules?.[path] !== undefined) files.push({ path: `host/${modulePath(path)}`, content: options.modules[path]! })
   files.push({ path: 'host/steps.ts', content: stepsFile(planned.steps, id) })
   if (runtime === 'mastra') {
     files.push({ path: 'host/mastra-steps.ts', content: mastraStepsFile(codeStepIds(manifest).map((id) => ({ id, name: stepExportName(id) }))) })

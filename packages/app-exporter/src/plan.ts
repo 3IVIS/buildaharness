@@ -1,6 +1,6 @@
 // What the steps of an export are configured with, read from a validated design, and the refusals that are the exporter's own.
 import type { AppDesign } from '@buildaharness/flow-spec/design'
-import type { EntryProperty, StepsDesign, StepsJudgement, StepsMove, StepsPort, StepsReport, StepsUndo } from './lib/steps-lib.js'
+import type { EntryProperty, StepsCustom, StepsCustomProperty, StepsDesign, StepsJudgement, StepsMove, StepsPort, StepsReport, StepsUndo } from './lib/steps-lib.js'
 import type { Issue } from './errors.js'
 
 /** Used when a judgement does not say; an export needs a limit. Said in the README. */
@@ -166,11 +166,20 @@ export function planSteps(d: AppDesign): StepsPlan {
     }
   }
 
+  // a custom action that names a function of an app module becomes one code step; the module's file is copied into the export
+  const custom: Record<string, StepsCustom> = {}
+  for (const [name, a] of Object.entries(d.custom_actions ?? {})) {
+    const mod = a.fn ? d.app_modules?.[a.fn.module] : undefined
+    if (!a.fn || !mod) continue
+    const side = (o: typeof a.input): StepsCustom['input'] => ({ properties: structuredClone(o.properties) as unknown as Record<string, StepsCustomProperty>, required: [...(o.required ?? [])] })
+    custom[name] = { description: a.description, module: mod.path, export: a.fn.export, effect: a.effect ?? 'irreversible', input: side(a.input), output: side(a.output) }
+  }
+
   // `partial` for every framework the exporter writes, so a flow lowered for one compiles for another from the same manifest.
   const support: StepsDesign['support'] = { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' }
 
   return {
-    steps: { appId: d.identity.id, dataEnv: `${d.identity.envPrefix}_DATA_DIR`, ports, judgements, decisions, ...(Object.keys(reports).length ? { reports } : {}), support },
+    steps: { appId: d.identity.id, dataEnv: `${d.identity.envPrefix}_DATA_DIR`, ports, judgements, decisions, ...(Object.keys(reports).length ? { reports } : {}), ...(Object.keys(custom).length ? { custom } : {}), support },
     warnings,
     issues,
   }
