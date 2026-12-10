@@ -1873,7 +1873,7 @@ describe('audit fixes: command lookup, picked next steps, closed input, reset sa
 
 describe('/email over the sample mailbox', () => {
   it('drives review, to-do and a staged reply that is not sent, and refuses an unknown subcommand', async () => {
-    const { cli } = await setupCli()
+    const { cli } = await setupCli({ askSelect: vi.fn().mockResolvedValue('n') })
     const lines = captureOutput()
 
     await cli.dispatchLine('/email review')
@@ -1887,5 +1887,44 @@ describe('/email over the sample mailbox', () => {
     expect(out).toMatch(/Do now|Schedule|Quick answers|Can wait/i)
     expect(out).toContain('Draft staged. Nothing is sent until you approve')
     expect(out).toContain('Unknown /email subcommand')
+  })
+})
+
+describe('/email reply asks for approval like any staged action', () => {
+  const run = async (overrides: Partial<RunCliOptions>) => {
+    const { cli } = await setupCli(overrides)
+    const lines = captureOutput()
+    await cli.dispatchLine('/email review')
+    await cli.dispatchLine('/email reply')
+    return lines.join('\n')
+  }
+
+  it('shows the proposal, then asks yes or no only, and a yes sends in the sample mailbox', async () => {
+    let shownAtQuestion = ''
+    const lines: string[] = []
+    const askSelect = vi.fn(async () => { shownAtQuestion = lines.join('\n'); return 'y' })
+    const { cli } = await setupCli({ askSelect })
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')) })
+    await cli.dispatchLine('/email review')
+    await cli.dispatchLine('/email reply')
+
+    expect(askSelect).toHaveBeenCalledWith('Send this email?', [{ key: 'y', label: 'Yes' }, { key: 'n', label: 'No' }])
+    expect(shownAtQuestion).toContain('[needs approval — send email]')
+    expect(shownAtQuestion).toContain('  To: ')
+    expect(shownAtQuestion).toContain('  Subject: ')
+    expect(lines.join('\n')).not.toContain('fingerprint')
+    expect(lines.join('\n')).toContain('sample mailbox only')
+  })
+
+  it.each(['n', '', 'a'])('sends nothing on the answer %j', async (key) => {
+    const out = await run({ askSelect: vi.fn().mockResolvedValue(key) })
+    expect(out).toContain('Not sent')
+    expect(out).not.toContain('Message sent')
+  })
+
+  it('declines by itself in non-interactive mode', async () => {
+    const out = await run({ nonInteractiveApprovalMode: 'decline' })
+    expect(out).toContain('Not sent')
+    expect(out).not.toContain('Message sent')
   })
 })

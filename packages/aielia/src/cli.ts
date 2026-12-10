@@ -24,6 +24,8 @@ import {
   type ILLMClient,
   type TokenUsage,
   type FsBackend,
+  approvalChoices,
+  approvalOutcome,
 } from '@buildaharness/runtime'
 import type { AskResponse } from '@buildaharness/harness'
 import { parseProjectCommand } from './project-command.js'
@@ -617,7 +619,13 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     const command = parseEmailCommand(args)
     if (command.kind !== 'run') return `\n${formatEmailCommand(command, true).join('\n')}\n`
     offlineEmail ??= new OfflineEmailSession()
-    return `\n(sample mailbox)\n${(await offlineEmail.run(args)).join('\n')}\n`
+    // A staged reply asks the same yes/no as any staged action. Never rememberable: each message is its own approval.
+    const lines = await offlineEmail.runWithApproval(args, async (proposal) => {
+      const { kindLabel, promptText } = approvalLabels('email')
+      printSafe(`\n(sample mailbox)\n[needs approval — ${kindLabel}] ${proposal.join('\n')}`)
+      return approvalOutcome(await askSelect(promptText, approvalChoices(APPROVAL_OPTIONS, false)), false).confirmed
+    })
+    return `\n(sample mailbox)\n${lines.join('\n')}\n`
   }
 
   // The slash commands (runtime `parts/cli-handlers`): the routes, the order of reads and the wording. This supplies the assistant (read live,
