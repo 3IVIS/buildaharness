@@ -510,7 +510,7 @@ Thin Hono server that issues short-lived (1-hour) JWTs and forwards LLM requests
 - [qdrant.md](./qdrant.md) — Qdrant vector store setup, seeding, and production deployment
 - [plan-visualization.md](./plan-visualization.md) — the read-only plan graph view (`/plan graph`, chat-ui drawer)
 - [threat-model.md](./threat-model.md) — trust boundaries and mitigations
-- [harness_benchmark_report.md](./harness_benchmark_report.md) and `layer_value_map.json` — what each layer is measured to add
+- `layer_value_map.json` — what each layer is measured to add ([harness_benchmark_report.md](./harness_benchmark_report.md) is the historical Python measurement)
 - `packages/aielia/README.md` — the assistant's install, commands, configuration and settings
 - `packages/chat-ui/README.md` — the browser app, Write, and the browser end-to-end suite
 - `packages/desktop/README.md` — the Tauri shell

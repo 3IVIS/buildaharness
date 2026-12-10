@@ -909,7 +909,7 @@ ignored. Untrusted content (web results, shell output) is always wrapped in the 
 (`AUDIT_LLM_INJECTION_DETECT`, default on) judges every tool output. What the lexical families used to do, and what happens now: facts come only from
 the classifier; `create_reminder` always creates; "skip that step" and "cancel the plan" are read by the classifier or done with `/new` and the
 approval buttons; plan templates are chosen by the classifier; the single-task reframe call is gone; a batch dead end is only the search tool's own
-"No results found." The harness package keeps its own default-off lexical checks (see its README).
+"No results found." The harness package holds none either (see its README).
 
 ## REPL commands
 

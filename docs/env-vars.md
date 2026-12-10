@@ -249,7 +249,7 @@ Aielia reads its own variables, separate from the Docker stack. In the CLI they 
 | `HARNESS_ASK_QUESTION` | `disabled` | Global ask-question switch for the harness library. |
 | `AUDIT_*` | per flag | Per-feature escape hatches read in one place each (for example `AUDIT_SEMANTIC_CONSTRAINT_CHECK`, `AUDIT_RETRY_SYSTEM_ERRORS`, `AUDIT_MEMORY_BUDGETED_RENDER`, `AUDIT_MEMORY_WRITE_GATE`, `AUDIT_EPISODIC_DIGEST`, `AUDIT_RECALL_TOOL`); `=0`/`off` restores the old behaviour. Users normally change the layer-related ones via `/layers` or Settings rather than by hand. |
 
-The `claude-cli` backend also passes `TOOL_GATE_PORT`, `WORKSPACE_ROOT`, `REMINDERS_FILE`, `ENABLE_SHELL_TOOLS`, `ENABLE_EMAIL_TOOL`, `ENABLE_RECALL_TOOL` and `ASSISTANT_LEXICAL_RESOLVED_OFF` to its MCP file-tools subprocess; these are internal and are set by Aielia, not by you.
+The `claude-cli` backend also passes `TOOL_GATE_PORT`, `WORKSPACE_ROOT`, `REMINDERS_FILE`, `ENABLE_SHELL_TOOLS`, `ENABLE_EMAIL_TOOL` and `ENABLE_RECALL_TOOL` to its MCP file-tools subprocess; these are internal and are set by Aielia, not by you.
 
 ---
 
