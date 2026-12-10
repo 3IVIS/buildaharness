@@ -149,7 +149,7 @@ function renderMessage(m: Message, folders: Folder[], deps: RunDeps, fields: Mai
 async function search(args: Record<string, unknown>, folders: Folder[], deps: RunDeps, gate: ReadToolGate): Promise<MailToolResult> {
   const str = (k: string): string | undefined => (typeof args[k] === 'string' && (args[k] as string).trim() ? (args[k] as string).trim() : undefined)
   const folderArg = str('folder')
-  const folder = folderArg ? folders.find((f) => f.id === folderArg || f.name.toLowerCase() === folderArg.toLowerCase()) : undefined
+  const folder = folderArg ? folders.find((f) => !folderExcluded(deps.account.excludedFolders, f) && (f.id === folderArg || f.name.toLowerCase() === folderArg.toLowerCase())) : undefined
   if (folderArg && !folder) return fail(gate, `No folder named "${folderArg}".`)
   const limit = Math.min(50, Math.max(1, Math.floor(Number(args.limit) || deps.searchLimit || 20)))
   const scopeArg = str('scope')
@@ -278,7 +278,7 @@ async function count(args: Record<string, unknown>, folders: Folder[], deps: Run
   const groupBy = (str('groupBy') ?? 'none') as GroupBy
   if (!GROUPS.includes(groupBy)) return fail(gate, `Unknown groupBy "${groupBy}". Use none, sender, domain, folder or month.`)
   const folderArg = str('folder')
-  const folder = folderArg ? folders.find((f) => f.id === folderArg || f.name.toLowerCase() === folderArg.toLowerCase()) : undefined
+  const folder = folderArg ? folders.find((f) => !folderExcluded(deps.account.excludedFolders, f) && (f.id === folderArg || f.name.toLowerCase() === folderArg.toLowerCase())) : undefined
   if (folderArg && !folder) return fail(gate, `No folder named "${folderArg}".`)
   const needle = str('text')?.toLowerCase()
   const from = str('from')?.toLowerCase()

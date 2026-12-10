@@ -128,10 +128,10 @@ interface Decision { folder: Folder | undefined; newName?: string; reason: strin
 const EntrySchema = z.object({ threadId: z.string(), folder: z.unknown(), isNew: z.unknown(), reason: z.unknown() })
 
 /** One entry as a decision, checked against the real folders. */
-function decide({ folder, isNew, reason }: z.infer<typeof EntrySchema>, folders: readonly Folder[]): Decision {
+function decide({ folder, isNew, reason }: z.infer<typeof EntrySchema>, folders: readonly Folder[], excluded: (f: Folder) => boolean = () => false): Decision {
   const why = typeof reason === 'string' && reason.trim() ? clip(reason.trim(), 160) : 'Fits this folder.'
   if (typeof folder !== 'string' || !folder.trim()) return { folder: undefined, reason: why }
-  const existing = folders.find((f) => DESTINATION_KINDS.has(f.kind) && f.name.toLowerCase() === folder.trim().toLowerCase())
+  const existing = folders.find((f) => DESTINATION_KINDS.has(f.kind) && !excluded(f) && f.name.toLowerCase() === folder.trim().toLowerCase())
   if (existing) return { folder: existing, reason: why }
   // A name that matches a folder the model may not use (Trash, Junk, Sent, Drafts, Inbox) is dropped, not made into a "new" folder.
   if (folders.some((f) => f.name.toLowerCase() === folder.trim().toLowerCase())) return { folder: undefined, reason: why }
@@ -157,7 +157,7 @@ export async function suggestFiling(
 ): Promise<FilingView> {
   const view: FilingView = {
     windowDays, threads: items.length, informative: 0, needAction: 0, undecided: 0, undecidedRows: [], groups: [], failedCalls: 0,
-    destinations: deps.folders.filter((f) => DESTINATION_KINDS.has(f.kind)).map((f) => ({ id: f.id, name: f.name })),
+    destinations: deps.folders.filter((f) => DESTINATION_KINDS.has(f.kind) && !folderExcluded(deps.account.excludedFolders, f)).map((f) => ({ id: f.id, name: f.name })),
   }
   const undecide = (item: TriageThread, reason: string): void => {
     const last = item.messages[item.messages.length - 1]
@@ -186,7 +186,7 @@ export async function suggestFiling(
     listKey: 'filing',
     entry: EntrySchema,
     entryId: (e) => e.threadId,
-    toRecord: (e) => decide(e, deps.folders),
+    toRecord: (e) => decide(e, deps.folders, (f) => folderExcluded(deps.account.excludedFolders, f)),
   }
   const place = async (b: Sendable): Promise<void> => {
     const d = (await decisions.get(b.item.thread.id))?.record

@@ -65,6 +65,24 @@ describe('suggestFiling', () => {
   })
 })
 
+describe('suggestFiling with an excluded folder', () => {
+  const secret = folder('sec', 'Divorce lawyer', 'custom')
+  const all = [...folders, secret]
+  const items = [{ thread: { id: 't1', subject: 'Receipt', lastMessageAt: '2026-11-01T00:00:00.000Z' }, messages: [msg('1', 't1')] }] as never
+  const account = { aieliaMayRead: true, excludedFolders: ['Divorce lawyer'], excludedSenders: [], address: 'me@x.com' }
+  it('does not offer, name or accept the excluded folder', async () => {
+    const seen: string[] = []
+    const v = await suggestFiling(items, async () => tri({ threadId: 't1' }), {
+      account, folders: all, all: [],
+      model: async (_s, user) => { seen.push(user); return JSON.stringify({ filing: [{ threadId: 't1', folder: 'Divorce lawyer', reason: 'guess' }] }) },
+    }, 30)
+    expect(seen.join('\n')).not.toContain('Divorce')
+    expect(JSON.stringify(v)).not.toContain('Divorce')
+    expect(v.groups).toEqual([])
+    expect(v.undecided).toBe(1)
+  })
+})
+
 describe('folderHints', () => {
   it('does not call a folder empty when its mail is simply not loaded', async () => {
     const { folderHints } = await import('./filing-suggestions.js')

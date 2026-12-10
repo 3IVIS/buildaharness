@@ -40,6 +40,21 @@ describe('tool set', () => {
   })
 })
 
+describe('an excluded folder', () => {
+  it('cannot be named as a move target: it answers as a folder that does not exist', async () => {
+    const { d, p, c } = await setup()
+    const hidden = (await p.listFolders()).find((f) => f.kind === 'custom')!
+    d.account.excludedFolders = [hidden.name]
+    const [id] = await inbox(c, 1)
+    for (const tool of ['mail_move', 'mail_label']) for (const ref of [hidden.name, hidden.id]) {
+      const r = await runMailOrganiseTool(tool, { messageIds: [id], folder: ref }, d)
+      expect(r.status, `${tool} ${ref}`).toBe('error')
+      expect(r.text).toBe(`No folder "${ref}".`)
+    }
+    expect((await p.getMessage(id!)).folderIds).toEqual(['fld-inbox'])
+  })
+})
+
 describe('one message', () => {
   it('runs at once, reports an action id, and undo restores exactly', async () => {
     const { d, p, c } = await setup()
