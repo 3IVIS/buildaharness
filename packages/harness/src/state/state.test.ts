@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   WorldModel, type Belief, type Contradiction,
 } from './world-model.js'
@@ -10,18 +10,6 @@ import { MemoryState } from './memory-state.js'
 import { StrategyState, DEFAULT_STRATEGY_ORDER } from './strategy-state.js'
 import { HypothesisSet } from './hypothesis-set.js'
 import { FailureModeLibrary } from './failure-diagnostics.js'
-
-// These tests exercise the harness's lexical checks, which are off by default (lexical/lexical-off.ts),
-// so this file switches them on.
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 describe('WorldModel', () => {
   it('full toJSON/fromJSON round-trip preserves all fields including contradictions and completeness_flags', () => {
@@ -289,28 +277,5 @@ describe('FailureModeLibrary', () => {
     const library = new FailureModeLibrary()
     expect(library.getEntries()).toEqual([])
   })
-
-  it('match() uses substring containment, not exact equality — a paraphrase sharing no contiguous phrase with the curated symptom still finds nothing (the gap semanticFailureMatcher is layered on top to close)', () => {
-    const library = new FailureModeLibrary([
-      { id: 'fm1', failure_class: 'timeout', symptoms: ['request timed out'], pattern_description: 'x' },
-    ])
-    expect(library.match(['the request took too long and timed out eventually'])).toBeNull()
-    expect(library.match(['request timed out'])).not.toBeNull()
-  })
-
-  it('match() finds a curated short phrase inside a longer free-text observation (e.g. a raw error message), case-insensitively', () => {
-    const library = new FailureModeLibrary([
-      { id: 'e1', failure_class: 'TIMEOUT', symptoms: ['request timed out'], pattern_description: 'x' },
-    ])
-    const result = library.match(['Tool execution failed: Error: request timed out after 30000ms'])
-    expect(result).not.toBeNull()
-    expect(result?.failure_class).toBe('TIMEOUT')
-  })
-
-  it('match() returns null when the observation shares no curated phrase with any entry', () => {
-    const library = new FailureModeLibrary([
-      { id: 'e1', failure_class: 'TIMEOUT', symptoms: ['request timed out'], pattern_description: 'x' },
-    ])
-    expect(library.match(['Tool execution failed: Error: permission denied writing to /etc/hosts'])).toBeNull()
-  })
 })
+

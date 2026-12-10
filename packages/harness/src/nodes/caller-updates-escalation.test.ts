@@ -1,5 +1,5 @@
 // Caller updates arriving mid-run, constraint propagation and what an escalation hands to a human.
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { WorldModel } from '../state/world-model.js'
 import { CallerState } from '../state/caller-state.js'
 import { TaskGraph, type Task } from '../state/task-graph.js'
@@ -14,16 +14,6 @@ import {
 } from './check-caller-updates.js'
 import { escalate, EscalationHalt, makeSurfaceBlocker } from './escalate.js'
 import { HarnessRuntime } from '../harness-runtime.js'
-
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 const task = (id: string, description: string): Task => ({
   id, description, status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [], abstraction_level: 0, assigned_strategy: null,
@@ -47,23 +37,17 @@ describe('caller updates', () => {
     expect(caller.clarification_history).toEqual([])
   })
 
-  it('a narrowed scope arriving through the channel blocks the task outside it', async () => {
+  it('a narrowed scope arriving through the channel updates the output contract; no word match blocks tasks', async () => {
     const caller = new CallerState({ current_constraints: ['original'], success_criteria: ['migrate database schema'] })
     const ctx = context(task('t1', 'migrate database schema'), task('t2', 'update frontend javascript ui'))
     const result = await checkCallerUpdates(
       caller, once({ current_constraints: ['only database work'], success_criteria: ['migrate database schema'] }), ctx,
     )
     expect(result).toBe('RESTART_ITERATION')
-    expect(shape(ctx)).toEqual([['t1', 'PENDING', undefined], ['t2', 'BLOCKED', 'scope_eliminated']])
+    expect(shape(ctx)).toEqual([['t1', 'PENDING', undefined], ['t2', 'PENDING', undefined]])
     expect(ctx.outputContract?.caller_specific_constraints).toEqual(['only database work'])
     expect(ctx.worldModel.generation_id).toBeGreaterThan(0)
     expect(caller.constraints_changed).toBe(false)
-  })
-
-  it('an added criterion adds a pending task and leaves the covered one alone', () => {
-    const ctx = context(task('t1', 'fix login bug'))
-    applyConstraintChangePropagation(new CallerState({ success_criteria: ['fix login bug', 'add export feature'] }), ctx)
-    expect(ctx.taskGraph.tasks.map((t) => [t.description, t.status])).toEqual([['fix login bug', 'PENDING'], ['add export feature', 'PENDING']])
   })
 
   it('the channel path and a direct propagation end in the same task graph and output contract', async () => {

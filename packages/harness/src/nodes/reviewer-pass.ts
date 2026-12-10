@@ -5,11 +5,9 @@ import type { Diagnostics } from '../state/diagnostics.js'
 import type { FailureDiagnostics } from '../state/failure-diagnostics.js'
 import { propagateBeliefs } from './update-world-model.js'
 import { detectContradictions } from './detect-contradictions.js'
-import { harnessLexicalActive } from '../lexical/lexical-off.js'
 import { generateUpdateHypotheses } from './generate-update-hypotheses.js'
 import type { EvidenceStore } from '../state/evidence-store.js'
 import { MemoryState } from '../state/memory-state.js'
-import { checkAbstractionAlignment } from './update-diagnostics.js'
 
 const ADVERSARIAL_PROXIMITY_THRESHOLD = 0.5
 const ADVERSARIAL_MAX_SEEDS = 10
@@ -102,17 +100,7 @@ function seedAdversarialPrior(
   beliefDepGraph: BeliefDepGraph,
   maxSeeds: number,
 ): Belief[] {
-  // Find beliefs whose content references the success criteria (proximity by content)
-  const criteriaSet = new Set(successCriteria.map(c => c.toLowerCase()))
-
   function causalProximity(belief: Belief): number {
-    const text = belief.statement.toLowerCase()
-    // Direct match → high proximity (a substring match; HARNESS_LEXICAL criterion-proximity)
-    if (harnessLexicalActive('criterion-proximity')) {
-      for (const criterion of criteriaSet) {
-        if (text.includes(criterion)) return 1.0
-      }
-    }
     // Derived from observations that reference success criteria
     if (belief.derived_from.length > 0) return 0.6
     return 0.1
@@ -180,15 +168,10 @@ async function implementerLens(
   // "Did I do what I intended?" — check beliefs cover success criteria
   for (const criterion of successCriteria) {
     if (isCheckableCriterion && !isCheckableCriterion(criterion)) continue
-    // HARNESS_LEXICAL_OFF=criterion-substring: no substring shortcut, the semantic hook decides alone.
-    const covered = harnessLexicalActive('criterion-substring') && worldModel.beliefs.some(b =>
-      b.statement.toLowerCase().includes(criterion.toLowerCase()),
-    )
-    if (!covered) {
-      const semanticallyCovered = semanticCriterionCoverage ? await semanticCriterionCoverage(criterion, worldModel.beliefs) : false
-      if (!semanticallyCovered) {
-        findings.push(`Success criterion not covered by any belief: "${criterion}"`)
-      }
+    // No substring shortcut: the semantic hook decides alone (without one, nothing counts as covered).
+    const semanticallyCovered = semanticCriterionCoverage ? await semanticCriterionCoverage(criterion, worldModel.beliefs) : false
+    if (!semanticallyCovered) {
+      findings.push(`Success criterion not covered by any belief: "${criterion}"`)
     }
   }
 
@@ -259,17 +242,6 @@ function adversarialLens(
   return { findings, reopened_task_ids: reopened }
 }
 
-function recomputeAbstractionFit(
-  taskGraph: TaskGraph,
-  worldModel: WorldModel,
-  diagnostics: Diagnostics,
-): void {
-  // force=true — the reviewer pass has full execution history, so it always
-  // recomputes regardless of taskGraph.changed (matches check_abstraction_alignment's
-  // force parameter, used only by the P9 reviewer pass in the Python ground truth).
-  diagnostics.verification_health.feasibility = checkAbstractionAlignment(taskGraph, worldModel, true)
-}
-
 function isIdChar(ch: string | undefined): boolean {
   return ch !== undefined && ch.length === 1 && ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_' || ch === '-')
 }
@@ -324,12 +296,12 @@ export async function reviewerPass(
     : { findings: [], reopened_task_ids: [] }
 
   // abstraction_fit recomputed unconditionally (not guarded by taskGraph.changed)
-  recomputeAbstractionFit(taskGraph, worldModel, diagnostics)
+  diagnostics.verification_health.feasibility = 1.0 // abstraction fit reads neutral (the keyword estimate is gone)
 
   // After pass: propagate_beliefs, update hypothesis set, detect_contradictions
   propagateBeliefs(beliefDepGraph, depGraphBudget, worldModel)
   generateUpdateHypotheses(worldModel, evidenceStore, hypothesisSet, failureDiagnostics, new MemoryState())
-  detectContradictions(worldModel, evidenceStore, hypothesisSet)
+  detectContradictions(worldModel)
 
   // Collect all reopened task IDs from all lenses
   const allReopened = [

@@ -12,7 +12,6 @@ import { OutputContract } from '../state/output-contract.js'
 import { resolveControlState, RECOVERY_ACTION_DEPENDENCIES } from './resolve-control-state.js'
 import { normalise, DimensionType } from '../normalise.js'
 import { DEFAULT_REGISTRY, type ProcessRegistry } from '../process-registry.js'
-import { checkAbstractionAlignment } from './update-diagnostics.js'
 
 export class SelfReferentialDependencyError extends Error {
   constructor(actionClass: string) {
@@ -217,7 +216,7 @@ export function initializeHarness(
   }
 
   // Initial diagnostics setup
-  diagnostics.verification_health.feasibility = checkAbstractionAlignment(taskGraph, worldModel)
+  diagnostics.verification_health.feasibility = 1.0
   diagnostics.coverage_health.symptom_coverage = normalise(0.5, DimensionType.ratio)
   diagnostics.coverage_health.explanation_coverage = normalise(0.5, DimensionType.ratio)
 

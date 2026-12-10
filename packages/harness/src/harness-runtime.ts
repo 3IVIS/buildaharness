@@ -1300,7 +1300,7 @@ async function* driveMainLoop(ctx: LoopContext): AsyncGenerator<HarnessCheckpoin
     // Fires automatically once >=2 beliefs exist — detectContradictions is already cheap
     // with fewer, so no separate gate is needed; Phase 1's belief-writing fix is what makes
     // this stop being permanently a no-op (Phase 2, layer 4).
-    detectContradictions(ctx.worldModel, ctx.evidenceStore, ctx.hypothesisSet, undefined, ctx.beliefDepGraph)
+    detectContradictions(ctx.worldModel, undefined, undefined, undefined, ctx.beliefDepGraph)
 
     // Semantic check, layered on top of the lexical one above — one call for whatever's new
     // since the last check (never per-pair, never a full re-scan: old-vs-old was already
@@ -1433,16 +1433,11 @@ async function* driveMainLoop(ctx: LoopContext): AsyncGenerator<HarnessCheckpoin
     let reviewResult = reviewProposedChange(
       { description: currentTask.description },
       currentTask,
-      ctx.worldModel,
-      ctx.outputContract,
-      ctx.hypothesisSet,
-      ctx.evidenceStore,
+      null, null, null, null,
       ctx.consecutiveReviewFailures,
     )
 
-    // Semantic escalation layered on top of the lexical isNegation check above — only when
-    // the lexical checks already passed (a lexical failure is already the strongest signal
-    // available; no need to also ask an LLM), and only when there's a HIGH-confidence belief
+    // Semantic change review, layered on the task-alignment check above — only when there's a HIGH-confidence belief
     // or hypothesis prediction to actually check the change against. Never called per
     // candidate pair — one call reviewing the change against everything relevant at once.
     if (reviewResult.passed && ctx.semanticChangeReviewer && hookOn(ctx, 'change_review')) {
@@ -2402,7 +2397,7 @@ async function driveToCompletion(ctx: LoopContext, options: HarnessRunOptions): 
 
   ctx.nodeExecutionOrder.push('output_validation')
   const judge = ctx.semanticConstraintJudge
-  let validationResult = outputValidation(ctx.finalResult, ctx.outputContract, ctx.callerState, { skipCallerConstraints: judge !== undefined || (ctx.stalledFallbackText !== undefined && ctx.finalResult === ctx.stalledFallbackText) })
+  let validationResult = outputValidation(ctx.finalResult, ctx.outputContract)
   let violated = await judgeConstraints(ctx, judge)
   if (violated.length > 0) {
     const reopened = maybeReopenForConstraintRevision(ctx, violated)
@@ -2415,7 +2410,7 @@ async function driveToCompletion(ctx: LoopContext, options: HarnessRunOptions): 
       const again = await runMainLoopWithCheckpoints(ctx, options)
       if (again.status === 'paused') return again
       ctx.nodeExecutionOrder.push('output_validation_2')
-      validationResult = outputValidation(ctx.finalResult, ctx.outputContract, ctx.callerState, { skipCallerConstraints: judge !== undefined || (ctx.stalledFallbackText !== undefined && ctx.finalResult === ctx.stalledFallbackText) })
+      validationResult = outputValidation(ctx.finalResult, ctx.outputContract)
       violated = await judgeConstraints(ctx, judge)
     }
   }

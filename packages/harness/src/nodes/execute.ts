@@ -1,4 +1,3 @@
-import { harnessLexicalActive } from '../lexical/lexical-off.js'
 import type { WorldModel } from '../state/world-model.js'
 import type { EvidenceStore } from '../state/evidence-store.js'
 import type { TaskGraph, Task } from '../state/task-graph.js'
@@ -151,47 +150,6 @@ function makeRollbackRef(): string {
   return Math.random().toString(36).slice(2, 10)
 }
 
-interface SymptomPattern {
-  test: (lowerMessage: string) => boolean
-  symptom: string
-}
-
-// Ordered most-specific first — the first matching pattern wins.
-const SYSTEM_ERROR_SYMPTOM_PATTERNS: SymptomPattern[] = [
-  { test: (m) => m.includes('enoent') || m.includes('no such file or directory'), symptom: 'file not found' },
-  { test: (m) => m.includes('etimedout') || m.includes('timed out') || m.includes('timeout'), symptom: 'request timed out' },
-  { test: (m) => m.includes('econnrefused') || m.includes('connection refused'), symptom: 'connection refused' },
-  { test: (m) => m.includes('eacces') || m.includes('permission denied'), symptom: 'permission denied' },
-  { test: (m) => m.includes('enotfound') || m.includes('getaddrinfo'), symptom: 'host not found' },
-  { test: (m) => m.includes('econnreset'), symptom: 'connection reset' },
-  { test: (m) => m.includes('404') || m.includes('not found'), symptom: 'not found' },
-  { test: (m) => m.includes('401') || m.includes('403') || m.includes('unauthorized') || m.includes('forbidden'), symptom: 'access denied' },
-  { test: (m) => /\b5\d{2}\b/.test(m) || m.includes('internal server error'), symptom: 'server error' },
-  { test: (m) => m.includes('exited with code') || /non-?zero exit/.test(m), symptom: 'command failed' },
-]
-
-// Raw error text (e.g. "ENOENT: no such file or directory") rarely shares literal
-// vocabulary with a curated FailureModeEntry symptom phrase (e.g. "file not found"),
-// so this bridges the two before SYSTEM_ERROR evidence is written.
-//
-// Accepted as-is (the internal plan Phase 3 step 3): unlike the
-// user-phrasing lexical checks elsewhere in this plan, these tokens are largely language-agnostic
-// OS/protocol vocabulary (errno names, HTTP status codes), not natural language a non-English or
-// paraphrased-English speaker would author differently — the language/rephrasing framing doesn't
-// map cleanly onto it. The real, ongoing cost is a new tool surfacing an error format not in this
-// list falling through unclassified (returns null, degrades gracefully); worth a note, not a
-// redesign.
-function classifySystemErrorSymptom(message: string): string | null {
-  // HARNESS_LEXICAL system-error-symptoms: with it off the raw error text is kept as the symptom, and
-  // a semantic failure matcher (when the host wires one) maps it onto the library by meaning.
-  if (!harnessLexicalActive('system-error-symptoms')) return null
-  const lower = message.toLowerCase()
-  for (const { test, symptom } of SYSTEM_ERROR_SYMPTOM_PATTERNS) {
-    if (test(lower)) return symptom
-  }
-  return null
-}
-
 export async function execute(
   proposedChange: ProposedExecutionChange,
   toolFn: ((toolCtx: ToolExecutorContext) => unknown | Promise<unknown>),
@@ -236,12 +194,10 @@ export async function execute(
   let failureKind: ExecutionFailureKind | undefined
 
   const recordFailure = (message: string): void => {
-    const symptom = classifySystemErrorSymptom(message)
-
     // Tool error → Evidence(HIGH, SYSTEM_ERROR) in evidence store
     ctx.evidenceStore.observations.push({
       id: `sys-err-${makeRollbackRef()}`,
-      obs: symptom ? `${symptom} — Tool execution failed: ${message}` : `Tool execution failed: ${message}`,
+      obs: `Tool execution failed: ${message}`,
       reliability: 'HIGH',
       source: 'execution_engine',
       evidence_type: 'SYSTEM_ERROR',

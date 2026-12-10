@@ -1,22 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { HarnessRuntime, type SemanticConstraintJudge } from './harness-runtime.js'
-import { OutputContractError, outputValidation } from './nodes/output-validation.js'
-import { OutputContract } from './state/output-contract.js'
-import { CallerState } from './state/caller-state.js'
+import { OutputContractError } from './nodes/output-validation.js'
 import type { Task } from './state/task-graph.js'
 import type { UpdateChannel } from './nodes/check-caller-updates.js'
-
-// These tests exercise the harness's lexical checks, which are off by default (lexical/lexical-off.ts),
-// so this file switches them on.
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 // semanticConstraintJudge: the host, not a word match, decides whether a finished reply breaks a caller constraint.
 
@@ -47,21 +33,11 @@ async function run(judge: SemanticConstraintJudge | undefined, reply = REPLY) {
   }
 }
 
-describe('outputValidation skipCallerConstraints', () => {
-  const cs = new CallerState()
-  cs.current_constraints = ['Do not use tabs']
-  it('the lexical match throws on a reply that merely mentions the subject', () => {
-    expect(() => outputValidation(REPLY, new OutputContract(), cs)).toThrow(OutputContractError)
-  })
-  it('skipped, the same reply passes', () => {
-    expect(outputValidation(REPLY, new OutputContract(), cs, { skipCallerConstraints: true }).passed).toBe(true)
-  })
-})
-
 describe('semanticConstraintJudge', () => {
-  it('absent: the lexical check still applies (unchanged behaviour)', async () => {
+  it('absent: no constraint is checked (there is no word match any more) and the reply passes', async () => {
     const r = await run(undefined)
-    expect(r.error).toBeInstanceOf(OutputContractError)
+    expect(r.error).toBeUndefined()
+    expect(r.outcome?.status).toBe('complete')
   })
 
   it('present and says no violation: an acknowledging reply passes, and the judge saw the constraint and the reply', async () => {
@@ -79,7 +55,7 @@ describe('semanticConstraintJudge', () => {
     expect((r.error as OutputContractError).violations[0]).toContain('indents with a tab')
   })
 
-  it('a judge that throws never fails the reply (fail-open, and the lexical match is not used as a fallback)', async () => {
+  it('a judge that throws never fails the reply (fail-open)', async () => {
     const r = await run(async () => { throw new Error('backend down') })
     expect(r.error).toBeUndefined()
     expect(r.outcome?.status).toBe('complete')
