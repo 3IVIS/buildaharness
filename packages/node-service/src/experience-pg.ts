@@ -10,8 +10,11 @@
 // the cache, a failed write is counted and reported through `onError` (Python swallows it the same way: INV-10).
 //
 // Mapping of the TypeScript store's shapes onto the rows (differences are listed in docs/service-mode-differences.md, ledger D12):
-//   strategy weights    one row per (strategy_type, failure_class) of experience_strategy_weights; `rate` is the weight; the counts come
-//                       from the evidence of that key when it was set in this process, else the stored counts stay
+//   strategy weights    one row per (strategy_type, failure_class) of experience_strategy_weights. An attempt told through
+//                       `recordStrategyAttempt` is Python's `upsert_strategy_weight`: counts + 1, rate = successes / attempts (the
+//                       weight the harness sets next for that key is then ignored). A bare `setStrategyWeight` (a prior, or the sample
+//                       rule's weight) writes `rate` as given, with the counts from the evidence of that key when it was set in this
+//                       process, else the stored counts stay
 //   decompositions      DECOMPOSITION entries: task_class = task_type, payload {tasks: [{id, description, status}], decomposition, success_rate}
 //   tool workflows      TOOL_WORKFLOW entries: payload {tool_id, workflow_steps, success_rate} (Python writes {workflow: [...]})
 //   verification plans  VERIFICATION_PLAN entries: task_class = task_type, payload {task_type, layers, success_rate}
@@ -51,6 +54,8 @@ const NOW = `(clock_timestamp() AT TIME ZONE 'UTC')`
 /** Python's query limit for failure patterns when it derives class priors. */
 const FAILURE_PATTERN_LIMIT = 50
 export const DEFAULT_ENTRY_LIMIT = 100
+/** Python's `query_by_type` default. */
+export const DEFAULT_QUERY_LIMIT = 10
 const EVIDENCE_LIMIT = 10_000
 
 /** For tests and local runs only: the tables as the migrations 0011 and 0012 leave them (`IF NOT EXISTS`, so a migrated database is untouched). */
@@ -72,6 +77,17 @@ export interface StrategyWeightSample {
   rate: number
   successCount: number
   attemptCount: number
+}
+
+/** One entry as `queryByType` returns it (Python's `ExperienceEntry`; `payload` as stored). */
+export interface ExperienceRow {
+  id: string
+  entryType: string
+  failureClass: string | null
+  taskClass: string | null
+  payload: Record<string, unknown>
+  runId: string
+  createdAt: string
 }
 
 export interface OfflineEvalResult {
@@ -167,6 +183,8 @@ export class PgExperienceStore implements ExperienceStore {
   private readonly runs = new Map<string, Record<string, unknown>>()
   /** The evidence set in this process, so the weight written next carries its counts. */
   private readonly counts = new Map<string, { successes: number; attempts: number }>()
+  /** Keys with an attempt told and not yet followed by their `setStrategyWeight`: that weight is Python's computed rate already. */
+  private readonly attempted = new Set<string>()
   private queue: Promise<void> = Promise.resolve()
   private ready = false
   private failedWrites = 0
@@ -220,6 +238,42 @@ export class PgExperienceStore implements ExperienceStore {
   }
   getRecoverySequences() {
     return [...this.recoverySequences]
+  }
+
+  /**
+   * Python's `query_by_type(entry_type, task_class, limit)`: the PROMOTED entries of one type, optionally of one task class, newest first,
+   * at most `limit` (default 10), read from the database now (not from the cache, which holds the newest `entryLimit` of each type
+   * whatever their class). Never throws: an unavailable or failing database gives [].
+   */
+  async queryByType(entryType: string, options: { taskClass?: string; limit?: number } = {}): Promise<ExperienceRow[]> {
+    await this.flush()
+    if (!this.ready) return []
+    const limit = options.limit ?? DEFAULT_QUERY_LIMIT
+    try {
+      const params: unknown[] = [entryType]
+      let where = 'entry_type = $1 AND promoted = true'
+      if (options.taskClass !== undefined) {
+        params.push(options.taskClass)
+        where += ' AND task_class = $2'
+      }
+      params.push(limit)
+      const { rows } = await this.pool.query(
+        `SELECT id, entry_type, failure_class, task_class, payload, run_id, created_at FROM experience_entries WHERE ${where} ORDER BY created_at DESC, id LIMIT $${params.length}`,
+        params,
+      )
+      return rows.map((r) => ({
+        id: String(r['id']),
+        entryType: String(r['entry_type']),
+        failureClass: (r['failure_class'] as string | null) ?? null,
+        taskClass: (r['task_class'] as string | null) ?? null,
+        payload: object(r['payload']),
+        runId: String(r['run_id']),
+        createdAt: r['created_at'] instanceof Date ? r['created_at'].toISOString() : String(r['created_at']),
+      }))
+    } catch (error) {
+      this.onError(`experience store: query failed: ${error instanceof Error ? error.message : String(error)}`)
+      return []
+    }
   }
 
   /** Reads the PROMOTED rows into the cache. Never throws: a database that cannot be read leaves the store unavailable (and the old cache in place). */
@@ -297,7 +351,24 @@ export class PgExperienceStore implements ExperienceStore {
     )
   }
 
+  /** Python's `upsert_strategy_weight`: one attempt added to the cumulative counts, rate = successes / attempts, the row is a candidate again. */
+  recordStrategyAttempt(key: string, success: boolean): void {
+    const [strategy, failureClass] = splitKey(key)
+    this.attempted.add(key)
+    this.write(
+      `INSERT INTO experience_strategy_weights (id, strategy_type, failure_class, success_count, attempt_count, rate, updated_at, promoted)
+       VALUES ($1, $2, $3, $4::int, 1, $4::int::float, ${NOW}, false)
+       ON CONFLICT (strategy_type, failure_class) DO UPDATE SET
+         success_count = experience_strategy_weights.success_count + $4::int,
+         attempt_count = experience_strategy_weights.attempt_count + 1,
+         rate = (experience_strategy_weights.success_count + $4::int)::float / (experience_strategy_weights.attempt_count + 1),
+         updated_at = ${NOW}, promoted = false`,
+      [randomUUID(), strategy, failureClass, success ? 1 : 0],
+    )
+  }
+
   setStrategyWeight(key: string, weight: number): void {
+    if (this.attempted.delete(key)) return // the attempt told just before already set the rate, from the counts
     if (!Number.isFinite(weight)) return
     const [strategy, failureClass] = splitKey(key)
     const known = this.counts.get(key)
@@ -314,6 +385,7 @@ export class PgExperienceStore implements ExperienceStore {
   }
 
   setStrategyEvidence(key: string, evidence: StrategyEvidence): void {
+    this.attempted.delete(key)
     this.counts.set(key, { successes: Math.trunc(evidence.successes), attempts: Math.trunc(evidence.attempts) })
     // the newest candidate of a key replaces the older candidate of that key in one statement
     this.write(
@@ -424,12 +496,12 @@ export class PgExperienceStore implements ExperienceStore {
     }
   }
 
-  /** Promotes weight rows: the given keys (an empty list promotes none), or every pending row when `keys` is absent. Then refreshes. */
+  /** Promotes weight rows: the given keys, or EVERY row when `keys` is absent or empty (Python's `if keys:`: an empty list is falsy). Then refreshes. */
   async promoteStrategyWeights(keys?: string[]): Promise<boolean> {
     await this.flush()
     if (!this.ready) return false
     try {
-      if (keys === undefined) await this.pool.query('UPDATE experience_strategy_weights SET promoted = true')
+      if (keys === undefined || keys.length === 0) await this.pool.query('UPDATE experience_strategy_weights SET promoted = true')
       else for (const key of keys) await this.pool.query('UPDATE experience_strategy_weights SET promoted = true WHERE strategy_type = $1 AND failure_class = $2', splitKey(key))
       await this.refresh()
       return true
@@ -465,6 +537,10 @@ export class PgExperienceStore implements ExperienceStore {
 export function experienceAdmin(store: PgExperienceStore): ExperienceAdmin {
   return {
     refresh: () => store.refresh(),
+    async query(request) {
+      const rows = await store.queryByType(request.entry_type, { ...(request.task_class !== undefined ? { taskClass: request.task_class } : {}), ...(request.limit !== undefined ? { limit: request.limit } : {}) })
+      return rows.map((r) => ({ id: r.id, entry_type: r.entryType, failure_class: r.failureClass, task_class: r.taskClass, payload: r.payload, run_id: r.runId, created_at: r.createdAt }))
+    },
     async promote(request) {
       const out: Record<string, unknown> = {}
       if (request.entries) out['entries_promoted'] = await store.promoteEntries(request.entry_type !== undefined ? { entryType: request.entry_type } : {})

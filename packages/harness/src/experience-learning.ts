@@ -111,6 +111,7 @@ export function learnFromJournal(journal: JournalEntry[], store: ExperienceStore
           store.setStrategyWeight(key(s), PRIOR)
         }
       }
+      store.recordStrategyAttempt?.(key(a.strategy), a.success)
       const next = round((weights[key(a.strategy)] ?? PRIOR) * (1 - LEARNING_RATE) + (a.success ? 1 : 0) * LEARNING_RATE)
       weights[key(a.strategy)] = next
       store.setStrategyWeight(key(a.strategy), next)

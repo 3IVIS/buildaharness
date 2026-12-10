@@ -96,3 +96,21 @@ describe('learnFromJournal', () => {
     expect(() => learnFromJournal([fail(1, 'DIRECT_EDIT'), ok(2, 'TRACE_EXEC')], unavailable)).not.toThrow()
   })
 })
+
+describe('learnFromJournal with a store that keeps attempt counts', () => {
+  it('tells it each recovery attempt, with its outcome, before the weight that follows; a store without the method is unaffected', () => {
+    const calls: string[] = []
+    const inner = new InMemoryExperienceStore()
+    const store = Object.assign(Object.create(inner) as InMemoryExperienceStore, {
+      recordStrategyAttempt: (key: string, success: boolean) => calls.push(`attempt ${key} ${success}`),
+      setStrategyWeight: (key: string) => calls.push(`weight ${key}`),
+    })
+    learnFromJournal([fail(1, 'DIRECT_EDIT', 'timeout'), ok(2, 'TRACE_EXEC'), fail(3, 'REIMPLEMENT')], store)
+    const at = calls.indexOf('attempt TRACE_EXEC:timeout true')
+    expect(at).toBeGreaterThan(-1)
+    expect(calls[at + 1]).toBe('weight TRACE_EXEC:timeout')
+    const plain = new InMemoryExperienceStore()
+    learnFromJournal([fail(1, 'DIRECT_EDIT', 'timeout'), ok(2, 'TRACE_EXEC')], plain)
+    expect(plain.getStrategyWeights()['TRACE_EXEC:timeout']).toBeCloseTo(PRIOR * (1 - LEARNING_RATE) + LEARNING_RATE, 4)
+  })
+})
