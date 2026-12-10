@@ -1,5 +1,5 @@
 // Risk and value-of-information arithmetic, review bookkeeping, execution records and verification thresholds.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { WorldModel } from '../state/world-model.js'
 import { TaskGraph, type Task } from '../state/task-graph.js'
 import { Diagnostics } from '../state/diagnostics.js'
@@ -15,16 +15,6 @@ import { execute, type ProposedExecutionChange } from './execute.js'
 import { verify, type VerificationLayer } from './verify.js'
 import { contractShadowCheck } from './policy-gates.js'
 import { outputValidation, OutputContractError } from './output-validation.js'
-
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
   id, description: 'task', status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [],

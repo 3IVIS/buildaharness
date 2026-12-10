@@ -514,8 +514,8 @@ without ever exposing the filesystem or shell.
 
 ## Batch research budget
 
-> The list detector below is a lexical check (the `batch-list` family), **off by default**: set
-> `ASSISTANT_LEXICAL_ON=batch-list` (or `ASSISTANT_LEXICAL_MODE=enabled`) to use batch research.
+> Batch research starts only when the app passes a `batchListReader` (a function that reads a list of lookup targets out of a message). No
+> word list ships with this package (removed 2026-12-09), so no surface starts it.
 
 The flat `maxSteps` cap that governs an ordinary chat turn (see below) doesn't
 know the difference between a one-question turn and a turn asking for the same
@@ -901,26 +901,15 @@ mode flags take `enabled`/`disabled`):
 terminal escape sequences stripped, so text echoed from a fetched page or file
 cannot rewrite what an approval prompt shows.
 
-### Lexical checks (off by default)
+### No lexical checks
 
-Every lexical pass in this package (regex / keyword / phrase-list checks over natural-language text) sits
-behind one switch, `lexicalMode`, and **every one is off by default** in the CLI, the browser tab and the
-desktop app — the LLM-based checks do the work instead. The nine families (`fact-markers`, `coding-fact`,
-`injection`, `enumeration`, `task-cancel`, `plan-mode`, `batch-list`, `tool-yield`,
-`template-keywords`) and what "off" means for each are listed in `src/lexical/lexical-mode.ts`.
-
-- `ASSISTANT_LEXICAL_MODE=enabled` turns every family back on (the pre-2026-09-28 behaviour).
-- `ASSISTANT_LEXICAL_ON=batch-list,task-cancel` turns only those families back on (`all` for every one).
-- `ASSISTANT_LEXICAL_OFF=<families>` turns families off even under `enabled`; it wins over ON.
-
-The mode is handed to `@buildaharness/harness`'s own lexical switch at the start of every run, so
-`enabled` turns the harness's checks back on too (see that package's README).
-
-Some families have no LLM replacement, so with them off the feature they drive does not run: batch
-research (`batch-list`), matching "skip that step" to one step of an active plan (`task-cancel`), leaving
-plan drafting by phrase (`plan-mode`; `/plan` still works), and the batch sub-loop's lexical dead-end
-detection (`tool-yield`; the web tool's own "No results found." still counts). There is no `risk` family any more (removed 2026-12-09): a durable plan step saved without its own risk level is
-always treated as HIGH, and an old `risk` entry in `ASSISTANT_LEXICAL_ON`/`_OFF` is ignored.
+This package holds no regex, keyword or phrase-list checks over natural-language text (the `lexicalMode` switch and its nine families were
+removed 2026-12-09; every one had been off by default). An old `lexicalMode` entry in a stored config, or an `ASSISTANT_LEXICAL_*` variable, is
+ignored. Untrusted content (web results, shell output) is always wrapped in the untrusted-content boundary, and the model's injection check
+(`AUDIT_LLM_INJECTION_DETECT`, default on) judges every tool output. What the lexical families used to do, and what happens now: facts come only from
+the classifier; `create_reminder` always creates; "skip that step" and "cancel the plan" are read by the classifier or done with `/new` and the
+approval buttons; plan templates are chosen by the classifier; the single-task reframe call is gone; a batch dead end is only the search tool's own
+"No results found." The harness package keeps its own default-off lexical checks (see its README).
 
 ## REPL commands
 

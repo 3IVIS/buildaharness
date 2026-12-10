@@ -9,10 +9,8 @@ import {
   planCompletionPct,
   computePlanPosition,
   nextPendingTask,
-  matchTaskCancelAttempt,
   type PlanRecord,
   type PlanPosition,
-  type TaskCancelMatch,
   type PlanFsPersistence,
 } from './plan-store.js'
 
@@ -44,10 +42,6 @@ export class PlanService {
 
   createDraftPlanRecord(templateName: string | null): PlanRecord {
     return createDraftPlanRecord(templateName)
-  }
-
-  matchTaskCancelAttempt(message: string, plan: PlanRecord): TaskCancelMatch | null {
-    return matchTaskCancelAttempt(message, plan)
   }
 
   cancelPlanTask(sessionId: string, plan: PlanRecord, taskId: string): Promise<PlanRecord> {

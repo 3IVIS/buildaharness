@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
 import { WorldModel, BeliefDepGraph, DepGraphBudget } from '../state/world-model.js'
 import { CallerState } from '../state/caller-state.js'
@@ -26,18 +26,6 @@ import {
 } from './reviewer-pass.js'
 import { outputValidation, OutputContractError } from './output-validation.js'
 import { HarnessRuntime, BUDGET_WARNING_FLOOR, type HarnessRunResult } from '../harness-runtime.js'
-
-// These tests exercise the harness's lexical checks, which are off by default (lexical/lexical-off.ts),
-// so this file switches them on.
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -434,25 +422,6 @@ describe('reviewerPass', () => {
     expect(withHook.implementer_findings).toEqual([])
   })
 
-  it('does not consult semanticCriterionCoverage when the lexical substring check already finds coverage', async () => {
-    const { wm, bd, dd, hs, tg, diag, fd, es, pq } = makeReviewArgs()
-    wm.addBelief({
-      id: 'b1',
-      statement: 'the build succeeded after the last retry',
-      confidence: 0.9,
-      derived_from: ['obs1'],
-      recorded_at: new Date().toISOString(),
-    })
-    let calls = 0
-    const semanticCriterionCoverage = async () => {
-      calls++
-      return true
-    }
-
-    await reviewerPass(wm, ['the build succeeded'], fd, bd, dd, hs, tg, diag, es, pq, true, semanticCriterionCoverage)
-
-    expect(calls).toBe(0)
-  })
 })
 
 // ─── P11.5 outputValidation ───────────────────────────────────────────────────
@@ -470,12 +439,6 @@ describe('outputValidation', () => {
     // has no matching subject in the result, so it isn't flagged as violated
     const result = outputValidation({ summary: 'done' }, contract, callerState)
     expect(result.passed).toBe(true)
-  })
-
-  it('caller_specific_constraints negation check still fires after NEGATION_KEYWORDS migrated to getConstraintNegationWords()', () => {
-    const contract = new OutputContract({ required_sections: ['summary'], caller_specific_constraints: [] })
-    const callerState = new CallerState({ current_constraints: ['must not mention pricing details'] })
-    expect(() => outputValidation({ summary: 'Our pricing details are $10/month.' }, contract, callerState)).toThrow(OutputContractError)
   })
 
   it('catches contract violation not caught by postExecGate shadow check → raises OutputContractError with field name', () => {

@@ -10,11 +10,9 @@
  * Runs after `vite build` has already produced dist/. Mirrors, in order, what the old inline
  * shell chain did:
  *   1. bundle src/file-tools-mcp-server.mjs (esbuild, self-contained) → dist/file-tools-mcp-server.mjs
- *   2. mkdir -p dist/lexical/patterns
- *   3. copy every src/lexical/patterns/*.json → dist/lexical/patterns/
- *   4. prepend a `#!/usr/bin/env node` shebang to dist/cli.js if vite's own output didn't already
+ *   2. prepend a `#!/usr/bin/env node` shebang to dist/cli.js if vite's own output didn't already
  */
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundleMcpServer } from './bundle-mcp-server.mjs'
@@ -22,13 +20,6 @@ import { bundleMcpServer } from './bundle-mcp-server.mjs'
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 await bundleMcpServer(join(pkgDir, 'src/file-tools-mcp-server.mjs'), join(pkgDir, 'dist/file-tools-mcp-server.mjs'))
-
-const patternsSrcDir = join(pkgDir, 'src/lexical/patterns')
-const patternsDistDir = join(pkgDir, 'dist/lexical/patterns')
-mkdirSync(patternsDistDir, { recursive: true })
-for (const file of readdirSync(patternsSrcDir).filter((f) => f.endsWith('.json'))) {
-  copyFileSync(join(patternsSrcDir, file), join(patternsDistDir, file))
-}
 
 const cliPath = join(pkgDir, 'dist/cli.js')
 const cliContents = readFileSync(cliPath, 'utf-8')

@@ -5,7 +5,7 @@ import { applyStagedRecord } from './chat-staged-apply'
 import { createChatUndoLog, undoWorkspaceDiff } from './chat-undo-log'
 import { executeEmailTool, executeFileTool, executeShellTool, ToolNotFoundError } from './chat-action-tools'
 import { explainShellOutput, recentTranscriptHistory } from './shell-output-reply'
-import { isLikelyEmailAddress, offFamiliesFromEnv, switchFromEnv } from './tool-server-support'
+import { isLikelyEmailAddress, switchFromEnv } from './tool-server-support'
 import { workspaceRelative } from './workspace-path'
 import { workspaceSnapshot } from './file-changes'
 
@@ -189,10 +189,7 @@ describe('tool server support', () => {
     expect(switchFromEnv({ A: 'YES', B: '0' }, ['A', 'B'], false)).toBe(true)
     expect(switchFromEnv({ A: 'maybe' }, ['A'], true)).toBe(false)
   })
-  it('resolves the off families and checks addresses and relative paths', () => {
-    expect([...offFamiliesFromEnv(undefined, ['x', 'y'])]).toEqual(['x', 'y'])
-    expect([...offFamiliesFromEnv('', ['x'])]).toEqual([])
-    expect([...offFamiliesFromEnv(' X, y ,', ['x'])]).toEqual(['x', 'y'])
+  it('checks addresses and relative paths', () => {
     expect(isLikelyEmailAddress(' a@b.co ')).toBe(true)
     expect(isLikelyEmailAddress('a@b')).toBe(false)
     expect(workspaceRelative('/ws/', '/ws//a//b')).toBe('a/b')

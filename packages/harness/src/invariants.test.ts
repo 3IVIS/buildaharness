@@ -30,7 +30,7 @@ import { UnavailableExperienceStore } from './state/experience-store.js'
 import { normalise, assertNormalised, DimensionType, NormalisationError } from './normalise.js'
 import { _maybeResolve, StalenessError } from './generation-id.js'
 import { resolveControlState, RECOVERY_ACTION_DEPENDENCIES } from './nodes/resolve-control-state.js'
-import { detectContradictions } from './nodes/detect-contradictions.js'
+import { recordExternalContradiction } from './nodes/detect-contradictions.js'
 import { actionGate } from './nodes/policy-gates.js'
 import { generateUpdateHypotheses } from './nodes/generate-update-hypotheses.js'
 import { reviewerPass } from './nodes/reviewer-pass.js'
@@ -40,17 +40,6 @@ import { HarnessRuntime, type HarnessRunOptions } from './harness-runtime.js'
 import type { HarnessCheckpoint } from './harness-checkpoint.js'
 import type { ToolExecutorContext } from './nodes/execute.js'
 import type { SupervisorDirectiveData } from './supervisor.js'
-
-function lexically<T>(fn: () => T): T {
-  const saved = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-  try {
-    return fn()
-  } finally {
-    if (saved === undefined) delete process.env.HARNESS_LEXICAL_MODE
-    else process.env.HARNESS_LEXICAL_MODE = saved
-  }
-}
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
   id, description: `Task ${id}`, status: 'PENDING', risk_level: 'LOW', depends_on: [], parallel_write_domains: [],
@@ -165,14 +154,10 @@ describe('INV-04 deadlock', () => {
 
 describe('INV-05 system-breaking contradictions', () => {
   it('are recorded in contradictions[] and nothing is thrown', () => {
-    lexically(() => {
-      const wm = new WorldModel({ beliefs: [belief('b1', 'the deployment was a success', 1), belief('b2', 'the deployment was a failure', 1)] })
-      const hypotheses = new HypothesisSet({
-        active: [{ id: 'h', explanation: '', confidence: 0.9, predicted_observations: [], discriminating_evidence: ['b1', 'b2'], generation_sources: [], diversity_score: 0 }],
-      })
-      expect(() => detectContradictions(wm, new EvidenceStore(), hypotheses)).not.toThrow()
-      expect(wm.contradictions.map((c) => c.severity)).toEqual(['SYSTEM_BREAKING'])
-    })
+    const wm = new WorldModel({ beliefs: [belief('b1', 'the deployment was a success', 1), belief('b2', 'the deployment was a failure', 1)] })
+    expect(() => recordExternalContradiction(wm, { beliefIds: ['b1', 'b2'], description: 'success vs failure', severity: 'SYSTEM_BREAKING' })).not.toThrow()
+    expect(wm.contradictions.map((c) => c.severity)).toEqual(['SYSTEM_BREAKING'])
+    expect(wm.contradictions[0].scope).toBe('global')
   })
 })
 
@@ -198,17 +183,14 @@ describe('INV-07 dependency class gap', () => {
 })
 
 describe('INV-08 failure mode library', () => {
-  it('feeds hypothesis generation without being changed by it or by matching', () => {
-    lexically(() => {
-      const wm = worldModel()
-      const diagnostics = new FailureDiagnostics({ failure_mode_library: new FailureModeLibrary(DEFAULT_FAILURE_MODE_ENTRIES) })
-      const before = JSON.stringify({ wm: wm.toJSON(), diagnostics: diagnostics.toJSON() })
-      const hypotheses = new HypothesisSet()
-      generateUpdateHypotheses(wm, new EvidenceStore(), hypotheses, diagnostics, new MemoryState())
-      expect(hypotheses.active.some((h) => h.generation_sources.includes('failure_mode_library'))).toBe(true)
-      expect(diagnostics.failure_mode_library.match(['circular dependency'])).not.toBeNull()
-      expect(JSON.stringify({ wm: wm.toJSON(), diagnostics: diagnostics.toJSON() })).toBe(before)
-    })
+  it('feeds hypothesis generation without being changed by it', () => {
+    const wm = worldModel()
+    const diagnostics = new FailureDiagnostics({ failure_mode_library: new FailureModeLibrary(DEFAULT_FAILURE_MODE_ENTRIES) })
+    const before = JSON.stringify({ wm: wm.toJSON(), diagnostics: diagnostics.toJSON() })
+    const hypotheses = new HypothesisSet()
+    generateUpdateHypotheses(wm, new EvidenceStore(), hypotheses, diagnostics, new MemoryState())
+    expect(hypotheses.active.some((h) => h.generation_sources.includes('failure_mode_library'))).toBe(true)
+    expect(JSON.stringify({ wm: wm.toJSON(), diagnostics: diagnostics.toJSON() })).toBe(before)
   })
 })
 

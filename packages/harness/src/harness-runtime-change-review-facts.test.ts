@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { HarnessRuntime } from './harness-runtime.js'
 import type { Task } from './state/task-graph.js'
 
@@ -19,14 +19,7 @@ const task: Task = {
 const POLICY = 'our budget policy caps every vendor contract at twelve months'
 
 describe('changeReviewFacts', () => {
-  const prev = process.env.HARNESS_LEXICAL_OFF
-  afterEach(() => {
-    if (prev === undefined) delete process.env.HARNESS_LEXICAL_OFF
-    else process.env.HARNESS_LEXICAL_OFF = prev
-  })
-
   it('shows the supplied fact to the semantic reviewer on the first task', async () => {
-    process.env.HARNESS_LEXICAL_OFF = '1'
     const seen: string[][] = []
     await new HarnessRuntime().run('plan the catering', ['done'], {
       initialTasks: [{ ...task }],
@@ -42,7 +35,6 @@ describe('changeReviewFacts', () => {
   })
 
   it('a reported conflict is advisory: the callback fires once, the task still executes and is not retried', async () => {
-    process.env.HARNESS_LEXICAL_OFF = '1'
     let executed = 0
     let reviewerCalls = 0
     const conflicts: Array<{ taskId: string; reason: string }> = []
@@ -60,7 +52,6 @@ describe('changeReviewFacts', () => {
   })
 
   it('does not call the reviewer when there are no facts, beliefs or predictions (no extra LLM call)', async () => {
-    process.env.HARNESS_LEXICAL_OFF = '1'
     let calls = 0
     await new HarnessRuntime().run('plan the catering', ['done'], {
       initialTasks: [{ ...task }],
@@ -73,7 +64,6 @@ describe('changeReviewFacts', () => {
   })
 
   it('leaves the world model untouched — the fact is not turned into a belief', async () => {
-    process.env.HARNESS_LEXICAL_OFF = '1'
     let last: any
     await new HarnessRuntime().run('plan the catering', ['done'], {
       initialTasks: [{ ...task }],

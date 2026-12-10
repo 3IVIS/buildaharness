@@ -6,56 +6,6 @@ import type { Diagnostics } from '../state/diagnostics.js'
 import { normalise, assertNormalised, DimensionType } from '../normalise.js'
 import { EXECUTION_RATIO_MIN_ATTEMPTS } from '../_core-generated.js'
 import { computeSourceEntropy } from './generate-update-hypotheses.js'
-import { getGranularityMarkers } from '../lexical/patterns.js'
-import { harnessLexicalActive } from '../lexical/lexical-off.js'
-
-/**
- * Matches adapter/harness/task_graph.py's estimate_world_model_granularity():
- * 0 = module level (default), 1 = function level, 2 = statement level, inferred
- * from marker keywords in the world model's belief statements.
- */
-function estimateWorldModelGranularity(worldModel: WorldModel): number {
-  const beliefs = worldModel.beliefs
-  if (beliefs.length === 0) return 0
-
-  // Was a locally-hardcoded list, narrower than and drifted from detect-contradictions.ts's own
-  // LINE_LEVEL_KEYWORDS (a different check with substantially overlapping vocabulary) — both now
-  // read the same granularity-markers.json (see getGranularityMarkers()'s doc comment).
-  const { statementLevelMarkers: statementMarkers, functionLevelMarkers: functionMarkers } = getGranularityMarkers()
-
-  let statementCount = 0
-  let functionCount = 0
-  for (const b of beliefs) {
-    const stmt = b.statement.toLowerCase()
-    if (statementMarkers.some(m => stmt.includes(m))) statementCount++
-    else if (functionMarkers.some(m => stmt.includes(m))) functionCount++
-  }
-
-  if (statementCount / beliefs.length > 0.5) return 2
-  if (functionCount / beliefs.length > 0.5) return 1
-  return 0
-}
-
-/**
- * Matches adapter/harness/task_graph.py's check_abstraction_alignment(): compares each
- * task's abstraction_level against the world model's actual granularity, not a fixed
- * ceiling. force=true (used by the reviewer pass) bypasses the taskGraph.changed
- * short-circuit that otherwise skips recomputation.
- */
-export function checkAbstractionAlignment(taskGraph: TaskGraph, worldModel: WorldModel, force = false): number {
-  if (!force && !taskGraph.changed) return 1.0
-  // The granularity estimate is a keyword count; with it off there is nothing to compare against, so
-  // alignment reads neutral (1.0), the same value an unchanged graph gets.
-  if (!harnessLexicalActive('granularity-markers')) return 1.0
-
-  const wmGranularity = estimateWorldModelGranularity(worldModel)
-  const total = taskGraph.tasks.length
-  if (total === 0) return 1.0
-
-  const mismatched = taskGraph.tasks.filter(t => t.abstraction_level > wmGranularity + 1).length
-  const score = 1.0 - mismatched / total
-  return Math.max(0.0, Math.min(1.0, score))
-}
 
 function computeDepClassGapAnnotation(taskGraph: TaskGraph): string {
   const abstractLevels = new Set(taskGraph.tasks.map(t => t.abstraction_level))
@@ -75,7 +25,6 @@ export function updateDiagnostics(
   failureDiagnostics: FailureDiagnostics,
   depGraph: BeliefDepGraph,
   diagnostics: Diagnostics,
-  force = false,
 ): void {
   // belief_health
   const staleValues = Object.values(worldModel.stale_flags)
@@ -118,9 +67,10 @@ export function updateDiagnostics(
   const strength = normalise(1 - depGraph.unverified_edge_ratio, DimensionType.ratio)
   assertNormalised(strength, 'verification_health.strength')
 
-  // feasibility: based on tool/evidence adequacy + abstraction_fit
-  // (checkAbstractionAlignment itself short-circuits to 1.0 unless taskGraph.changed or force)
-  const abstractionFit = checkAbstractionAlignment(taskGraph, worldModel, force)
+  // feasibility: based on tool/evidence adequacy + abstraction_fit. The keyword-based granularity
+  // estimate behind abstraction_fit is gone (it was off by default and read neutral), so the third
+  // component is the neutral 1.0 it always was.
+  const abstractionFit = 1.0
 
   const toolAdequacy = normalise(
     Object.keys(worldModel.completeness_flags).length > 0 ? 0.8 : 0.6,
@@ -177,15 +127,9 @@ export function updateDiagnostics(
 
   diagnostics.execution_health = { progress_rate: progressRate, failure_recurrence: failureRecurrence, oscillation_score: oscillationScore }
 
-  // failure_mode_library match
-  const symptoms = worldModel.observations.map(o => o.content)
-  const match = failureDiagnostics.failure_mode_library.match(symptoms)
-  if (match) {
-    const normalisedConfidence = normalise(match.confidence, DimensionType.match_confidence)
-    failureDiagnostics.matched_pattern = { ...match, confidence: normalisedConfidence }
-  } else {
-    failureDiagnostics.matched_pattern = null
-  }
+  // The curated library has no substring matcher any more: a semantic matcher the host wires (see
+  // harness-runtime.ts's semanticFailureMatcher) is the only thing that sets matched_pattern, after this reset.
+  failureDiagnostics.matched_pattern = null
 
   // dep_class_gap_annotation: advisory string only — never a numeric input to any tier
   diagnostics.dep_class_gap_annotation = computeDepClassGapAnnotation(taskGraph)

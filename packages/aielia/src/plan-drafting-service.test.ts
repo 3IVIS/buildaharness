@@ -1,20 +1,7 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolDefinition, FsBackend } from '@buildaharness/runtime'
 import type { AskResponse } from '@buildaharness/harness'
-import { InMemoryAdapter } from '@buildaharness/runtime'
 import { PersonalAssistant } from './assistant.js'
-
-// This file tests the 'plan-mode' lexical family, which is off by default (lexical/lexical-mode.ts), so it
-// switches just that family on.
-let savedLexicalOn: string | undefined
-beforeAll(() => {
-  savedLexicalOn = process.env.ASSISTANT_LEXICAL_ON
-  process.env.ASSISTANT_LEXICAL_ON = 'plan-mode'
-})
-afterAll(() => {
-  if (savedLexicalOn === undefined) delete process.env.ASSISTANT_LEXICAL_ON
-  else process.env.ASSISTANT_LEXICAL_ON = savedLexicalOn
-})
 
 function makeFakeBackend(): FsBackend {
   const files = new Map<string, string>()
@@ -169,33 +156,6 @@ describe('plan mode (P1) — exclusive drafting session state', () => {
     },
   )
 
-  it('an explicit cancel phrase exits plan mode and discards the draft — the only non-approval exit', async () => {
-    const draftingLLM = new DraftingOnlyLLMClient()
-    const assistant = new PersonalAssistant({ llmClient: draftingLLM })
-    const sessionId = 'cancel-session'
-    await assistant.enterPlanMode(sessionId)
-
-    await assistant.turn('Draft a plan to reorganize the garage.', { sessionId })
-    expect(draftingLLM.calls).toBe(1)
-
-    const cancelled = await assistant.turn('cancel this plan', { sessionId })
-    expect(cancelled.status).toBe('ok')
-    expect(cancelled.reply).toMatch(/stopped drafting/i)
-    // The cancel phrase itself is handled lexically — no extra LLM call spent on it.
-    expect(draftingLLM.calls).toBe(1)
-  })
-
-  it('after an explicit cancel, an ordinary turn goes through the normal pipeline again, not drafting', async () => {
-    const assistant = new PersonalAssistant({ llmClient: new NormalFlowLLMClient() })
-    const sessionId = 'cancel-then-normal-session'
-    await assistant.enterPlanMode(sessionId)
-    await assistant.turn('cancel this plan', { sessionId })
-
-    const after = await assistant.turn('What time is it in Tokyo?', { sessionId })
-    expect(after.status).toBe('ok')
-    expect(after.reply).toBe('An ordinary reply.')
-  })
-
   it('/new (clearSession) also exits plan mode', async () => {
     const assistant = new PersonalAssistant({ llmClient: new NormalFlowLLMClient() })
     const sessionId = 'clear-session'
@@ -227,9 +187,9 @@ describe('plan mode (P1) — exclusive drafting session state', () => {
     expect(result.status).toBe('ok')
     expect(result.reply).toMatch(/couldn't update the plan draft/i)
 
-    // Still active — the malformed response is not one of the two designed exits.
-    const still = await assistant.turn('cancel plan', { sessionId })
-    expect(still.reply).toMatch(/stopped drafting/i)
+    // Still active — the malformed response is not one of the designed exits.
+    const still = await assistant.turn('One more revision.', { sessionId })
+    expect(still.reply).toMatch(/couldn't update the plan draft/i)
   })
 })
 
@@ -395,23 +355,6 @@ describe('plan mode (P8) — nesting: plan mode can ask a question', () => {
     const resolved = await assistant.turn('', { sessionId, pendingClarificationId: asked.pendingClarificationId, clarificationAnswer: badResponse })
     expect(resolved.status).toBe('needs_clarification')
     expect(llm.calls).toBe(1)
-  })
-
-  it('an answer arriving after the draft was cancelled does not resurrect a drafting record', async () => {
-    const llm = new NestedAskDraftLLMClient()
-    const memory = new InMemoryAdapter()
-    const assistant = new PersonalAssistant({ llmClient: llm, memory })
-    const sessionId = 'nested-ask-after-cancel'
-    await assistant.enterPlanMode(sessionId)
-    const asked = await assistant.turn('Plan a product launch.', { sessionId })
-    await assistant.turn('cancel plan', { sessionId })
-    const callsBefore = llm.calls
-
-    const response: AskResponse = { answers: [{ questionId: 'framework-choice', kind: 'selected', selectedLabels: ['React'] }] }
-    const resolved = await assistant.turn('', { sessionId, pendingClarificationId: asked.pendingClarificationId, clarificationAnswer: response })
-    expect(resolved.reply).toMatch(/no longer pending/i)
-    expect(llm.calls).toBe(callsBefore)
-    expect(((await memory.get(`plan:${sessionId}`)) as { mode: string } | undefined)?.mode).not.toBe('drafting')
   })
 
   it('a stale/unknown pendingClarificationId resolves to a no-op ok, not an error', async () => {

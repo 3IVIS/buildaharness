@@ -17,14 +17,12 @@ describe('AL10 adaptive rules v1', () => {
     expect(p.criterion_coverage).toMatchObject({ decision: 'cheap', trigger: 'calm_low_risk' })
     expect(p.change_review.decision).toBe('off')
     expect(p.reviewer_adversarial).toMatchObject({ decision: 'off', trigger: 'low_risk_no_failure' })
-    expect(p.decomposition_reframe).toMatchObject({ decision: 'off', trigger: 'single_step' })
     expect(p.model_inferred_facts).toMatchObject({ decision: 'off', trigger: 'calm_informational' })
   })
 
   it('escalates with a named trigger when the regime is entered', () => {
     expect(run(calm({ riskLevel: 'HIGH' })).reviewer_adversarial).toMatchObject({ decision: 'full', trigger: 'risk_medium_plus' })
     expect(run(calm({ statesConstraint: true })).change_review).toMatchObject({ decision: 'full', trigger: 'constraint_or_correction' })
-    expect(run(calm({ taskCount: 3 })).decomposition_reframe).toMatchObject({ decision: 'full', trigger: 'needs_multi_step_plan' })
     expect(run(calm(), computeRunState({ turnDepth: 2 })).model_inferred_facts).toMatchObject({ decision: 'full', trigger: 'multi_turn_session' })
     expect(run(calm(), computeRunState({ outcomes: [true] })).reviewer_adversarial).toMatchObject({ decision: 'full', trigger: 'soft_verification_failure' })
   })

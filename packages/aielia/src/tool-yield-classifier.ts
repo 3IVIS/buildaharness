@@ -1,6 +1,4 @@
 import { yieldOfToolResult, type ToolYield } from '@buildaharness/runtime'
-import { getDeadEndMarkers, testAny } from './lexical/patterns.js'
-import { lexicalActive } from './lexical/lexical-mode.js'
 
 export type { ToolYield }
 
@@ -9,25 +7,13 @@ export type { ToolYield }
 // not a heuristic guess.
 const NO_RESULTS_LITERAL = 'No results found.'
 
-// Drawn straight from real dead-end phrasing observed in the school-dates comparison transcripts
-// (see the plan's Reference Transcripts tab) — a narrow, reviewed set, not a broad guess. Anything
-// not matched here defaults to 'productive': a false negative (calling a genuine dead end
-// "productive") only costs one extra call, while a false positive (calling real content a dead
-// end) would prematurely abandon a findable item — the same asymmetry decomposition-classifier.ts
-// accepts elsewhere.
-// Compiled from packages/aielia/src/lexical/patterns/tool-yield-markers.json (see
-// lexical/patterns.ts).
-const DEAD_END_MARKERS = getDeadEndMarkers()
-
 /**
- * Zero-LLM-call heuristic run on every web tool result inside a batch sub-loop, so it has to stay
- * cheap. Defaults to 'productive' whenever the result isn't unambiguously a dead end — see
- * DEAD_END_MARKERS' comment for why that asymmetry is deliberate.
+ * Run on every web tool result inside a batch sub-loop, with no model call. A dead end is only the search tool's own no-results literal;
+ * anything else is 'productive' (calling a dead end productive costs one more call, the other way round would drop an item that could be found).
  */
 export function classifyToolYield(toolName: 'web_search' | 'fetch_url', resultText: string): ToolYield {
   // .includes() inside the part, not equality: the result arrives after executeToolCall wrapped it (wrapUntrusted, rarely an injection warning).
   return yieldOfToolResult(toolName, resultText, {
     emptySearchLiteral: NO_RESULTS_LITERAL,
-    looksLikeDeadEnd: (text) => lexicalActive('tool-yield') && testAny(DEAD_END_MARKERS, text),
   })
 }

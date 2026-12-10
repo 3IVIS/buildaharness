@@ -1,4 +1,3 @@
-import { harnessLexicalActive } from '../lexical/lexical-off.js'
 import { StrategyTypeSchema, type StrategyType } from './strategy-state.js'
 import { z } from 'zod'
 
@@ -38,8 +37,7 @@ export type FailureModeEntry = z.infer<typeof FailureModeEntrySchema>
 /**
  * Generic, model-agnostic seed patterns — same 4 failure classes as
  * adapter/harness/failure_modes.py's build_default_library(), re-expressed as short
- * free-text symptom phrases (this class's match() looks for substring containment against
- * observation text, not Python's required-condition keyword set). Curated once here; a fresh
+ * free-text symptom phrases that a semantic matcher reads (the library has no substring match). Curated once here; a fresh
  * run's FailureDiagnostics is seeded with these (see nodes/initialize.ts) so the library has
  * something to match against from the start — a run resumed from an older checkpoint keeps
  * whatever it was persisted with, seeded or not.
@@ -84,36 +82,9 @@ export class FailureModeLibrary {
     this.class_priors = class_priors
   }
 
-  /** Read-only view of the curated entries — used by a semantic (e.g. LLM-based) matcher layered on top of this class's own substring-overlap match() (see harness-runtime.ts's semanticFailureMatcher). */
+  /** Read-only view of the curated entries — used by the semantic (LLM-based) matcher, the only matcher (see harness-runtime.ts's semanticFailureMatcher). */
   getEntries(): readonly FailureModeEntry[] {
     return this.entries
-  }
-
-  // Curated `symptoms` are short hand-written phrases, but observed `symptoms` passed in here are
-  // free-text (e.g. raw error messages) that will almost never equal a curated phrase byte-for-byte —
-  // so matching has to look for the curated phrase *within* the free text (or vice versa), case-insensitively.
-  // Mirrors adapter/harness/failure_modes.py's FailureModeLibrary.match(), which does the same via
-  // substring containment against a joined free-text context blob.
-  match(symptoms: string[]): MatchResult | null {
-    if (!harnessLexicalActive('failure-exact-match')) return null // HARNESS_LEXICAL_OFF: only a semantic matcher can classify
-    let best: MatchResult | null = null
-    let bestScore = -1
-    for (const entry of this.entries) {
-      const overlap = entry.symptoms.filter(curated =>
-        curated.length > 0 &&
-        symptoms.some(
-          s => s.toLowerCase().includes(curated.toLowerCase()) || curated.toLowerCase().includes(s.toLowerCase()),
-        ),
-      ).length
-      if (overlap > 0) {
-        const confidence = overlap / Math.max(entry.symptoms.length, symptoms.length)
-        if (confidence > bestScore) {
-          bestScore = confidence
-          best = { failure_class: entry.failure_class, confidence, matched_pattern: entry.id, strategy_affinity: entry.strategy_affinity }
-        }
-      }
-    }
-    return best
   }
 
   toJSON() {
@@ -126,7 +97,7 @@ export class FailureModeLibrary {
  * it has no reason to know about `strategy_affinity`, since that's a property of the curated
  * entry, not something an LLM call about symptom text would invent. Looking the id back up in the
  * library is what lets a semantic match drive rollback-replan.ts's failure-mode bias exactly like
- * an exact match() already does. `undefined` when the id isn't found (a stale/hallucinated id).
+ * a direct match would. `undefined` when the id isn't found (a stale/hallucinated id).
  */
 export function resolveSemanticMatchStrategy(
   semanticMatch: { matched_pattern: string },

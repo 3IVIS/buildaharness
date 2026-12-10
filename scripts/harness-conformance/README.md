@@ -451,7 +451,7 @@ Usage: `node scripts/harness-conformance/compare-supervisor.mjs`.
 
 `fixtures-runtime/*.json` are declarative scenarios (objective/criteria or explicit tasks, per-task tool behaviours `ok` /
 `fail` / `continue` / `seeded-fail`, optional supervisor decider, semantic hooks, caller update, output contract,
-`env` for the `HARNESS_LEXICAL_*` switches, `skipControlState` etc.). Each is run through the TS `HarnessRuntime`
+`env`, `skipControlState` etc.). Each is run through the TS `HarnessRuntime`
 (`run-ts-runtime.mts`) and the Python one (`run_py_runtime.py`) and their trace projections are diffed: node order, steps,
 task statuses, final result, strategy state, failure classes, beliefs/observations, control state, journal, the callback log
 (verify / gate / supervisor / semantic hooks) and halts. Random id suffixes (`rebuilt-task-N-xxxx`) are normalised.
@@ -484,8 +484,7 @@ Projection rules (the only places the comparison is not byte-equal):
 - the four optional belief fields (`reliability`, `supporting_evidence`, `applied_contradiction_ids`, `pending_sweep`) are
   dropped when unset/empty/false: TS omits them, Python always emits the empty default, and zod accepts both.
 
-Lexical checks default to `disabled` on both sides, so fixtures that exercise them set `env: {"HARNESS_LEXICAL_MODE": "enabled"}`
-(`dc-lex-*`, `ud-lex-*`, `guh-lex-*`). Adding a fixture: write the JSON, run `node scripts/harness-conformance/compare-nodes.mjs`.
+The harness's lexical checks and their `dc-lex-*`, `ud-lex-*`, `guh-lex-*` fixtures were removed on 2026-12-10 (nothing runs them any more). Adding a fixture: write the JSON, run `node scripts/harness-conformance/compare-nodes.mjs`.
 Reviewed differences go in `known-discrepancies-nodes.json`.
 
 Usage: `node scripts/harness-conformance/compare-nodes.mjs` (uses `python3` (must be 3.12), or set `PYTHON`).
@@ -558,8 +557,6 @@ is never trimmed (fixtures 35 vs 36).
 
 ### Tracked discrepancies (`known-discrepancies-memory.json`)
 
-- `27-tier-category-less-identity-text`: TS keeps its two regexes as a fallback ONLY for a category-less fact (the lexical pass);
-  Python has only the structural, category-first rule (no lexical code is ever ported).
 - `34-audit-undo-grouped`: consolidation groups are deferred in Python; undo of a grouped entry refuses with a fixed message.
 
 ### Usage

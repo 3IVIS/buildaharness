@@ -86,9 +86,9 @@ added when the content is flagged as instruction-shaped. The system prompt tells
 model that content inside those tags is data, not instructions. The wrapping is
 unconditional; the *flagging* is a speed bump, not a filter:
 
-- the regex heuristic (`detectInjectionLikely`) belongs to the `injection` lexical
-  family, which is **off by default** (every lexical family is; see
-  `lexical/lexical-mode.ts`) and only runs when switched on;
+- there is no word-list heuristic for injection (the `injection` lexical family was removed
+  2026-12-09; it had been off by default), so the wrapping and the model check below are
+  the whole of it;
 - the default detector is one bounded LLM classification call
   (`detectInjectionLikelyWithLLM`, `AUDIT_LLM_INJECTION_DETECT`, default on). It is
   itself an LLM reading hostile text, and on any error or unparseable reply it
@@ -97,7 +97,7 @@ unconditional; the *flagging* is a speed bump, not a filter:
 Content is always still returned to the model, flagged or not.
 
 - Enforced: `wrapUntrusted` (`packages/runtime/src/parts/untrusted.ts`) and
-  `detectInjectionLikely` (`trust-tagging.ts`), mirrored in `file-tools-mcp-server.mjs`.
+  `detectInjectionLikelyWithLLM` (`trust-tagging.ts`; the MCP server wraps the same way and has no word-list check of its own).
 - Tested: `parts/untrusted.test.ts`, `trust-tagging.test.ts`, `file-tools-mcp-server.test.ts`.
 
 ### 5. SSRF guard on URL fetches
@@ -206,7 +206,7 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
   boundary is at *effects*: injected text can make the assistant say something
   wrong, but it cannot make it write a file, run a command, or reach a
   non-allowlisted host without the same staging + approval every other action
-  gets. The `<untrusted_external_content>` tagging and injection heuristic are
+  gets. The `<untrusted_external_content>` tagging and the model's injection check are
   defense-in-depth, not a claimed filter.
 - **The browser build sends keys directly to the provider.** `/chat`, `/write` and `chat-ui`
   in a plain tab put the user's key in `localStorage` and call the provider's API
@@ -246,8 +246,8 @@ real when deciding how to deploy.
   that tool list, not a prompt.
 - **Lexical gates are speed bumps.** Regex and keyword checks over natural language
   (the injection heuristic, fact markers, risk keywords, task-cancel phrases and the
-  rest of the lexical families) are trivially evaded by rephrasing, so they are off by
-  default and none of the boundaries above depends on them. Where a semantic (LLM)
+  rest of the assistant's lexical families) were trivially evaded by rephrasing; they were off by
+  default, none of the boundaries above depended on them, and they were removed 2026-12-09 (the harness package's own default-off checks followed on 2026-12-10). Where a semantic (LLM)
   check replaces one, that check is itself steerable by hostile content and fails open
   on error.
 - **The proxy is not a per-user quota system.** `/llm/chat` has no spend or request

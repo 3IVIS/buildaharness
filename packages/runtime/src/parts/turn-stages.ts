@@ -37,9 +37,8 @@ export interface StageLog {
 
 // ---------------------------------------------------------------- classify
 
-/** What reading a message gave: a plan cancel handled in place, a question first, an approval first, or an ordinary turn. */
+/** What reading a message gave: a question first, an approval first, or an ordinary turn. */
 export type Interpretation<C, R, Pl> =
-  | { kind: 'bypass'; result: R; transcriptAppend: { user: string; assistant: string }; planUpdatedTrace: { templateName: string | null; completionPct: number } }
   | { kind: 'needs_approval'; classification: C; result: R }
   | { kind: 'needs_question'; classification: C; result: R }
   | { kind: 'proceed'; classification: C; planForCancelCheck: Pl }
@@ -59,7 +58,7 @@ export interface InterpretationPorts<C extends { riskLevel: string; requiresAppr
 export type ClassifyOutcome<C, R, Pl> = { done: true; result: R } | { done: false; classification: C; planForCancelCheck: Pl }
 
 /**
- * The classify stage after the message was read: a plan cancel and a clarifying question are recorded as an ordinary exchange, an approval
+ * The classify stage after the message was read: a clarifying question is recorded as an ordinary exchange, an approval
  * waits for a person, anything else carries on with its classification. Each way of finishing traces the execution mode it ran at.
  */
 export async function routeInterpretation<C extends { riskLevel: string; requiresApproval: boolean }, R extends { reply?: string | null; reason?: string; riskLevel?: string }, Pl>(
@@ -68,13 +67,6 @@ export async function routeInterpretation<C extends { riskLevel: string; require
 ): Promise<ClassifyOutcome<C, R, Pl>> {
   const mode = (flags: { requiresApproval: boolean; isPlanCancelBypass: boolean }): void => {
     classifyAndTraceExecutionMode((e) => ports.trace(e), { isPlanCancelBypass: flags.isPlanCancelBypass, isBatchResearch: false, isTrivial: false, requiresApproval: flags.requiresApproval })
-  }
-  if (interpretation.kind === 'bypass') {
-    await ports.appendMessage('user', interpretation.transcriptAppend.user)
-    await ports.appendMessage('assistant', interpretation.transcriptAppend.assistant)
-    ports.trace({ kind: 'plan_updated', templateName: interpretation.planUpdatedTrace.templateName, completionPct: interpretation.planUpdatedTrace.completionPct })
-    mode({ isPlanCancelBypass: true, requiresApproval: false })
-    return { done: true, result: interpretation.result }
   }
   const { classification } = interpretation
   ports.trace({ kind: 'risk_classified', riskLevel: classification.riskLevel, requiresApproval: classification.requiresApproval })
@@ -163,8 +155,8 @@ export interface DraftStageInputs<Item, S, B, Prop, Cs, Pause extends { kind: st
   planActive: boolean
   oneLoopEnabled: boolean
   isTrivial: boolean
-  /** The explicit homogeneous list in a message, or null. */
-  detectBatch(message: string): { items: Item[] } | null
+  /** The explicit homogeneous list in a message, or null. Optional: an app with no list reading never starts batch research. */
+  detectBatch?(message: string): { items: Item[] } | null
   setProposerKind(kind: ProposerKind): void
   loop: DraftLoopPort<Item, S, B, Prop, Cs, Pause>
   plain: DraftPlainPort<H>
@@ -196,7 +188,7 @@ export async function runDraftStage<Item, S, B, Prop, Cs, Pause extends { kind: 
   }
   if (inputs.toolLoopWillRun || inputs.recallPointer !== '') {
     // Only an explicit list, only with web tools, and never inside a plan-driven run.
-    const batch = inputs.hasWebTools && !inputs.planActive ? inputs.detectBatch(inputs.userMessage) : null
+    const batch = inputs.hasWebTools && !inputs.planActive ? (inputs.detectBatch?.(inputs.userMessage) ?? null) : null
     const useOneLoop = inputs.oneLoopEnabled && !inputs.isTrivial
     if (useOneLoop && batch) {
       inputs.setProposerKind('batch-oneloop')

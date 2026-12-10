@@ -69,35 +69,10 @@ describe('AL8a escalation wiring', () => {
   })
 })
 
-import { harnessGatePolicy, decompositionReframeEnabled, injectionDetectionEnabled, decisionNote } from './layer-policy-wiring.js'
+import { harnessGatePolicy, injectionDetectionEnabled, decisionNote } from './layer-policy-wiring.js'
 import { buildWhyChain } from './node-display-names.js'
 
-describe('AL8b decomposition reframe + injection + rendering', () => {
-  const ruleOff: PolicyRules = { decomposition_reframe: () => ({ decision: 'off', trigger: 'single_step' }) }
-  const ruleOn: PolicyRules = { decomposition_reframe: (ctx) => ctx.signals.riskLevel === 'HIGH' ? { decision: 'full', trigger: 'high_risk' } : { decision: 'off', trigger: 'routine' } }
-
-  it('reframe: static/shadow ON; adaptive can turn it off and on from a trigger', () => {
-    expect(decompositionReframeEnabled(resolveEscalationPlan('static', routineSignals, healthy), {})).toBe(true)
-    expect(decompositionReframeEnabled(resolveEscalationPlan('shadow', routineSignals, healthy, ruleOff), {})).toBe(true)
-    // T2 (risky) turn so the tier override does not apply; rule decides.
-    expect(decompositionReframeEnabled(resolveEscalationPlan('adaptive', riskySignals, healthy, ruleOff), {})).toBe(false)
-    expect(decompositionReframeEnabled(resolveEscalationPlan('adaptive', riskySignals, healthy, ruleOn), {})).toBe(true)
-    expect(decompositionReframeEnabled(resolveEscalationPlan('adaptive', routineSignals, healthy, ruleOn), {})).toBe(false)
-  })
-
-  it('reframe: explicit AUDIT_DECOMPOSITION wins both ways; missing plan ⇒ ON', () => {
-    const off = resolveEscalationPlan('adaptive', riskySignals, healthy, ruleOff)
-    const on = resolveEscalationPlan('adaptive', riskySignals, healthy, ruleOn)
-    expect(decompositionReframeEnabled(off, { AUDIT_DECOMPOSITION: '1' })).toBe(true)
-    expect(decompositionReframeEnabled(on, { AUDIT_DECOMPOSITION: '0' })).toBe(false)
-    expect(decompositionReframeEnabled(undefined, {})).toBe(true)
-  })
-
-  it('reframe: a throwing rule falls back to static ON', () => {
-    const boom: PolicyRules = { decomposition_reframe: () => { throw new Error('x') } }
-    expect(decompositionReframeEnabled(resolveEscalationPlan('adaptive', riskySignals, healthy, boom), {})).toBe(true)
-  })
-
+describe('AL8b injection + rendering', () => {
   it('injection detection cannot be skipped when untrusted content is in context and a tool-capable step exists', () => {
     const skip: PolicyRules = { injection_detection: () => ({ decision: 'off', trigger: 'try_skip' }) }
     const untrusted = { ...healthy, untrustedContentInContext: true } as RunState
@@ -153,14 +128,14 @@ describe('AL9a: per-turn call budget through resolveEscalationPlan', () => {
 
   it('adaptive mode degrades the lowest-priority escalations on a LOW-risk turn, with a budget_exhausted trigger', () => {
     const plan = resolveEscalationPlan('adaptive', signals, state, {}, turnPolicyBudget(signals))
-    expect(plan.policy.decomposition_reframe.trigger).toBe('budget_exhausted')
+    expect(plan.policy.model_inferred_facts.trigger).toBe('budget_exhausted')
     expect(plan.policy.injection_detection.decision).toBe('full')
   })
 
   it('shadow records the degraded policy without executing it', () => {
     const plan = resolveEscalationPlan('shadow', signals, state, {}, turnPolicyBudget(signals))
-    expect(plan.policy.decomposition_reframe.trigger).toBe('static')
-    expect(plan.shadow?.policy.decomposition_reframe.trigger).toBe('budget_exhausted')
+    expect(plan.policy.model_inferred_facts.trigger).toBe('static')
+    expect(plan.shadow?.policy.model_inferred_facts.trigger).toBe('budget_exhausted')
   })
 })
 

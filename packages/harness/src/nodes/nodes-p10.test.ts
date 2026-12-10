@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
 import { WorldModel, BeliefDepGraph } from '../state/world-model.js'
 import { ControlState } from '../state/control-state.js'
@@ -19,20 +19,7 @@ import { execute, isHarnessPauseSignal, type HarnessPauseSignal } from './execut
 import { verify } from './verify.js'
 import { rollbackAndReplan, cannotMakeProgress, buildStrategyOrdering, STALL_WINDOW } from './rollback-replan.js'
 import { makeSurfaceBlocker, awaitClarification, EscalationHalt, handleEscalationResponse } from './escalate.js'
-import { applyConstraintChangePropagation, revalidateTaskGraph } from './check-caller-updates.js'
 import { resolveControlState } from './resolve-control-state.js'
-
-// These tests exercise the harness's lexical checks, which are off by default (lexical/lexical-off.ts),
-// so this file switches them on.
-let savedLexicalMode: string | undefined
-beforeAll(() => {
-  savedLexicalMode = process.env.HARNESS_LEXICAL_MODE
-  process.env.HARNESS_LEXICAL_MODE = 'enabled'
-})
-afterAll(() => {
-  if (savedLexicalMode === undefined) delete process.env.HARNESS_LEXICAL_MODE
-  else process.env.HARNESS_LEXICAL_MODE = savedLexicalMode
-})
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -66,191 +53,25 @@ function makeDiagnostics(): Diagnostics {
 // ─── P10.1 reviewProposedChange ───────────────────────────────────────────────
 
 describe('reviewProposedChange', () => {
-  it('a change that fails several dimensions is blocked and every failing dimension is reported', () => {
-    const wm = makeWorldModel()
-    // HIGH-confidence belief whose negation the change matches
-    wm.beliefs.push({
-      id: 'b1',
-      statement: 'system is stable',
-      confidence: 1.0,
-      derived_from: ['obs1'],
-      recorded_at: new Date().toISOString(),
-    })
-    // change contradicts the belief AND would also fail hypothesis compatibility
-    const change = { description: 'removes system is stable and not hypothesis pred' }
-    const hs = new HypothesisSet({
-      active: [{
-        id: 'h1',
-        explanation: 'test',
-        confidence: 0.8,
-        predicted_observations: ['hypothesis pred'],
-        discriminating_evidence: [],
-        generation_sources: ['symptom_inference'],
-        diversity_score: 0.8,
-      }],
-      eliminated: [],
-      elimination_policy: { conditions: [], retention_k: 10, floor: 0.05 },
-    })
+  it('a change with no description for a task that has one fails task_alignment and nothing else is checked', () => {
     const map = new Map<string, number>()
-    const result = reviewProposedChange(change, makeTask(), wm, null, hs, null, map)
+    const result = reviewProposedChange({}, makeTask(), null, null, null, null, map)
     expect(result.passed).toBe(false)
-    // every failing dimension is collected (as the Python twin does), in check order
-    expect(result.failed_dimensions.map((d) => d.dimension)).toEqual(['world_model_consistency', 'hypothesis_compatibility'])
+    expect(result.failed_dimensions.map((d) => d.dimension)).toEqual(['task_alignment'])
   })
 
-  it('world-model consistency check rejects change contradicting any HIGH-reliability belief', () => {
+  it('a described change passes; no word list reads it against beliefs, contracts or hypotheses', () => {
     const wm = makeWorldModel()
-    wm.beliefs.push({
-      id: 'b1',
-      statement: 'auth is enabled',
-      confidence: 1.0,
-      derived_from: ['obs1'],
-      recorded_at: new Date().toISOString(),
-    })
-    const change = { description: 'remove auth is enabled' }
-    const map = new Map<string, number>()
-    const result = reviewProposedChange(change, null, wm, null, null, null, map)
-    expect(result.passed).toBe(false)
-    expect(result.failed_dimensions[0].dimension).toBe('world_model_consistency')
-  })
-
-  // Regression: isNegation used to require changeDesc to literally contain "removes <full belief
-  // statement>" — a paraphrase describing the same subject in different words never matched. The
-  // fallback fires on a negation trigger word plus significant shared vocabulary with the belief.
-  it('world-model consistency check catches a paraphrased negation, not just a literal one', () => {
-    const wm = makeWorldModel()
-    wm.beliefs.push({
-      id: 'b1',
-      statement: 'the login feature is required',
-      confidence: 1.0,
-      derived_from: ['obs1'],
-      recorded_at: new Date().toISOString(),
-    })
-    const change = { description: 'remove the old login feature entirely from the app' }
-    const map = new Map<string, number>()
-    const result = reviewProposedChange(change, null, wm, null, null, null, map)
-    expect(result.passed).toBe(false)
-    expect(result.failed_dimensions[0].dimension).toBe('world_model_consistency')
-  })
-
-  it('world-model consistency check does not flag a change merely sharing a trigger word with an unrelated belief', () => {
-    const wm = makeWorldModel()
-    wm.beliefs.push({
-      id: 'b1',
-      statement: 'the login feature is required',
-      confidence: 1.0,
-      derived_from: ['obs1'],
-      recorded_at: new Date().toISOString(),
-    })
-    const change = { description: 'delete the temporary cache directory before redeploying' }
-    const map = new Map<string, number>()
-    const result = reviewProposedChange(change, null, wm, null, null, null, map)
+    wm.beliefs.push({ id: 'b1', statement: 'auth is enabled', confidence: 1.0, derived_from: ['obs1'], recorded_at: new Date().toISOString() })
+    const result = reviewProposedChange({ description: 'remove auth is enabled' }, makeTask(), wm, null, null, null, new Map())
     expect(result.passed).toBe(true)
-  })
-
-  it('linter check skipped silently when linter absent from tool_availability_manifest', () => {
-    const es = new EvidenceStore()  // empty manifest → no linter
-    const change = { description: 'syntax error in code' }  // would fail if linter present
-    const map = new Map<string, number>()
-    // Without linter, code_quality passes
-    const result = reviewProposedChange(change, null, null, null, null, es, map)
-    // task_alignment passes (no task), world_model_consistency passes, output_contract passes
-    // code_quality passes (no linter), hypothesis_compatibility passes
-    expect(result.passed).toBe(true)
-    // With linter available, it should fail
-    const esWithLinter = new EvidenceStore({
-      tool_availability_manifest: { linter: { available: true, fallback_tool: null } },
-    })
-    const result2 = reviewProposedChange(change, null, null, null, null, esWithLinter, new Map())
-    expect(result2.passed).toBe(false)
-    expect(result2.failed_dimensions[0].dimension).toBe('code_quality')
-  })
-
-  it('open hypothesis compatibility check blocks change contradicting uneliminated hypothesis', () => {
-    const hs = new HypothesisSet({
-      active: [{
-        id: 'h1',
-        explanation: 'test',
-        confidence: 0.7,
-        predicted_observations: ['cache is warm'],
-        discriminating_evidence: [],
-        generation_sources: ['symptom_inference'],
-        diversity_score: 0.8,
-      }],
-      eliminated: [],
-      elimination_policy: { conditions: [], retention_k: 10, floor: 0.05 },
-    })
-    const change = { description: 'remove cache is warm' }
-    const map = new Map<string, number>()
-    const result = reviewProposedChange(change, null, null, null, hs, null, map)
-    expect(result.passed).toBe(false)
-    expect(result.failed_dimensions[0].dimension).toBe('hypothesis_compatibility')
-  })
-
-  it('output contract pre-check catches missing required interface field before mutation', () => {
-    const oc = new OutputContract({ required_sections: ['status', 'result'] })
-    const change = { description: 'drop result field from response' }
-    const map = new Map<string, number>()
-    const result = reviewProposedChange(change, null, null, oc, null, null, map)
-    expect(result.passed).toBe(false)
-    expect(result.failed_dimensions[0].dimension).toBe('output_contract_precheck')
-  })
-
-  // Chinese-language fixtures — first-pass phrasing, not verified by a fluent Chinese speaker;
-  // see the internal plan's Fixture-writing caveat.
-  it('world-model consistency check catches a literal Chinese negation trigger + verbatim belief-statement concatenation', () => {
-    const wm = makeWorldModel()
-    wm.beliefs.push({
-      id: 'b1',
-      statement: '登录功能是必需的',
-      confidence: 1.0,
-      derived_from: ['obs1'],
-      recorded_at: new Date().toISOString(),
-    })
-    const change = { description: '移除登录功能是必需的' }
-    const map = new Map<string, number>()
-    const result = reviewProposedChange(change, null, wm, null, null, null, map)
-    expect(result.passed).toBe(false)
-    expect(result.failed_dimensions[0].dimension).toBe('world_model_consistency')
-  })
-
-  // Regression: isNegation's *fallback* path (a trigger word + significant shared vocabulary)
-  // used to be structurally unable to fire for a belief statement made purely of CJK characters —
-  // tokenize() emits one token per CJK character, and the fallback filtered stmtWords to
-  // length > 3 before computing overlap, which discarded every single-character CJK token. Fixed
-  // by exempting CJK tokens from that length cutoff (see isNegation's own doc comment) — this now
-  // behaves the same as the English "paraphrased negation" case above.
-  it('world-model consistency check catches a paraphrased Chinese negation, not just a literal one', () => {
-    const wm = makeWorldModel()
-    wm.beliefs.push({
-      id: 'b1',
-      statement: '登录功能是必需的',
-      confidence: 1.0,
-      derived_from: ['obs1'],
-      recorded_at: new Date().toISOString(),
-    })
-    // Contains the trigger word "移除" but is a paraphrase, not the verbatim statement.
-    const change = { description: '把旧的登录功能彻底移除' }
-    const map = new Map<string, number>()
-    const result = reviewProposedChange(change, null, wm, null, null, null, map)
-    expect(result.passed).toBe(false)
-    expect(result.failed_dimensions[0].dimension).toBe('world_model_consistency')
   })
 
   it('second consecutive failure on same task triggers escalate_to_human', () => {
-    const wm = makeWorldModel()
-    wm.beliefs.push({
-      id: 'b1',
-      statement: 'db is connected',
-      confidence: 1.0,
-      derived_from: ['obs1'],
-      recorded_at: new Date().toISOString(),
-    })
-    const change = { description: 'removes db is connected' }
     const map = new Map<string, number>()
     const task = makeTask('task-a')
-    reviewProposedChange(change, task, wm, null, null, null, map)  // first failure
-    const result2 = reviewProposedChange(change, task, wm, null, null, null, map)  // second failure
+    reviewProposedChange({}, task, null, null, null, null, map)  // first failure
+    const result2 = reviewProposedChange({}, task, null, null, null, null, map)  // second failure
     expect(result2.escalation_triggered).toBe(true)
     expect(result2.consecutive_failures).toBe(2)
   })
@@ -446,28 +267,6 @@ describe('execute', () => {
     expect(sysErr!.reliability).toBe('HIGH')
     // World model updated with error observation
     expect(wm.observations.some(o => o.content.includes('SYSTEM_ERROR'))).toBe(true)
-  })
-
-  it('classifies recognized error signatures into a canonical symptom prefix on the SYSTEM_ERROR observation', async () => {
-    const cases: Array<[string, string]> = [
-      ["ENOENT: no such file or directory, open '/x'", 'file not found'],
-      ['ETIMEDOUT: request timed out after 30s', 'request timed out'],
-      ['connect ECONNREFUSED 127.0.0.1:8080', 'connection refused'],
-    ]
-
-    for (const [message, expectedSymptom] of cases) {
-      const wm = makeWorldModel()
-      const ms = new MemoryState()
-      const es = new EvidenceStore()
-      const tg = new TaskGraph({ tasks: [makeTask()] })
-      const ctx = { worldModel: wm, evidenceStore: es, taskGraph: tg, currentTask: makeTask(), memoryState: ms }
-
-      await execute({}, () => { throw new Error(message) }, ctx)
-
-      const sysErr = es.observations.find(e => e.evidence_type === 'SYSTEM_ERROR')
-      expect(sysErr).toBeDefined()
-      expect(sysErr!.obs).toBe(`${expectedSymptom} — Tool execution failed: ${message}`)
-    }
   })
 
   it('unrecognized error signature leaves the SYSTEM_ERROR observation unprefixed', async () => {
@@ -843,42 +642,4 @@ describe('escalate', () => {
     expect(callerState.constraints_changed).toBe(false)  // reset after propagation
   })
 
-  it('applyConstraintChangePropagation() actually flags stale beliefs and revalidates the task graph, not just a generation_id bump', () => {
-    const callerState = new CallerState({ success_criteria: ['ship the login page'] })
-    const wm = makeWorldModel()
-    wm.beliefs.push({ id: 'b1', statement: 'payment gateway configured', confidence: 0.9, derived_from: ['o1'], recorded_at: new Date().toISOString() })
-    const taskGraph = new TaskGraph({
-      tasks: [
-        { id: 't1', description: 'wire up payment gateway', status: 'PENDING', risk_level: 'MEDIUM', depends_on: [], parallel_write_domains: [], abstraction_level: 1, assigned_strategy: null },
-      ],
-    })
-
-    applyConstraintChangePropagation(callerState, {
-      worldModel: wm,
-      hypothesisSet: new HypothesisSet(),
-      taskGraph,
-      diagnostics: makeDiagnostics(),
-      failureDiagnostics: new FailureDiagnostics(),
-    })
-
-    // Belief shares no token with the new success criterion → flagged stale
-    expect(wm.stale_flags['b1']).toBe(true)
-    // Existing task is out of scope of the new criterion → blocked
-    const t1 = taskGraph.getTask('t1')!
-    expect(t1.status).toBe('BLOCKED')
-    expect(t1.block_reason).toBe('scope_eliminated')
-    // New criterion isn't covered by any task → a new task is added for it
-    expect(taskGraph.tasks.some(t => t.description === 'ship the login page')).toBe(true)
-  })
-
-  it('revalidateTaskGraph() leaves in-scope, in-progress tasks alone', () => {
-    const callerState = new CallerState({ success_criteria: ['ship the login page'] })
-    const taskGraph = new TaskGraph({
-      tasks: [
-        { id: 't1', description: 'ship the login page end to end', status: 'RUNNING', risk_level: 'MEDIUM', depends_on: [], parallel_write_domains: [], abstraction_level: 1, assigned_strategy: null },
-      ],
-    })
-    revalidateTaskGraph(taskGraph, callerState)
-    expect(taskGraph.getTask('t1')!.status).toBe('RUNNING')
-  })
 })
