@@ -916,3 +916,26 @@ jobs:
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
           TESTING: 'true'
+
+  # The compose file and the images made from this tree, which no other job exercises (the 2026-12-10 container smoke test found
+  # a MinIO image that no longer exists and a canvas image without d3). Third-party images are not pulled. The env file is made by
+  # scripts/setup-env.sh in a scratch copy, so no secrets are written to the checkout.
+  compose-build:
+    name: Compose config and image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make an env file (setup-env.sh in a scratch copy)
+        run: |
+          mkdir -p "$RUNNER_TEMP/envgen/scripts"
+          cp scripts/setup-env.sh scripts/check-env.sh "$RUNNER_TEMP/envgen/scripts/"
+          cp .env.example "$RUNNER_TEMP/envgen/"
+          (cd "$RUNNER_TEMP/envgen" && printf 'admin@example.com\n\n\n\n\n\n\n\n\n' | bash scripts/setup-env.sh >/dev/null)
+      - name: docker compose config
+        run: docker compose --env-file "$RUNNER_TEMP/envgen/.env" config --quiet
+      - name: Build the node service, memory service and canvas images
+        run: docker compose --env-file "$RUNNER_TEMP/envgen/.env" build node-service memory-service canvas
+      - name: The node service image has pg (NODE_SERVICE_EXPERIENCE_STORE=postgres) and the canvas image has d3
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/envgen/.env" run --rm --no-deps --entrypoint sh node-service -c 'test -d node_modules/pg'
+          docker compose --env-file "$RUNNER_TEMP/envgen/.env" run --rm --no-deps --entrypoint sh canvas -c 'test -d node_modules/d3'
