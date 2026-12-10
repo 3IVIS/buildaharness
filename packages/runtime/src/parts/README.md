@@ -1814,10 +1814,6 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 
 `compileField`, `compileSource`, `compileSourceLists`, `compileStringLists`, `compileJoinedSource`, `firstLanguageText`, `mergeWordSets`, `mergeKeywordTables`, `testAny`, `splitOnAny` (`pattern-tables.ts`) compile a table keyed by language code (each language a record of regex source strings, lists of `{source, reason}` or word lists) across every language present: one regex per language, sources with their reasons, a joined source with the first reason, word sets and keyword lists merged. `testAny` is a match in any language; `splitOnAny` splits on each pattern in turn and drops empty pieces. A new language is a data addition. No pattern is declared in code.
 
-## Pattern risk judge
-
-`judgeRisk(message, tables, { active, looksEnumerated })` and `judgeRiskByPatterns(message, tables, looksEnumerated)` (`pattern-risk-judge.ts`) are the keyword risk judgment over a compiled table (`RiskPatternTables`): HIGH when a high-risk pattern matches a clause of its own, MEDIUM for a reminder (with approval when the message lists several items) or a medium pattern, LOW otherwise. Past-tense questions, reported speech and first-person narrative clauses are exempt; a high-risk clause after a reminder is not hidden by it. A switched-off check answers `RISK_NOT_JUDGED` (HIGH, approval required). `splitSentences` splits at sentence-ending punctuation and newlines.
-
 ## Scripted search fixture
 
 `fixtureRequestMessage`, `fixtureModelScript`, `fixtureSearch` (`scripted-search-fixture.ts`) build the test doubles for a batch of list items from a table of `{ item, searchYields, finalAnswer }`: the request (one item per line), the ordered model script (one `web_search` call per yield, then the answer unless the last three yields were dead ends) and a stateful search mock that plays the yields back in order. For tests and demos.

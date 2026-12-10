@@ -11,7 +11,7 @@ export const MCP_SERVER_FILE_NAME = 'file-tools-mcp-server.mjs'
  * `join(__dirname, 'lexical/patterns/<name>')` — they have to sit beside the extracted server,
  * so they are embedded as SEA assets (under this same relative key) and extracted with it.
  */
-export const MCP_SERVER_PATTERN_FILES = ['injection-patterns.json', 'fact-markers.json', 'risk-patterns.json'] as const
+export const MCP_SERVER_PATTERN_FILES = ['injection-patterns.json', 'fact-markers.json', 'reminder-patterns.json'] as const
 
 export interface SeaModule {
   isSea(): boolean
