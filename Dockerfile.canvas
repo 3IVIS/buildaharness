@@ -7,6 +7,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 # The shared schema is a workspace package the app imports; npm ci builds it (its prepare script).
 COPY spec ./spec
+# vite.config.ts imports packages/chat-ui/plan-viz-aliases.ts, which resolves d3 and dagre: dependencies of the chat-ui workspace.
+# With only spec copied npm ci installed none of them and the dev server died with "Cannot find module 'd3'" (found by the
+# 2026-12-10 container smoke test). The workspace folders are needed for npm ci to install their dependencies.
+COPY packages ./packages
 RUN npm ci --prefer-offline
 
 FROM node:20-alpine AS dev

@@ -72,7 +72,7 @@ Full mapping (every layer and persistent state object → primitive), the "who w
 | `clickhouse` | clickhouse/clickhouse-server:24.3 | 8123 | Langfuse trace + analytics storage |
 | `litellm` | ghcr.io/berriai/litellm | 4000 | LLM proxy with cost callback to Langfuse |
 | `qdrant` | qdrant/qdrant:v1.13.0 | 6333 | Vector store (RAG) |
-| `minio` | minio/minio | 9002 (S3 API), 9003 (console) | S3-compatible object storage for Langfuse; `minio-init` is a one-shot bucket-setup job |
+| `minio` | bitnamilegacy/minio | 9002 (S3 API), 9003 (console) | S3-compatible object storage for Langfuse; `minio-init` is a one-shot bucket-setup job |
 | `langfuse` | langfuse/langfuse:3 | 3001 | Langfuse UI + API |
 | `langfuse-worker` | langfuse/langfuse-worker:3 | — | Async trace persistence (BullMQ consumer) |
 
