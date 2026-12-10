@@ -206,11 +206,11 @@ Confirm everything is working with the test suites. No running stack is required
 npm ci
 npm test
 
-# Adapter (2773 tests)
+# Adapter (2031 tests)
 pytest adapter/tests/ -v
 
-# Harness unit tests
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py -v --noconftest
+# Harness unit tests (TypeScript: the Python harness is deleted)
+npm run test:harness
 ```
 
 See [tests-and-scripts.md](./tests-and-scripts.md) for the full test reference.

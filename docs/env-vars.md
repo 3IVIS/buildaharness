@@ -116,9 +116,9 @@ Set these in `.env` to override defaults. All are optional.
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | — | Langfuse API keys used by the adapter for tracing (see the secrets table above). |
 | `LANGFUSE_PUBLIC_URL` | `http://localhost:3001` | Browser-reachable Langfuse URL used in trace links. (`LANGFUSE_BASE_URL`/`LANGFUSE_HOST` are set to the internal `http://langfuse:3000` by `docker-compose.yml`.) |
 | `AGENT_MEMORY_WRITE_MODE` | _(empty)_ | Write mode for the agent-memory REST surface: read by the memory service (`packages/memory-service`); the `AUDIT_MEMORY_*` flags that gate it are read there too and default OFF. |
-| `HARNESS_TRAJECTORY_SUPERVISOR` | off | Truthy (`1`/`true`/`yes`/`on`/`enabled`) enables the stall-edge Trajectory Supervisor in the Python harness. |
-| `HARNESS_ASK_QUESTION` | off | Global switch for the generic ask-question mechanism (`adapter/harness/ask_question.py`). |
-| `STALL_WINDOW` / `MAX_SWITCHES` / `RECURRENCE_THRESHOLD` / `OSCILLATION_WINDOW` | `5` / `3` / `3` / `6` | Harness progress-detection tuning (`adapter/harness/progress.py`): steps without completion before a stall, strategy switches before a loop, same-failure repeats before recurrence, and the risk-oscillation window. |
+| `HARNESS_TRAJECTORY_SUPERVISOR` | off | Truthy (`1`/`true`/`yes`/`on`/`enabled`) enables the stall-edge Trajectory Supervisor (the TypeScript harness; the Python harness is deleted). |
+| `HARNESS_ASK_QUESTION` | off | Global switch for the generic ask-question mechanism (`packages/harness/src/ask-question.ts`). |
+| `STALL_WINDOW` / `MAX_SWITCHES` / `RECURRENCE_THRESHOLD` / `OSCILLATION_WINDOW` | `5` / `3` / `3` / `6` | Harness progress-detection tuning (read by the TypeScript harness, `packages/aielia/src/harness-bridge.ts`): steps without completion before a stall, strategy switches before a loop, same-failure repeats before recurrence, and the risk-oscillation window. |
 
 ---
 

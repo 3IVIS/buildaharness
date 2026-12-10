@@ -122,4 +122,4 @@ variables where it runs.
   and the action gate change there.
 - Goldens: the per-flow files in `fixtures/golden/<runtime>/` (the `harness-*` flows) and
   `fixtures/golden/harness-nodes-service.json` (`UPDATE_GOLDEN=1` rewrites the latter); proof:
-  `adapter/tests/test_harness_service_mode.py` against a real service process.
+  `adapter/tests/test_harness_service_mode.py` against a real service process (the comparison with the Python capture is frozen in the fixture; the Python harness is deleted).

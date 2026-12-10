@@ -7,6 +7,9 @@
 > The 11 Python modules of "What retiring local mode would let the Python harness lose" (`runtime`, `checkpoint`,
 > `execution`, `experience_learning`, `parallel_merge`, `process_tools`, `review_gate`, `risk`, `tool_reliability`, `voi`,
 > `world_model_ops`) are deleted (commit K4): **done**.
+> **Later the same day (batches D-C and D-F): the rest of the Python harness is deleted too** (all 43 other modules, 12,683
+> lines, and their tests), with the private planner; only `langfuse_tracing.py` is left. The "still needs the package"
+> lists below (`ABSENT_NEEDS_HARNESS`, D12) are empty now.
 
 Proof 2 of the Python to TypeScript conversion (`plans/buildaharness_app_design_plan.md`, "Python to TypeScript: replacement
 work"). Service mode is the compiler mode `harnessNodes: 'service'` (adapter: `harness_nodes: service` in a request, or
