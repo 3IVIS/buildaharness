@@ -1,8 +1,83 @@
-//! The rules for the requests the page asks this process to make: which stored key may go where.
+//! The rules for the requests the page asks this process to make: which addresses may be reached, and which stored key may go
+//! where.
 //!
 //! This module depends only on std and url, so its rules can be tested without a window.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
 use url::Url;
+
+/// What kind of place an address is. The same ranges as the runtime's web-address.ts, split by whether the user may allow them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+  /// On the public internet.
+  Public,
+  /// This computer, the local network or link-local: reachable only at an endpoint the user confirmed.
+  Local,
+  /// Cloud metadata services, "this network", multicast and broadcast: never reachable.
+  Never,
+}
+
+/// The metadata services of the large clouds, which hand out credentials to whoever asks.
+const METADATA_V4: [Ipv4Addr; 4] = [Ipv4Addr::new(169, 254, 169, 254), Ipv4Addr::new(169, 254, 170, 2), Ipv4Addr::new(100, 100, 100, 200), Ipv4Addr::new(192, 0, 0, 192)];
+const METADATA_V6: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254);
+
+fn reach_v4(ip: Ipv4Addr) -> Reach {
+  let [a, b, c, _] = ip.octets();
+  if METADATA_V4.contains(&ip) || a == 0 || a >= 224 {
+    return Reach::Never;
+  }
+  let local = a == 127
+    || a == 10
+    || (a == 172 && (16..=31).contains(&b))
+    || (a == 192 && b == 168)
+    || (a == 169 && b == 254)
+    || (a == 100 && (64..=127).contains(&b))
+    || (a == 192 && b == 0 && c == 0)
+    || (a == 198 && (b == 18 || b == 19));
+  if local {
+    Reach::Local
+  } else {
+    Reach::Public
+  }
+}
+
+fn reach_v6(ip: Ipv6Addr) -> Reach {
+  let g = ip.segments();
+  if ip == METADATA_V6 || ip.is_unspecified() || (g[0] & 0xff00) == 0xff00 {
+    return Reach::Never;
+  }
+  if ip.is_loopback() {
+    return Reach::Local;
+  }
+  // IPv4-mapped, IPv4-compatible and NAT64 addresses carry an IPv4 target: judge that target.
+  let carries_v4 = g[..5] == [0; 5] && (g[5] == 0 || g[5] == 0xffff) || (g[0] == 0x64 && g[1] == 0xff9b && g[2..6] == [0; 4]);
+  if carries_v4 {
+    let [a, b] = g[6].to_be_bytes();
+    let [c, d] = g[7].to_be_bytes();
+    return reach_v4(Ipv4Addr::new(a, b, c, d));
+  }
+  if (g[0] & 0xffc0) == 0xfe80 || (g[0] & 0xffc0) == 0xfec0 || (g[0] & 0xfe00) == 0xfc00 {
+    return Reach::Local;
+  }
+  Reach::Public
+}
+
+pub fn reach(ip: IpAddr) -> Reach {
+  match ip {
+    IpAddr::V4(ip) => reach_v4(ip),
+    IpAddr::V6(ip) => reach_v6(ip),
+  }
+}
+
+/// Whether a connection to `ip` is allowed; `local_allowed` is true for an endpoint the user confirmed.
+pub fn may_connect(ip: IpAddr, local_allowed: bool) -> bool {
+  match reach(ip) {
+    Reach::Public => true,
+    Reach::Local => local_allowed,
+    Reach::Never => false,
+  }
+}
 
 /// The keys the page may name in a header, each with the keychain entry it stands for.
 pub const SECRET_NAMES: [&str; 4] = ["apiKey", "authToken", "braveApiKey", "githubToken"];
@@ -47,6 +122,25 @@ mod tests {
 
   fn url(text: &str) -> Url {
     Url::parse(text).unwrap()
+  }
+
+  #[test]
+  fn local_addresses_need_a_confirmed_endpoint_and_metadata_is_never_reachable() {
+    let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+    for public in ["1.1.1.1", "93.184.216.34", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "::ffff:8.8.8.8"] {
+      assert_eq!(reach(ip(public)), Reach::Public, "{public}");
+    }
+    for local in [
+      "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.1.1", "100.64.0.1", "192.0.0.1", "198.18.0.1",
+      "::1", "fe80::1", "fec0::1", "fc00::1", "fd12:3456::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "64:ff9b::a00:1",
+    ] {
+      assert_eq!(reach(ip(local)), Reach::Local, "{local}");
+      assert!(!may_connect(ip(local), false) && may_connect(ip(local), true), "{local}");
+    }
+    for never in ["169.254.169.254", "169.254.170.2", "100.100.100.200", "192.0.0.192", "0.0.0.0", "0.1.2.3", "224.0.0.1", "255.255.255.255", "::", "ff02::1", "fd00:ec2::254", "::ffff:169.254.169.254"] {
+      assert_eq!(reach(ip(never)), Reach::Never, "{never}");
+      assert!(!may_connect(ip(never), true), "{never}");
+    }
   }
 
   #[test]

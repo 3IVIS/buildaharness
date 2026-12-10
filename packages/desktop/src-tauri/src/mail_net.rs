@@ -6,7 +6,7 @@
 //! * Every request goes through `HostPolicy`: https only, an exact host allow-list (the known provider hosts plus mail
 //!   servers the user configured for an account), no credentials in the URL. This is not a general fetch: the page can
 //!   only ask for "sign in", "list folders" and "list this folder", each with a fixed request shape.
-//! * The existing `http:default` permission (open to any address) is not widened and not used here.
+//! * The page has no HTTP permission of its own; its other requests go through http_bridge.rs, which is not used here.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -70,31 +70,32 @@ both, so they behave identically to the browser build:
 - `anthropic`/`openai`/`openrouter` — `AnthropicLLMClient`/
   `OpenAICompatibleLLMClient` (`@buildaharness/runtime`), calling the
   provider directly with a user-supplied API key. The `proxy` and these
-  direct backends make their HTTP calls through `@tauri-apps/plugin-http`'s
-  `fetch` (a request made from Rust), which `App.tsx` passes to the clients as
-  `fetchImpl`: the webview's CSP (`connect-src 'self' ipc:`) blocks the
-  webview's own `fetch` to any remote host. Verified in a built app (macOS).
-  Set the key and pick a backend from the Provider section in
-  Settings (see `packages/chat-ui/README.md`). The API key is not kept in the
-  plaintext config file: `tauri-config-store.ts` stores it in the OS keychain
-  via the `keychain_set_api_key` / `keychain_get_api_key` /
-  `keychain_delete_api_key` commands (macOS `security`, Linux `secret-tool`
-  from libsecret, Windows a DPAPI-encrypted file under `%LOCALAPPDATA%`), and
-  migrates a pre-existing plaintext key on first load. If the keychain can't
-  be read the app continues without the key rather than failing.
+  direct backends make their HTTP calls through the Rust command `http_request`
+  (`tauri-http.ts`, which `App.tsx` passes to the clients as `fetchImpl`): the
+  webview's CSP (`connect-src 'self' ipc:`) blocks its own `fetch` to any remote
+  host, and the page has no HTTP permission. Set the key and pick a backend from
+  the Provider section in Settings (see `packages/chat-ui/README.md`). Saved keys
+  (API key, proxy token, search key, Write's GitHub token) are in the OS keychain
+  (macOS `security`, Linux `secret-tool` from libsecret, Windows a DPAPI-encrypted
+  file under `%LOCALAPPDATA%`) and stay in Rust: the page stores or deletes them and
+  learns only whether one exists, and `http_request` adds each to requests for its
+  own destination. A key written in the settings file by an earlier version is moved
+  on first load. If the keychain can't be read the app continues without the key
+  rather than failing.
 
 ## Webview security
 
 `tauri.conf.json` sets a restrictive `security.csp` (`default-src 'self'`,
 `script-src 'self'`, `connect-src 'self' ipc: http://ipc.localhost`,
 `frame-ancestors 'none'`, no objects or forms) so injected markup cannot load
-remote resources; `devCsp` is looser, for Vite HMR. `http:default` in
-`src-tauri/capabilities/default.json` is scoped to `http(s)://*` and
-`http(s)://*:*` (the first pair only matches default ports, so a local proxy
-such as `http://localhost:8787` needs the second), for the LLM clients' and the
-web tools' `plugin-http` fetch. `fetch_url`'s SSRF guard
-needs DNS, which a webview doesn't have, so it resolves hostnames through the
-`dns_lookup` Tauri command (`tauri-dns-resolver.ts`).
+remote resources; `devCsp` is looser, for Vite HMR. The capabilities grant the page
+no HTTP permission: all requests go through `src-tauri/src/http_bridge.rs`, which
+refuses cloud metadata addresses always, and addresses on this computer or the local
+network unless it is a model call to an endpoint you confirmed in a system dialog
+(a local model server or self-hosted proxy asks once). The check is applied to the
+addresses the connection is opened to. `fetch_url`'s SSRF guard needs DNS, which a
+webview doesn't have, so it also resolves hostnames through the `dns_lookup` Tauri
+command (`tauri-dns-resolver.ts`).
 
 ## Shell
 

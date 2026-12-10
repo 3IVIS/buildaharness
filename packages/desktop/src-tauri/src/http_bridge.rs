@@ -3,16 +3,22 @@
 //! The page never holds a stored key. It writes a placeholder where the key belongs and this module puts the real value in, only
 //! for a destination `net_guard::secret_allowed` accepts. The response goes back through a channel as it arrives, so a streamed
 //! model reply stays streamed.
+//!
+//! The webview has no HTTP permission of its own. An address on this computer, the local network or link-local is reachable only
+//! by a model call to an endpoint the user confirmed in a system dialog, and a cloud metadata address never. The check is made
+//! on the addresses the connection is actually opened to (`Guard`), so a name that answers differently the second time gets no
+//! further. With a system proxy the proxy opens that connection, and only the check before the request applies.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use tauri::ipc::Channel;
 use tauri::Manager;
-use url::Url;
+use url::{Host, Url};
 
 use crate::host_settings::{visible, HostState};
 use crate::net_guard;
@@ -81,7 +87,10 @@ impl Keys for AppKeys {
       crate::confirm_with_user(
         &self.0,
         "Use this model endpoint?",
-        format!("Aielia will send your messages{token} to:\n\n{}\n\nAllow this only if it is the model server or proxy you set up.", visible(origin)),
+        format!(
+          "Aielia will send your messages{token} to:\n\n{}\n\nAllow this only if it is the model server or proxy you set up. It may be on this computer or your local network.",
+          visible(origin)
+        ),
         "Use endpoint",
       )
     })
@@ -135,17 +144,90 @@ fn parse_url(raw: &str) -> Result<Url, String> {
   Ok(url)
 }
 
-fn client(_url: &Url) -> Result<reqwest::Client, String> {
-  static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-  if let Some(client) = CLIENT.get() {
+fn refusal(host: &str, ip: IpAddr) -> String {
+  format!("{host} is at {ip}, an address on this computer or the local network that may not be reached from here")
+}
+
+/// Name lookup for one target: the connection is only opened to an address that passes. Any other name asked for is the
+/// system's proxy, which is not the page's choice.
+struct Guard {
+  host: String,
+  local_allowed: bool,
+}
+
+impl reqwest::dns::Resolve for Guard {
+  fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+    let name = name.as_str().to_string();
+    let is_target = name.trim_end_matches('.').eq_ignore_ascii_case(self.host.trim_end_matches('.'));
+    let local_allowed = self.local_allowed;
+    Box::pin(async move {
+      let found = lookup(name.clone()).await?;
+      if is_target {
+        if let Some(bad) = found.iter().find(|a| !net_guard::may_connect(a.ip(), local_allowed)) {
+          return Err(refusal(&name, bad.ip()).into());
+        }
+      }
+      Ok(Box::new(found.into_iter()) as reqwest::dns::Addrs)
+    })
+  }
+}
+
+async fn lookup(name: String) -> Result<Vec<SocketAddr>, Box<dyn std::error::Error + Send + Sync>> {
+  let found = tauri::async_runtime::spawn_blocking(move || (name.as_str(), 0).to_socket_addrs().map(Iterator::collect)).await??;
+  Ok(found)
+}
+
+/// The addresses of `url`'s host as they are now; none where this computer cannot look it up (a proxy may still).
+async fn addresses(url: &Url) -> Vec<IpAddr> {
+  match url.host() {
+    Some(Host::Ipv4(ip)) => vec![ip.into()],
+    Some(Host::Ipv6(ip)) => vec![ip.into()],
+    Some(Host::Domain(name)) => lookup(name.to_string()).await.map(|found| found.iter().map(SocketAddr::ip).collect()).unwrap_or_default(),
+    None => Vec::new(),
+  }
+}
+
+/// Checks the target before anything is sent, asking the user about a new endpoint on the first hop of a model call. Returns
+/// whether local addresses are open to this request.
+async fn check_address(request: &HttpRequest, url: &Url, first_hop: bool, keys: Arc<dyn Keys>) -> Result<bool, String> {
+  let origin = net_guard::origin_of(url);
+  let host = url.host_str().unwrap_or("").to_string();
+  let mut local_allowed = request.model_endpoint && keys.endpoint_confirmed(&origin);
+  let found = addresses(url).await;
+  if let Some(bad) = found.iter().find(|ip| !net_guard::may_connect(**ip, local_allowed)) {
+    let askable = request.model_endpoint && first_hop && !local_allowed && found.iter().all(|ip| net_guard::may_connect(*ip, true));
+    if askable {
+      local_allowed = tauri::async_runtime::spawn_blocking(move || keys.confirm_endpoint(&origin, false))
+        .await
+        .map_err(|e| format!("Internal error confirming an endpoint: {e}"))??;
+    }
+    if !local_allowed {
+      return Err(format!("The request was not sent: {}.", refusal(&host, *bad)));
+    }
+  }
+  Ok(local_allowed)
+}
+
+/// One client per target, so its connections, which `Guard` checked when they were opened, are reused only for that target.
+fn client(url: &Url, local_allowed: bool) -> Result<reqwest::Client, String> {
+  static CLIENTS: OnceLock<Mutex<HashMap<(String, bool), reqwest::Client>>> = OnceLock::new();
+  let key = (url.host_str().unwrap_or("").to_ascii_lowercase(), local_allowed);
+  let mut clients = CLIENTS.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
+  if let Some(client) = clients.get(&key) {
     return Ok(client.clone());
   }
   let built = reqwest::Client::builder()
     .redirect(reqwest::redirect::Policy::none())
     .connect_timeout(Duration::from_secs(30))
+    .dns_resolver(Arc::new(Guard { host: key.0.clone(), local_allowed }))
     .build()
     .map_err(|e| format!("Couldn't start the network client: {e}"))?;
-  Ok(CLIENT.get_or_init(|| built).clone())
+  // A page that fetched very many different hosts starts over rather than keeping them all.
+  if clients.len() >= 64 {
+    clients.clear();
+  }
+  clients.insert(key, built.clone());
+  Ok(built)
 }
 
 /// reqwest's message without its address, which can carry a search query, and with the cause it hides.
@@ -161,12 +243,12 @@ fn describe(error: reqwest::Error) -> String {
 }
 
 /// Sends the request, following redirects if asked to. A stored key never follows a redirect to another origin.
-async fn send(request: &HttpRequest, keys: std::sync::Arc<dyn Keys>) -> Result<(reqwest::Response, Url), String> {
+async fn send(request: &HttpRequest, keys: Arc<dyn Keys>) -> Result<(reqwest::Response, Url), String> {
   let mut url = parse_url(&request.url)?;
   let first_origin = net_guard::origin_of(&url);
   let mut method = reqwest::Method::from_bytes(request.method.to_ascii_uppercase().as_bytes()).map_err(|_| "The request was not sent: unknown method.".to_string())?;
   let mut body = request.body.clone();
-  for _ in 0..=MAX_REDIRECTS {
+  for hop_number in 0..=MAX_REDIRECTS {
     let headers = {
       let keys = keys.clone();
       let hop = HttpRequest {
@@ -189,7 +271,9 @@ async fn send(request: &HttpRequest, keys: std::sync::Arc<dyn Keys>) -> Result<(
         .await
         .map_err(|e| format!("Internal error preparing a request: {e}"))??
     };
-    let mut builder = client(&url)?.request(method.clone(), url.clone());
+    // After the headers: a call carrying the proxy's token has already asked about a new endpoint.
+    let local_allowed = check_address(request, &url, hop_number == 0, keys.clone()).await?;
+    let mut builder = client(&url, local_allowed)?.request(method.clone(), url.clone());
     for (name, value) in headers {
       builder = builder.header(name, value);
     }
@@ -388,16 +472,68 @@ mod tests {
   #[test]
   fn a_key_does_not_follow_a_redirect_to_another_origin() {
     let (target, seen_there) = serve(OK);
+    let keys = keys(true);
+    keys.confirmed.lock().unwrap().push(format!("http://127.0.0.1:{target}"));
     let redirect: &'static str = Box::leak(
       format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{target}/y\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_boxed_str(),
     );
     let (port, seen_first) = serve(redirect);
-    let (result, _) = run(request(format!("http://127.0.0.1:{port}/x"), &[("Authorization", "Bearer keychain:authToken"), ("X-Other", "kept")], true), keys(true));
+    let (result, _) = run(request(format!("http://127.0.0.1:{port}/x"), &[("Authorization", "Bearer keychain:authToken"), ("X-Other", "kept")], true), keys);
     assert_eq!(result, Ok(()));
     assert!(seen_first.join().unwrap().contains("real-authToken"));
     let there = seen_there.join().unwrap();
     assert!(!there.contains("real-authToken") && !there.to_lowercase().contains("authorization"), "{there}");
     assert!(there.contains("x-other: kept"));
+  }
+
+  #[test]
+  fn a_local_address_is_reached_only_by_a_model_call_the_user_allowed() {
+    // A web request never asks, and is refused even where the endpoint was confirmed for model calls.
+    let confirmed = keys(true);
+    confirmed.confirmed.lock().unwrap().push("http://127.0.0.1:9".to_string());
+    let (result, events) = run(request("http://127.0.0.1:9/x".into(), &[], false), confirmed.clone());
+    assert!(result.unwrap_err().contains("may not be reached"));
+    assert!(events.is_empty() && confirmed.asked.lock().unwrap().is_empty());
+    // A model call asks; a "no" refuses it, by name as by number.
+    for url in ["http://127.0.0.1:9/x", "http://localhost:9/x", "http://[::1]:9/x", "http://192.168.1.1/"] {
+      let declined = keys(false);
+      let (result, _) = run(request(url.into(), &[], true), declined.clone());
+      assert!(result.unwrap_err().contains("may not be reached"), "{url}");
+      assert_eq!(declined.asked.lock().unwrap().len(), 1, "{url}");
+    }
+    // A "yes" lets it through.
+    let (port, seen) = serve(OK);
+    let allowed = keys(true);
+    let (result, _) = run(request(format!("http://localhost:{port}/x"), &[], true), allowed.clone());
+    assert_eq!(result, Ok(()));
+    assert!(seen.join().unwrap().starts_with("POST /x"));
+    // The metadata service is not even asked about.
+    let asked = keys(true);
+    let (result, _) = run(request("http://169.254.169.254/latest".into(), &[], true), asked.clone());
+    assert!(result.is_err() && asked.asked.lock().unwrap().is_empty());
+  }
+
+  #[test]
+  fn a_redirect_to_a_local_address_is_refused() {
+    let (port, _seen) = serve("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/inner\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    let allowed = keys(true);
+    let (result, _) = run(request(format!("http://127.0.0.1:{port}/x"), &[], true), allowed.clone());
+    assert!(result.unwrap_err().contains("may not be reached"));
+    assert_eq!(allowed.asked.lock().unwrap().len(), 1, "only the endpoint itself is asked about");
+  }
+
+  #[test]
+  fn the_connection_itself_refuses_a_name_that_answers_with_a_local_address() {
+    use reqwest::dns::Resolve;
+    let resolve = |host: &str, asked: &str, local_allowed: bool| {
+      let guard = Guard { host: host.into(), local_allowed };
+      let name: reqwest::dns::Name = asked.parse().unwrap();
+      tauri::async_runtime::block_on(guard.resolve(name)).map(|a| a.count()).map_err(|e| e.to_string())
+    };
+    assert!(resolve("localhost", "localhost", false).unwrap_err().contains("may not be reached"));
+    assert!(resolve("localhost", "localhost", true).unwrap() > 0);
+    // Another name than the target is the system's proxy.
+    assert!(resolve("example.com", "localhost", false).unwrap() > 0);
   }
 
   #[test]

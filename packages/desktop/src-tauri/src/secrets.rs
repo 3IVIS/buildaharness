@@ -171,7 +171,7 @@ pub(crate) fn keychain_set_impl(secret: &str) -> Result<(), String> {
   store_secret(KEYCHAIN_ACCOUNT, secret)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) fn keychain_get_impl() -> Result<Option<String>, String> {
   keychain_get_named(KEYCHAIN_ACCOUNT)
 }

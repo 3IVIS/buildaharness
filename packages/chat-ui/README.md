@@ -108,7 +108,7 @@ next turn, no reload needed.
 `createWebTools()` — see its doc comment) — turning `enableWeb` on really
 does register working `web_search`/`fetch_url` tools, not a no-op. On
 desktop it works end-to-end unconditionally (Tauri's
-`@tauri-apps/plugin-http` fetch bypasses the browser CORS restriction and a
+Rust-side fetch (`tauri-http.ts`) has no browser CORS restriction and a
 real DNS resolver backs the SSRF guard) — the Settings screen's Backend
 picker doesn't even appear there, since desktop always uses this path
 regardless of it.

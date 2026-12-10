@@ -10,15 +10,6 @@
     "fs:allow-applocaldata-read-recursive",
     "fs:allow-applocaldata-write-recursive",
     "log:default",
-    "window-state:default",
-    {
-      "identifier": "http:default",
-      "allow": [
-        { "url": "https://*" },
-        { "url": "http://*" },
-        { "url": "https://*:*" },
-        { "url": "http://*:*" }
-      ]
-    }
+    "window-state:default"
   ]
 }
