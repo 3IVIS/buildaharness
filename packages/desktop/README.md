@@ -103,15 +103,14 @@ Turning "Shell" on in Settings (`config.enableShell`) asks for a system
 confirmation, after which the Rust side records it. It then does two things on
 the desktop build: `run_claude_prompt_with_file_tools` sets
 `ENABLE_SHELL_TOOLS=1` on the file-tools MCP server's env so it registers `run_shell_command` (`file-tools-mcp-server.mjs`) alongside
-read/list/write; and `App.tsx` wires `shellTools.executeCommand` to
-`tauri-shell-executor.ts`, which invokes a new `run_shell_command` Tauri
-command (`src-tauri/src/lib.rs`) — a Rust port of aielia's
-`shell-executor.ts`, since the webview can't spawn processes itself. A
-proposed command is always staged first via the same pending-action flow
-`write_file` already uses — nothing runs until the user approves it in the
-UI. `run_shell_command` then checks that shell commands are on and that the
-directory resolves inside the workspace, and shows a system dialog with the
-exact directory and command; this dialog stays when "skip permissions" is on.
+read/list/write. A proposed write, command or undo is always staged first
+through the same pending-action flow the CLI uses; on the desktop the Rust side
+keeps the staged action (`stage_action`, `src-tauri/src/actions.rs`) and carries
+it out by id (`execute_action`), since the webview can't spawn processes or write
+workspace files itself. Nothing happens until the user approves in the UI and
+then accepts a system dialog showing the command, or the file and the start of
+its new content. The command dialog stays when "skip permissions" is on; writes
+and undos then run without one, after a single confirmation of that choice.
 A command too long to show in full (over 4 000 characters or 40 lines) is not
 run. The timeout is capped at 10 minutes. The Rust executor caps output at 20 000 bytes, reduces the child's env to
 `PATH`/`HOME`/`USERPROFILE`/`LANG`, points `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`

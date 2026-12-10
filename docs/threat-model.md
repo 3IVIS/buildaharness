@@ -13,8 +13,9 @@ The model's *text* is never trusted to be safe on its own.
 ## Assets
 
 - **Provider API keys / proxy tokens** — in `config.json` (CLI, written
-  owner-only, mode 0600), the OS keychain (desktop provider API key) or
-  `localStorage` (browser). Plaintext on the CLI and in the browser (see non-goals).
+  owner-only, mode 0600), the OS keychain (desktop: provider key, proxy token,
+  search key and Write's GitHub token) or `localStorage` (browser). Plaintext on the
+  CLI and in the browser (see non-goals).
 - **The proxy's provider keys** — `@buildaharness/proxy` holds the Anthropic/OpenAI
   (and optionally Brave) keys server-side and hands callers only short-lived tokens.
 - **The user's filesystem** — everything outside the configured workspace root is
@@ -53,6 +54,8 @@ wrapper, so it holds regardless of which backend drives the tool loop.
 
 - Enforced: `stagePendingAction` / `applyPendingAction` (`file-tools.ts`).
 - Tested: `file-tools.test.ts`, `assistant.test.ts` (approval/decline flow).
+
+On the desktop the approval is also owned outside the page (boundary 10).
 
 ### 2. A classifier failure fails safe, not open
 
@@ -174,7 +177,7 @@ before signing it. chat-ui requests a grant only for a URL the user typed.
   channel through the URL); links open in a new context with `noopener noreferrer nofollow`.
 - **Desktop webview** — a restrictive Content-Security-Policy (`default-src 'self'`, no
   remote scripts or objects, and the page cannot be framed) so injected markup cannot load remote resources.
-  The provider API key is held in the OS keychain, not the config file.
+  Saved keys are held in the OS keychain and never handed back to the page (boundary 10).
 - **Files** — `config.json` and the activity log are written owner-only (0600/0700);
   undo-log ids that could climb out of `.undo-log/` are rejected.
 
@@ -186,6 +189,50 @@ requires a sha256 from the manifest (a different origin from the binary) or a si
 file, and re-hashes the file on disk immediately before replacing the binary.
 
 - Enforced: `self-update.ts`. Tested: `self-update.test.ts`.
+
+### 10. Desktop: the page is not trusted with keys, the network or actions
+
+The desktop app's webview is treated as something that could be taken over. What the
+Rust side holds against it:
+
+- **Keys stay in Rust.** No command returns a saved key. The page writes a placeholder
+  (`keychain:apiKey`) into a request header, and `http_request` replaces it only for that
+  key's destination (`secret_allowed`): a provider key to its provider over https, the
+  search key to Brave and the GitHub token to `api.github.com` for reading only, the
+  proxy token only to an endpoint the user confirmed. A key does not follow a redirect to
+  another origin. A mail password or token goes only to a large provider's server or one
+  the user confirmed for that account (`confirm_credential_host`).
+- **No HTTP permission.** The webview has none. `http_request` never connects to a cloud
+  metadata, multicast or "this network" address, and connects to loopback, private or
+  link-local addresses only for a model call to an endpoint the user confirmed in a system
+  dialog (`may_connect`, applied to the addresses the connection is opened to). Confirmed
+  endpoints are kept in Rust's settings folder, outside the page's file scope.
+- **Approval.** A write, a command and an undo are staged with Rust, which returns an id;
+  `execute_action` takes only the id and shows a system dialog with the command, or the
+  file and the start of its new content, before acting (`carry_out`). The page can itself
+  write only the app's record folders in the workspace (`authorize_record_path`). With
+  approval prompts turned off, writes and undos stop asking only after one system
+  confirmation; commands always ask. Sending an email shows the recipients, subject and
+  start of the text in a system dialog. This holds for the `claude-cli` backend too: what its
+  tool server staged is registered by Rust.
+- **Workspace and shell** are chosen through system dialogs and kept by Rust.
+
+- Enforced: `packages/desktop/src-tauri/src/` (`net_guard.rs`, `http_bridge.rs`,
+  `actions.rs`, `host_settings.rs`, `secrets.rs`, `mail_imap.rs`).
+- Tested: the Rust tests in those files; chat-ui's `tauri-keys.test.ts`,
+  `tauri-http.test.ts`, `tauri-action-host.test.ts`.
+
+What a taken-over page can still do on the desktop:
+
+- Send anything it can read (the conversation, workspace files, mail it can list) to any
+  **public** address, and look up names with `dns_lookup`.
+- **Use** a saved key at that key's own destination (spend on the model account, read
+  repositories), and replace or delete a saved key. A key typed into Settings is in the
+  page while it is typed.
+- Move or flag mail and save drafts through Apple Mail's automation, and call the other
+  mail read and cache commands, none of which ask.
+- Rely on the user: a dialog for a long file shows only its start, so a yes can approve
+  content the dialog did not show.
 
 ## Non-goals (explicitly accepted)
 
@@ -200,8 +247,9 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
   container. Approval is the real gate; enable shell access only when you mean it.
 - **Secrets are plaintext on the CLI and in the browser.** API keys and tokens live
   unencrypted in `config.json` (mode 0600) / `localStorage`, not an OS keychain; only
-  the desktop app uses the keychain for the provider API key. Protect those files
-  with filesystem permissions.
+  the desktop app uses the keychain (and falls back to its settings file for the proxy
+  token, search key and GitHub token on a machine with no usable keychain). Protect those
+  files with filesystem permissions.
 - **Prompt injection that only changes the model's words is not "handled".** The
   boundary is at *effects*: injected text can make the assistant say something
   wrong, but it cannot make it write a file, run a command, or reach a
@@ -219,11 +267,13 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
 These are known weaknesses in the current code that we have not closed. Treat them as
 real when deciding how to deploy.
 
-- **DNS rebinding where name lookup cannot be hooked.** In the browser, the desktop
-  app and the Cloudflare Worker proxy, `assertPublicHttpUrl` resolves the hostname to
-  check it and the HTTP client resolves it again to connect. A hostname whose DNS
-  answers publicly to the first lookup and privately to the second passes there. The
-  Node paths (CLI, MCP server, self-hosted proxy) pin the connection to the checked address.
+- **DNS rebinding where name lookup cannot be hooked.** In the browser and the
+  Cloudflare Worker proxy, `assertPublicHttpUrl` resolves the hostname to check it and
+  the HTTP client resolves it again to connect. A hostname whose DNS answers publicly to
+  the first lookup and privately to the second passes there. The Node paths (CLI, MCP
+  server, self-hosted proxy) pin the connection to the checked address, and the desktop
+  app checks the address it connects to, except behind a system proxy, where the proxy
+  resolves the name itself and only the check before the request applies.
 - **The desktop shell has no real network allowlist.** Unlike the CLI there is no
   containment proxy on desktop: network denial relies on proxy-aware clients honouring
   a closed-port proxy variable, and `shellNetworkAllowlist` is ignored. Any client that
