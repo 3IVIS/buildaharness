@@ -18,3 +18,8 @@ npx buildaharness-export note-check.app.json --runtime langgraph --out ../note-c
 | `--bundle` | also build `host/host.mjs` (needs a checkout of buildaharness) |
 
 The same is available from code: `import { exportDesign } from '@buildaharness/app-exporter'`. The compiler and part catalogue are bundled in; the package depends on `@buildaharness/flow-spec` and `@buildaharness/runtime`.
+
+## Release notes
+
+**0.2.0** (depends on `@buildaharness/flow-spec` ^1.3.0 and `runtime` ^0.5.0): a custom action with `fn` is exported as one code step and its app
+module is copied; harness canvas nodes in a Python-target export call the node service.

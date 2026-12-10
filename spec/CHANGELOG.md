@@ -8,7 +8,29 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+---
+
+## [1.3.0] — 2026-12-10
+
+Everything new since the `v1.2.0` tag. All additive; FlowSpec is unchanged.
+
 ### Added — the app design file
+
+- `record_ops` (`<name>: { description, fn, config?, args?, result? }`) and `app_modules` (`<name>: { path, exports }`): operations on a stored record as
+  function references. `fn` is `{ part, export }` (an export the part's catalogue entry describes and its implementation exports) or `{ module, export }`
+  (an export a module of `app_modules` declares); `config` is what the function is built from (`fn(config)`; `parts.article_ops` `declaredOp` takes the
+  declared operation, with the new field source `{ unset: true }`); `args` (`string` with an optional `enum`, `number`, `boolean`, `string_list`; an
+  argument after an optional one is optional) are what the method takes after the record id. The validator refuses an unknown part, an export the part
+  does not describe, an unknown module or undeclared export, a builder that is not an operation, a declared operation that does not fit its arguments
+  (kind, path, argument positions, the id as first argument, `result`), a module path that leaves the project and two modules with one path. The
+  generator writes `src/record-ops.ts` (a typed table and `createAppRecordOps`). Optional and additive; exports refuse `app_modules` and a function of
+  a module. Example: `packages/aielia/design/write-ops.app.json` (the eight declared Write article operations).
+
+- `record_ops.<name>.context` (boolean, module functions only: the export is a factory of the context, `fn(context)` or `fn(config, context)`), and a module
+  function without `args` brings its own argument and result types (`moduleOp` of `parts.article_ops`; the validator refuses `result` then). Optional and
+  additive. The Write article service moved its 27 other get-compute-save operations onto this (`packages/aielia/src/writer/article-op-functions.ts`).
+
+- `config.rules` (`[{ when, checks: [{ if?, missing, message }] }]`): the combinations of settings that cannot work, as data over `parts.setting_rules` (`when` and `if` test a setting as set, one of a list, or an exact value; `{key}` in a message is that setting's value; the first message in order wins). The generator writes them into `src/settings.ts`. Optional and additive; exports refuse it with `config`.
 
 - `custom_actions.<name>.fn` (`{ module, export }`) and `custom_actions.<name>.effect` (`none | read | reversible | irreversible`, default `irreversible`): the action's
   body is a function of an `app_modules` entry, `(input) => output` (sync or async), over the declared `input` and `output`. The validator refuses an unknown
@@ -27,22 +49,6 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 ## [1.2.0] — 2026-12-04
 
 ### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)
-
-- `record_ops` (`<name>: { description, fn, config?, args?, result? }`) and `app_modules` (`<name>: { path, exports }`): operations on a stored record as
-  function references. `fn` is `{ part, export }` (an export the part's catalogue entry describes and its implementation exports) or `{ module, export }`
-  (an export a module of `app_modules` declares); `config` is what the function is built from (`fn(config)`; `parts.article_ops` `declaredOp` takes the
-  declared operation, with the new field source `{ unset: true }`); `args` (`string` with an optional `enum`, `number`, `boolean`, `string_list`; an
-  argument after an optional one is optional) are what the method takes after the record id. The validator refuses an unknown part, an export the part
-  does not describe, an unknown module or undeclared export, a builder that is not an operation, a declared operation that does not fit its arguments
-  (kind, path, argument positions, the id as first argument, `result`), a module path that leaves the project and two modules with one path. The
-  generator writes `src/record-ops.ts` (a typed table and `createAppRecordOps`). Optional and additive; exports refuse `app_modules` and a function of
-  a module. Example: `packages/aielia/design/write-ops.app.json` (the eight declared Write article operations).
-
-- `record_ops.<name>.context` (boolean, module functions only: the export is a factory of the context, `fn(context)` or `fn(config, context)`), and a module
-  function without `args` brings its own argument and result types (`moduleOp` of `parts.article_ops`; the validator refuses `result` then). Optional and
-  additive. The Write article service moved its 27 other get-compute-save operations onto this (`packages/aielia/src/writer/article-op-functions.ts`).
-
-- `config.rules` (`[{ when, checks: [{ if?, missing, message }] }]`): the combinations of settings that cannot work, as data over `parts.setting_rules` (`when` and `if` test a setting as set, one of a list, or an exact value; `{key}` in a message is that setting's value; the first message in order wins). The generator writes them into `src/settings.ts`. Optional and additive; exports refuse it with `config`.
 
 - `turn.*.steering` (`{ note, goal_identity? }`): messages sent while a turn runs are accepted at once and judged when the harness polls (the shared
   scope and urgency judgement and the goal steering of `parts.goal_tree`; a cancel tells the harness), and `goal_identity` finds the goal a message
