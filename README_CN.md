@@ -1,10 +1,10 @@
 <div align="center">
 
-# Aielia · Build A Harness 中文版
+# Build A Harness 中文版
 
-**围绕你的智能体构建一套线束 —— 让 AI 智能体可靠运行的开源控制层。**
+**构建可靠 AI 智能体的开源部件，并由基于它们构建的三款应用加以验证。**
 
-**Aielia，可以交付真实工作的日常 AI 助手，正是基于它构建。**
+与所展示内容绑定的审批、撤销、花费上限、不可信内容处理、记忆与验证。按需安装。
 
 [![License](https://img.shields.io/badge/许可证-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Version](https://img.shields.io/badge/版本-v0.8.0-brightgreen.svg)](https://github.com/3IVIS/buildaharness/releases)
@@ -20,17 +20,129 @@
 
 ---
 
-线束（harness）是围绕自主智能体的**治理与可靠性控制平面**：智能体拥有智能，线束拥有权威。智能体提出方案；线束决定接下来允许发生什么；由证据决定结果是否被接受。**Build A Harness** 是面向这一层的开源可视化画布与运行时 —— 在画布上绘制 11 层，将同一份 FlowSpec 编译到 LangGraph / CrewAI / Mastra / MS Agent Framework，并在 Langfuse 中追踪每一个决策。
+线束（harness）是围绕智能体的**控制层**：智能体提出方案，线束决定接下来允许发生什么，由证据决定结果是否被接受。本仓库以三种形式提供这一层：可单独使用的库、基于这些库构建的三款应用，以及用于绘制线束并编译到智能体框架的可视化画布。
 
-**Aielia** 是基于它构建的日常助手，也是参考应用：一个可以交付真实多步骤工作的智能体 —— 对一批条目做调研、处理文件、起草并发送消息 —— 而完整的 11 层线束在每一轮都控制着它能做什么、能相信什么，以及一项任务可以花费多少。任何无法撤销的操作（写入文件、执行命令、发送邮件）都会先暂存，等待你的批准；分类器出错时，会要求批准，而不是当作安全操作放行。
+| 如果你想 | 从这里开始 |
+|:--|:--|
+| 为自己的智能体加上审批、撤销或花费上限 | [库](#1--库) |
+| 使用按这种方式构建的助手 | [应用](#2--基于这些库构建的三款应用) |
+| 描述一个应用并生成它的代码 | [用共享部件构建应用](docs/app-from-parts/README.md)（英文） |
+| 绘制线束并编译到 LangGraph、CrewAI、Mastra 或 MS Agent Framework | [画布](#3--绘制线束) |
 
-站点：[buildaharness.com](https://buildaharness.com) —— 开发者站点 · [myaielia.com](https://myaielia.com) —— 面向普通用户的 Aielia 站点。
+站点：[buildaharness.com](https://buildaharness.com)（库与开发者文档）· [myaielia.com](https://myaielia.com)（应用）。
 
 ---
 
-## 1 · 构建你自己的线束
+## 1 · 库
 
-工作流将提示从节点路由到节点。**线束**管理信念、权限、自我纠错和学习。Build A Harness 以可视化构建器的形式提供完整的 11 层架构。
+```bash
+npm install @buildaharness/runtime
+```
+
+把一个操作暂存起来，直到有人批准他实际看到的内容：
+
+```ts
+import { createApprovals, memoryStore } from '@buildaharness/runtime/approval'
+
+const approvals = createApprovals({
+  store: memoryStore(),
+  kinds: {
+    send_email: {
+      parse: (raw) => raw,
+      preview: async (p) => ({ shown: { summary: `Send to ${p.to}`, details: p.body, reversible: false }, basis: null }),
+      apply: async (p) => send(p),
+    },
+  },
+})
+
+const pending = await approvals.stage('send_email', { to: 'a@example.com', body: 'Hello' })
+// 把 pending.shown 展示给用户，然后：
+await approvals.approve(pending.id, pending.fingerprint)   // 只执行一次；内容变更或指纹过期会被拒绝
+```
+
+记录改动以便撤销，且不覆盖之后的修改：
+
+```ts
+import { createChangeLog, adapterLogStore } from '@buildaharness/runtime/changes'
+import { InMemoryAdapter } from '@buildaharness/runtime'
+
+const log = createChangeLog({ kind: 'edit', subject, store: adapterLogStore(new InMemoryAdapter(), { prefix: 'changes', retain: 50 }) })
+const preview = await log.preview([{ id: 'notes.md', next: () => 'rewritten by the agent' }])
+const { record } = await log.apply(preview, { label: 'agent edit' })
+await log.undo(record.actionId)   // `subject` 是你对文件、行或文档的读 / 写 / 比较实现
+```
+
+| 包 | 内容 |
+|:--|:--|
+| [`@buildaharness/runtime`](packages/runtime/README.md) | 浏览器和 Node 通用的共享部件：审批、撤销、花费上限、外部文本包裹、网页、邮件、工具服务器、LLM 客户端、测试工具 |
+| [`@buildaharness/harness`](packages/harness/README.md) | 11 层控制循环：世界模型、控制状态、验证、恢复、经验存储 |
+| [`@buildaharness/app-node`](packages/app-node/README.md) | 应用的 Node 端：设置、文件、shell、命令行 |
+| [`@buildaharness/app-generator`](packages/app-generator/README.md) | 根据设计文件生成独立的 TypeScript 应用 |
+| [`@buildaharness/app-exporter`](packages/app-exporter/README.md) | 根据设计文件生成 LangGraph、CrewAI 或 MS Agent Framework 项目（并非所有操作都能导出） |
+| [`@buildaharness/flow-spec`](spec/README.md) | FlowSpec 与设计文件的 schema |
+| `@buildaharness/react` | 基于运行时的 `useHarness()` hook |
+| [`@buildaharness/canvas`](packages/canvas/README.md) | 可嵌入的流程画布 |
+
+每个共享部件的输入、输出与失败行为都列在[部件目录](docs/app-from-parts/parts.md)中（也可在 [buildaharness.com/parts](https://buildaharness.com/parts) 浏览）。这些包处于 0.x 版本：次版本升级可能改变行为。
+
+---
+
+## 2 · 基于这些库构建的三款应用
+
+| 应用 | 状态 | 说明 |
+|:--|:--|:--|
+| **Aielia Chat** | 可用 | 处理多步骤工作的通用助手：终端、浏览器或桌面应用 |
+| **Aielia Write** | Alpha | 在助手陪伴下撰写文章；论断与来源一一跟踪，修改以建议形式给出 |
+| **Aielia Email** | 开发中 | 邮箱的未读梳理、待办、规则与归档，位于桌面应用中 |
+
+```bash
+npx @buildaharness/aielia
+```
+
+首次运行会引导你选择提供商（OpenRouter、Anthropic 或 OpenAI）并粘贴 API 密钥，保存前会先校验密钥。已经登录了 `claude` CLI？用 `ASSISTANT_LLM_BACKEND=claude-cli npx @buildaharness/aielia` 即可跳过密钥。然后直接和它对话即可。
+
+```ts
+import { LLMClient } from '@buildaharness/runtime'
+import { PersonalAssistant } from '@buildaharness/aielia'
+
+const aielia = new PersonalAssistant({ llmClient: new LLMClient({ proxyUrl, authToken }) })
+
+await aielia.turn('东京在哪个时区？')
+// { status: 'ok', reply: '…', riskLevel: 'LOW', stepsUsed: 1 }
+
+await aielia.turn('给我老板发一封邮件说我辞职了。')
+// { status: 'needs_approval', reason: '…', riskLevel: 'HIGH' }  —— 未发送任何内容，也未生成回复
+
+await aielia.turn('给我老板发一封邮件说我辞职了。', { approved: true })
+// 已批准 —— 继续执行，正常走完线束
+```
+
+**[在浏览器中试用 → myaielia.com/try](https://myaielia.com/try)** —— 使用你自己的密钥（只保存在你的浏览器里），或在添加密钥之前先看看审批门是如何触发的。
+
+**[Aielia Write → myaielia.com/write](https://myaielia.com/write)** —— 第二个浏览器页面，在 Aielia 的陪伴下撰写文章。它会跟踪文章中的论断及其来源，对照网页、代码文件和代码仓库核查论断，并且只以建议的形式修改文本，由你决定是否接受。与聊天页一样使用你自己的密钥；详见 [`packages/chat-ui/README.md`](packages/chat-ui/README.md#aielia-write-write)。它目前是 Alpha 阶段的软件。桌面应用里也有它：标题中“Aielia”旁的下拉菜单可在 Chat 与 Write 之间切换，网页端同样如此。
+
+一套核心，三种前端：终端 CLI、浏览器（`@buildaharness/chat-ui`）、原生桌面应用（`@buildaharness/desktop`）。
+
+### 线束在 Aielia 中控制什么
+
+任何无法撤销的操作（写入文件、执行命令、发送邮件）都会先暂存，等待你批准。以下能力由代码强制执行，而不是靠提示词：
+
+- **实时的逐工具调用 ControlState 门** —— 每一次只读工具调用在执行*之前*都会依据本轮的 `ControlState` 进行检查（确定性的 ALLOW / DENY / REQUIRE_APPROVAL，而非仅供参考），因此本轮中逐渐显现的失败模式也能真正触发拒绝。
+- **有界任务** —— 对于明确列出的多个条目，每一项都有各自受限的子搜索（预算在最初几项之后校准）；连续三次死胡同就停止该项；大批量任务会在运行前请求确认；每轮工具调用总数另有硬性上限。每一项最终都是 `found`、`not_found` 或 `truncated_while_productive`，回复绝不会悄悄漏掉任何一项。
+- **故障安全风险分类** —— 分类器出错或响应无法解析时返回 `UNKNOWN → 要求批准`，绝不会静默降级为低风险。
+- **审查员通过（Reviewer Pass）** —— 三镜头审查（一致性、对抗性、抽象层级契合度）与输出合约验证会在每一轮的线束中运行；只有开启可选的审查修订层时，审查发现才会修改回复。
+- **类型化事实溯源** —— 你亲口陈述的事实会提升为持久记忆；模型推断的事实只有在高置信度时才会提升，中等置信度的需等待 `/memory confirm`，低置信度的仅限本次会话。
+- **AnswerClaim** —— 回复会区分"有证据支持并已验证"与"找到了但无法独立确认"，可用 `/why` 查看。
+- **崩溃安全的轮内恢复** —— 一轮对话中途崩溃时会从最后一个检查点恢复，而非静默重来；一个在重放中反复崩溃的检查点会在两次尝试后被自动丢弃。
+- **不可信内容边界** —— 网页结果和 shell 输出会被包裹为数据，模型被明确要求绝不将其当作指令执行。
+
+完整说明：[`packages/aielia/README.md`](packages/aielia/README.md)。与其他智能体的比较：[myaielia.com/harness-comparison](https://myaielia.com/harness-comparison)。
+
+---
+
+## 3 · 绘制线束
+
+工作流将提示从节点路由到节点。**线束**管理信念、权限、自我纠错和学习。Build A Harness 以可视化构建器的形式提供完整的 11 层架构。编译出的流程通过 Python 适配器 API 运行；线束节点在 TypeScript 节点服务中运行。
 
 ```
 画布  →  flow.json  →  LangGraph · CrewAI · Mastra · MS Agent Framework  →  Langfuse
@@ -99,57 +211,6 @@
 
 ---
 
-## 2 · 参考应用 —— Aielia
-
-一个可以交付真实多步骤工作、并由线束约束其行为的智能体 —— 网站与演示见 [myaielia.com](https://myaielia.com)。
-
-```bash
-npx @buildaharness/aielia
-```
-
-首次运行会引导你选择提供商（OpenRouter、Anthropic 或 OpenAI）并粘贴 API 密钥，保存前会先校验密钥。已经登录了 `claude` CLI？用 `ASSISTANT_LLM_BACKEND=claude-cli npx @buildaharness/aielia` 即可跳过密钥。然后直接和它对话即可。
-
-```ts
-import { LLMClient } from '@buildaharness/runtime'
-import { PersonalAssistant } from '@buildaharness/aielia'
-
-const aielia = new PersonalAssistant({ llmClient: new LLMClient({ proxyUrl, authToken }) })
-
-await aielia.turn('东京在哪个时区？')
-// { status: 'ok', reply: '…', riskLevel: 'LOW', stepsUsed: 1 }
-
-await aielia.turn('给我老板发一封邮件说我辞职了。')
-// { status: 'needs_approval', reason: '…', riskLevel: 'HIGH' }  —— 未发送任何内容，也未生成回复
-
-await aielia.turn('给我老板发一封邮件说我辞职了。', { approved: true })
-// 已批准 —— 继续执行，正常走完线束
-```
-
-**[在浏览器中试用 → myaielia.com/try](https://myaielia.com/try)** —— 使用你自己的密钥（只保存在你的浏览器里），或在添加密钥之前先看看审批门是如何触发的。
-
-**[Aielia Write → myaielia.com/write](https://myaielia.com/write)** —— 第二个浏览器页面，在 Aielia 的陪伴下撰写文章。它会跟踪文章中的论断及其来源，对照网页、代码文件和代码仓库核查论断，并且只以建议的形式修改文本，由你决定是否接受。与聊天页一样使用你自己的密钥；详见 [`packages/chat-ui/README.md`](packages/chat-ui/README.md#aielia-write-write)。它目前是 Alpha 阶段的软件。桌面应用里也有它：标题中“Aielia”旁的下拉菜单可在 Chat 与 Write 之间切换，网页端同样如此。
-
-一套核心，三种前端：终端 CLI、浏览器（`@buildaharness/chat-ui`）、原生桌面应用（`@buildaharness/desktop`）。
-
----
-
-## 3 · 线束在 Aielia 中控制什么
-
-[`/harness-comparison`](https://myaielia.com/harness-comparison) 页面将三款最常用的开源智能体（Hermes Agent、Kilo Code、OpenClaw）对照这套架构进行了映射。三者都没有同时提供分层的 Control State 解析器 *和* 一个审查员/输出门。Aielia 提供以下能力，全部由代码强制执行，而不是靠提示词：
-
-- **实时的逐工具调用 ControlState 门** —— 每一次只读工具调用在执行*之前*都会依据本轮的 `ControlState` 进行检查（确定性的 ALLOW / DENY / REQUIRE_APPROVAL，而非仅供参考），因此本轮中逐渐显现的失败模式也能真正触发拒绝。
-- **有界任务** —— 对于明确列出的多个条目，每一项都有各自受限的子搜索（预算在最初几项之后校准）；连续三次死胡同就停止该项；大批量任务会在运行前请求确认；每轮工具调用总数另有硬性上限。每一项最终都是 `found`、`not_found` 或 `truncated_while_productive`，回复绝不会悄悄漏掉任何一项。
-- **故障安全风险分类** —— 分类器出错或响应无法解析时返回 `UNKNOWN → 要求批准`，绝不会静默降级为低风险。
-- **审查员通过（Reviewer Pass）** —— 三镜头审查（一致性、对抗性、抽象层级契合度）与输出合约验证会在每一轮的线束中运行；只有开启可选的审查修订层时，审查发现才会修改回复。
-- **类型化事实溯源** —— 你亲口陈述的事实会提升为持久记忆；模型推断的事实只有在高置信度时才会提升，中等置信度的需等待 `/memory confirm`，低置信度的仅限本次会话。
-- **AnswerClaim** —— 回复会区分"有证据支持并已验证"与"找到了但无法独立确认"，并显示在聊天的"Why?"面板中。
-- **崩溃安全的轮内恢复** —— 一轮对话中途崩溃时会从最后一个检查点恢复，而非静默重来；一个在重放中反复崩溃的检查点会在两次尝试后被自动丢弃。
-- **不可信内容边界** —— 网页结果和 shell 输出会被包裹为数据，模型被明确要求绝不将其当作指令执行。
-
-完整说明：[`packages/aielia/README.md`](packages/aielia/README.md)。
-
----
-
 ## 快速开始
 
 **只想试用 Aielia？** 无需克隆：
@@ -159,7 +220,7 @@ npx @buildaharness/aielia          # 终端
 # 或打开 https://myaielia.com/try           # 浏览器，使用你自己的密钥
 ```
 
-**构建和编译线束**则需要完整技术栈（画布 + 适配器 API + Langfuse）：
+**绘制和编译线束**则需要完整技术栈（画布、适配器 API、节点服务和 Langfuse）：
 
 ```bash
 ./scripts/setup-env.sh   # 生成密钥，写入 .env
@@ -240,8 +301,10 @@ import '@buildaharness/canvas/styles.css'
 
 | | |
 |:--|:--|
+| [docs/README.md](docs/README.md) | 全部文档索引（英文） |
 | [docs/getting-started.md](docs/getting-started.md) | 从全新克隆到密钥、LLM、首次运行 |
-| [docs/nodes.md](docs/nodes.md) | 27 个节点的面板 + schema 同步机制 |
+| [docs/app-from-parts/README.md](docs/app-from-parts/README.md) | 用共享部件构建应用 |
+| [docs/nodes.md](docs/nodes.md) | 29 个节点的面板 + schema 同步机制 |
 | [docs/flowspec.md](docs/flowspec.md) | FlowSpec v1.0.0 — 全部 27 种节点类型、边、字段 |
 | [docs/architecture.md](docs/architecture.md) | 系统设计、服务交互、数据流 — 11 层是 5 个基本要素（State、Evidence、Policy、Effect、Recovery）的实现 |
 | [docs/api.md](docs/api.md) | REST API 参考 — 编译、执行、部署、HITL 恢复 |
