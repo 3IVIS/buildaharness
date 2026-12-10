@@ -62,8 +62,9 @@ const close = (proc: FakeProc, code: number | null): void => { proc.emit('close'
 const line = (o: unknown): string => `${JSON.stringify(o)}\n`
 const result = (r: unknown): string => line({ type: 'result', ...(r as object) })
 
-/** One request over the gate socket; resolves with the reply line, or 'no-reply' after ms. */
-function gateRequest(port: number, request: string, ms = 150): Promise<string> {
+/** One request over the gate socket; resolves with the reply line, or 'no-reply' after ms. The default is long: a scenario that
+ * expects an answer must not be cut off by a busy machine (150 ms did that in CI); the scenarios that expect silence pass their own. */
+function gateRequest(port: number, request: string, ms = 2000): Promise<string> {
   return new Promise((resolve) => {
     const socket = createConnection({ port, host: '127.0.0.1' })
     let buffer = ''
