@@ -13,7 +13,7 @@ export const ADVISOR_LAYER_IDS = [
   'semantic_contradiction', 'failure_match', 'criterion_coverage', 'change_review', 'injection_detection', 'decomposition_reframe', 'model_inferred_facts', 'reviewer_adversarial',
   'supervisor', 'constraint_check', 'semantic_grounding', 'retry_system_errors', 'plan_step_prompt', 'decomposed_answer_once', 'stuck_plan_resume', 'memory_budgeted_render',
   'semantic_hypotheses', 'source_reliability', 'reviewer_revision', 'experience_learning', 'semantic_compaction', 'semantic_task_completion', 'contradiction_severity', 'code_plan_templates',
-  'retry_failed_task', 'memory_write_gate', 'memory_audit_log', 'episodic_digest', 'recall_tool', 'memory_consolidation', 'memory_reviewer',
+  'retry_failed_task', 'batch_research', 'memory_write_gate', 'memory_audit_log', 'episodic_digest', 'recall_tool', 'memory_consolidation', 'memory_reviewer',
 ] as const
 export type AdvisorLayerId = (typeof ADVISOR_LAYER_IDS)[number]
 
