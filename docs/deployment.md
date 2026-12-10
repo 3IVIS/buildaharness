@@ -9,7 +9,7 @@ docker compose up
 
 (Or `cp .env.example .env` and fill every `REPLACE_*` value by hand; `bash scripts/check-env.sh` verifies the result. If the mastra-runner image build fails on a missing `package-lock.json`, run `cd mastra-runner && npm install` once.)
 
-Compose starts eleven long-running services (canvas, adapter, mastra-runner, postgres, redis, litellm, qdrant, clickhouse, minio, langfuse, langfuse-worker) plus a one-shot `minio-init` that creates the Langfuse bucket. Langfuse initialises its own database schema on first boot. The adapter runs `alembic upgrade head` before uvicorn starts.
+Compose starts eleven long-running services (canvas, adapter, mastra-runner, postgres, redis, litellm, qdrant, clickhouse, minio, langfuse, langfuse-worker) plus a one-shot `minio-init` that creates the Langfuse bucket. (MinIO's own images left Docker Hub; the compose file uses the frozen `bitnamilegacy/minio` image, fine for the dev credentials it carries, not for exposure.) After pulling a change to `Dockerfile.canvas`, run `docker compose up -d --build -V canvas` once: an old anonymous `node_modules` volume otherwise hides the new dependencies. Langfuse initialises its own database schema on first boot. The adapter runs `alembic upgrade head` before uvicorn starts.
 
 ### The node service (starts with `docker compose up`)
 
@@ -55,7 +55,7 @@ Adds one more service, `collab`: the y-websocket server on port 1234 (published 
 
 ## Helm chart (Kubernetes / on-prem)
 
-The Helm chart is at `deploy/helm/buildaharness/`. It deploys the adapter (2 replicas by default), canvas, mastra-runner, LiteLLM, Langfuse (web and worker), ClickHouse, and, through Bitnami sub-charts, Postgres and Redis. It does not deploy Qdrant or MinIO. The chart's Ingress can expose the adapter, canvas and Langfuse (`ingress.adapter.host`, `ingress.canvas.host`, `ingress.langfuse.host`).
+The Helm chart is at `deploy/helm/buildaharness/`. It deploys the adapter (2 replicas by default), canvas, mastra-runner, LiteLLM, Langfuse (web and worker), ClickHouse, and, through Bitnami sub-charts, Postgres and Redis. It does not deploy Qdrant or MinIO, **nor the node service or the memory service** (checked 2026-12-10; `helm` was not available to render it, so this is from reading the templates, which set neither `NODE_SERVICE_URL`/`NODE_SERVICE_SECRET` nor `MEMORY_SERVICE_KEY`/`MEMORY_SERVICE_URL`). On this chart a flow with harness nodes does not compile (the adapter answers that the node service is not configured) and every `/memory/*` request answers 503. Deploy both services yourself (`Dockerfile.node-service`, `Dockerfile.memory-service`) and set those variables on the adapter, or use Compose, until the chart has them. The chart's Ingress can expose the adapter, canvas and Langfuse (`ingress.adapter.host`, `ingress.canvas.host`, `ingress.langfuse.host`).
 
 ```bash
 helm install buildaharness ./deploy/helm/buildaharness \
