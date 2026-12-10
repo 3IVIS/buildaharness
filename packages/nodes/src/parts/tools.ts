@@ -220,7 +220,7 @@ export const toolParts = [
   }),
   part({
     id: 'parts.tool_server_handlers',
-    description: 'The bodies of a stdio tool server\'s tools over ports: read a file, list a directory, stage a write, shell command or email for approval (never apply), fetch a page and search the web (the parent\'s finished answer when it gives one, else the host\'s fetch with the page reported raw and returned tagged as untrusted), recall memory through the parent, and create and list reminders with the fact-versus-to-do guard.',
+    description: 'The bodies of a stdio tool server\'s tools over ports: read a file, list a directory, stage a write, shell command or email for approval (never apply; an email still carrying a marked gap or an unverified mark is refused), fetch a page and search the web (the parent\'s finished answer when it gives one, else the host\'s fetch with the page reported raw and returned tagged as untrusted), recall memory through the parent, and create and list reminders with the fact-versus-to-do guard.',
     kind: 'code',
     role: 'helper',
     implementation: { import: '@buildaharness/runtime/tool-server', exports: ['createToolHandlers'], types: ['ToolHandlerPorts', 'ToolHandlers'] },
