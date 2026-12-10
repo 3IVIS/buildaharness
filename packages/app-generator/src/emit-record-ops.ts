@@ -120,7 +120,7 @@ export function appModuleStub(d: AppDesign, name: string, header: string): strin
     seen.add(a.fn.export)
     const io = customIo(a)
     code.push(`/** YOURS TO WRITE: ${oneLine(a.description)} */`)
-    code.block(`export function ${a.fn.export}(_input: ${io.input}): ${io.output} | Promise<${io.output}> {`, () => code.push(`throw new Error(${str(`${a.fn.export} is not written yet (module "${name}", used by the action "${actionName}" of custom_actions)`)})`), '}')
+    code.block(`export function ${a.fn!.export}(_input: ${io.input}): ${io.output} | Promise<${io.output}> {`, () => code.push(`throw new Error(${str(`${a.fn!.export} is not written yet (module "${name}", used by the action "${actionName}" of custom_actions)`)})`), '}')
     code.blank()
   }
   for (const [opName, op] of Object.entries(d.record_ops ?? {})) {

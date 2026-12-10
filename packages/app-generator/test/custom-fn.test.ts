@@ -1,10 +1,17 @@
 // @vitest-environment node
 // A custom action's `fn`: the body is a function of an app module, `(input) => output`. The validator checks the reference, the generator calls
 // the function from the action and writes a stub of the module, and exports accept it (the exporter carries the module).
-import { describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import { validateDesign } from '@buildaharness/flow-spec/design'
-import { generateProject, loadCatalogue } from '../src/index.js'
+import { generateProject, loadCatalogue, writeProject } from '../src/index.js'
 import type { Design } from './designs.js'
+import { libraryProblem, linkWorkspaceLibraries, tsc, vitest } from './support.js'
+
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 })
+const problem = libraryProblem()
 
 const base = (): Design => ({
   design_version: '0.1',
@@ -66,12 +73,28 @@ describe('custom_actions.<name>.fn: the generator', () => {
     const files = generateProject(base())
     const text = (path: string): string => files.find((f) => f.path === path)!.content
     const action = text('src/actions/shout.ts')
-    expect(action).toContain("import { shout } from '../app/words.js'")
-    expect(action).toContain('return await shout(input)')
+    expect(action).toContain("import * as appModule from '../app/words.js'")
+    expect(action).toContain('return await appModule.shout(input)')
     expect(action).not.toContain('YOURS TO WRITE')
     const stub = files.find((f) => f.path === 'src/app/words.ts')!
     expect(stub.yours).toBe(true)
     expect(stub.content).toContain('export function shout(_input: { text: string; times?: number }): { loud: string } | Promise<{ loud: string }>')
     expect(stub.content).toContain('shout is not written yet')
+  })
+
+  it.skipIf(problem)('a generated project typechecks with the stub and with the module written, and passes its tests', async () => {
+    const dir = join(await mkdtemp(join(tmpdir(), 'bah-customfn-')), 'project')
+    try {
+      await writeProject(generateProject(base()), dir)
+      await linkWorkspaceLibraries(dir)
+      expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
+      await mkdir(join(dir, 'src/app'), { recursive: true })
+      await writeFile(join(dir, 'src/app/words.ts'), "export function shout(input: { text: string; times?: number }): { loud: string } {\n  return { loud: input.text.toUpperCase() + '!'.repeat(input.times ?? 1) }\n}\n")
+      expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
+      const ran = await vitest(dir)
+      expect(ran.code, ran.out).toBe(0)
+    } finally {
+      await rm(dirname(dir), { recursive: true, force: true })
+    }
   })
 })

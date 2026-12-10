@@ -96,7 +96,7 @@ export function compileCustom(name: string, action: DesignCustomAction, header: 
     code.block(`export function ${camel(name)}(_deps: ${Pascal}Deps): ActionSpec<z.infer<typeof Input>, ${Pascal}Result> {`, () => {
       code.block('return {', () => {
         code.push('input: Input,', `stop: ${str(stop)},`, 'takesMessages: false,')
-        code.block('async run(input) {', () => code.push(`return await ${action.fn!.export}(input)`), '},')
+        code.block('async run(input) {', () => code.push(`return await appModule.${action.fn!.export}(input)`), '},')
       })
     })
   } else {
@@ -117,7 +117,6 @@ export function compileCustom(name: string, action: DesignCustomAction, header: 
   }
 
   const candidates: ImportCandidate[] = [
-    ...(action.fn && d?.app_modules?.[action.fn.module] ? [{ module: customModuleImport(d.app_modules[action.fn.module]!.path), name: action.fn.export }] : []),
     { module: 'zod', name: 'z' },
     { module: '@buildaharness/runtime', name: 'ActionSpec', type: true },
     { module: '@buildaharness/runtime', name: 'AppActionError' },
@@ -128,6 +127,8 @@ export function compileCustom(name: string, action: DesignCustomAction, header: 
     { module: '../ask-and-apply.js', name: 'createEditSuggester', type: true },
     { module: '@buildaharness/runtime', name: 'parseHeadings' },
   ]
+  // a namespace import, so the module's export may have the action's own name
+  const fnImport = action.fn && d?.app_modules?.[action.fn.module] ? `\nimport * as appModule from ${str(customModuleImport(d.app_modules[action.fn.module]!.path))}` : ''
   const returns: ReturnedKey[] = Object.entries(outputs).map(([key, p]) => ({ key, ts: tsOf(p), role: 'customOutput', optional: !outputRequired.has(key) }))
   return {
     name,
@@ -146,6 +147,6 @@ export function compileCustom(name: string, action: DesignCustomAction, header: 
       ...(wantsEdits ? [{ key: 'edits', type: 'ReturnType<typeof createEditSuggester>' }] : []),
     ],
     returns,
-    text: `${header}\n\n${importsUsed(code.toString(), candidates).render()}\n\n${code.toString()}\n`,
+    text: `${header}\n\n${importsUsed(code.toString(), candidates).render()}${fnImport}\n\n${code.toString()}\n`,
   }
 }
