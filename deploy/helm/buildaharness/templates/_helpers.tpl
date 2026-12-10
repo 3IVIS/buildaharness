@@ -1,18 +1,18 @@
 {{/*
-itsharness Helm chart — shared template helpers
+buildaharness Helm chart — shared template helpers
 */}}
 
 {{/*
 Expand the name of the chart.
 */}}
-{{- define "itsharness.name" -}}
+{{- define "buildaharness.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Create a default fully qualified app name.
 */}}
-{{- define "itsharness.fullname" -}}
+{{- define "buildaharness.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
@@ -28,15 +28,15 @@ Create a default fully qualified app name.
 {{/*
 Chart label.
 */}}
-{{- define "itsharness.chart" -}}
+{{- define "buildaharness.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Common labels applied to every resource.
 */}}
-{{- define "itsharness.labels" -}}
-helm.sh/chart: {{ include "itsharness.chart" . }}
+{{- define "buildaharness.labels" -}}
+helm.sh/chart: {{ include "buildaharness.chart" . }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if .Values.global.commonLabels }}
@@ -46,19 +46,19 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/*
 Selector labels for a named component.
-Usage: {{ include "itsharness.selectorLabels" (dict "root" . "component" "adapter") }}
+Usage: {{ include "buildaharness.selectorLabels" (dict "root" . "component" "adapter") }}
 */}}
-{{- define "itsharness.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "itsharness.name" .root }}
+{{- define "buildaharness.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "buildaharness.name" .root }}
 app.kubernetes.io/component: {{ .component }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- end }}
 
 {{/*
 Image tag — falls back to Chart.AppVersion when .tag is empty.
-Usage: {{ include "itsharness.imageTag" (dict "image" .Values.adapter.image "chart" .Chart) }}
+Usage: {{ include "buildaharness.imageTag" (dict "image" .Values.adapter.image "chart" .Chart) }}
 */}}
-{{- define "itsharness.imageTag" -}}
+{{- define "buildaharness.imageTag" -}}
 {{- default .chart.AppVersion .image.tag }}
 {{- end }}
 
@@ -66,20 +66,20 @@ Usage: {{ include "itsharness.imageTag" (dict "image" .Values.adapter.image "cha
 Name of the shared secrets Secret.
 When secrets.existingSecret is set we use that; otherwise we use the chart-managed secret.
 */}}
-{{- define "itsharness.secretName" -}}
+{{- define "buildaharness.secretName" -}}
 {{- if .Values.secrets.existingSecret }}
 {{- .Values.secrets.existingSecret }}
 {{- else }}
-{{- printf "%s-secrets" (include "itsharness.fullname" .) }}
+{{- printf "%s-secrets" (include "buildaharness.fullname" .) }}
 {{- end }}
 {{- end }}
 
 {{/*
 ServiceAccount name.
 */}}
-{{- define "itsharness.serviceAccountName" -}}
+{{- define "buildaharness.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
-{{- default (include "itsharness.fullname" .) .Values.serviceAccount.name }}
+{{- default (include "buildaharness.fullname" .) .Values.serviceAccount.name }}
 {{- else }}
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
@@ -89,9 +89,9 @@ ServiceAccount name.
 Postgres host — returns the in-cluster service name when postgres.enabled=true,
 otherwise externalPostgres.host.
 */}}
-{{- define "itsharness.postgresHost" -}}
+{{- define "buildaharness.postgresHost" -}}
 {{- if .Values.postgres.enabled }}
-{{- printf "%s-postgresql" .Release.Name }}
+{{- printf "%s-postgres" .Release.Name }}
 {{- else }}
 {{- .Values.externalPostgres.host }}
 {{- end }}
@@ -100,7 +100,7 @@ otherwise externalPostgres.host.
 {{/*
 Postgres port.
 */}}
-{{- define "itsharness.postgresPort" -}}
+{{- define "buildaharness.postgresPort" -}}
 {{- if .Values.postgres.enabled }}5432
 {{- else }}{{ .Values.externalPostgres.port }}
 {{- end }}
@@ -109,7 +109,7 @@ Postgres port.
 {{/*
 Redis host — returns the in-cluster service name when redis.enabled=true.
 */}}
-{{- define "itsharness.redisHost" -}}
+{{- define "buildaharness.redisHost" -}}
 {{- if .Values.redis.enabled }}
 {{- printf "%s-redis-master" .Release.Name }}
 {{- else }}
@@ -120,7 +120,7 @@ Redis host — returns the in-cluster service name when redis.enabled=true.
 {{/*
 Redis database index.
 */}}
-{{- define "itsharness.redisDb" -}}
+{{- define "buildaharness.redisDb" -}}
 {{- if .Values.redis.enabled }}1
 {{- else }}{{ .Values.externalRedis.database }}
 {{- end }}
@@ -129,35 +129,35 @@ Redis database index.
 {{/*
 ClickHouse host — always in-cluster (no external option yet).
 */}}
-{{- define "itsharness.clickhouseHost" -}}
-{{- printf "%s-clickhouse" (include "itsharness.fullname" .) }}
+{{- define "buildaharness.clickhouseHost" -}}
+{{- printf "%s-clickhouse" (include "buildaharness.fullname" .) }}
 {{- end }}
 
 {{/*
 Langfuse internal service URL (used by the adapter for traces).
 */}}
-{{- define "itsharness.langfuseInternalUrl" -}}
-{{- printf "http://%s-langfuse:3000" (include "itsharness.fullname" .) }}
+{{- define "buildaharness.langfuseInternalUrl" -}}
+{{- printf "http://%s-langfuse:3000" (include "buildaharness.fullname" .) }}
 {{- end }}
 
 {{/*
 LiteLLM internal service URL (used by the adapter for LLM calls).
 */}}
-{{- define "itsharness.litellmInternalUrl" -}}
-{{- printf "http://%s-litellm:4000" (include "itsharness.fullname" .) }}
+{{- define "buildaharness.litellmInternalUrl" -}}
+{{- printf "http://%s-litellm:4000" (include "buildaharness.fullname" .) }}
 {{- end }}
 
 {{/*
 Mastra runner internal service URL.
 */}}
-{{- define "itsharness.mastraRunnerUrl" -}}
-{{- printf "http://%s-mastra-runner:8001" (include "itsharness.fullname" .) }}
+{{- define "buildaharness.mastraRunnerUrl" -}}
+{{- printf "http://%s-mastra-runner:8001" (include "buildaharness.fullname" .) }}
 {{- end }}
 
 {{/*
 Common imagePullSecrets block.
 */}}
-{{- define "itsharness.imagePullSecrets" -}}
+{{- define "buildaharness.imagePullSecrets" -}}
 {{- if .Values.global.imagePullSecrets }}
 imagePullSecrets:
 {{- range .Values.global.imagePullSecrets }}

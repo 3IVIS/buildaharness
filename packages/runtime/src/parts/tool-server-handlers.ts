@@ -9,6 +9,7 @@
  * registration, so it stays visible and pinned there), a fetched page is handed to the parent raw and to the model tagged as untrusted, and the
  * reminder-vs-fact guard refuses a fact-shaped "reminder" (a refusal is not reported: declining is the tool working).
  */
+import { checkOutgoingText } from '../mail/outgoing-text'
 import { errorMessage, toolError, toolText, type GatedOutcome, type ToolServerResult } from './tool-server-skeleton'
 import type { ReminderFileRecord } from './tool-server-reminders'
 
@@ -81,12 +82,14 @@ export function createToolHandlers(ports: ToolHandlerPorts) {
       }
     },
 
-    /** Stages only: a malformed address is refused before anything is staged. */
+    /** Stages only: a malformed address, an unfilled gap or an unverified mark is refused before anything is staged, as `executeEmailTool` does. */
     stageEmail: async (m: { to: string; subject: string; body: string; cc?: string; bcc?: string }): Promise<ToolServerResult> => {
       try {
         for (const [label, value] of [['to', m.to], ['cc', m.cc], ['bcc', m.bcc]] as const) {
           if (value !== undefined && value !== '' && !ports.isEmailAddress(value)) throw new Error(`"${label}" is not a valid email address: ${value}`)
         }
+        const problem = checkOutgoingText(m.subject, m.body)
+        if (problem) throw new Error(problem.message)
         const payload: { kind: string } & Record<string, unknown> = { kind: 'email', to: m.to, subject: m.subject, body: m.body }
         if (m.cc) payload.cc = m.cc
         if (m.bcc) payload.bcc = m.bcc
