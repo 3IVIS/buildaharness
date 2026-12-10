@@ -57,7 +57,7 @@ Success is `200` with `"status": "ok"`. Every failure is
 | 400 | `unknown_node_type` | `node_type` is not one of the thirteen |
 | 400 | `bad_state` | an imported run is not a valid serialized run (names the structure) |
 | 400 | `no_experience_store` | `experience_store: "shared"` asked of a service built without one |
-| 404 | `not_found` | also: `experience/refresh` and `experience/promote` asked of a service whose store is the file store |
+| 404 | `not_found` | also: `experience/refresh`, `experience/promote` and `experience/query` asked of a service whose store is the file store |
 | 401 | `unauthorised` | missing or wrong secret |
 | 404 | `unknown_run` / `not_found` | no such run (GET only) / no such route |
 | 405 | `method` | wrong HTTP method for the route |
@@ -110,8 +110,8 @@ and the attached experience store.
   differences: `docs/service-mode-differences.md`, D13.
   **The promotion boundary of migration 0012 is kept.** A write (learning from a run, `setStrategyWeight` and the other
   setters) lands as an unpromoted candidate and is not read by any run, in this process or another, until it is promoted;
-  reads come from a cache of the promoted rows that the service loads at start. Learning therefore never changes the run
-  that does it, and a service that only writes learns nothing for later runs until an operator promotes. Two routes serve
+  reads come from a cache of the promoted rows that the service loads at start and again whenever a new run attaches the shared store. Learning therefore never changes the run
+  that does it, and a service that only writes learns nothing for later runs until an operator promotes. Three routes serve
   the operator, present only with this store (otherwise `404 not_found`):
   - `POST /v1/harness/experience/refresh` `{protocol}` reads the promoted rows again (another process may have promoted
     some) and answers `{status: "ok", refreshed: bool}`; `false` means the database could not be read.
@@ -121,6 +121,13 @@ and the attached experience store.
     needs `min_sample_size` attempts, default 5, and a rate of at least `min_success_rate`, default 0.5), then refreshes.
     Answers `entries_promoted`, `weights_promoted` and, for `"pipeline"`, `weights_evaluated` (key, rate, sample size,
     verdict). Nothing calls it automatically.
+  - `POST /v1/harness/experience/query` `{protocol, entry_type: string, task_class?: string, limit?: 1..1000}` is Python's
+    `query_by_type`: the promoted entries of one type (`DECOMPOSITION`, `TOOL_WORKFLOW`, `VERIFICATION_PLAN`,
+    `RECOVERY_SEQUENCE`, `FAILURE_PATTERN`, ...), of one task class when given, newest first, `limit` default 10, read from
+    the database at the call. Answers `{status: "ok", entries: [{id, entry_type, failure_class, task_class, payload, run_id,
+    created_at}]}`; an unreadable database gives `[]`.
+  Strategy weights follow Python's counting: each recovery attempt a run learns from adds one attempt to its row and the
+  stored rate is successes over attempts. `weights: "all"` promotes every pending weight row.
   A database that cannot be read at start (or later) leaves the store unavailable, as Python's `available` is false: the
   run reports `loaded: false`, writes are dropped, and the service logs a line; it does not stop. Run one service only:
   writes of two services are not ordered against each other.

@@ -26,6 +26,12 @@ export interface ExperienceStore {
   readonly available: boolean
   getStrategyWeights(): Record<StrategyWeightKey, number>
   setStrategyWeight(key: StrategyWeightKey, weight: number): void
+  /**
+   * Optional: one recovery attempt of `key` with its outcome, told before the weight that follows it. A store that keeps counts
+   * (the node service's Postgres store, as Python's did) adds one attempt and computes the rate as successes over attempts, and
+   * then ignores the next `setStrategyWeight` of that key. A store without it only sees the weight.
+   */
+  recordStrategyAttempt?(key: StrategyWeightKey, success: boolean): void
   getStrategyEvidence(): Record<StrategyWeightKey, StrategyEvidence>
   setStrategyEvidence(key: StrategyWeightKey, evidence: StrategyEvidence): void
   getClassPriors(): Record<string, number>

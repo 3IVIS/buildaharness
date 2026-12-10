@@ -58,6 +58,8 @@ export interface HarnessServiceOptions {
 export interface ExperienceAdmin {
   /** Reads the promoted rows again (another process may have promoted some). */
   refresh(): Promise<boolean>
+  /** Python's `query_by_type`: promoted entries of one type, optionally of one task class, newest first, at most `limit` (default 10). Read from the database, not the cache. */
+  query(request: { entry_type: string; task_class?: string; limit?: number }): Promise<Record<string, unknown>[]>
   /** Promotes pending entries (all, or of one type) and/or pending strategy weights (all, or those a minimum-sample bar passes), then refreshes. */
   promote(request: { entries?: boolean; entry_type?: string; weights?: 'all' | 'pipeline' | 'none'; min_sample_size?: number; min_success_rate?: number }): Promise<Record<string, unknown>>
 }
@@ -99,6 +101,8 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
     if (create.experience_store === 'shared') {
       if (!sharedStore) return failure(400, 'no_experience_store', 'this service has no shared experience store')
       run.attachedExperienceStore = sharedStore
+      // Python read the database at warm start; the store reads a cache, so a new run starts from what is promoted now
+      await options.experienceAdmin?.refresh()
     }
     await runs.save(run, create.checkpointed === true)
     return { run, created: true }
@@ -297,6 +301,21 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
     return { status: 200, body: { status: 'ok', refreshed: await options.experienceAdmin!.refresh() } }
   }
 
+  async function queryExperience(body: Record<string, unknown>): Promise<Reply> {
+    const bad = unknownFields(body, ['protocol', 'entry_type', 'task_class', 'limit'])
+    if (bad) return failure(400, 'bad_request', bad)
+    if (typeof body['entry_type'] !== 'string' || body['entry_type'] === '') return failure(400, 'bad_request', 'entry_type is required (a string)')
+    if (body['task_class'] !== undefined && typeof body['task_class'] !== 'string') return failure(400, 'bad_request', 'task_class must be a string')
+    const limit = body['limit']
+    if (limit !== undefined && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 1000)) return failure(400, 'bad_request', 'limit must be a whole number from 1 to 1000')
+    const entries = await options.experienceAdmin!.query({
+      entry_type: body['entry_type'],
+      task_class: body['task_class'] as string | undefined,
+      limit: limit as number | undefined,
+    })
+    return { status: 200, body: { status: 'ok', entries } }
+  }
+
   async function promoteExperience(body: Record<string, unknown>): Promise<Reply> {
     const bad = unknownFields(body, ['protocol', 'entries', 'entry_type', 'weights', 'min_sample_size', 'min_success_rate'])
     if (bad) return failure(400, 'bad_request', bad)
@@ -330,9 +349,10 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
     if (options.experienceAdmin) {
       post['experience/refresh'] = refreshExperience
       post['experience/promote'] = promoteExperience
+      post['experience/query'] = queryExperience
     }
     const handler = post[path]
-    if (!handler) return failure(404, 'not_found', 'there is /v1/harness/runs, runs/<id>, node, action-gate and process (and experience/refresh and experience/promote with a Postgres experience store)')
+    if (!handler) return failure(404, 'not_found', 'there is /v1/harness/runs, runs/<id>, node, action-gate and process (and experience/refresh, experience/promote and experience/query with a Postgres experience store)')
     if (method !== 'POST') return failure(405, 'method', 'POST here')
     const raw = await text()
     if (raw === undefined) return failure(413, 'too_large', 'the request is too large')
