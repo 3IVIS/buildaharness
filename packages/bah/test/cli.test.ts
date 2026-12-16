@@ -1,0 +1,59 @@
+// @vitest-environment node
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { projectFromDesign, packProject } from '@buildaharness/project'
+import { loadPartCatalogue } from '@buildaharness/project/node'
+import { main } from '../src/cli.js'
+
+const REPO = resolve(import.meta.dirname, '../../..')
+const DESIGN = join(REPO, 'packages/doc-triage-reference/design/doc-triage.app.json')
+
+async function run(...argv: string[]) {
+  let out = ''
+  let err = ''
+  const code = await main(argv, (t) => void (out += t), (t) => void (err += t))
+  return { code, out, err }
+}
+
+describe.skipIf(!existsSync(DESIGN))('bah', () => {
+  it('says how to use it, and refuses what it does not know', async () => {
+    expect((await run('--help')).out).toContain('bah <command> <project>')
+    expect((await run('frobnicate', 'x')).code).toBe(2)
+    expect((await run('inspect')).code).toBe(2)
+  })
+
+  it('says plainly when a project cannot be opened', async () => {
+    const r = await run('inspect', '/no/such/project.bah')
+    expect(r.code).toBe(1)
+    expect(r.err).toContain('no such file or folder')
+  })
+
+  it('inspects a project file and tests its cases with the code a page runs', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'bah-cli-'))
+    try {
+      const design = JSON.parse(readFileSync(DESIGN, 'utf8'))
+      const casesDir = join(REPO, 'packages/doc-triage-reference/cases')
+      const { readdirSync } = await import('node:fs')
+      const cases = readdirSync(casesDir).filter((f) => f.endsWith('.json')).map((name) => ({ name, text: readFileSync(join(casesDir, name), 'utf8') }))
+      const packed = packProject(projectFromDesign(design, { name: 'doc-triage', cases }), { catalogue: loadPartCatalogue() })
+      if (!packed.ok) throw new Error(JSON.stringify(packed.issues))
+      const file = join(dir, 'doc.bah')
+      await writeFile(file, packed.bytes)
+
+      const inspected = await run('inspect', file)
+      expect(inspected.code).toBe(0)
+      expect(inspected.out).toContain('Actions:')
+      expect(inspected.out).toContain('Cases: ' + cases.length)
+
+      const tested = await run('test', file)
+      expect(tested.err).toBe('')
+      expect(tested.out).toContain(`All ${cases.length} cases pass.`)
+      expect(tested.code).toBe(0)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+})

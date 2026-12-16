@@ -1,0 +1,14 @@
+# bah
+
+Open, inspect and test a Build A Harness project on your own machine. Part of the local runtime (plan Phase 2); this is the first slice.
+
+```
+bah inspect <project>   what the project is, what it asks first, where it can run. Runs nothing.
+bah test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
+```
+
+A project is a `.bah` file or an unpacked project folder (see `@buildaharness/project`).
+
+`bah test` writes the generated app to a temporary folder, bundles `src/browser-cases.ts` with esbuild (the libraries come from this install), and runs the cases with the same code the Studio's "Run all cases" runs. The generated project is not installed and the temporary folder is removed.
+
+Not yet: `bah run` (real folders, key from the environment or keychain, approvals at the terminal), `bah doctor`, `bah open`, the installer. See `plans/buildaharness_platform_plan.md`, section 15.

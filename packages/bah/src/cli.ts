@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// bah <command> <project>: open, inspect and test a Build A Harness project on this machine.
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { describeProject } from './inspect.js'
+import { loadProject } from './load.js'
+import { runProjectCases } from './run-cases.js'
+
+const USAGE = `bah <command> <project>
+
+A project is a .bah file or an unpacked project folder.
+
+  inspect <project>   what the project is, what it asks first, and where it can run. Runs nothing.
+  test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
+  -h, --help
+  -v, --version
+
+Exit code: 0 done (and every case passes), 1 a case failed or the project cannot be used, 2 the command line was not understood.`
+
+export async function main(argv: string[], write: (t: string) => void = (t) => void process.stdout.write(t), fail: (t: string) => void = (t) => void process.stderr.write(t)): Promise<number> {
+  const [command, path] = argv
+  if (!command || command === '-h' || command === '--help') {
+    write(`${USAGE}\n`)
+    return command ? 0 : 2
+  }
+  if (command === '-v' || command === '--version') {
+    write('bah 0.0.1\n')
+    return 0
+  }
+  if ((command !== 'inspect' && command !== 'test') || !path || argv.length > 2) {
+    fail(`${USAGE}\n`)
+    return 2
+  }
+  const loaded = await loadProject(path)
+  if (!loaded.ok) {
+    fail(`${loaded.message}\n`)
+    return 1
+  }
+  if (command === 'inspect') {
+    write(`${describeProject(loaded.project)}\n`)
+    return 0
+  }
+  let results
+  try {
+    results = await runProjectCases(loaded.project)
+  } catch (e) {
+    fail(`${e instanceof Error ? e.message : String(e)}\n`)
+    return 1
+  }
+  if (results.length === 0) {
+    write('This project has no cases.\n')
+    return 0
+  }
+  for (const r of results) {
+    write(`${r.ok ? 'pass' : 'FAIL'}  ${r.name}\n`)
+    for (const p of r.problems) write(`      ${p}\n`)
+  }
+  const failed = results.filter((r) => !r.ok).length
+  write(failed === 0 ? `All ${results.length} cases pass.\n` : `${failed} of ${results.length} cases fail.\n`)
+  return failed === 0 ? 0 : 1
+}
+
+const entry = process.argv[1]
+if (entry && realpathSync(entry) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`); process.exit(1) })
+}
