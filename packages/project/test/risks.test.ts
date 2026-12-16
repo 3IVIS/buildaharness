@@ -18,6 +18,10 @@ describe('what could go wrong', () => {
     expect(judge).toMatchObject({ effect: 'reversible', approval: 'none', unguarded: true })
     // reading documents changes nothing
     expect(risks.filter((r) => r.part === 'parts.documents').every((r) => r.effect === 'read' && !r.unguarded)).toBe(true)
+    // the file move and its undo are decisions that wait for the person's answer
+    const decisions = risks.filter((r) => r.kind === 'decision')
+    expect(decisions.map((r) => r.action).sort()).toEqual(['move', 'undo'])
+    expect(decisions.every((r) => r.approval === 'built_in' && !r.unguarded && r.effect !== 'none')).toBe(true)
     // a step that calls a model says so
     expect(risks.some((r) => r.modelCalls !== '0')).toBe(true)
   })
