@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import * as playwright from '@playwright/test'
 
+const designFile = resolve(import.meta.dirname, '../packages/doc-triage-reference/design/doc-triage.app.json')
 const dir = resolve(process.argv[2] ?? 'dist')
 const shots = resolve(process.argv[3] ?? 'docs/platform/evidence')
 mkdirSync(shots, { recursive: true })
@@ -43,7 +44,8 @@ await page.route('https://api.anthropic.com/**', async (route) => {
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
   if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
   call = { headers: req.headers() }
-  const reply = JSON.stringify({ judged: [{ documentId: 'a.txt', needsAction: true, reason: 'Payment due.' }, { documentId: 'b.txt', needsAction: false, reason: 'Only notes.' }] })
+  const asked = req.postData() ?? ''
+  const reply = asked.includes('You design small apps') ? readFileSync(designFile, 'utf8') : JSON.stringify({ judged: [{ documentId: 'a.txt', needsAction: true, reason: 'Payment due.' }, { documentId: 'b.txt', needsAction: false, reason: 'Only notes.' }] })
   const sse = (o) => `data: ${JSON.stringify(o)}\n\n`
   return route.fulfill({
     status: 200,
@@ -148,6 +150,20 @@ await page.getByRole('button', { name: /^Run all cases/ }).click()
 await page.getByText(/^All \d+ cases pass\.$/).waitFor({ timeout: 60000 })
 check(true, 'the second template (Note Check) opens and all its cases pass in the tab')
 await page.getByRole('link', { name: 'Document Intelligence' }).click()
+await page.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
+await page.getByRole('link', { name: 'Describe an app' }).click()
+await page.getByRole('heading', { name: 'Describe an app' }).waitFor()
+await page.getByLabel('Key').fill('sk-ant-test-key-build-123')
+await page.getByRole('button', { name: 'Use for this tab' }).click()
+await page.getByLabel('What should it do?').fill('sort my documents and ask before moving them')
+await page.getByRole('button', { name: 'Draft a design' }).click()
+await page.getByRole('region', { name: 'Proposed design' }).waitFor({ timeout: 30000 })
+check((await text()).includes('It asks you first') && (await text()).includes('passed the design check'), 'describe an app: a draft passes the design check and says in plain words what it asks first')
+await page.getByRole('button', { name: /Open in the design view/ }).click()
+await page.waitForFunction(() => window.location.hash === '#design')
+await page.getByText('doc-triage').first().waitFor()
+check(true, 'describe an app: the draft opens in the design view only when asked')
+await page.getByRole('link', { name: 'Run an app' }).click()
 await page.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
 check((await page.getByRole('link', { name: 'Design an app' }).count()) === 1, 'the navigation links the views')
 await page.getByRole('link', { name: 'Design an app' }).click()

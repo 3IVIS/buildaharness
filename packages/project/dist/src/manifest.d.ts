@@ -55,32 +55,32 @@ export declare const ProjectSettings: z.ZodObject<{
         backend: z.ZodOptional<z.ZodString>;
         name: z.ZodOptional<z.ZodString>;
     }, "strict", z.ZodTypeAny, {
-        backend?: string | undefined;
         name?: string | undefined;
+        backend?: string | undefined;
     }, {
-        backend?: string | undefined;
         name?: string | undefined;
+        backend?: string | undefined;
     }>>;
     values: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnion<[z.ZodString, z.ZodNumber, z.ZodBoolean, z.ZodArray<z.ZodString, "many">]>>>;
 }, "strict", z.ZodTypeAny, {
+    model?: {
+        name?: string | undefined;
+        backend?: string | undefined;
+    } | undefined;
     values?: Record<string, string | number | boolean | string[]> | undefined;
     features?: Record<string, string | number | boolean> | undefined;
     limits?: {
         spendCapUsd?: number | undefined;
-    } | undefined;
-    model?: {
-        backend?: string | undefined;
-        name?: string | undefined;
     } | undefined;
 }, {
+    model?: {
+        name?: string | undefined;
+        backend?: string | undefined;
+    } | undefined;
     values?: Record<string, string | number | boolean | string[]> | undefined;
     features?: Record<string, string | number | boolean> | undefined;
     limits?: {
         spendCapUsd?: number | undefined;
-    } | undefined;
-    model?: {
-        backend?: string | undefined;
-        name?: string | undefined;
     } | undefined;
 }>;
 export type ProjectSettingsType = z.infer<typeof ProjectSettings>;
