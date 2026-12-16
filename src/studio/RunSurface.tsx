@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { createRunController, type RunController, type RunTemplate } from './run-controller'
+import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
 import { shippedTemplates } from './templates'
 
@@ -117,6 +118,7 @@ export function Run({ template, settings, onOpen }: { template: RunTemplate; set
           </p>
         )}
         <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the installed runtime or the design view.</p>
+        {template.project && <button className="btn" onClick={() => { if (handOffDesign(template.project!.design)) window.location.hash = '#design' }}>Open the design</button>}
         <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) save(r.fileName, r.bytes, 'application/zip'); else alert(r.message) }}>Export the project (.bah)</button>
       </section>
 

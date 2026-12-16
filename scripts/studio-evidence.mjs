@@ -120,6 +120,12 @@ check(!stored.includes('sk-ant-test-key'), 'the key is in neither localStorage n
 check(external.every((u) => u.startsWith('https://api.anthropic.com/')), `no network request besides the provider endpoint (${external.length})`)
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
 
+await page.getByRole('button', { name: 'Open the design' }).click()
+await page.waitForFunction(() => window.location.hash === '#design')
+await page.getByText('doc-triage').first().waitFor()
+check((await page.locator('body').innerText()).includes('review'), 'Open the design shows the same design in the design view')
+await page.screenshot({ path: join(shots, 'studio-run-4-design-view.png'), fullPage: true })
+
 rmSync(bahPath, { force: true })
 await browser.close()
 server.close()
