@@ -41,4 +41,18 @@ describe('Describe an app', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Forget the key' })).toBeTruthy())
     expect(document.body.innerHTML).not.toContain('sk-secret-abc')
   })
+
+  it('shows what a safety level changes, and does not offer the opt-in level until it is chosen knowingly', async () => {
+    render(<BuildSurface makeClient={() => scriptedModel(inOrder([JSON.stringify(toyDesign())]))} />)
+    ask('sort my documents')
+    await waitFor(() => expect(screen.getByLabelText('Proposed design')).toBeTruthy(), { timeout: 5000 })
+    fireEvent.change(screen.getByLabelText('Safety level'), { target: { value: 'ask_risky' } })
+    const open = screen.getByRole('button', { name: /Open in the design view/ }) as HTMLButtonElement
+    expect(open.disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('I understand and choose this'))
+    expect(open.disabled).toBe(false)
+    fireEvent.change(screen.getByLabelText('Safety level'), { target: { value: 'ask_first' } })
+    expect((screen.getByRole('button', { name: /Open in the design view/ }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByText(/Anything that changes something waits for your yes/)).toBeTruthy()
+  })
 })
