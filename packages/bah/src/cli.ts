@@ -3,6 +3,7 @@
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { doctor, formatChecks } from './doctor.js'
+import { packFolder, unpackFile } from './convert.js'
 import { describeProject } from './inspect.js'
 import { loadProject } from './load.js'
 import { runProjectApp } from './run-app.js'
@@ -13,6 +14,10 @@ const USAGE = `bah <command> [project]
 A project is a .bah file or an unpacked project folder.
 
   doctor              whether this machine can run bah: Node.js, the bundler, the libraries, a writable temp folder, a model key (value never shown).
+  pack <folder> [--out file.bah]
+                      one .bah file from a project folder. Never overwrites.
+  unpack <file.bah> <folder>
+                      a project folder from a .bah file, into a new or empty folder.
   inspect <project>   what the project is, what it asks first, and where it can run. Runs nothing.
   test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
   run <project> [app arguments]
@@ -38,6 +43,21 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
   if (command === '-v' || command === '--version') {
     write('bah 0.0.1\n')
     return 0
+  }
+  if (command === 'pack' && path) {
+    const flag = argv[2]
+    if (argv.length !== 2 && !(argv.length === 4 && (flag === '--out' || flag === '-o'))) {
+      fail(`${USAGE}\n`)
+      return 2
+    }
+    const r = await packFolder(path, argv[3])
+    ;(r.ok ? write : fail)(`${r.message}\n`)
+    return r.ok ? 0 : 1
+  }
+  if (command === 'unpack' && path && argv.length === 3) {
+    const r = await unpackFile(path, argv[2]!)
+    ;(r.ok ? write : fail)(`${r.message}\n`)
+    return r.ok ? 0 : 1
   }
   if ((command !== 'inspect' && command !== 'test' && command !== 'run') || !path || (command !== 'run' && argv.length > 2)) {
     fail(`${USAGE}\n`)

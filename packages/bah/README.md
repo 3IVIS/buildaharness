@@ -4,6 +4,8 @@ Open, inspect and test a Build A Harness project on your own machine. Part of th
 
 ```
 bah inspect <project>   what the project is, what it asks first, where it can run. Runs nothing.
+bah pack <folder> [--out file.bah]   one .bah file from a project folder
+bah unpack <file.bah> <folder>      a project folder from a .bah file (new or empty folder; nothing is overwritten)
 bah test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
 bah run <project> [app arguments]   run the app itself, as its own command line (real folders, key from the environment, approvals at the terminal).
 ```

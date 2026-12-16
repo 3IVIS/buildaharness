@@ -58,6 +58,15 @@ describe.skipIf(!existsSync(DESIGN))('bah', () => {
       const file = join(dir, 'doc.bah')
       await writeFile(file, packed.bytes)
 
+      // unpack to a folder, pack it again, and the folder opens like the file; nothing is overwritten
+      const folder = join(dir, 'unpacked')
+      expect((await run('unpack', file, folder)).code).toBe(0)
+      expect((await run('unpack', file, folder)).err).toContain('is not empty')
+      expect((await run('inspect', folder)).out).toContain('Actions:')
+      const again = join(dir, 'again.bah')
+      expect((await run('pack', folder, '--out', again)).code).toBe(0)
+      expect((await run('pack', folder, '--out', again)).err).toContain('already exists')
+
       const inspected = await run('inspect', file)
       expect(inspected.code).toBe(0)
       expect(inspected.out).toContain('Actions:')
