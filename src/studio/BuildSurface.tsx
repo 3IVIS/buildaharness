@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react'
 import { createModelClient, type ILLMClient } from '@buildaharness/runtime'
 import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
-import { appManifest, plainSummary, proposeDesign, type ArchitectResult } from '@buildaharness/project'
+import { appManifest, describeSafetyLevel, DEFAULT_SAFETY_LEVEL, planSafetyLevel, plainSummary, proposeDesign, SAFETY_LEVEL_IDS, type ArchitectResult, type SafetyLevel } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
 
@@ -23,6 +23,8 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
   const [working, setWorking] = useState(false)
   const [result, setResult] = useState<ArchitectResult | undefined>()
   const [problem, setProblem] = useState<string | undefined>()
+  const [level, setLevel] = useState<SafetyLevel>(DEFAULT_SAFETY_LEVEL)
+  const [riskOk, setRiskOk] = useState(false)
 
   const propose = (): void => {
     const apiKey = keys.get()
@@ -36,6 +38,8 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
       .finally(() => setWorking(false))
   }
 
+  const plan = result?.ok ? planSafetyLevel(result.design, level) : undefined
+  const described = describeSafetyLevel(level)
   const summary = result?.ok ? plainSummary(appManifest(result.design, partsFile as never)) : undefined
   return (
     <main className="run" aria-label="Describe an app">
@@ -72,7 +76,13 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
           <h3>It can</h3><ul>{summary.canDo.map((l) => <li key={l}>{l}</li>)}</ul>
           {summary.asksFirst.length > 0 && <><h3>It asks you first</h3><ul>{summary.asksFirst.map((l) => <li key={l}>{l}</li>)}</ul></>}
           <h3>What leaves this machine</h3><ul>{summary.sends.map((l) => <li key={l}>{l}</li>)}</ul>
-          <button className="btn" onClick={() => { if (handOffDesign(result.design)) window.location.hash = '#design' }}>Open in the design view to review and edit</button>
+          <h3>How careful should it be?</h3>
+          <label>Safety level{' '}<select aria-label="Safety level" value={level} onChange={(e) => { setLevel(e.target.value as SafetyLevel); setRiskOk(false) }}>{SAFETY_LEVEL_IDS.map((l) => <option key={l} value={l}>{describeSafetyLevel(l).label}</option>)}</select></label>
+          <p>{described.summary}</p>
+          <ul>{described.details.map((d) => <li key={d}>{d}</li>)}</ul>
+          {described.optIn && <><ul>{described.risks.map((r) => <li key={r} className="run-warn">{r}</li>)}</ul><label><input type="checkbox" checked={riskOk} onChange={(e) => setRiskOk(e.target.checked)} /> I understand and choose this</label></>}
+          {plan && plan.changes.length > 0 && <><p>This level changes the draft like this:</p><ul>{plan.changes.map((c) => <li key={c.path}>{c.text}</li>)}</ul></>}
+          <button className="btn" disabled={described.optIn && !riskOk} onClick={() => { if (handOffDesign(plan?.design ?? result.design)) window.location.hash = '#design' }}>Open in the design view to review and edit</button>
         </section>
       )}
     </main>

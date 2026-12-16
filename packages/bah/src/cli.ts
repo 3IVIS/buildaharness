@@ -3,6 +3,7 @@
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { doctor, formatChecks } from './doctor.js'
+import { compareProjects, formatComparison } from './compare.js'
 import { packFolder, unpackFile } from './convert.js'
 import { describeProject } from './inspect.js'
 import { loadProject } from './load.js'
@@ -18,6 +19,8 @@ A project is a .bah file or an unpacked project folder.
                       one .bah file from a project folder. Never overwrites.
   unpack <file.bah> <folder>
                       a project folder from a .bah file, into a new or empty folder.
+  compare <before> <after>
+                      run the first project's cases against both versions, and say which cases a change breaks or fixes.
   inspect <project>   what the project is, what it asks first, and where it can run. Runs nothing.
   test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
   run <project> [app arguments]
@@ -53,6 +56,21 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
     const r = await packFolder(path, argv[3])
     ;(r.ok ? write : fail)(`${r.message}\n`)
     return r.ok ? 0 : 1
+  }
+  if (command === 'compare' && path && argv.length === 3) {
+    const [a, b] = [await loadProject(path), await loadProject(argv[2]!)]
+    if (!a.ok || !b.ok) {
+      fail(`${a.ok ? '' : `${a.message}\n`}${b.ok ? '' : `${b.message}\n`}`)
+      return 1
+    }
+    try {
+      const rows = await compareProjects(a.project, b.project)
+      write(`${formatComparison(rows)}\n`)
+      return rows.some((r) => r.change === 'broke') ? 1 : 0
+    } catch (e) {
+      fail(`${e instanceof Error ? e.message : String(e)}\n`)
+      return 1
+    }
   }
   if (command === 'unpack' && path && argv.length === 3) {
     const r = await unpackFile(path, argv[2]!)

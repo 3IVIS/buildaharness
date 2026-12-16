@@ -7,6 +7,7 @@
 | `bah inspect <project>` | What the project is, what it asks first, where it can run. Runs nothing. |
 | `bah test <project>` | Runs the project's cases with a pretend model: no key, no network, nothing kept. The same code the Studio's "Run all cases" runs. |
 | `bah run <project> [arguments]` | Runs the app itself as its own command line: real folders, the model key from the environment, approvals asked at the terminal. Its help, prompts and exit codes are the app's own. |
+| `bah compare <before> <after>` | Runs the first project's cases against both versions and says which cases the change breaks or fixes. The model is scripted, so a difference is the app's, not chance; a real-model comparison needs repeats and is not this. Exit 1 when a case newly fails. |
 | `bah pack <folder> [--out file.bah]` | One `.bah` file from a project folder. Never overwrites. |
 | `bah unpack <file.bah> <folder>` | A project folder from a `.bah` file, into a new or empty folder. |
 | `bah doctor` | Whether this machine can run `bah`. Checks this machine only; a key is never shown. |
