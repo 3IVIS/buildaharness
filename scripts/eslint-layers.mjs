@@ -60,6 +60,9 @@ export const LAYERS = {
   // case format and the versioned-format part (runtime) and the part descriptions (nodes). Shared with the browser: the folder IO is in
   // packages/project/node, outside src, so only that entry may import Node built-ins. Nothing imports it yet. Its tests (only) generate
   // the example apps from wrapped designs, so they import the generator.
+  // The local runtime command (platform plan section 15): opens, inspects, tests and runs a project on this machine. It reads the project
+  // Node only. It generates the app (app-generator), runs it against the libraries it was installed with (runtime, nodes, app-node). Nothing imports it.
+  'packages/bah': { name: '@buildaharness/bah', mayImport: ['spec', 'packages/runtime', 'packages/nodes', 'packages/project', 'packages/app-generator', 'packages/app-node'] },
   'packages/project': { name: '@buildaharness/project', mayImport: ['spec', 'packages/runtime', 'packages/nodes', 'packages/app-generator'], shared: true },
   // Proofs by construction (step G): each test runs one area of an Aielia app twice, once through its hand-written code and once
   // through a project generated from a design, and compares them. Test-only, so it may import both sides. Nothing imports it.

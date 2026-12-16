@@ -205,7 +205,20 @@ function computeVitestStats(cwd) {
     encoding: 'utf8',
   })
   if (result.status !== 0) {
-    throw new Error(`gen-stats: vitest run failed:\n${result.stdout}\n${result.stderr}`)
+    // Name the failing tests: the report is written even when tests fail, and the raw output alone buries them.
+    let failed = ''
+    try {
+      const report = JSON.parse(readFileSync(outFile, 'utf8'))
+      const names = []
+      for (const f of report.testResults) {
+        for (const t of f.assertionResults) if (t.status === 'failed') names.push(`${f.name.replace(cwd, '')} > ${t.fullName}: ${(t.failureMessages?.[0] ?? '').split('\n')[0]}`)
+        if (f.status === 'failed' && !f.assertionResults.some((t) => t.status === 'failed')) names.push(`${f.name.replace(cwd, '')} (the file failed to run): ${(f.message ?? '').split('\n')[0]}`)
+      }
+      failed = names.length ? `\nFailing tests:\n${names.join('\n')}\n` : ''
+    } catch {
+      /* no report */
+    }
+    throw new Error(`gen-stats: vitest run failed:${failed}\n${result.stdout}\n${result.stderr}`)
   }
   const data = JSON.parse(readFileSync(outFile, 'utf8'))
   unlinkSync(outFile)

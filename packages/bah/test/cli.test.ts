@@ -1,0 +1,87 @@
+// @vitest-environment node
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { projectFromDesign, packProject } from '@buildaharness/project'
+import { loadPartCatalogue } from '@buildaharness/project/node'
+import { main } from '../src/cli.js'
+
+const REPO = resolve(import.meta.dirname, '../../..')
+const DESIGN = join(REPO, 'packages/doc-triage-reference/design/doc-triage.app.json')
+
+async function run(...argv: string[]) {
+  let out = ''
+  let err = ''
+  const code = await main(argv, (t) => void (out += t), (t) => void (err += t))
+  return { code, out, err }
+}
+
+describe.skipIf(!existsSync(DESIGN))('bah', () => {
+  it('says how to use it, and refuses what it does not know', async () => {
+    expect((await run('--help')).out).toContain('bah <command> [project]')
+    expect((await run('frobnicate', 'x')).code).toBe(2)
+    expect((await run('inspect')).code).toBe(2)
+  })
+
+  it('doctor reports this machine and never shows a key', async () => {
+    const saved = process.env.ANTHROPIC_API_KEY
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-secret-value'
+    try {
+      const r = await run('doctor')
+      expect(r.code).toBe(0)
+      expect(r.out).toContain('Node.js')
+      expect(r.out).toContain('ANTHROPIC_API_KEY set (value not shown)')
+      expect(r.out).not.toContain('sk-ant-secret-value')
+    } finally {
+      if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
+      else process.env.ANTHROPIC_API_KEY = saved
+    }
+  })
+
+  it('says plainly when a project cannot be opened', async () => {
+    const r = await run('inspect', '/no/such/project.bah')
+    expect(r.code).toBe(1)
+    expect(r.err).toContain('no such file or folder')
+  })
+
+  it('inspects a project file and tests its cases with the code a page runs', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'bah-cli-'))
+    try {
+      const design = JSON.parse(readFileSync(DESIGN, 'utf8'))
+      const casesDir = join(REPO, 'packages/doc-triage-reference/cases')
+      const { readdirSync } = await import('node:fs')
+      const cases = readdirSync(casesDir).filter((f) => f.endsWith('.json')).map((name) => ({ name, text: readFileSync(join(casesDir, name), 'utf8') }))
+      const packed = packProject(projectFromDesign(design, { name: 'doc-triage', cases }), { catalogue: loadPartCatalogue() })
+      if (!packed.ok) throw new Error(JSON.stringify(packed.issues))
+      const file = join(dir, 'doc.bah')
+      await writeFile(file, packed.bytes)
+
+      // unpack to a folder, pack it again, and the folder opens like the file; nothing is overwritten
+      const folder = join(dir, 'unpacked')
+      expect((await run('unpack', file, folder)).code).toBe(0)
+      expect((await run('unpack', file, folder)).err).toContain('is not empty')
+      expect((await run('inspect', folder)).out).toContain('Actions:')
+      const again = join(dir, 'again.bah')
+      expect((await run('pack', folder, '--out', again)).code).toBe(0)
+      expect((await run('pack', folder, '--out', again)).err).toContain('already exists')
+
+      const inspected = await run('inspect', file)
+      expect(inspected.code).toBe(0)
+      expect(inspected.out).toContain('Actions:')
+      expect(inspected.out).toContain('Cases: ' + cases.length)
+
+      const tested = await run('test', file)
+      expect(tested.err).toBe('')
+      expect(tested.out).toContain(`All ${cases.length} cases pass.`)
+      expect(tested.code).toBe(0)
+
+      // the app itself: its own command line answers help with 0, and refuses what it does not know with 2
+      expect((await run('run', file, '--help')).code).toBe(0)
+      expect((await run('run', file, '--no-such-thing')).code).toBe(2)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+})

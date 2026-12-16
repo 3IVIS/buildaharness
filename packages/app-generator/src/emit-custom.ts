@@ -1,12 +1,11 @@
 // An action the design declares `custom_actions`: the body is written by hand. The generator writes a stub that typechecks, is wired
 // into the app and the command line like any action, and fails with a clear message until the person writes it. The file is theirs:
 // the generator writes it once, into a new project, and never again (it never overwrites anything).
-import { posix } from 'node:path'
 import type { AppDesign, DesignCustomAction } from '@buildaharness/flow-spec/design'
 import { wiresTexts } from './emit-write-parts.js'
 import { COMMENT_LINE, EMPTY_LINES, VERSION_LINE } from './outcome-strings.js'
 import type { ActionCode, InputProp, ReturnedKey } from './flow.js'
-import { Lines, camel, importsUsed, oneLine, pascal, prop, str, type ImportCandidate } from './text.js'
+import { camel, importsUsed, Lines, oneLine, pascal, posixRelative, prop, str, type ImportCandidate } from './text.js'
 
 type Scalar = { type: 'string' | 'boolean' | 'number' | 'integer'; enum?: string[] }
 
@@ -42,7 +41,7 @@ const BODIES: Record<NonNullable<DesignCustomAction['body']>, { lines: string[];
 
 /** The import of an app module from a file of `src/actions/`. */
 export const customModuleImport = (path: string): string => {
-  const rel = posix.relative('src/actions', path).replace(/\.ts$/, '.js')
+  const rel = posixRelative('src/actions', path).replace(/\.ts$/, '.js')
   return rel.startsWith('.') ? rel : `./${rel}`
 }
 

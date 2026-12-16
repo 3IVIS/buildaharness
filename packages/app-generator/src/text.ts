@@ -156,3 +156,30 @@ export class Lines {
     return this.lines.join('\n')
   }
 }
+
+/** The folder of a slash-separated path, as `path.posix.dirname` for the plain relative paths a design holds. */
+export function posixDirname(path: string): string {
+  const i = path.lastIndexOf('/')
+  return i < 0 ? '.' : i === 0 ? '/' : path.slice(0, i)
+}
+
+const segments = (path: string): string[] => {
+  const out: string[] = []
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part === '..') {
+      if (out.length && out[out.length - 1] !== '..') out.pop()
+      else out.push('..')
+    } else out.push(part)
+  }
+  return out
+}
+
+/** `path.posix.relative` for two relative paths (both taken from the same folder), without a Node built-in so the generator runs in a page. */
+export function posixRelative(from: string, to: string): string {
+  const a = segments(from)
+  const b = segments(to)
+  let common = 0
+  while (common < a.length && common < b.length && a[common] === b[common]) common++
+  return [...a.slice(common).map(() => '..'), ...b.slice(common)].join('/')
+}

@@ -1,0 +1,3 @@
+import { build } from '/home/developer/Documents/Projects/buildaharness/.claude/worktrees/integration/node_modules/esbuild/lib/main.js'
+const r = await build({ entryPoints: { runtime: 'src/v-runtime.js', browser: 'src/v-browser.js', testkit: 'src/v-testkit.js', zod: 'src/v-zod.js' }, outdir: 'public/vendor', bundle: true, splitting: true, format: 'esm', platform: 'browser', minify: true, nodePaths: ['/home/developer/Documents/Projects/buildaharness/.claude/worktrees/integration/node_modules'], logLevel: 'warning', metafile: true })
+for (const [f, o] of Object.entries(r.metafile.outputs)) console.log(f, o.bytes)

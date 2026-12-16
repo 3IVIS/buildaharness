@@ -2,11 +2,10 @@
 // names (an export of a described part, or of an app module the design declares) with the arguments the design declares, and the methods
 // over a record store (`parts.article_ops` `createRecordOps`: load, compute, save only when the outcome has a record, give the result).
 // Nothing is written for a design without the section.
-import { posix } from 'node:path'
 import type { AppDesign, DesignRecordOp, PartCatalogue } from '@buildaharness/flow-spec/design'
 import { RT, assemble, lit, type SectionFile, type, value } from './section-support.js'
 import { customIo } from './emit-custom.js'
-import { Lines, oneLine, prop, str } from './text.js'
+import { Lines, oneLine, posixDirname, posixRelative, prop, str } from './text.js'
 
 type Arg = NonNullable<DesignRecordOp['args']>[number]
 
@@ -110,7 +109,7 @@ export function recordOpsFile(d: AppDesign, header: string, catalogue?: PartCata
  */
 export function appModuleStub(d: AppDesign, name: string, header: string): string {
   const relative = (m: string): string => {
-    const r = posix.relative(posix.dirname(d.app_modules![m]!.path), 'src/record-ops')
+    const r = posixRelative(posixDirname(d.app_modules![m]!.path), 'src/record-ops')
     return `${r.startsWith('.') ? r : `./${r}`}.js`
   }
   const code = new Lines()

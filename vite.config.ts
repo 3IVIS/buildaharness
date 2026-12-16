@@ -67,6 +67,8 @@ export default defineConfig({
       // The exporter runs the built compiler, nodes, runtime and node service (the libraries as a user gets them); a root run
       // on a clean checkout has none of them built. It has its own job (`npm run test:app-exporter`) after the builds.
       'packages/app-exporter/**',
+      // bah bundles the generated app with esbuild and runs its cases against the built libraries: its own job (`npm test -w packages/bah`).
+      'packages/bah/**',
       // tui-input.test.tsx renders real `ink` components through ink's own React 19 reconciler.
       // ink/react are deliberately nested under packages/aielia only (root pins React
       // 18 for the rest of the repo — see ink-test-render.ts's header comment). Root's blanket run

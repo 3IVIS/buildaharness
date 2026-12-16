@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// bah <command> <project>: open, inspect and test a Build A Harness project on this machine.
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { doctor, formatChecks } from './doctor.js'
+import { packFolder, unpackFile } from './convert.js'
+import { describeProject } from './inspect.js'
+import { loadProject } from './load.js'
+import { runProjectApp } from './run-app.js'
+import { runProjectCases } from './run-cases.js'
+
+const USAGE = `bah <command> [project]
+
+A project is a .bah file or an unpacked project folder.
+
+  doctor              whether this machine can run bah: Node.js, the bundler, the libraries, a writable temp folder, a model key (value never shown).
+  pack <folder> [--out file.bah]
+                      one .bah file from a project folder. Never overwrites.
+  unpack <file.bah> <folder>
+                      a project folder from a .bah file, into a new or empty folder.
+  inspect <project>   what the project is, what it asks first, and where it can run. Runs nothing.
+  test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
+  run <project> [app arguments]
+                      run the app itself, as its own command line: real folders, the model key from the environment,
+                      approvals asked here. Try "bah run <project> --help" for what the app takes.
+  -h, --help
+  -v, --version
+
+Exit code: 0 done (and every case passes), 1 a case failed or the project cannot be used, 2 the command line was not understood.`
+
+export async function main(argv: string[], write: (t: string) => void = (t) => void process.stdout.write(t), fail: (t: string) => void = (t) => void process.stderr.write(t)): Promise<number> {
+  const [command, path] = argv
+  if (command === 'doctor' && argv.length === 1) {
+    const checks = await doctor()
+    write(`${formatChecks(checks)}\n`)
+    // a missing model key is advice, not a fault: only a check that blocks bah itself fails the command
+    return checks.filter((c) => c.name !== 'Model key').every((c) => c.ok) ? 0 : 1
+  }
+  if (!command || command === '-h' || command === '--help') {
+    write(`${USAGE}\n`)
+    return command ? 0 : 2
+  }
+  if (command === '-v' || command === '--version') {
+    write('bah 0.0.1\n')
+    return 0
+  }
+  if (command === 'pack' && path) {
+    const flag = argv[2]
+    if (argv.length !== 2 && !(argv.length === 4 && (flag === '--out' || flag === '-o'))) {
+      fail(`${USAGE}\n`)
+      return 2
+    }
+    const r = await packFolder(path, argv[3])
+    ;(r.ok ? write : fail)(`${r.message}\n`)
+    return r.ok ? 0 : 1
+  }
+  if (command === 'unpack' && path && argv.length === 3) {
+    const r = await unpackFile(path, argv[2]!)
+    ;(r.ok ? write : fail)(`${r.message}\n`)
+    return r.ok ? 0 : 1
+  }
+  if ((command !== 'inspect' && command !== 'test' && command !== 'run') || !path || (command !== 'run' && argv.length > 2)) {
+    fail(`${USAGE}\n`)
+    return 2
+  }
+  const loaded = await loadProject(path)
+  if (!loaded.ok) {
+    fail(`${loaded.message}\n`)
+    return 1
+  }
+  if (command === 'run') {
+    try {
+      return await runProjectApp(loaded.project, argv.slice(2))
+    } catch (e) {
+      fail(`${e instanceof Error ? e.message : String(e)}\n`)
+      return 1
+    }
+  }
+  if (command === 'inspect') {
+    write(`${describeProject(loaded.project)}\n`)
+    return 0
+  }
+  let results
+  try {
+    results = await runProjectCases(loaded.project)
+  } catch (e) {
+    fail(`${e instanceof Error ? e.message : String(e)}\n`)
+    return 1
+  }
+  if (results.length === 0) {
+    write('This project has no cases.\n')
+    return 0
+  }
+  for (const r of results) {
+    write(`${r.ok ? 'pass' : 'FAIL'}  ${r.name}\n`)
+    for (const p of r.problems) write(`      ${p}\n`)
+  }
+  const failed = results.filter((r) => !r.ok).length
+  write(failed === 0 ? `All ${results.length} cases pass.\n` : `${failed} of ${results.length} cases fail.\n`)
+  return failed === 0 ? 0 : 1
+}
+
+const entry = process.argv[1]
+if (entry && realpathSync(entry) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`); process.exit(1) })
+}
