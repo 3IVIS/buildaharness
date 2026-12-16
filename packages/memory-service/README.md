@@ -19,8 +19,13 @@ const app = createMemoryApp({
 // app.fetch(request) is a standard fetch handler: serve it with @hono/node-server, a Worker, or call it directly in a test.
 ```
 
-`npm run build -w packages/memory-service` bundles a runnable server (`dist/server.mjs`; `MEMORY_STORE=file|memory|postgres`,
-`MEMORY_SERVICE_KEY`, `MEMORY_DATA_DIR`, `DATABASE_URL`, `PORT`, `HOST`). Bind it to loopback or a private network: it trusts whoever knows the key.
+`npm run build -w packages/memory-service` bundles a runnable server (`dist/server.mjs`). It reads `MEMORY_SERVICE_KEY` (required),
+`MEMORY_STORE` (`file` by default, or `memory` or `postgres`), `MEMORY_DATA_DIR` (file store, default `.memory-service-data`), `DATABASE_URL`
+(`postgres`, required then; a `postgresql+asyncpg:` prefix is rewritten), `PORT` (8010) and `HOST` (127.0.0.1). Bind it to loopback or a private network:
+it trusts whoever knows the key.
+
+Routes: `GET /memory/facts`, `/memory/render`, `/memory/pending`, `/memory/history`, `/memory/export`, `/memory/status`; `POST /memory/facts`,
+`/memory/pending/:index/confirm`, `/memory/pending/:index/reject`, `/memory/history/:seq/undo`, `/memory/off`, `/memory/on`; `DELETE /memory/facts/:index`.
 
 ### Ports
 

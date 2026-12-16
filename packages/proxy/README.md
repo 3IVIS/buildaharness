@@ -2,6 +2,8 @@
 
 LLM proxy that keeps API keys server-side. Ships as both a **Cloudflare Worker** (zero-infrastructure deploy) and a **Node.js/Docker service** (self-hosted).
 
+**Not on npm.** It is an application you deploy from this repository, not a library: `@buildaharness/proxy` is not published (`npm view` finds no such package), and `package.json` points `main` at `src/index.ts` and has no build step or `files` list. `/llm/chat` forwards to Anthropic or OpenAI by the model id (`claude-*`, or `gpt-*`, `o1-*`, `o3-*`); a model id with another prefix is refused. The other providers the assistant supports (OpenRouter, DeepSeek) are called directly with the user's own key and do not use this proxy.
+
 ## Quickstart — Cloudflare Worker
 
 ```bash

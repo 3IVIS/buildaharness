@@ -1,6 +1,7 @@
 {
   "name": "@buildaharness/proxy",
   "version": "0.1.0",
+  "description": "LLM and web proxy that keeps API keys server-side: a Cloudflare Worker or a Node/Docker service (deployed from the repository; not published to npm)",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {

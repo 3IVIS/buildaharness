@@ -25,7 +25,8 @@ A design with `features` (switches, modes and budgets with a default, who may ch
 |---|---|
 | `<design.json>` | The design. `cases` in it names a folder of behaviour cases (`@buildaharness/runtime/testkit` format), relative to the project: the design's folder, or its parent when the design sits in a folder called `design`. |
 | `--out <folder>` | A folder that does not exist or is empty. There is no flag to write into anything else. |
-| `--check` | Do everything but write; says whether the design can be generated. |
+| `--check` | Do everything but write; says whether the design can be generated. With `--out <existing project>` it also says whether each file that is yours (a `custom_actions` stub, `src/chat-hooks.ts`, a module of `app_modules`, `src/setting-hooks.ts`) is there. |
+| `-h, --help`, `-v, --version` | The usage; the generator version. |
 
 Exit code: 0 done, 1 refused (nothing was written), 2 the command line was not understood.
 
@@ -41,6 +42,11 @@ src/decisions/<name>.ts         the file mover; approvals.ts holds the approval 
 src/actions/<name>.ts           one per action, straight-line code
 test/cases.test.ts cli.test.ts app.test.ts
 ```
+
+That is the project of a folder app. A design with more sections adds files: `src/features.ts` (`features`), `src/record-ops.ts` and `test/record-ops.test.ts`
+(`record_ops`), a module stub for each `app_modules` entry a function calls, `src/settings.ts` rules and `src/layers.ts` (`config`), `src/texts.ts`
+(`texts`), and for a chat assistant `src/loops.ts`, `memory.ts`, `plans.ts`, `goals.ts`, `turn.ts`, `commands.ts`, `chat.ts` and `chat-hooks.ts` (yours),
+each with a test. The guide lists them: `docs/app-from-parts/README.md`, sections 4 and 5.
 
 Every file that can carry a comment starts with one saying it is generated, by which generator version, from which design. `package.json` records the same under `generated`. The same design and generator version give the same bytes (no clock, no random, no machine paths).
 
@@ -64,7 +70,11 @@ A last guard scans everything it is about to write for secret-looking values.
 
 ## Supported design
 
-Actions of `input`, `registered_node` (`parts.documents` `listDocuments`, `parts.judge_batch` `judgeBatch`), `transform` (mapping) and `condition` (one if/else) nodes; decisions `parts.file_move` `move` and `undo`. See the validator for the exact rules.
+Actions of `input`, `registered_node` (`parts.documents` `listDocuments`, `parts.judge_batch` `judgeBatch`, `parts.report_file` `writeReport`), `transform` (mapping) and `condition` (one if/else) nodes; decisions `parts.file_move` `move` and `undo` (and, in a chat, `rename`, write, shell and email decisions). Beyond folder apps the design has sections for features, settings and layers (`config`, with `config.rules` checked where a configuration is loaded), operations on a stored record (`record_ops`, `app_modules`, with their `cases` written as tests), custom actions with a function (`fn`, `effect`), and a chat assistant (`tools`, `loops`, `memory`, `plans`, `goals`, `turn`, `commands`, `chat_app`, `texts`). `plans` and `goals` are commands of a generated chat (`plan-add`, `plan-show`, `plan-approve`, `plan-decline`, `plan-done`, `goal-add`, `goal-list`, `goal-focus`, `goal-abandon`). All of it is in `docs/app-from-parts/README.md`; the validator holds the exact rules.
+
+## Examples
+
+`examples/` ships in the package, each a design in `design/` with its `cases/`: `notes` (a folder app: the first design of the guide, with its `exports`), `meeting-minutes` (a chat over `texts` with 13 custom actions), `note-editor` (a chat over `texts`, 8 custom actions, 24 cases, nothing written by hand), `ticket-desk` (a chat that closes a ticket only after a yes; the one hand-written file is `chat-hooks.filled.txt`, 45 lines) and `reading-list` (a chat with `config.rules`, plans, goals and two `record_ops`; the one hand-written file is `rating.filled.txt`, 11 lines). A `*.filled.txt` file is what the test puts in the stub the generator writes, so that the example runs.
 
 ## Where the generated app differs from the hand-written reference app
 

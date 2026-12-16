@@ -1,6 +1,7 @@
 {
   "name": "@buildaharness/chat-ui",
   "version": "0.1.0",
+  "description": "Aielia Chat, Write and Email: the browser app that the desktop app wraps",
   "private": true,
   "type": "module",
   "scripts": {

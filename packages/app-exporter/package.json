@@ -1,7 +1,7 @@
 {
   "name": "@buildaharness/app-exporter",
   "version": "0.2.0",
-  "description": "Writes a framework export (LangGraph, CrewAI, Microsoft Agent Framework) from an app design file: per-action flows lowered to node types the compilers handle, and one bundle of steps.",
+  "description": "Writes a framework export (LangGraph, CrewAI, Mastra, Microsoft Agent Framework) from an app design file: per-action flows lowered to node types the compilers handle, and one bundle of steps.",
   "license": "Apache-2.0",
   "homepage": "https://buildaharness.com",
   "repository": {
@@ -47,5 +47,15 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "keywords": [
+    "buildaharness",
+    "agent-harness",
+    "ai-agent",
+    "langgraph",
+    "crewai",
+    "mastra",
+    "microsoft-agent-framework",
+    "export"
+  ]
 }

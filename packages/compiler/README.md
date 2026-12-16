@@ -7,7 +7,10 @@ Compiles a FlowSpec to framework code, in TypeScript. The API uses it for all fo
 Entry points: `compileSpec(spec, runtime)` (validate, check capabilities, compile) and the command
 `buildaharness-compile`, which reads `{"spec", "runtime"}` on stdin and writes one JSON reply. `validateSpec` is the
 port of `adapter/validate.py`, which the API still uses. The API asks for `codegen_only`, and `{"batch": [...]}`
-compiles many specs in one process.
+compiles many specs in one process. The request may also carry `node_manifest` and `code_nodes` (registered nodes, see below) and
+`harness_nodes`. The reply is `{ok, runtime, code, warnings}`. Warnings name a capability the target has only `partial`ly, a
+`map_nodes` step that the export runs one item at a time, and a `control_state` node in Mastra (no harness there: the flow stops
+only when its own state holds `control_state: 'BLOCKED'`).
 
 | Framework | TypeScript |
 |---|---|

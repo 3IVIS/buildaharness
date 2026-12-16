@@ -57,7 +57,7 @@ only folders picked since the app started, and the workspace is not changed.
 
 ## LLM backend
 
-The desktop Settings screen offers the four `llmBackend` values below. `claude-cli` (shells out to
+The desktop Settings screen offers the five `llmBackend` values below. `claude-cli` (shells out to
 the local `claude` CLI) is deliberately not a pickable option in the desktop UI; it is selected only by
 setting `ASSISTANT_LLM_BACKEND=claude-cli` in the environment the app is launched from (read via the
 `get_env_llm_backend` command, same values and fallback as the aielia CLI), and Settings then shows it read-only. `App.tsx`'s
@@ -67,7 +67,7 @@ both, so they behave identically to the browser build:
 
 - `proxy` — `LLMClient`, talks to a self-hosted `@buildaharness/proxy`
   deployment, same as chat-ui's plain-browser build.
-- `anthropic`/`openai`/`openrouter` — `AnthropicLLMClient`/
+- `anthropic`/`openai`/`openrouter`/`deepseek` — `AnthropicLLMClient`/
   `OpenAICompatibleLLMClient` (`@buildaharness/runtime`), calling the
   provider directly with a user-supplied API key. The `proxy` and these
   direct backends make their HTTP calls through the Rust command `http_request`
