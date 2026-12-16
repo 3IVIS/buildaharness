@@ -209,7 +209,7 @@ export async function fetchTextSafely(options: FetchTextSafelyOptions): Promise<
     try {
       response = await transport(currentUrl, {
         redirect: 'manual',
-        // @tauri-apps/plugin-http (the desktop fetch) ignores `redirect: 'manual'` and follows up to
+        // A fetch made from native code (as Tauri's HTTP plugin is) can ignore `redirect: 'manual'` and follow up to
         // five redirects itself in Rust, which would skip the per-hop check. Its own switch
         // for "do not follow" is `maxRedirections: 0`; every other fetch ignores the extra property.
         maxRedirections: 0,

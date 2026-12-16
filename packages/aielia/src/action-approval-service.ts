@@ -1,4 +1,4 @@
-import { explainShellOutput, recentTranscriptHistory, resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
+import { explainShellOutput, recentTranscriptHistory, resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend, type HostedFsBackend } from '@buildaharness/runtime'
 import {
   applyPendingAction,
   discardPendingAction,
@@ -121,7 +121,20 @@ export class ActionApprovalService {
       apply: async (w, id) => {
         const shellTools = this.shellTools
         let durationMs: number | undefined
+        const owner = (w.backend as HostedFsBackend).actionHost
+        const host = owner && {
+          ...owner,
+          execute: async (actionId: string) => {
+            const startedAt = Date.now()
+            try {
+              return await owner.execute(actionId)
+            } finally {
+              durationMs = Date.now() - startedAt
+            }
+          },
+        }
         const applied = await applyPendingAction(w.backend, w.root, id, {
+          host,
           executeShell: shellTools
             ? async (command, cwd) => {
                 const startedAt = Date.now()

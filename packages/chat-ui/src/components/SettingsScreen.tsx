@@ -1,4 +1,5 @@
 import { Hint } from './Hint'
+import { editedSecret, selectStored } from '../stored-secret'
 import { useReducer, useRef } from 'react'
 import {
   validateConfig,
@@ -246,7 +247,7 @@ export function SettingsScreen({
                 <input value={form.proxyUrl} disabled={disabled || pinned('proxyUrl')} onChange={(e) => set('proxyUrl', e.target.value)} />
               </FieldRow>
               <FieldRow hint="The access token your proxy asks for, if it asks for one." label="Auth token" pinnedBy={pinned('authToken') ? ENV_VAR_FOR_CONFIG_KEY.authToken : undefined}>
-                <input type="password" value={form.authToken} disabled={disabled || pinned('authToken')} onChange={(e) => set('authToken', e.target.value)} />
+                <input type="password" value={form.authToken} disabled={disabled || pinned('authToken')} onFocus={selectStored} onChange={(e) => set('authToken', editedSecret(form.authToken, e.target.value))} />
               </FieldRow>
             </>
           )}
@@ -258,7 +259,8 @@ export function SettingsScreen({
                   type="password"
                   value={form.apiKey ?? ''}
                   disabled={disabled || pinned('apiKey')}
-                  onChange={(e) => set('apiKey', e.target.value || undefined)}
+                  onFocus={selectStored}
+                  onChange={(e) => set('apiKey', editedSecret(form.apiKey, e.target.value) || undefined)}
                 />
               </FieldRow>
               {isDesktop ? (
@@ -334,7 +336,8 @@ export function SettingsScreen({
                   type="password"
                   value={form.braveApiKey ?? ''}
                   disabled={disabled}
-                  onChange={(e) => set('braveApiKey', e.target.value || undefined)}
+                  onFocus={selectStored}
+                  onChange={(e) => set('braveApiKey', editedSecret(form.braveApiKey, e.target.value) || undefined)}
                 />
               </FieldRow>
               <p className="settings__hint">
@@ -355,7 +358,7 @@ export function SettingsScreen({
           <p className="settings__info">
             {form.dangerouslySkipPermissions
               ? 'Approvals are off (see Advanced), but a system dialog still asks before each command runs.'
-              : 'Each command asks for your approval before it runs, and again in a system dialog.'}
+              : 'Each command asks for your approval before it runs, and again in a system dialog. Writing and undoing files does too.'}
           </p>
           {form.enableShell && (
             <FieldRow hint="A command that runs longer than this is stopped." label="Timeout (milliseconds)">
@@ -407,7 +410,7 @@ export function SettingsScreen({
               Every approval prompt — risky-message confirmation, file-write review, shell-command review — is
               skipped automatically. Sandboxing itself (workspace scoping, timeouts, output limits) still applies;
               only the "ask first" step is gone. Equivalent to Claude Code's own --dangerously-skip-permissions.
-              {isDesktop && ' The system dialog before a shell command stays.'}
+              {isDesktop && ' The system dialog before a shell command stays, and a system dialog asks once before files are written without asking.'}
             </p>
           )}
         </section>

@@ -129,7 +129,7 @@ CLI): `AnthropicLLMClient({ apiKey })` and
 with `OPENAI_BASE_URL` / `OPENROUTER_BASE_URL` and the matching default-model
 constants exported. `LLMClient`, `AnthropicLLMClient` and
 `OpenAICompatibleLLMClient` all accept an optional `fetchImpl` (default: the global
-`fetch`); the desktop app passes `@tauri-apps/plugin-http`'s, because its webview CSP
+`fetch`); the desktop app passes one made by its Rust side, because its webview CSP
 blocks the global `fetch` to remote hosts.
 
 ```ts

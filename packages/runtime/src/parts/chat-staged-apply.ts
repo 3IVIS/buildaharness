@@ -6,7 +6,7 @@
 import type { FsBackend } from '../memory/fs-backend'
 import type { ShellExecutionResult } from './approval-kinds'
 import type { ChatUndoLog, UndoLogEntry } from './chat-undo-log'
-import type { StagedActionRecord } from './chat-staged-actions'
+import type { HostedAction, StagedActionHost, StagedActionRecord } from './chat-staged-actions'
 import { workspaceSnapshot } from './file-changes'
 import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
 
@@ -18,6 +18,8 @@ export type StagedApplyResult<Delivery = unknown> =
   | ({ kind: 'email' } & Extract<StagedActionRecord, { kind: 'email' }> & { delivery: Delivery })
 
 export interface StagedApplyOptions<Delivery = unknown> {
+  /** A host that owns approval: it makes the file changes and runs the command, by id, in place of the backend and `executeShell`. */
+  host?: StagedActionHost
   /** Runs an approved command. Absent: a staged command cannot be applied. */
   executeShell?: (command: string, cwd: string) => Promise<ShellExecutionResult>
   /** Delivers an approved email. Absent: a staged email cannot be applied. */
@@ -46,10 +48,25 @@ export async function applyStagedRecord<Delivery = unknown>(
     await assertRealPathInWorkspace(backend, workspaceRoot, resolved)
     return resolved
   }
+  const { host } = options
+  const onHost = async (action: HostedAction): Promise<ShellExecutionResult | undefined> => {
+    try {
+      return await host!.execute(id)
+    } catch (error) {
+      if (!String(error instanceof Error ? error.message : error).startsWith('unknown_action')) throw error
+      // Staged where the host did not see it (an earlier version): it is registered now and confirmed like any other.
+      return host!.execute(await host!.stage(action))
+    }
+  }
   if (record.kind === 'revert') {
     // Deliberately no snapshot hook: an undo is one-shot and must never itself produce an undo entry.
-    for (const { path, content } of record.restore) await backend.writeTextFile(await checked(path), content)
-    for (const path of record.remove) await backend.removeFile(await checked(path))
+    if (host) {
+      for (const path of [...record.restore.map((r) => r.path), ...record.remove]) await checked(path)
+      await onHost({ kind: 'revert', revertedEntryId: record.revertedEntryId, restore: record.restore, remove: record.remove })
+    } else {
+      for (const { path, content } of record.restore) await backend.writeTextFile(await checked(path), content)
+      for (const path of record.remove) await backend.removeFile(await checked(path))
+    }
     await ports.undo.remove(backend, workspaceRoot, record.revertedEntryId)
     return record
   }
@@ -62,7 +79,8 @@ export async function applyStagedRecord<Delivery = unknown>(
     const undoEntryBase = { id: crypto.randomUUID(), appliedActionId: id, kind: 'write' as const, path: record.path, appliedAt: new Date().toISOString() }
     const undoEntry: UndoLogEntry = snapshot.undoable ? { ...undoEntryBase, undoable: true, previousContent: snapshot.previousContent } : { ...undoEntryBase, undoable: false, reason: snapshot.reason }
     // The write must succeed before its undo entry is saved: an entry for a write that never landed would offer to revert nothing.
-    await backend.writeTextFile(resolved, record.content)
+    if (host) await onHost({ kind: 'write', path: record.path, content: record.content })
+    else await backend.writeTextFile(resolved, record.content)
     // The write has landed: a failure to record its undo entry must not leave the staging record behind (a second approval would
     // re-apply the write and capture the new content as "previous").
     try {
@@ -88,11 +106,13 @@ export async function applyStagedRecord<Delivery = unknown>(
 
   // The record is a plain file on disk: an unknown or malformed one must never fall through to being run as a command.
   if (record.kind !== 'shell' || typeof record.command !== 'string' || typeof record.cwd !== 'string') throw new Error(`Staged action "${id}" is not a valid pending action`)
-  if (!options.executeShell) throw new Error(`Cannot apply a staged shell action ("${id}") — no executeShell callback was provided`)
+  if (!host && !options.executeShell) throw new Error(`Cannot apply a staged shell action ("${id}") — no executeShell callback was provided`)
   const resolvedCwd = await checked(record.cwd)
   // A command's effects are not scoped to one known path: the whole tree before and after, so whatever changed can still be reverted.
   const before = await workspaceSnapshot(backend, workspaceRoot)
-  const execution = await options.executeShell(record.command, resolvedCwd)
+  const execution = host
+    ? (await onHost({ kind: 'shell', command: record.command, cwd: record.cwd }))!
+    : await options.executeShell!(record.command, resolvedCwd)
   // The command has run: bookkeeping failures must not leave the staging record behind, or a second approval would run it again.
   try {
     const after = await workspaceSnapshot(backend, workspaceRoot)

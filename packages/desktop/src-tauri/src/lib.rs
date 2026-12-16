@@ -7,8 +7,13 @@ use std::time::SystemTime;
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+mod actions;
+use actions::{Action, ActionStore};
 mod host_settings;
 use host_settings::{HostState, WorkspaceInfo};
+mod http_bridge;
+mod net_guard;
+mod secrets;
 
 mod mail_cache;
 mod mail_imap;
@@ -125,6 +130,13 @@ fn confirm_with_user(app_handle: &tauri::AppHandle, title: &str, message: String
   dialog.blocking_show()
 }
 
+/// A question about an action Aielia is about to take, one at a time, so dialogs never stack up behind each other.
+fn confirm_action(app_handle: &tauri::AppHandle, title: &str, message: &str, accept: &str) -> Result<bool, String> {
+  static ASKING: Mutex<()> = Mutex::new(());
+  let _asking = ASKING.try_lock().map_err(|_| "Nothing was done: another action is waiting for confirmation.".to_string())?;
+  Ok(confirm_with_user(app_handle, title, message.to_string(), accept))
+}
+
 fn dev_workspace_root_string() -> Result<String, String> {
   Ok(dev_workspace_root()?.to_string_lossy().to_string())
 }
@@ -191,9 +203,24 @@ struct ToolCallOutcome {
 /// An entry that cannot be read or parsed (deleted or half-written mid-scan) is skipped, never
 /// ending the scan and losing its siblings.
 fn find_staged_action(workspace_root: &Path, since: SystemTime) -> Option<String> {
-  let dir = workspace_root.join(".pending-actions");
-  let entries = std::fs::read_dir(dir).ok()?;
   let mut earliest: Option<(serde_json::Value, String)> = None;
+  for (record, contents) in fresh_records(workspace_root, since) {
+    let staged_at = record.get("stagedAt").cloned().unwrap_or(serde_json::Value::Null);
+    let is_earlier = match &earliest {
+      None => true,
+      Some((best, _)) => staged_before(&staged_at, best.get("stagedAt").unwrap_or(&serde_json::Value::Null)),
+    };
+    if is_earlier {
+      earliest = Some((record, contents));
+    }
+  }
+  earliest.map(|(_, contents)| contents)
+}
+
+/// Every record written to `.pending-actions/` since the call started, parsed and as written.
+fn fresh_records(workspace_root: &Path, since: SystemTime) -> Vec<(serde_json::Value, String)> {
+  let mut found = Vec::new();
+  let Ok(entries) = std::fs::read_dir(workspace_root.join(".pending-actions")) else { return found };
   for entry in entries.flatten() {
     let path = entry.path();
     if path.extension().and_then(|e| e.to_str()) != Some("json") {
@@ -207,16 +234,9 @@ fn find_staged_action(workspace_root: &Path, since: SystemTime) -> Option<String
     }
     let Ok(contents) = std::fs::read_to_string(&path) else { continue };
     let Ok(record) = serde_json::from_str::<serde_json::Value>(&contents) else { continue };
-    let staged_at = record.get("stagedAt").cloned().unwrap_or(serde_json::Value::Null);
-    let is_earlier = match &earliest {
-      None => true,
-      Some((best, _)) => staged_before(&staged_at, best.get("stagedAt").unwrap_or(&serde_json::Value::Null)),
-    };
-    if is_earlier {
-      earliest = Some((record, contents));
-    }
+    found.push((record, contents));
   }
-  earliest.map(|(_, contents)| contents)
+  found
 }
 
 /// `a < b` for a record's `stagedAt` (an ISO-8601 string, or a number): the same ordering the TypeScript `<` gives.
@@ -396,6 +416,15 @@ async fn run_claude_prompt_with_file_tools(
       eprintln!("[run_claude_prompt_with_file_tools] stream ended with no `result` event (stderr: {stderr_text:?})");
     }
 
+    // What the tool server staged is registered here, so approving it carries out what was staged.
+    let actions = app_handle.state::<ActionStore>();
+    for (record, _) in fresh_records(&workspace_root, call_started_at) {
+      let Some(id) = record.get("id").and_then(|v| v.as_str()).map(str::to_string) else { continue };
+      let Ok(action) = serde_json::from_value::<Action>(record) else { continue };
+      if let Err(e) = actions.register(&id, action) {
+        eprintln!("[run_claude_prompt_with_file_tools] {e}");
+      }
+    }
     let staged_action = find_staged_action(&workspace_root, call_started_at);
     Ok(ToolCallOutcome { stdout: final_result_line.unwrap_or_default(), staged_action })
   })
@@ -431,7 +460,7 @@ fn running_claude() -> &'static Mutex<HashMap<String, u32>> {
 /// Kills the process group (Unix, where the child leads its own) or process tree (Windows) of `pid`.
 #[cfg(unix)]
 fn kill_pid_tree(pid: u32) {
-  let _ = Command::new("kill").arg("-KILL").arg(format!("-{pid}")).status();
+  let _ = Command::new("kill").args(["-KILL", "--"]).arg(format!("-{pid}")).status();
 }
 
 #[cfg(windows)]
@@ -587,7 +616,7 @@ fn truncate_output(text: String, max_bytes: usize) -> String {
 #[cfg(unix)]
 fn kill_process_tree(child: &std::process::Child) {
   let pgid = child.id();
-  let _ = Command::new("kill").arg("-KILL").arg(format!("-{pgid}")).status();
+  let _ = Command::new("kill").args(["-KILL", "--"]).arg(format!("-{pgid}")).status();
 }
 
 /// Windows has no process-group-signal equivalent to Unix's negative-pid `kill` — `taskkill`'s
@@ -599,41 +628,63 @@ fn kill_process_tree(child: &std::process::Child) {
   let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &child.id().to_string()]).status();
 }
 
-/// Actually runs a previously staged, already-sandboxed command — the Rust equivalent of
-/// aielia's shell-executor.ts (which can't run inside a webview because it needs
-/// node:child_process). Invoked only at approval time, via the frontend's ShellCommandExecutor
-/// (tauri-shell-executor.ts) passed into PersonalAssistant's `shellTools.executeCommand` — the
-/// same generic resolvePendingAction path the CLI uses, just backed by a Tauri command instead
-/// of a direct node:child_process.spawn call. Runs only when shell commands are allowed, `cwd` resolves
-/// inside the workspace folder, and the user accepts a system dialog showing both. On timeout, kills the
-/// whole process tree (see kill_process_tree above) rather than just the top-level shell —
-/// parity with shell-executor.ts's `detached` + negative-pid kill, closing the gap this crate's
-/// doc comments and the desktop README previously disclosed.
+/// Keeps an action for later approval and returns the only name it can be carried out by (see actions.rs).
 #[tauri::command]
-async fn run_shell_command(
-  app_handle: tauri::AppHandle,
-  command: String,
-  cwd: String,
-  timeout_ms: Option<u64>,
-) -> Result<ShellCommandOutcome, String> {
+async fn stage_action(app_handle: tauri::AppHandle, action: Action) -> Result<String, String> {
+  tauri::async_runtime::spawn_blocking(move || app_handle.state::<ActionStore>().stage(action))
+    .await
+    .map_err(|e| format!("Internal error staging an action: {e}"))?
+}
+
+#[tauri::command]
+async fn discard_action(app_handle: tauri::AppHandle, id: String) -> Result<(), String> {
+  tauri::async_runtime::spawn_blocking(move || app_handle.state::<ActionStore>().discard(&id))
+    .await
+    .map_err(|e| format!("Internal error discarding an action: {e}"))
+}
+
+/// Carries out a staged action: a write, an undo, or a command (which is the Rust equivalent of aielia's shell-executor.ts,
+/// since a webview cannot start processes). The page names the id and nothing else; the user is shown what will happen in a
+/// system dialog (see actions::carry_out). On timeout a command's whole process tree is killed (see kill_process_tree).
+/// Returns a command's result, and nothing for the others.
+#[tauri::command]
+async fn execute_action(app_handle: tauri::AppHandle, id: String, timeout_ms: Option<u64>) -> Result<Option<ShellCommandOutcome>, String> {
   tauri::async_runtime::spawn_blocking(move || {
-    if !app_handle.state::<HostState>().shell_enabled() {
-      return Err("The command was not run: shell commands are turned off.".to_string());
-    }
-    let directory = host_settings::resolve_shell_cwd(&current_workspace_root(&app_handle)?, &cwd)?;
-    let message = host_settings::shell_confirmation_message(&command, &directory.to_string_lossy())?;
-    {
-      // One question at a time, so dialogs never stack up behind each other.
-      static ASKING: Mutex<()> = Mutex::new(());
-      let _asking = ASKING.try_lock().map_err(|_| "The command was not run: another command is waiting for confirmation.".to_string())?;
-      if !confirm_with_user(&app_handle, "Run this command?", message, "Run") {
-        return Err("The command was not run: it was declined in the system dialog.".to_string());
-      }
-    }
-    execute_shell_command(&command, &directory, host_settings::clamp_timeout_ms(timeout_ms))
+    let root = current_workspace_root(&app_handle)?;
+    let store = app_handle.state::<ActionStore>();
+    let action = store.take(&id)?;
+    let timeout = host_settings::clamp_timeout_ms(timeout_ms);
+    let result = actions::carry_out(
+      &app_handle.state::<HostState>(),
+      &root,
+      &action,
+      actions::Doing {
+        confirm: &|title, message, accept| confirm_action(&app_handle, title, message, accept),
+        run: &|command, directory| execute_shell_command(command, directory, timeout),
+      },
+    );
+    store.release(&id, result.is_ok());
+    result
   })
   .await
-  .map_err(|e| format!("Internal error running shell command: {e}"))?
+  .map_err(|e| format!("Internal error carrying out an action: {e}"))?
+}
+
+/// Records whether files may be written without a question each time, asking before it takes effect. Returns what is in force.
+#[tauri::command]
+async fn set_write_confirmation(app_handle: tauri::AppHandle, skip: bool) -> Result<bool, String> {
+  tauri::async_runtime::spawn_blocking(move || {
+    app_handle.state::<HostState>().set_unconfirmed_writes(skip, || {
+      confirm_with_user(
+        &app_handle,
+        "Write files without asking?",
+        "Approval prompts are turned off in Settings. Allow Aielia to write files and undo changes in the workspace without a system confirmation each time? Shell commands are still shown for confirmation.".to_string(),
+        "Allow",
+      )
+    })
+  })
+  .await
+  .map_err(|e| format!("Internal error changing the write setting: {e}"))?
 }
 
 fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Result<ShellCommandOutcome, String> {
@@ -749,6 +800,11 @@ fn authorize_workspace_path(app_handle: &tauri::AppHandle, path: &str) -> Result
   app_handle.state::<HostState>().authorize_path(&current_workspace_root(app_handle)?, path)
 }
 
+/// For the page's own writes: only inside the app's record folders. Other changes go through a staged action.
+fn authorize_record_path(app_handle: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
+  app_handle.state::<HostState>().authorize_record_path(&current_workspace_root(app_handle)?, path)
+}
+
 fn read_text_file(target: &Path) -> Result<Option<String>, String> {
   match std::fs::read_to_string(target) {
     Ok(contents) => Ok(Some(contents)),
@@ -769,7 +825,7 @@ async fn workspace_read_text_file(app_handle: tauri::AppHandle, path: String) ->
 #[tauri::command]
 async fn workspace_write_text_file(app_handle: tauri::AppHandle, path: String, contents: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = authorize_workspace_path(&app_handle, &path)?;
+    let target = authorize_record_path(&app_handle, &path)?;
     // stagePendingAction (file-tools.ts) calls mkdir(.pending-actions) then
     // writeTextFile(.pending-actions/<id>.json) as two separate FsBackend calls, so this
     // create_dir_all is usually a no-op by the time it runs — kept anyway so this command
@@ -787,7 +843,7 @@ async fn workspace_write_text_file(app_handle: tauri::AppHandle, path: String, c
 #[tauri::command]
 async fn workspace_remove_file(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = authorize_workspace_path(&app_handle, &path)?;
+    let target = authorize_record_path(&app_handle, &path)?;
     match std::fs::remove_file(&target) {
       Ok(()) => Ok(()),
       Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -802,7 +858,7 @@ async fn workspace_remove_file(app_handle: tauri::AppHandle, path: String) -> Re
 #[tauri::command]
 async fn workspace_mkdir(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = authorize_workspace_path(&app_handle, &path)?;
+    let target = authorize_record_path(&app_handle, &path)?;
     std::fs::create_dir_all(&target).map_err(|e| format!("Couldn't create directory \"{path}\": {e}"))
   })
   .await
@@ -922,192 +978,6 @@ async fn dns_lookup(hostname: String) -> Result<Vec<String>, String> {
   .map_err(|e| format!("Internal error during DNS resolution: {e}"))?
 }
 
-// ── OS-keychain-backed apiKey storage (T7) ──
-//
-// Scoped to `apiKey` only, per the review's own framing (§5.3) that it's materially
-// higher-value than authToken/braveApiKey — a real Anthropic/OpenAI/OpenRouter provider key,
-// not a self-hosted proxy token. No new Cargo dependency was added for this (no `keyring`
-// crate) — this sandbox has neither `cargo`/`rustc` on PATH nor working access to crates.io
-// (confirmed: a direct crates.io request returns HTTP 403 here), so a new dependency could
-// not be fetched or have its Cargo.lock entry regenerated and verified to even compile. This
-// mirrors T5's own precedent of shelling out to existing OS binaries (`kill`/`taskkill`)
-// rather than adding a crate — the same tradeoff, just for keychain access instead of
-// process-group signaling.
-// Storage identifier, not a display name: renaming it would orphan API keys users already saved.
-const KEYCHAIN_SERVICE: &str = "com.buildaharness.assistant";
-const KEYCHAIN_ACCOUNT: &str = "apiKey";
-
-/// macOS: shells out to `/usr/bin/security`'s generic-password keychain item commands.
-/// Known limitation: `-w <secret>` passes the secret as a CLI argument, briefly visible to
-/// other processes on the same machine via `ps`/`/proc` — an inherent gap versus calling the
-/// Keychain Services C API directly (which the `security-framework`/`keyring` crates do), and
-/// the direct tradeoff of shelling out instead of adding that crate dependency (see module
-/// doc comment above). Still a strict improvement over a permanently-resident plaintext file.
-#[cfg(target_os = "macos")]
-fn keychain_set_impl(secret: &str) -> Result<(), String> {
-  let status = Command::new("security")
-    .args(["add-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE, "-w", secret, "-U"])
-    .status()
-    .map_err(|e| format!("Couldn't run \"security\": {e}"))?;
-  if status.success() { Ok(()) } else { Err(format!("\"security add-generic-password\" exited with {status}")) }
-}
-
-#[cfg(target_os = "macos")]
-fn keychain_get_impl() -> Result<Option<String>, String> {
-  let output = Command::new("security")
-    .args(["find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE, "-w"])
-    .output()
-    .map_err(|e| format!("Couldn't run \"security\": {e}"))?;
-  // A nonzero exit here means "no matching item" (errSecItemNotFound), the overwhelmingly
-  // common non-error outcome (nothing saved yet) — matches FsBackend.readTextFile's contract
-  // of `None` for "missing", not an `Err`.
-  if !output.status.success() {
-    return Ok(None);
-  }
-  Ok(Some(String::from_utf8_lossy(&output.stdout).trim_end_matches('\n').to_string()))
-}
-
-#[cfg(target_os = "macos")]
-fn keychain_delete_impl() -> Result<(), String> {
-  // Not-found is treated as success too (no-op) — matches workspace_remove_file's contract.
-  let _ = Command::new("security").args(["delete-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE]).status();
-  Ok(())
-}
-
-/// Linux: shells out to `secret-tool` (libsecret-tools), which talks to whatever Secret
-/// Service provider is running (gnome-keyring, KWallet's compat shim, etc.) over D-Bus. The
-/// secret is piped over stdin rather than passed as a `-w`-style argument (unlike the macOS
-/// path above) — `secret-tool store` is specifically designed to read the secret from stdin,
-/// so this path doesn't share macOS's ps-visibility caveat.
-#[cfg(target_os = "linux")]
-fn keychain_set_impl(secret: &str) -> Result<(), String> {
-  use std::io::Write;
-  let mut child = Command::new("secret-tool")
-    .args(["store", "--label", "Aielia API key", "service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT])
-    .stdin(Stdio::piped())
-    .spawn()
-    .map_err(|e| format!("Couldn't run \"secret-tool\" (is libsecret-tools installed, and a Secret Service provider running?): {e}"))?;
-  child
-    .stdin
-    .take()
-    .expect("piped stdin")
-    .write_all(secret.as_bytes())
-    .map_err(|e| format!("Couldn't write the secret to \"secret-tool\": {e}"))?;
-  let status = child.wait().map_err(|e| format!("Couldn't wait on \"secret-tool\": {e}"))?;
-  if status.success() { Ok(()) } else { Err(format!("\"secret-tool store\" exited with {status}")) }
-}
-
-#[cfg(target_os = "linux")]
-fn keychain_get_impl() -> Result<Option<String>, String> {
-  let output = Command::new("secret-tool")
-    .args(["lookup", "service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT])
-    .output()
-    .map_err(|e| format!("Couldn't run \"secret-tool\" (is libsecret-tools installed, and a Secret Service provider running?): {e}"))?;
-  if !output.status.success() || output.stdout.is_empty() {
-    return Ok(None);
-  }
-  Ok(Some(String::from_utf8_lossy(&output.stdout).to_string()))
-}
-
-#[cfg(target_os = "linux")]
-fn keychain_delete_impl() -> Result<(), String> {
-  let _ = Command::new("secret-tool").args(["clear", "service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT]).status();
-  Ok(())
-}
-
-/// Windows has no equivalent CLI to macOS's `security`/Linux's `secret-tool` that can both
-/// write *and read back* a Credential Manager secret — `cmdkey` can create a generic
-/// credential but has no read-back command at all (by design; it's meant for Windows' own
-/// SSO use, not scriptable secret storage). Absent a new crate dependency (see module doc
-/// comment), the closest available OS-native equivalent is DPAPI
-/// (`ProtectedData.Protect`/`Unprotect`, `CurrentUser` scope) via a `powershell` shell-out —
-/// the same primitive Credential Manager itself is built on, tying the ciphertext to this OS
-/// user account, just stored in our own file under `%LOCALAPPDATA%` rather than inside the
-/// Credential Manager vault proper. Documented here as a deliberate, disclosed platform
-/// difference, not a silent one — see this task's implementation note in the plan doc.
-/// The secret is passed via an environment variable, not interpolated into the PowerShell
-/// script text, specifically so a secret containing a quote/backtick/`$(...)` can't break out
-/// of script-string quoting into command injection.
-#[cfg(target_os = "windows")]
-fn keychain_file_path() -> Result<PathBuf, String> {
-  let local_app_data = std::env::var("LOCALAPPDATA").map_err(|_| "LOCALAPPDATA is not set".to_string())?;
-  // Folder name kept as-is on purpose: it already holds users' stored keys (renaming would orphan them).
-  let dir = PathBuf::from(local_app_data).join("buildaharness-assistant");
-  std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create the keychain directory: {e}"))?;
-  Ok(dir.join("apikey.dpapi"))
-}
-
-#[cfg(target_os = "windows")]
-fn keychain_set_impl(secret: &str) -> Result<(), String> {
-  let path = keychain_file_path()?;
-  let script = "$bytes = [System.Text.Encoding]::UTF8.GetBytes($env:BAH_KEYCHAIN_SECRET); \
-    $enc = [System.Security.Cryptography.ProtectedData]::Protect($bytes, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser); \
-    [System.IO.File]::WriteAllBytes($env:BAH_KEYCHAIN_PATH, $enc)";
-  let status = Command::new("powershell")
-    .args(["-NoProfile", "-NonInteractive", "-Command", script])
-    .env("BAH_KEYCHAIN_SECRET", secret)
-    .env("BAH_KEYCHAIN_PATH", path.to_string_lossy().to_string())
-    .status()
-    .map_err(|e| format!("Couldn't run \"powershell\": {e}"))?;
-  if status.success() { Ok(()) } else { Err(format!("DPAPI protect via powershell exited with {status}")) }
-}
-
-#[cfg(target_os = "windows")]
-fn keychain_get_impl() -> Result<Option<String>, String> {
-  let path = keychain_file_path()?;
-  if !path.exists() {
-    return Ok(None);
-  }
-  let script = "$enc = [System.IO.File]::ReadAllBytes($env:BAH_KEYCHAIN_PATH); \
-    $bytes = [System.Security.Cryptography.ProtectedData]::Unprotect($enc, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser); \
-    [System.Console]::Out.Write([System.Text.Encoding]::UTF8.GetString($bytes))";
-  let output = Command::new("powershell")
-    .args(["-NoProfile", "-NonInteractive", "-Command", script])
-    .env("BAH_KEYCHAIN_PATH", path.to_string_lossy().to_string())
-    .output()
-    .map_err(|e| format!("Couldn't run \"powershell\": {e}"))?;
-  if !output.status.success() {
-    return Err(format!("DPAPI unprotect via powershell failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
-  }
-  Ok(Some(String::from_utf8_lossy(&output.stdout).to_string()))
-}
-
-#[cfg(target_os = "windows")]
-fn keychain_delete_impl() -> Result<(), String> {
-  let path = keychain_file_path()?;
-  match std::fs::remove_file(&path) {
-    Ok(()) => Ok(()),
-    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-    Err(e) => Err(format!("Couldn't remove the keychain file: {e}")),
-  }
-}
-
-/// Stores (creating or overwriting) the apiKey secret in the OS keychain. Called by
-/// tauri-config-store.ts's `save()` whenever a patch touches `apiKey`, and by its `load()`
-/// when migrating a pre-existing plaintext value — never a silent fallback to plaintext on
-/// failure, per this task's own requirement: a keychain-access error propagates to the
-/// frontend as a rejected promise instead.
-#[tauri::command]
-async fn keychain_set_api_key(secret: String) -> Result<(), String> {
-  tauri::async_runtime::spawn_blocking(move || keychain_set_impl(&secret))
-    .await
-    .map_err(|e| format!("Internal error setting the keychain secret: {e}"))?
-}
-
-#[tauri::command]
-async fn keychain_get_api_key() -> Result<Option<String>, String> {
-  tauri::async_runtime::spawn_blocking(keychain_get_impl)
-    .await
-    .map_err(|e| format!("Internal error getting the keychain secret: {e}"))?
-}
-
-#[tauri::command]
-async fn keychain_delete_api_key() -> Result<(), String> {
-  tauri::async_runtime::spawn_blocking(keychain_delete_impl)
-    .await
-    .map_err(|e| format!("Internal error deleting the keychain secret: {e}"))?
-}
-
 /// Regression coverage for the T7 gap, Linux path only (this dev sandbox's own platform) —
 /// mirrors shell_process_group_tests' precedent of testing the one platform path this
 /// environment can actually exercise. Skips itself (rather than failing) when `secret-tool`
@@ -1118,7 +988,8 @@ async fn keychain_delete_api_key() -> Result<(), String> {
 /// this is a test, not a user-facing health check.
 #[cfg(all(test, target_os = "linux"))]
 mod keychain_tests {
-  use super::{keychain_delete_impl, keychain_get_impl, keychain_set_impl, Command};
+  use super::secrets::{keychain_delete_impl, keychain_get_impl, keychain_set_impl};
+  use super::Command;
 
   fn secret_service_available() -> bool {
     Command::new("secret-tool").arg("--version").status().map(|s| s.success()).unwrap_or(false)
@@ -1247,13 +1118,15 @@ pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_dialog::init())
-    .plugin(tauri_plugin_http::init())
     .plugin(tauri_plugin_window_state::Builder::default().build())
     .invoke_handler(tauri::generate_handler![
       run_claude_prompt,
       cancel_claude_prompt,
       run_claude_prompt_with_file_tools,
-      run_shell_command,
+      stage_action,
+      execute_action,
+      discard_action,
+      set_write_confirmation,
       resolve_workspace_root,
       choose_workspace_directory,
       set_shell_enabled,
@@ -1270,9 +1143,14 @@ pub fn run() {
       picked_folder_read_text_file,
       picked_folder_list_dir,
       dns_lookup,
-      keychain_set_api_key,
-      keychain_get_api_key,
-      keychain_delete_api_key,
+      secrets::keychain_set_api_key,
+      secrets::keychain_has_api_key,
+      secrets::keychain_delete_api_key,
+      secrets::keychain_set_secret,
+      secrets::keychain_has_secret,
+      secrets::keychain_delete_secret,
+      http_bridge::http_request,
+      http_bridge::http_cancel,
       mail_keychain::mail_secret_set,
       mail_keychain::mail_secret_get,
       mail_keychain::mail_secret_delete,
@@ -1321,6 +1199,7 @@ pub fn run() {
       // Next to the local data folder, not inside it: the page's filesystem scope covers that folder.
       let data_dir = app.path().app_local_data_dir()?;
       let host_dir = data_dir.with_file_name(format!("{}.host", app.config().identifier));
+      app.manage(ActionStore::load(host_dir.clone()));
       app.manage(HostState::load(host_dir)?);
       if cfg!(debug_assertions) {
         app.handle().plugin(

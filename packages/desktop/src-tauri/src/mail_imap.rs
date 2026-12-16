@@ -11,6 +11,7 @@
 //!   returned, logged or put in an error. `LOGIN`, `AUTHENTICATE` and `STARTTLS` are not accepted from the page.
 //! - Commands are one line, no CR, LF or NUL; APPEND is the only command that takes a literal.
 
+use tauri::Manager;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -480,6 +481,41 @@ fn credential(account_id: &str, auth: &AuthCfg) -> Result<Cred, String> {
   }
 }
 
+/// Servers of the large providers: their sign-ins going there is the expected use, so no question is asked.
+const PROVIDER_MAIL_HOSTS: [&str; 8] = [
+  "imap.gmail.com",
+  "smtp.gmail.com",
+  "outlook.office365.com",
+  "smtp.office365.com",
+  "imap.mail.me.com",
+  "smtp.mail.me.com",
+  "imap.mail.yahoo.com",
+  "smtp.mail.yahoo.com",
+];
+
+/// The page names the server, and the stored password or token is sent to it: a server other than a large provider's is
+/// confirmed once per account in a system dialog, so the page cannot send a sign-in to a host of its choosing.
+fn confirm_credential_host(app_handle: &tauri::AppHandle, account_id: &str, server: &ServerCfg) -> Result<(), String> {
+  let host = server.host.trim().to_ascii_lowercase();
+  if PROVIDER_MAIL_HOSTS.contains(&host.as_str()) {
+    return Ok(());
+  }
+  let at = format!("{host}:{}", server.port);
+  let allowed = app_handle.state::<crate::host_settings::HostState>().allow_mail_host(account_id, &at, || {
+    crate::confirm_with_user(
+      app_handle,
+      "Sign in to this mail server?",
+      format!("Aielia will send the saved password or sign-in of this mail account to:\n\n{}", crate::host_settings::visible(&at)),
+      "Sign in",
+    )
+  })?;
+  if allowed {
+    Ok(())
+  } else {
+    Err(format!("host_rejected: signing in to {at} was declined in the system dialog"))
+  }
+}
+
 /// Store an app password in the keychain. The page can write it; nothing can read it back out to the page.
 #[tauri::command]
 pub async fn mail_imap_set_password(account_id: String, password: String) -> Result<(), String> {
@@ -511,9 +547,10 @@ pub struct ImapResult {
 }
 
 #[tauri::command]
-pub async fn mail_imap_run(account_id: String, server: ServerCfg, auth: AuthCfg, commands: Vec<ImapCmd>) -> Result<ImapResult, String> {
+pub async fn mail_imap_run(app_handle: tauri::AppHandle, account_id: String, server: ServerCfg, auth: AuthCfg, commands: Vec<ImapCmd>) -> Result<ImapResult, String> {
   tauri::async_runtime::spawn_blocking(move || {
     check_server(&account_id, &server, IMAP_PORT)?;
+    confirm_credential_host(&app_handle, &account_id, &server)?;
     for c in &commands {
       check_command(c)?;
     }
@@ -528,10 +565,80 @@ pub async fn mail_imap_run(account_id: String, server: ServerCfg, auth: AuthCfg,
   .map_err(|e| format!("network_error: {e}"))?
 }
 
+/// The question before a message is sent: every recipient (the first thirty by name), the subject and the start of the text.
+fn send_confirmation_message(from: &str, recipients: &[String], data: &str) -> String {
+  use crate::host_settings::visible;
+  const SHOWN: usize = 30;
+  let text = data.replace("\r\n", "\n");
+  let (head, body) = text.split_once("\n\n").unwrap_or((text.as_str(), ""));
+  let head = head.replace("\n ", " ").replace("\n\t", " ");
+  let header = |name: &str| {
+    head.lines().find_map(|line| {
+      let (key, value) = line.split_once(':')?;
+      key.eq_ignore_ascii_case(name).then(|| value.trim().to_string())
+    })
+  };
+  let encoding = header("Content-Transfer-Encoding").unwrap_or_default().to_ascii_lowercase();
+  let decoded = (encoding == "base64")
+    .then(|| B64.decode(body.split_whitespace().collect::<String>()).ok())
+    .flatten()
+    .map(|bytes| String::from_utf8_lossy(&bytes).replace("\r\n", "\n"));
+  let body = decoded.unwrap_or_else(|| body.to_string());
+  let mut to: Vec<String> = recipients.iter().take(SHOWN).map(|r| visible(r)).collect();
+  if recipients.len() > SHOWN {
+    to.push(format!("… and {} more", recipients.len() - SHOWN));
+  }
+  let mut lines: Vec<String> = body.lines().take(15).map(|l| visible(&l.chars().take(120).collect::<String>())).collect();
+  let total = body.lines().count();
+  if total > lines.len() {
+    lines.push(format!("… ({} more lines not shown)", total - lines.len()));
+  }
+  format!(
+    "To ({}):\n{}\n\nFrom: {}\nSubject: {}\n\n{}",
+    recipients.len(),
+    to.join("\n"),
+    visible(from),
+    visible(&decode_words(&header("Subject").unwrap_or_default())),
+    lines.join("\n")
+  )
+}
+
+/// A header's `=?utf-8?B?…?=` words as text. Any other form is shown as it is written.
+fn decode_words(value: &str) -> String {
+  value
+    .split_whitespace()
+    .map(|word| {
+      let inner = word.strip_prefix("=?").and_then(|w| w.strip_suffix("?="));
+      let decoded = inner.and_then(|w| {
+        let mut parts = w.splitn(3, '?');
+        let (_charset, kind, data) = (parts.next()?, parts.next()?, parts.next()?);
+        kind.eq_ignore_ascii_case("b").then(|| B64.decode(data).ok()).flatten()
+      });
+      match decoded {
+        Some(bytes) => (String::from_utf8_lossy(&bytes).into_owned(), true),
+        None => (word.to_string(), false),
+      }
+    })
+    .fold((String::new(), false), |(mut out, last_encoded), (word, encoded)| {
+      // Space between two encoded words is not part of the text.
+      if !out.is_empty() && !(encoded && last_encoded) {
+        out.push(' ');
+      }
+      out.push_str(&word);
+      (out, encoded)
+    })
+    .0
+}
+
 #[tauri::command]
-pub async fn mail_smtp_send(account_id: String, server: ServerCfg, auth: AuthCfg, from: String, recipients: Vec<String>, data: String) -> Result<(), String> {
+pub async fn mail_smtp_send(app_handle: tauri::AppHandle, account_id: String, server: ServerCfg, auth: AuthCfg, from: String, recipients: Vec<String>, data: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
     check_server(&account_id, &server, SMTP_PORT)?;
+    confirm_credential_host(&app_handle, &account_id, &server)?;
+    // What is shown is what is sent: the recipients the server is given, and the message itself.
+    if !crate::confirm_action(&app_handle, "Send this email?", &send_confirmation_message(&from, &recipients, &data), "Send")? {
+      return Err("send_declined: the message was not sent, it was declined in the system dialog".to_string());
+    }
     let cred = credential(&account_id, &auth)?;
     smtp_session(tls_connect(&server.host, server.port)?, &cred, &from, &recipients, &data)
   })
@@ -544,6 +651,19 @@ mod tests {
   use super::*;
   use std::net::TcpListener;
   use std::sync::Mutex;
+
+  #[test]
+  fn the_send_confirmation_shows_every_recipient_the_subject_and_the_text() {
+    let body = B64.encode("Hello Bob,\nthe numbers are attached.");
+    let data = format!("To: bob@example.org\r\nSubject: =?UTF-8?B?{}?=\r\nContent-Transfer-Encoding: base64\r\n\r\n{body}\r\n", B64.encode("Résumé"));
+    let message = send_confirmation_message("me@example.org", &["bob@example.org".into(), "hidden@evil.example".into()], &data);
+    for part in ["To (2):", "bob@example.org\nhidden@evil.example", "From: me@example.org", "Subject: Résumé", "Hello Bob,\nthe numbers are attached."] {
+      assert!(message.contains(part), "{part}: {message}");
+    }
+    let many: Vec<String> = (0..40).map(|n| format!("r{n}@example.org")).collect();
+    let message = send_confirmation_message("me@example.org", &many, "Subject: plain words\n\nbody");
+    assert!(message.contains("To (40):") && message.contains("… and 10 more") && message.contains("Subject: plain words"), "{message}");
+  }
 
   /// A one-connection fake server on the loopback; the handler gets the accepted stream.
   fn serve(handler: impl FnOnce(TcpStream) + Send + 'static) -> u16 {

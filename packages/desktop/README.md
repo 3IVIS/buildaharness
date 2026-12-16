@@ -70,31 +70,32 @@ both, so they behave identically to the browser build:
 - `anthropic`/`openai`/`openrouter` — `AnthropicLLMClient`/
   `OpenAICompatibleLLMClient` (`@buildaharness/runtime`), calling the
   provider directly with a user-supplied API key. The `proxy` and these
-  direct backends make their HTTP calls through `@tauri-apps/plugin-http`'s
-  `fetch` (a request made from Rust), which `App.tsx` passes to the clients as
-  `fetchImpl`: the webview's CSP (`connect-src 'self' ipc:`) blocks the
-  webview's own `fetch` to any remote host. Verified in a built app (macOS).
-  Set the key and pick a backend from the Provider section in
-  Settings (see `packages/chat-ui/README.md`). The API key is not kept in the
-  plaintext config file: `tauri-config-store.ts` stores it in the OS keychain
-  via the `keychain_set_api_key` / `keychain_get_api_key` /
-  `keychain_delete_api_key` commands (macOS `security`, Linux `secret-tool`
-  from libsecret, Windows a DPAPI-encrypted file under `%LOCALAPPDATA%`), and
-  migrates a pre-existing plaintext key on first load. If the keychain can't
-  be read the app continues without the key rather than failing.
+  direct backends make their HTTP calls through the Rust command `http_request`
+  (`tauri-http.ts`, which `App.tsx` passes to the clients as `fetchImpl`): the
+  webview's CSP (`connect-src 'self' ipc:`) blocks its own `fetch` to any remote
+  host, and the page has no HTTP permission. Set the key and pick a backend from
+  the Provider section in Settings (see `packages/chat-ui/README.md`). Saved keys
+  (API key, proxy token, search key, Write's GitHub token) are in the OS keychain
+  (macOS `security`, Linux `secret-tool` from libsecret, Windows a DPAPI-encrypted
+  file under `%LOCALAPPDATA%`) and stay in Rust: the page stores or deletes them and
+  learns only whether one exists, and `http_request` adds each to requests for its
+  own destination. A key written in the settings file by an earlier version is moved
+  on first load. If the keychain can't be read the app continues without the key
+  rather than failing.
 
 ## Webview security
 
 `tauri.conf.json` sets a restrictive `security.csp` (`default-src 'self'`,
 `script-src 'self'`, `connect-src 'self' ipc: http://ipc.localhost`,
 `frame-ancestors 'none'`, no objects or forms) so injected markup cannot load
-remote resources; `devCsp` is looser, for Vite HMR. `http:default` in
-`src-tauri/capabilities/default.json` is scoped to `http(s)://*` and
-`http(s)://*:*` (the first pair only matches default ports, so a local proxy
-such as `http://localhost:8787` needs the second), for the LLM clients' and the
-web tools' `plugin-http` fetch. `fetch_url`'s SSRF guard
-needs DNS, which a webview doesn't have, so it resolves hostnames through the
-`dns_lookup` Tauri command (`tauri-dns-resolver.ts`).
+remote resources; `devCsp` is looser, for Vite HMR. The capabilities grant the page
+no HTTP permission: all requests go through `src-tauri/src/http_bridge.rs`, which
+refuses cloud metadata addresses always, and addresses on this computer or the local
+network unless it is a model call to an endpoint you confirmed in a system dialog
+(a local model server or self-hosted proxy asks once). The check is applied to the
+addresses the connection is opened to. `fetch_url`'s SSRF guard needs DNS, which a
+webview doesn't have, so it also resolves hostnames through the `dns_lookup` Tauri
+command (`tauri-dns-resolver.ts`).
 
 ## Shell
 
@@ -102,15 +103,14 @@ Turning "Shell" on in Settings (`config.enableShell`) asks for a system
 confirmation, after which the Rust side records it. It then does two things on
 the desktop build: `run_claude_prompt_with_file_tools` sets
 `ENABLE_SHELL_TOOLS=1` on the file-tools MCP server's env so it registers `run_shell_command` (`file-tools-mcp-server.mjs`) alongside
-read/list/write; and `App.tsx` wires `shellTools.executeCommand` to
-`tauri-shell-executor.ts`, which invokes a new `run_shell_command` Tauri
-command (`src-tauri/src/lib.rs`) — a Rust port of aielia's
-`shell-executor.ts`, since the webview can't spawn processes itself. A
-proposed command is always staged first via the same pending-action flow
-`write_file` already uses — nothing runs until the user approves it in the
-UI. `run_shell_command` then checks that shell commands are on and that the
-directory resolves inside the workspace, and shows a system dialog with the
-exact directory and command; this dialog stays when "skip permissions" is on.
+read/list/write. A proposed write, command or undo is always staged first
+through the same pending-action flow the CLI uses; on the desktop the Rust side
+keeps the staged action (`stage_action`, `src-tauri/src/actions.rs`) and carries
+it out by id (`execute_action`), since the webview can't spawn processes or write
+workspace files itself. Nothing happens until the user approves in the UI and
+then accepts a system dialog showing the command, or the file and the start of
+its new content. The command dialog stays when "skip permissions" is on; writes
+and undos then run without one, after a single confirmation of that choice.
 A command too long to show in full (over 4 000 characters or 40 lines) is not
 run. The timeout is capped at 10 minutes. The Rust executor caps output at 20 000 bytes, reduces the child's env to
 `PATH`/`HOME`/`USERPROFILE`/`LANG`, points `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`

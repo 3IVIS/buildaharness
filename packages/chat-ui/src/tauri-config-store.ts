@@ -1,8 +1,20 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { AssistantConfig, ConfigStore } from '@buildaharness/aielia'
 import { FileSystemAdapter, type FsBackend } from '@buildaharness/runtime'
+import { isStoredSecret, storedSecret } from './stored-secret'
 
 const CONFIG_KEY = 'settings'
+
+/** The keys that live in the OS keychain, not in the settings file. `apiKey` has its own commands; the others share one set. */
+const SECRET_KEYS = ['apiKey', 'authToken', 'braveApiKey'] as const
+type SecretKey = (typeof SECRET_KEYS)[number]
+type Stored = Partial<AssistantConfig>
+
+const keychain = {
+  set: (name: SecretKey, secret: string) => (name === 'apiKey' ? invoke('keychain_set_api_key', { secret }) : invoke('keychain_set_secret', { name, secret })),
+  has: (name: SecretKey) => (name === 'apiKey' ? invoke<boolean>('keychain_has_api_key') : invoke<boolean>('keychain_has_secret', { name })),
+  remove: (name: SecretKey) => (name === 'apiKey' ? invoke('keychain_delete_api_key') : invoke('keychain_delete_secret', { name })),
+}
 
 /**
  * Tauri-fs-backed ConfigStore for the desktop build. Reuses FileSystemAdapter — already
@@ -12,11 +24,9 @@ const CONFIG_KEY = 'settings'
  * not a merge), so save() does its own read-merge-write, the same contract NodeConfigStore
  * and BrowserConfigStore both provide.
  *
- * `apiKey` specifically (T7 — review §5.3) never lives in this plaintext JSON file; it's
- * routed to the OS keychain instead, via the `keychain_*_api_key` Tauri commands (see
- * lib.rs). Every other field (proxyUrl, authToken, braveApiKey, etc.) is unaffected — the
- * review singled out `apiKey` as the one field materially more valuable to move, since it's a
- * real provider key rather than a self-hosted proxy token.
+ * The keys (`apiKey`, the proxy's `authToken`, `braveApiKey`) never reach the page once saved: they are in the OS keychain,
+ * and load() answers a placeholder for each one that exists (stored-secret.ts). The Rust side puts the key into a request,
+ * so the page only learns whether there is one.
  */
 export class TauriConfigStore implements ConfigStore {
   private readonly adapter: FileSystemAdapter
@@ -26,51 +36,81 @@ export class TauriConfigStore implements ConfigStore {
     this.adapter = new FileSystemAdapter({ backend: opts.backend, baseDir: opts.baseDir, namespace: 'config' })
   }
 
-  async load(): Promise<Partial<AssistantConfig>> {
-    const value = ((await this.adapter.get(CONFIG_KEY)) as Partial<AssistantConfig> | undefined) ?? {}
-    const { apiKey: plaintextApiKey, ...rest } = value
+  private async read(): Promise<Stored> {
+    return ((await this.adapter.get(CONFIG_KEY)) as Stored | undefined) ?? {}
+  }
 
-    if (plaintextApiKey !== undefined) {
-      // Migration path: a pre-existing plaintext apiKey predates this task. Move it into the
-      // keychain and rewrite the plaintext file without it — done here (not save()) so it
-      // happens on the very next load() after this ships, without requiring the user to touch
-      // Settings first. If keychain_set_api_key fails, the plaintext copy is deliberately left
-      // in place (not stripped) so the key is never lost mid-migration — see this task's own
-      // "must never lose a user's existing API key mid-migration" requirement; the error
-      // propagates so the caller sees it rather than the failure being silently swallowed.
-      await invoke('keychain_set_api_key', { secret: plaintextApiKey })
-      await this.adapter.set(CONFIG_KEY, rest)
-      this.migrationNoticePending = true
+  /**
+   * A key still written in the settings file (from an earlier version) is moved into the keychain, once, on the first load
+   * after the upgrade. If the keychain refuses it the file keeps it, so it is never lost: for the model key the error also
+   * reaches the caller, and for the other two the app goes on using the value in the file, as it did before.
+   */
+  private async migrate(): Promise<Stored> {
+    let value = await this.read()
+    for (const name of SECRET_KEYS) {
+      const plaintext = value[name]
+      // An empty value is not a key.
+      if (!plaintext || isStoredSecret(plaintext)) continue
+      try {
+        await keychain.set(name, plaintext)
+      } catch (err) {
+        if (name === 'apiKey') throw err
+        console.warn(`Could not move ${name} into the OS keychain; it stays in the settings file.`, err)
+        continue
+      }
+      const { [name]: _moved, ...rest } = value
+      value = rest
+      await this.adapter.set(CONFIG_KEY, value)
+      if (name === 'apiKey') this.migrationNoticePending = true
     }
+    return value
+  }
 
-    let apiKey = plaintextApiKey
-    if (apiKey === undefined) {
+  async load(): Promise<Partial<AssistantConfig>> {
+    const value: Stored = { ...(await this.migrate()) }
+    for (const name of SECRET_KEYS) {
+      if (value[name]) continue
       // A missing/locked keychain (e.g. no libsecret on Linux) must not make the whole config, and so the
       // whole app, unloadable: every other setting is still readable. Writes still fail loudly (save()).
       try {
-        apiKey = (await invoke<string | null>('keychain_get_api_key')) ?? undefined
+        if (await keychain.has(name)) value[name] = storedSecret(name)
       } catch (err) {
-        console.warn('Could not read the API key from the OS keychain; continuing without it.', err)
+        console.warn(`Could not read ${name} from the OS keychain; continuing without it.`, err)
+        if (name === 'apiKey') value.apiKey = undefined
       }
     }
-    return { ...rest, apiKey }
+    return value
   }
 
   async save(patch: Partial<AssistantConfig>): Promise<void> {
-    const { apiKey, ...patchRest } = patch
-    const existing = await this.load()
-    const { apiKey: _existingApiKey, ...existingRest } = existing
-    await this.adapter.set(CONFIG_KEY, { ...existingRest, ...patchRest })
-
-    // Only touch the keychain if this patch actually mentions apiKey — an unrelated settings
-    // change (e.g. toggling enableWeb) must never re-write or clear it.
-    if ('apiKey' in patch) {
-      if (apiKey === undefined) {
-        await invoke('keychain_delete_api_key')
-      } else {
-        await invoke('keychain_set_api_key', { secret: apiKey })
+    const existing = await this.migrate()
+    const next: Stored = { ...existing, ...patch }
+    // Only touch the keychain for a key this patch actually mentions: an unrelated settings change
+    // (e.g. toggling enableWeb) must never re-write or clear one.
+    const changes: (() => Promise<unknown>)[] = []
+    for (const name of SECRET_KEYS) {
+      if (!(name in patch)) continue
+      const secret = patch[name]
+      delete next[name]
+      // The placeholder means "the key already saved".
+      if (isStoredSecret(secret)) continue
+      if (!secret) {
+        changes.push(() => keychain.remove(name))
+        continue
       }
+      changes.push(async () => {
+        try {
+          await keychain.set(name, secret)
+        } catch (err) {
+          // The model key is never written to the file. The other two were before, so they still can be.
+          if (name === 'apiKey') throw err
+          console.warn(`Could not save ${name} in the OS keychain; it is kept in the settings file.`, err)
+          await this.adapter.set(CONFIG_KEY, { ...(await this.read()), [name]: secret })
+        }
+      })
     }
+    await this.adapter.set(CONFIG_KEY, next)
+    for (const change of changes) await change()
   }
 
   /**

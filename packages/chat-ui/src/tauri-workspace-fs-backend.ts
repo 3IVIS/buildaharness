@@ -5,7 +5,9 @@ import type { FsBackend } from '@buildaharness/runtime'
  * Workspace-root-scoped FsBackend for the desktop build's file/shell tools (read_file/
  * list_directory/write_file/run_shell_command, and the `.pending-actions` staging both
  * share) — backed by new Rust commands (src-tauri/src/lib.rs's workspace_* family) that do
- * raw std::fs I/O with their own path-containment check, not @tauri-apps/plugin-fs. The workspace folder is held by
+ * raw std::fs I/O with their own path-containment check, not @tauri-apps/plugin-fs. Writing, removing and mkdir work only in
+ * the app's record folders (`.pending-actions`, `.undo-log`, `.buildaharness`): a file in the workspace is changed through an
+ * approved action (tauri-action-host.ts). The workspace folder is held by
  * the Rust side (see tauri-host-settings.ts), so no call here names it.
  *
  * tauri-fs-backend.ts (createTauriFsBackend) stays correctly scoped to $APPLOCALDATA via a

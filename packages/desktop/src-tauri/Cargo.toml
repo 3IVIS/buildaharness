@@ -25,13 +25,13 @@ tauri = { version = "2.11.3", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-fs = "2.5.1"
 tauri-plugin-dialog = "2"
-tauri-plugin-http = "2"
 tauri-plugin-window-state = "2"
 
-# Mail sign-in and reads (phase R4). All MIT or Apache-2.0. reqwest 0.12 is already in the tree through
-# tauri-plugin-http (blocking client, rustls, no system OpenSSL); sha2 and base64 for the PKCE challenge; url to parse
+# Mail sign-in and reads (phase R4). All MIT or Apache-2.0. reqwest 0.12: blocking client for mail,
+# async for http_bridge.rs; rustls, no system OpenSSL; http2, charset and the macOS system proxy as the HTTP plugin used
+# before had them; sha2 and base64 for the PKCE challenge; url to parse
 # and check every address against the host allow-list; getrandom for the state and verifier.
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "http2", "charset", "macos-system-configuration"] }
 sha2 = "0.10"
 base64 = "0.22"
 url = "2"

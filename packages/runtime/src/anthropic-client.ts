@@ -10,7 +10,7 @@ const DEFAULT_MAX_TOKENS = 4096
 
 export interface AnthropicLLMClientOptions {
   apiKey: string
-  /** Injectable fetch — the Tauri webview's CSP blocks the global fetch to remote hosts, so the desktop app passes @tauri-apps/plugin-http's fetch here. Defaults to the global fetch. */
+  /** Injectable fetch — the Tauri webview's CSP blocks the global fetch to remote hosts, so the desktop app passes a fetch made by its Rust side here. Defaults to the global fetch. */
   fetchImpl?: typeof fetch
   /** Longest a single wait on the API may take (headers, a whole non-streamed body, or the gap between streamed chunks) before the call fails with a timeout error. Defaults to DEFAULT_REQUEST_TIMEOUT_MS. */
   requestTimeoutMs?: number

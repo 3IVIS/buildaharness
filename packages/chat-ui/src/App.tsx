@@ -97,7 +97,9 @@ import {
 } from '@buildaharness/runtime'
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
-import { chooseWorkspaceDirectory, resolveWorkspaceRoot, syncShellEnabled, type WorkspaceInfo } from './tauri-host-settings'
+import { createTauriFetch } from './tauri-http'
+import { createTauriActionHost } from './tauri-action-host'
+import { chooseWorkspaceDirectory, resolveWorkspaceRoot, syncShellEnabled, syncWriteApprovalOff, type WorkspaceInfo } from './tauri-host-settings'
 import { ChatMessageBubble, ExplainBubble } from './components/ChatMessageBubble'
 import { explainInputFromEntries } from './explain-input'
 import { ApprovalCard } from './components/ApprovalCard'
@@ -200,7 +202,7 @@ async function createConfigStore(): Promise<ConfigStore> {
  *
  * The three direct-API backends (anthropic/openai/openrouter) and the proxy backend make HTTP
  * calls through `fetchImpl`. In a plain browser tab that is the global `fetch` (undefined here).
- * On desktop it is @tauri-apps/plugin-http's fetch (a request made from Rust): the webview's CSP
+ * On desktop it is tauri-http.ts's fetch (a request made from Rust): the webview's CSP
  * (`connect-src 'self' ipc:`) blocks the global `fetch` to any remote host, so the desktop app
  * must not use it.
  */
@@ -259,16 +261,18 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   const backend = createTauriFsBackend()
   const workspace = await resolveWorkspaceRoot(requested.workspaceRoot)
   const enableShell = await syncShellEnabled(requested.enableShell)
+  await syncWriteApprovalOff(requested.dangerouslySkipPermissions)
   onHost?.({ workspace, shellDeclined: requested.enableShell && !enableShell })
   const config = { ...requested, enableShell }
   const workspaceRoot = workspace.root
-  const workspaceBackend = createTauriWorkspaceFsBackend()
-  // The webview's CSP blocks the global fetch to remote hosts, so LLM calls go through the Rust-side HTTP plugin (scoped by the http:default capability).
-  const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http')
+  // Approval is the host's: it keeps each staged action and carries it out by id after its own confirmation (tauri-action-host.ts).
+  const workspaceBackend = { ...createTauriWorkspaceFsBackend(), actionHost: createTauriActionHost({ shellTimeoutMs: config.shellTimeoutMs }) }
+  // The webview's CSP blocks the global fetch to remote hosts, so LLM calls are made by the Rust side, which also adds the saved key.
+  const modelFetch = createTauriFetch({ modelEndpoint: true })
 
   return PersonalAssistant.create(
     buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: tauriFetch }),
+      llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }),
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
@@ -958,7 +962,7 @@ export function App(): React.JSX.Element {
             <button
               type="button"
               className="app__approvals-off"
-              title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command)' : 'writes and commands run without asking'}. Open Settings to change this.`}
+              title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command, and asked once about writing)' : 'writes and commands run without asking'}. Open Settings to change this.`}
               onClick={() => void handleOpenSettings()}
             >
               Approvals off

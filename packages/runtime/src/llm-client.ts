@@ -150,7 +150,7 @@ export class LLMClient implements ILLMClient {
   private authToken: string
   private fetchImpl: typeof fetch
 
-  /** `fetchImpl`: injectable fetch (the Tauri webview's CSP blocks the global one to remote hosts; the desktop app passes @tauri-apps/plugin-http's). Defaults to the global fetch. */
+  /** `fetchImpl`: injectable fetch (the Tauri webview's CSP blocks the global one to remote hosts; the desktop app passes one made by its Rust side). Defaults to the global fetch. */
   constructor({ proxyUrl, authToken, fetchImpl }: { proxyUrl: string; authToken: string; fetchImpl?: typeof fetch }) {
     this.proxyUrl = proxyUrl
     this.authToken = authToken

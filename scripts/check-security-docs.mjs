@@ -62,6 +62,11 @@ const CITED_SYMBOLS = [
   ['ALLOWED_ENV_VARS', 'packages/app-node/src/shell.ts'],
   ['allowlistedEnv', 'packages/app-node/src/shell.ts'],
   ['getNetworkContainmentProxy', 'packages/app-node/src/network-containment.ts'],
+  ['secret_allowed', 'packages/desktop/src-tauri/src/net_guard.rs'],
+  ['may_connect', 'packages/desktop/src-tauri/src/net_guard.rs'],
+  ['carry_out', 'packages/desktop/src-tauri/src/actions.rs'],
+  ['authorize_record_path', 'packages/desktop/src-tauri/src/host_settings.rs'],
+  ['confirm_credential_host', 'packages/desktop/src-tauri/src/mail_imap.rs'],
 ]
 
 if (threatModel !== null) {
