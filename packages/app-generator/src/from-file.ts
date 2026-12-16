@@ -1,6 +1,7 @@
 // Reading a design file and its folder of cases from disk, then generating. The one place the generator reads the project's inputs.
 import { readFile, readdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import './node-catalogue.js'
 import { generateProject, type CaseFile, type GenerateOptions, type GeneratedFile } from './generate.js'
 import { GeneratorError } from './model.js'
 

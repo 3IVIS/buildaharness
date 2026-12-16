@@ -1,8 +1,5 @@
 // From a design to the files of a project, in memory. Nothing here touches the disk, so a design that is refused leaves nothing
 // behind. The same design and the same generator version give the same bytes: no clock, no random, no machine paths.
-import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { validateDesign, type PartCatalogue } from '@buildaharness/flow-spec/design'
 import { parseCase } from '@buildaharness/runtime/testkit'
 import { browserFile, browserTestFile, coreFile } from './emit-browser.js'
@@ -33,6 +30,7 @@ import { appTestFile, browserCasesFile, caseTargetFile, casesTestFile, cliTestFi
 import { compileAction, type ActionCode } from './flow.js'
 import { GeneratorError, buildModel, refuseWhatCannotBeGenerated, type Issue } from './model.js'
 import { missingTemplates } from './templates.js'
+import { sha256Hex } from './sha256.js'
 import { kebab } from './text.js'
 
 export interface GeneratedFile {
@@ -66,18 +64,17 @@ export interface GenerateOptions {
 export type GenerateTarget = 'node' | 'browser' | 'both'
 export const GENERATE_TARGETS: readonly GenerateTarget[] = ['node', 'browser', 'both']
 
-let shipped: PartCatalogue | undefined
+let catalogueSource: (() => PartCatalogue) | undefined
 
-/**
- * The part descriptions the generator ships with: `parts.json` next to `dist`, a copy of `packages/nodes/parts.json` (a test holds
- * the two equal; `npm run sync:parts` refreshes it). The generator needs only this manifest, not the nodes package.
- */
+/** Where the shipped part descriptions come from. The Node entry provides them (node-catalogue.ts); a page passes `options.catalogue`. */
+export function provideCatalogue(source: () => PartCatalogue): void {
+  catalogueSource = source
+}
+
+/** The part descriptions the generator ships with, where this entry has them (Node); a page names its own with `options.catalogue`. */
 export function loadCatalogue(): PartCatalogue {
-  if (!shipped) {
-    const path = fileURLToPath(new URL('../parts.json', import.meta.url))
-    shipped = JSON.parse(readFileSync(path, 'utf8')) as PartCatalogue
-  }
-  return shipped
+  if (!catalogueSource) throw new GeneratorError('The generator has no part descriptions:', [{ path: 'catalogue', message: 'this entry ships none: pass options.catalogue (the contents of parts.json)' }])
+  return catalogueSource()
 }
 
 const SECRET_PATTERNS = [/\bsk-[A-Za-z0-9_-]{16,}/, /\bAKIA[0-9A-Z]{16}\b/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/, /Bearer\s+[A-Za-z0-9._~+/=-]{16,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/]
@@ -144,7 +141,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   const id = d.identity.id
   const header = headerFor(id)
   const designText = `${JSON.stringify(design, null, 2)}\n`
-  const designSha = createHash('sha256').update(designText).digest('hex')
+  const designSha = sha256Hex(designText)
 
   // A fault inside the generator is reported with the place in the design it was working on, never as a bare "cannot read properties".
   let at = 'design'
