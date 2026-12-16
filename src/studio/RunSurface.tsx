@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { createRunController, type RunController, type RunTemplate } from './run-controller'
+import { openProject } from './project-open'
 import { shippedTemplates } from './templates'
 
 function useController(template: RunTemplate): RunController {
@@ -31,8 +32,9 @@ function download(files: { path: string; text: string }[]): void {
   URL.revokeObjectURL(a.href)
 }
 
-export function Run({ template }: { template: RunTemplate }) {
+export function Run({ template, settings, onOpen }: { template: RunTemplate; settings?: Parameters<RunController['applyProjectSettings']>[0]; onOpen?: (file: File) => void }) {
   const c = useController(template)
+  useEffect(() => { if (settings) void c.init().then(() => c.applyProjectSettings(settings)) }, [c, settings])
   const state = useSyncExternalStore(c.subscribe, c.state)
   const [key, setKey] = useState('')
   const m = template.manifest
@@ -109,6 +111,11 @@ export function Run({ template }: { template: RunTemplate }) {
 
       <section aria-label="Project">
         <h2>Project</h2>
+        {onOpen && (
+          <p>
+            <label>Open a project <input type="file" accept=".bah" aria-label="Open a project" onChange={(e) => { const f = e.target.files?.[0]; if (f) onOpen(f); e.target.value = '' }} /></label>
+          </p>
+        )}
         <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the installed runtime or the design view.</p>
         <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) save(r.fileName, r.bytes, 'application/zip'); else alert(r.message) }}>Export the project (.bah)</button>
       </section>
@@ -126,7 +133,23 @@ export function Run({ template }: { template: RunTemplate }) {
 /** `#run` opens the first shipped template; `#run/<id>` a named one. */
 export function RunSurface({ id, templates: given }: { id?: string; templates?: RunTemplate[] }) {
   const templates = useMemo(() => given ?? shippedTemplates(), [given])
-  const template = templates.find((t) => t.id === id) ?? templates[0]
+  const [opened, setOpened] = useState<{ template: RunTemplate; settings: Parameters<RunController['applyProjectSettings']>[0] } | undefined>()
+  const [note, setNote] = useState<string | undefined>()
+  const template = opened?.template ?? templates.find((t) => t.id === id) ?? templates[0]
   if (!template) return <main className="run"><p>No template was built into this copy of the Studio. Run <code>node scripts/build-templates.mjs</code>, then build again.</p></main>
-  return <Run template={template} />
+  const open = (file: File): void => {
+    void file.arrayBuffer().then((buf) => {
+      const r = openProject(new Uint8Array(buf), templates)
+      if (r.kind === 'template') {
+        setOpened({ template: r.template, settings: r.settings })
+        setNote(`Opened "${r.name}".`)
+      } else setNote(r.message)
+    })
+  }
+  return (
+    <>
+      {note && <p role="status" className="run run-note" style={{ minHeight: 0, paddingBottom: 0 }}>{note}</p>}
+      <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} />
+    </>
+  )
 }

@@ -72,6 +72,8 @@ export interface RunController {
   init(): Promise<void>
   setKey(key: string): Promise<void>
   clearKey(): Promise<void>
+  /** What a project held: the provider and the cap, when the template allows them. Anything else in it is ignored. */
+  applyProjectSettings(settings: { model?: { backend?: string }; limits?: { spendCapUsd?: number } }): Promise<void>
   /** A setting a person may change (the backend, the cap). The key has `setKey`. */
   setValue(key: string, value: unknown): Promise<void>
   addFiles(files: ArrayLike<UploadedFile>): Promise<void>
@@ -185,6 +187,14 @@ export function createRunController(template: RunTemplate, options: RunControlle
     async setValue(key, value) {
       if (key !== backendKey && key !== capKey) throw new Error(`${key} is not a setting the Run panel changes`)
       set({ values: { ...s.values, [key]: value } })
+      await build()
+    },
+    async applyProjectSettings(settings) {
+      const choices = manifest.settings.find((x) => x.key === backendKey)?.choices ?? []
+      const next = { ...s.values }
+      if (backendKey && settings.model?.backend && choices.includes(settings.model.backend)) next[backendKey] = settings.model.backend
+      if (capKey && typeof settings.limits?.spendCapUsd === 'number' && settings.limits.spendCapUsd > 0) next[capKey] = settings.limits.spendCapUsd
+      set({ values: next })
       await build()
     },
     async addFiles(files) {
