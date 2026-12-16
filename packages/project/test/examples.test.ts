@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Every example design of the app generator, wrapped into a project, packed, unpacked, read, generated, built and tested: the project
 // is the same application as the bare design file.
 import { spawn } from 'node:child_process'

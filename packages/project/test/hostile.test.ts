@@ -1,3 +1,4 @@
+// @vitest-environment node
 // A .bah comes from anywhere, so it is hostile until read: every case below must come back as issues, never as an exception, a hang,
 // a file outside the project or an allocation of the size the attacker chose.
 import { zipSync } from 'fflate'

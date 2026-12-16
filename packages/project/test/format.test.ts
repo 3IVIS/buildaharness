@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { mkdtemp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
