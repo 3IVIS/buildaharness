@@ -6,13 +6,19 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { generateProject, writeProject } from '@buildaharness/app-generator'
 import { describe, expect, it, vi } from 'vitest'
 import { openProjectFolder, readProjectFolder, writeProjectFolder } from '../node/index.js'
 import { packProject, planSafetyLevel, projectFromDesign, readProject, unpackProject, SAFETY_LEVEL_IDS } from '../src/index.js'
 import { REPO, catalogue, examples, text } from './support.js'
 
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 })
+
+// The generator is a development dependency and is used built, as a user gets it. Where it is not built (a job that does not build it) the
+// whole file is skipped, and the job that builds it runs these. The specifier is a variable so that a bundler does not resolve it early.
+const GENERATOR = '@buildaharness/app-generator'
+const generator = existsSync(join(REPO, 'packages/app-generator/dist/index.js')) ? ((await import(/* @vite-ignore */ GENERATOR)) as typeof import('@buildaharness/app-generator')) : undefined
+const generateProject: typeof import('@buildaharness/app-generator').generateProject = (...args) => generator!.generateProject(...args)
+const writeProject: typeof import('@buildaharness/app-generator').writeProject = (...args) => generator!.writeProject(...args)
 
 /** Where the example's hand-written module goes in the generated app. */
 const FILLED_INTO: Record<string, string> = { 'rating.filled.txt': 'src/app/rating.ts', 'chat-hooks.filled.txt': 'src/chat-hooks.ts' }
@@ -47,7 +53,7 @@ const run = (cwd: string, script: string, args: string[]): Promise<{ code: numbe
     child.on('close', (code) => done({ code: code ?? 1, out }))
   })
 
-describe('the example designs as projects', () => {
+describe.skipIf(!generator)('the example designs as projects', () => {
   for (const example of examples()) {
     describe(example.name, () => {
       const assets = Object.fromEntries(Object.entries(example.filled).map(([name, body]) => [`assets/${name}`, body]))
