@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { indentBlock, oneLine, stripTerminalControls } from './terminal.js'
+import { indentBlock, oneLine, stripTerminalControls } from './terminal-text'
 
 describe('stripTerminalControls', () => {
   it('removes OSC/CSI sequences and stray control characters but keeps newlines, tabs and plain text', () => {
