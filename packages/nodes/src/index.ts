@@ -13,6 +13,17 @@ export { resolveSettings } from './settings'
 export { greet }
 export { parts, buildPartsManifest } from './parts'
 export type * from './parts/types'
+export {
+  requiredCapabilities,
+  environmentsFor,
+  whereItRuns,
+  partCapabilities,
+  partCapabilityReasons,
+  capabilityData,
+  USES as CAPABILITY_USES,
+  DECISION_NEEDS as CAPABILITY_DECISION_NEEDS,
+} from './capabilities'
+export type * from './capabilities'
 
 /** The nodes this package ships. */
 export const registry = createRegistry([greet])
