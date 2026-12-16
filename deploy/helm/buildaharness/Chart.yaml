@@ -2,7 +2,7 @@ apiVersion: v2
 name: buildaharness
 description: >
   buildaharness — visual AI agent canvas with multi-runtime flow execution.
-  Deploys the full stack: adapter (FastAPI), canvas (Vite), mastra-runner (Node.js),
+  Deploys the full stack: adapter (FastAPI), canvas (Vite), mastra-runner (Node.js), node service, memory service,
   PostgreSQL, Redis, ClickHouse, Langfuse, and LiteLLM.
 type: application
 version: 0.1.0

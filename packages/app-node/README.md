@@ -10,6 +10,10 @@ The Node.js half of the shared app parts. The parts that also run in a browser a
 | `fileSettingsStore(path, { warn? })` | `SettingsStore` (`getSetting`/`setSetting`) in one JSON file: owner-only (0600), temp file and rename, writes queued; `undefined` removes a key. For spending totals, activity logs, job markers | a file that is not a JSON object warns and reads as empty |
 | `runShellCommand(command, cwd, { timeoutMs?, maxOutputBytes?, networkAllowlist?, env? })` | Runs an already approved command with a reduced environment (`env` names; default PATH, HOME, LANG) | a non-zero exit is a result; a spawn failure throws |
 | `startNetworkContainment(allowlist)` | A loopback proxy that refuses other hosts; `getNetworkContainmentProxy` is the shared, cached one | not an OS sandbox: raw sockets bypass it |
+| `nodeFileFingerprint(path)` | A SHA-256 of a file's content (for change checks), `undefined` when it cannot be read | none |
+| `fileConsentStore(path)` | The runtime's `ConsentStore` in one JSON file: `{ version, acceptedAt }` | a missing or unreadable file reads as none |
+| `createNodeProcessRunner()`, `createNodeToolGateHost()` | The runtime's `ProcessRunner` (spawn with piped output) and `ToolGateHost` (an ephemeral loopback socket, one reply line per request) for the claude-cli client | none |
+| `replaceBinary(execPath, newFile)`, `cleanupStaleUpdateFiles()`, `createNodeUpdateFiles()`, `createFileUpdateCache(dataDir)` | The Node side of the runtime's `self_update`: swap the running binary (a rename on Unix, the old one moved aside on Windows with rollback), remove leftovers, hash and write files, keep the throttle cache in `update-check.json` | a failed second rename on Windows rolls back |
 | `excludeFromGit(workspaceRoot, dirs, { appName? })` | Adds folders to the repository's `info/exclude` | never rejects |
 | `nodeResolver()` | `AddressResolver` over the system's DNS | rejects as `dns.lookup` does |
 

@@ -33,7 +33,7 @@ Prefer a browser? Open **[myaielia.com/try](https://myaielia.com/try)**, choose 
 ## The 15-minute path — build and compile harnesses
 
 This takes you from a fresh clone to a running flow in the canvas. You need the
-full stack (canvas + adapter API + Langfuse). It takes about 15 minutes.
+full stack (canvas, adapter API, the node service that runs the harness nodes of compiled flows, the memory service, and Langfuse). It takes about 15 minutes.
 
 ---
 
@@ -133,7 +133,7 @@ See [llm-setup.md](./llm-setup.md) for the full model name reference and LiteLLM
 bash scripts/verify_services.sh
 ```
 
-This checks that the containers are running and healthy, the HTTP endpoints respond, Postgres and Redis are ready, Langfuse is reachable, and the services can reach each other from inside the adapter container.
+This checks that the containers are running and healthy, the HTTP endpoints respond, Postgres and Redis are ready, Langfuse is reachable, and the services can reach each other from inside the adapter container. It does not check the node service, the memory service or Qdrant: `docker compose ps` shows their health.
 
 Expected output is a list of `✓` lines (one per check, grouped by section) ending with a pass/fail summary, for example:
 

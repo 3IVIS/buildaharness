@@ -44,6 +44,10 @@ Everything new since the `v1.2.0` tag. All additive; FlowSpec is unchanged.
   nothing is saved. The validator refuses arguments that do not fit the declared ones (count, kind, enum) and a refusal that also names `result` or
   `saved`. Optional and additive; exports ignore it.
 
+- The support matrix (`support.json`) lists the new parts, all `missing` in the four frameworks (`parts.chat_staged_actions`, `chat_staged_apply`,
+  `chat_undo_log`, `chat_action_tools`, `shell_output_reply`, `tool_server_support`, `article_judges`, `setting_rules`) and no longer lists the word-list
+  parts that left `@buildaharness/runtime` 0.5.0 (`pattern_tables`, `pattern_risk_judge`, `family_switches`, `turn_interpreter_support`).
+
 ---
 
 ## [1.2.0] — 2026-12-04

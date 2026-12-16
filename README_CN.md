@@ -130,7 +130,7 @@ await aielia.turn('给我老板发一封邮件说我辞职了。', { approved: t
 - **实时的逐工具调用 ControlState 门** —— 每一次只读工具调用在执行*之前*都会依据本轮的 `ControlState` 进行检查（确定性的 ALLOW / DENY / REQUIRE_APPROVAL，而非仅供参考），因此本轮中逐渐显现的失败模式也能真正触发拒绝。
 - **有界任务**（默认关闭，需启用 `batch_research` 层）—— 对于明确列出的多个条目，每一项都有各自受限的子搜索（预算在最初几项之后校准）；连续三次死胡同就停止该项；大批量任务会在运行前请求确认；每轮工具调用总数另有硬性上限。每一项最终都是 `found`、`not_found` 或 `truncated_while_productive`，回复绝不会悄悄漏掉任何一项。
 - **故障安全风险分类** —— 分类器出错或响应无法解析时返回 `UNKNOWN → 要求批准`，绝不会静默降级为低风险。
-- **审查员通过（Reviewer Pass）** —— 三镜头审查（一致性、对抗性、抽象层级契合度）与输出合约验证会在每一轮的线束中运行；只有开启可选的审查修订层时，审查发现才会修改回复。
+- **审查员通过（Reviewer Pass）** —— 三镜头审查（实现者、审查者、对抗性）与输出合约验证会在每一轮的线束中运行；只有开启可选的审查修订层时，审查发现才会修改回复。
 - **类型化事实溯源** —— 你亲口陈述的事实会提升为持久记忆；模型推断的事实只有在高置信度时才会提升，中等置信度的需等待 `/memory confirm`，低置信度的仅限本次会话。
 - **AnswerClaim** —— 回复会区分"有证据支持并已验证"与"找到了但无法独立确认"，可用 `/why` 查看。
 - **崩溃安全的轮内恢复** —— 一轮对话中途崩溃时会从最后一个检查点恢复，而非静默重来；一个在重放中反复崩溃的检查点会在两次尝试后被自动丢弃。
@@ -242,6 +242,8 @@ npm install && npm run dev        # 画布 → localhost:3000
 cd adapter && python main.py      # 适配器 → localhost:8000
 ```
 
+含线束节点的流程还需要节点服务（适配器上设置 `NODE_SERVICE_URL` 和 `NODE_SERVICE_SECRET`），`/memory/*` 需要记忆服务（`MEMORY_SERVICE_URL` 和 `MEMORY_SERVICE_KEY`）：见 [docs/node-service-harness-api.md](docs/node-service-harness-api.md) 和 [docs/deployment.md](docs/deployment.md)（英文）。
+
 </details>
 
 <details>
@@ -305,14 +307,15 @@ import '@buildaharness/canvas/styles.css'
 | [docs/getting-started.md](docs/getting-started.md) | 从全新克隆到密钥、LLM、首次运行 |
 | [docs/app-from-parts/README.md](docs/app-from-parts/README.md) | 用共享部件构建应用 |
 | [docs/nodes.md](docs/nodes.md) | 29 个节点的面板 + schema 同步机制 |
-| [docs/flowspec.md](docs/flowspec.md) | FlowSpec v1.0.0 — 全部 27 种节点类型、边、字段 |
+| [docs/flowspec.md](docs/flowspec.md) | FlowSpec v1.0.0 — 全部 29 种节点类型、边、字段 |
 | [docs/architecture.md](docs/architecture.md) | 系统设计、服务交互、数据流 — 11 层是 5 个基本要素（State、Evidence、Policy、Effect、Recovery）的实现 |
-| [docs/api.md](docs/api.md) | REST API 参考 — 编译、执行、部署、HITL 恢复 |
+| [docs/api.md](docs/api.md) | REST API 参考 — 编译、执行、部署、HITL 恢复、记忆 |
+| [docs/node-service-harness-api.md](docs/node-service-harness-api.md) | 为编译后的流程运行线束节点的节点服务 |
 | [docs/llm-setup.md](docs/llm-setup.md) | LLM 提供商设置 — OpenAI、Anthropic、Ollama、自定义 |
 | [docs/qdrant.md](docs/qdrant.md) | Qdrant 向量存储 — 播种、集合、生产环境 |
 | [docs/env-vars.md](docs/env-vars.md) | 所有服务的全部环境变量 |
 | [docs/collab.md](docs/collab.md) | 实时协作 — Yjs 设置与内部原理 |
-| [docs/deployment.md](docs/deployment.md) | Docker、Helm、SSO/OIDC |
+| [docs/deployment.md](docs/deployment.md) | Docker、Helm、节点服务与记忆服务、SSO/OIDC |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 常见启动错误 |
 | [docs/threat-model.md](docs/threat-model.md) | 助手的信任边界与已接受的非目标 |
 | [SECURITY.md](SECURITY.md) | 受支持的版本与漏洞报告方式 |

@@ -126,8 +126,8 @@ const experienceStore = await FileSystemExperienceStore.create({ backend, baseDi
 key (used by the `anthropic` / OpenAI-compatible backends in chat-ui and the
 CLI): `AnthropicLLMClient({ apiKey })` and
 `OpenAICompatibleLLMClient({ apiKey, baseUrl, defaultModel, extraHeaders? })`,
-with `OPENAI_BASE_URL` / `OPENROUTER_BASE_URL` and the matching default-model
-constants exported. `LLMClient`, `AnthropicLLMClient` and
+with `OPENAI_BASE_URL` / `OPENROUTER_BASE_URL` / `DEEPSEEK_BASE_URL` and the matching default-model
+constants exported (`getDefaultModel`-style picks live in `model-defaults.ts`). `LLMClient`, `AnthropicLLMClient` and
 `OpenAICompatibleLLMClient` all accept an optional `fetchImpl` (default: the global
 `fetch`); the desktop app passes one made by its Rust side, because its webview CSP
 blocks the global `fetch` to remote hosts.
@@ -234,7 +234,7 @@ Added: `harnessNodes: 'execute'` on the execution context runs the harness canva
 `minimumVersion` field in self-update (`updateAvailableNotice` takes it and says when an update is required); the Chat action parts (staged actions
 and their apply, undo log, file/shell/email tools, shell output reply), `moduleOp` and `checkedChange`, the article judges, `settingRulesFromData`,
 `emailSenderFor`, `adoptStagedCall`, `describeStagedResult`, `createThrottledSink`, `warnedText`, `workspaceRelative`, and
-`expandMemoryConformance` in `/testkit`.
+`expandMemoryConformance` in `/testkit`. Also new: `executeFileTool`, `executeShellTool`, `executeEmailTool`, `StagedActionHost` (the port that carries a staged action out), `undoWorkspaceDiff`, `explainShellOutput`, `recentTranscriptHistory`; `switchFromEnv` and `isLikelyEmailAddress` in `/tool-server`; `mailTodayLine` and `mailDatedMessage` (`/mail`: the model is told today's date in mail review), and the article judges' functions (`proposeSectionDependencies`, `proposeSourceClaimLinks`, `resolveSectionImpact`, `assessSourceImpact`, `suggestNewIdeas`).
 
 **0.4.0** (depends on `@buildaharness/flow-spec` ^1.2.0, `@buildaharness/harness` ^0.3.3). New since 0.3.5, all additive: the entry points
 `/app`, `/approval`, `/changes`, `/tool-server`, `/mail`, `/mail/testkit`, `/plan-viewer/testkit` and `/testkit`; the parts the generated

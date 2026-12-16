@@ -180,9 +180,8 @@ the other half is that `isKnowledgeTier()` only returns true for `semantic`,
 `identity`, and `preference` — episodic entries, procedural weights, and
 commitments never enter contradiction detection as if they were beliefs.
 
-**Episodic memory now has a store and a writer, behind a flag.** With
-`AUDIT_EPISODIC_DIGEST` on (off by default; the cross-session scenario improved on 2 of 2 seeds, one scenario only), the assistant
-writes one short handoff digest per session (objective, what was done,
+**Episodic memory has a store and a writer, on by default.** `AUDIT_EPISODIC_DIGEST` is on (since 2026-11-20; `=0` turns it off; the
+cross-session set improved on two seeds), so the assistant writes one short handoff digest per session (objective, what was done,
 decisions, open items, next step) at the session edge (`/new`, exit), never
 inside a turn, to `episodic:<sessionId>`. A second use of the same writer runs
 just before transcript compaction drops old messages, so facts in those
@@ -195,8 +194,7 @@ keyword search. Digest text passes the same secret judgement as any other
 memory write, and a digest can never populate a Knowledge tier (the extended
 INV-16: a non-user origin is episodic only). Digests are kept for a retention
 window (default 90 days, `AUDIT_EPISODIC_RETENTION_DAYS`) and are covered by
-`/memory forget` and `/memory export`. This changes what `/new` keeps: durable
-facts as before, plus digests when the flag is on. Evidence is one scenario and two seeds; it also adds one model call per session edge.
+`/memory forget` and `/memory export`. `/new` keeps durable facts as before, plus digests. It adds one bounded, fail-open model call per session edge.
 
 Related write-path controls: `AUDIT_MEMORY_BUDGETED_RENDER` is **on by default**
 (character-budgeted, priority-ordered facts block with keyed supersession, so a
@@ -496,8 +494,8 @@ that backend's tools can't take an injected function):
   retry can work around.
 
 Both `web_search` and `fetch_url` results are wrapped in
-`<untrusted_external_content>` (with a warning prefix if a regex heuristic
-flags instruction-shaped text) before they reach the model — see
+`<untrusted_external_content>` (with a warning prefix if the semantic injection
+check, `AUDIT_LLM_INJECTION_DETECT`, default on, flags instruction-shaped text) before they reach the model — see
 `trust-tagging.ts` — since this is content the assistant does not vouch for.
 
 **`fetch_url` refuses to fetch a private, loopback, or link-local network
@@ -561,12 +559,11 @@ before it was reached, rather than trusted to the synthesis call's prose).
 item's outcome — the measurement that would tell you whether the ceiling,
 floor, or slack factor need adjusting, versus a guess.
 
-**Known limitations:** only fires on explicit list syntax — "find the closest
+**Known limitations:** it fires only when the classifier reports at least three items copied from the message — "find the closest
 5 schools and their dates" in one open-ended sentence (N unknown until search
-results come back) still uses the flat loop; the yield classifier is a keyword
-heuristic, not semantic understanding (favors calling an unusual dead end
-"productive" over the reverse, since the per-item budget/ceiling still bounds
-the damage either way); calibration is per-turn only, never learned across
+results come back) still uses the flat loop; a dead end is only the search tool's own "No results found."
+(anything else counts as productive, since the per-item budget and the ceiling still bound
+the damage); calibration is per-turn only, never learned across
 turns or sessions; and this bounds cost/prevents thrashing but doesn't make a
 weaker model better at multi-page research on its own.
 
@@ -744,7 +741,7 @@ picking one of the two behaviors for you.
 reports what it would do): it downloads the binary for your platform, verifies
 its SHA-256 against the hash published in the release manifest at
 `https://myaielia.com/aielia-latest.json` (HTTPS only — anything else is
-refused), and only then swaps it in. A copy installed with npm can't
+refused), and only then swaps it in. When the release manifest carries a `minimumVersion` above the one you run, the update notice and `aielia update` say that the update is required. A copy installed with npm can't
 self-replace, so there it prints `npm update -g @buildaharness/aielia` instead.
 
 While an interactive session starts, the CLI also does a **passive update
@@ -800,7 +797,7 @@ keychain — so treat that file accordingly. When
 `ASSISTANT_MODEL`/`/config set model` isn't set, each backend falls back to the
 current-generation default id exported from `@buildaharness/runtime`'s
 `model-defaults.ts` (`openai` → `gpt-5-mini`, `openrouter` →
-`deepseek/deepseek-v4-flash`, `anthropic` and `proxy` → `claude-sonnet-5`).
+`deepseek/deepseek-v4-flash`, `deepseek` → `deepseek-flash`, `anthropic` and `proxy` → `claude-sonnet-5`).
 
 Transcript, learned experience, reminders, and any in-flight turn's checkpoint
 persist as real files under `~/.buildaharness/personal-assistant/`
@@ -893,6 +890,8 @@ mode flags take `enabled`/`disabled`):
 | `goalGraphMode`, `goalGraphSuggestMode` (`ASSISTANT_GOAL_GRAPH`, `ASSISTANT_GOAL_GRAPH_SUGGEST`) | `enabled` in the CLI | Goal tree, steering and next-step options |
 | `planGraphMode` (`ASSISTANT_PLAN_GRAPH`) | `disabled` | `/plan graph` |
 | `layerPolicyMode` (`ASSISTANT_LAYER_POLICY`) | `static` | `static`, `shadow` or `adaptive` |
+| `theme` | `system` | Colour theme of the chat app (`system`, `dark`, `light`); the CLI ignores it |
+| `instructionFragmentsPath` (`ASSISTANT_INSTRUCTION_FRAGMENTS`) | none | A file of advisor instruction fragments read at session start (CLI) |
 | `layers` | `{}` | Per-layer on/off, edited with `/layers`, not `/config set` |
 
 `ASSISTANT_ACTIVITY_LOG=1` additionally appends a debug activity log to
@@ -949,7 +948,7 @@ ends the session.
 | `/plan sketch <request>` | One-shot, advisory plan sketch: no plan record, nothing staged, cannot execute |
 | `/goals` | Review every known goal thread this session: status, tasks and visibility (freshly computed, carried over, done, suggested) |
 | `/plan graph [thread-id]` | Draw the active plan as a read-only dependency graph (needs `planGraphMode` enabled; full-screen pane in the terminal UI with arrows/Tab/Enter/q, one static render in the plain REPL). Glyphs, mapping and keys: `docs/plan-visualization.md` |
-| `/email <review\|catchup\|spam\|todo\|reply\|file\|rules\|undo>` | Work with mail. In the CLI this runs a sample mailbox over a fake provider: no real account can be connected from the CLI yet, and nothing leaves the machine |
+| `/email <review\|catchup [7\|30\|90\|365\|all]\|spam [move]\|todo\|reply [thread]\|file [thread]\|rules\|undo>` | Work with mail. `review` lists each thread with its id in brackets; `reply` and `file` take that id. A staged reply asks yes or no like any staged action and goes out only on a yes. In the CLI this runs a sample mailbox over a fake provider: no real account can be connected from the CLI yet, and nothing leaves the machine |
 | `/checkpoint [clear]` | Inspect a stuck in-progress harness checkpoint (step, node, failed-resume count so far), or `/checkpoint clear` to discard it — see "Recovering a stuck checkpoint" above. Scoped to just the checkpoint: unlike `/clear`, transcript/facts/plan are untouched |
 
 ### `/cost` and real vs. estimated dollar figures

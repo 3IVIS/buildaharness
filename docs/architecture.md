@@ -49,11 +49,13 @@ Full mapping (every layer and persistent state object → primitive), the "who w
 │  /eval ───→ Langfuse LLM-as-judge scoring                   │
 │                                                              │
 │  Harness state endpoints (HarnessRunState in Postgres)      │
+│  /memory/* — authenticating proxy to the memory service     │
 │  Harness Langfuse tracing (adapter/harness/)                │
 └────────┬────────────────────────────────────────────────────┘
          │
          ├── node-service (TypeScript) — runs registered and harness
          │   nodes for exported flows with packages/harness
+         ├── memory-service (TypeScript) — serves /memory/* (Postgres)
          ├── Postgres (flows, jobs, teams, orgs, deployments, harness state)
          ├── Redis (JWT revocation blocklist, OIDC CSRF state, refresh tokens)
          ├── LiteLLM (LLM proxy — OpenAI + Anthropic + others)
@@ -282,7 +284,7 @@ The sidebar also has an Expert/Intent mode toggle. Expert mode is the full node 
 
 ### Process concepts
 
-Process concepts (`concepts/`) are JSON templates that seed the task graph at harness init without locking it. Built-in concepts: `debug_test_failure`, `implement_feature`, `code_review`, `refactor_module`. Register custom concepts by pointing the adapter at a directory via `DEFAULT_REGISTRY.scan_directory()`.
+Process concepts are JSON templates that seed the task graph at harness init without locking it. The four built-in concepts (`debug_test_failure`, `implement_feature`, `code_review`, `refactor_module`) are bundled in `packages/harness/src/concepts/` and registered by `process-registry.ts`; a custom concept is added with `DEFAULT_REGISTRY.register(id, concept)` in TypeScript. The ids the adapter accepts for `harness_meta.process_concept_id` come from `adapter/harness_state_schema.json`, generated from that registry.
 
 ```
 GET /run/concepts          List all registered concepts (see api.md)
@@ -398,7 +400,7 @@ Every behaviour beyond the harness floor ships behind an env flag (`AUDIT_*`, pl
 | **floor** | `control_state`, `tool_policy`, `mandatory_verification` (on; may be switched off with a caution), `approval_staging` (locked), `diagnostics` and `hypothesis` (follow `control_state`) |
 | **escalation** | `semantic_contradiction`, `failure_match`, `criterion_coverage`, `change_review`, `injection_detection`, `model_inferred_facts`, `reviewer_adversarial` (on); `decomposition_reframe` (off) |
 | **behaviour** | `supervisor`, `constraint_check`, `semantic_grounding`, `retry_system_errors`, `plan_step_prompt`, `decomposed_answer_once`, `stuck_plan_resume`, `memory_budgeted_render` (all on) |
-| **opt-in** | `semantic_compaction` and `episodic_digest` (on since the H1 default change); `semantic_hypotheses`, `source_reliability`, `reviewer_revision`, `experience_learning`, `semantic_task_completion`, `contradiction_severity`, `code_plan_templates`, `retry_failed_task`, `memory_write_gate`, `memory_audit_log`, `recall_tool`, `memory_consolidation`, `memory_reviewer` (off) |
+| **opt-in** | `semantic_compaction` and `episodic_digest` (on since the H1 default change); `semantic_hypotheses`, `source_reliability`, `reviewer_revision`, `experience_learning`, `semantic_task_completion`, `contradiction_severity`, `code_plan_templates`, `retry_failed_task`, `batch_research`, `memory_write_gate`, `memory_audit_log`, `recall_tool`, `memory_consolidation`, `memory_reviewer` (off) |
 
 Mode-valued settings stay `/config set` rather than layer toggles: `goalGraphMode`, `goalGraphSuggestMode`, `oneLoopMode`, `askMode` and `layerPolicyMode` (default `static`; the adaptive policy was evaluated and closed). `planGraphMode` (graph view) is presentation only and not a layer. The browser and desktop builds get a minimal `process.env` from `chat-ui/src/layer-env.ts`. **Many layers are off by default on purpose.** Aielia began with many more layers running; when they were re-tested against the latest models, most of the optional ones no longer changed the outcome (the model already got it right unaided), so they were turned off and stay available through `/layers settings` or Settings → Reasoning layers. The H1 decision (2026-11-20) was the latest pass: `semantic_compaction` and `episodic_digest` on, `decomposition_reframe` off. The floor layers and `approval_staging` stay on. Whether a layer helps is a separate question from whether it is wired: the measured value of each layer is tracked in `docs/layer_value_map.json` and `docs/harness_benchmark_report.md`, and several defaults are on with no measured outcome delta (the base model obeys unaided).
 
@@ -442,13 +444,13 @@ The advisor never reaches the kernel: tool permission logic, the memory write ga
 - **CLI** (`aielia`, `packages/aielia/src/cli.ts`): a readline/Ink REPL, installed as a standalone binary or from npm, with a self-update check. Commands come from `COMMAND_REGISTRY`; a few are CLI-only by design (`CLI_ONLY_FEATURES`).
 - **chat-ui** (`packages/chat-ui`): the browser app. It has two Vite entries over the same sources: **Chat** and **Write**. Browser web tools (`web_search`, `fetch_url`) use `webBackend: 'direct'` or `'proxy'` (through `@buildaharness/proxy`, which can serve an anonymous, rate-limited `/web/*` to named origins). It has a Playwright browser end-to-end suite and jsdom seam tests.
 - **Aielia Write**: a writing page with the assistant beside it. The article is Markdown with sections, claims and their sources, pasted reviewer comments and stated corrections tracked per article; the assistant changes text only as suggestions the user accepts. Everything that is not rendering lives in `packages/aielia/src/writer/` and is exported from the package.
-- **Desktop** (`packages/desktop`): a Tauri v2 shell around `chat-ui` with no frontend of its own. It holds Chat and Write in one window (the title drop-down switches between them), stores data under `appLocalDataDir()` through the `fs` plugin, keeps API keys in the OS keychain, and exposes workspace-scoped file, shell and DNS commands from `src-tauri/src/lib.rs`.
+- **Desktop** (`packages/desktop`): a Tauri v2 shell around `chat-ui` with no frontend of its own. It holds Chat and Write in one window (the title drop-down switches between them), stores data under `appLocalDataDir()` through the `fs` plugin, and treats the webview as untrusted (see [threat-model.md](threat-model.md), boundary 10): saved keys stay in the OS keychain and in Rust (the page's model, web and GitHub requests go through the `http_request` command, which adds the key for its own destination and refuses private and metadata addresses; the webview has no HTTP permission), and writes, commands and undo are staged with Rust, which shows a system dialog before it acts. It also exposes workspace-scoped file, shell and DNS commands from `src-tauri/src/`.
 
 ---
 
 ## npm packages
 
-These packages are published to npm (`chat-ui`, `desktop`, `compiler`, `nodes`, `node-service` and `memory-service` are private to the workspace):
+These packages are in the workspace (`chat-ui`, `desktop`, `compiler`, `nodes`, `node-service`, `memory-service` and `doc-triage-reference` are private; `@buildaharness/proxy` is not on the npm registry yet, checked 2026-12-16; the others are published):
 
 | Package | Purpose |
 |---|---|

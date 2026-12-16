@@ -228,7 +228,7 @@ every `/memory/*` request answers `memory service is not configured (MEMORY_SERV
 docker compose up -d --build
 ```
 
-On Kubernetes the Helm chart deploys neither service; see [deployment.md](deployment.md).
+On Kubernetes the Helm chart deploys both services (`nodeService.enabled`, `memoryService.enabled`) and needs `secrets.nodeServiceSecret` and `secrets.memoryServiceKey`; see [deployment.md](deployment.md).
 
 ---
 

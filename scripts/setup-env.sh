@@ -326,7 +326,6 @@ VITE_LANGFUSE_HOST=http://localhost:3001
 # Real-time collab — set to ws://localhost:1234 and start with
 # docker-compose.collab.yml to enable. Leave commented out to disable.
 # VITE_COLLAB_SERVER_URL=
-# VITE_COLLAB_OFFLINE_PERSISTENCE=true
 EOF
 }
 

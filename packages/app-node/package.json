@@ -1,7 +1,7 @@
 {
   "name": "@buildaharness/app-node",
   "version": "0.3.0",
-  "description": "Node.js ports for apps built from Build A Harness parts (files, config, shell, command line). The browser-safe parts are in @buildaharness/runtime.",
+  "description": "Node.js ports for apps built from Build A Harness parts (files, config, shell, command line, claude-cli process, self-update). The browser-safe parts are in @buildaharness/runtime.",
   "license": "Apache-2.0",
   "homepage": "https://buildaharness.com",
   "repository": {

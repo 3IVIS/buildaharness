@@ -1,6 +1,6 @@
 # @buildaharness/app-exporter
 
-Writes a framework export from an **app design file** (`<id>.app.json`): one flow per action, compiled for LangGraph, CrewAI, Microsoft Agent Framework or Mastra, plus the steps they call. A design that uses a section an export cannot carry (for example `tools`, `loops`, `memory`) is refused with the reason; use `@buildaharness/app-generator` for those.
+Writes a framework export from an **app design file** (`<id>.app.json`): one flow per action, compiled for LangGraph, CrewAI, Microsoft Agent Framework or Mastra, plus the steps they call. A design that uses something an export cannot carry is refused with the reason and the design path, and nothing is written; use `@buildaharness/app-generator` for those. Refused: the chat sections (`tools`, `loops`, `memory`, `plans`, `goals`, `harness`, `turn`, `commands`, `chat_app`, `texts` and the rest whose parts no framework supports yet), `features`, `config` and the setting keys it needs, `record_ops` and an `app_modules` entry that no custom action's `fn` calls, mailbox and extractor ports (mail apps, Word and PDF readers), and chat and mail decisions.
 
 A custom action that names a function (`custom_actions.<name>.fn`, a function of an `app_modules` module) is exported as one code step, and its module is copied to `host/modules/`. The command line reads the module from the project the design sits in (the folder above `design/`, or the design's own folder); as a library, pass `modules` (`{ "src/app/words.ts": source }`). The function runs as the step's `effect` says: the default, `irreversible`, is held for approval. A custom action without `fn`, a generated `body`, and a module no `fn` calls are refused. Lists of entries inside an answer entry and `parts.report_file` are exported; an object inside an answer entry is refused.
 
@@ -22,4 +22,4 @@ The same is available from code: `import { exportDesign } from '@buildaharness/a
 ## Release notes
 
 **0.2.0** (depends on `@buildaharness/flow-spec` ^1.3.0 and `runtime` ^0.5.0): a custom action with `fn` is exported as one code step and its app
-module is copied; harness canvas nodes in a Python-target export call the node service.
+module is copied; harness canvas nodes in a Python-target export call the node service. The description in `package.json` now names Mastra; it reaches npm with the next release.
