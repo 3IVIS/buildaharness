@@ -36,6 +36,7 @@ const isShared = (file: string): boolean =>
 /** Modules of a shared folder that export nothing public. */
 const INTERNAL: Record<string, string> = {
   [`${RUNTIME}/parts/canonical.ts`]: 'canonical JSON and SHA-256, used inside parts; not exported by the library',
+  [`${APP_NODE}/terminal.ts`]: 'a re-export of the terminal text functions, which moved to the runtime (parts.cli_terminal); kept so the old import path works',
   [`${APP_NODE}/atomic-write.ts`]: 'owner-only temp-file-and-rename write, used inside the two file-backed stores; not exported by the library',
 }
 

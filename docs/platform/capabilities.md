@@ -35,12 +35,12 @@ Each cell carries its own reason in `capabilities.json`; this table is the same 
 | Capability | Id | Needed when | Browser | Local runtime | Remote (later) |
 |---|---|---|---|---|---|
 | Read files | `filesystem_read` | it reads your files | **limited**: A page cannot open a folder; it can read documents you upload and keep them in IndexedDB. | **yes**: Reads any folder the user names, through the Node file backend. | **limited**: A server has its own storage and what you upload, not your computer's folders. |
-| Write files | `filesystem_write` | it changes files on your computer | **no**: A page cannot write to your folders; results stay in the browser's storage or are downloaded. | **yes**: Writes files atomically, with a change log and undo where the app asks for one. | **limited**: A server writes to its own managed storage, not to your computer's folders. |
+| Write files | `filesystem_write` | it changes files on your computer | **limited**: A page cannot write to your folders: an approved change is made to the copy of the files kept in the tab (IndexedDB), and the files can be downloaded. | **yes**: Writes files atomically, with a change log and undo where the app asks for one. | **limited**: A server writes to its own managed storage, not to your computer's folders. |
 | Run commands | `shell` | it runs commands on your computer | **no**: A page cannot start other programs. | **yes**: Starts allowlisted programs with limits; a command the model proposes waits for approval. | **no**: A hosted runtime does not run shell commands for users. |
 | Mail connection | `mail_transport` | it connects to a mail account | **no**: A page has no raw sockets for IMAP or SMTP, and no safe place for a mail account's sign-in. | **yes**: Opens IMAP and SMTP connections or calls the provider API; account tokens go to the keychain. | **yes**: A server can open IMAP and SMTP connections or call the provider API, with managed tokens. |
 | Local network | `local_network` | it opens or uses a connection on this computer | **no**: A page cannot listen on a port or open raw sockets. | **yes**: Listens on loopback (the tool gate, the node service) and reaches local services. | **no**: A hosted runtime cannot reach a service on your computer or your home network. |
 | Long-running work | `background` | it keeps working after you stop watching and can be resumed after a crash | **no**: A page stops when its tab closes; IndexedDB can hold a checkpoint, but nothing wakes the page to continue it. | **limited**: A long run continues and checkpoints while the program is open and can resume after a crash; nothing starts it again by itself, and it stops when the program closes. | **yes**: Always on: scheduling and resuming runs is the point of the hosted runtime. |
-| Node service | `node_service` | its exported flows call the node service | **no**: The node service is a separate local or hosted process; a page does not start it. | **yes**: The package starts the node service on loopback beside the app (node-service 'run'). | **yes**: The node service runs beside the runtime on a private network (docs/deployment.md). |
+| Node service | `node_service` | it runs code steps in the node service | **no**: The node service is a separate local or hosted process; a page does not start it. | **yes**: The package starts the node service on loopback beside the app (node-service 'run'). | **yes**: The node service runs beside the runtime on a private network (docs/deployment.md). |
 | Model call | `model_call` | it asks an AI model | **limited**: A page calls the provider directly with the user's key (the browser build sets the Anthropic direct-access header), or through a proxy the user controls; providers with no browser access need the proxy. | **yes**: Calls the provider directly, with no CORS limit; or runs the claude command. | **yes**: Calls the provider with the user's key, held as a managed secret. |
 | Web access | `web_access` | it reads web pages or searches the web | **limited**: A page's fetch is limited by CORS and cannot check where a name resolves; web search and page reading need a proxy (webBackend 'proxy'). | **yes**: Fetches directly with a pinned address and a DNS check, with no CORS limit. | **yes**: Fetches directly, with the pinned address and DNS check. |
 | Secret store | `secret_store` | it keeps a secret such as an API key | **limited**: The key lives for the session, or in localStorage if the user opts in, in plain text (docs/threat-model.md); a proxy keeps it off the page. | **yes**: The OS keychain on the desktop; a private file (owner only) on the command line. | **yes**: Managed server-side secrets. |
@@ -71,7 +71,7 @@ A design names few parts, so `capabilities.ts` holds a small reviewed table (`US
 - A `mailbox` port: a mail connection and long-running work (the sync part); the `apple_mail` route drives Apple Mail through a local program.
 - A decision: the part it names, and what its operation needs (move, undo, rename and write change files; shell runs commands; email and the mail operations connect to mail).
 - Actions whose flow has a registered node: the part that owns the operation (found in the catalogue by export name).
-- `exports` together with a registered node: the node service, because exported flows call it for the code steps.
+- `exports` together with a registered node: reported separately as `exportNeeds` (the node service, because exported flows call it for their code steps). Owner decision 2026-12-16: an export is a separate step and never decides where the app runs.
 - A tool with `harness_class: network`: web access.
 
 What the model cannot see is listed in `report.unchecked`: tools with hand-written bodies, actions written by hand, app modules and app steps. `whereItRuns(verdicts, report)` adds "(the design has hand-written code that was not checked)" so a verdict is never more certain than it is.
@@ -80,17 +80,17 @@ What the model cannot see is listed in `report.unchecked`: tools with hand-writt
 
 | Design | Needs | Browser | Local |
 |---|---|---|---|
-| note-check | read files, model, secret, node service | needs the node service | runs |
+| note-check | read files, model, secret | runs (documents uploaded); its export needs the node service | runs |
 | note-editor, meeting-minutes | read files, model, secret | runs (documents uploaded) | runs |
 | reading-list | read files, model, secret | runs (documents uploaded) | runs |
-| ticket-desk | read and write files, model, secret | needs to write files | runs |
-| doc-triage (reference) | read and write files, model, secret, node service | needs to write files and the node service | runs |
+| ticket-desk | read and write files, model, secret | runs, on the tab's copy of the files | runs |
+| doc-triage (reference) | read and write files, model, secret | runs, on the tab's copy of the files; its export needs the node service | runs |
 
 Three results to read with care:
 
-- **note-check and doc-triage need the node service because they ask for exports.** The app itself does not call it; the exported flows do. A design that wants framework exports cannot offer them in a page. If the owner prefers, the node service can become an optional extra later.
+- **note-check and doc-triage ask for exports, which need the node service.** The app itself does not call it; the exported flows do. The report lists it under `exportNeeds`, so the Studio can say it at the export step. It does not stop the app running in a page (decision 2026-12-16: exports are a separate step).
 - **note-editor, meeting-minutes and reading-list run in the browser** because reading files is `limited` there (uploaded documents) and their records are storage, not files. Both have hand-written code the model cannot see, which the sentence says.
-- **ticket-desk is the smallest case that needs the runtime**: one decision that moves a file into `closed/`.
+- **ticket-desk and doc-triage move files**, and in a page an approved move changes the copy of the files kept in the tab. Writing is `limited` for that reason, and the Studio must say beside the Approve button that the real folder is not changed; `exportFiles` takes the result out. Changing the real folder needs the installed runtime.
 
 ## Changing the model
 

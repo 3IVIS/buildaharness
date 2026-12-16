@@ -116,6 +116,8 @@ export interface CapabilityReport {
   parts: string[]
   /** Things the model cannot see into (hand-written code), so the answer may be incomplete. */
   unchecked: string[]
+  /** What the design's exports need to run, apart from the app itself (owner decision 2026-12-16: exports are a separate step and never decide where the app runs). Empty when the design asks for none. */
+  exportNeeds: RequiredCapability[]
 }
 
 type Rec = Record<string, unknown>
@@ -204,7 +206,7 @@ export function requiredCapabilities(design: CapabilityDesign, catalogue: readon
   }
   if (nonEmpty(d.judgements)) takePartsFor('judgements', 'it judges items with a model')
   if (nonEmpty(d.judges)) takePartsFor('judges', 'it asks fixed questions of a model')
-  if (Array.isArray(d.exports) && d.exports.length > 0 && registeredNodes) want('node_service', 'it asks for exports, whose code steps call the node service')
+  const exportNeeds: RequiredCapability[] = Array.isArray(d.exports) && d.exports.length > 0 && registeredNodes ? [{ capability: 'node_service', because: ['its exported flows call the node service from their code steps'] }] : []
 
   for (const [name] of entries(d.custom_actions)) unchecked.push(`action "${name}" is written by hand`)
   if (nonEmpty(d.app_modules)) unchecked.push('app modules are written by hand')
@@ -212,7 +214,7 @@ export function requiredCapabilities(design: CapabilityDesign, catalogue: readon
 
   const order = capabilityData.capabilities.map((c) => c.id)
   const capabilities = order.filter((c) => wants.has(c))
-  return { capabilities, details: capabilities.map((capability) => ({ capability, because: wants.get(capability) ?? [] })), parts: [...usedParts].sort(), unchecked }
+  return { capabilities, details: capabilities.map((capability) => ({ capability, because: wants.get(capability) ?? [] })), parts: [...usedParts].sort(), unchecked, exportNeeds }
 }
 
 /**
