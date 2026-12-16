@@ -59,4 +59,11 @@ describe('the Run panel', () => {
     expect(screen.getByText('records[x]: expected 1, got 2')).toBeTruthy()
     expect(screen.getByText(/passes: a\.json/)).toBeTruthy()
   })
+
+  it('keeps usage counts off until they are turned on, and says nothing is sent', () => {
+    render(<Run template={toy({ keys: [] })} />)
+    const box = screen.getByLabelText('Keep simple counts on this device') as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(screen.getByText(/Nothing is sent anywhere/)).toBeTruthy()
+  })
 })

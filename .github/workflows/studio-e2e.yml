@@ -1,0 +1,64 @@
+name: Browser E2E (Studio)
+
+# The Studio's Run panel in real headless Chromium: the document template, a pretend provider endpoint (no key, no real model call),
+# approval, export and re-open of a .bah, kept projects, run all cases, navigation. Not a required check; runs on PRs that touch the Studio.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'scripts/build-templates.mjs'
+      - 'scripts/studio-evidence.mjs'
+      - 'packages/runtime/**'
+      - 'packages/app-generator/**'
+      - 'packages/project/**'
+      - 'packages/nodes/**'
+      - 'packages/doc-triage-reference/**'
+      - '.github/workflows/studio-e2e.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: studio-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    name: Studio Playwright (Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      - name: Build the libraries the Studio uses
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build:app-node
+          npm run build -w packages/nodes
+          npm run build -w packages/app-generator
+          npm run build -w packages/project
+
+      - name: Build the Studio
+        run: |
+          node scripts/build-templates.mjs
+          npx vite build --outDir "$RUNNER_TEMP/studio-dist"
+
+      - name: Install Chromium (with deps)
+        run: npx playwright install --with-deps chromium
+
+      - name: Drive the Studio
+        run: node scripts/studio-evidence.mjs "$RUNNER_TEMP/studio-dist" "$RUNNER_TEMP/evidence"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-evidence
+          path: ${{ runner.temp }}/evidence
