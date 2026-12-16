@@ -2,7 +2,7 @@
   "name": "@buildaharness/nodes",
   "version": "0.1.0",
   "private": true,
-  "description": "Node contract, registry, manifest, flow builder and test kit for Build A Harness registered nodes",
+  "description": "Node contract, registry, manifest, flow builder and test kit for Build A Harness registered nodes, and the descriptions of the shared parts",
   "license": "Apache-2.0",
   "type": "module",
   "files": [

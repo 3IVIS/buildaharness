@@ -75,17 +75,17 @@ aielia README's `/layers` section) and Diagnostics (below). Saving is deferred:
 edits apply when you press Save, not as you type.
 
 The Provider section's backend picker (`llmBackend`) offers `proxy`, `anthropic`,
-`openai` and `openrouter` (see `App.tsx`'s `createLlmClient`). `claude-cli` is not offered
+`openai`, `openrouter` and `deepseek` (see `App.tsx`'s `createLlmClient`). `claude-cli` is not offered
 in the Settings picker on either build; it is selected only through the `ASSISTANT_LLM_BACKEND` env var (aielia CLI, and the desktop app via its `get_env_llm_backend` Tauri command), and then shows read-only. Fields below the
 picker change per backend: Proxy URL + Auth token only for `proxy`; a single
 masked API key field (plus a storage note: a plaintext-storage warning in the browser build, a short
-"stored in your OS keychain" line on desktop) for `anthropic`/`openai`/`openrouter`. A free-text Model field is always
+"stored in your OS keychain" line on desktop) for `anthropic`/`openai`/`openrouter`/`deepseek`. A free-text Model field is always
 shown, with a backend-specific placeholder (e.g. `gpt-4o-mini` for `openai`) —
 leaving it blank falls through to that backend's own hardcoded default rather
 than writing a value into the form.
 
 `createLlmClient` (`App.tsx`) is shared between the plain-browser and desktop
-build paths, so both can use the four backends the picker offers, and the three direct-API ones (`anthropic`/`openai`/`openrouter`)
+build paths, so both can use the five backends the picker offers, and the four direct-API ones (`anthropic`/`openai`/`openrouter`/`deepseek`)
 are plain `fetch()` calls to the provider, made the same way on both surfaces.
 (On desktop the webview's CSP, `packages/desktop/src-tauri/tauri.conf.json`, governs
 which origins that `fetch()` may reach; see `packages/desktop/README.md`.)
@@ -143,11 +143,12 @@ browser)"):
 `run_shell_command` command, gated the same way the CLI gates it) — see
 `packages/desktop/README.md`'s Shell section; it remains a no-op in a plain
 browser tab, which has no way to execute anything at all. Secrets
-(`authToken`, `braveApiKey`) are stored in plaintext (`localStorage`
-or an unencrypted JSON file), same trust boundary as the CLI's `config.json` (which the CLI writes with mode `0600` inside a `0700` directory).
-On the desktop build `apiKey` goes to the OS keychain (a pre-existing plaintext
-key is migrated on first launch); in the browser build it is plaintext too.
-`apiKey` is a real Anthropic/OpenAI/OpenRouter
+(`authToken`, `apiKey`, `braveApiKey`) are stored in plaintext (`localStorage`) in the browser build, same trust boundary as the CLI's `config.json`
+(which the CLI writes with mode `0600` inside a `0700` directory). On the desktop build they go to the OS keychain and stay in Rust: the page can
+store or delete one and learns only whether it is set, and the Rust `http_request` command adds it to requests for its own destination. A key an earlier
+version left in the settings file is moved to the keychain on first load (see `packages/desktop/README.md`). On the desktop build a staged write, command
+or undo is also confirmed in a system dialog, after the approval card (the Rust side owns the staged action).
+`apiKey` is a real Anthropic/OpenAI/OpenRouter/DeepSeek
 provider key rather than a self-hosted proxy token, so that plaintext-storage
 tradeoff is materially bigger here than for `authToken` in the browser build — the Settings screen
 says so next to the field.
@@ -204,7 +205,7 @@ workspace configuration, and data-dir writability instead, since desktop has
 no proxy to check.
 
 Cost estimation follows the CLI's `/cost`: every backend, including `proxy`
-and the three direct-API ones, gets the same static-table estimate
+and the four direct-API ones, gets the same static-table estimate
 (`estimateCostUsd`, from `model-pricing.ts`). This is keyed off
 `config.llmBackend` directly, not `isTauri()` — see `App.tsx`'s
 `withCostEstimate`. See the aielia README's
@@ -246,7 +247,7 @@ npm run dev:write --workspace=packages/chat-ui     # http://localhost:3011
 CHAT_UI_BASE=/write/ npm run build:write --workspace=packages/chat-ui   # output: dist-write/
 ```
 
-- **Own key:** like `/chat`, the visitor brings an Anthropic, OpenAI or OpenRouter key. It is kept in this browser (localStorage); articles are kept in IndexedDB (`aielia-write`).
+- **Own key:** like `/chat`, the visitor brings an Anthropic, OpenAI, OpenRouter or DeepSeek key. It is kept in this browser (localStorage); articles are kept in IndexedDB (`aielia-write`).
 - **What it does:** the text is ordinary Markdown. The page tracks sections, claims and their sources, reviewer comments you paste into the chat, and corrections you state ("the re-run gives 41 ms"). The assistant changes the text only as suggestions you accept. Publishing is always allowed and freezes a dated snapshot that records what was still open.
 - **Settings tab:** remember comments and corrections from chat (on), check by itself after you stop typing (off), and a spending cap in dollars that stops all model calls once reached.
 - **Shared code:** everything that is not rendering lives in `packages/aielia/src/writer/` (exported from `@buildaharness/aielia`). Design: `plans/aielia_write_plan.html` and `plans/aielia_write_article_model_plan.html` (private repo).

@@ -22,9 +22,29 @@ request).
 ## Harness canvas nodes
 
 `/v1/harness/*` runs the thirteen harness canvas nodes and the action gate on a per-run state the service keeps in files
-(`--data`/runs), with a file-backed experience store. Contract: `docs/node-service-harness-api.md`. `--probe-tools` looks
-tools up on PATH; `NODE_SERVICE_MODEL_URL` (+ `NODE_SERVICE_MODEL_KEY`) gives `update_world_model` a model for
-`infer_beliefs`. Docker: `Dockerfile.node-service`, compose service `node-service` (in a plain `docker compose up`).
+(`<data>/runs`). Contract: `docs/node-service-harness-api.md`. Routes (`POST` with `protocol: 1`, except `GET` and `DELETE` of `runs/<id>`):
+`runs` (create a run; `experience_store: "none" | "shared"`, `checkpointed`), `runs/<id>`, `node`,
+`action-gate` and `process` (the process helpers: list and load a process, the current step, complete a step). With a
+Postgres experience store there are also `experience/refresh`, `experience/promote` and `experience/query` (promoted
+entries of one type and task class, newest first); without one those answer 404, and a run asking for the `shared`
+experience store is refused. `GET /v1/health` and `POST /v1/run` (registered code nodes) are the other routes.
+
+`--probe-tools` looks tools up on PATH. `NODE_SERVICE_MODEL_URL` (+ `NODE_SERVICE_MODEL_KEY`) gives `update_world_model`
+a model for `infer_beliefs`; without it no belief is inferred. Docker: `Dockerfile.node-service`, compose service
+`node-service` (in a plain `docker compose up`).
+
+Settings from the environment (a bad value stops the service at start):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NODE_SERVICE_SECRET` | none | the shared secret, at least 16 characters (`serve`) |
+| `NODE_SERVICE_RUN_LIMIT` | 1000 | harness runs kept besides the checkpointed ones, newest first |
+| `NODE_SERVICE_REQUEST_TIMEOUT_MS` | 120000 | a slower request is answered 504 (0 = no limit) |
+| `NODE_SERVICE_SHUTDOWN_GRACE_MS` | 15000 | how long SIGTERM waits for calls in progress |
+| `NODE_SERVICE_EXPERIENCE_STORE` | `file` | `file` (`<data>/experience/store.json`) or `postgres` (the experience tables at `DATABASE_URL`, which is then required; entries and weights written by runs are candidates until `experience/promote`) |
+
+Other limits: a request body of 1,000,000 bytes (413), a flow slice or `flow_state_update` of 700,000 bytes, run ids of 1 to
+128 characters (letters, digits and `. _ : @ -`), one call at a time per run.
 
 ## Rules
 

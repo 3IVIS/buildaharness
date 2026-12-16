@@ -8,8 +8,7 @@ what's allowed to happen next, evidence decides whether the result is
 accepted (see ADR-003, harness consolidation, for the 5-primitive
 model every layer here implements). Its pure-data constants (thresholds, the
 recovery-dependency table, `LAYER_TIER`) are generated from `spec/harness-core.json`
-(they were shared with the Python harness, deleted 2026-12-10) — see "Relationship to the Python harness" below. Since the
-HarnessRuntime rewrite it's also a real, resumable execution engine, not just
+(see "Shared constants" below). It is a real, resumable execution engine, not just
 a set of types.
 
 This package has **zero runtime/browser dependencies** (only `zod`). It runs
@@ -83,8 +82,7 @@ if (outcome.status === 'paused') {
 ```
 
 Live objects — `experienceStore`, `updateChannel`, `toolExecutors` — are never
-part of a checkpoint. Re-supply them to `resume()`, the same way Python's
-`state_store` expects a fresh `db_session_factory` after `load()`.
+part of a checkpoint. Re-supply them to `resume()`.
 
 `saveHarnessCheckpoint`/`loadHarnessCheckpoint`/`deleteHarnessCheckpoint` persist
 a checkpoint by `runId` against any object shaped like `{ get, set, delete }`
@@ -127,15 +125,6 @@ parallel-execution candidate — the resumed task executes serially. A
 same-process pause/resume never hits this, since the concurrent-task
 candidate only exists within the run that already selected it.
 
-This suspend-point *contract* — propose, gate, then execute, with the
-option to pause between the two — is shared conceptually with Python's
-`loop.py` (both implement the same five-tier `resolve_control_state()` /
-`resolveControlState()` decision before any execution happens), but as of
-this writing the contract is not yet cross-referenced from `loop.py`'s own
-docs/ADR, and Python's loop has no equivalent mid-iteration yield — it is
-synchronous, not a resumable generator. Treat this section as the
-TypeScript-side suspend point specifically, not a claim of a mirrored
-Python suspend point.
 
 ## Cross-run learning (ExperienceStore)
 
@@ -152,6 +141,11 @@ inline. This package ships two:
 For an implementation that survives a page reload, see `DexieExperienceStore`
 in `@buildaharness/runtime`.
 
+A store may also implement the optional `recordStrategyAttempt(key, success)`: the harness tells it one recovery attempt and its
+outcome before the weight that follows. A store that keeps counts (the node service's Postgres store does) adds the attempt and
+computes the rate as successes over attempts, and then ignores that `setStrategyWeight`; a store without the method only sees the
+weight.
+
 ## No word-list checks
 
 The harness holds no keyword, substring, regex or token-overlap check over natural-language text. The twelve it
@@ -167,7 +161,7 @@ with their `HARNESS_LEXICAL_*` switches. The decisions they made are made by the
 The 13 harness node types of the flow canvas (`gather_evidence`, `apply_tool_reliability`, `update_world_model`,
 `world_model`, `hypothesis_set`, `control_state`, `task_graph_node`, `verification_gate`, `recovery_node`,
 `evidence_store_node`, `experience_store_node`, `reviewer_pass`, `process_concept`) as TypeScript functions on a run's
-harness state, so a flow can be served without the Python harness:
+harness state: `@buildaharness/node-service` serves them, and `@buildaharness/runtime` runs them with `harnessNodes: 'execute'`.
 
 ```ts
 import { createCanvasRun, runCanvasNode, canvasActionGate } from '@buildaharness/harness'
@@ -177,7 +171,7 @@ const { flowStateUpdate } = await runCanvasNode('gather_evidence', run, { source
 const halt = canvasActionGate(run, 'call_model')        // null, or { reason: 'blocked_state', missing_info, current_task_summary }
 ```
 
-`runCanvasNode(type, run, config, flowState, options)` does what the generated Python function of that node does: it
+`runCanvasNode(type, run, config, flowState, options)` does what the Python function the compiler once generated for that node did: it
 seeds the world model from `flowState.world_model_state` on turn 2+, runs the node, applies the result to the run (the
 resolved control state, a pending reviewer verdict, reopened tasks, the seeded process concept) and returns what the
 node adds to the flow state. It throws where the Python code raises. The model call of
@@ -221,8 +215,10 @@ a structural check enforces that it is non-empty exactly when `has_critical_fail
   `checkAbstractionAlignment`, `AbstractionContext`, `updateSuccessCriteria`, `revalidateTaskGraph`, `OutputValidationOptions`,
   `makePreferenceExtractor`, `PreferenceSignal`, `ReliabilityLevel`, `makeMultiSourceReducer`, `BranchConfig`. The checks were off by default;
   anything that switched them on now gets only the structural and model-judged paths.
-- Added: the harness canvas nodes and their run state (`runCanvasNode`, `createCanvasRun`, `serializeCanvasRun`, `deserializeCanvasRun`, ...),
-  process helpers (`listProcesses`, `loadProcess`, `getCurrentStep`, `completeStep`) and the harness state wire schema.
+- Added: the harness canvas nodes and their run state (`runCanvasNode`, `canvasActionGate`, `createCanvasRun`, `serializeCanvasRun`, `deserializeCanvasRun`, ...),
+  the process helpers (`listProcesses`, `loadProcess`, `getCurrentStep`, `completeStep`) and the optional `ExperienceStore.recordStrategyAttempt`.
+  The harness state wire schema (`src/harness-state-wire.ts`, the format of a stored run that the node service serves) is not an export of the package:
+  `packages/harness/scripts/gen-harness-state.mts` turns it into `adapter/harness_state_schema.json`.
 
 ## Package structure
 

@@ -1,6 +1,7 @@
-# Where nodes live
+# @buildaharness/nodes
 
-**Proposed:** shared nodes live in their own package, `@buildaharness/nodes`, in this folder.
+The contract, registry, manifest, flow builder and test kit for registered nodes. Not published (`private`). Shared nodes live
+in their own package, in this folder.
 
 ```
 spec < harness < runtime < nodes < aielia < chat-ui
@@ -27,6 +28,11 @@ What goes where:
 Rules for code here: no `node:*` and no DOM imports (it runs in the browser bundle); platform services arrive as
 arguments; nothing from `aielia` or `chat-ui`.
 
+What it exports: `defineNode`, `NodeError`, `createRegistry`, `buildManifest`, `validateFlow`, `createNodeHost`, `flowBuilder`,
+`runTraced`, `renderPrompt`, `resolveSettings`, `parts` and `buildPartsManifest`, the contract types, and `registry`, the nodes that
+ship. That is one example node, `example.greet`; `manifest.json` describes it (`npm run gen:manifest -w packages/nodes`).
+`@buildaharness/nodes/testkit` has `scriptedModel`, `fakePorts`, `runNode`, `record` and `replay`.
+
 ## In exported flows
 
 A code node that declares support for a target is exported as a call to the node service
@@ -36,8 +42,11 @@ that, so the node's own code must do the same. A model node on its own is not ex
 
 ## Part descriptions
 
-`src/parts/` describes every shared part of `@buildaharness/runtime` and `@buildaharness/app-node` as data
+`src/parts/` describes every shared part of `@buildaharness/runtime` (and its entry points) and `@buildaharness/app-node` as data
 (`PartDescription`, `src/parts/types.ts`); `parts.json` is the manifest the canvas and a generator read
 (`npm run gen:parts -w packages/nodes`). `test/parts.test.ts` fails when a shared export has no description, when a
 description names an export, input, output field, status, error, heading or test that does not exist, or when
-`parts.json` is stale. Support is `missing` for every framework until a test file that names the part runs it there.
+`parts.json` is stale. Support is `missing` for every framework until a test file that names the part runs it there. Today `parts.json` holds 296 parts
+(290 code and 6 model parts; 234 from the runtime root, 42 from its `/mail`, `/web`, `/tool-server`, `/tool-args`, `/app` and testkit entry
+points, 20 from app-node); four are `partial` in all four frameworks (`parts.documents`, `parts.file_move`, `parts.judge_batch`,
+`parts.report_file`) and the rest are `missing`.
