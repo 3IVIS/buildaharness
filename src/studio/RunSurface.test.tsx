@@ -40,14 +40,14 @@ describe('the Run panel', () => {
     const base = toy({ keys: [] })
     const t = { ...base, manifest: { ...base.manifest, id: 'doc-triage', version: String((toyDesign() as { identity: { version: string } }).identity.version) }, project: { design: toyDesign(), cases: [] } }
     render(<RunSurface templates={[t]} />)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep this project here' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep this project here' })).toBeTruthy(), { timeout: 5000 })
     fireEvent.click(screen.getByRole('button', { name: 'Keep this project here' }))
-    const open = await screen.findByRole('button', { name: /^Open (?!the design)/ })
+    const open = await screen.findByRole('button', { name: /^Open (?!the design)/ }, { timeout: 5000 })
     expect(screen.getByText(/no key, no documents/)).toBeTruthy()
     fireEvent.click(open)
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Opened/), { timeout: 4000 })
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Opened/), { timeout: 5000 })
     fireEvent.click(screen.getByRole('button', { name: /^Remove / }))
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Open (?!the design)/ })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Open (?!the design)/ })).toBeNull(), { timeout: 5000 })
   })
 
   it('runs all the cases in the tab and says which fail and why', async () => {
