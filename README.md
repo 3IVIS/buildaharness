@@ -270,6 +270,10 @@ npm install && npm run dev        # canvas → localhost:3000
 cd adapter && python main.py      # adapter → localhost:8000
 ```
 
+Flows with harness nodes also need the node service (`NODE_SERVICE_URL` and `NODE_SERVICE_SECRET` on the adapter), and
+`/memory/*` needs the memory service (`MEMORY_SERVICE_URL` and `MEMORY_SERVICE_KEY`): see
+[docs/node-service-harness-api.md](docs/node-service-harness-api.md) and [docs/deployment.md](docs/deployment.md).
+
 </details>
 
 <details>
@@ -337,12 +341,13 @@ Full props reference: [`packages/canvas/README.md`](packages/canvas/README.md)
 | [docs/nodes.md](docs/nodes.md) | The 29-node palette + schema-sync mechanics |
 | [docs/flowspec.md](docs/flowspec.md) | FlowSpec v1.0.0 — all 29 node types, edges, fields |
 | [docs/architecture.md](docs/architecture.md) | System design, service interactions, data flows — the 11 layers as implementations of 5 primitives (State, Evidence, Policy, Effect, Recovery) |
-| [docs/api.md](docs/api.md) | REST API reference — compile, execute, deploy, HITL resume |
+| [docs/api.md](docs/api.md) | REST API reference — compile, execute, deploy, HITL resume, memory |
+| [docs/node-service-harness-api.md](docs/node-service-harness-api.md) | The node service that runs harness nodes for compiled flows |
 | [docs/llm-setup.md](docs/llm-setup.md) | LLM provider setup — OpenAI, Anthropic, Ollama, custom |
 | [docs/qdrant.md](docs/qdrant.md) | Qdrant vector store — seeding, collections, production |
 | [docs/env-vars.md](docs/env-vars.md) | All environment variables across all services |
 | [docs/collab.md](docs/collab.md) | Real-time collaboration — Yjs setup and internals |
-| [docs/deployment.md](docs/deployment.md) | Docker, Helm, SSO/OIDC |
+| [docs/deployment.md](docs/deployment.md) | Docker, Helm, node and memory services, SSO/OIDC |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Common startup errors |
 | [docs/threat-model.md](docs/threat-model.md) | The assistant's trust boundaries + accepted non-goals |
 | [SECURITY.md](SECURITY.md) | Supported versions + how to report a vulnerability |

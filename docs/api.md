@@ -84,7 +84,7 @@ GET  /run/concepts                       List all registered process concepts
 }
 ```
 
-The `state` dict is shallow-merged over the stored state: top-level keys provided replace their current value, absent keys are retained. Returns `{ "job_id": "...", "saved": true }`. The first write marks the job as a harness run.
+The `state` dict is shallow-merged over the stored state: top-level keys provided replace their current value, absent keys are retained. The merged result is validated against `adapter/harness_state_schema.json` (generated from `packages/harness/src/harness-state-wire.ts`); a violation answers **422** with the first ten errors and nothing is stored. Returns `{ "job_id": "...", "saved": true }`. The first write marks the job as a harness run.
 
 #### `POST /run/{job_id}/escalation/respond` body
 
@@ -104,7 +104,8 @@ The Mastra runner sidecar also calls three bridge routes that are not part of th
 ```json
 {
   "spec":   { ... },             // FlowSpec (v1.0.0 — includes optional harness_meta block)
-  "inputs": { ... }              // optional initial state, merged over the schema defaults
+  "inputs": { ... },             // optional initial state, merged over the schema defaults
+  "harness_nodes": "service"     // optional; the only value, see POST /compile
 }
 ```
 
@@ -164,7 +165,9 @@ GET  /health                (public) {status, adapter, version, langfuse}
 |---|---|---|
 | `runtime` | `langgraph` · `crewai` · `mastra` · `microsoft_agent_framework` | `runtime_hints.preferred_adapter` or `langgraph` |
 
-Body: `{ "spec": { ... } }`. Response: `{ "runtime": "...", "code": "...", "warnings": ["..."] }`. Returns 422 when the spec requires a capability the target runtime's adapter lacks entirely (see `adapter/capability_manifest.py`); a partially supported capability compiles with a warning.
+Body: `{ "spec": { ... }, "harness_nodes": "service" }`; `harness_nodes` is optional and `"service"` is its only value (unset means the same; the retired `"local"` is refused with a message saying so). Response: `{ "runtime": "...", "code": "...", "warnings": ["..."] }`.
+
+For `langgraph`, `crewai` and `microsoft_agent_framework`, each harness canvas node of the flow runs in the node service ([node-service-harness-api.md](node-service-harness-api.md)). Such a flow fails to compile (422) with a message naming `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET` unless both are set on the adapter. When it compiles, `warnings` ends with a note that the generated code imports `buildaharness_harness_client` (`packages/compiler/python/buildaharness_harness_client.py`, to be placed next to the code) and needs those two variables when it runs. The `mastra` target takes no `harness_nodes` option: Mastra runs its harness in TypeScript. Returns 422 when the spec requires a capability the target runtime's adapter lacks entirely (see `adapter/capability_manifest.py`); a partially supported capability compiles with a warning.
 
 ## Deploy
 
@@ -221,7 +224,7 @@ POST /marketplace/{slug}/install Install → {node_spec, tool_def}
 
 ## Agent memory
 
-Org- and user-scoped agent memory (the Python twin of Aielia's memory; store, write gate, audit and budgeted render only). All routes require a bearer token; the memory owner is `<org_id>:<user_id>`.
+Org- and user-scoped agent memory (the fact-memory parts that Aielia's memory is built on: store, write gate, audit and budgeted render). All routes require a bearer token; the memory owner is `<org_id>:<user_id>`.
 
 ```
 GET    /memory/facts                    Durable + session facts, merged (optional ?project=)
@@ -245,7 +248,7 @@ POST   /memory/off | /memory/on         The memory off switch
 - `MEMORY_SERVICE_KEY` missing: every `/memory/*` request answers **503** `memory service is not configured (MEMORY_SERVICE_KEY)`, and the adapter logs an ERROR line at start. The rest of the API is not affected, so a deployment that does not use memory still starts.
 - `MEMORY_SERVICE_URL` defaults to `http://127.0.0.1:8010` (`docker compose` sets `http://memory-service:8010`). A service that is not running answers **502** `memory service unavailable`.
 - `MEMORY_BACKEND` is no longer read. The Python implementation (`harness.agent_memory`, the `python` and `auto` fallback of 2026-12-09) was deleted that day; a value of `python` or `ts` only logs a warning that it is ignored.
-- The twelve routes are not listed in `/openapi.json` (they are forwarded, not declared).
+- The thirteen routes are not listed in `/openapi.json` (they are forwarded, not declared).
 
 **Three behaviours differ from the deleted Python implementation, accepted by the owner on 2026-12-09** (the `divergence_*` cases in `spec/memory-rest-cases.json`): a cross-turn writer's keyed candidate replaces the live fact with that key; a whitespace-only `key` is dropped; a keyed candidate that lands in session memory does not retire a durable fact. Facts written by the Python implementation read unchanged (proved both ways on Postgres 16 before it was deleted).
 

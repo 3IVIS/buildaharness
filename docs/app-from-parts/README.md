@@ -107,7 +107,7 @@ npx buildaharness-generate note-check.app.json --out ../note-check
 cd ../note-check && npm install && npm test
 ```
 
-The generated project's libraries (`@buildaharness/runtime` 0.4 and `@buildaharness/app-node` 0.2) come from the npm registry, so `npm install` needs no overrides or packed files. The chat sections (tool loop, memory, turn, commands, features, held actions) need runtime 0.4.0 or later, which is what the generator writes.
+The generated project's libraries (`@buildaharness/runtime` 0.5 and `@buildaharness/app-node` 0.3, the ranges in `packages/app-generator/src/version.ts`) come from the npm registry, so `npm install` needs no overrides or packed files. The chat sections (tool loop, memory, turn, commands, features, held actions) need runtime 0.4.0 or later, which is what the generator writes.
 
 Run it (it needs a real model key; the tests need none):
 

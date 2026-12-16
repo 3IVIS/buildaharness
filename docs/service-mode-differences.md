@@ -10,6 +10,10 @@
 > **Later the same day (batches D-C and D-F): the rest of the Python harness is deleted too** (all 43 other modules, 12,683
 > lines, and their tests), with the private planner; only `langfuse_tracing.py` is left. The "still needs the package"
 > lists below (`ABSENT_NEEDS_HARNESS`, D12) are empty now.
+>
+> **History only.** Everything below this note, including the present-tense text, the commands and the environment variables,
+> describes 2026-12-09 and earlier; for how it works now read [node-service-harness-api.md](node-service-harness-api.md) and
+> [deployment.md](deployment.md).
 
 Proof 2 of the Python to TypeScript conversion (`plans/buildaharness_app_design_plan.md`, "Python to TypeScript: replacement
 work"). Service mode is the compiler mode `harnessNodes: 'service'` (adapter: `harness_nodes: service` in a request, or

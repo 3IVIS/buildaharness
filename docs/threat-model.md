@@ -111,9 +111,9 @@ hostname and refuses private, loopback, link-local, carrier-grade-NAT, multicast
 and cloud-metadata addresses, including IPv4-mapped/NAT64 IPv6 forms. Every
 redirect hop is re-checked (a public URL that 302s to `169.254.169.254` or
 `127.0.0.1` is refused mid-fetch), redirects are capped, and the body size,
-content type and total time are bounded. The desktop HTTP plugin is told not to
-follow redirects itself (`maxRedirections: 0`) so it cannot skip the per-hop
-check. The same code runs in the assistant, the claude-cli MCP server and
+content type and total time are bounded. On the desktop the page asks Rust's `http_request`
+for each hop with `maxRedirections: 0`, so the redirect is handed back and cannot skip the
+per-hop check (boundary 10). The same code runs in the assistant, the claude-cli MCP server and
 `@buildaharness/proxy`'s `/web/fetch`.
 
 In Node (CLI, MCP server, self-hosted proxy) the connection goes only to an

@@ -14,7 +14,7 @@ npm test
 npm run test:aielia      # also test:canvas, test:runtime, test:react, test:harness, test:chat-ui
 npm test --workspace=packages/proxy
 
-# Adapter — full suite (1764 tests, SQLite in-memory, no server needed)
+# Adapter — full suite (2035 tests, SQLite in-memory, no stack needed)
 pytest adapter/tests/ -v
 
 # Adapter — what is left of the harness files (FlowSpec migration, harness-state and escalation endpoints, compile switches)
@@ -32,7 +32,7 @@ No running stack is required for any of the above. The adapter tests use an in-m
 
 ## Adapter — integration tests (`adapter/tests/`)
 
-1764 tests across `adapter/tests/` in total (the harness suites below account for 1018 of them, agent memory for about 210). All run without Docker, Postgres, or real LLM keys. The tables below list the main files rather than every one; per-file counts are from `pytest --collect-only`.
+2035 tests across `adapter/tests/` in total (the count in [`stats.md`](./stats.md)). All run without Docker, Postgres, or real LLM keys. Some start a real `packages/node-service` or `packages/memory-service` process and need their builds (`npm run build -w packages/node-service`, `-w packages/memory-service`; `npm ci` builds the compiler): without a build they skip with the reason, or fail under `REQUIRE_NODE_SERVICE=1` / `MEMORY_PROXY_REQUIRED=1`. The tables below list the main files rather than every one; per-file counts are from `pytest --collect-only`.
 
 ### API and infrastructure tests
 
@@ -67,7 +67,9 @@ No running stack is required for any of the above. The adapter tests use an in-m
 
 | File | Tests | What it covers |
 |---|---|---|
-| `test_maf_adapter.py` | 42 | MS Agent Framework adapter — all node types (14 execution + 13 harness), `agent_debate → AgentGroupChat`, `agent_role → ChatCompletionAgent`, `hitl_breakpoint → _HitlPause`, `parallel_fork/join → asyncio.gather`, condition routing, `POST /compile?runtime=microsoft_agent_framework`, HITL resume, `NODE_SUPPORT_MATRIX` |
+| `test_maf_adapter.py` | 43 | MS Agent Framework adapter — the node types (execution and harness), `agent_debate → AgentGroupChat`, `agent_role → ChatCompletionAgent`, `hitl_breakpoint → _HitlPause`, `parallel_fork/join → asyncio.gather`, condition routing, `POST /compile?runtime=microsoft_agent_framework`, HITL resume, `NODE_SUPPORT_MATRIX` |
+| `test_memory_proxy.py`, `test_memory_proxy_api.py`, `test_memory_rest_cases.py` | 63 + 20 + 1 | The `/memory/*` proxy to `packages/memory-service`: header and query forwarding, 503 without `MEMORY_SERVICE_KEY`, 502 when the service is down, and the language-neutral REST cases (`spec/memory-rest-cases.json`) run through a real service |
+| `test_generated_harness_export_service.py` | 187 | Harness nodes of the LangGraph, MAF and CrewAI exports run against a real node service |
 | `test_mastra_runner.py` | 11 | Mastra sidecar integration — `/runtimes` reports mastra executable, `POST /run?runtime=mastra` creates a job, background task drives job to `done`/`error`, sidecar-unreachable error path |
 
 | `test_export_golden.py` | 181 | The code each adapter generates for every baseline flow, saved as golden files |
@@ -112,7 +114,7 @@ or why the behaviour was retired (`retire`). The harness files `adapter/tests` s
 | `test_harness_state_schema.py` | The schema-backed harness-state layer (`adapter/harness_state_layer.py`): a TypeScript `HarnessRunState.toJSON()` round trip, which documents are accepted or rejected, `validateAskResponse` semantics |
 | `test_harness_q3_ask_question.py` | `POST /run/{id}/escalation/respond` with batched questions |
 | `test_harness_integration_{LG,CR,MA,MAF}.py` | Each adapter compiles a harness flow against the node service (client preamble, node functions, non-harness path unaffected) |
-| `test_harness_service_{mode,process,resume,auto}.py`, `test_service_mode_ledger.py` | Service mode: the client, process helpers, resume, the compile switch |
+| `test_harness_service_{mode,process,resume,auto}.py`, `test_service_mode_ledger.py`, `test_compile_service_note.py` | Service mode, the only mode: the client, process helpers, resume, the compile switch (`local` refused), the node service's operating knobs (SIGTERM, run limit, request log, health) against a real service process, and the client-module note in `/compile` warnings |
 
 There is no performance benchmark any more (`benchmark_harness.py` was retired with `loop.py`).
 
@@ -124,7 +126,7 @@ Run with `npm test` (Vitest). The root run aggregates `src/` and every `packages
 
 | File | What it covers |
 |---|---|
-| `src/spec/schema.test.ts` | `parseFlowSpec` / `assertFlowSpec` round-trips · all 14 node types · edge types · `validateCrossRefs` · invalid spec rejection · all example flows pass validation |
+| `src/spec/schema.test.ts` | `parseFlowSpec` / `assertFlowSpec` round-trips · the node types · edge types · `validateCrossRefs` · invalid spec rejection · all example flows pass validation |
 | `packages/canvas/src/store/create.test.ts` | `createCanvasStore` isolation · `onSpecChange` subscription · `loadFlow → exportSpec` round-trip · undo/redo · multiple simultaneous instances don't share state |
 
 ---

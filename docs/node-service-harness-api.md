@@ -2,9 +2,10 @@
 
 The node service (`packages/node-service`) runs the thirteen harness canvas nodes (`gather_evidence` to
 `process_concept`) and the harness action gate for compiled flows, in TypeScript, on a per-run state that it keeps itself.
-This is the contract that the compiler mode `harnessBackend: 'node-service'` and its Python client (`buildaharness_nodes.py`)
-are written against. The behaviour of each node is that of the Python text the compiler writes for it today; 116 cases
-captured from running that text are replayed through this API (`src/harness-differential.test.ts`).
+This is the contract that the compiler's `harnessNodes: 'service'` (the only mode; `POST /compile` takes `harness_nodes`) and its
+Python client (`packages/compiler/python/buildaharness_harness_client.py`) are written against. The behaviour of each node is
+that of the Python implementation that was deleted on 2026-12-10 (the "Python" in this page names that implementation);
+116 cases captured from running it are replayed through this API (`src/harness-differential.test.ts`).
 
 Protocol version: **1** (the same as `POST /v1/run`). Everything is JSON over HTTP.
 
@@ -255,7 +256,7 @@ nothing is done. It is asked in two ways, and both give the same answer:
 
 A halt is a **200**, not an error. The client turns it into what Python raises: `EscalationHalt(SurfaceBlocker(
 reason=halt.reason, missing_info=halt.missing_info, current_task_summary=halt.current_task_summary))`, and does not run its own
-node. (`buildaharness_nodes.py` has no such exception yet: H3 adds it.)
+node. (`buildaharness_harness_client` does this: it raises its own `EscalationHalt` and `SurfaceBlocker`, or the ones of the `harness` package when that is importable.)
 
 ## `POST /v1/harness/process`
 
@@ -319,7 +320,7 @@ adapter does, from the job's trace); it sends nothing, and never fails, when the
   may have any number of workers (each call carries the run id and is ordered by the service). `POST /v1/run` nodes with
   storage have the same single-process rule.
 
-## What the client (H3) needs to do
+## What a client needs to do (`buildaharness_harness_client` does all of it)
 
 1. One `run_id` per flow run, stable across resume (LangGraph: keep it in the flow state; CrewAI and MAF: `HARNESS_RUN_ID`
    or the id the host passes). Send `experience_store` and `checkpointed` on the first call.
