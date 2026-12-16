@@ -4,15 +4,37 @@
  * in the trace. Nothing is sent anywhere except the model call to the provider the person chose.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { createRunController, type RunController, type RunTemplate } from './run-controller'
+import { createRunController, type CaseResult, type RunController, type RunTemplate } from './run-controller'
 import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
 import { shippedTemplates } from './templates'
+import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
 function useController(template: RunTemplate): RunController {
   const controller = useMemo(() => createRunController(template), [template])
   useEffect(() => void controller.init(), [controller])
   return controller
+}
+
+function Cases({ template }: { template: RunTemplate }) {
+  const [results, setResults] = useState<CaseResult[] | undefined>()
+  const [running, setRunning] = useState(false)
+  const cases = template.project?.cases ?? []
+  if (!template.runCases || cases.length === 0) return null
+  const run = (): void => {
+    setRunning(true)
+    template.runCases!(cases).then(setResults, (e: unknown) => setResults([{ name: 'the cases', ok: false, problems: [e instanceof Error ? e.message : String(e)] }])).finally(() => setRunning(false))
+  }
+  const failed = results?.filter((r) => !r.ok).length ?? 0
+  return (
+    <section aria-label="Cases">
+      <h2>Cases</h2>
+      <p className="run-note">Each case is a short scripted run of this app with a pretend model, so it costs nothing and needs no key. It checks the app does what its design says.</p>
+      <button className="btn" disabled={running} onClick={run}>Run all cases ({cases.length})</button>
+      {results && <p role="status">{failed === 0 ? `All ${results.length} cases pass.` : `${failed} of ${results.length} cases fail.`}</p>}
+      {results && <ul>{results.map((r) => <li key={r.name} className={r.ok ? undefined : 'run-bad'}>{r.ok ? 'passes' : 'fails'}: {r.name}{r.problems.map((p) => <div key={p}><small>{p}</small></div>)}</li>)}</ul>}
+    </section>
+  )
 }
 
 function save(name: string, bytes: Uint8Array | string, type: string): void {
@@ -33,7 +55,36 @@ function download(files: { path: string; text: string }[]): void {
   URL.revokeObjectURL(a.href)
 }
 
-export function Run({ template, settings, onOpen }: { template: RunTemplate; settings?: Parameters<RunController['applyProjectSettings']>[0]; onOpen?: (file: File) => void }) {
+function Saved({ store, bytes, onOpen }: { store: ProjectStore; bytes: () => { ok: true; bytes: Uint8Array; fileName: string } | { ok: false; message: string }; onOpen: (bytes: Uint8Array) => void }) {
+  const [rows, setRows] = useState<StoredProject[]>([])
+  const [problem, setProblem] = useState<string | undefined>()
+  const refresh = (): void => void store.list().then(setRows)
+  useEffect(refresh, [store])
+  const keep = (): void => {
+    const r = bytes()
+    if (!r.ok) return setProblem(r.message)
+    store.put(r.fileName.replace(/\.bah$/, ''), r.bytes).then(() => { setProblem(undefined); refresh() }, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)))
+  }
+  return (
+    <section aria-label="Kept in this browser">
+      <h2>Kept in this browser</h2>
+      {problem && <p role="alert" className="run-bad">{problem}</p>}
+      <button className="btn" onClick={keep}>Keep this project here</button>
+      <p className="run-note">{store.persistent ? 'Only the design, cases, provider and cap are kept: no key, no documents. Clearing site data removes them.' : 'This browser blocks storage, so projects cannot be kept here. Export the project as a file instead.'}</p>
+      <ul>
+        {rows.map((r) => (
+          <li key={r.name}>
+            {r.name} <small>{r.savedAt.slice(0, 10)}, {r.size} bytes</small>{' '}
+            <button className="btn" onClick={() => void store.get(r.name).then((b) => b && onOpen(b))}>Open {r.name}</button>
+            <button className="btn" aria-label={`Remove ${r.name}`} onClick={() => void store.remove(r.name).then(refresh)}>Remove</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export function Run({ template, settings, onOpen, store, onOpenBytes }: { template: RunTemplate; settings?: Parameters<RunController['applyProjectSettings']>[0]; onOpen?: (file: File) => void; store?: ProjectStore; onOpenBytes?: (bytes: Uint8Array) => void }) {
   const c = useController(template)
   useEffect(() => { if (settings) void c.init().then(() => c.applyProjectSettings(settings)) }, [c, settings])
   const state = useSyncExternalStore(c.subscribe, c.state)
@@ -122,6 +173,10 @@ export function Run({ template, settings, onOpen }: { template: RunTemplate; set
         <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) save(r.fileName, r.bytes, 'application/zip'); else alert(r.message) }}>Export the project (.bah)</button>
       </section>
 
+      <Cases template={template} />
+
+      {store && onOpenBytes && <Saved store={store} bytes={() => c.exportProject()} onOpen={onOpenBytes} />}
+
       {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre>{state.result.join('\n')}</pre></section>}
 
       <section aria-label="Trace">
@@ -137,21 +192,22 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
   const templates = useMemo(() => given ?? shippedTemplates(), [given])
   const [opened, setOpened] = useState<{ template: RunTemplate; settings: Parameters<RunController['applyProjectSettings']>[0] } | undefined>()
   const [note, setNote] = useState<string | undefined>()
+  const [store, setStore] = useState<ProjectStore | undefined>()
+  useEffect(() => { void openProjectStore().then(setStore, () => setStore(undefined)) }, [])
   const template = opened?.template ?? templates.find((t) => t.id === id) ?? templates[0]
   if (!template) return <main className="run"><p>No template was built into this copy of the Studio. Run <code>node scripts/build-templates.mjs</code>, then build again.</p></main>
-  const open = (file: File): void => {
-    void file.arrayBuffer().then((buf) => {
-      const r = openProject(new Uint8Array(buf), templates)
-      if (r.kind === 'template') {
-        setOpened({ template: r.template, settings: r.settings })
-        setNote(`Opened "${r.name}".`)
-      } else setNote(r.message)
-    })
+  const openBytes = (bytes: Uint8Array): void => {
+    const r = openProject(bytes, templates)
+    if (r.kind === 'template') {
+      setOpened({ template: r.template, settings: r.settings })
+      setNote(`Opened "${r.name}".`)
+    } else setNote(r.message)
   }
+  const open = (file: File): void => void file.arrayBuffer().then((buf) => openBytes(new Uint8Array(buf)))
   return (
     <>
       {note && <p role="status" className="run run-note" style={{ minHeight: 0, paddingBottom: 0 }}>{note}</p>}
-      <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} />
+      <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} store={store} onOpenBytes={openBytes} />
     </>
   )
 }

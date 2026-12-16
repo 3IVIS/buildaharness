@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Run, RunSurface } from './RunSurface'
-import { toy } from './run-fixture'
+import { toy, toyDesign } from './run-fixture'
 
 afterEach(cleanup)
 
@@ -34,5 +34,29 @@ describe('the Run panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use for this tab' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Forget the key' })).toBeTruthy())
     expect(document.body.innerHTML).not.toContain('sk-secret-xyz')
+  })
+
+  it('keeps a project in this browser, lists it, opens it again and removes it', async () => {
+    const base = toy({ keys: [] })
+    const t = { ...base, manifest: { ...base.manifest, id: 'doc-triage', version: String((toyDesign() as { identity: { version: string } }).identity.version) }, project: { design: toyDesign(), cases: [] } }
+    render(<RunSurface templates={[t]} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep this project here' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Keep this project here' }))
+    const open = await screen.findByRole('button', { name: /^Open (?!the design)/ })
+    expect(screen.getByText(/no key, no documents/)).toBeTruthy()
+    fireEvent.click(open)
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Opened/), { timeout: 4000 })
+    fireEvent.click(screen.getByRole('button', { name: /^Remove / }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Open (?!the design)/ })).toBeNull())
+  })
+
+  it('runs all the cases in the tab and says which fail and why', async () => {
+    const base = toy({ keys: [] })
+    const t = { ...base, project: { design: toyDesign(), cases: [{ name: 'a.json', text: '{}' }, { name: 'b.json', text: '{}' }] }, runCases: async () => [{ name: 'a.json', ok: true, problems: [] }, { name: 'b.json', ok: false, problems: ['records[x]: expected 1, got 2'] }] }
+    render(<Run template={t} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Run all cases (2)' }))
+    await waitFor(() => expect(screen.getByText('1 of 2 cases fail.')).toBeTruthy())
+    expect(screen.getByText('records[x]: expected 1, got 2')).toBeTruthy()
+    expect(screen.getByText(/passes: a\.json/)).toBeTruthy()
   })
 })

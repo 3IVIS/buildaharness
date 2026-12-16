@@ -39,7 +39,9 @@ describe('--target', () => {
     for (const p of ['src/core.ts', 'src/browser.ts', 'test/browser.test.ts', 'src/ports.ts', 'src/app.ts']) expect(browser.has(p), p).toBe(true)
     for (const p of [...node.keys(), ...browser.keys()]) expect(both.has(p), p).toBe(true)
     // what a page imports reaches no Node module and not app-node, in any design
-    for (const entry of ['src/core.ts', 'src/browser.ts']) {
+    const hasCases = browser.has('src/browser-cases.ts')
+    expect(hasCases).toBe(browser.has('src/case-target.ts'))
+    for (const entry of ['src/core.ts', 'src/browser.ts', ...(hasCases ? ['src/browser-cases.ts'] : [])]) {
       for (const file of closure(browser, entry)) {
         expect(browser.get(file), file).not.toMatch(/from ['"]node:|@buildaharness\/app-node/)
       }

@@ -2319,3 +2319,9 @@ html, body, #root {
 .run-warn, .run-warn li { color: #facc15; }
 .run-bad { color: #f87171; }
 .run-good { color: var(--green); }
+
+/* the view navigation over the Run and Design views */
+.studio-nav { display: flex; gap: 16px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--border, #ddd); background: var(--bg-base, #fff); }
+.studio-nav__brand { margin-right: 8px; }
+.studio-nav__link { color: inherit; text-decoration: none; padding: 4px 2px; border-bottom: 2px solid transparent; }
+.studio-nav__link--on { border-bottom-color: currentColor; font-weight: 600; }

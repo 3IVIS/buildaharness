@@ -69,15 +69,15 @@ export function browserFile(m: Model, header: string): string {
 }
 
 /** Holds the browser entry to what it promises: no Node in what a page imports, and an app that comes up. */
-export function browserTestFile(m: Model, header: string): string {
+export function browserTestFile(m: Model, header: string, hasCases = false): string {
   const folders = [...m.ports.values()].map((p) => p.name)
   return `${header}
 
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { createBrowserApp } from '../src/browser.js'
+import { createBrowserApp } from '../src/browser.js'${hasCases ? "\nimport { runCases } from '../src/browser-cases.js'" : ''}
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../src')
 
@@ -91,8 +91,8 @@ function closure(entry: string, seen = new Set<string>()): Set<string> {
 }
 
 describe('the browser entry', () => {
-  it('imports nothing that needs Node: no node: module and no @buildaharness/app-node, in core.ts or browser.ts', () => {
-    for (const entry of ['core.ts', 'browser.ts']) {
+  it('imports nothing that needs Node: no node: module and no @buildaharness/app-node, in core.ts, browser.ts or browser-cases.ts', () => {
+    for (const entry of ${JSON.stringify(hasCases ? ['core.ts', 'browser.ts', 'browser-cases.ts'] : ['core.ts', 'browser.ts'])}) {
       for (const file of closure(resolve(SRC, entry))) {
         const text = readFileSync(file, 'utf8')
         expect(text, file).not.toMatch(/from ['"]node:/)
@@ -118,7 +118,15 @@ describe('the browser entry', () => {
     const { app, folders } = await createBrowserApp({ fs, settings: { getSetting: async () => undefined, setSetting: async () => undefined } })
     expect(Object.keys(folders)).toEqual(${JSON.stringify(folders)})
     expect(app.session.describe().actions.length).toBeGreaterThan(0)
-  })
+  })${hasCases ? `
+
+  it('runs the cases of the design the way a page does, and they all pass', async () => {
+    const dir = resolve(SRC, '../cases')
+    const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((name) => ({ name, text: readFileSync(resolve(dir, name), 'utf8') }))
+    const results = await runCases(files)
+    expect(results.length).toBe(files.length)
+    expect(results.filter((r) => !r.ok)).toEqual([])
+  })` : ''}
 })
 `
 }

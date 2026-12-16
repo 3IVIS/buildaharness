@@ -7,6 +7,7 @@ const manifests = import.meta.glob('./templates-generated/*/manifest.json', { ea
 const browsers = import.meta.glob('./templates-generated/*/src/browser.ts') as Record<string, () => Promise<BrowserAppFactory>>
 const designs = import.meta.glob('./templates-generated/*/design.json', { eager: true, import: 'default' }) as Record<string, unknown>
 const caseLists = import.meta.glob('./templates-generated/*/cases.json', { eager: true, import: 'default' }) as Record<string, { name: string; text: string }[]>
+const caseRunners = import.meta.glob('./templates-generated/*/src/browser-cases.ts') as Record<string, () => Promise<{ runCases: NonNullable<RunTemplate['runCases']> }>>
 const renders = import.meta.glob('./templates-generated/*/src/render.ts') as Record<string, () => Promise<Record<string, unknown>>>
 
 const idOf = (path: string): string => path.split('/')[2] ?? ''
@@ -27,6 +28,7 @@ export function shippedTemplates(): RunTemplate[] {
         render = loadRender ? await loadRender() : undefined
         return load()
       },
+      runCases: caseRunners[`./templates-generated/${id}/src/browser-cases.ts`] ? async (files) => (await caseRunners[`./templates-generated/${id}/src/browser-cases.ts`]!()).runCases(files) : undefined,
       lines(action, result) {
         const f = render?.[`${actionFunctionName(action)}Lines`]
         return typeof f === 'function' ? (f(result) as string[]) : [JSON.stringify(result, null, 2)]

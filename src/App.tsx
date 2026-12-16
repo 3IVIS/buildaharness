@@ -16,6 +16,7 @@ import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
 import { DesignSurface }      from './design/DesignSurface'
 import { RunSurface }         from './studio/RunSurface'
+import { StudioNav }          from './studio/StudioNav'
 import { useCanvasStore }     from './store'
 import { useAuthStore }       from './store/auth'
 import { useRunPoller }       from './services/runPoller'
@@ -277,8 +278,8 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  if (hash === '#design') return <DesignSurface />
-  if (hash === '#run' || hash.startsWith('#run/')) return <RunSurface id={hash.slice('#run/'.length) || undefined} />
+  if (hash === '#design') return <><StudioNav current="design" /><DesignSurface /></>
+  if (hash === '#run' || hash.startsWith('#run/')) return <><StudioNav current="run" /><RunSurface id={hash.slice('#run/'.length) || undefined} /></>
   return <CanvasApp />
 }
 
