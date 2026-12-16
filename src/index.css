@@ -2327,3 +2327,4 @@ html, body, #root {
 .studio-nav__link--on { border-bottom-color: currentColor; font-weight: 600; }
 .run-templates { display: flex; gap: 16px; }
 .run-templates a[aria-current='page'] { font-weight: 600; text-decoration: none; }
+.run-code { max-height: 420px; overflow: auto; font-size: 12px; padding: 8px; border: 1px solid var(--border, #ddd); }

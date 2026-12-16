@@ -56,6 +56,27 @@ function Usage({ counter }: { counter: Metrics }) {
   )
 }
 
+function Code({ template }: { template: RunTemplate }) {
+  const [files, setFiles] = useState<{ path: string; text: string }[] | undefined>()
+  const [shown, setShown] = useState<string | undefined>()
+  if (!template.sources) return null
+  const load = (): void => void template.sources!().then((f) => { setFiles(f); setShown(f.find((x) => x.path === 'src/app.ts')?.path ?? f[0]?.path) })
+  const file = files?.find((f) => f.path === shown)
+  return (
+    <section aria-label="Code">
+      <h2>Code</h2>
+      <p className="run-note">The same project as code, read only: what this app is made of. Edit the design in the design view, and the code is generated again.</p>
+      {!files && <button className="btn" onClick={load}>Show the code</button>}
+      {files && (
+        <>
+          <label>File{' '}<select value={shown} onChange={(e) => setShown(e.target.value)}>{files.map((f) => <option key={f.path}>{f.path}</option>)}</select></label>
+          <pre aria-label="Source" className="run-code">{file?.text}</pre>
+        </>
+      )}
+    </section>
+  )
+}
+
 function save(name: string, bytes: Uint8Array | string, type: string): void {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type }))
@@ -195,6 +216,8 @@ export function Run({ template, settings, onOpen, store, onOpenBytes }: { templa
       </section>
 
       <Cases template={template} />
+
+      <Code template={template} />
 
       {store && onOpenBytes && <Saved store={store} template={template.id} bytes={() => c.exportProject()} onOpen={onOpenBytes} />}
 

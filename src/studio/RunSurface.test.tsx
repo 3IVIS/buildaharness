@@ -66,4 +66,14 @@ describe('the Run panel', () => {
     expect(box.checked).toBe(false)
     expect(screen.getByText(/Nothing is sent anywhere/)).toBeTruthy()
   })
+
+  it('shows the generated code of the app on request, read only', async () => {
+    const base = toy({ keys: [] })
+    render(<Run template={{ ...base, sources: async () => [{ path: 'src/app.ts', text: 'export const app = 1' }, { path: 'src/ports.ts', text: 'export const ports = 2' }] }} />)
+    expect(screen.queryByLabelText('Source')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the code' }))
+    await waitFor(() => expect(screen.getByLabelText('Source').textContent).toBe('export const app = 1'), { timeout: 5000 })
+    fireEvent.change(screen.getByLabelText('File'), { target: { value: 'src/ports.ts' } })
+    expect(screen.getByLabelText('Source').textContent).toBe('export const ports = 2')
+  })
 })
