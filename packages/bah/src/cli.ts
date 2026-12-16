@@ -2,15 +2,17 @@
 // bah <command> <project>: open, inspect and test a Build A Harness project on this machine.
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { doctor, formatChecks } from './doctor.js'
 import { describeProject } from './inspect.js'
 import { loadProject } from './load.js'
 import { runProjectApp } from './run-app.js'
 import { runProjectCases } from './run-cases.js'
 
-const USAGE = `bah <command> <project>
+const USAGE = `bah <command> [project]
 
 A project is a .bah file or an unpacked project folder.
 
+  doctor              whether this machine can run bah: Node.js, the bundler, the libraries, a writable temp folder, a model key (value never shown).
   inspect <project>   what the project is, what it asks first, and where it can run. Runs nothing.
   test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
   run <project> [app arguments]
@@ -23,6 +25,12 @@ Exit code: 0 done (and every case passes), 1 a case failed or the project cannot
 
 export async function main(argv: string[], write: (t: string) => void = (t) => void process.stdout.write(t), fail: (t: string) => void = (t) => void process.stderr.write(t)): Promise<number> {
   const [command, path] = argv
+  if (command === 'doctor' && argv.length === 1) {
+    const checks = await doctor()
+    write(`${formatChecks(checks)}\n`)
+    // a missing model key is advice, not a fault: only a check that blocks bah itself fails the command
+    return checks.filter((c) => c.name !== 'Model key').every((c) => c.ok) ? 0 : 1
+  }
   if (!command || command === '-h' || command === '--help') {
     write(`${USAGE}\n`)
     return command ? 0 : 2

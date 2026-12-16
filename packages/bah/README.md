@@ -14,4 +14,6 @@ A project is a `.bah` file or an unpacked project folder (see `@buildaharness/pr
 
 `bah run` bundles the generated command line (the node target) the same way and starts it with your arguments, so what you see is the app's own help, prompts and exit codes.
 
-Not yet: the key from the OS keychain, `bah doctor`, `bah open`, the installer. See `plans/buildaharness_platform_plan.md`, section 15.
+`bah doctor [no project]` checks this machine and never shows a key.
+
+Not yet: the key from the OS keychain, `bah open`, the installer. See `plans/buildaharness_platform_plan.md`, section 15.

@@ -20,9 +20,24 @@ async function run(...argv: string[]) {
 
 describe.skipIf(!existsSync(DESIGN))('bah', () => {
   it('says how to use it, and refuses what it does not know', async () => {
-    expect((await run('--help')).out).toContain('bah <command> <project>')
+    expect((await run('--help')).out).toContain('bah <command> [project]')
     expect((await run('frobnicate', 'x')).code).toBe(2)
     expect((await run('inspect')).code).toBe(2)
+  })
+
+  it('doctor reports this machine and never shows a key', async () => {
+    const saved = process.env.ANTHROPIC_API_KEY
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-secret-value'
+    try {
+      const r = await run('doctor')
+      expect(r.code).toBe(0)
+      expect(r.out).toContain('Node.js')
+      expect(r.out).toContain('ANTHROPIC_API_KEY set (value not shown)')
+      expect(r.out).not.toContain('sk-ant-secret-value')
+    } finally {
+      if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
+      else process.env.ANTHROPIC_API_KEY = saved
+    }
   })
 
   it('says plainly when a project cannot be opened', async () => {
