@@ -31,6 +31,7 @@ export default defineConfig({
       // one entry per `exports` subpath in package.json
       entry: {
         index: resolve(__dirname, 'src/index.ts'),
+        browser: resolve(__dirname, 'src/browser.ts'),
         'tool-args': resolve(__dirname, 'src/tool-args.ts'),
         web: resolve(__dirname, 'src/web.ts'),
         mail: resolve(__dirname, 'src/mail.ts'),
