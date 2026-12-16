@@ -1,0 +1,63 @@
+{
+  "case_version": "0.1",
+  "name": "move after the file changed is refused",
+  "files": {
+    "a.txt": "Pay by Friday.",
+    "b.txt": "Lunch notes."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "json": {
+          "judged": [
+            {
+              "documentId": "a.txt",
+              "needsAction": true,
+              "reason": "Payment due."
+            },
+            {
+              "documentId": "b.txt",
+              "needsAction": false,
+              "reason": "Only notes."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    },
+    {
+      "run": "move"
+    },
+    {
+      "write": {
+        "a.txt": "Changed, and longer than before."
+      }
+    },
+    {
+      "decide": "approve"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "written",
+        "b.txt": "written"
+      },
+      {},
+      {
+        "move": "refused:changed"
+      }
+    ],
+    "files": {
+      "a.txt": "Changed, and longer than before.",
+      "b.txt": "Lunch notes."
+    }
+  }
+}

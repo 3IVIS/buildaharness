@@ -1,0 +1,75 @@
+{
+  "case_version": "0.1",
+  "name": "undo leaves an edited file alone",
+  "files": {
+    "a.txt": "Pay by Friday.",
+    "c.txt": "Sign and return."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "json": {
+          "judged": [
+            {
+              "documentId": "a.txt",
+              "needsAction": true,
+              "reason": "Payment due."
+            },
+            {
+              "documentId": "c.txt",
+              "needsAction": true,
+              "reason": "Signature needed."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    },
+    {
+      "run": "move"
+    },
+    {
+      "decide": "approve"
+    },
+    {
+      "write": {
+        "needs-action/a.txt": "I worked on this since."
+      }
+    },
+    {
+      "run": "undo"
+    },
+    {
+      "decide": "approve"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "written",
+        "c.txt": "written"
+      },
+      {},
+      {
+        "a.txt": "moved",
+        "c.txt": "moved"
+      },
+      {},
+      {
+        "a.txt": "changed_since",
+        "c.txt": "restored"
+      }
+    ],
+    "files": {
+      "needs-action/a.txt": "I worked on this since.",
+      "c.txt": "Sign and return."
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "case_version": "0.1",
+  "name": "model call error",
+  "files": {
+    "a.md": "One."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You sort notes"
+      },
+      "reply": {
+        "fail": "overloaded"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.md": "failed"
+      }
+    ],
+    "records": {}
+  }
+}

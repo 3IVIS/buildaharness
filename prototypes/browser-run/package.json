@@ -1,0 +1,13 @@
+{
+  "name": "browser-run-prototype",
+  "private": true,
+  "type": "module",
+  "description": "Feasibility spike, not a workspace package and never published: generated apps running in a browser tab. See docs/platform/browser-run-spike.md.",
+  "scripts": {
+    "generate": "./generate.sh",
+    "dev": "vite",
+    "build": "vite build && node check-no-node-imports.mjs",
+    "check": "node check-no-node-imports.mjs",
+    "evidence": "node evidence.mjs"
+  }
+}

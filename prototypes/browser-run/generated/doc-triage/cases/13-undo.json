@@ -1,0 +1,68 @@
+{
+  "case_version": "0.1",
+  "name": "undo",
+  "files": {
+    "a.txt": "Pay by Friday.",
+    "b.txt": "Lunch notes."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "json": {
+          "judged": [
+            {
+              "documentId": "a.txt",
+              "needsAction": true,
+              "reason": "Payment due."
+            },
+            {
+              "documentId": "b.txt",
+              "needsAction": false,
+              "reason": "Only notes."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    },
+    {
+      "run": "move"
+    },
+    {
+      "decide": "approve"
+    },
+    {
+      "run": "undo"
+    },
+    {
+      "decide": "approve"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "written",
+        "b.txt": "written"
+      },
+      {},
+      {
+        "a.txt": "moved"
+      },
+      {},
+      {
+        "a.txt": "restored"
+      }
+    ],
+    "files": {
+      "a.txt": "Pay by Friday.",
+      "b.txt": "Lunch notes."
+    }
+  }
+}
