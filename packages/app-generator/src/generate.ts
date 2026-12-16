@@ -29,7 +29,7 @@ import { commandFiles } from './emit-commands.js'
 import { chatActionNames, chatActions, chatFiles } from './emit-app.js'
 import { cliFile, indexFile, mainFile, renderFile } from './emit-cli.js'
 import { gitignore, headerFor, packageJson, readme, tsconfig, tsconfigBuild, vitestConfig } from './emit-project.js'
-import { appTestFile, casesTestFile, cliTestFile } from './emit-tests.js'
+import { appTestFile, browserCasesFile, caseTargetFile, casesTestFile, cliTestFile } from './emit-tests.js'
 import { compileAction, type ActionCode } from './flow.js'
 import { GeneratorError, buildModel, refuseWhatCannotBeGenerated, type Issue } from './model.js'
 import { missingTemplates } from './templates.js'
@@ -225,12 +225,16 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   if (wantsBrowser) {
     add('src/core.ts', coreFile(m, header))
     add('src/browser.ts', browserFile(m, header))
-    add('test/browser.test.ts', browserTestFile(m, header))
+    add('test/browser.test.ts', browserTestFile(m, header, cases.length > 0 && !d.chat_app))
   }
 
   add('test/app.test.ts', appTestFile(m, actions, header))
   if (wantsNode) add('test/cli.test.ts', cliTestFile(m, actions, header))
-  if (wantsNode && cases.length && !d.chat_app) add('test/cases.test.ts', casesTestFile(m, actions, header))
+  if (cases.length && !d.chat_app) {
+    add('src/case-target.ts', caseTargetFile(m, actions, header))
+    if (wantsNode) add('test/cases.test.ts', casesTestFile(header))
+    if (wantsBrowser) add('src/browser-cases.ts', browserCasesFile(header))
+  }
   at = 'chat_app'
   for (const f of chatFiles(m, header, cases.length > 0)) {
     add(f.path, f.content)

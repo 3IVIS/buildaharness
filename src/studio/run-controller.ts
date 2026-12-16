@@ -18,6 +18,8 @@ export interface RunnableApp {
   model?(): Promise<{ meter: { spentUsd(): number } }>
 }
 
+export interface CaseResult { name: string; ok: boolean; problems: string[] }
+
 export interface RunTemplate {
   id: string
   title: string
@@ -25,6 +27,8 @@ export interface RunTemplate {
   load(): Promise<BrowserAppFactory>
   /** The result of an action as lines of text (the generated render functions). */
   lines?(action: string, result: unknown): string[]
+  /** Runs behaviour cases against the app in this page (a scripted model, in-memory files): no key, no network, nothing kept. */
+  runCases?(files: readonly { name: string; text: string }[]): Promise<CaseResult[]>
   /** What a project made from the template holds: its design file and its cases. */
   project?: { design: unknown; cases: { name: string; text: string }[] }
 }

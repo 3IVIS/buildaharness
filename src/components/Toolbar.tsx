@@ -364,6 +364,9 @@ export function Toolbar() {
               <button className="overflow-menu__item" onClick={() => { window.location.hash = '#design'; setOverflowOpen(false) }}>
                 <Share2 size={13} /> Design an app
               </button>
+              <button className="overflow-menu__item" onClick={() => { window.location.hash = '#run'; setOverflowOpen(false) }}>
+                <Share2 size={13} /> Run an app
+              </button>
               {entries.length >= 1 && (
                 <>
                   <div className="overflow-menu__sep" />

@@ -20,15 +20,11 @@ const assemble = (header: string, code: string, candidates: ImportCandidate[], p
 /** The settings that name a folder, as `{ folder: env.root }`. */
 const rootsOf = (m: Model, value: string): string => `{ ${[...new Set([...m.ports.values()].map((p) => p.port.root_setting))].map((s) => `${prop(s)}: ${value}`).join(', ')} }`
 
-export function casesTestFile(m: Model, actions: ActionCode[], header: string): string {
+/** src/case-target.ts: the app as a case drives it. No Node in it, so the cases also run in a page (browser-cases.ts). */
+export function caseTargetFile(m: Model, actions: ActionCode[], header: string): string {
   const records = [...new Set([...m.judgements.values()].map((j) => j.def.records))]
   const code = new Lines()
-  code.push(
-    "const dir = join(dirname(fileURLToPath(import.meta.url)), '../cases')",
-    "const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()",
-    "const DATA = '/data'",
-    '',
-  )
+  code.push("const DATA = '/data'", '')
   // what became of each item, per action that judges
   const judging = actions.filter((a) => a.returns.some((r) => r.role === 'judgeWritten'))
   if (judging.length) {
@@ -55,7 +51,7 @@ export function casesTestFile(m: Model, actions: ActionCode[], header: string): 
     code.push(`const STAGES: Record<string, string> = { ${staged.join(', ')} }`, '')
   }
   code.push('/** The app as a case drives it: actions by name, the pending decision answered by choice, the kept records read back from the data folder. */')
-  code.block('function target(env: CaseEnv): CaseTarget {', () => {
+  code.block('export function createCaseTarget(env: CaseEnv): CaseTarget {', () => {
     code.push(m.usesMailbox ? `const { config } = settings.resolve({ ...${rootsOf(m, 'env.root')}, ...env.config } as never)` : `const { config } = settings.resolve(${rootsOf(m, 'env.root')})`)
     code.push(`const app = createApp(config, { fs: env.fs, dataDir: DATA, settings: createMemorySettingsStore()${m.hasModel ? ', client: env.model' : ''}${m.usesMailbox ? ', mailbox: { provider: () => { if (!env.mailbox) throw new Error("the case has no mailbox"); return env.mailbox } }' : ''} })`)
     if (m.hasDecisions) code.push('let pending: Decision | undefined', 'let decided = ' + "''" + ' // the design\'s name of the decision that is pending')
@@ -98,20 +94,73 @@ export function casesTestFile(m: Model, actions: ActionCode[], header: string): 
       }
     })
   })
-  code.blank()
-  code.block("describe('the cases of the design', () => {", () => {
-    code.block("it.each(files)('%s', async (file) => {", () => {
-      code.push("const c = parseCase(readFileSync(join(dir, file), 'utf8'))", 'const observed = await runCase(c, target)', 'assertCase(c, observed)', 'expect(observed.unmatched).toEqual([])')
-    }, '})')
-  }, '})')
-  const pre = "\n// The behaviour cases of the design (cases/*.json, the test kit's format), run against this app in process with a scripted model.\n// The same files can be run against any other target of the design, and must observe the same.\n"
+  const pre = "\n// The app as a behaviour case drives it (the test kit's format): actions by name, the pending decision answered, the records read back.\n// Used by test/cases.test.ts and, in a page, by src/browser-cases.ts.\n"
   return assemble(header, code.toString().replace(/\n{3,}/g, '\n\n'), [
-    value('node:fs', 'readdirSync'), value('node:fs', 'readFileSync'), value('node:path', 'dirname'), value('node:path', 'join'), value('node:url', 'fileURLToPath'),
     value(RT, 'createMemorySettingsStore'), type(RT, 'AppEvent'), type(RT, 'Decision'),
-    value(KIT, 'assertCase'), value(KIT, 'outcomesOf'), value(KIT, 'parseCase'), value(KIT, 'runCase'), type(KIT, 'CaseEnv'), type(KIT, 'CaseTarget'),
-    value('vitest', 'describe'), value('vitest', 'expect'), value('vitest', 'it'),
-    value('../src/app.js', 'createApp'), value('../src/settings.js', 'settings'),
+    value(KIT, 'outcomesOf'), type(KIT, 'CaseEnv'), type(KIT, 'CaseTarget'),
+    value('./app.js', 'createApp'), value('./settings.js', 'settings'),
   ], pre)
+}
+
+/** test/cases.test.ts: every case file of the project through the case target. */
+export function casesTestFile(header: string): string {
+  return `${header}
+
+// The behaviour cases of the design (cases/*.json, the test kit's format), run against this app in process with a scripted model.
+// The same files can be run against any other target of the design, and must observe the same.
+
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { assertCase, parseCase, runCase } from '@buildaharness/runtime/testkit'
+import { describe, expect, it } from 'vitest'
+import { createCaseTarget } from '../src/case-target.js'
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), '../cases')
+const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
+
+describe('the cases of the design', () => {
+  it.each(files)('%s', async (file) => {
+    const c = parseCase(readFileSync(join(dir, file), 'utf8'))
+    const observed = await runCase(c, createCaseTarget)
+    assertCase(c, observed)
+    expect(observed.unmatched).toEqual([])
+  })
+})
+`
+}
+
+/** src/browser-cases.ts: the design's cases run in a page, one result per case. The Studio's "run all cases" calls this. */
+export function browserCasesFile(header: string): string {
+  return `${header}
+
+// Runs behaviour cases against this app in the page, on in-memory files and a scripted model: no network, no key, nothing kept.
+
+import { checkCase, parseCase, runCase } from '@buildaharness/runtime/testkit'
+import { createCaseTarget } from './case-target.js'
+
+export interface CaseResult {
+  name: string
+  ok: boolean
+  /** What differed, one line each; empty when the case passed. */
+  problems: string[]
+}
+
+export async function runCases(files: readonly { name: string; text: string }[]): Promise<CaseResult[]> {
+  const out: CaseResult[] = []
+  for (const f of files) {
+    try {
+      const c = parseCase(f.text)
+      const observed = await runCase(c, createCaseTarget)
+      const problems = checkCase(c.expect, observed)
+      out.push({ name: f.name, ok: problems.length === 0, problems })
+    } catch (error) {
+      out.push({ name: f.name, ok: false, problems: [error instanceof Error ? error.message : String(error)] })
+    }
+  }
+  return out
+}
+`
 }
 
 export function appTestFile(m: Model, actions: ActionCode[], header: string): string {
