@@ -5,6 +5,8 @@ import { actionFunctionName, type BrowserAppFactory, type RunTemplate } from './
 
 const manifests = import.meta.glob('./templates-generated/*/manifest.json', { eager: true, import: 'default' }) as Record<string, AppManifest & { title?: string }>
 const browsers = import.meta.glob('./templates-generated/*/src/browser.ts') as Record<string, () => Promise<BrowserAppFactory>>
+const designs = import.meta.glob('./templates-generated/*/design.json', { eager: true, import: 'default' }) as Record<string, unknown>
+const caseLists = import.meta.glob('./templates-generated/*/cases.json', { eager: true, import: 'default' }) as Record<string, { name: string; text: string }[]>
 const renders = import.meta.glob('./templates-generated/*/src/render.ts') as Record<string, () => Promise<Record<string, unknown>>>
 
 const idOf = (path: string): string => path.split('/')[2] ?? ''
@@ -17,6 +19,7 @@ export function shippedTemplates(): RunTemplate[] {
       id,
       title: manifest.title ?? manifest.name,
       manifest,
+      project: designs[`./templates-generated/${id}/design.json`] === undefined ? undefined : { design: designs[`./templates-generated/${id}/design.json`], cases: caseLists[`./templates-generated/${id}/cases.json`] ?? [] },
       async load() {
         const load = browsers[`./templates-generated/${id}/src/browser.ts`]
         const loadRender = renders[`./templates-generated/${id}/src/render.ts`]

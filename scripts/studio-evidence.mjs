@@ -4,7 +4,7 @@
 // Plan Phase 1 exit: a new user opens the Studio, picks the template, adds a key, runs it, sees the trace, approves a change, takes the
 // result out. The provider endpoint is answered by a route, so no real model call is made and no key is needed.
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { chromium } from '@playwright/test'
 
@@ -88,6 +88,13 @@ await page.screenshot({ path: join(shots, 'studio-run-3-after-approval.png'), fu
 const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download the documents' }).click()])
 check(download.suggestedFilename() === 'documents.txt', 'the documents can be downloaded')
 
+const [projectDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export the project (.bah)' }).click()])
+check(projectDownload.suggestedFilename() === 'doc-triage.bah', 'the project can be exported as a .bah')
+const bahPath = join(shots, '..', 'evidence', 'doc-triage.bah')
+await projectDownload.saveAs(bahPath)
+const zip = readFileSync(bahPath)
+check(zip.subarray(0, 2).toString() === 'PK' && !zip.toString('latin1').includes('sk-ant-test-key') && !zip.toString('latin1').includes('Pay the invoice'), 'the .bah is a zip that holds no key and no document')
+
 await page.reload()
 await page.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
 await page.getByText('b.txt').first().waitFor()
@@ -107,5 +114,6 @@ check(!stored.includes('sk-ant-test-key'), 'the key is in neither localStorage n
 check(external.every((u) => u.startsWith('https://api.anthropic.com/')), `no network request besides the provider endpoint (${external.length})`)
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
 
+rmSync(bahPath, { force: true })
 await browser.close()
 server.close()

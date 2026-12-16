@@ -13,6 +13,14 @@ function useController(template: RunTemplate): RunController {
   return controller
 }
 
+function save(name: string, bytes: Uint8Array | string, type: string): void {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type }))
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 function download(files: { path: string; text: string }[]): void {
   // one text file with every document, so no archive library is needed in a page
   const body = files.map((f) => `===== ${f.path} =====\n${f.text}`).join('\n\n')
@@ -98,6 +106,12 @@ export function Run({ template }: { template: RunTemplate }) {
           {d.choices.map((ch) => <button key={ch.id} className="btn" onClick={() => void c.decide(d.id, ch.id)}>{ch.label}</button>)}
         </section>
       ))}
+
+      <section aria-label="Project">
+        <h2>Project</h2>
+        <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the installed runtime or the design view.</p>
+        <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) save(r.fileName, r.bytes, 'application/zip'); else alert(r.message) }}>Export the project (.bah)</button>
+      </section>
 
       {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre>{state.result.join('\n')}</pre></section>}
 

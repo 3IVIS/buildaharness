@@ -5,7 +5,8 @@
 import { progressText, type AppEvent, type AppOutcome, type Decision, type FsBackend, type ILLMClient, type SettingsStore } from '@buildaharness/runtime'
 import { createSessionKeyHolder, exportFiles, openIdbFsBackend, writeUploadedFiles, type BrowserFs, type SessionKeyHolder, type UploadedFile } from '@buildaharness/runtime/browser'
 import type { AppSession } from '@buildaharness/runtime/app'
-import type { AppManifest } from '@buildaharness/project'
+import { packProject, projectFromDesign, type AppManifest } from '@buildaharness/project'
+import partsFile from '@buildaharness/nodes/parts.json'
 
 /** What a template's generated `browser.ts` gives (see packages/app-generator, `--target browser`). */
 export interface BrowserAppFactory {
@@ -24,6 +25,8 @@ export interface RunTemplate {
   load(): Promise<BrowserAppFactory>
   /** The result of an action as lines of text (the generated render functions). */
   lines?(action: string, result: unknown): string[]
+  /** What a project made from the template holds: its design file and its cases. */
+  project?: { design: unknown; cases: { name: string; text: string }[] }
 }
 
 export interface TraceLine {
@@ -78,6 +81,8 @@ export interface RunController {
   decide(decisionId: string, choice: 'approve' | 'decline', items?: string[]): Promise<AppOutcome<unknown> | undefined>
   /** The files of the documents folder, for a download. */
   exportDocuments(): Promise<{ path: string; text: string }[]>
+  /** The template as a portable project (a .bah): its design and cases, and the non-secret choices made here (the provider, the cap). Never the key, never the documents. */
+  exportProject(): { ok: true; bytes: Uint8Array; fileName: string } | { ok: false; message: string }
 }
 
 const camel = (s: string): string => s.replace(/[-_ ]+(.)/g, (_m, c: string) => c.toUpperCase())
@@ -207,6 +212,18 @@ export function createRunController(template: RunTemplate, options: RunControlle
     },
     async exportDocuments() {
       return fs ? exportFiles(fs, folder()) : []
+    },
+    exportProject() {
+      if (!template.project) return { ok: false, message: 'This template has no project to export.' }
+      const files = projectFromDesign(template.project.design, { cases: template.project.cases, id: template.id, audience: 'public', environments: ['browser', 'local'] })
+      const backend = backendKey ? s.values[backendKey] : undefined
+      const cap = capKey ? s.values[capKey] : undefined
+      const settings = JSON.parse(typeof files['settings.json'] === 'string' ? files['settings.json'] : '{}') as { model?: { backend?: string }; limits?: { spendCapUsd?: number } }
+      if (typeof backend === 'string' && backend) settings.model = { ...settings.model, backend }
+      if (typeof cap === 'number' && cap > 0) settings.limits = { ...settings.limits, spendCapUsd: cap }
+      if (Object.keys(settings).length) files['settings.json'] = `${JSON.stringify(settings, null, 2)}\n`
+      const packed = packProject(files, { catalogue: partsFile as never })
+      return packed.ok ? { ok: true, bytes: packed.bytes, fileName: `${template.id}.bah` } : { ok: false, message: packed.issues.map((i) => `${i.path}: ${i.message}`).join('; ') }
     },
   }
 }

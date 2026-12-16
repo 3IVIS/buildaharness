@@ -90,3 +90,34 @@ describe('the run controller', () => {
     expect(c.state().error).toBe('no bundle')
   })
 })
+
+const asText = (v: string | Uint8Array | undefined): string => (typeof v === 'string' ? v : new TextDecoder().decode(v))
+
+describe('exporting the project', () => {
+  it('packs the design and cases with the provider and the cap, and no key and no documents', async () => {
+    const { toyDesign } = await import('./run-fixture')
+    const { unpackProject } = await import('@buildaharness/project')
+    const seen = { keys: [] as (string | undefined)[] }
+    const c = createRunController({ ...toy(seen), project: { design: toyDesign(), cases: [] } }, { fs: await openIdbFsBackend({ factory: null }), settings: createMemorySettingsStore() })
+    await c.init()
+    await c.setKey('sk-secret-123')
+    await c.addFiles([file('a.txt', 'A')])
+    await c.setValue('capUsd', 0.5)
+    const r = c.exportProject()
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    if (!r.ok) return
+    expect(r.fileName).toBe('toy.bah')
+    const unpacked = unpackProject(r.bytes)
+    expect(unpacked.ok).toBe(true)
+    if (!unpacked.ok) return
+    expect(Object.keys(unpacked.files).sort()).toContain('project.json')
+    expect(JSON.parse(asText(unpacked.files['settings.json']))).toMatchObject({ limits: { spendCapUsd: 0.5 }, model: { backend: 'anthropic' } })
+    expect(Object.values(unpacked.files).map(asText).join('\n')).not.toContain('sk-secret-123')
+    expect(Object.keys(unpacked.files).some((p) => p.includes('a.txt'))).toBe(false)
+  })
+
+  it('says so when the template has no project', async () => {
+    const { c } = await ready()
+    expect(c.exportProject()).toEqual({ ok: false, message: 'This template has no project to export.' })
+  })
+})

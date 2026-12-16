@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { z } from 'zod'
 import { createApprovals, memoryStore, type ActionKind } from '@buildaharness/runtime/approval'
 import { createAppSession, type ActionSpec } from '@buildaharness/runtime/app'
@@ -65,3 +67,8 @@ export function toy(seen: { keys: (string | undefined)[] }): RunTemplate {
   }
 }
 
+
+/** A valid design file for the toy template: the document app's (its manifest here is a toy, the design only has to read as a project). */
+export function toyDesign(): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(process.cwd(), 'packages/doc-triage-reference/design/doc-triage.app.json'), 'utf8')) as Record<string, unknown>
+}

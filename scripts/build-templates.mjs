@@ -40,6 +40,9 @@ for (const t of TEMPLATES) {
     await writeFile(to, f.content)
   }
   const design = JSON.parse(await readFile(designPath, 'utf8'))
+  // what a project made from this template holds: the design and its cases (the .bah the Run panel exports)
+  await writeFile(join(OUT, id, 'design.json'), `${JSON.stringify(design, null, 2)}\n`)
+  await writeFile(join(OUT, id, 'cases.json'), `${JSON.stringify(files.filter((f) => f.path.startsWith('cases/')).map((f) => ({ name: f.path.slice('cases/'.length), text: f.content })), null, 2)}\n`)
   const manifest = { title: t.title, ...project.appManifest(design, catalogue) }
   await writeFile(join(OUT, id, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   index.push({ id, title: t.title, files: files.length })
