@@ -134,6 +134,13 @@ check(!stored.includes('sk-ant-test-key'), 'the key is in neither localStorage n
 check(external.every((u) => u.startsWith('https://api.anthropic.com/')), `no network request besides the provider endpoint (${external.length})`)
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
 
+await page.getByRole('link', { name: 'Note Check' }).click()
+await page.getByRole('heading', { name: 'Note check' }).waitFor()
+await page.getByRole('button', { name: /^Run all cases/ }).click()
+await page.getByText(/^All \d+ cases pass\.$/).waitFor({ timeout: 60000 })
+check(true, 'the second template (Note Check) opens and all its cases pass in the tab')
+await page.getByRole('link', { name: 'Document Intelligence' }).click()
+await page.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
 check((await page.getByRole('link', { name: 'Design an app' }).count()) === 1, 'the navigation links the views')
 await page.getByRole('link', { name: 'Design an app' }).click()
 await page.waitForFunction(() => window.location.hash === '#design')

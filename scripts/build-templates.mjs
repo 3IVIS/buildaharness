@@ -13,7 +13,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = join(ROOT, 'src/studio/templates-generated')
 
 /** The templates the Studio ships. Document Intelligence first (plan Phase 1). */
-export const TEMPLATES = [{ id: 'doc-triage', title: 'Document Intelligence', design: 'packages/doc-triage-reference/design/doc-triage.app.json' }]
+export const TEMPLATES = [
+  { id: 'doc-triage', title: 'Document Intelligence', design: 'packages/doc-triage-reference/design/doc-triage.app.json' },
+  { id: 'note-check', title: 'Note Check', design: 'packages/app-generator/examples/notes/design/note-check.app.json' },
+]
 
 // Where the libraries and the generator are not built (a build that only has the canvas) there are no templates, and the Studio's
 // Run panel says so. Run the builds of spec, harness, runtime, nodes, app-generator and project first to have them.

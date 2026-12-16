@@ -229,6 +229,11 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
   const open = (file: File): void => void file.arrayBuffer().then((buf) => openBytes(new Uint8Array(buf)))
   return (
     <>
+      {templates.length > 1 && (
+        <nav className="run run-templates" aria-label="Templates" style={{ minHeight: 0, paddingBottom: 0 }}>
+          {templates.map((t) => <a key={t.id} href={`#run/${t.id}`} aria-current={t.id === template.id && !opened ? 'page' : undefined} onClick={() => { setOpened(undefined); setNote(undefined) }}>{t.title}</a>)}
+        </nav>
+      )}
       {note && <p role="status" className="run run-note" style={{ minHeight: 0, paddingBottom: 0 }}>{note}</p>}
       <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} store={store} onOpenBytes={openBytes} />
     </>

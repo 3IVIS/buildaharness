@@ -2325,3 +2325,5 @@ html, body, #root {
 .studio-nav__brand { margin-right: 8px; }
 .studio-nav__link { color: inherit; text-decoration: none; padding: 4px 2px; border-bottom: 2px solid transparent; }
 .studio-nav__link--on { border-bottom-color: currentColor; font-weight: 600; }
+.run-templates { display: flex; gap: 16px; }
+.run-templates a[aria-current='page'] { font-weight: 600; text-decoration: none; }
