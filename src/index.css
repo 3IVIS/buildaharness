@@ -2304,3 +2304,18 @@ html, body, #root {
   color: #c4b5fd;
   border-color: rgba(139,92,246,0.55);
 }
+
+/* ─── Studio: the Run panel ───────────────────────────────────────────────── */
+.run { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; color: var(--text-primary); background: var(--bg-base); min-height: 100vh; font-family: var(--font-sans); line-height: 1.5; }
+.run h1 { font-size: 22px; margin-bottom: 4px; }
+.run h2 { font-size: 15px; margin: 20px 0 8px; color: var(--text-secondary); }
+.run section { margin-bottom: 8px; }
+.run input, .run select { background: var(--bg-overlay); color: var(--text-primary); border: 1px solid var(--border-mid); border-radius: 4px; padding: 4px 8px; }
+.run button { margin: 4px 6px 4px 0; }
+.run pre { background: var(--bg-overlay); padding: 8px; overflow-x: auto; white-space: pre-wrap; border-radius: 4px; }
+.run ol, .run ul { padding-left: 20px; }
+.run-where, .run-note { color: var(--text-secondary); font-size: 13px; }
+.run-decision { border: 1px solid var(--border-hi); border-radius: 6px; padding: 8px 12px; margin: 12px 0; background: var(--bg-raised); }
+.run-warn, .run-warn li { color: #facc15; }
+.run-bad { color: #f87171; }
+.run-good { color: var(--green); }

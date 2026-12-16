@@ -59,7 +59,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.cli_non_interactive`](#partscli_non_interactive) | code / helper | Reads whether a run may wait for a person: decline every approval, or refuse to start without a terminal. |
 | [`parts.cli_prompter`](#partscli_prompter) | code / wiring | Yes/no, free-text and choice prompts over a readline interface that fail closed: no answer means no. |
 | [`parts.cli_render`](#partscli_render) | code / wiring | Shows a runtime job and a staged approval in a terminal, and applies an approval only on a yes to the preview just shown. |
-| [`parts.cli_terminal`](#partscli_terminal) | code / helper | Makes untrusted text safe to show in a terminal: control sequences removed, one line, indented block. |
+| [`parts.cli_terminal`](#partscli_terminal) | code / helper | Makes untrusted text safe to show in a terminal or a page: control sequences removed, one line, indented block. |
 | [`parts.command_handlers`](#partscommand_handlers) | code / wiring | The slash commands that change settings, decided as view data: `/config` (list, set with a pin and a check, reset after a confirmation that cannot leave settings which will not start), `/layers` (list, switch, reset, pin and cautions), and the typed request for `/memory`, `/model`, `/project` and the program's own arguments. A surface reads the line and draws the returned blocks. |
 | [`parts.command_outcome`](#partscommand_outcome) | code / helper | What a chat screen does with a typed slash command and with its first mount, over ports: /why and its siblings, /project, /email and /undo-action are answered on the screen from shared text and never sent to the model (each says whether the message was one, the first that takes it ends it; /plan asks for the goal graph only when no plan is drafted; /project shows its answer, then saves the choice; /undo-action lists or stages a revert for the ordinary approval card), and the mount sequence loads the saved settings, reads the host environment, shows a configuration problem or builds the assistant, brings the stored conversation and a saved plan back, stopping when the screen has gone. |
 | [`parts.command_table`](#partscommand_table) | code / wiring | The commands of an app in one table: name, usage, description, aliases, and whether each is on every surface (`both`) or on one (`<surface>-only`, with a reason). A surface's command list, its dispatch keys and the command a typed line runs come from the table, and a check finds repeated names, colliding aliases and missing reasons. |
@@ -1812,9 +1812,9 @@ needs the runtime's app-to-screen interface.
 
 ## parts.cli_terminal
 
-Makes untrusted text safe to show in a terminal: control sequences removed, one line, indented block.
+Makes untrusted text safe to show in a terminal or a page: control sequences removed, one line, indented block.
 
-- **Import:** `@buildaharness/app-node`: `stripTerminalControls`, `oneLine`, `indentBlock`
+- **Import:** `@buildaharness/runtime`: `stripTerminalControls`, `oneLine`, `indentBlock`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. No failure of its own.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
@@ -1827,24 +1827,26 @@ Makes untrusted text safe to show in a terminal: control sequences removed, one 
 
 ### Usage note
 
-| Part | What it does | Failure |
-|---|---|---|
-| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
-| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
-| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
-| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
-| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
-| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
-| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
-| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
-| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
-| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+```ts
+const session = createAppSession({
+  name: 'app', approvals, jobs,
+  actions: { list: { input: z.object({}), stop: 'none', takesMessages: false, run: async (input, ctx) => ... } },
+})
+const job = session.start('list', {})
+job.subscribe(render)                       // progress, text, note, decision, question, done / stopped / failed
+const outcome = await job.done              // never rejects
+session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerprint })
+```
 
-Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
-answers). A script that must never approve sets the mode to `decline`.
-
-`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
-needs the runtime's app-to-screen interface.
+- **Import:** from the package root or `@buildaharness/runtime/app`.
+- **Also:** `describe`, `tell`, `answer`, `pending`, `resultOf(job)` (the result, or a throw).
+- **Effects:** an action calls `ctx.stage(kind, payload)` (a kind of the approval part) and returns. It is never given `approve`. Only `resolve` applies, as a new job. Never offer `resolve` to a model as a tool.
+- **Data:** input and results are copied through JSON; a function, Map, Set or Date is refused. Events carry only what a person should see: no prompts or model answers.
+- **Failure:** `failed` with `message`, `retryable`, `partial`. Bad input, an unknown or repeated decision, or a changed one runs nothing; a changed one comes with a new `decision` event. A decline calls `onDeclined`.
+- **Stop:** as declared. `none` ignores it; `soft` turns a hard stop into a soft one.
+- **Messages:** `tell` reaches only actions that take them; unread ones come back in the outcome's `unread`.
+- **Kept:** approvals use their store; questions and decisions survive a restart only with persistent stores. Jobs do not.
+- **Not covered:** state queries (make them actions), change subscriptions, a transport.
 
 ## parts.command_handlers
 

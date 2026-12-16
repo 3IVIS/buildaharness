@@ -35,7 +35,7 @@ describe.skipIf(problem)(`designs with other options${problem ? ` (skipped: ${pr
       // what the options became
       expect(files['src/decisions/move.ts']).toContain('protectedFolders: [')
       expect(files['src/decisions/move.ts']).toContain('fingerprint')
-      expect(files['src/ports.ts']).toContain('nodeFileFingerprint')
+      expect(files['src/node-ports.ts']).toContain('nodeFileFingerprint')
       expect(files['src/ports.ts']).toContain('excludingGate(')
       expect(files['src/judgements/needs-action.ts']).toContain('concurrency: 2')
       expect(files['src/actions/review.ts']).toMatch(/if \(quick !== true\) \{\n\s+\/\/ judge/) // the empty side of the if/else is left out

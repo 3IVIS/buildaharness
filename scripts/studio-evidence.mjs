@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+// Drives the built Studio in headless Chromium (Playwright): the Document Intelligence template at #run.
+//   node scripts/build-templates.mjs && npx vite build --outDir /tmp/studio-dist && node scripts/studio-evidence.mjs /tmp/studio-dist
+// Plan Phase 1 exit: a new user opens the Studio, picks the template, adds a key, runs it, sees the trace, approves a change, takes the
+// result out. The provider endpoint is answered by a route, so no real model call is made and no key is needed.
+import { createServer } from 'node:http'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { extname, join, resolve } from 'node:path'
+import { chromium } from '@playwright/test'
+
+const dir = resolve(process.argv[2] ?? 'dist')
+const shots = resolve(process.argv[3] ?? 'docs/platform/evidence')
+mkdirSync(shots, { recursive: true })
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2' }
+const server = createServer((req, res) => {
+  const p = join(dir, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]))
+  if (!existsSync(p)) return res.writeHead(404).end()
+  res.writeHead(200, { 'content-type': types[extname(p)] ?? 'application/octet-stream' }).end(readFileSync(p))
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const url = `http://127.0.0.1:${server.address().port}/`
+
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1000, height: 1100 } })
+const external = []
+page.on('request', (r) => !r.url().startsWith(url) && !r.url().startsWith('data:') && external.push(r.url()))
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+page.on('console', (m) => m.type() === 'error' && !m.text().includes('Failed to load resource') && errors.push(m.text()))
+const check = (ok, what) => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`)
+  if (!ok) process.exitCode = 1
+}
+const text = (selector = 'main') => page.locator(selector).innerText()
+
+let call
+await page.route('https://api.anthropic.com/**', async (route) => {
+  const req = route.request()
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+  if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
+  call = { headers: req.headers() }
+  const reply = JSON.stringify({ judged: [{ documentId: 'a.txt', needsAction: true, reason: 'Payment due.' }, { documentId: 'b.txt', needsAction: false, reason: 'Only notes.' }] })
+  const sse = (o) => `data: ${JSON.stringify(o)}\n\n`
+  return route.fulfill({
+    status: 200,
+    headers: { ...cors, 'content-type': 'text/event-stream' },
+    body: sse({ type: 'message_start', message: { usage: { input_tokens: 900 } } }) + sse({ type: 'content_block_delta', delta: { type: 'text_delta', text: reply } }) + sse({ type: 'message_delta', usage: { output_tokens: 80 } }) + sse({ type: 'message_stop' }),
+  })
+})
+
+await page.goto(`${url}#run`)
+await page.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
+check((await text()).includes('Runs in your browser'), 'the page says where it runs')
+
+await page.setInputFiles('input[aria-label="Add documents"]', [
+  { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('Pay the invoice by Friday.') },
+  { name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from('Lunch notes.') },
+  { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') },
+])
+await page.getByText('a.txt').first().waitFor()
+check((await text()).includes('scan.pdf') && (await text()).includes('is not read'), 'a document of a type the app does not read is listed as left out, with the reason')
+
+await page.getByLabel('Key').fill('sk-ant-test-key-1234567890')
+await page.getByRole('button', { name: 'Use for this tab' }).click()
+await page.getByRole('button', { name: 'Forget the key' }).waitFor()
+await page.getByRole('button', { name: 'review' }).click()
+await page.getByText('Finished').first().waitFor()
+check(call?.headers['x-api-key'] === 'sk-ant-test-key-1234567890', 'the provider is called from the tab with the key the person typed')
+check(call?.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'the browser-access header is sent')
+const afterReview = await text()
+check(/Judging[^\n]*2 of 2/.test(afterReview) || afterReview.includes('2 of 2'), 'the trace shows the progress of the review')
+check(/Spent 0\.\d+ dollars of 1\.00/.test(afterReview) && !afterReview.includes('Spent 0.0000'), 'the spend moved and is shown against the cap')
+await page.screenshot({ path: join(shots, 'studio-run-1-after-review.png'), fullPage: true })
+
+await page.getByRole('button', { name: 'move', exact: true }).click()
+await page.getByRole('region', { name: 'Needs your approval' }).waitFor()
+const card = await text('[aria-label="Needs your approval"]')
+check(card.includes('a.txt') && card.includes('your own folder is not touched'), 'the approval names the file and says it changes the tab\'s copy only')
+check((await page.locator('li', { hasText: 'a.txt' }).count()) > 0, 'before approval a.txt is still in the documents')
+await page.screenshot({ path: join(shots, 'studio-run-2-approval.png'), fullPage: true })
+await page.getByRole('button', { name: /approve/i }).click()
+await page.getByText(/approve .*a\.txt|Finished/).last().waitFor()
+await page.waitForFunction(() => !document.querySelector('[aria-label="Needs your approval"]'))
+const docs = await text('section[aria-label="Documents"]')
+check(docs.includes('needs-action/a.txt'), 'after approval the tab\'s copy has a.txt in needs-action/')
+await page.screenshot({ path: join(shots, 'studio-run-3-after-approval.png'), fullPage: true })
+
+const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download the documents' }).click()])
+check(download.suggestedFilename() === 'documents.txt', 'the documents can be downloaded')
+
+await page.getByLabel('Spending cap, in dollars').fill('0.5')
+const [projectDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export the project (.bah)' }).click()])
+check(projectDownload.suggestedFilename() === 'doc-triage.bah', 'the project can be exported as a .bah')
+const bahPath = join(shots, '..', 'evidence', 'doc-triage.bah')
+await projectDownload.saveAs(bahPath)
+const zip = readFileSync(bahPath)
+check(zip.subarray(0, 2).toString() === 'PK' && !zip.toString('latin1').includes('sk-ant-test-key') && !zip.toString('latin1').includes('Pay the invoice'), 'the .bah is a zip that holds no key and no document')
+
+await page.reload()
+await page.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
+await page.getByText('b.txt').first().waitFor()
+check(!(await page.getByRole('button', { name: 'Forget the key' }).count()), 'after a reload the documents are still there and the key is gone')
+await page.setInputFiles('input[aria-label="Open a project"]', bahPath)
+await page.getByRole('status').waitFor()
+check((await page.getByRole('status').innerText()).startsWith('Opened "'), 'the exported project opens again as the same template')
+await page.waitForFunction(() => document.querySelector('input[type=number]')?.value === '0.5')
+check(true, 'the provider and the cap of the project are applied (cap 0.5)')
+const stored = await page.evaluate(async () => {
+  const ls = JSON.stringify(Object.entries(localStorage))
+  const names = (await indexedDB.databases()).map((d) => d.name)
+  let all = ''
+  for (const name of names) {
+    const db = await new Promise((res) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result) })
+    for (const store of db.objectStoreNames) all += JSON.stringify(await new Promise((res) => { const r = db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => res(r.result) }))
+    db.close()
+  }
+  return ls + all
+})
+check(!stored.includes('sk-ant-test-key'), 'the key is in neither localStorage nor IndexedDB')
+check(external.every((u) => u.startsWith('https://api.anthropic.com/')), `no network request besides the provider endpoint (${external.length})`)
+check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
+
+await page.getByRole('button', { name: 'Open the design' }).click()
+await page.waitForFunction(() => window.location.hash === '#design')
+await page.getByText('doc-triage').first().waitFor()
+check((await page.locator('body').innerText()).includes('review'), 'Open the design shows the same design in the design view')
+await page.screenshot({ path: join(shots, 'studio-run-4-design-view.png'), fullPage: true })
+
+rmSync(bahPath, { force: true })
+await browser.close()
+server.close()

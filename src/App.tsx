@@ -15,6 +15,7 @@ import { FeedbackBar }        from './components/FeedbackBar'
 import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
 import { DesignSurface }      from './design/DesignSurface'
+import { RunSurface }         from './studio/RunSurface'
 import { useCanvasStore }     from './store'
 import { useAuthStore }       from './store/auth'
 import { useRunPoller }       from './services/runPoller'
@@ -268,7 +269,7 @@ function useCollab() {
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 
-/** `#design` opens the app design surface (src/design) instead of the flow canvas. */
+/** `#design` opens the app design surface (src/design) instead of the flow canvas; `#run` runs a template in the tab (src/studio). */
 export function App() {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
@@ -276,7 +277,9 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  return hash === '#design' ? <DesignSurface /> : <CanvasApp />
+  if (hash === '#design') return <DesignSurface />
+  if (hash === '#run' || hash.startsWith('#run/')) return <RunSurface id={hash.slice('#run/'.length) || undefined} />
+  return <CanvasApp />
 }
 
 function CanvasApp() {

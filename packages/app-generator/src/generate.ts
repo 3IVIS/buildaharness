@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { validateDesign, type PartCatalogue } from '@buildaharness/flow-spec/design'
 import { parseCase } from '@buildaharness/runtime/testkit'
-import { approvalsFile, appFile, identityFile, judgementFile, modelFile, moveFile, portsFile, settingsFile } from './emit-core.js'
+import { browserFile, browserTestFile, coreFile } from './emit-browser.js'
+import { approvalsFile, appFile, identityFile, judgementFile, modelFile, moveFile, portsFile, nodePortsFile, settingsFile } from './emit-core.js'
 import { compileCustom } from './emit-custom.js'
 import { recordOpsFiles } from './emit-record-ops.js'
 import { configFiles } from './emit-config.js'
@@ -55,7 +56,15 @@ export interface GenerateOptions {
   casesLookedIn?: readonly string[]
   /** The part descriptions to check the design against. Default: the ones shipped with the generator (`parts.json`). */
   catalogue?: PartCatalogue
+  /**
+   * What to write: `node` (default; the command line), `browser` (the app core and a browser entry, no command line) or `both`.
+   * The browser entry imports only what a bundler can take: no `node:` module and not `@buildaharness/app-node`.
+   */
+  target?: GenerateTarget
 }
+
+export type GenerateTarget = 'node' | 'browser' | 'both'
+export const GENERATE_TARGETS: readonly GenerateTarget[] = ['node', 'browser', 'both']
 
 let shipped: PartCatalogue | undefined
 
@@ -129,6 +138,9 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   const caseIssues = checkCases(m, cases)
   if (caseIssues.length) throw new GeneratorError('The design\'s cases cannot be used:', caseIssues)
 
+  const target = options.target ?? 'node'
+  const wantsNode = target !== 'browser'
+  const wantsBrowser = target !== 'node'
   const id = d.identity.id
   const header = headerFor(id)
   const designText = `${JSON.stringify(design, null, 2)}\n`
@@ -145,7 +157,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   actions.push(...chatActions(d, header))
   const add = (path: string, content: string): void => void files.push({ path, content })
 
-  add('package.json', packageJson(m, designSha))
+  add('package.json', packageJson(m, designSha, target))
   add('tsconfig.json', tsconfig(id))
   add('tsconfig.build.json', tsconfigBuild(id))
   add('vitest.config.ts', vitestConfig(header))
@@ -163,6 +175,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   if (!d.config) add('src/settings.ts', settingsFile(m, header))
   at = 'the app'
   add('src/ports.ts', portsFile(m, header))
+  if (wantsNode) add('src/node-ports.ts', nodePortsFile(m, header))
   if (m.hasModel) add('src/model.ts', modelFile(m, header))
   if (m.hasFeatures) add('src/features.ts', featuresFile(m, header))
   if (mailboxPorts(d).length) add('src/mailboxes.ts', mailboxesFile(d, header))
@@ -204,13 +217,20 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   at = 'the app'
   add('src/app.ts', appFile(m, actions, header))
   add('src/render.ts', renderFile(m, actions, header))
-  add('src/cli.ts', cliFile(m, actions, header))
-  add('src/main.ts', mainFile(header))
-  add('src/index.ts', indexFile(m, header))
+  if (wantsNode) {
+    add('src/cli.ts', cliFile(m, actions, header))
+    add('src/main.ts', mainFile(header))
+    add('src/index.ts', indexFile(m, header))
+  }
+  if (wantsBrowser) {
+    add('src/core.ts', coreFile(m, header))
+    add('src/browser.ts', browserFile(m, header))
+    add('test/browser.test.ts', browserTestFile(m, header))
+  }
 
   add('test/app.test.ts', appTestFile(m, actions, header))
-  add('test/cli.test.ts', cliTestFile(m, actions, header))
-  if (cases.length && !d.chat_app) add('test/cases.test.ts', casesTestFile(m, actions, header))
+  if (wantsNode) add('test/cli.test.ts', cliTestFile(m, actions, header))
+  if (wantsNode && cases.length && !d.chat_app) add('test/cases.test.ts', casesTestFile(m, actions, header))
   at = 'chat_app'
   for (const f of chatFiles(m, header, cases.length > 0)) {
     add(f.path, f.content)

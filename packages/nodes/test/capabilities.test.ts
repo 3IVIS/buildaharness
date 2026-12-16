@@ -130,13 +130,13 @@ describe('environmentsFor', () => {
   })
 
   it('names what the browser lacks, in plain words', () => {
-    const v = environmentsFor(['filesystem_write', 'node_service'])
+    const v = environmentsFor(['shell', 'node_service'])
     expect(v.browser.status).toBe('needs')
     if (v.browser.status !== 'needs') return
-    expect(v.browser.missing.map((m) => m.capability)).toEqual(['filesystem_write', 'node_service'])
-    expect(v.browser.missing[0].message).toContain('it changes files on your computer')
+    expect(v.browser.missing.map((m) => m.capability)).toEqual(['shell', 'node_service'])
+    expect(v.browser.missing[0].message).toContain('it runs commands on your computer')
     expect(v.local.status).toBe('runs')
-    expect(whereItRuns(v)).toBe('Needs the desktop or command-line runtime and the node service because it changes files on your computer and its exported flows call the node service')
+    expect(whereItRuns(v)).toBe('Needs the desktop or command-line runtime and the node service because it runs commands on your computer and it runs code steps in the node service')
   })
 
   it('counts a limited cell as running, with the limit as a note', () => {
@@ -174,16 +174,16 @@ describe('the real example designs', () => {
   const CASES: { name: string; path: string; needs: CapabilityId[]; browser: 'runs' | 'needs'; local: 'runs' }[] = [
     // A folder of notes (read), a model judges them, a secret key; records persist (storage, not files). Its export asks for registered
     // code nodes, which call the node service.
-    { name: 'note-check', path: `${EXAMPLES}/notes/design/note-check.app.json`, needs: ['filesystem_read', 'model_call', 'node_service', 'secret_store'], browser: 'needs', local: 'runs' },
+    { name: 'note-check', path: `${EXAMPLES}/notes/design/note-check.app.json`, needs: ['filesystem_read', 'model_call', 'secret_store'], browser: 'runs', local: 'runs' },
     // An editor over stored texts. The chat is bound to a folder setting (read); the texts are records, so nothing writes files.
     { name: 'note-editor', path: `${EXAMPLES}/note-editor/design/note-editor.app.json`, needs: ['filesystem_read', 'model_call', 'secret_store'], browser: 'runs', local: 'runs' },
     { name: 'meeting-minutes', path: `${EXAMPLES}/meeting-minutes/design/meeting-minutes.app.json`, needs: ['filesystem_read', 'model_call', 'secret_store'], browser: 'runs', local: 'runs' },
     // Closing a ticket moves its file into closed/ (a rename decision): it writes files.
-    { name: 'ticket-desk', path: `${EXAMPLES}/ticket-desk/design/ticket-desk.app.json`, needs: ['filesystem_read', 'filesystem_write', 'model_call', 'secret_store'], browser: 'needs', local: 'runs' },
+    { name: 'ticket-desk', path: `${EXAMPLES}/ticket-desk/design/ticket-desk.app.json`, needs: ['filesystem_read', 'filesystem_write', 'model_call', 'secret_store'], browser: 'runs', local: 'runs' },
     // Tools list and read book notes from a folder; plans, goals and memory are records.
     { name: 'reading-list', path: `${EXAMPLES}/reading-list/design/reading-list.app.json`, needs: ['filesystem_read', 'model_call', 'secret_store'], browser: 'runs', local: 'runs' },
     // Judges documents and moves them into folders (file_move), and exports four frameworks.
-    { name: 'doc-triage', path: 'packages/doc-triage-reference/design/doc-triage.app.json', needs: ['filesystem_read', 'filesystem_write', 'model_call', 'node_service', 'secret_store'], browser: 'needs', local: 'runs' },
+    { name: 'doc-triage', path: 'packages/doc-triage-reference/design/doc-triage.app.json', needs: ['filesystem_read', 'filesystem_write', 'model_call', 'secret_store'], browser: 'runs', local: 'runs' },
   ]
 
   for (const c of CASES) {
@@ -197,11 +197,19 @@ describe('the real example designs', () => {
     })
   }
 
-  it('says why the folder apps cannot run from the browser alone', () => {
-    const v = environmentsFor(report(`${EXAMPLES}/ticket-desk/design/ticket-desk.app.json`).capabilities)
-    expect(whereItRuns(v)).toBe('Needs the desktop or command-line runtime because it changes files on your computer')
-    const dt = environmentsFor(report('packages/doc-triage-reference/design/doc-triage.app.json').capabilities)
-    expect(whereItRuns(dt)).toContain('node service')
+  it('the folder apps run in the browser on the tab\'s copy of the files, and say so', () => {
+    const r = report(`${EXAMPLES}/ticket-desk/design/ticket-desk.app.json`)
+    const v = environmentsFor(r.capabilities)
+    expect(whereItRuns(v)).toBe('Runs in your browser')
+    if (v.browser.status !== 'runs') throw new Error('expected the browser to run it')
+    expect(v.browser.notes.join(' ')).toContain('copy of the files kept in the tab')
+  })
+
+  it('exports are a separate step: they never decide where the app runs, and are reported on their own', () => {
+    const r = report('packages/doc-triage-reference/design/doc-triage.app.json')
+    expect(r.capabilities).not.toContain('node_service')
+    expect(r.exportNeeds.map((n) => n.capability)).toEqual(['node_service'])
+    expect(report(`${EXAMPLES}/note-editor/design/note-editor.app.json`).exportNeeds).toEqual([])
   })
 
   it('says in the sentence when hand-written code was not checked', () => {

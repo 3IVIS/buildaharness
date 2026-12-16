@@ -110,7 +110,7 @@ export function renderFile(m: Model, actions: ActionCode[], header: string): str
   const parts = [HELPERS, ...actions.map((a) => linesFor(m, a))]
   const candidates: ImportCandidate[] = [
     { module: RUNTIME, name: 'escapeFileName' },
-    { module: NODE, name: 'oneLine' },
+    { module: RUNTIME, name: 'oneLine' },
     { module: './chat.js', name: 'chatLines' },
     ...actions.map((a): ImportCandidate => ({ module: `./actions/${a.name}.js`, name: `${a.Pascal}Result`, type: true })),
   ]
@@ -283,11 +283,11 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
 }
 
 export function mainFile(header: string): string {
-  return `#!/usr/bin/env node\n${header}\n\nimport { runCli } from './cli.js'\nimport { nodePlatform } from './ports.js'\n\nprocess.exitCode = await runCli({ argv: process.argv.slice(2), env: process.env, platform: nodePlatform() })\n`
+  return `#!/usr/bin/env node\n${header}\n\nimport { runCli } from './cli.js'\nimport { nodePlatform } from './node-ports.js'\n\nprocess.exitCode = await runCli({ argv: process.argv.slice(2), env: process.env, platform: nodePlatform() })\n`
 }
 
 export function indexFile(m: Model, header: string): string {
   const recordOps = Object.keys(m.d.record_ops ?? {}).length ? "export { createAppRecordOps, recordOpsTable, type RecordOpsContext } from './record-ops.js'\n" : ''
   const features = m.hasFeatures ? "export { FEATURES, featureBudget, featureMode, featureOn, loadFeatureSet, type FeatureId, type FeatureSet } from './features.js'\n" : ''
-  return `${header}\n\nexport { createApp, type App } from './app.js'\nexport { runCli, type CliOptions } from './cli.js'\n${features}export { IDENTITY } from './identity.js'\nexport { settings, type Config } from './settings.js'\nexport { nodePlatform, type Platform } from './ports.js'\n${recordOps}`
+  return `${header}\n\nexport { createApp, type App } from './app.js'\nexport { runCli, type CliOptions } from './cli.js'\n${features}export { IDENTITY } from './identity.js'\nexport { settings, type Config } from './settings.js'\nexport { nodePlatform } from './node-ports.js'\nexport type { Platform } from './ports.js'\n${recordOps}`
 }

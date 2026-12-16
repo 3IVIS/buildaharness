@@ -129,17 +129,17 @@ export const screenParts = [
   }),
   part({
     id: 'parts.cli_terminal',
-    description: 'Makes untrusted text safe to show in a terminal: control sequences removed, one line, indented block.',
+    description: 'Makes untrusted text safe to show in a terminal or a page: control sequences removed, one line, indented block.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: APP_NODE, exports: ['stripTerminalControls', 'oneLine', 'indentBlock'] },
+    implementation: { import: '@buildaharness/runtime', exports: ['stripTerminalControls', 'oneLine', 'indentBlock'] },
     operations: [
       { export: 'stripTerminalControls', description: 'Remove control sequences.', input: text, code: [], output: str },
       { export: 'oneLine', description: 'Collapse to one line.', input: text, code: [], output: str },
       { export: 'indentBlock', description: 'Indent each line.', input: obj({ text: str, prefix: str }, ['text']), code: [], output: str },
     ],
     failure: never(),
-    docs: { ...NODE_NOTE, heading: 'Command-line base' },
+    docs: note('App interface'),
   }),
   part({
     id: 'parts.cli_args',

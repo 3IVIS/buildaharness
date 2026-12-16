@@ -11,8 +11,9 @@ import {
   booleanSettings, convertValue, FEATURE_KINDS, featureIds, HARNESS_CLASSES, stepConfigOptional, stepConfigOptions, TOOL_EFFECTS, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
+import { takeHandedOffDesign } from '../studio/handoff'
 import type { MailDecisionOperation } from './design-sections'
-import type { DesignAction, DesignState, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
+import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
 
 import { CommandsSection, GoalsSection, LoopsSection, MailDecisionEditor, MemorySection, PlansSection, TurnSection, isMailOperation } from './SectionEditors'
 import { AddByName, Choice, Editable, FeaturePicker, OptionalChoice, strings } from './controls'
@@ -467,7 +468,7 @@ function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: 
 
 export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartCatalogue } = {}) {
   const cat = catalogueOverride ?? catalogue
-  const [state, dispatch] = useReducer(designReducer, undefined, () => initialState())
+  const [state, dispatch] = useReducer(designReducer, undefined, () => initialState(takeHandedOffDesign() as Draft | undefined))
   const [message, setMessage] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const parts = useMemo(() => describeParts(cat), [cat])

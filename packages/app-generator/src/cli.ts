@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { generateFromFile } from './from-file.js'
+import { GENERATE_TARGETS, type GenerateTarget } from './generate.js'
 import { GeneratorError } from './model.js'
 import { GENERATOR_VERSION } from './version.js'
 import { writeProject } from './write.js'
@@ -15,6 +16,8 @@ const USAGE = `buildaharness-generate <design.json> --out <folder>
 Writes a standalone TypeScript project from an app design file (<id>.app.json).
 
   -o, --out <folder>   where to write it: a new or empty folder. Nothing is ever overwritten.
+      --target <node|browser|both>
+                       what to write: the command line (node, the default), a browser entry with no command line (browser), or both
       --check          only check that the design can be generated; write nothing. With --out <existing project>, also says
                        whether each action the design declares as written by hand (custom_actions) is present there: that
                        file is yours, written once as a stub and never overwritten
@@ -26,7 +29,7 @@ Exit code: 0 done, 1 the design was refused or the folder cannot be used (nothin
 export async function main(argv: string[], write: (text: string) => void = (t) => void process.stdout.write(t), fail: (text: string) => void = (t) => void process.stderr.write(t)): Promise<number> {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { out: { type: 'string', short: 'o' }, check: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } })
+    parsed = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { out: { type: 'string', short: 'o' }, check: { type: 'boolean' }, target: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } })
   } catch (e) {
     fail(`${e instanceof Error ? e.message : String(e)}\n\n${USAGE}\n`)
     return 2
@@ -39,7 +42,11 @@ export async function main(argv: string[], write: (text: string) => void = (t) =
     return 2
   }
   try {
-    const { files, id } = await generateFromFile(positionals[0]!)
+    if (values.target !== undefined && !GENERATE_TARGETS.includes(values.target as GenerateTarget)) {
+      fail(`--target is node, browser or both, not ${JSON.stringify(values.target)}.\n\n${USAGE}\n`)
+      return 2
+    }
+    const { files, id } = await generateFromFile(positionals[0]!, { target: values.target as GenerateTarget | undefined })
     if (values.check) {
       const yours: string[] = []
       for (const f of files.filter((x) => x.yours)) {

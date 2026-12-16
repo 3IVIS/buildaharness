@@ -17,6 +17,7 @@ export default defineConfig({
       // Mirror packages/*/src/index.ts so vitest resolves packages from source
       // rather than requiring each package to be pre-built before running tests.
       // subpaths first: the plain runtime alias below also matches by prefix
+      '@buildaharness/runtime/browser': resolve(__dirname, 'packages/runtime/src/browser.ts'),
       '@buildaharness/runtime/tool-args': resolve(__dirname, 'packages/runtime/src/tool-args.ts'),
       '@buildaharness/runtime/tool-server': resolve(__dirname, 'packages/runtime/src/tool-server.ts'),
       '@buildaharness/runtime/web': resolve(__dirname, 'packages/runtime/src/web.ts'),

@@ -197,6 +197,7 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `/app` | the app-to-screen interface (`AppInterface`, jobs, decisions) |
 | `/approval`, `/changes` | held actions and their approval; the undo log |
 | `/tool-args`, `/tool-server` | model tool arguments checked against a declared input; the tool server a model process calls back |
+| `/browser` | the browser's ports for an app: IndexedDB files, a settings store, a session-only key holder, safe upload and export of files |
 | `/web` | fetch and search with a pinned address and a size limit |
 | `/mail`, `/mail/testkit` | the mail contract, workbench and rules; an offline session and sample stand-ins |
 | `/testkit`, `/plan-viewer/testkit` | scripted model and test stores; sample plans for a plan viewer |

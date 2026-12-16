@@ -40,7 +40,7 @@
     {
       "id": "node_service",
       "name": "Node service",
-      "because": "its exported flows call the node service",
+      "because": "it runs code steps in the node service",
       "description": "The separate service (packages/node-service) that runs registered code nodes for exported flows."
     },
     {
@@ -87,8 +87,8 @@
           "reason": "A page cannot open a folder; it can read documents you upload and keep them in IndexedDB."
         },
         "filesystem_write": {
-          "level": "no",
-          "reason": "A page cannot write to your folders; results stay in the browser's storage or are downloaded."
+          "level": "limited",
+          "reason": "A page cannot write to your folders: an approved change is made to the copy of the files kept in the tab (IndexedDB), and the files can be downloaded."
         },
         "shell": {
           "level": "no",
