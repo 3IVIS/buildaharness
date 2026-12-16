@@ -80,7 +80,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi, onTestFinished } from 'vitest'
 import { z } from 'zod'
 import { createApprovals, createAppSession, createMemorySettingsStore, memoryStore } from '@buildaharness/runtime'
 import { fakeFs, scriptedModel } from '@buildaharness/runtime/testkit'
@@ -278,6 +278,9 @@ describe('the generated project', () => {
 
 describe('triage and catch-up on the same mailbox and answers', () => {
   it.skipIf(problem)('asks about the same threads in the same batches; the request is the same prompt plus one generic paragraph (D1) and the same facts in another layout (D2)', async () => {
+    // both sides tell the model today's date; the generated app has only the real clock, so it is set to the scenario's instant
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) })
+    onTestFinished(() => { vi.useRealTimers() })
     const x = sides({ extra: [GHOST] })
     await runHw(x)
     await runGen(x)

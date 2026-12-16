@@ -6,7 +6,7 @@ import { wrapUntrusted } from '../parts/untrusted'
 import type { ItemSource } from './item-source'
 import type { MailSource } from './mail-source'
 import type { Thread } from './model'
-import { buildMailModelInput } from './mail-input'
+import { buildMailModelInput, mailDatedMessage, mailTodayLine } from './mail-input'
 import { mayReadMessage } from './privacy'
 
 /** The threads of a mailbox as items, with the read side they come from (for what a model is shown of one). */
@@ -31,6 +31,10 @@ export interface MailJudgeOptions {
    * how Aielia's junk request opens (`header: 'plain', maxMessages: 3, maxBodyChars: 1200` reproduces it).
    */
   header?: 'counted' | 'plain'
+  /** For a judgement that weighs dates (a deadline): each batch's request opens with today's date. Off: only the threads, as before. */
+  today?: boolean
+  /** The clock behind that date (ISO instant; default the real time). */
+  now?: () => string
 }
 
 export interface MailJudgeParts {
@@ -38,6 +42,8 @@ export interface MailJudgeParts {
   basis(thread: Thread): Promise<string>
   render(thread: Thread): Promise<{ text: string } | { skip: string }>
   readId(shown: string): string
+  /** With `today`: one batch's request, today's date then the threads. */
+  userMessage?(texts: string[]): string
 }
 
 const oneLine = (s: string): string => s.replace(/[\r\n\u2028\u2029]+/g, ' ').trim()
@@ -49,11 +55,13 @@ export function mailJudgeParts(items: Pick<MailThreadItems, 'mail'>, options: Ma
   const maxMessages = Math.max(1, options.maxMessages ?? 5)
   const messagesLayout = (options.layout ?? 'messages') === 'messages'
   const plainHeader = options.header === 'plain'
+  const now = options.now ?? (() => new Date().toISOString())
   return {
     id: (t) => t.id,
     // the thread is judged again when mail is added to it or removed from it
     basis: async (t) => `thread:${(await sha256Hex(`${t.messageIds.join(',')}\u0000${t.lastMessageAt}`)).slice(0, 32)}`,
     readId: (shown) => shown.trim(),
+    ...(options.today ? { userMessage: (texts: string[]) => mailDatedMessage(mailTodayLine(now()), texts) } : {}),
     async render(thread) {
       if (!source.account.aieliaMayRead) return { skip: messagesLayout ? 'account_off' : 'not_readable' }
       let read: Awaited<ReturnType<MailSource['getThread']>>

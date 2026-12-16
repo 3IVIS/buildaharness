@@ -1,4 +1,4 @@
-🎉  itsharness has been deployed successfully!
+🎉  buildaharness has been deployed successfully!
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -13,13 +13,13 @@
   Ingress is disabled. Access services via port-forward:
 
   # Adapter API
-  kubectl port-forward svc/{{ include "itsharness.fullname" . }}-adapter 8000:8000 -n {{ .Release.Namespace }}
+  kubectl port-forward svc/{{ include "buildaharness.fullname" . }}-adapter 8000:8000 -n {{ .Release.Namespace }}
 
   # Canvas UI
-  kubectl port-forward svc/{{ include "itsharness.fullname" . }}-canvas 3000:3000 -n {{ .Release.Namespace }}
+  kubectl port-forward svc/{{ include "buildaharness.fullname" . }}-canvas 3000:3000 -n {{ .Release.Namespace }}
 
   # Langfuse
-  kubectl port-forward svc/{{ include "itsharness.fullname" . }}-langfuse 3001:3000 -n {{ .Release.Namespace }}
+  kubectl port-forward svc/{{ include "buildaharness.fullname" . }}-langfuse 3001:3000 -n {{ .Release.Namespace }}
 
   Then open:
     Canvas:    http://localhost:3000
@@ -47,11 +47,11 @@ SSO / OIDC
 {{- else }}
   SSO is disabled. To enable, set:
     --set oidc.enabled=true \
-    --set oidc.issuerUrl=https://keycloak.example.com/realms/itsharness \
-    --set oidc.clientId=itsharness \
+    --set oidc.issuerUrl=https://keycloak.example.com/realms/buildaharness \
+    --set oidc.clientId=buildaharness \
     --set secrets.oidcClientSecret=<secret> \
     --set oidc.redirectUri=https://<adapter-host>/auth/sso/callback \
-    --set oidc.adminGroups=itsharness-admins
+    --set oidc.adminGroups=buildaharness-admins
 {{- end }}
 
 SCIM PROVISIONING
@@ -60,14 +60,14 @@ SCIM PROVISIONING
   Supports: list users, get user, deactivate user (RFC 7644 + Okta-style)
 
 UPGRADE
-  helm upgrade itsharness ./itsharness \
+  helm upgrade buildaharness ./buildaharness \
     --reuse-values \
     --set adapter.image.tag=<new-tag> \
     -n {{ .Release.Namespace }}
 
 UNINSTALL
-  helm uninstall itsharness -n {{ .Release.Namespace }}
+  helm uninstall buildaharness -n {{ .Release.Namespace }}
   # PVCs are NOT deleted automatically. Remove manually:
-  kubectl delete pvc -l app.kubernetes.io/instance=itsharness -n {{ .Release.Namespace }}
+  kubectl delete pvc -l app.kubernetes.io/instance=buildaharness -n {{ .Release.Namespace }}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

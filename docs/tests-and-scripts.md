@@ -180,6 +180,12 @@ All run scripts accept `BASE_URL` (default `http://localhost:8000`) and `POLL_IN
 | `check-cli-version-sync.mjs` | `packages/aielia/src/version.ts` matches `packages/aielia/package.json` |
 | `check-security-docs.mjs` | `SECURITY.md` and `docs/threat-model.md` exist and the boundaries they name still exist in code |
 | `check-comparison-claims.mjs` | Factual claims on the comparison page and README still match the code |
+| `check-frozen-python.mjs` | No new Python file appears under `adapter/` (the Python server is frozen; the list is `frozen-python.json`) |
+| `check-test-ledger.mjs` | A test listed in `test-ledger.json` is not gone before its replacement or retirement is recorded |
+| `eslint-layers.mjs` | The dependency direction between packages (used by `npm run lint`) |
+| `gen-part-catalogue.mjs` | Writes `docs/app-from-parts/parts.md` from `packages/nodes/parts.json` (`--check` verifies it) |
+| `gen-write-ops.mjs` | Writes Write's article-operation table from its design file (`--check` verifies it) |
+| `gen-aielia-coverage.mjs` | Coverage table of the Aielia apps: which modules are shared parts |
 | `gen-stats.mjs` | Regenerates `docs/stats.md` and the counts quoted in the READMEs and docs (`--check` verifies it is current; this is what CI runs) |
 | `generate-aielia-manifest.mjs` | Builds the `aielia-latest.json` update manifest (run by the publish workflow) |
 | `harness-conformance/` | Runs the TypeScript harness over shared fixtures and compares it with the frozen goldens of the deleted Python harness (`check-goldens.mjs`, known discrepancies in `known-discrepancies*.json`) |

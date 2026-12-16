@@ -1,0 +1,115 @@
+{{- if .Values.nodeService.enabled }}
+# Runs the registered code nodes and the harness canvas nodes of compiled flows (docker-compose: node-service).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "buildaharness.fullname" . }}-node-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "buildaharness.labels" . | nindent 4 }}
+    app.kubernetes.io/component: node-service
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.global.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.nodeService.persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "buildaharness.fullname" . }}-node-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "buildaharness.labels" . | nindent 4 }}
+    app.kubernetes.io/component: node-service
+spec:
+  # One replica: runs in progress live in memory and the file store is on one volume.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "buildaharness.selectorLabels" (dict "root" . "component" "node-service") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "buildaharness.selectorLabels" (dict "root" . "component" "node-service") | nindent 8 }}
+    spec:
+      {{- include "buildaharness.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "buildaharness.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.nodeService.podSecurityContext | nindent 8 }}
+      # SIGTERM finishes the calls in progress; longer than NODE_SERVICE_SHUTDOWN_GRACE_MS.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: node-service
+          image: "{{ .Values.nodeService.image.repository }}:{{ include "buildaharness.imageTag" (dict "image" .Values.nodeService.image "chart" .Chart) }}"
+          imagePullPolicy: {{ .Values.nodeService.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.nodeService.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8790
+              protocol: TCP
+          # 200 only when the secret is right and the data volume takes a write.
+          livenessProbe:
+            exec:
+              command: &health
+                - node
+                - -e
+                - "fetch('http://127.0.0.1:8790/v1/health',{headers:{Authorization:'Bearer '+process.env.NODE_SERVICE_SECRET}}).then(r=>r.ok||process.exit(1)).catch(()=>process.exit(1))"
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command: *health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.nodeService.resources | nindent 12 }}
+          env:
+            - name: NODE_SERVICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "buildaharness.secretName" . }}
+                  key: node-service-secret
+            - name: NODE_SERVICE_MODEL_URL
+              value: {{ include "buildaharness.litellmInternalUrl" . | quote }}
+            - name: NODE_SERVICE_MODEL_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "buildaharness.secretName" . }}
+                  key: litellm-master-key
+            {{- with .Values.nodeService.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "buildaharness.fullname" . }}-node-service
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "buildaharness.fullname" . }}-node-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "buildaharness.labels" . | nindent 4 }}
+    app.kubernetes.io/component: node-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8790
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "buildaharness.selectorLabels" (dict "root" . "component" "node-service") | nindent 4 }}
+{{- end }}

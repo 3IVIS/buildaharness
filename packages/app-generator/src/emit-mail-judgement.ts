@@ -22,11 +22,13 @@ export const MAIL_JUDGEMENT_PARTS: string[] = [
   '...mailJudgeParts(items),',
 ]
 
-/** The parts line of a mail judgement: with `thread_view`, what a model is shown of a thread is set (header, messages, body characters). */
-export function mailJudgePartsLine(def: Pick<DesignJudgement, 'thread_view'>): string {
-  const v = def.thread_view
-  if (!v) return MAIL_JUDGEMENT_PARTS[2]!
-  const options = [v.header !== undefined ? `header: ${str(v.header)}` : '', v.messages !== undefined ? `maxMessages: ${v.messages}` : '', v.body_chars !== undefined ? `maxBodyChars: ${v.body_chars}` : ''].filter(Boolean)
+/**
+ * The parts line of a mail judgement: with `thread_view`, what a model is shown of a thread is set (header, messages, body characters). A
+ * judgement that keeps a date from its answer (`normalise`) weighs deadlines, so its requests say today's date.
+ */
+export function mailJudgePartsLine(def: Pick<DesignJudgement, 'thread_view' | 'normalise'>): string {
+  const v = def.thread_view ?? {}
+  const options = [Object.keys(def.normalise ?? {}).length ? 'today: true' : '', v.header !== undefined ? `header: ${str(v.header)}` : '', v.messages !== undefined ? `maxMessages: ${v.messages}` : '', v.body_chars !== undefined ? `maxBodyChars: ${v.body_chars}` : ''].filter(Boolean)
   return options.length ? `...mailJudgeParts(items, { ${options.join(', ')} }),` : MAIL_JUDGEMENT_PARTS[2]!
 }
 

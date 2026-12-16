@@ -59,7 +59,7 @@ export const WRAP_ARTICLE_TEXT: FeatureDef = {
   kind: 'switch',
   default: false,
   who: 'user',
-  caution: 'An article containing a < sign is shown with it changed, so the model may quote it differently and a suggestion on that line may be dropped.',
+  caution: 'If the article itself contains the untrusted_external_content tag, that tag is shown changed, so a suggestion on that line may be dropped.',
 }
 
 export const WRITE_EXTRA_FEATURES: readonly FeatureDef[] = [RESTORE_NEEDS_APPROVAL, WRAP_ARTICLE_TEXT]

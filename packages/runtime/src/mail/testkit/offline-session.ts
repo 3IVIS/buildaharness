@@ -203,7 +203,8 @@ export class OfflineMailSession<D extends EmailReplyDraftOf<unknown>> {
   async review(): Promise<{ written: number; lines: string[] }> {
     const r = await resultOf(this.app.start('review'))
     const lines = [`Reviewed ${r.threads} thread(s): ${r.reviewed.length} triaged, ${r.skipped} skipped, ${r.unanswered} unanswered.`]
-    for (const w of r.reviewed) lines.push(`  ${w.category}${w.needsReply ? ' (reply needed)' : ''} — ${w.subject}: ${w.reason}`)
+    // The thread id leads each line: it is the reference `/email reply` takes.
+    for (const w of r.reviewed) lines.push(`  [${w.threadId}] ${w.category}${w.needsReply ? ' (reply needed)' : ''} — ${w.subject}: ${w.reason}`)
     for (const f of r.flags) lines.push(`  ! ${f.threadId}: ${f.kinds.join(', ')}`)
     return { written: r.reviewed.length, lines }
   }
@@ -310,7 +311,8 @@ export class OfflineMailSession<D extends EmailReplyDraftOf<unknown>> {
   private async runReply(threadId: string | undefined, ctx: AppActionContext): Promise<OfflineReply> {
     const items = await this.threads()
     let target = threadId ? items.find((i) => i.thread.id === threadId) : undefined
-    if (!target) {
+    // A reference that names no thread is refused, never replaced by another thread.
+    if (!target && !threadId) {
       for (const i of items) if ((await this.store.get(i.thread.id))?.needsReply) { target = i; break }
     }
     if (!target) return { status: 'no_thread' }
@@ -333,7 +335,7 @@ export class OfflineMailSession<D extends EmailReplyDraftOf<unknown>> {
       case 'no_thread': return { lines: [threadId ? `No thread ${threadId}.` : 'No thread needs a reply (run /email review first).'] }
       case 'refused': return { lines: [r.reason] }
       case 'gaps': return { lines: ['Draft saved, not staged: it has gaps to fill in first.', r.body, ...r.questions.map((q) => `- ${q}`)] }
-      case 'staged': return { staged: r.staged, lines: ['Draft staged. Nothing is sent until you approve:', r.staged.approvalText, `Approve with the fingerprint ${r.staged.fingerprint}.`] }
+      case 'staged': return { staged: r.staged, lines: ['Draft staged. Nothing is sent until you approve:', r.staged.approvalText] }
     }
   }
 

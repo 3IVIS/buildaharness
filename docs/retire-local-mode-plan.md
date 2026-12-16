@@ -1,5 +1,8 @@
 # Retiring local mode: the plan to execute on an owner yes
 
+> **Historical.** This plan has since been carried out: local mode was retired on 2026-12-10 (see
+> [service-mode-differences.md](service-mode-differences.md)). The status line below is the state when the plan was written.
+
 Status: **prepared, not executed** (2026-12-10). Nothing in it has been done except the three additions of the preparation
 batch (the tests named in `docs/service-mode-differences.md`, "Retiring local mode: test disposition"). No Python module is
 deleted, no default changed, no test removed. Every number below was measured on branch

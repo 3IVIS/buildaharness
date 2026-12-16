@@ -1,6 +1,6 @@
 # Node palette
 
-Harnesses are built from **16 core nodes** and **13 harness-layer nodes** (27
+Harnesses are built from **16 core nodes** and **13 harness-layer nodes** (29
 node types in all). Four runtime adapters compile them (LangGraph, CrewAI, Mastra,
 MS Agent Framework), but not every node works in every one: the support level
 per node (`full` / `partial` / `missing`) is recorded in
@@ -35,7 +35,8 @@ For the full field-level reference (edges, validators, `fn_ref` rules), see
 <tr>
 <td nowrap><abbr title="Execute an agent persona from the flow's agents[] registry — native in CrewAI, synthesised in others">🤖 <code>agent_role</code></abbr></td>
 <td nowrap><abbr title="Multi-agent loop with configurable termination condition — native in MS Agent Framework, synthesised in others">👥 <code>agent_debate</code></abbr></td>
-<td></td><td></td>
+<td nowrap><abbr title="Run a registered code node (a shared part or your own), served by the node service">🔌 <code>registered_node</code></abbr></td>
+<td nowrap><abbr title="Run a node once for every item of a list">🔁 <code>map_nodes</code></abbr></td>
 </tr>
 </tbody>
 </table>

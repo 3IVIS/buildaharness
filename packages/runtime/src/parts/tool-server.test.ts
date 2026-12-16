@@ -199,6 +199,20 @@ describe('createToolHandlers', () => {
     expect(staged.length).toBe(before)
   })
 
+  it('does not stage an email that still has a gap or an unverified mark, in the subject or the body', async () => {
+    const { h, staged } = setup()
+    for (const m of [
+      { subject: 's', body: 'See you on [[GAP: which day?]].' },
+      { subject: '[[GAP: subject?]]', body: 'b' },
+      { subject: 's', body: 'It costs 40. [unverified: the thread does not back this]' },
+    ]) {
+      const r = await h.stageEmail({ to: 'a@b', ...m })
+      expect(r.isError).toBe(true)
+      expect(r.content[0].text).toMatch(/gap to fill in|marked as unverified/)
+    }
+    expect(staged).toEqual([])
+  })
+
   it('fetches with the page raw to the parent and tagged to the model, or takes the parent\'s answer', async () => {
     const a = setup()
     expect((await a.h.fetchUrl('u')).text).toBe('<u>page</u>')

@@ -1,6 +1,7 @@
 import { OrganiseSession, SnoozeStore, type OrganiseDeps, type OrganiseActionContext, type MailToolDefinition } from './mail-organise-tools'
 import { BULK_CEILING_PER_TURN, EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
 import type { MovePlan } from './mail-filing-review'
+import { mailTodayLine } from './mail-input'
 import type { Account, FilingRule, Folder, Message, Thread, Triage } from './model'
 import type { EmailCache } from './mail-cache'
 import type { EmailProvider } from './provider'
@@ -440,7 +441,7 @@ export class MailWorkbench<D = unknown> {
     this.label = 'chat'
     const tools = this.o.ports.readTools.definitions.map((t) => `- ${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.input_schema.properties)}`).join('\n')
     const prompt = `${MAIL_ASK_SYSTEM_PROMPT}${tools}\n\n` +
-      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>"} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}`
+      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>"} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}`
     const transcript = [`Question: ${question}`]
     const cited = new Map<string, string>()
     for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
