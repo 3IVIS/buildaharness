@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The browser target: what it writes, that what a page imports needs no Node, and that the project it writes typechecks and passes its own tests.
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
