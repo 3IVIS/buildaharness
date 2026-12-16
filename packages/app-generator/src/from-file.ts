@@ -10,7 +10,7 @@ export interface GenerateFromFileResult {
   id: string
 }
 
-export async function generateFromFile(designPath: string, options: Pick<GenerateOptions, 'catalogue'> = {}): Promise<GenerateFromFileResult> {
+export async function generateFromFile(designPath: string, options: Pick<GenerateOptions, 'catalogue' | 'target'> = {}): Promise<GenerateFromFileResult> {
   let text: string
   try {
     text = await readFile(designPath, 'utf8')

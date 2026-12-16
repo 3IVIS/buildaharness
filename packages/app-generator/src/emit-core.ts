@@ -75,6 +75,23 @@ export function settingsFile(m: Model, header: string): string {
 
 // -- ports ---------------------------------------------------------------------------------------------------------------------
 
+/** The Node side of the ports: where the files, the data folder and the settings file are. Only the command line and the tests use it. */
+export function nodePortsFile(m: Model, header: string): string {
+  const code = new Lines()
+  code.block('export function nodePlatform(home?: string): Platform {', () => {
+    code.push('const { dataDir, configFile } = appPaths(IDENTITY, home)')
+    code.push(`return { fs: nodeFsBackend(), dataDir, settings: fileSettingsStore(${'`${dataDir}/settings.json`'}), configFile${m.usesBytes ? ', fingerprint: nodeFileFingerprint' : ''} }`)
+  })
+  return finish(header, code.toString(), [
+    { module: NODE, name: 'appPaths' },
+    { module: NODE, name: 'fileSettingsStore' },
+    { module: NODE, name: 'nodeFileFingerprint' },
+    { module: NODE, name: 'nodeFsBackend' },
+    { module: './identity.js', name: 'IDENTITY' },
+    { module: './ports.js', name: 'Platform', type: true },
+  ])
+}
+
 export function portsFile(m: Model, header: string): string {
   const code = new Lines()
   code.block('export interface Platform {', () => {
@@ -86,11 +103,6 @@ export function portsFile(m: Model, header: string): string {
     if (wiresTexts(m.d)) code.push('/** The id of a new text. Absent: random. A test gives a fixed sequence. */', 'newId?: () => string')
     if (m.usesMailbox) code.push('/** Where mail comes from: the provider for each mailbox of the design. Written by the host; absent in the command line until it is. */', 'mailbox?: MailboxHost')
     if (m.usesBytes) code.push("/** What identifies a file's content for a move: bytes, not text. Absent in tests, which use the default. */", 'fingerprint?: (path: string) => Promise<string | undefined>')
-  })
-  code.blank()
-  code.block('export function nodePlatform(home?: string): Platform {', () => {
-    code.push('const { dataDir, configFile } = appPaths(IDENTITY, home)')
-    code.push(`return { fs: nodeFsBackend(), dataDir, settings: fileSettingsStore(${'`${dataDir}/settings.json`'}), configFile${m.usesBytes ? ', fingerprint: nodeFileFingerprint' : ''} }`)
   })
   for (const p of m.ports.values()) {
     const f = p.port
@@ -135,11 +147,6 @@ export function portsFile(m: Model, header: string): string {
     rt('ILLMClient', true),
     rt('MemoryAdapter', true),
     rt('SettingsStore', true),
-    { module: NODE, name: 'appPaths' },
-    { module: NODE, name: 'fileSettingsStore' },
-    { module: NODE, name: 'nodeFileFingerprint' },
-    { module: NODE, name: 'nodeFsBackend' },
-    { module: './identity.js', name: 'IDENTITY' },
     { module: './settings.js', name: 'Config', type: true },
     { module: './mailboxes.js', name: 'MailboxHost', type: true },
   ]

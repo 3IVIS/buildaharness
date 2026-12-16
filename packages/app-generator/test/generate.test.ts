@@ -286,7 +286,7 @@ describe('the command', () => {
   it('writes the project, and says what to do next', async () => {
     const ran = await run(REFERENCE_DESIGN, '--out', join(dir, 'out'))
     expect(ran).toMatchObject({ code: 0, err: '' })
-    expect(ran.out).toContain('doc-triage: wrote 40 files')
+    expect(ran.out).toContain('doc-triage: wrote 41 files')
     expect(readFileSync(join(dir, 'out/cases/01-good-answers.json'), 'utf8')).toBe(readFileSync(join(REFERENCE, 'cases/01-good-answers.json'), 'utf8'))
   })
 
