@@ -17,7 +17,7 @@ import layers       from './scripts/eslint-layers.mjs'
 export default [
   {
     // `**/` so build output inside workspace packages (packages/*/dist, sea-build, dist-e2e) is skipped too, not just the root's.
-    ignores: ['**/dist/', '**/node_modules/', '**/spec/dist/', '**/sea-build/', '**/dist-e2e/', '**/playwright-report/', '**/test-results/'],
+    ignores: ['**/dist/', '**/node_modules/', '**/spec/dist/', '**/sea-build/', '**/dist-e2e/', '**/playwright-report/', '**/test-results/', '**/templates-generated/'],
   },
   {
     files: ['src/**/*.{ts,tsx}', 'packages/*/{src,eval,scripts,e2e,gate}/**/*.{ts,tsx}'],

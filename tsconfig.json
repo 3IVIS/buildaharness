@@ -19,5 +19,6 @@
     "paths": { "@/*": ["src/*"] }
   },
   "include": ["src"],
+  "exclude": ["src/studio/templates-generated"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

@@ -80,8 +80,12 @@ export const LAYERS = {
   // The proxy takes the runtime's safe web access and nothing else of it (it has to stay small enough for a Worker).
   'packages/proxy': { name: '@buildaharness/proxy', mayImport: ['packages/runtime'], only: ['@buildaharness/runtime/web'] },
   'packages/desktop': { name: '@buildaharness/desktop', mayImport: [] },
+  // The Studio shell (platform plan section 6): runs a template in the tab on the browser ports of the runtime. It reads the design
+  // format (spec), the libraries it runs (harness, runtime), the part descriptions and capabilities (nodes) and the project (project).
+  // The canvas app imports it; it imports nothing of the canvas.
+  'src/studio': { name: null, mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/project'] },
   // The canvas app at the repository root.
-  src: { name: null, mayImport: ['spec', 'packages/nodes'] },
+  src: { name: null, mayImport: ['spec', 'packages/nodes', 'src/studio'] },
 }
 
 const SCOPE = '@buildaharness/'
