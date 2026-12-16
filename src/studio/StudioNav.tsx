@@ -1,15 +1,17 @@
 // One way between the three views of the same work: run an app, design an app, and the flow canvas. A plain row of links over the hash
 // routes, so every view can be bookmarked, and the current one is marked for screen readers.
-export type StudioView = 'run' | 'design' | 'canvas'
+export type StudioView = 'run' | 'build' | 'design' | 'canvas'
 
 export const STUDIO_VIEWS: { view: StudioView; label: string; hash: string }[] = [
   { view: 'run', label: 'Run an app', hash: '#run' },
+  { view: 'build', label: 'Describe an app', hash: '#build' },
   { view: 'design', label: 'Design an app', hash: '#design' },
   { view: 'canvas', label: 'Flow canvas', hash: '#' },
 ]
 
 export function viewOfHash(hash: string): StudioView {
   if (hash === '#design') return 'design'
+  if (hash === '#build') return 'build'
   if (hash === '#run' || hash.startsWith('#run/')) return 'run'
   return 'canvas'
 }

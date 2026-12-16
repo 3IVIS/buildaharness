@@ -8,3 +8,6 @@ export { packProject, unpackProject, BAH_EXTENSION } from './pack.js';
 export { projectFromDesign } from './from-design.js';
 export { findSecret } from './secrets.js';
 export { SAFETY_LEVELS, SAFETY_LEVEL_IDS, DEFAULT_SAFETY_LEVEL, isSafetyLevel, applySafetyLevel, planSafetyLevel, describeSafetyLevel } from './safety.js';
+export { appManifest } from './app-manifest.js';
+export { plainSummary } from './plain-summary.js';
+export { proposeDesign, designDiff, partsForPrompt } from './architect.js';
