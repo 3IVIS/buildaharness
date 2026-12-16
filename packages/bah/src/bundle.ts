@@ -18,7 +18,7 @@ function librariesFrom(): string[] {
 }
 
 /** Bundles `entry` of the generated files to one ESM file and hands its path to `use`; the temporary folder is removed afterwards. */
-export async function withBundle<T>(files: readonly { path: string; content: string }[], entry: string, use: (bundle: string) => Promise<T>): Promise<T> {
+export async function withBundle<T>(files: readonly { path: string; content: string }[], entry: string, then: (bundle: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'bah-'))
   try {
     for (const f of files) {
@@ -28,7 +28,7 @@ export async function withBundle<T>(files: readonly { path: string; content: str
     }
     const out = join(dir, 'bundle.mjs')
     await build({ entryPoints: [join(dir, entry)], outfile: out, bundle: true, format: 'esm', platform: 'node', target: 'node20', nodePaths: librariesFrom(), logLevel: 'silent', banner: { js: "import { createRequire as __bahRequire } from 'node:module'; const require = __bahRequire(import.meta.url);" } })
-    return await use(out)
+    return await then(out)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
