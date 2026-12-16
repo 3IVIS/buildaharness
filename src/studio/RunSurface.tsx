@@ -4,6 +4,7 @@
  * in the trace. Nothing is sent anywhere except the model call to the provider the person chose.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { plainSummary } from '@buildaharness/project'
 import { createRunController, type CaseResult, type RunController, type RunTemplate } from './run-controller'
 import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
@@ -15,6 +16,23 @@ function useController(template: RunTemplate): RunController {
   const controller = useMemo(() => createRunController(template), [template])
   useEffect(() => void controller.init(), [controller])
   return controller
+}
+
+function Plain({ template }: { template: RunTemplate }) {
+  const p = plainSummary(template.manifest)
+  return (
+    <section aria-label="What this app does">
+      <h2>What this app does</h2>
+      <h3>It can</h3>
+      <ul>{p.canDo.map((l) => <li key={l}>{l}</li>)}</ul>
+      {p.asksFirst.length > 0 && <><h3>It asks you first</h3><ul>{p.asksFirst.map((l) => <li key={l}>{l}</li>)}</ul></>}
+      {p.reads.length > 0 && <><h3>It reads</h3><ul>{p.reads.map((l) => <li key={l}>{l}</li>)}</ul></>}
+      <h3>What leaves this machine</h3>
+      <ul>{p.sends.map((l) => <li key={l}>{l}</li>)}</ul>
+      <h3>It never</h3>
+      <ul>{p.never.map((l) => <li key={l}>{l}</li>)}</ul>
+    </section>
+  )
 }
 
 function Cases({ template }: { template: RunTemplate }) {
@@ -140,6 +158,8 @@ export function Run({ template, settings, onOpen, store, onOpenBytes }: { templa
       <h1>{template.title}</h1>
       <p className="run-where">{m.whereItRuns}.</p>
       {state.error && <p role="alert" className="run-bad">{state.error}</p>}
+
+      <Plain template={template} />
 
       <section aria-label="Model">
         <h2>Model</h2>

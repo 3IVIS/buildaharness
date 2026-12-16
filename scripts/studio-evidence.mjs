@@ -55,6 +55,7 @@ await page.route('https://api.anthropic.com/**', async (route) => {
 await page.goto(`${url}#run`)
 await page.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
 check((await text()).includes('Runs in your browser'), 'the page says where it runs')
+check((await text()).includes('It asks you first') && (await text()).includes('What leaves this machine'), 'the page says in plain words what the app asks first and what leaves the machine')
 
 await page.setInputFiles('input[aria-label="Add documents"]', [
   { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('Pay the invoice by Friday.') },

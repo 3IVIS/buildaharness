@@ -76,4 +76,11 @@ describe('the Run panel', () => {
     fireEvent.change(screen.getByLabelText('File'), { target: { value: 'src/ports.ts' } })
     expect(screen.getByLabelText('Source').textContent).toBe('export const ports = 2')
   })
+
+  it('says in plain words what the app can do, asks first, reads and sends', () => {
+    render(<Run template={toy({ keys: [] })} />)
+    const section = screen.getByLabelText('What this app does')
+    expect(section.textContent).toContain('What leaves this machine')
+    expect(section.textContent).toContain('It never')
+  })
 })
