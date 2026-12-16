@@ -337,6 +337,42 @@ jobs:
       - name: Part catalogue in the guide is up to date
         run: node scripts/gen-part-catalogue.mjs --check
 
+  project-package:
+    name: '@buildaharness/project — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      # The example tests wrap each example design as a project, generate the app and typecheck and test it, so the libraries
+      # and the generator are built first, as a user gets them.
+      - name: Build what the project package uses
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build:app-node
+          npm run build -w packages/nodes
+          npm run build -w packages/app-generator
+
+      - name: Type-check
+        working-directory: packages/project
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/project
+        run: npm test
+
+      - name: Build
+        working-directory: packages/project
+        run: npm run build
+
   app-exporter-package:
     name: '@buildaharness/app-exporter — typecheck, test, build'
     runs-on: ubuntu-latest

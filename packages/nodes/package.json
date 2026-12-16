@@ -8,7 +8,8 @@
   "files": [
     "dist",
     "manifest.json",
-    "parts.json"
+    "parts.json",
+    "capabilities.json"
   ],
   "exports": {
     ".": {
@@ -20,7 +21,8 @@
       "import": "./dist/testkit.js"
     },
     "./manifest.json": "./manifest.json",
-    "./parts.json": "./parts.json"
+    "./parts.json": "./parts.json",
+    "./capabilities.json": "./capabilities.json"
   },
   "scripts": {
     "build": "vite build --config vite.config.lib.ts",

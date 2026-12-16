@@ -1,0 +1,798 @@
+{
+  "manifestVersion": 1,
+  "capabilities": [
+    {
+      "id": "filesystem_read",
+      "name": "Read files",
+      "because": "it reads your files",
+      "description": "Lists and reads files or folders on the computer the app runs on."
+    },
+    {
+      "id": "filesystem_write",
+      "name": "Write files",
+      "because": "it changes files on your computer",
+      "description": "Creates, moves, renames or overwrites files and folders."
+    },
+    {
+      "id": "shell",
+      "name": "Run commands",
+      "because": "it runs commands on your computer",
+      "description": "Starts other programs (a shell command, the claude command, Apple Mail's scripting)."
+    },
+    {
+      "id": "mail_transport",
+      "name": "Mail connection",
+      "because": "it connects to a mail account",
+      "description": "Talks to a mail server over IMAP or SMTP, or to a mail provider's API, with the account's sign-in."
+    },
+    {
+      "id": "local_network",
+      "name": "Local network",
+      "because": "it opens or uses a connection on this computer",
+      "description": "Listens on a loopback port or reaches a service on the local machine or network."
+    },
+    {
+      "id": "background",
+      "name": "Long-running work",
+      "because": "it keeps working after you stop watching and can be resumed after a crash",
+      "description": "A run that outlives one screen: a checkpoint to resume from, work that continues while nobody is looking."
+    },
+    {
+      "id": "node_service",
+      "name": "Node service",
+      "because": "its exported flows call the node service",
+      "description": "The separate service (packages/node-service) that runs registered code nodes for exported flows."
+    },
+    {
+      "id": "model_call",
+      "name": "Model call",
+      "because": "it asks an AI model",
+      "description": "Sends text to a model provider with the user's key and pays per call."
+    },
+    {
+      "id": "web_access",
+      "name": "Web access",
+      "because": "it reads web pages or searches the web",
+      "description": "Fetches addresses the app does not control: web pages, search, other servers."
+    },
+    {
+      "id": "secret_store",
+      "name": "Secret store",
+      "because": "it keeps a secret such as an API key",
+      "description": "Holds keys and tokens outside the project (a project never contains a secret)."
+    },
+    {
+      "id": "notifications",
+      "name": "Notifications",
+      "because": "it tells you things when you are not looking",
+      "description": "Shows a notice outside the app's own screen. No shared part sends one today."
+    },
+    {
+      "id": "node_host",
+      "name": "Node program",
+      "because": "it uses code that only runs as a program on a computer",
+      "description": "A part of the app-node package: written for Node, not for a web page."
+    }
+  ],
+  "environments": [
+    {
+      "id": "browser",
+      "name": "Browser",
+      "planned": false,
+      "summary": "The Studio and the chat-ui web build: a web page with IndexedDB, fetch and no operating system access.",
+      "evidence": "packages/runtime README (IndexedDBAdapter), packages/chat-ui README (plain browser tab), docs/threat-model.md (keys in localStorage, direct provider calls), scripts/eslint-layers.mjs (shared packages import no node:*)",
+      "provides": {
+        "filesystem_read": {
+          "level": "limited",
+          "reason": "A page cannot open a folder; it can read documents you upload and keep them in IndexedDB."
+        },
+        "filesystem_write": {
+          "level": "no",
+          "reason": "A page cannot write to your folders; results stay in the browser's storage or are downloaded."
+        },
+        "shell": {
+          "level": "no",
+          "reason": "A page cannot start other programs."
+        },
+        "mail_transport": {
+          "level": "no",
+          "reason": "A page has no raw sockets for IMAP or SMTP, and no safe place for a mail account's sign-in."
+        },
+        "local_network": {
+          "level": "no",
+          "reason": "A page cannot listen on a port or open raw sockets."
+        },
+        "background": {
+          "level": "no",
+          "reason": "A page stops when its tab closes; IndexedDB can hold a checkpoint, but nothing wakes the page to continue it."
+        },
+        "node_service": {
+          "level": "no",
+          "reason": "The node service is a separate local or hosted process; a page does not start it."
+        },
+        "model_call": {
+          "level": "limited",
+          "reason": "A page calls the provider directly with the user's key (the browser build sets the Anthropic direct-access header), or through a proxy the user controls; providers with no browser access need the proxy."
+        },
+        "web_access": {
+          "level": "limited",
+          "reason": "A page's fetch is limited by CORS and cannot check where a name resolves; web search and page reading need a proxy (webBackend 'proxy')."
+        },
+        "secret_store": {
+          "level": "limited",
+          "reason": "The key lives for the session, or in localStorage if the user opts in, in plain text (docs/threat-model.md); a proxy keeps it off the page."
+        },
+        "notifications": {
+          "level": "no",
+          "reason": "No shared part sends a notification, and a page can only notify while it is open."
+        },
+        "node_host": {
+          "level": "no",
+          "reason": "Parts of app-node import Node built-ins, which a web page does not have."
+        }
+      }
+    },
+    {
+      "id": "local",
+      "name": "Local runtime (command line or desktop)",
+      "planned": false,
+      "summary": "The installable package like Aielia: a Node program, as the aielia command line or the Tauri desktop app.",
+      "evidence": "packages/app-node (fs-backend, shell, resolver, network-containment, claude-cli-node), packages/desktop, packages/aielia/src/cli.ts, packages/node-service README, docs/threat-model.md (OS keychain on desktop)",
+      "provides": {
+        "filesystem_read": {
+          "level": "yes",
+          "reason": "Reads any folder the user names, through the Node file backend."
+        },
+        "filesystem_write": {
+          "level": "yes",
+          "reason": "Writes files atomically, with a change log and undo where the app asks for one."
+        },
+        "shell": {
+          "level": "yes",
+          "reason": "Starts allowlisted programs with limits; a command the model proposes waits for approval."
+        },
+        "mail_transport": {
+          "level": "yes",
+          "reason": "Opens IMAP and SMTP connections or calls the provider API; account tokens go to the keychain."
+        },
+        "local_network": {
+          "level": "yes",
+          "reason": "Listens on loopback (the tool gate, the node service) and reaches local services."
+        },
+        "background": {
+          "level": "limited",
+          "reason": "A long run continues and checkpoints while the program is open and can resume after a crash; nothing starts it again by itself, and it stops when the program closes."
+        },
+        "node_service": {
+          "level": "yes",
+          "reason": "The package starts the node service on loopback beside the app (node-service 'run')."
+        },
+        "model_call": {
+          "level": "yes",
+          "reason": "Calls the provider directly, with no CORS limit; or runs the claude command."
+        },
+        "web_access": {
+          "level": "yes",
+          "reason": "Fetches directly with a pinned address and a DNS check, with no CORS limit."
+        },
+        "secret_store": {
+          "level": "yes",
+          "reason": "The OS keychain on the desktop; a private file (owner only) on the command line."
+        },
+        "notifications": {
+          "level": "no",
+          "reason": "Nothing shows system notifications yet; the command line only prints."
+        },
+        "node_host": {
+          "level": "yes",
+          "reason": "It is a Node program."
+        }
+      }
+    },
+    {
+      "id": "remote",
+      "name": "Remote runtime (later)",
+      "planned": true,
+      "summary": "The hosted runtime of the plan (decision 11): always on, with managed secrets. Not built; the cells are what it is meant to provide.",
+      "evidence": "plans/buildaharness_platform_plan.md sections 5.2 and 7 (Phase 6), packages/proxy, packages/memory-service, packages/node-service, docs/deployment.md",
+      "provides": {
+        "filesystem_read": {
+          "level": "limited",
+          "reason": "A server has its own storage and what you upload, not your computer's folders."
+        },
+        "filesystem_write": {
+          "level": "limited",
+          "reason": "A server writes to its own managed storage, not to your computer's folders."
+        },
+        "shell": {
+          "level": "no",
+          "reason": "A hosted runtime does not run shell commands for users."
+        },
+        "mail_transport": {
+          "level": "yes",
+          "reason": "A server can open IMAP and SMTP connections or call the provider API, with managed tokens."
+        },
+        "local_network": {
+          "level": "no",
+          "reason": "A hosted runtime cannot reach a service on your computer or your home network."
+        },
+        "background": {
+          "level": "yes",
+          "reason": "Always on: scheduling and resuming runs is the point of the hosted runtime."
+        },
+        "node_service": {
+          "level": "yes",
+          "reason": "The node service runs beside the runtime on a private network (docs/deployment.md)."
+        },
+        "model_call": {
+          "level": "yes",
+          "reason": "Calls the provider with the user's key, held as a managed secret."
+        },
+        "web_access": {
+          "level": "yes",
+          "reason": "Fetches directly, with the pinned address and DNS check."
+        },
+        "secret_store": {
+          "level": "yes",
+          "reason": "Managed server-side secrets."
+        },
+        "notifications": {
+          "level": "no",
+          "reason": "Not designed yet."
+        },
+        "node_host": {
+          "level": "yes",
+          "reason": "It runs Node programs."
+        }
+      }
+    }
+  ],
+  "derivation": {
+    "portTypes": [
+      {
+        "type": "FsBackend",
+        "adds": [
+          "filesystem_read"
+        ],
+        "reason": "takes a file backend (FsBackend)"
+      },
+      {
+        "type": "JsonlLogFiles",
+        "adds": [
+          "filesystem_write"
+        ],
+        "reason": "appends to log files"
+      },
+      {
+        "type": "UpdateFiles",
+        "adds": [
+          "filesystem_write"
+        ],
+        "reason": "replaces the running program's file"
+      },
+      {
+        "type": "ProcessRunner",
+        "adds": [
+          "shell"
+        ],
+        "reason": "takes a process runner (ProcessRunner)"
+      },
+      {
+        "type": "ClaudeHost",
+        "adds": [
+          "shell"
+        ],
+        "reason": "runs the claude command (ClaudeHost)"
+      },
+      {
+        "type": "ToolGateHost",
+        "adds": [
+          "local_network"
+        ],
+        "reason": "listens on a loopback port (ToolGateHost)"
+      },
+      {
+        "type": "ILLMClient",
+        "adds": [
+          "model_call"
+        ],
+        "reason": "takes a model client (ILLMClient)"
+      },
+      {
+        "type": "TextModel",
+        "adds": [
+          "model_call"
+        ],
+        "reason": "takes a model function (TextModel)"
+      },
+      {
+        "type": "VoiceModel",
+        "adds": [
+          "model_call"
+        ],
+        "reason": "takes a model function (VoiceModel)"
+      },
+      {
+        "type": "DnsResolver",
+        "adds": [
+          "web_access"
+        ],
+        "reason": "resolves addresses of web servers (DnsResolver)"
+      },
+      {
+        "type": "fetch",
+        "adds": [
+          "web_access"
+        ],
+        "reason": "takes fetch"
+      },
+      {
+        "type": "EmailProvider",
+        "adds": [
+          "mail_transport"
+        ],
+        "reason": "takes a mail provider (EmailProvider)"
+      },
+      {
+        "type": "ImapTransport",
+        "adds": [
+          "mail_transport"
+        ],
+        "reason": "takes an IMAP connection (ImapTransport)"
+      },
+      {
+        "type": "NetworkPort",
+        "adds": [
+          "mail_transport"
+        ],
+        "reason": "takes the mail network port (NetworkPort)"
+      },
+      {
+        "type": "TokenSource",
+        "adds": [
+          "mail_transport"
+        ],
+        "reason": "takes a mail sign-in token source (TokenSource)"
+      },
+      {
+        "type": "SsoBroker",
+        "adds": [
+          "mail_transport"
+        ],
+        "reason": "signs in to a mail provider (SsoBroker)"
+      }
+    ],
+    "writeLevels": {
+      "levels": [
+        "reversible",
+        "irreversible"
+      ],
+      "ifPortType": "FsBackend",
+      "adds": [
+        "filesystem_write"
+      ],
+      "reason": "takes a file backend and its effect level says it changes things"
+    },
+    "networkDefault": {
+      "adds": [
+        "web_access"
+      ],
+      "reason": "declares outbound network use"
+    },
+    "imports": [
+      {
+        "import": "@buildaharness/app-node",
+        "adds": [
+          "node_host"
+        ],
+        "reason": "is a part of app-node, which is written for Node"
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "part": "parts.model_client",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "its one network use is the model provider; a model call is its own capability, not web browsing"
+    },
+    {
+      "part": "parts.claude_cli_client",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "talks to the model through the claude command, counted as shell and local network by its ports"
+    },
+    {
+      "part": "parts.claude_cli_host_client",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "talks to the model through the claude command"
+    },
+    {
+      "part": "parts.claude_cli_node",
+      "add": [
+        "shell",
+        "local_network",
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "starts the claude command and opens its loopback tool gate"
+    },
+    {
+      "part": "parts.network_containment",
+      "add": [
+        "local_network"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "listens on 127.0.0.1 and relays; it limits the network, it does not browse"
+    },
+    {
+      "part": "parts.approval_kinds",
+      "remove": [
+        "web_access",
+        "filesystem_read"
+      ],
+      "reason": "the file, command and message approvals are separate operations; a design's decisions name what each one needs (write, shell, email, rename), so the part alone claims neither the web nor a read"
+    },
+    {
+      "part": "parts.doctor",
+      "remove": [
+        "web_access"
+      ],
+      "reason": "its one GET goes to the address being checked, normally a local service; the check is a convenience, not web access"
+    },
+    {
+      "part": "parts.first_run",
+      "remove": [
+        "web_access"
+      ],
+      "add": [
+        "model_call"
+      ],
+      "reason": "its optional key test is a request to the model provider"
+    },
+    {
+      "part": "parts.provider_setup",
+      "remove": [
+        "web_access"
+      ],
+      "add": [
+        "model_call"
+      ],
+      "reason": "its GET goes to the model provider to test a key"
+    },
+    {
+      "part": "parts.tool_gate_client",
+      "add": [
+        "local_network"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "connects to a loopback port of the parent process, not to the web"
+    },
+    {
+      "part": "parts.claim_check",
+      "add": [
+        "model_call"
+      ],
+      "reason": "checks claims with a judge, so it asks a model"
+    },
+    {
+      "part": "parts.mail_local",
+      "add": [
+        "shell",
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "drives Apple Mail on this computer through the system's scripting, so it needs a local program rather than a server connection"
+    },
+    {
+      "part": "parts.resend_transport",
+      "add": [
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "sends mail through the Resend API: a mail provider, not browsing"
+    },
+    {
+      "part": "parts.mail_source",
+      "add": [
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "reads mail through the provider's connection"
+    },
+    {
+      "part": "parts.mail_change",
+      "add": [
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "changes mail on the server through the provider"
+    },
+    {
+      "part": "parts.mail_send",
+      "add": [
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "sends through the provider"
+    },
+    {
+      "part": "parts.mail_writer",
+      "add": [
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "writes drafts and messages through the provider"
+    },
+    {
+      "part": "parts.mail_sync",
+      "add": [
+        "mail_transport",
+        "background"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "syncs the mailbox over the provider's connection, resumable and meant to keep going while nobody is looking"
+    },
+    {
+      "part": "parts.mail_organise",
+      "add": [
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "moves and marks mail on the server"
+    },
+    {
+      "part": "parts.mail_rules_apply",
+      "add": [
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "applies rules to mail on the server"
+    },
+    {
+      "part": "parts.mail_credentials",
+      "add": [
+        "mail_transport",
+        "secret_store"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "keeps mail tokens in the secret store and refreshes them at the provider"
+    },
+    {
+      "part": "parts.mail_imap_sign_in",
+      "add": [
+        "mail_transport",
+        "secret_store"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "signs in over IMAP and keeps the password in the keychain"
+    },
+    {
+      "part": "parts.mail_data",
+      "add": [
+        "secret_store"
+      ],
+      "reason": "keeps account tokens in the secret store"
+    },
+    {
+      "part": "parts.mail_providers",
+      "remove": [
+        "web_access"
+      ],
+      "reason": "the providers' servers are mail transport, not browsing"
+    },
+    {
+      "part": "parts.mail_app",
+      "add": [
+        "mail_transport"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "assembles the mail app over a provider connection"
+    },
+    {
+      "part": "parts.mail_workbench",
+      "add": [
+        "mail_transport",
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "mail through a provider plus model calls for summaries and rules"
+    },
+    {
+      "part": "parts.mail_draft",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "its network use is the model that writes the draft"
+    },
+    {
+      "part": "parts.mail_junk",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "its network use is the model that judges junk"
+    },
+    {
+      "part": "parts.mail_rules",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "its network use is the model that matches rules"
+    },
+    {
+      "part": "parts.mail_triage",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "its network use is the model that triages"
+    },
+    {
+      "part": "parts.mail_read_tools",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "its network use is the model that summarises"
+    },
+    {
+      "part": "parts.mail_rule_gate",
+      "remove": [
+        "web_access"
+      ],
+      "reason": "reads the mail cache it is given, no connection of its own"
+    },
+    {
+      "part": "parts.style_profile",
+      "add": [
+        "model_call"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "its network use is the model that learns the voice"
+    },
+    {
+      "part": "parts.file_settings_store",
+      "add": [
+        "filesystem_read",
+        "filesystem_write",
+        "secret_store"
+      ],
+      "reason": "keeps the settings, secrets included, in a file only its owner can read"
+    },
+    {
+      "part": "parts.json_config_store",
+      "add": [
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "reason": "keeps the config in a file"
+    },
+    {
+      "part": "parts.file_consent_store",
+      "add": [
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "reason": "keeps the consent record in a file"
+    },
+    {
+      "part": "parts.file_app_stores",
+      "add": [
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "reason": "keeps the app's records in files under the data folder"
+    },
+    {
+      "part": "parts.git_exclude",
+      "add": [
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "reason": "edits the repository's exclude file"
+    },
+    {
+      "part": "parts.node_fs",
+      "add": [
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "reason": "is the file backend: any path the caller gives"
+    },
+    {
+      "part": "parts.shell_command",
+      "add": [
+        "shell",
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "remove": [
+        "web_access"
+      ],
+      "reason": "runs a command and whatever the command changes; the hosts it may reach are limited by containment, not browsing"
+    },
+    {
+      "part": "parts.tool_server_staging",
+      "add": [
+        "filesystem_write"
+      ],
+      "reason": "writes pending-action files"
+    },
+    {
+      "part": "parts.tool_server_reminders",
+      "add": [
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "reason": "reads and writes the shared reminders file"
+    },
+    {
+      "part": "parts.tool_server_handlers",
+      "add": [
+        "filesystem_read",
+        "filesystem_write"
+      ],
+      "reason": "stages actions and reads reminders as files"
+    }
+  ]
+}

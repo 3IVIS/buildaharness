@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Browser run spike</title>
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1c2230; }
+  main { max-width: 1040px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  h1 { grid-column: 1 / -1; font-size: 18px; margin: 0; }
+  section { background: #fff; border: 1px solid #d9dde5; border-radius: 8px; padding: 12px; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; color: #556; }
+  select, input, button { font: inherit; padding: 4px 8px; }
+  ul, ol { margin: 6px 0; padding-left: 18px; }
+  #trace { list-style: none; padding: 0; max-height: 240px; overflow: auto; }
+  #trace .n { display: inline-block; width: 24px; color: #889; }
+  pre { background: #f0f2f6; padding: 8px; border-radius: 4px; white-space: pre-wrap; margin: 4px 0; }
+  .card { border: 2px solid #c88a00; background: #fff8e6; border-radius: 6px; padding: 8px; margin: 6px 0; }
+  .warn { color: #a33; margin: 2px 0; }
+  .ok { color: #176b32; } .bad { color: #b00020; }
+  #spend { font-size: 20px; font-weight: 600; }
+  small { color: #778; }
+  @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>A generated app running in this tab (spike: no Node, no server)</h1>
+  <section>
+    <h2>1. App and model</h2>
+    <p><label>Design <select id="design"></select></label></p>
+    <p><label>Model <select id="mode"><option value="scripted">Scripted (keyless demo)</option><option value="live">Live (your provider key)</option></select></label></p>
+    <div id="live" hidden>
+      <p><label>Provider <select id="provider"><option>anthropic</option><option>openai</option></select></label></p>
+      <p><label>Key <input id="key" type="password" autocomplete="off" placeholder="kept in this tab's memory only" /></label></p>
+      <p><small>The key is never written to localStorage, IndexedDB or the project. Reloading forgets it.</small></p>
+    </div>
+    <p><label>Spending cap, dollars <input id="cap" type="number" step="0.1" value="0.5" style="width:5em" /></label></p>
+  </section>
+  <section>
+    <h2>2. Documents (uploaded, held in this tab)</h2>
+    <p><input id="upload" type="file" multiple accept=".md,.txt,.markdown" /> <button id="clear">Remove all</button></p>
+    <p><label>Or load a case of the design <select id="case"></select></label></p>
+    <p id="case-note"><small></small></p>
+    <ul id="files"></ul>
+  </section>
+  <section>
+    <h2>3. Run</h2>
+    <div id="actions"></div>
+    <p>Spent: <span id="spend">$0.0000</span></p>
+    <div id="approvals"></div>
+    <h2>Result</h2>
+    <pre id="result"></pre>
+  </section>
+  <section>
+    <h2>Trace of steps</h2>
+    <ol id="trace"></ol>
+  </section>
+  <section class="wide">
+    <h2>The design's own behaviour cases, run in this tab</h2>
+    <button id="run-cases">Run every case of this design</button>
+    <ul id="case-results"></ul>
+  </section>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

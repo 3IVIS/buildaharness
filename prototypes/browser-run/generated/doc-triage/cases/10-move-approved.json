@@ -1,0 +1,58 @@
+{
+  "case_version": "0.1",
+  "name": "move approved",
+  "files": {
+    "a.txt": "Pay by Friday.",
+    "b.txt": "Lunch notes."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "json": {
+          "judged": [
+            {
+              "documentId": "a.txt",
+              "needsAction": true,
+              "reason": "Payment due."
+            },
+            {
+              "documentId": "b.txt",
+              "needsAction": false,
+              "reason": "Only notes."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    },
+    {
+      "run": "move"
+    },
+    {
+      "decide": "approve"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "written",
+        "b.txt": "written"
+      },
+      {},
+      {
+        "a.txt": "moved"
+      }
+    ],
+    "files": {
+      "needs-action/a.txt": "Pay by Friday.",
+      "b.txt": "Lunch notes."
+    }
+  }
+}

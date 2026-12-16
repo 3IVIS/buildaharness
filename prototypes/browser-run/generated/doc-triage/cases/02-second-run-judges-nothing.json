@@ -1,0 +1,68 @@
+{
+  "case_version": "0.1",
+  "name": "second run judges nothing",
+  "files": {
+    "a.txt": "Pay by Friday.",
+    "b.txt": "Lunch notes."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "json": {
+          "judged": [
+            {
+              "documentId": "a.txt",
+              "needsAction": true,
+              "reason": "Payment due.",
+              "due": "Friday"
+            },
+            {
+              "documentId": "b.txt",
+              "needsAction": false,
+              "reason": "Only notes."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    },
+    {
+      "run": "review"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {}
+    ],
+    "outcomes": [
+      {
+        "a.txt": "written",
+        "b.txt": "written"
+      },
+      {
+        "a.txt": "alreadyDone",
+        "b.txt": "alreadyDone"
+      }
+    ],
+    "records": {
+      "a.txt": {
+        "documentId": "a.txt",
+        "needsAction": true,
+        "reason": "Payment due.",
+        "due": "Friday"
+      },
+      "b.txt": {
+        "documentId": "b.txt",
+        "needsAction": false,
+        "reason": "Only notes."
+      }
+    }
+  }
+}

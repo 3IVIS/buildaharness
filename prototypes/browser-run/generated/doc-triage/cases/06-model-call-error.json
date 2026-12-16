@@ -1,0 +1,30 @@
+{
+  "case_version": "0.1",
+  "name": "model call error",
+  "files": {
+    "a.txt": "Pay by Friday."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "fail": "overloaded"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "failed"
+      }
+    ],
+    "records": {}
+  }
+}
