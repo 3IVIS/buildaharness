@@ -83,4 +83,13 @@ describe('the Run panel', () => {
     expect(section.textContent).toContain('What leaves this machine')
     expect(section.textContent).toContain('It never')
   })
+
+  it('says what could go wrong, step by step, from the parts the design uses', () => {
+    const base = toy({ keys: [] })
+    render(<Run template={{ ...base, project: { design: toyDesign(), cases: [] } }} />)
+    const section = screen.getByLabelText('What this app does')
+    expect(section.textContent).toContain('What could go wrong')
+    expect(section.textContent).toMatch(/reads/)
+    expect(section.textContent).toContain('It does not ask first on its own.')
+  })
 })

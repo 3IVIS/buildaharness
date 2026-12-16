@@ -4,7 +4,8 @@
  * in the trace. Nothing is sent anywhere except the model call to the provider the person chose.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { plainSummary } from '@buildaharness/project'
+import { plainSummary, whatCouldGoWrong } from '@buildaharness/project'
+import partsCatalogue from '@buildaharness/nodes/parts.json'
 import { createRunController, type CaseResult, type RunController, type RunTemplate } from './run-controller'
 import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
@@ -20,6 +21,7 @@ function useController(template: RunTemplate): RunController {
 
 function Plain({ template }: { template: RunTemplate }) {
   const p = plainSummary(template.manifest)
+  const risks = template.project ? whatCouldGoWrong(template.project.design, partsCatalogue as never).filter((r) => r.effect !== 'none') : []
   return (
     <section aria-label="What this app does">
       <h2>What this app does</h2>
@@ -31,6 +33,18 @@ function Plain({ template }: { template: RunTemplate }) {
       <ul>{p.sends.map((l) => <li key={l}>{l}</li>)}</ul>
       <h3>It never</h3>
       <ul>{p.never.map((l) => <li key={l}>{l}</li>)}</ul>
+      {risks.length > 0 && (
+        <>
+          <h3>What could go wrong</h3>
+          <ul>
+            {risks.map((r) => (
+              <li key={`${r.action}.${r.step}`}>
+                {r.action}, step {r.step}: {r.effect === 'read' ? 'reads' : r.effect === 'irreversible' ? 'changes, and it cannot be put back,' : 'changes, and it can be put back,'}{r.where.length ? ` ${r.where.join('; ')}` : ''}{r.unguarded ? '. It does not ask first on its own.' : r.approval !== 'none' ? '. It asks first.' : '.'}{r.failure ? ` If it fails: ${r.failure}` : ''}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   )
 }
