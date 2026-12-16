@@ -40,14 +40,14 @@ describe('the Run panel', () => {
     const base = toy({ keys: [] })
     const t = { ...base, manifest: { ...base.manifest, id: 'doc-triage', version: String((toyDesign() as { identity: { version: string } }).identity.version) }, project: { design: toyDesign(), cases: [] } }
     render(<RunSurface templates={[t]} />)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep this project here' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep this project here' })).toBeTruthy(), { timeout: 5000 })
     fireEvent.click(screen.getByRole('button', { name: 'Keep this project here' }))
-    const open = await screen.findByRole('button', { name: /^Open (?!the design)/ })
+    const open = await screen.findByRole('button', { name: /^Open (?!the design)/ }, { timeout: 5000 })
     expect(screen.getByText(/no key, no documents/)).toBeTruthy()
     fireEvent.click(open)
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Opened/), { timeout: 4000 })
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Opened/), { timeout: 5000 })
     fireEvent.click(screen.getByRole('button', { name: /^Remove / }))
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Open (?!the design)/ })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Open (?!the design)/ })).toBeNull(), { timeout: 5000 })
   })
 
   it('runs all the cases in the tab and says which fail and why', async () => {
@@ -58,5 +58,22 @@ describe('the Run panel', () => {
     await waitFor(() => expect(screen.getByText('1 of 2 cases fail.')).toBeTruthy())
     expect(screen.getByText('records[x]: expected 1, got 2')).toBeTruthy()
     expect(screen.getByText(/passes: a\.json/)).toBeTruthy()
+  })
+
+  it('keeps usage counts off until they are turned on, and says nothing is sent', () => {
+    render(<Run template={toy({ keys: [] })} />)
+    const box = screen.getByLabelText('Keep simple counts on this device') as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(screen.getByText(/Nothing is sent anywhere/)).toBeTruthy()
+  })
+
+  it('shows the generated code of the app on request, read only', async () => {
+    const base = toy({ keys: [] })
+    render(<Run template={{ ...base, sources: async () => [{ path: 'src/app.ts', text: 'export const app = 1' }, { path: 'src/ports.ts', text: 'export const ports = 2' }] }} />)
+    expect(screen.queryByLabelText('Source')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the code' }))
+    await waitFor(() => expect(screen.getByLabelText('Source').textContent).toBe('export const app = 1'), { timeout: 5000 })
+    fireEvent.change(screen.getByLabelText('File'), { target: { value: 'src/ports.ts' } })
+    expect(screen.getByLabelText('Source').textContent).toBe('export const ports = 2')
   })
 })

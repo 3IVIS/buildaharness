@@ -29,6 +29,8 @@ export interface RunTemplate {
   lines?(action: string, result: unknown): string[]
   /** Runs behaviour cases against the app in this page (a scripted model, in-memory files): no key, no network, nothing kept. */
   runCases?(files: readonly { name: string; text: string }[]): Promise<CaseResult[]>
+  /** The generated source of the app, for reading: the same project, as code. */
+  sources?(): Promise<{ path: string; text: string }[]>
   /** What a project made from the template holds: its design file and its cases. */
   project?: { design: unknown; cases: { name: string; text: string }[] }
 }

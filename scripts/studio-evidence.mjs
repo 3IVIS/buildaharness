@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Drives the built Studio in headless Chromium (Playwright): the Document Intelligence template at #run.
 //   node scripts/build-templates.mjs && npx vite build --outDir /tmp/studio-dist && node scripts/studio-evidence.mjs /tmp/studio-dist
+// BROWSER=firefox or BROWSER=webkit runs the same checks in the other engines (needs `npx playwright install firefox webkit`).
 // Plan Phase 1 exit: a new user opens the Studio, picks the template, adds a key, runs it, sees the trace, approves a change, takes the
 // result out. The provider endpoint is answered by a route, so no real model call is made and no key is needed.
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
-import { chromium } from '@playwright/test'
+import * as playwright from '@playwright/test'
 
 const dir = resolve(process.argv[2] ?? 'dist')
 const shots = resolve(process.argv[3] ?? 'docs/platform/evidence')
@@ -20,7 +21,10 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const url = `http://127.0.0.1:${server.address().port}/`
 
-const browser = await chromium.launch()
+// BROWSER=chromium (default) | firefox | webkit: the engines behind Chrome and Edge, Firefox, and Safari
+const engine = process.env.BROWSER ?? 'chromium'
+const browser = await playwright[engine].launch()
+console.log(`browser: ${engine}`)
 const page = await browser.newPage({ viewport: { width: 1000, height: 1100 } })
 const external = []
 page.on('request', (r) => !r.url().startsWith(url) && !r.url().startsWith('data:') && external.push(r.url()))
@@ -67,6 +71,7 @@ await page.getByRole('button', { name: 'review' }).click()
 await page.getByText('Finished').first().waitFor()
 check(call?.headers['x-api-key'] === 'sk-ant-test-key-1234567890', 'the provider is called from the tab with the key the person typed')
 check(call?.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'the browser-access header is sent')
+await page.waitForFunction(() => /Spent 0\.\d+ dollars/.test(document.body.innerText) && !document.body.innerText.includes('Spent 0.0000'), null, { timeout: 15000 }).catch(() => undefined)
 const afterReview = await text()
 check(/Judging[^\n]*2 of 2/.test(afterReview) || afterReview.includes('2 of 2'), 'the trace shows the progress of the review')
 check(/Spent 0\.\d+ dollars of 1\.00/.test(afterReview) && !afterReview.includes('Spent 0.0000'), 'the spend moved and is shown against the cap')
@@ -110,6 +115,9 @@ await page.getByRole('button', { name: /^Run all cases/ }).click()
 await page.getByText(/^All \d+ cases pass\.$/).waitFor({ timeout: 60000 })
 check(true, 'run all cases: every case of the design passes in the tab, with a pretend model and no key')
 await page.screenshot({ path: join(shots, 'studio-run-5-cases.png'), fullPage: true })
+await page.getByRole('button', { name: 'Show the code' }).click()
+await page.getByLabel('Source').waitFor()
+check((await page.getByLabel('Source').innerText()).includes('createApp'), 'the same project is shown as code (read only)')
 await page.getByRole('button', { name: 'Keep this project here' }).click()
 await page.getByRole('button', { name: /^Open doc/ }).first().waitFor()
 check(true, 'the project is kept in this browser and listed')
@@ -133,6 +141,13 @@ check(!stored.includes('sk-ant-test-key'), 'the key is in neither localStorage n
 check(external.every((u) => u.startsWith('https://api.anthropic.com/')), `no network request besides the provider endpoint (${external.length})`)
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
 
+await page.getByRole('link', { name: 'Note Check' }).click()
+await page.getByRole('heading', { name: 'Note check' }).waitFor()
+await page.getByRole('button', { name: /^Run all cases/ }).click()
+await page.getByText(/^All \d+ cases pass\.$/).waitFor({ timeout: 60000 })
+check(true, 'the second template (Note Check) opens and all its cases pass in the tab')
+await page.getByRole('link', { name: 'Document Intelligence' }).click()
+await page.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
 check((await page.getByRole('link', { name: 'Design an app' }).count()) === 1, 'the navigation links the views')
 await page.getByRole('link', { name: 'Design an app' }).click()
 await page.waitForFunction(() => window.location.hash === '#design')

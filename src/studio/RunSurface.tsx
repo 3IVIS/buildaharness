@@ -8,6 +8,7 @@ import { createRunController, type CaseResult, type RunController, type RunTempl
 import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
 import { shippedTemplates } from './templates'
+import { metrics, type Metrics } from './metrics'
 import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
 function useController(template: RunTemplate): RunController {
@@ -23,7 +24,7 @@ function Cases({ template }: { template: RunTemplate }) {
   if (!template.runCases || cases.length === 0) return null
   const run = (): void => {
     setRunning(true)
-    template.runCases!(cases).then(setResults, (e: unknown) => setResults([{ name: 'the cases', ok: false, problems: [e instanceof Error ? e.message : String(e)] }])).finally(() => setRunning(false))
+    template.runCases!(cases).then((r) => { metrics.record('cases_run', template.id); if (r.some((x) => !x.ok)) metrics.record('cases_failed', template.id); setResults(r) }, (e: unknown) => setResults([{ name: 'the cases', ok: false, problems: [e instanceof Error ? e.message : String(e)] }])).finally(() => setRunning(false))
   }
   const failed = results?.filter((r) => !r.ok).length ?? 0
   return (
@@ -33,6 +34,45 @@ function Cases({ template }: { template: RunTemplate }) {
       <button className="btn" disabled={running} onClick={run}>Run all cases ({cases.length})</button>
       {results && <p role="status">{failed === 0 ? `All ${results.length} cases pass.` : `${failed} of ${results.length} cases fail.`}</p>}
       {results && <ul>{results.map((r) => <li key={r.name} className={r.ok ? undefined : 'run-bad'}>{r.ok ? 'passes' : 'fails'}: {r.name}{r.problems.map((p) => <div key={p}><small>{p}</small></div>)}</li>)}</ul>}
+    </section>
+  )
+}
+
+function Usage({ counter }: { counter: Metrics }) {
+  const [, tick] = useState(0)
+  const rows = Object.entries(counter.snapshot())
+  return (
+    <section aria-label="Usage counts">
+      <h2>Usage counts</h2>
+      <label><input type="checkbox" checked={counter.enabled()} onChange={(e) => { counter.setEnabled(e.target.checked); tick((n) => n + 1) }} /> Keep simple counts on this device</label>
+      <p className="run-note">Off unless you turn it on. A count is only a name (such as "run finished") and the template. Never a document, a key or an answer. Nothing is sent anywhere.</p>
+      {counter.enabled() && rows.length > 0 && (
+        <>
+          <ul>{rows.map(([name, by]) => <li key={name}>{name.replace(/_/g, ' ')}: {Object.entries(by).map(([t, n]) => `${t} ${n}`).join(', ')}</li>)}</ul>
+          <button className="btn" onClick={() => { counter.clear(); tick((n) => n + 1) }}>Clear the counts</button>
+        </>
+      )}
+    </section>
+  )
+}
+
+function Code({ template }: { template: RunTemplate }) {
+  const [files, setFiles] = useState<{ path: string; text: string }[] | undefined>()
+  const [shown, setShown] = useState<string | undefined>()
+  if (!template.sources) return null
+  const load = (): void => void template.sources!().then((f) => { setFiles(f); setShown(f.find((x) => x.path === 'src/app.ts')?.path ?? f[0]?.path) })
+  const file = files?.find((f) => f.path === shown)
+  return (
+    <section aria-label="Code">
+      <h2>Code</h2>
+      <p className="run-note">The same project as code, read only: what this app is made of. Edit the design in the design view, and the code is generated again.</p>
+      {!files && <button className="btn" onClick={load}>Show the code</button>}
+      {files && (
+        <>
+          <label>File{' '}<select value={shown} onChange={(e) => setShown(e.target.value)}>{files.map((f) => <option key={f.path}>{f.path}</option>)}</select></label>
+          <pre aria-label="Source" className="run-code">{file?.text}</pre>
+        </>
+      )}
     </section>
   )
 }
@@ -55,7 +95,7 @@ function download(files: { path: string; text: string }[]): void {
   URL.revokeObjectURL(a.href)
 }
 
-function Saved({ store, bytes, onOpen }: { store: ProjectStore; bytes: () => { ok: true; bytes: Uint8Array; fileName: string } | { ok: false; message: string }; onOpen: (bytes: Uint8Array) => void }) {
+function Saved({ store, template, bytes, onOpen }: { store: ProjectStore; template: string; bytes: () => { ok: true; bytes: Uint8Array; fileName: string } | { ok: false; message: string }; onOpen: (bytes: Uint8Array) => void }) {
   const [rows, setRows] = useState<StoredProject[]>([])
   const [problem, setProblem] = useState<string | undefined>()
   const refresh = (): void => void store.list().then(setRows)
@@ -63,7 +103,7 @@ function Saved({ store, bytes, onOpen }: { store: ProjectStore; bytes: () => { o
   const keep = (): void => {
     const r = bytes()
     if (!r.ok) return setProblem(r.message)
-    store.put(r.fileName.replace(/\.bah$/, ''), r.bytes).then(() => { setProblem(undefined); refresh() }, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)))
+    store.put(r.fileName.replace(/\.bah$/, ''), r.bytes).then(() => { metrics.record('project_kept', template); setProblem(undefined); refresh() }, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)))
   }
   return (
     <section aria-label="Kept in this browser">
@@ -93,6 +133,8 @@ export function Run({ template, settings, onOpen, store, onOpenBytes }: { templa
   const backend = m.settings.find((s) => s.role === 'model_backend')
   const cap = m.settings.find((s) => s.role === 'spend_cap')
   const busy = state.phase !== 'ready'
+  const shown = state.decisions.length
+  useEffect(() => { if (shown > 0) metrics.record('approval_shown', template.id) }, [shown, template.id])
   return (
     <main className="run" aria-label={template.title}>
       <h1>{template.title}</h1>
@@ -142,10 +184,10 @@ export function Run({ template, settings, onOpen, store, onOpenBytes }: { templa
       <section aria-label="Actions">
         <h2>Run</h2>
         {m.actions.filter((a) => !a.decision).map((a) => (
-          <button key={a.name} className="btn" disabled={busy} title={a.description} onClick={() => void c.start(a.name)}>{a.name}</button>
+          <button key={a.name} className="btn" disabled={busy} title={a.description} onClick={() => void c.start(a.name).then((o) => metrics.record(o.status === 'done' ? 'run_finished' : 'run_failed', template.id))}>{a.name}</button>
         ))}
         {m.actions.filter((a) => a.decision).map((a) => (
-          <button key={a.name} className="btn" disabled={busy} title={a.description} onClick={() => void c.start(a.name)}>{a.name}</button>
+          <button key={a.name} className="btn" disabled={busy} title={a.description} onClick={() => void c.start(a.name).then((o) => metrics.record(o.status === 'done' ? 'run_finished' : 'run_failed', template.id))}>{a.name}</button>
         ))}
       </section>
 
@@ -170,12 +212,16 @@ export function Run({ template, settings, onOpen, store, onOpenBytes }: { templa
         )}
         <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the installed runtime or the design view.</p>
         {template.project && <button className="btn" onClick={() => { if (handOffDesign(template.project!.design)) window.location.hash = '#design' }}>Open the design</button>}
-        <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) save(r.fileName, r.bytes, 'application/zip'); else alert(r.message) }}>Export the project (.bah)</button>
+        <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) { save(r.fileName, r.bytes, 'application/zip'); metrics.record('project_exported', template.id) } else alert(r.message) }}>Export the project (.bah)</button>
       </section>
 
       <Cases template={template} />
 
-      {store && onOpenBytes && <Saved store={store} bytes={() => c.exportProject()} onOpen={onOpenBytes} />}
+      <Code template={template} />
+
+      {store && onOpenBytes && <Saved store={store} template={template.id} bytes={() => c.exportProject()} onOpen={onOpenBytes} />}
+
+      <Usage counter={metrics} />
 
       {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre>{state.result.join('\n')}</pre></section>}
 
@@ -206,6 +252,11 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
   const open = (file: File): void => void file.arrayBuffer().then((buf) => openBytes(new Uint8Array(buf)))
   return (
     <>
+      {templates.length > 1 && (
+        <nav className="run run-templates" aria-label="Templates" style={{ minHeight: 0, paddingBottom: 0 }}>
+          {templates.map((t) => <a key={t.id} href={`#run/${t.id}`} aria-current={t.id === template.id && !opened ? 'page' : undefined} onClick={() => { setOpened(undefined); setNote(undefined) }}>{t.title}</a>)}
+        </nav>
+      )}
       {note && <p role="status" className="run run-note" style={{ minHeight: 0, paddingBottom: 0 }}>{note}</p>}
       <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} store={store} onOpenBytes={openBytes} />
     </>
