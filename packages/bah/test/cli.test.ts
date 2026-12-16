@@ -52,6 +52,10 @@ describe.skipIf(!existsSync(DESIGN))('bah', () => {
       expect(tested.err).toBe('')
       expect(tested.out).toContain(`All ${cases.length} cases pass.`)
       expect(tested.code).toBe(0)
+
+      // the app itself: its own command line answers help with 0, and refuses what it does not know with 2
+      expect((await run('run', file, '--help')).code).toBe(0)
+      expect((await run('run', file, '--no-such-thing')).code).toBe(2)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

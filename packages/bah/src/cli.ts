@@ -4,6 +4,7 @@ import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describeProject } from './inspect.js'
 import { loadProject } from './load.js'
+import { runProjectApp } from './run-app.js'
 import { runProjectCases } from './run-cases.js'
 
 const USAGE = `bah <command> <project>
@@ -12,6 +13,9 @@ A project is a .bah file or an unpacked project folder.
 
   inspect <project>   what the project is, what it asks first, and where it can run. Runs nothing.
   test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
+  run <project> [app arguments]
+                      run the app itself, as its own command line: real folders, the model key from the environment,
+                      approvals asked here. Try "bah run <project> --help" for what the app takes.
   -h, --help
   -v, --version
 
@@ -27,7 +31,7 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
     write('bah 0.0.1\n')
     return 0
   }
-  if ((command !== 'inspect' && command !== 'test') || !path || argv.length > 2) {
+  if ((command !== 'inspect' && command !== 'test' && command !== 'run') || !path || (command !== 'run' && argv.length > 2)) {
     fail(`${USAGE}\n`)
     return 2
   }
@@ -35,6 +39,14 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
   if (!loaded.ok) {
     fail(`${loaded.message}\n`)
     return 1
+  }
+  if (command === 'run') {
+    try {
+      return await runProjectApp(loaded.project, argv.slice(2))
+    } catch (e) {
+      fail(`${e instanceof Error ? e.message : String(e)}\n`)
+      return 1
+    }
   }
   if (command === 'inspect') {
     write(`${describeProject(loaded.project)}\n`)

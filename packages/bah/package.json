@@ -5,8 +5,12 @@
   "description": "bah: open, inspect and test a Build A Harness project (.bah or folder) on your own machine.",
   "license": "Apache-2.0",
   "type": "module",
-  "bin": { "bah": "dist/src/cli.js" },
-  "files": ["dist"],
+  "bin": {
+    "bah": "dist/src/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
@@ -14,6 +18,7 @@
   },
   "dependencies": {
     "@buildaharness/app-generator": "^0.2.0",
+    "@buildaharness/app-node": "^0.3.0",
     "@buildaharness/nodes": "^0.1.0",
     "@buildaharness/project": "^0.1.0",
     "@buildaharness/runtime": "^0.5.0",
