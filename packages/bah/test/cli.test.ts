@@ -67,6 +67,20 @@ describe.skipIf(!existsSync(DESIGN))('bah', () => {
       expect((await run('pack', folder, '--out', again)).code).toBe(0)
       expect((await run('pack', folder, '--out', again)).err).toContain('already exists')
 
+      // the same project against itself changes nothing; against a design that cannot do what the cases ask, it breaks them
+      const same = await run('compare', file, file)
+      expect(same.code).toBe(0)
+      expect(same.out).toContain('0 newly failing')
+
+      // a changed prompt is a change the cases see: the scripted model answers by the prompt it is given
+      const changed = packProject(projectFromDesign(JSON.parse(JSON.stringify(design).replace('You review documents', 'You skim documents')), { name: 'doc-triage', cases }), { catalogue: loadPartCatalogue() })
+      if (!changed.ok) throw new Error(JSON.stringify(changed.issues))
+      const other = join(dir, 'changed.bah')
+      await writeFile(other, changed.bytes)
+      const diff = await run('compare', file, other)
+      expect(diff.code).toBe(1)
+      expect(diff.out).toMatch(/[1-9]\d* newly failing/)
+
       const inspected = await run('inspect', file)
       expect(inspected.code).toBe(0)
       expect(inspected.out).toContain('Actions:')

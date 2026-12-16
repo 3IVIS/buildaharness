@@ -10,12 +10,12 @@ export interface CaseResult {
   problems: string[]
 }
 
-export async function runProjectCases(project: Project): Promise<CaseResult[]> {
-  if (project.cases.length === 0) return []
-  const files = generateProject(project.design, { cases: project.cases, target: 'browser' })
+export async function runProjectCases(project: Project, cases: readonly { name: string; text: string }[] = project.cases): Promise<CaseResult[]> {
+  if (cases.length === 0) return []
+  const files = generateProject(project.design, { cases, target: 'browser' })
   if (!files.some((f) => f.path === 'src/browser-cases.ts')) throw new Error("This project has no cases that can run here (a chat app's cases are not run by bah yet).")
   return withBundle(files, 'src/browser-cases.ts', async (bundle) => {
     const { runCases } = (await import(pathToFileURL(bundle).href)) as { runCases(files: { name: string; text: string }[]): Promise<CaseResult[]> }
-    return runCases(project.cases)
+    return runCases([...cases])
   })
 }
