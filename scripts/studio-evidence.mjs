@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Drives the built Studio in headless Chromium (Playwright): the Document Intelligence template at #run.
 //   node scripts/build-templates.mjs && npx vite build --outDir /tmp/studio-dist && node scripts/studio-evidence.mjs /tmp/studio-dist
+// BROWSER=firefox or BROWSER=webkit runs the same checks in the other engines (needs `npx playwright install firefox webkit`).
 // Plan Phase 1 exit: a new user opens the Studio, picks the template, adds a key, runs it, sees the trace, approves a change, takes the
 // result out. The provider endpoint is answered by a route, so no real model call is made and no key is needed.
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
-import { chromium } from '@playwright/test'
+import * as playwright from '@playwright/test'
 
 const dir = resolve(process.argv[2] ?? 'dist')
 const shots = resolve(process.argv[3] ?? 'docs/platform/evidence')
@@ -20,7 +21,10 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const url = `http://127.0.0.1:${server.address().port}/`
 
-const browser = await chromium.launch()
+// BROWSER=chromium (default) | firefox | webkit: the engines behind Chrome and Edge, Firefox, and Safari
+const engine = process.env.BROWSER ?? 'chromium'
+const browser = await playwright[engine].launch()
+console.log(`browser: ${engine}`)
 const page = await browser.newPage({ viewport: { width: 1000, height: 1100 } })
 const external = []
 page.on('request', (r) => !r.url().startsWith(url) && !r.url().startsWith('data:') && external.push(r.url()))
