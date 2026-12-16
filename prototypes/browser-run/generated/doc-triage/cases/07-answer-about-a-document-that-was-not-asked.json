@@ -1,0 +1,49 @@
+{
+  "case_version": "0.1",
+  "name": "answer about a document that was not asked",
+  "files": {
+    "a.txt": "Pay by Friday."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "json": {
+          "judged": [
+            {
+              "documentId": "ghost.txt",
+              "needsAction": true,
+              "reason": "Not here."
+            },
+            {
+              "documentId": "a.txt",
+              "needsAction": false,
+              "reason": "Fine."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "written"
+      }
+    ],
+    "records": {
+      "a.txt": {
+        "documentId": "a.txt",
+        "needsAction": false,
+        "reason": "Fine."
+      }
+    }
+  }
+}

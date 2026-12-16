@@ -1,0 +1,48 @@
+{
+  "case_version": "0.1",
+  "name": "non-text and other files are skipped",
+  "files": {
+    "ok.txt": "Pay by Friday.",
+    "binary.txt": "binx�binx",
+    "picture.png": "not a document",
+    ".hidden.txt": "secret"
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "json": {
+          "judged": [
+            {
+              "documentId": "ok.txt",
+              "needsAction": true,
+              "reason": "Payment due."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "user": "<untrusted_external_content>\nDocument: ok.txt\n\nPay by Friday.\n</untrusted_external_content>"
+      }
+    ],
+    "outcomes": [
+      {
+        "ok.txt": "written",
+        "binary.txt": "skipped:not text",
+        "picture.png": "skipped:not a document type",
+        ".hidden.txt": "skipped:hidden"
+      }
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Build A Harness project file (project.json)",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "bah-project",
+      "description": "Always \"bah-project\": tells a project from any other JSON file."
+    },
+    "formatVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The version of this file format. A newer one than the reader knows is refused, an older one is upgraded."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "description": "A short name for the project: lower-case letters, digits and dashes."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The name a person sees."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "audience": {
+      "type": "string",
+      "enum": [
+        "public",
+        "developer"
+      ],
+      "description": "Which way the project is shown: plain words (public) or with the real names and values (developer). The content is the same."
+    },
+    "environments": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "browser",
+          "local",
+          "remote"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "description": "Where the project is meant to run. The files are the same in each."
+    },
+    "safetyLevel": {
+      "type": "string",
+      "enum": [
+        "ask_first",
+        "ask_big",
+        "ask_risky"
+      ],
+      "description": "The safety level the project was set to: ask_first, ask_big (default) or ask_risky."
+    },
+    "design": {
+      "type": "string",
+      "pattern": "^design\\/[A-Za-z0-9][A-Za-z0-9_-]*\\.app\\.json$",
+      "description": "The root of the project: its design file."
+    }
+  },
+  "required": [
+    "format",
+    "formatVersion",
+    "id",
+    "name",
+    "audience",
+    "environments",
+    "safetyLevel",
+    "design"
+  ],
+  "additionalProperties": false
+}

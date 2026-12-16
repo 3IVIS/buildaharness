@@ -1,0 +1,36 @@
+{
+  "case_version": "0.1",
+  "name": "answer in a fence with a bad entry",
+  "files": {
+    "a.txt": "Pay by Friday.",
+    "b.txt": "Lunch notes."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": "Here is my answer:\n```json\n{\"judged\": [{\"documentId\": \"a.txt\", \"needsAction\": true, \"reason\": \"Payment due.\"}, {\"documentId\": \"b.txt\", \"needsAction\": \"yes\", \"reason\": \"x\"}]}\n```"
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "written",
+        "b.txt": "unanswered"
+      }
+    ],
+    "records": {
+      "a.txt": {
+        "documentId": "a.txt",
+        "needsAction": true,
+        "reason": "Payment due."
+      }
+    }
+  }
+}

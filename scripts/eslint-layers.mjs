@@ -56,6 +56,11 @@ export const LAYERS = {
     name: '@buildaharness/app-generator',
     mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node', 'packages/doc-triage-reference'],
   },
+  // The portable project (platform plan 5.1): a versioned folder, also one .bah file. It reads the design format (spec), the test kit's
+  // case format and the versioned-format part (runtime) and the part descriptions (nodes). Shared with the browser: the folder IO is in
+  // packages/project/node, outside src, so only that entry may import Node built-ins. Nothing imports it yet. Its tests (only) generate
+  // the example apps from wrapped designs, so they import the generator.
+  'packages/project': { name: '@buildaharness/project', mayImport: ['spec', 'packages/runtime', 'packages/nodes', 'packages/app-generator'], shared: true },
   // Proofs by construction (step G): each test runs one area of an Aielia app twice, once through its hand-written code and once
   // through a project generated from a design, and compares them. Test-only, so it may import both sides. Nothing imports it.
   'packages/proofs': {
