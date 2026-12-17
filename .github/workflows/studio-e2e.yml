@@ -11,6 +11,7 @@ on:
       - 'scripts/build-templates.mjs'
       - 'scripts/build-vendor.mjs'
       - 'scripts/studio-evidence.mjs'
+      - 'scripts/sandbox-check.mjs'
       - 'packages/runtime/**'
       - 'packages/app-generator/**'
       - 'packages/project/**'
@@ -58,6 +59,9 @@ jobs:
 
       - name: Drive the Studio
         run: node scripts/studio-evidence.mjs "$RUNNER_TEMP/studio-dist" "$RUNNER_TEMP/evidence"
+
+      - name: Check the sandbox with code that misbehaves
+        run: node scripts/sandbox-check.mjs
 
       - uses: actions/upload-artifact@v4
         if: always()

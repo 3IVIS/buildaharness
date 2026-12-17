@@ -1,9 +1,11 @@
 // Compile an edited design in the tab and run its cases (plan Phase 3, option B; docs/platform/in-browser-compile-spike.md): the
 // generator runs in the page, esbuild-wasm bundles the generated app from memory, the four library modules stay external and come from
 // the vendor bundle the Studio ships (scripts/build-vendor.mjs), and the cases run against a scripted model. No key, no network, nothing
-// kept. Refused for a design with hand-written code: that is code a person wrote, and it is not run in the page until a sandbox exists.
+// kept. The compiled code runs in a worker (sandbox.ts), not in the page. Refused for a design with hand-written code: that is code a
+// person wrote, and it is not run in the tab until the review of that case is done.
 import partsFile from '@buildaharness/nodes/parts.json'
 import type { CaseResult } from './run-controller'
+import { runCasesInWorker } from './sandbox'
 
 export type CompileOutcome = { ok: true; results: CaseResult[]; ms: Record<string, number> } | { ok: false; message: string }
 
@@ -90,15 +92,9 @@ export async function compileAndRunCases(design: unknown, cases: readonly { name
     })
     lap('bundle', t, 0)
     t = performance.now()
-    const url = URL.createObjectURL(new Blob([built.outputFiles[0]!.text], { type: 'text/javascript' }))
-    try {
-      const mod = (await import(/* @vite-ignore */ url)) as { runCases(files: { name: string; text: string }[]): Promise<CaseResult[]> }
-      const results = await mod.runCases([...cases])
-      lap('run', t, 0)
-      return { ok: true, results, ms }
-    } finally {
-      URL.revokeObjectURL(url)
-    }
+    const ran = await runCasesInWorker<CaseResult[]>(built.outputFiles[0]!.text, cases)
+    lap('run', t, 0)
+    return ran.ok ? { ok: true, results: ran.value, ms } : { ok: false, message: ran.message }
   } catch (e) {
     return { ok: false, message: `The design could not be compiled in this tab: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}` }
   }
