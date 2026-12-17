@@ -4,6 +4,7 @@ import partsFile from '@buildaharness/nodes/parts.json'
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import { buildAppMap } from './app-map'
 import { AppMapView } from './AppMapView'
+import { StepInspector } from './StepInspector'
 import { describeParts, type Draft } from './design-state'
 
 afterEach(cleanup)
@@ -193,7 +194,7 @@ describe('the app map', () => {
 describe('the app map view', () => {
   it('names the lanes and lets a person choose one', () => {
     const chosen: string[] = []
-    render(<AppMapView draft={draft} parts={parts} selected="check" onSelect={(n) => chosen.push(n)} />)
+    render(<AppMapView map={buildAppMap(draft, parts)} selected="check" onSelect={(n) => chosen.push(n)} chosen={null} onChoose={() => {}} />)
     expect(screen.getByRole('region', { name: 'App map' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /check/ }).getAttribute('aria-pressed')).toBe('true')
     screen.getByRole('button', { name: /^emails/ }).click()
@@ -202,7 +203,32 @@ describe('the app map view', () => {
   })
 
   it('says there is nothing to draw for an empty design', () => {
-    render(<AppMapView draft={{ design_version: '0.1' } as Draft} parts={parts} selected={null} onSelect={() => {}} />)
+    render(<AppMapView map={buildAppMap({ design_version: '0.1' } as Draft, parts)} selected={null} onSelect={() => {}} chosen={null} onChoose={() => {}} />)
     expect(screen.getByText(/nothing to draw yet/)).toBeTruthy()
+  })
+})
+
+describe('the inspector', () => {
+  const map = buildAppMap(draft, parts)
+  const nodeOf = (action: string, id: string) => (draft.actions as never as Record<string, { flow: { nodes: { id: string }[] } }>)[action]!.flow.nodes.find((n) => n.id === id) as never
+
+  it('says in words what the chosen step does, where a control acts, and what it is set to', () => {
+    render(<StepInspector map={map} chosen={{ action: 'check', boxId: 'sort' }} nodeOf={nodeOf} send={() => {}} onClose={() => {}} />)
+    const panel = screen.getByRole('complementary', { name: 'About this step' })
+    expect(panel.textContent).toContain('Asks a model: Urgent or not')
+    expect(panel.textContent).toContain('judgement')
+    expect(panel.textContent).toContain('urgent_or_not')
+  })
+
+  it('moves or removes a step through the same actions as the form, and offers nothing to do to the start', () => {
+    const sent: unknown[] = []
+    render(<StepInspector map={map} chosen={{ action: 'check', boxId: 'sort' }} nodeOf={nodeOf} send={(a) => sent.push(a)} onClose={() => sent.push('closed')} />)
+    screen.getByRole('button', { name: 'Move earlier' }).click()
+    screen.getByRole('button', { name: 'Remove this step' }).click()
+    expect(sent).toEqual([{ type: 'moveStep', action: 'check', nodeId: 'sort', by: -1 }, { type: 'removeStep', action: 'check', nodeId: 'sort' }, 'closed'])
+    cleanup()
+    render(<StepInspector map={map} chosen={{ action: 'check', boxId: 'start' }} nodeOf={nodeOf} send={() => {}} onClose={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'Remove this step' })).toBeNull()
+    expect(screen.getByRole('complementary', { name: 'About this step' }).textContent).toContain('Where this action begins')
   })
 })

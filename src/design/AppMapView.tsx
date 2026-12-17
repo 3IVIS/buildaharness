@@ -3,9 +3,8 @@
  * (asks a model, waits for approval, reads a source). A thin view over app-map.ts; it changes nothing. Choosing a lane
  * selects that action in the design below, so the map and the form are one workspace.
  */
-import { useMemo } from 'react'
-import { BOX_H, BOX_W, buildAppMap, type MapBox, type MapLane, type MapMark } from './app-map'
-import type { Draft, PartSummary } from './design-state'
+import { BOX_H, BOX_W, type AppMap, type MapBox, type MapLane, type MapMark } from './app-map'
+import type { Chosen } from './StepInspector'
 
 const MARK_CLASS: Record<MapMark['kind'], string> = { model: 'map-mark map-mark--model', approval: 'map-mark map-mark--approval', source: 'map-mark map-mark--source' }
 
@@ -35,9 +34,11 @@ function Arrows({ lane }: { lane: MapLane }) {
   )
 }
 
-function Box({ box }: { box: MapBox }) {
+function Box({ box, on, onChoose }: { box: MapBox; on: boolean; onChoose: () => void }) {
   return (
-    <div className={`map-box map-box--${box.kind}`} style={{ left: box.x, top: box.y, width: BOX_W, height: BOX_H }}>
+    <div className={`map-box map-box--${box.kind}${on ? ' map-box--on' : ''}`} style={{ left: box.x, top: box.y, width: BOX_W, height: BOX_H }}
+      role="button" tabIndex={0} aria-pressed={on} aria-label={`${box.title}${box.marks.length ? `. ${box.marks.map((m) => m.text).join('. ')}` : ''}`}
+      onClick={onChoose} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChoose() } }}>
       <p className="map-box__title">{box.title}</p>
       {box.detail && <p className="map-box__detail">{box.detail}</p>}
       {box.marks.map((m, i) => <span key={i} className={MARK_CLASS[m.kind]}>{m.text}</span>)}
@@ -45,8 +46,7 @@ function Box({ box }: { box: MapBox }) {
   )
 }
 
-export function AppMapView({ draft, parts, selected, onSelect }: { draft: Draft; parts: PartSummary[]; selected: string | null; onSelect: (action: string) => void }) {
-  const map = useMemo(() => buildAppMap(draft, parts), [draft, parts])
+export function AppMapView({ map, selected, onSelect, chosen, onChoose }: { map: AppMap; selected: string | null; onSelect: (action: string) => void; chosen: Chosen | null; onChoose: (c: Chosen) => void }) {
   return (
     <section className="map" aria-label="App map">
       <h2 className="map__title">App map: {map.name}</h2>
@@ -65,7 +65,7 @@ export function AppMapView({ draft, parts, selected, onSelect }: { draft: Draft;
           <div className="map-lane__scroll">
             <div className="map-lane__canvas" style={{ width: lane.width, height: lane.height }} role="img" aria-label={`The ${lane.action} action: ${lane.boxes.filter((b) => b.kind === 'step').map((b) => b.title).join(', then ') || 'no steps'}`}>
               <Arrows lane={lane} />
-              {lane.boxes.map((b) => <Box key={b.id} box={b} />)}
+              {lane.boxes.map((b) => <Box key={b.id} box={b} on={chosen?.action === lane.action && chosen.boxId === b.id} onChoose={() => { onSelect(lane.action); onChoose({ action: lane.action, boxId: b.id }) }} />)}
             </div>
           </div>
         </div>
