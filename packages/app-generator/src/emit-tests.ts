@@ -163,7 +163,7 @@ export async function runCases(files: readonly { name: string; text: string }[])
 
 export type CaseObservation = { name: string; ok: true; observed: Observed } | { name: string; ok: false; problem: string }
 
-/** Runs scenarios and says what happened in each, without comparing it with anything: the way to record what the app does now. With `options.model` (a `liveModel`) the answers are real ones; give a fresh model for each case. */
+/** Runs scenarios and says what happened in each, without comparing it with anything: the way to record what the app does now. With options.model (a live model) the answers are real ones; give a fresh model for each case. */
 export async function observeCases(files: readonly { name: string; text: string }[], options: { model?: ScriptedModel } = {}): Promise<CaseObservation[]> {
   const out: CaseObservation[] = []
   for (const f of files) {
