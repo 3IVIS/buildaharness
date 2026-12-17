@@ -7,7 +7,7 @@ import type { RunTemplate } from './run-controller'
 
 export type OpenResult =
   | { kind: 'template'; template: RunTemplate; settings: ProjectSettingsType; name: string }
-  | { kind: 'other'; manifest: AppManifest; name: string; message: string }
+  | { kind: 'other'; manifest: AppManifest; name: string; message: string; design: unknown; cases: { name: string; text: string }[] }
   | { kind: 'invalid'; message: string }
 
 export function openProject(bytes: Uint8Array, templates: readonly RunTemplate[]): OpenResult {
@@ -24,6 +24,8 @@ export function openProject(bytes: Uint8Array, templates: readonly RunTemplate[]
     kind: 'other',
     manifest,
     name,
-    message: `"${name}" is not one of the templates built into this Studio. ${manifest.whereItRuns}. Open it in the installed runtime, or in the design view to read it.`,
+    message: `"${name}" is not one of the templates built into this Studio. ${manifest.whereItRuns}. Open it in the design view to read it and run its cases here, or in the installed runtime.`,
+    design,
+    cases: read.project.cases,
   }
 }

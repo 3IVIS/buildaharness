@@ -1,8 +1,10 @@
 import 'fake-indexeddb/auto'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Run, RunSurface } from './RunSurface'
 import { toy, toyDesign } from './run-fixture'
+import { packProject, projectFromDesign } from '@buildaharness/project'
+import { DESIGN_HANDOFF_KEY } from './handoff'
 
 afterEach(cleanup)
 
@@ -98,5 +100,30 @@ describe('the Run panel', () => {
     const section = screen.getByLabelText('Project')
     expect(section.textContent).toContain('bah test file.bah')
     expect(section.textContent).toContain('not released yet')
+  })
+})
+
+describe('opening a project from a link', () => {
+  afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear() })
+
+  it('fetches the file, describes a project that is not a template, and opens its design in the design view only when asked', async () => {
+    const packed = packProject(projectFromDesign(toyDesign(), { id: 'someone-elses', name: 'Someone else\'s app' }))
+    if (!packed.ok) throw new Error(JSON.stringify(packed.issues))
+    vi.stubGlobal('fetch', async () => new Response(packed.bytes as unknown as BodyInit))
+    render(<RunSurface templates={[toy({ keys: [] })]} />)
+    fireEvent.change(screen.getByLabelText('Open from a link'), { target: { value: 'https://example.com/app.bah' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    await waitFor(() => expect(screen.getByText(/not one of the templates built into this Studio/)).toBeTruthy())
+    expect(sessionStorage.getItem(DESIGN_HANDOFF_KEY)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in the design view' }))
+    expect(JSON.parse(sessionStorage.getItem(DESIGN_HANDOFF_KEY)!).identity).toBeDefined()
+  })
+
+  it('says why when the link cannot be read', async () => {
+    vi.stubGlobal('fetch', async () => new Response('no', { status: 404 }))
+    render(<RunSurface templates={[toy({ keys: [] })]} />)
+    fireEvent.change(screen.getByLabelText('Open from a link'), { target: { value: 'https://example.com/missing.bah' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    await waitFor(() => expect(screen.getByText(/answered 404/)).toBeTruthy())
   })
 })

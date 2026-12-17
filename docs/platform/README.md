@@ -20,6 +20,7 @@ A browser-first way to **build** a small AI app from parts that are safe by defa
 | Run an app in the tab with your own key; approve every change it wants to make (it changes the tab's copy of your files, never your folder) | Studio `#run` |
 | See the trace, the spend against your cap, and what the app asks first | Studio `#run` |
 | Keep a project in this browser, export it as one `.bah` file, open it again | Studio `#run`; the format is in [project-format.md](project-format.md) |
+| Open a project someone shared as a link | Studio `#run` "Open from a link" | The `.bah` is fetched in the tab (https only, 32 MB at most, no credentials sent) and read, never run on opening; the server must allow other sites to read it, otherwise download it and use "Open a project". A project that is not a template opens in the design view, where its cases run in the tab. No accounts are involved. |
 | Run it on your machine, on real folders | `bah run <project>` ([bah.md](bah.md)); not published yet |
 
 ### Improve
