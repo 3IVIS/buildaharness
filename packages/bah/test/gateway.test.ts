@@ -52,6 +52,40 @@ describe('the gateway decisions', () => {
   })
 })
 
+describe('limits on calls that carry no cost', () => {
+  it('charges the assumed cost of each allowed call, denies the call that would pass the cap, and audits the charge', async () => {
+    const { gateway, audit } = setup({ default: 'allow', tools: {}, capUsd: 0.25, callCostUsd: { search: 0.1, read_file: 0 } })
+    expect((await gateway.call({ tool: 'search' })).decision).toBe('allow')
+    expect((await gateway.call({ tool: 'search' })).decision).toBe('allow')
+    expect(gateway.status().spentUsd).toBeCloseTo(0.2)
+    const third = await gateway.call({ tool: 'search' })
+    expect(third.decision).toBe('deny')
+    expect(third.reason).toContain('would pass the spending cap')
+    expect((await gateway.call({ tool: 'read_file' })).decision).toBe('allow')
+    expect(audit.map((a) => a.chargedUsd)).toEqual([0.1, 0.1, undefined, undefined])
+    expect(gateway.status().spentUsd).toBeCloseTo(0.2)
+  })
+
+  it('allows at most maxCalls calls, and a denied call does not count against it', async () => {
+    const { gateway } = setup({ default: 'allow', tools: { run_shell: 'deny' }, maxCalls: 2 })
+    expect((await gateway.call({ tool: 'a' })).decision).toBe('allow')
+    expect((await gateway.call({ tool: 'run_shell' })).decision).toBe('deny')
+    expect((await gateway.call({ tool: 'b' })).decision).toBe('allow')
+    const over = await gateway.call({ tool: 'c' })
+    expect(over.decision).toBe('deny')
+    expect(over.reason).toContain('limit of 2 calls')
+    expect(gateway.status()).toMatchObject({ maxCalls: 2, allowed: 2 })
+  })
+
+  it('reads the two policy fields and refuses a bad one', () => {
+    expect(parsePolicy({ callCostUsd: { a: 0.01 }, maxCalls: 5 })).toEqual({ ok: true, policy: { default: 'ask', tools: {}, callCostUsd: { a: 0.01 }, maxCalls: 5 } })
+    expect(parsePolicy({ callCostUsd: { a: -1 } }).ok).toBe(false)
+    expect(parsePolicy({ callCostUsd: [] }).ok).toBe(false)
+    expect(parsePolicy({ maxCalls: 1.5 }).ok).toBe(false)
+    expect(parsePolicy({ maxCalls: -1 }).ok).toBe(false)
+  })
+})
+
 describe('the gateway on a port', () => {
   let running: RunningGateway | undefined
   afterEach(async () => {

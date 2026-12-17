@@ -15,6 +15,7 @@ Starts a local gateway an existing agent asks before each tool call. It listens 
   POST /v1/usage {costUsd}                    adds to the spending total; every call is denied once the cap is reached
   GET  /v1/status                             the spending total, the cap and the counts
 The policy file: {"default": "ask", "tools": {"read_file": "allow", "run_shell": "deny"}, "capUsd": 2}.
+Optional: "callCostUsd": {"search": 0.01} adds that assumed cost for each allowed call of a tool (a tool call carries no cost, so it is your estimate) and a call that would pass capUsd is denied; "maxCalls": 20 allows at most that many calls.
 It governs only the calls routed through it. An unanswered question is denied after --timeout seconds (default 120).`
 
 export interface GatewayRun {
