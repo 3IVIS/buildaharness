@@ -211,3 +211,12 @@
 .studio .inspector__config dd { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 13px; overflow-wrap: anywhere; }
 .studio .inspector__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .studio .map-mark--risk { background: var(--st-red-tint); color: var(--st-red); }
+
+/* ── Small icon buttons in the design form (remove ×, add +, move ↑ ↓): quiet and small, not the primary button ── */
+.studio .btn.btn--icon {
+  min-height: 26px; min-width: 26px; padding: 0 6px; font-size: 15px; line-height: 1;
+  background: transparent; color: var(--st-ink3); border: 1px solid transparent; border-radius: 4px;
+}
+.studio .btn.btn--icon:hover { background: var(--st-bg2); color: var(--st-ink); border-color: var(--st-line); }
+.studio .btn.btn--icon[aria-label^="Remove"]:hover { color: var(--st-red); background: var(--st-red-tint); }
+.studio .ds-col { padding-left: 16px; padding-right: 16px; }
