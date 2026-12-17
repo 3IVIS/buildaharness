@@ -1,10 +1,12 @@
 // `bah gateway`: starts the gateway on a local port, asks the person at this terminal for every call whose verdict is `ask`, appends
 // every decision to an audit file, and runs until interrupted.
-import { appendFileSync, readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { appendFileSync, createReadStream, readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { createGateway, parsePolicy, type GatewayPolicy } from './gateway.js'
 import { listenGateway, type RunningGateway } from './gateway-http.js'
+import { proxyMcp } from './mcp-proxy.js'
 
 export const GATEWAY_USAGE = `bah gateway --policy <policy.json> [--port <n>] [--audit <file.jsonl>] [--timeout <seconds>]
 
@@ -62,4 +64,80 @@ export async function startGateway(
   note(`Gateway listening on http://127.0.0.1:${running.port}`)
   note(`Bearer token: ${running.token}`)
   return { ok: true, run: { running, policy: parsed.policy } }
+}
+
+export const MCP_USAGE = `bah gateway mcp --policy <policy.json> [--audit <file.jsonl>] [--timeout <seconds>] -- <server command> [arguments]
+
+Runs an MCP server (stdio) with the gateway in front of its tools: the agent talks to this command as if it were the server. A tool
+call is decided by the policy; a denied call is answered to the agent as a tool error and never reaches the server. Questions are
+asked on your terminal (/dev/tty), not on the MCP channel; with no terminal, a call the policy leaves to you is denied.
+Notes go to stderr, because stdout is the MCP channel.`
+
+/** Splits `bah gateway mcp` arguments at `--`: the gateway's own flags, then the server command. */
+export function splitMcpArgs(argv: string[]): { own: string[]; server: string[] } {
+  const at = argv.indexOf('--')
+  return at < 0 ? { own: argv, server: [] } : { own: argv.slice(0, at), server: argv.slice(at + 1) }
+}
+
+/** Starts the server and proxies stdio through the gateway until the agent closes its input. */
+export async function runMcpGateway(argv: string[], io: { stdin: NodeJS.ReadableStream; stdout: NodeJS.WritableStream; note: (line: string) => void }): Promise<number> {
+  const { own, server } = splitMcpArgs(argv)
+  if (server.length === 0) {
+    io.note(MCP_USAGE)
+    return 2
+  }
+  let values
+  try {
+    values = parseArgs({ args: own, options: { policy: { type: 'string' }, audit: { type: 'string' }, timeout: { type: 'string' } }, strict: true }).values
+  } catch (e) {
+    io.note(`${e instanceof Error ? e.message : String(e)}\n${MCP_USAGE}`)
+    return 2
+  }
+  if (!values.policy) {
+    io.note(MCP_USAGE)
+    return 2
+  }
+  let raw: unknown
+  try {
+    raw = JSON.parse(readFileSync(values.policy, 'utf8'))
+  } catch (e) {
+    io.note(`${values.policy} cannot be read as JSON: ${e instanceof Error ? e.message : String(e)}`)
+    return 1
+  }
+  const parsed = parsePolicy(raw)
+  if (!parsed.ok) {
+    io.note(`${values.policy}: ${parsed.message}`)
+    return 1
+  }
+  const timeoutMs = Number(values.timeout ?? 120) * 1000
+  const ask = (question: string): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      let tty
+      try {
+        tty = createReadStream('/dev/tty')
+      } catch {
+        return resolve(false)
+      }
+      tty.on('error', () => resolve(false))
+      const rl = createInterface({ input: tty, output: process.stderr })
+      const timer = setTimeout(() => (rl.close(), tty.destroy(), resolve(false)), timeoutMs)
+      rl.question(`${question} [y/N] `, (answer) => (clearTimeout(timer), rl.close(), tty.destroy(), resolve(/^y(es)?$/i.test(answer.trim()))))
+    })
+  const gateway = createGateway({
+    policy: parsed.policy,
+    ask: async (r) => ((await ask(`${r.agent} wants to use ${r.tool}: ${r.summary}\nAllow it?`)) ? 'approve' : 'decline'),
+    audit: (entry) => {
+      io.note(`${entry.decision === 'allow' ? 'allowed' : 'denied '} ${entry.tool} (${entry.reason})`)
+      if (values.audit) appendFileSync(values.audit, `${JSON.stringify(entry)}\n`)
+    },
+  })
+  const child = spawn(server[0]!, server.slice(1), { stdio: ['pipe', 'pipe', 'inherit'] })
+  const exited = new Promise<number>((resolve) => {
+    child.on('error', (e) => (io.note(`the server could not be started: ${e.message}`), resolve(1)))
+    child.on('close', (code) => resolve(code ?? 1))
+  })
+  const proxied = proxyMcp({ agentIn: io.stdin as never, agentOut: io.stdout as never, serverIn: child.stdin, serverOut: child.stdout }, gateway)
+  await proxied
+  child.kill()
+  return exited.then(() => 0)
 }
