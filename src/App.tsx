@@ -18,6 +18,7 @@ import { DesignSurface }      from './design/DesignSurface'
 import { RunSurface }         from './studio/RunSurface'
 import { StudioNav }          from './studio/StudioNav'
 import { BuildSurface }       from './studio/BuildSurface'
+import { AuditSurface }       from './studio/AuditSurface'
 import { useCanvasStore }     from './store'
 import { useAuthStore }       from './store/auth'
 import { useRunPoller }       from './services/runPoller'
@@ -279,6 +280,7 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
+  if (hash === '#audit') return <><StudioNav current="audit" /><AuditSurface /></>
   if (hash === '#build') return <><StudioNav current="build" /><BuildSurface /></>
   if (hash === '#design') return <><StudioNav current="design" /><DesignSurface /></>
   if (hash === '#run' || hash.startsWith('#run/')) return <><StudioNav current="run" /><RunSurface id={hash.slice('#run/'.length) || undefined} /></>

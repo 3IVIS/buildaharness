@@ -46,4 +46,6 @@ gateway.report_cost(0.012)                # dollars spent on a model call; the g
 
 A gateway that cannot be reached **denies** the call (fail closed), which is the opposite of the Aielia tool gate (defence in depth over real boundaries, fail open): here the gateway is the control, so a missing one must not mean "allowed".
 
+**Reading the audit.** The Studio's `#audit` view opens the audit file from your disk (read in the tab, sent nowhere) and shows the totals, a table per tool and every call with its reason.
+
 **What this is not.** It governs the calls routed through it. It cannot instrument arbitrary agent code, stop a tool the agent runs some other way, or undo a change (it records what was allowed; undo needs a reversible tool).  Whether an existing agent can be governed in under an hour is a measurement still to be made with a real agent.
