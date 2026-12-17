@@ -64,3 +64,16 @@ with `claude -p --mcp-config mcp.json --strict-mcp-config --allowedTools mcp__no
 - Policy `write_note: ask` with no terminal to ask on (the run had no `/dev/tty`): the call is denied as "declined by the person, or not answered". **This found a defect**: the proxy used to die with an unhandled terminal error, and the agent saw "Connection closed" with nothing in the audit. Fixed (`askOnTerminal`: any failure to ask is a no; tested).
 
 What this does not show: the run took minutes, not an hour of setup for a stranger; it was one agent, one tool server, two tools; spend control is not in this path (an MCP call carries no cost, so the cap applies to costs reported over the HTTP endpoint only). The exit test of the plan (an agent the owner chooses, set up by someone who did not build the gateway, in under an hour) is still open.
+
+## Limits for calls that carry no cost
+
+A tool call (an MCP call in particular) says nothing about money, so the cap in the policy could only be reached by an agent that reports its own spending over HTTP. Two policy fields give the MCP path a limit of its own:
+
+```json
+{"default": "ask", "tools": {"search": "allow"}, "capUsd": 1, "callCostUsd": {"search": 0.02}, "maxCalls": 50}
+```
+
+- `callCostUsd`: what each allowed call of a tool is **assumed** to cost, in dollars. It is your estimate, not a measurement; it is added to the total when the call is allowed and written in the audit as `chargedUsd`. A call that would take the total past `capUsd` is denied before it runs.
+- `maxCalls`: at most this many allowed calls in all; the next is denied ("the limit of n calls is reached"). Denied calls do not count.
+
+Tried with Claude Code over MCP (2026-12-18, `maxCalls: 1`, `read_note` assumed at $0.05): the read was allowed and charged, the write was denied with the limit as the reason, the audit holds both, and the agent told the person why the write did not happen. These limits govern only calls that pass through the gateway; the real cost of the agent's own model calls is not seen by it.
