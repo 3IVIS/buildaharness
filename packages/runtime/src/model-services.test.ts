@@ -83,6 +83,20 @@ describe('createModelServices with a spend cap', () => {
   })
 })
 
+describe('a spend cap and a slow store', () => {
+  it('has the total saved by the time each kind of call returns, so a stop right after loses nothing', async () => {
+    for (const call of ['sync', 'structured', 'stream'] as const) {
+      const values = new Map<string, unknown>()
+      const slow = { getSetting: async (k: string) => values.get(k), setSetting: async (k: string, v: unknown) => { await new Promise((r) => setTimeout(r, 30)); values.set(k, v) } }
+      const client = createModelServices(slowModel([0], { inputTokens: 1, outputTokens: 1, costUsd: 0.5 }), { spendCap: { meter: await createSpendMeter(slow, {}), getCap: () => undefined } })
+      if (call === 'sync') await client.callChatSync([])
+      else if (call === 'structured') await client.callChatStructured([], undefined, structured)
+      else for await (const token of client.callChat([])) void token
+      expect(values.get('spend:total-usd'), call).toBe(0.5)
+    }
+  })
+})
+
 describe('cost in a budget', () => {
   it('prices a call that reports tokens only by its own model and stops at the limit', async () => {
     const usage = { inputTokens: 1_000_000, outputTokens: 0 }
