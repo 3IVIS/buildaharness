@@ -34,6 +34,13 @@ describe.skipIf(!existsSync(DESIGN))('bah', () => {
       expect(r.out).toContain('Node.js')
       expect(r.out).toContain('ANTHROPIC_API_KEY set (value not shown)')
       expect(r.out).not.toContain('sk-ant-secret-value')
+      delete process.env.ANTHROPIC_API_KEY
+      delete process.env.OPENAI_API_KEY
+      delete process.env.OPENROUTER_API_KEY
+      const none = await run('doctor')
+      expect(none.code).toBe(0)
+      expect(none.out).toContain('note  Model key')
+      expect(none.out).not.toContain('FAIL')
     } finally {
       if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
       else process.env.ANTHROPIC_API_KEY = saved

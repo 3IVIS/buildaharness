@@ -92,4 +92,11 @@ describe('the Run panel', () => {
     expect(section.textContent).toMatch(/reads/)
     expect(section.textContent).toContain('It does not ask first on its own.')
   })
+
+  it('tells the person how to take the project to their own machine, and that the local runtime is not released yet', () => {
+    render(<Run template={toy({ keys: [] })} />)
+    const section = screen.getByLabelText('Project')
+    expect(section.textContent).toContain('bah test file.bah')
+    expect(section.textContent).toContain('not released yet')
+  })
 })

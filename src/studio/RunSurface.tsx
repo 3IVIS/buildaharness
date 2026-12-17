@@ -244,7 +244,7 @@ export function Run({ template, settings, onOpen, store, onOpenBytes }: { templa
             <label>Open a project <input type="file" accept=".bah" aria-label="Open a project" onChange={(e) => { const f = e.target.files?.[0]; if (f) onOpen(f); e.target.value = '' }} /></label>
           </p>
         )}
-        <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the installed runtime or the design view.</p>
+        <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the design view, or on your own machine with the local runtime (<code>bah test file.bah</code> runs its cases, <code>bah run file.bah</code> runs the app on real folders); the local runtime is not released yet.</p>
         {template.project && <button className="btn" onClick={() => { if (handOffDesign(template.project!.design, undefined, template.project!.cases)) window.location.hash = '#design' }}>Open the design</button>}
         <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) { save(r.fileName, r.bytes, 'application/zip'); metrics.record('project_exported', template.id) } else alert(r.message) }}>Export the project (.bah)</button>
       </section>
