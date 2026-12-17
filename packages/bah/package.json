@@ -14,7 +14,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:sea": "node scripts/build-sea-bundle.mjs"
   },
   "dependencies": {
     "@buildaharness/app-generator": "^0.2.0",
@@ -22,7 +23,8 @@
     "@buildaharness/nodes": "^0.1.0",
     "@buildaharness/project": "^0.1.0",
     "@buildaharness/runtime": "^0.5.0",
-    "esbuild": "^0.21.5"
+    "esbuild": "^0.21.5",
+    "fflate": "^0.8.2"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

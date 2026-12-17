@@ -47,6 +47,8 @@ export interface CaseMeasure {
   modelCalls: number
   /** The first run whose outcomes differ from the recorded ones, in words. */
   outcomeExample?: string
+  /** What the model's client said when it failed, if it did in any run: those runs are not counted, whatever the app made of the failure. */
+  modelError?: string
 }
 
 export interface Measurement {
@@ -54,6 +56,30 @@ export interface Measurement {
   runsPerCase: number
   costUsd: number
   stoppedEarly?: string
+}
+
+/** Wraps a client so an error it throws is remembered: an app may swallow it (a judge that fails open), and the run then looks like a change of behaviour. */
+function watchErrors(client: ILLMClient): { client: ILLMClient; errors: string[] } {
+  const errors: string[] = []
+  const note = (e: unknown): never => {
+    errors.push(e instanceof Error ? e.message : String(e))
+    throw e
+  }
+  return {
+    errors,
+    client: {
+      ...(client.nativeToolCalls !== undefined ? { nativeToolCalls: client.nativeToolCalls } : {}),
+      callChat: async function* (m, o) {
+        try {
+          yield* client.callChat(m, o)
+        } catch (e) {
+          note(e)
+        }
+      },
+      callChatSync: (m, o) => client.callChatSync(m, o).catch(note),
+      callChatStructured: (m, t, o) => client.callChatStructured(m, t, o).catch(note),
+    },
+  }
 }
 
 const key = (d: Record<string, boolean>): string => JSON.stringify(Object.entries(d).sort(([a], [b]) => a.localeCompare(b)))
@@ -79,12 +105,14 @@ export async function measureProject(project: Project, options: { client: ILLMCl
       let sameOutcomes = 0
       let modelCalls = 0
       let outcomeExample: string | undefined
+      let modelError: string | undefined
       for (let i = 0; i < options.runs; i++) {
         if (options.maxCostUsd !== undefined && cost() >= options.maxCostUsd) {
           stoppedEarly = `stopped at the cost limit ($${options.maxCostUsd})`
           break
         }
-        const model = liveModel(options.client)
+        const watched = watchErrors(options.client)
+        const model = liveModel(watched.client)
         let seen: Observation | undefined
         try {
           seen = (await observeCases([c], { model }))[0]
@@ -92,6 +120,11 @@ export async function measureProject(project: Project, options: { client: ILLMCl
           seen = undefined
         }
         modelCalls += model.calls.length
+        if (watched.errors.length > 0) {
+          modelError ??= watched.errors[0]
+          failed++
+          continue
+        }
         if (!seen || !seen.ok) {
           failed++
           continue
@@ -112,6 +145,7 @@ export async function measureProject(project: Project, options: { client: ILLMCl
         sameAsMajority: Math.max(0, ...majority.values()),
         modelCalls,
         ...(outcomeExample ? { outcomeExample } : {}),
+        ...(modelError ? { modelError } : {}),
       })
       if (stoppedEarly) break
     }
@@ -130,6 +164,7 @@ export function formatMeasurement(m: Measurement): string {
     const done = c.runs - c.failed
     lines.push(`${c.name}`)
     lines.push(`  runs: ${c.runs}${c.failed ? ` (${c.failed} could not complete)` : ''}, model calls: ${c.modelCalls}`)
+    if (c.modelError) lines.push(`  the model could not be used: ${c.modelError.slice(0, 200)}`)
     if (done > 0) {
       lines.push(c.recordedDecisions > 0 ? `  same decisions as the case recorded: ${pct(c.sameAsRecorded, done)}` : '  the case recorded no true/false decisions to compare')
       lines.push(`  same outcomes as the case recorded: ${pct(c.sameOutcomes, done)}`)

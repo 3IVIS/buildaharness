@@ -7,8 +7,16 @@ import { checkFiles, newFiles, pathProblem, placeOf, readProject, withLimits, ty
 
 export type FolderReadResult = { ok: true; files: ProjectFiles } | { ok: false; issues: ProjectIssue[] }
 
+let provided: PartCatalogue | undefined
+
+/** A packaged program (the standalone `bah`) has no node_modules to read `parts.json` from: it supplies the catalogue it carries. */
+export function providePartCatalogue(catalogue: PartCatalogue): void {
+  provided = catalogue
+}
+
 /** The part descriptions that ship with the node contract (`parts.json`): what a design is checked against. */
 export function loadPartCatalogue(): PartCatalogue {
+  if (provided) return provided
   const require = createRequire(import.meta.url)
   return require('@buildaharness/nodes/parts.json') as PartCatalogue
 }
