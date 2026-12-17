@@ -222,7 +222,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   if (wantsBrowser) {
     add('src/core.ts', coreFile(m, header))
     add('src/browser.ts', browserFile(m, header))
-    add('test/browser.test.ts', browserTestFile(m, header, cases.length > 0 && !d.chat_app))
+    add('test/browser.test.ts', browserTestFile(m, header, cases.length > 0))
   }
 
   add('test/app.test.ts', appTestFile(m, actions, header))
@@ -233,6 +233,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
     if (wantsBrowser) add('src/browser-cases.ts', browserCasesFile(header))
   }
   at = 'chat_app'
+  if (cases.length && d.chat_app && wantsBrowser) add('src/browser-cases.ts', browserCasesFile(header))
   for (const f of chatFiles(m, header, cases.length > 0)) {
     add(f.path, f.content)
     if (f.yours) files[files.length - 1]!.yours = true

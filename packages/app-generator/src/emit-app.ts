@@ -15,6 +15,7 @@ import { chatDecisions } from './emit-tools.js'
 import { folderToolNames, folderToolsFile } from './emit-folder-tools.js'
 import { featureRefs, judgedAnswer } from './emit-turn-options.js'
 import { KIT, RT, assemble, lit, type, value } from './section-support.js'
+import { casesTestFile } from './emit-tests.js'
 import type { Model } from './model.js'
 import { camel, oneLine, pascal, prop, str } from './text.js'
 
@@ -793,14 +794,12 @@ function commandHandlerKeys(d: AppDesign): string[] {
 }
 
 /** The design's cases, run against the chat: the actions by name, a `decide` step answering the held call, the facts read back. */
-export function chatCasesTestFile(m: Model, header: string): string {
+/** The source lines of the chat case target (the function a case drives the chat through). */
+function chatTargetLines(m: Model): string[] {
   const d = m.d
   const f = facts(d)
   const ws = f.c.workspace_setting
   const code = [
-    "const dir = join(dirname(fileURLToPath(import.meta.url)), '../cases')",
-    "const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()",
-    '',
     ...(wiresTexts(d)
       ? [
           '/**',
@@ -914,39 +913,23 @@ export function chatCasesTestFile(m: Model, header: string): string {
       : []),
     '  }',
     '}',
-    '',
-    "describe('the cases of the design', () => {",
-    "  it.each(files)('%s', async (file) => {",
-    "    const c = parseCase(readFileSync(join(dir, file), 'utf8'))",
-    '    const observed = await runCase(c, target)',
-    '    assertCase(c, observed)',
-    '    expect(observed.unmatched).toEqual([])',
-    '  })',
-    '})',
   ]
-  const pre = ''
-  void pre
-  return assemble(header, code.join('\n'), [
-    value('node:fs', 'readdirSync'),
-    value('node:fs', 'readFileSync'),
-    value('node:path', 'dirname'),
-    value('node:path', 'join'),
-    value('node:url', 'fileURLToPath'),
+  return code
+}
+
+/** src/case-target.ts of a chat design: the chat as a case drives it, used by test/cases.test.ts and, in a page, by src/browser-cases.ts. */
+export function chatCaseTargetFile(m: Model, header: string): string {
+  const code = chatTargetLines(m).join('\n').replace('async function target(', 'export async function createCaseTarget(')
+  return assemble(header, code, [
     value(RT, 'createMemorySettingsStore'),
-    value(KIT, 'assertCase'),
-    value(KIT, 'parseCase'),
-    value(KIT, 'runCase'),
     type(KIT, 'CaseEnv'),
     type(KIT, 'CaseTarget'),
     type(RT, 'FsBackend'),
-    value('vitest', 'describe'),
-    value('vitest', 'expect'),
-    value('vitest', 'it'),
-    value('../src/app.js', 'createApp'),
-    value('../src/chat-approvals.js', 'PENDING_DIR'),
-    value('../src/chat-approvals.js', 'UNDO_DIR'),
-    type('../src/chat.js', 'ChatResult'),
-    value('../src/settings.js', 'settings'),
+    value('./app.js', 'createApp'),
+    value('./chat-approvals.js', 'PENDING_DIR'),
+    value('./chat-approvals.js', 'UNDO_DIR'),
+    type('./chat.js', 'ChatResult'),
+    value('./settings.js', 'settings'),
   ])
 }
 
@@ -1079,7 +1062,7 @@ export function chatFiles(m: Model, header: string, cases: boolean): AppFile[] {
     { path: 'src/chat-hooks.ts', content: chatHooksFile(m, header), ...(chatHooksComplete(m.d) ? {} : { yours: true as const }) },
     { path: 'test/chat-assembly.test.ts', content: chatAssemblyTestFile(m, header) },
     { path: 'test/chat.test.ts', content: chatTestFile(m, header) },
-    ...(cases ? [{ path: 'test/cases.test.ts', content: chatCasesTestFile(m, header) }] : []),
+    ...(cases ? [{ path: 'src/case-target.ts', content: chatCaseTargetFile(m, header) }, { path: 'test/cases.test.ts', content: casesTestFile(header) }] : []),
   ]
 }
 

@@ -63,7 +63,7 @@ describe('--target', () => {
   })
 
   const problem = libraryProblem() ?? (existsSync(join(REPO, 'packages/runtime/dist/browser.js')) ? undefined : 'packages/runtime/dist/browser.js is not built')
-  it.skipIf(problem).each([[REFERENCE_DESIGN, 'browser'], [REFERENCE_DESIGN, 'both'], [NOTES_DESIGN, 'browser']] as const)('%s with target %s typechecks and passes its own tests', async (design, target) => {
+  it.skipIf(problem).each([[REFERENCE_DESIGN, 'browser'], [REFERENCE_DESIGN, 'both'], [NOTES_DESIGN, 'browser'], [join(REPO, 'packages/app-generator/examples/meeting-minutes/design/meeting-minutes.app.json'), 'both']] as const)('%s with target %s typechecks and passes its own tests', async (design, target) => {
     const dir = join(await mkdtemp(join(tmpdir(), 'bah-browser-target-')), 'project')
     try {
       await writeProject((await generateFromFile(design, { target })).files, dir)
