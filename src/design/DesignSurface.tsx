@@ -13,6 +13,7 @@ import {
 } from './design-state'
 import { takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
+import { AppMapView } from './AppMapView'
 import { studioOnly } from '../studio/mode'
 import type { MailDecisionOperation } from './design-sections'
 import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
@@ -555,6 +556,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
         <button className="btn btn--primary" onClick={save}>Save {designFileName(draft)}</button>
       </header>
       {message && <div className="ds-refusal" role="alert">{message}</div>}
+      <div className="ds-mapband"><AppMapView draft={draft} parts={parts} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} /></div>
       <div className="ds-body">
         <Catalogue parts={parts} canAdd={!!selected && canAddHere} onAdd={(p, op) => {
           const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === p.id)

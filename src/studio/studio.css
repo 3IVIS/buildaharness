@@ -171,3 +171,30 @@
 .studio .canvas-studio__note { margin: 0; max-width: none; padding: 8px 16px; font-size: 14px; background: var(--st-amber-tint); color: var(--st-ink2); border-bottom: 1px solid var(--st-line); }
 .canvas-studio__workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
 .canvas-studio__stage { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+
+/* ── The app map: lanes of boxes and arrows, with marks where a control acts ── */
+.studio .map { margin: 0 0 24px; }
+.studio .map__title { margin: 0 0 8px; font-size: 20px; }
+.studio .map__controls { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.studio .map-mark { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; margin: 4px 4px 0 0; background: var(--st-bg2); color: var(--st-ink2); }
+.studio .map-mark--model { background: var(--st-accent-tint); color: var(--st-accent-ink); }
+.studio .map-mark--approval { background: var(--st-amber-tint); color: var(--st-amber); }
+.studio .map-mark--source { background: var(--st-green-tint); color: var(--st-green); }
+.studio .map-lane { border: 1px solid var(--st-line); border-radius: 10px; background: var(--st-paper); margin: 12px 0; }
+.studio .map-lane--on { border-color: var(--st-accent); box-shadow: 0 0 0 1px var(--st-accent); }
+.studio .map-lane__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; width: 100%; padding: 10px 16px 0; background: none; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.studio .map-lane__name { font-weight: 600; }
+.studio .map-lane__desc { color: var(--st-ink2); font-size: 14px; }
+.studio .map-lane__scroll { overflow-x: auto; }
+.studio .map-lane__canvas { position: relative; color: var(--st-ink3); }
+.studio .map-arrows { position: absolute; left: 0; top: 0; }
+.studio .map-edge-label { font-size: 11px; fill: var(--st-ink2); }
+.studio .map-box { position: absolute; box-sizing: border-box; padding: 8px 10px; background: var(--st-paper); border: 1px solid var(--st-line); border-radius: 8px; color: var(--st-ink); }
+.studio .map-box--start, .studio .map-box--end { background: var(--st-bg2); border-style: dashed; }
+.studio .map-box--decision { border-color: var(--st-amber); background: var(--st-amber-tint); }
+.studio .map-box__title { margin: 0; font-size: 14px; font-weight: 600; }
+.studio .map-box__detail { margin: 2px 0 0; font-size: 12px; color: var(--st-ink2); line-height: 1.35; }
+.studio .ds-mapband { flex: none; padding: 16px 24px 0; max-height: 46vh; overflow-y: auto; border-bottom: 1px solid var(--st-line); background: var(--st-bg); }
+.studio .ds-mapband .map { margin-bottom: 12px; }
+.studio .map-box { overflow: hidden; }
+.studio .map-box__detail { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
