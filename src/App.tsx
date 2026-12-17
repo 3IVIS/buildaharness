@@ -23,6 +23,7 @@ import { ImportSurface }      from './studio/ImportSurface'
 import { StartView }          from './studio/StartView'
 import { studioOnly }         from './studio/mode'
 import { CompareSurface }     from './studio/CompareSurface'
+import { CanvasStudio }       from './components/CanvasStudio'
 import { useCanvasStore }     from './store'
 import { useAuthStore }       from './store/auth'
 import { useRunPoller }       from './services/runPoller'
@@ -287,6 +288,7 @@ export function App() {
   if (hash === '#compare') return <StudioShell current="compare"><CompareSurface /></StudioShell>
   if (hash === '#audit') return <StudioShell current="audit"><AuditSurface /></StudioShell>
   if (hash === '#import') return <StudioShell current="import"><ImportSurface /></StudioShell>
+  if (hash === '#canvas') return <StudioShell current="canvas" wide><CanvasStudio /></StudioShell>
   if (hash === '#build') return <StudioShell current="build"><BuildSurface /></StudioShell>
   if (hash === '#design') return <StudioShell current="design"><DesignSurface /></StudioShell>
   if (hash === '#run' || hash.startsWith('#run/')) return <StudioShell current="run"><RunSurface id={hash.slice('#run/'.length) || undefined} /></StudioShell>

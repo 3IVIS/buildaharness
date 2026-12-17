@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import './studio.css'
 import { studioOnly } from './mode'
 
-export type StudioView = 'start' | 'run' | 'build' | 'design' | 'compare' | 'import' | 'audit' | 'canvas'
+export type StudioView = 'start' | 'run' | 'build' | 'design' | 'compare' | 'import' | 'audit' | 'canvas' | 'workspace'
 
 export const STUDIO_VIEWS: { view: StudioView; label: string; hash: string }[] = [
   { view: 'build', label: 'Build', hash: '#build' },
@@ -15,7 +15,14 @@ export const STUDIO_VIEWS: { view: StudioView; label: string; hash: string }[] =
 ]
 
 /** The task a view belongs to, so the nav marks Design while Compare is open and Import while the audit reader is. */
-const BELONGS_TO: Partial<Record<StudioView, StudioView>> = { compare: 'design', audit: 'import' }
+const BELONGS_TO: Partial<Record<StudioView, StudioView>> = { compare: 'design', canvas: 'design', audit: 'import' }
+
+/** What sits under Design: the form view, the canvas and the comparison. */
+const DESIGN_PARTS: { view: StudioView; label: string; hash: string }[] = [
+  { view: 'design', label: 'Design form', hash: '#design' },
+  { view: 'canvas', label: 'Canvas', hash: '#canvas' },
+  { view: 'compare', label: 'Compare', hash: '#compare' },
+]
 
 export function viewOfHash(hash: string, onlyStudio: boolean = studioOnly()): StudioView {
   if (hash === '#start') return 'start'
@@ -23,14 +30,15 @@ export function viewOfHash(hash: string, onlyStudio: boolean = studioOnly()): St
   if (hash === '#build') return 'build'
   if (hash === '#compare') return 'compare'
   if (hash === '#import') return 'import'
+  if (hash === '#canvas') return 'canvas'
   if (hash === '#audit') return 'audit'
   if (hash === '#run' || hash.startsWith('#run/')) return 'run'
-  return onlyStudio ? 'start' : 'canvas'
+  return onlyStudio ? 'start' : 'workspace'
 }
 
 export function StudioNav({ current }: { current: StudioView }) {
   const marked = BELONGS_TO[current] ?? current
-  const views = studioOnly() ? STUDIO_VIEWS : [...STUDIO_VIEWS, { view: 'canvas' as const, label: 'Flow canvas', hash: '#' }]
+  const views = studioOnly() ? STUDIO_VIEWS : [...STUDIO_VIEWS, { view: 'workspace' as const, label: 'Full canvas app', hash: '#' }]
   return (
     <nav className="studio-nav" aria-label="Views">
       <a href="#start" className="studio-nav__brand" aria-current={current === 'start' ? 'page' : undefined}>buildaharness</a>
@@ -43,12 +51,25 @@ export function StudioNav({ current }: { current: StudioView }) {
   )
 }
 
+/** The second row under Design: the form, the canvas, the comparison. */
+function DesignNav({ current }: { current: StudioView }) {
+  if (BELONGS_TO[current] !== 'design' && current !== 'design') return null
+  return (
+    <nav className="studio-subnav" aria-label="Design">
+      {DESIGN_PARTS.map((v) => (
+        <a key={v.view} href={v.hash} aria-current={v.view === current ? 'page' : undefined} className={v.view === current ? 'studio-subnav__link studio-subnav__link--on' : 'studio-subnav__link'}>{v.label}</a>
+      ))}
+    </nav>
+  )
+}
+
 /** Every Studio view sits in this: the light theme (src/studio/studio.css) and the navigation. */
-export function StudioShell({ current, children }: { current: StudioView; children: ReactNode }) {
+export function StudioShell({ current, wide, children }: { current: StudioView; wide?: boolean; children: ReactNode }) {
   return (
     <div className="studio">
       <StudioNav current={current} />
-      <div className="studio-main">{children}</div>
+      <DesignNav current={current} />
+      <div className={wide ? 'studio-main studio-main--wide' : 'studio-main'}>{children}</div>
     </div>
   )
 }

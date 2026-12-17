@@ -259,6 +259,31 @@ await page.getByRole('button', { name: /^Run the cases on this design/ }).click(
 await page.getByText(new RegExp(`^All ${before + 2} cases pass\\.`)).waitFor({ timeout: 90000 })
 check(true, 'suggest cases: the cases kept are added, and all of them, the recorded ones too, pass in the tab')
 
+// the flow canvas inside the Studio: no sign-in and no server; a flow opened from a file, kept in this browser, saved as a file
+{
+  const flow = JSON.parse(readFileSync(designFile, 'utf8')).actions.review.flow
+  const flowPath = join(dir, 'review-flow.json')
+  writeFileSync(flowPath, JSON.stringify(flow))
+  await page.goto(`${url}#canvas`)
+  await page.getByLabel('Flow name').waitFor()
+  check((await page.locator('.canvas-studio__note').innerText()).includes('not yet joined'), 'the canvas page says plainly that it is not yet joined to an app design')
+  check((await page.getByRole('button', { name: /^(Run|Deploy|Publish)/ }).count()) === 0, 'the Studio canvas has no Run, Deploy or Publish (they need a server)')
+  check((await page.getByRole('link', { name: 'Canvas', exact: true }).count()) === 1, 'Canvas is listed under Design')
+  await page.getByRole('button', { name: 'Open a flow file' }).click()
+  await page.setInputFiles('input[type=file][accept=".json"]', flowPath)
+  await page.getByRole('button', { name: /^Load (anyway|flow)$/ }).click()
+  await page.locator('.react-flow__node').first().waitFor({ timeout: 20000 })
+  const boxes = await page.locator('.react-flow__node').count()
+  check(boxes === flow.nodes.length, `a flow opened from a file is drawn on the canvas (${boxes} boxes)`)
+  await page.screenshot({ path: join(shots, 'studio-canvas.png'), fullPage: true })
+  await page.reload()
+  await page.locator('.react-flow__node').first().waitFor({ timeout: 20000 })
+  check((await page.locator('.react-flow__node').count()) === flow.nodes.length, 'the flow is kept in this browser: it is still there after a reload')
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()])
+  check(saved.suggestedFilename() === `${flow.id}.json`, 'the flow can be saved as a file')
+  rmSync(flowPath, { force: true })
+}
+
 // a chat app (Reading List, 4 cases) as a shared project: opened by link, opened in the design view, its cases run in the tab
 {
   const { packProject, projectFromDesign } = await import('@buildaharness/project')

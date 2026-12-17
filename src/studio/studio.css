@@ -154,3 +154,20 @@
   .studio-nav { padding: 12px 16px; }
   .studio h1 { font-size: 26px; }
 }
+
+/* ── Under Design: the form, the canvas, the comparison ── */
+.studio-subnav { display: flex; gap: 4px; padding: 6px 24px; background: var(--st-bg2); border-bottom: 1px solid var(--st-line); }
+.studio-subnav__link { padding: 4px 12px; border-radius: 6px; font-size: 14px; font-weight: 500; color: var(--st-ink2); text-decoration: none; }
+.studio-subnav__link:hover { background: var(--st-paper); color: var(--st-ink); }
+.studio-subnav__link--on { background: var(--st-paper); color: var(--st-accent-ink); box-shadow: inset 0 0 0 1px var(--st-line); }
+
+/* ── The canvas page: the whole window, with a bar and a note above the editor ── */
+.studio-main--wide { max-width: none; padding: 0; }
+.canvas-studio { display: flex; flex-direction: column; height: calc(100vh - 100px); min-height: 480px; }
+.canvas-studio__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; background: var(--st-paper); border-bottom: 1px solid var(--st-line); }
+.canvas-studio__bar .btn { min-height: 34px; padding: 4px 12px; font-size: 14px; }
+.canvas-studio__name { min-width: 220px; font-weight: 500; }
+.canvas-studio__spacer { flex: 1; }
+.studio .canvas-studio__note { margin: 0; max-width: none; padding: 8px 16px; font-size: 14px; background: var(--st-amber-tint); color: var(--st-ink2); border-bottom: 1px solid var(--st-line); }
+.canvas-studio__workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.canvas-studio__stage { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }

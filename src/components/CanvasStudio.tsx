@@ -1,0 +1,115 @@
+/**
+ * The flow canvas inside the Studio (#canvas): the visual editor of a flow, with no sign-in and no server. Open a flow from a file, edit it
+ * on the canvas, save it as a file; the flow in progress is kept in this browser (the canvas store persists to local storage), the way
+ * kept projects are. Nothing on this page runs a flow or deploys one: Run, Publish, Deploy and the agent card need the backend services
+ * and are not here. The old toolbar, which has them, stays in the full canvas app.
+ *
+ * The canvas edits a FlowSpec. The app's design file is a different thing and the two are not joined yet; the page says so, in words.
+ */
+import { Component, useEffect, useState, type ReactNode } from 'react'
+import { useCanvasStore } from '../store'
+import { Sidebar } from './Sidebar'
+import { Canvas } from '../canvas/Canvas'
+import { ConfigPanel } from './ConfigPanel'
+import { EdgeConfigPanel } from './EdgeConfigPanel'
+import { ProblemsPanel } from './ProblemsPanel'
+import { ErrorBanner } from './ErrorBanner'
+import { ImportDialog } from './ImportDialog'
+import { validateCrossRefs } from '../spec/validation'
+
+class Guard extends Component<{ children: ReactNode }, { failed?: string }> {
+  state: { failed?: string } = {}
+  static getDerivedStateFromError(e: unknown): { failed: string } {
+    return { failed: e instanceof Error ? e.message : String(e) }
+  }
+  render(): ReactNode {
+    return this.state.failed ? <p role="alert">The canvas stopped: {this.state.failed}. Your flow is kept in this browser; reload the page to go on.</p> : this.props.children
+  }
+}
+
+export function CanvasStudio() {
+  const {
+    flowMeta, setFlowMeta, exportSpec, validate, loadFlow, newFlow, setCrossRefErrors,
+    zodErrors, crossRefErrors, toggleProblems, isProblemsOpen, isPanelOpen, isEdgePanelOpen,
+    undo, redo, canUndo, canRedo, selectedNodeId, selectedEdgeId, deleteNode, deleteEdge, closePanel, closeEdgePanel,
+  } = useCanvasStore()
+  const [importing, setImporting] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const problems = (zodErrors?.issues.length ?? 0) + crossRefErrors.length
+
+  // the same keys as the full canvas: undo, redo, delete the selected box or line, Escape closes the open panel
+  useEffect(() => {
+    function onKey(e: KeyboardEvent): void {
+      const target = e.target as HTMLElement
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return
+      if (e.key === 'Escape') {
+        if (isPanelOpen) closePanel()
+        else if (isEdgePanelOpen) closeEdgePanel()
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedNodeId) deleteNode(selectedNodeId)
+        else if (selectedEdgeId) deleteEdge(selectedEdgeId)
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey && canUndo) { e.preventDefault(); undo() }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey)) && canRedo) { e.preventDefault(); redo() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isPanelOpen, isEdgePanelOpen, selectedNodeId, selectedEdgeId, canUndo, canRedo, closePanel, closeEdgePanel, deleteNode, deleteEdge, undo, redo])
+
+  function saveAsFile(): void {
+    const spec = exportSpec()
+    if (!spec) { validate(); if (!isProblemsOpen) toggleProblems(); return }
+    setCrossRefErrors(validateCrossRefs(spec))
+    const url = URL.createObjectURL(new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${spec.id}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  function copy(): void {
+    const spec = exportSpec()
+    if (!spec) return
+    void navigator.clipboard.writeText(JSON.stringify(spec, null, 2)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) })
+  }
+
+  function startNew(): void {
+    if (window.confirm('Start a new flow? The flow on the canvas is kept only if you saved it as a file.')) newFlow()
+  }
+
+  return (
+    <div className="canvas-studio">
+      <div className="canvas-studio__bar">
+        <input className="canvas-studio__name" aria-label="Flow name" value={flowMeta.name} onChange={(e) => setFlowMeta({ name: e.target.value })} placeholder="Name this flow" spellCheck={false} />
+        <button className="btn btn--secondary" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">Undo</button>
+        <button className="btn btn--secondary" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button className="btn btn--secondary" onClick={() => { validate(); toggleProblems() }}>{problems > 0 ? `Check (${problems} to fix)` : 'Check'}</button>
+        <span className="canvas-studio__spacer" />
+        <button className="btn btn--secondary" onClick={startNew}>New flow</button>
+        <button className="btn btn--secondary" onClick={() => setImporting(true)}>Open a flow file</button>
+        <button className="btn btn--secondary" onClick={copy}>{copied ? 'Copied' : 'Copy as JSON'}</button>
+        <button className="btn" onClick={saveAsFile}>Save as a file</button>
+      </div>
+      <p className="canvas-studio__note">
+        This is the flow editor. A flow is a set of steps and how they connect. It is kept in this browser while you work; save it as a file to keep a copy.
+        It is <strong>not yet joined to an app's design</strong>: changing a flow here does not change a design, and a design opened in the Design view does not appear here.
+        Running a flow needs a server and is not part of this page.
+      </p>
+      <Guard>
+        <ErrorBanner />
+        <div className="workspace canvas-studio__workspace">
+          <Sidebar />
+          <div className="canvas-studio__stage">
+            <Canvas />
+            {isProblemsOpen && <ProblemsPanel />}
+            {isPanelOpen && <ConfigPanel />}
+            {isEdgePanelOpen && <EdgeConfigPanel />}
+          </div>
+        </div>
+      </Guard>
+      {importing && <ImportDialog onLoad={(spec) => { loadFlow(spec); setImporting(false) }} onClose={() => setImporting(false)} />}
+    </div>
+  )
+}
