@@ -12,12 +12,14 @@ export interface Check {
   advice?: true
 }
 
-const KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY']
+const KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY']
 
 export async function doctor(env: NodeJS.ProcessEnv = process.env, nodeVersion: string = process.versions.node): Promise<Check[]> {
   const checks: Check[] = []
+  // the standalone binary carries its libraries inside it (the cache folder it unpacked them to is named in BAH_STANDALONE)
+  const standalone = env.BAH_STANDALONE !== undefined
   const major = Number(nodeVersion.split('.')[0])
-  checks.push({ name: 'Node.js', ok: major >= 20, detail: major >= 20 ? `version ${nodeVersion}` : `version ${nodeVersion}: bah needs Node.js 20 or newer` })
+  checks.push({ name: 'Node.js', ok: major >= 20, detail: major >= 20 ? `version ${nodeVersion}${standalone ? ' (built into this program)' : ''}` : `version ${nodeVersion}: bah needs Node.js 20 or newer` })
   try {
     const dir = await mkdtemp(join(tmpdir(), 'bah-doctor-'))
     await writeFile(join(dir, 'probe'), 'x')
@@ -34,6 +36,10 @@ export async function doctor(env: NodeJS.ProcessEnv = process.env, nodeVersion: 
     checks.push({ name: 'Bundler (esbuild)', ok: false, detail: `does not load: ${e instanceof Error ? e.message : String(e)}` })
   }
   for (const lib of ['@buildaharness/runtime', '@buildaharness/app-generator', '@buildaharness/project']) {
+    if (standalone) {
+      checks.push({ name: lib, ok: true, detail: 'built into this program' })
+      continue
+    }
     try {
       await import(lib)
       checks.push({ name: lib, ok: true, detail: 'loads' })

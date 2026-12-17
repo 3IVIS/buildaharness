@@ -79,6 +79,17 @@ describe('measuring a project with a model that is not scripted', () => {
     expect(text).toContain('Intervals are 95%')
   }, 120_000)
 
+  it('does not read a model that could not be reached as a change in what the app does', async () => {
+    const down: ILLMClient & { totalCostUsd: number } = { nativeToolCalls: false, totalCostUsd: 0, callChat: async function* () { yield '' }, callChatSync: async () => { throw new Error('Not logged in') }, callChatStructured: async () => { throw new Error('Not logged in') } }
+    const m = await measureProject(read(), { client: down, runs: 2 })
+    const c = m.cases[0]!
+    expect(c.failed).toBe(2)
+    expect(c.sameAsRecorded).toBe(0)
+    expect(c.modelError).toBe('Not logged in')
+    expect(formatMeasurement(m)).toContain('the model could not be used: Not logged in')
+    expect(formatMeasurement(m)).not.toContain('same outcomes')
+  }, 120_000)
+
   it('stops at the cost limit and says so', async () => {
     const m = await measureProject(read(), { client: fake([true]), runs: 5, maxCostUsd: 0.5 })
     expect(m.stoppedEarly).toContain('cost limit')

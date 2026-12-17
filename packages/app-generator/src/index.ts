@@ -1,5 +1,5 @@
 import './node-catalogue.js'
-export { generateProject, loadCatalogue } from './generate.js'
+export { generateProject, loadCatalogue, provideCatalogue } from './generate.js'
 export type { CaseFile, GenerateOptions, GenerateTarget, GeneratedFile } from './generate.js'
 export { GENERATE_TARGETS } from './generate.js'
 export { generateFromFile } from './from-file.js'
