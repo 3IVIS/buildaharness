@@ -1,0 +1,111 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it } from 'vitest'
+import { createGateway, parsePolicy, summariseInput, type AuditEntry, type GatewayPolicy } from '../src/gateway.js'
+import { listenGateway, type RunningGateway } from '../src/gateway-http.js'
+
+const setup = (policy: GatewayPolicy, answer: 'approve' | 'decline' = 'approve') => {
+  const audit: AuditEntry[] = []
+  const asked: string[] = []
+  const gateway = createGateway({ policy, audit: (e) => void audit.push(e), ask: async (r) => (asked.push(`${r.tool} ${r.summary}`), answer), now: () => new Date('2026-12-17T10:00:00Z') })
+  return { gateway, audit, asked }
+}
+
+describe('the gateway decisions', () => {
+  it('allows and denies by the policy without asking, and asks for the rest', async () => {
+    const { gateway, audit, asked } = setup({ default: 'ask', tools: { read_file: 'allow', run_shell: 'deny' } })
+    expect((await gateway.call({ tool: 'read_file', input: { path: 'a' } })).decision).toBe('allow')
+    expect((await gateway.call({ tool: 'run_shell', input: 'ls' })).decision).toBe('deny')
+    expect(asked).toEqual([])
+    expect((await gateway.call({ tool: 'write_file', input: { path: 'b' } })).decision).toBe('allow')
+    expect(asked).toEqual(['write_file {"path":"b"}'])
+    expect(audit.map((a) => [a.tool, a.verdict, a.decision])).toEqual([['read_file', 'allow', 'allow'], ['run_shell', 'deny', 'deny'], ['write_file', 'ask', 'allow']])
+  })
+
+  it('denies when the person declines, and when asking fails', async () => {
+    expect((await setup({ default: 'ask', tools: {} }, 'decline').gateway.call({ tool: 'x' })).decision).toBe('deny')
+    const failing = createGateway({ policy: { default: 'ask', tools: {} }, audit: () => undefined, ask: async () => { throw new Error('no terminal') } })
+    expect((await failing.call({ tool: 'x' })).decision).toBe('deny')
+  })
+
+  it('stops every call once the reported spend reaches the cap, even a tool the policy allows', async () => {
+    const { gateway } = setup({ default: 'allow', tools: {}, capUsd: 1 })
+    expect((await gateway.call({ tool: 'read_file' })).decision).toBe('allow')
+    expect(gateway.report(0.4)).toEqual({ spentUsd: 0.4, capReached: false })
+    expect(gateway.report(0.6).capReached).toBe(true)
+    const after = await gateway.call({ tool: 'read_file' })
+    expect(after.decision).toBe('deny')
+    expect(after.reason).toContain('spending cap')
+    expect(gateway.status()).toMatchObject({ calls: 2, allowed: 1, denied: 1, capReached: true })
+  })
+
+  it('keeps a secret out of the audit and the question, and truncates long input', () => {
+    expect(summariseInput({ headers: { authorization: 'Bearer abcdefghijklmnopqrstuvwxyz0123456789' } })).toContain('withheld')
+    expect(summariseInput('x'.repeat(2000)).length).toBeLessThan(600)
+  })
+
+  it('reads a policy file and refuses a malformed one', () => {
+    expect(parsePolicy({ tools: { a: 'allow' }, capUsd: 2 })).toEqual({ ok: true, policy: { default: 'ask', tools: { a: 'allow' }, capUsd: 2 } })
+    expect(parsePolicy({ default: 'sometimes' }).ok).toBe(false)
+    expect(parsePolicy({ tools: { a: 'maybe' } }).ok).toBe(false)
+    expect(parsePolicy({ capUsd: -1 }).ok).toBe(false)
+    expect(parsePolicy([]).ok).toBe(false)
+  })
+})
+
+describe('the gateway on a port', () => {
+  let running: RunningGateway | undefined
+  afterEach(async () => {
+    await running?.close()
+    running = undefined
+  })
+
+  it('needs the token, answers tool calls and usage, and waits for the person when it asks', async () => {
+    const { gateway } = setup({ default: 'ask', tools: { read_file: 'allow' }, capUsd: 0.5 })
+    running = await listenGateway(gateway)
+    const base = `http://127.0.0.1:${running.port}`
+    const auth = { authorization: `Bearer ${running.token}`, 'content-type': 'application/json' }
+    expect((await fetch(`${base}/v1/status`)).status).toBe(401)
+    expect((await fetch(`${base}/v1/status`, { headers: { authorization: 'Bearer wrong' } })).status).toBe(401)
+    const call = await (await fetch(`${base}/v1/tool-calls`, { method: 'POST', headers: auth, body: JSON.stringify({ agent: 'a1', tool: 'read_file', input: { path: 'x' } }) })).json()
+    expect(call).toMatchObject({ decision: 'allow' })
+    const asked = await (await fetch(`${base}/v1/tool-calls`, { method: 'POST', headers: auth, body: JSON.stringify({ tool: 'write_file' }) })).json()
+    expect(asked).toMatchObject({ decision: 'allow', reason: 'approved by the person' })
+    expect(await (await fetch(`${base}/v1/usage`, { method: 'POST', headers: auth, body: JSON.stringify({ costUsd: 0.6 }) })).json()).toMatchObject({ capReached: true })
+    expect((await fetch(`${base}/v1/tool-calls`, { method: 'POST', headers: auth, body: JSON.stringify({}) })).status).toBe(400)
+    expect(await (await fetch(`${base}/v1/status`, { headers: auth })).json()).toMatchObject({ calls: 2, capReached: true })
+  })
+})
+
+describe('bah gateway', () => {
+  it('refuses a missing or malformed policy and starts on a good one, asking through the given prompt', async () => {
+    const { startGateway } = await import('../src/gateway-cli.js')
+    const { mkdtemp, rm, writeFile, readFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    expect((await startGateway([])).ok).toBe(false)
+    const dir = await mkdtemp(join(tmpdir(), 'bah-gw-'))
+    try {
+      await writeFile(join(dir, 'bad.json'), '{"default":"sometimes"}')
+      const bad = await startGateway(['--policy', join(dir, 'bad.json')])
+      expect(bad.ok).toBe(false)
+      await writeFile(join(dir, 'ok.json'), JSON.stringify({ default: 'ask', tools: { read_file: 'allow' } }))
+      const lines: string[] = []
+      const asked: string[] = []
+      const started = await startGateway(['--policy', join(dir, 'ok.json'), '--audit', join(dir, 'audit.jsonl')], { prompt: async (q) => (asked.push(q), true), note: (l) => void lines.push(l) })
+      if (!started.ok) throw new Error(started.message)
+      const { running } = started.run
+      try {
+        const headers = { authorization: `Bearer ${running.token}`, 'content-type': 'application/json' }
+        await fetch(`http://127.0.0.1:${running.port}/v1/tool-calls`, { method: 'POST', headers, body: JSON.stringify({ agent: 'demo', tool: 'write_file', input: { path: 'a.txt' } }) })
+        expect(asked[0]).toContain('demo wants to use write_file')
+        const audit = (await readFile(join(dir, 'audit.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l))
+        expect(audit).toEqual([expect.objectContaining({ tool: 'write_file', verdict: 'ask', decision: 'allow' })])
+        expect(lines.join('\n')).toContain('Bearer token:')
+      } finally {
+        await running.close()
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
