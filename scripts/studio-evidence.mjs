@@ -5,7 +5,7 @@
 // Plan Phase 1 exit: a new user opens the Studio, picks the template, adds a key, runs it, sees the trace, approves a change, takes the
 // result out. The provider endpoint is answered by a route, so no real model call is made and no key is needed.
 import { createServer } from 'node:http'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import * as playwright from '@playwright/test'
 
@@ -249,11 +249,11 @@ await page.getByRole('button', { name: /^Run the cases on this design/ }).click(
 await page.getByText(new RegExp(`^All ${before + 2} cases pass\\.`)).waitFor({ timeout: 90000 })
 check(true, 'suggest cases: the cases kept are added, and all of them, the recorded ones too, pass in the tab')
 
-// a chat app (Meeting Minutes, 21 cases) as a shared project: opened by link, opened in the design view, its cases run in the tab
+// a chat app (Reading List, 4 cases) as a shared project: opened by link, opened in the design view, its cases run in the tab
 {
   const { packProject, projectFromDesign } = await import('@buildaharness/project')
-  const chatDir = resolve(import.meta.dirname, '../packages/app-generator/examples/meeting-minutes')
-  const chatDesign = JSON.parse(readFileSync(join(chatDir, 'design/meeting-minutes.app.json'), 'utf8'))
+  const chatDir = resolve(import.meta.dirname, '../packages/app-generator/examples/reading-list')
+  const chatDesign = JSON.parse(readFileSync(join(chatDir, 'design/reading-list.app.json'), 'utf8'))
   const chatCases = readdirSync(join(chatDir, 'cases')).sort().map((name) => ({ name, text: readFileSync(join(chatDir, 'cases', name), 'utf8') }))
   const packed = packProject(projectFromDesign(chatDesign, { cases: chatCases }))
   if (!packed.ok) throw new Error(`the chat project did not pack: ${JSON.stringify(packed.issues)}`)
