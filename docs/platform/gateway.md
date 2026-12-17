@@ -49,3 +49,18 @@ A gateway that cannot be reached **denies** the call (fail closed), which is the
 **Reading the audit.** The Studio's `#audit` view opens the audit file from your disk (read in the tab, sent nowhere) and shows the totals, a table per tool and every call with its reason.
 
 **What this is not.** It governs the calls routed through it. It cannot instrument arbitrary agent code, stop a tool the agent runs some other way, or undo a change (it records what was allowed; undo needs a reversible tool).  Whether an existing agent can be governed in under an hour is a measurement still to be made with a real agent.
+
+## Tried with a real agent (2026-12-18)
+
+Claude Code (`claude -p`, the person's own login) was run as the existing agent, with a small MCP server of two tools (`read_note`, `write_note`) behind `bah gateway mcp`. The agent's MCP config:
+
+```json
+{"mcpServers":{"notes":{"command":"node","args":["<bah>/cli.js","gateway","mcp","--policy","policy.json","--audit","audit.jsonl","--","node","notes-server.mjs"]}}}
+```
+
+with `claude -p --mcp-config mcp.json --strict-mcp-config --allowedTools mcp__notes__read_note,mcp__notes__write_note "..."`.
+
+- Policy `read_note: allow, write_note: deny`: the read ran, the write never reached the server, the agent told the person the gateway denied it, and `audit.jsonl` holds both decisions.
+- Policy `write_note: ask` with no terminal to ask on (the run had no `/dev/tty`): the call is denied as "declined by the person, or not answered". **This found a defect**: the proxy used to die with an unhandled terminal error, and the agent saw "Connection closed" with nothing in the audit. Fixed (`askOnTerminal`: any failure to ask is a no; tested).
+
+What this does not show: the run took minutes, not an hour of setup for a stranger; it was one agent, one tool server, two tools; spend control is not in this path (an MCP call carries no cost, so the cap applies to costs reported over the HTTP endpoint only). The exit test of the plan (an agent the owner chooses, set up by someone who did not build the gateway, in under an hour) is still open.

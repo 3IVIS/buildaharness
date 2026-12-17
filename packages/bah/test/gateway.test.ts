@@ -76,6 +76,15 @@ describe('the gateway on a port', () => {
   })
 })
 
+describe('asking on the terminal', () => {
+  it('says no, and does not stop the process, when there is no terminal to ask on', async () => {
+    const { askOnTerminal } = await import('../src/gateway-cli.js')
+    // a path that cannot be opened fails the way a missing /dev/tty does (an error event on the stream, re-emitted by the interface)
+    expect(await askOnTerminal('Allow it?', 5000, '/nonexistent-folder/tty')).toBe(false)
+    expect(await askOnTerminal('Allow it?', 5000, '/nonexistent-folder/tty')).toBe(false)
+  })
+})
+
 describe('bah gateway', () => {
   it('refuses a missing or malformed policy and starts on a good one, asking through the given prompt', async () => {
     const { startGateway } = await import('../src/gateway-cli.js')
