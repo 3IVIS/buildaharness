@@ -9,6 +9,7 @@ describe('the view navigation', () => {
     expect(viewOfHash('#run')).toBe('run')
     expect(viewOfHash('#run/doc-triage')).toBe('run')
     expect(viewOfHash('#design')).toBe('design')
+    expect(viewOfHash('#compare')).toBe('compare')
     expect(viewOfHash('')).toBe('canvas')
   })
   it('links the three views and marks the current one', () => {
