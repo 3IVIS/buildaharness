@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { packProject, projectFromDesign } from '@buildaharness/project'
 import { compareResults, readKept, summarise } from './compare'
 
-const design = JSON.parse(readFileSync(join(__dirname, '../../packages/doc-triage-reference/design/doc-triage.app.json'), 'utf8'))
+const ref = join(__dirname, '../../packages/doc-triage-reference')
+const design = JSON.parse(readFileSync(join(ref, 'design/doc-triage.app.json'), 'utf8'))
+const caseText = readFileSync(join(ref, 'cases/01-good-answers.json'), 'utf8')
 const bytesOf = (cases: { name: string; text: string }[]): Uint8Array => {
   const packed = packProject(projectFromDesign(design, { cases }))
   if (!packed.ok) throw new Error(JSON.stringify(packed.issues))
@@ -13,7 +15,7 @@ const bytesOf = (cases: { name: string; text: string }[]): Uint8Array => {
 
 describe('comparing two projects', () => {
   it('reads a kept project into its design and cases, and says why one does not read', () => {
-    const r = readKept(bytesOf([{ name: 'a.json', text: '{}' }]))
+    const r = readKept(bytesOf([{ name: 'a.json', text: caseText }]))
     expect(r.ok && r.kept.cases.map((c) => c.name)).toEqual(['a.json'])
     expect(readKept(new Uint8Array([1, 2, 3])).ok).toBe(false)
   })

@@ -8,7 +8,9 @@ import { CompareSurface } from './CompareSurface'
 import { openProjectStore } from './project-store'
 
 afterEach(cleanup)
-const design = JSON.parse(readFileSync(join(__dirname, '../../packages/doc-triage-reference/design/doc-triage.app.json'), 'utf8'))
+const ref = join(__dirname, '../../packages/doc-triage-reference')
+const design = JSON.parse(readFileSync(join(ref, 'design/doc-triage.app.json'), 'utf8'))
+const caseText = readFileSync(join(ref, 'cases/01-good-answers.json'), 'utf8')
 const bah = (name: string, cases: { name: string; text: string }[]): Uint8Array => {
   const packed = packProject(projectFromDesign(design, { name, id: name, cases }))
   if (!packed.ok) throw new Error(JSON.stringify(packed.issues))
@@ -25,7 +27,7 @@ describe('Compare versions', () => {
 
   it("runs the first project's cases on both designs and reports what a change breaks", async () => {
     const store = await openProjectStore({ factory: new IDBFactory() })
-    await store.put('before', bah('before', [{ name: 'one.json', text: '{}' }, { name: 'two.json', text: '{}' }]))
+    await store.put('before', bah('before', [{ name: 'one.json', text: caseText }, { name: 'two.json', text: caseText }]))
     await store.put('after', bah('after', []))
     const seen: number[] = []
     let n = 0
