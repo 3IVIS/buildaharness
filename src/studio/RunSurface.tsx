@@ -13,6 +13,7 @@ import { shippedTemplates } from './templates'
 import { metrics, type Metrics } from './metrics'
 import { fetchProject } from './fetch-project'
 import { TemplateCards } from './TemplateCards'
+import { KeyEntry } from './KeyEntry'
 import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
 function useController(template: RunTemplate): RunController {
@@ -173,7 +174,6 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
   const c = useController(template)
   useEffect(() => { if (settings) void c.init().then(() => c.applyProjectSettings(settings)) }, [c, settings])
   const state = useSyncExternalStore(c.subscribe, c.state)
-  const [key, setKey] = useState('')
   const m = template.manifest
   const backend = m.settings.find((s) => s.role === 'model_backend')
   const cap = m.settings.find((s) => s.role === 'spend_cap')
@@ -196,12 +196,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
             </select>
           </label>
         )}{' '}
-        <label>
-          Key{' '}
-          <input type="password" autoComplete="off" value={key} placeholder={state.keyPresent ? 'held for this tab' : 'your API key'} onChange={(e) => setKey(e.target.value)} />
-        </label>{' '}
-        <button className="btn" disabled={!key} onClick={() => void c.setKey(key).then(() => setKey(''))}>Use for this tab</button>
-        {state.keyPresent && <button className="btn" onClick={() => void c.clearKey()}>Forget the key</button>}
+        <KeyEntry held={state.keyPresent} onUse={(k) => c.setKey(k)} onForget={() => c.clearKey()} />
         <p className="run-note">The key stays in this tab until you close it. It is sent to the provider you chose and nowhere else.</p>
         {cap && (
           <label>

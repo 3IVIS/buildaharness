@@ -9,6 +9,7 @@ import { createModelClient, type ILLMClient } from '@buildaharness/runtime'
 import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { describeObserved, proposeCases, recordExpectations, type CaseText } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
+import { KeyEntry } from './KeyEntry'
 import { BACKENDS, type Backend } from './BuildSurface'
 import { compileAndObserveCases, whyNotInThePage } from './compile'
 import { shippedTemplates } from './templates'
@@ -42,7 +43,6 @@ async function checkAgainst(design: unknown, cases: readonly CaseText[]): Promis
 export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { design: unknown; cases: readonly CaseText[]; valid: boolean; onAdd?: (added: CaseText[]) => void; makeClient?: (backend: Backend, key: string) => ILLMClient }) {
   const keys = useMemo(() => createSessionKeyHolder(), [])
   const [backend, setBackend] = useState<Backend>('anthropic')
-  const [key, setKey] = useState('')
   const [held, setHeld] = useState(false)
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
@@ -84,9 +84,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
       {!makeClient && (
         <div>
           <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
-          <label>Key <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></label>{' '}
-          <button className="btn" onClick={() => { keys.set(key); setKey(''); setHeld(true) }}>Use for this tab</button>
-          {held && <span role="status"> Key held for this tab only.</span>}
+          <KeyEntry held={held} onUse={(k) => { keys.set(k); setHeld(true) }} onForget={() => { keys.clear(); setHeld(false) }} />
         </div>
       )}
       <label>What to probe (optional) <input type="text" maxLength={300} value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="for example: an empty folder, a very long document" /></label>{' '}
