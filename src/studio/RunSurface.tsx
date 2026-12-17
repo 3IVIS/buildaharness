@@ -38,8 +38,8 @@ function Plain({ template }: { template: RunTemplate }) {
           <h3>What could go wrong</h3>
           <ul>
             {risks.map((r) => (
-              <li key={`${r.action}.${r.step}`}>
-                {r.action}, step {r.step}: {r.effect === 'read' ? 'reads' : r.effect === 'irreversible' ? 'changes, and it cannot be put back,' : 'changes, and it can be put back,'}{r.where.length ? ` ${r.where.join('; ')}` : ''}{r.unguarded ? '. It does not ask first on its own.' : r.approval !== 'none' ? '. It asks first.' : '.'}{r.failure ? ` If it fails: ${r.failure}` : ''}
+              <li key={`${r.kind}.${r.action}.${r.step}`}>
+                {r.kind === 'decision' ? `Decision ${r.action}` : `${r.action}, step ${r.step}`}: {r.effect === 'read' ? 'reads' : r.effect === 'irreversible' ? 'changes, and it cannot be put back,' : 'changes, and it can be put back,'}{r.where.length ? ` ${r.where.join('; ')}` : ''}{r.unguarded ? '. It does not ask first on its own.' : r.approval !== 'none' ? '. It asks first.' : '.'}{r.failure ? ` If it fails: ${r.failure}` : ''}
               </li>
             ))}
           </ul>

@@ -5,6 +5,9 @@
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 
 export interface StepRisk {
+  /** A step of an action's flow, or a decision (a change that waits for the person's answer). */
+  kind: 'step' | 'decision'
+  /** The action the step is in, or the decision's own name. */
   action: string
   step: string
   part: string
@@ -36,6 +39,7 @@ export function whatCouldGoWrong(design: unknown, catalogue: PartCatalogue): Ste
       const level = (p.effects?.level ?? 'none') as StepRisk['effect']
       const approval = (p.approval ?? 'none') as StepRisk['approval']
       out.push({
+        kind: 'step',
         action,
         step: node.id ?? node.node_id,
         part: node.node_id,
@@ -47,6 +51,25 @@ export function whatCouldGoWrong(design: unknown, catalogue: PartCatalogue): Ste
         unguarded: (level === 'reversible' || level === 'irreversible') && approval === 'none',
       })
     }
+  }
+  const decisions = (design as { decisions?: Record<string, { part?: string; operation?: string; needs?: string }> } | null)?.decisions ?? {}
+  for (const [name, d] of Object.entries(decisions)) {
+    const id = (d.part ?? '').replace(/@\d+$/, '')
+    const p = parts.get(id)
+    if (!p) continue
+    out.push({
+      kind: 'decision',
+      action: name,
+      step: d.operation ?? name,
+      part: id,
+      effect: (p.effects?.level ?? 'none') as StepRisk['effect'],
+      where: [...(p.effects?.network ?? []), ...(p.effects?.storage ?? [])],
+      // a decision that needs approval waits for the person; one that does not is applied by the app on its own
+      approval: d.needs === 'approval' ? 'built_in' : 'none',
+      modelCalls: p.modelCalls ?? '0',
+      failure: p.failure?.description ?? '',
+      unguarded: d.needs !== 'approval' && (p.effects?.level === 'reversible' || p.effects?.level === 'irreversible'),
+    })
   }
   return out
 }
