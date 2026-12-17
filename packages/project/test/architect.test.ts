@@ -27,6 +27,14 @@ describe('the architect', () => {
     expect(text).toContain('parts.')
   })
 
+  it('carries what the model says it left out, and still accepts a bare design', async () => {
+    const wrapped = scriptedModel(inOrder([JSON.stringify({ design: DESIGN, leftOut: ['Writing a summary file per note', '  ', 7] })]))
+    const a = await proposeDesign({ request: 'x', client: wrapped, catalogue })
+    expect(a.ok && a.leftOut).toEqual(['Writing a summary file per note'])
+    const bare = await proposeDesign({ request: 'x', client: scriptedModel(inOrder([JSON.stringify(DESIGN)])), catalogue })
+    expect(bare.ok && bare.leftOut).toEqual([])
+  })
+
   it('sends the validator\'s messages back and accepts the corrected design', async () => {
     const broken = { ...DESIGN, identity: undefined }
     const model = scriptedModel(inOrder(['I would build a document sorter.', JSON.stringify(broken), JSON.stringify(DESIGN)]))
