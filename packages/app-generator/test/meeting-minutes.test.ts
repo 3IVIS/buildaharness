@@ -48,7 +48,7 @@ describe('the meeting minutes example', () => {
     expect(text('src/ask-and-apply.ts')).toContain('input.meeting')
     expect(text('src/ask-and-apply.ts')).toContain('meeting: article')
     expect(text('src/app.ts')).toContain('edits')
-    expect(text('test/cases.test.ts')).toContain("saveVersion(id, 'Seeded')")
+    expect(text('src/case-target.ts')).toContain("saveVersion(id, 'Seeded')")
   })
 
   it('generates the same files twice', async () => {
