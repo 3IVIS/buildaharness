@@ -18,8 +18,8 @@ export const exampleDesign = (): unknown => {
   return (all.find((t) => t.id === 'note-check') ?? all[0])?.project?.design
 }
 
-const BACKENDS = ['anthropic', 'openai', 'openrouter', 'deepseek'] as const
-type Backend = (typeof BACKENDS)[number]
+export const BACKENDS = ['anthropic', 'openai', 'openrouter', 'deepseek'] as const
+export type Backend = (typeof BACKENDS)[number]
 
 export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, key: string) => ILLMClient }) {
   const keys = useMemo(() => createSessionKeyHolder(), [])

@@ -28,8 +28,8 @@ describe('the cases panel', () => {
   })
   it('says why it cannot run: problems in the design, or no cases', () => {
     const { rerender } = render(<CasesPanel design={{}} cases={cases} valid={false} />)
-    expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText('Fix the problems in the design first.')).toBeTruthy()
+    expect((screen.getByRole('button', { name: /^Run the cases/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getAllByText('Fix the problems in the design first.').length).toBeGreaterThan(0)
     rerender(<CasesPanel design={{}} cases={[]} valid />)
     expect(screen.getByText(/came without cases/)).toBeTruthy()
   })

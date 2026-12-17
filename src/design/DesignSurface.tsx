@@ -470,7 +470,7 @@ function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: 
 export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartCatalogue } = {}) {
   const cat = catalogueOverride ?? catalogue
   const [state, dispatch] = useReducer(designReducer, undefined, () => initialState(takeHandedOffDesign() as Draft | undefined))
-  const [cases] = useState(() => takeHandedOffCases())
+  const [cases, setCases] = useState(() => takeHandedOffCases())
   const [message, setMessage] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const parts = useMemo(() => describeParts(cat), [cat])
@@ -677,7 +677,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
               </li>
             ))}
           </ul>
-          <CasesPanel design={draft} cases={cases} valid={validation.ok} />
+          <CasesPanel design={draft} cases={cases} valid={validation.ok} onAdd={(added) => setCases((c) => [...c, ...added])} />
         </aside>
       </div>
     </div>

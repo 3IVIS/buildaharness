@@ -136,7 +136,7 @@ export function browserCasesFile(header: string): string {
 
 // Runs behaviour cases against this app in the page, on in-memory files and a scripted model: no network, no key, nothing kept.
 
-import { checkCase, parseCase, runCase } from '@buildaharness/runtime/testkit'
+import { checkCase, parseCase, runCase, type Observed } from '@buildaharness/runtime/testkit'
 import { createCaseTarget } from './case-target.js'
 
 export interface CaseResult {
@@ -156,6 +156,21 @@ export async function runCases(files: readonly { name: string; text: string }[])
       out.push({ name: f.name, ok: problems.length === 0, problems })
     } catch (error) {
       out.push({ name: f.name, ok: false, problems: [error instanceof Error ? error.message : String(error)] })
+    }
+  }
+  return out
+}
+
+export type CaseObservation = { name: string; ok: true; observed: Observed } | { name: string; ok: false; problem: string }
+
+/** Runs scenarios and says what happened in each, without comparing it with anything: the way to record what the app does now. */
+export async function observeCases(files: readonly { name: string; text: string }[]): Promise<CaseObservation[]> {
+  const out: CaseObservation[] = []
+  for (const f of files) {
+    try {
+      out.push({ name: f.name, ok: true, observed: await runCase(parseCase(f.text), createCaseTarget) })
+    } catch (error) {
+      out.push({ name: f.name, ok: false, problem: error instanceof Error ? error.message : String(error) })
     }
   }
   return out

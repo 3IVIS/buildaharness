@@ -13,3 +13,7 @@ The browser-first platform (Studio, portable projects, the local runtime `bah`):
 | [evidence/](evidence/) | Screenshots from the real-browser runs of the Studio |
 
 The Studio itself is the root app (`npm run dev`, then `#run`, `#build`, `#design`). Real-browser checks: `node scripts/studio-evidence.mjs <built dist>` (`BROWSER=firefox` or `webkit` for the other engines); it is also a CI workflow (`studio-e2e`).
+
+### Suggested cases (Phase 4)
+
+In the design view, "Suggest cases" asks a model (the person's own key, held for the tab only) for scenarios: files, scripted model answers and steps, with the expectation left empty. The design is compiled in the tab and run on each scenario with a pretend model, and what it did is written out in plain words. A case the person keeps records what the design does now. That catches a later change; it does not say today's behaviour is right, and the view says so. Checked live through `claude -p` (valid scenarios first time, one call) and in Chromium (the kept cases pass in the tab).

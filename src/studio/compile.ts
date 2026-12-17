@@ -4,6 +4,7 @@
 // kept. The compiled code runs in a worker (sandbox.ts), not in the page. Refused for a design with hand-written code: that is code a
 // person wrote, and it is not run in the tab until the review of that case is done.
 import partsFile from '@buildaharness/nodes/parts.json'
+import type { Observed } from '@buildaharness/runtime/testkit'
 import type { CaseResult } from './run-controller'
 import { runCasesInWorker } from './sandbox'
 
@@ -47,6 +48,20 @@ const normalise = (importer: string, path: string): string => {
 }
 
 export async function compileAndRunCases(design: unknown, cases: readonly { name: string; text: string }[], base: string = document.baseURI): Promise<CompileOutcome> {
+  const r = await compileAndRun<CaseResult[]>(design, cases, 'runCases', base)
+  return r.ok ? { ok: true, results: r.value, ms: r.ms } : r
+}
+
+/** What the app did in each scenario, without judging it: the way to record what the design does now. */
+export type ObserveOutcome = { ok: true; observations: CaseObservation[]; ms: Record<string, number> } | { ok: false; message: string }
+export type CaseObservation = { name: string; ok: true; observed: Observed } | { name: string; ok: false; problem: string }
+
+export async function compileAndObserveCases(design: unknown, cases: readonly { name: string; text: string }[], base: string = document.baseURI): Promise<ObserveOutcome> {
+  const r = await compileAndRun<CaseObservation[]>(design, cases, 'observeCases', base)
+  return r.ok ? { ok: true, observations: r.value, ms: r.ms } : r
+}
+
+async function compileAndRun<T>(design: unknown, cases: readonly { name: string; text: string }[], entry: 'runCases' | 'observeCases', base: string): Promise<{ ok: true; value: T; ms: Record<string, number> } | { ok: false; message: string }> {
   const refused = whyNotInThePage(design)
   if (refused) return { ok: false, message: refused }
   if (cases.length === 0) return { ok: false, message: 'This design came without cases, so there is nothing to run. Open it from a template or a project that has cases.' }
@@ -92,9 +107,9 @@ export async function compileAndRunCases(design: unknown, cases: readonly { name
     })
     lap('bundle', t, 0)
     t = performance.now()
-    const ran = await runCasesInWorker<CaseResult[]>(built.outputFiles[0]!.text, cases)
+    const ran = await runCasesInWorker<T>(built.outputFiles[0]!.text, cases, undefined, entry)
     lap('run', t, 0)
-    return ran.ok ? { ok: true, results: ran.value, ms } : { ok: false, message: ran.message }
+    return ran.ok ? { ok: true, value: ran.value, ms } : { ok: false, message: ran.message }
   } catch (e) {
     return { ok: false, message: `The design could not be compiled in this tab: ${e instanceof Error ? e.message.split('\n').slice(0, 5).join(' ') : String(e)}` }
   }
