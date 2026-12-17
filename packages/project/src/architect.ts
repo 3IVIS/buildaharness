@@ -22,7 +22,7 @@ export interface ArchitectOptions {
 }
 
 export type ArchitectResult =
-  | { ok: true; design: AppDesign; attempts: number; changes: DesignChange[] }
+  | { ok: true; design: AppDesign; attempts: number; changes: DesignChange[]; /** What the person asked for that the parts cannot do, in the model's words. */ leftOut: string[] }
   | { ok: false; attempts: number; issues: DesignIssue[]; reply: string }
 
 export interface DesignChange {
@@ -71,13 +71,24 @@ export function partsForPrompt(catalogue: PartCatalogue): string {
 const SYSTEM = (parts: string): string =>
   [
     'You design small apps as one JSON "app design" file, built only from the parts listed below.',
-    'Reply with the JSON design file and nothing else: no prose, no code fences.',
+    'Reply with JSON only, no prose and no code fences: either the design file itself, or {"design": <the design file>, "leftOut": ["..."]}.',
+    'When the request asks for something the parts cannot do, leave it out of the design (never invent a part) and say so in "leftOut", one short plain sentence each.',
     'Use only parts from the list. Anything that changes a file must stop for the person\'s approval. Never put a secret or a key in the design.',
     'If you are given a current design, change only what the request asks and return the whole design.',
     '',
     'Parts you may use:',
     parts,
   ].join('\n')
+
+/** The model may answer with the design alone or with `{design, leftOut}`; a design has no `design` key of its own. */
+function unwrap(raw: unknown): { design: unknown; leftOut: string[] } {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && 'design' in raw) {
+    const o = raw as { design: unknown; leftOut?: unknown }
+    const leftOut = Array.isArray(o.leftOut) ? o.leftOut.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []
+    return { design: o.design, leftOut }
+  }
+  return { design: raw, leftOut: [] }
+}
 
 export async function proposeDesign(options: ArchitectOptions): Promise<ArchitectResult> {
   const max = options.maxRepairs ?? 2
@@ -101,8 +112,9 @@ export async function proposeDesign(options: ArchitectOptions): Promise<Architec
       issues = [{ path: '(reply)', message: `was not JSON: ${e instanceof Error ? e.message : String(e)}` }]
     }
     if (raw !== undefined) {
-      const checked = validateDesign(raw, options.catalogue)
-      if (checked.ok) return { ok: true, design: checked.design, attempts, changes: designDiff(options.current ?? {}, checked.design) }
+      const { design: candidate, leftOut } = unwrap(raw)
+      const checked = validateDesign(candidate, options.catalogue)
+      if (checked.ok) return { ok: true, design: checked.design, attempts, changes: designDiff(options.current ?? {}, checked.design), leftOut }
       issues = checked.issues
     }
     if (attempts > max) return { ok: false, attempts, issues, reply }
