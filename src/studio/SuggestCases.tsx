@@ -47,6 +47,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
   const [found, setFound] = useState<Suggestion[] | undefined>()
+  const [focus, setFocus] = useState('')
   const blocked = !valid ? 'Fix the problems in the design first.' : whyNotInThePage(design)
   const examples = examplesFor(cases)
 
@@ -58,7 +59,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
     setFound(undefined)
     try {
       const client = makeClient ? makeClient(backend, apiKey ?? '') : createModelClient({ backend, apiKey, proxyUrl: '', authToken: '' }, { claudeCli: () => undefined })
-      const proposed = await proposeCases({ design, client, examples, existing: cases.map((c) => c.name), check: (made) => checkAgainst(design, made) })
+      const proposed = await proposeCases({ design, client, examples, existing: cases.map((c) => c.name), ...(focus.trim() ? { focus: focus.trim().slice(0, 300) } : {}), check: (made) => checkAgainst(design, made) })
       if (!proposed.ok) return setProblem(`No usable scenarios after ${proposed.attempts} tries. Still wrong: ${proposed.issues.slice(0, 3).join('; ')}`)
       const seen = await compileAndObserveCases(design, proposed.cases)
       if (!seen.ok) return setProblem(seen.message)
@@ -88,6 +89,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
           {held && <span role="status"> Key held for this tab only.</span>}
         </div>
       )}
+      <label>What to probe (optional) <input type="text" maxLength={300} value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="for example: an empty folder, a very long document" /></label>{' '}
       <button className="btn" disabled={working || !!blocked || examples.length === 0} onClick={() => void suggest()}>{working ? 'Working…' : 'Suggest 3 cases'}</button>
       {blocked && <p className="ds-muted">{blocked}</p>}
       {problem && <p role="alert">{problem}</p>}

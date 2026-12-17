@@ -37,6 +37,15 @@ describe('Suggest cases', () => {
     expect(JSON.parse(added[0]![0]!.text).expect).toEqual({ outcomes: [{}], files: {} })
   })
 
+  it('passes what the person wants probed to the model, and leaves it out when empty', async () => {
+    const model = scriptedModel(() => JSON.stringify([scenario('probe')]))
+    render(<SuggestCases design={design} cases={cases} valid makeClient={() => model} />)
+    fireEvent.change(screen.getByLabelText(/What to probe/), { target: { value: 'a document in all capitals' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest 3 cases' }))
+    await waitFor(() => expect(model.calls.length).toBeGreaterThan(0), { timeout: 5000 })
+    expect(model.calls[0]!.user).toContain('Focus on: a document in all capitals')
+  })
+
   it('says what is wrong when the design cannot take the scenarios after every try', async () => {
     render(<SuggestCases design={design} cases={cases} valid makeClient={() => scriptedModel(() => JSON.stringify([scenario('bad', 'no_such_action')]))} />)
     fireEvent.click(screen.getByRole('button', { name: 'Suggest 3 cases' }))
