@@ -191,6 +191,18 @@ describe('the app map', () => {
   })
 })
 
+describe('risks on the map', () => {
+  it('marks a step that changes things, and says when nothing asks first', () => {
+    const risks = [
+      { action: 'check', step: 'sort', effect: 'irreversible', where: ['the folder'], unguarded: true },
+      { action: 'check', step: 'find', effect: 'read', where: [], unguarded: false },
+    ]
+    const check = buildAppMap(draft, parts, risks).lanes.find((l) => l.action === 'check')!
+    expect(check.boxes.find((b) => b.id === 'sort')!.marks[0]).toEqual({ kind: 'risk', text: 'Changes things (the folder); cannot be put back; nothing asks first' })
+    expect(check.boxes.find((b) => b.id === 'find')!.marks.some((m) => m.kind === 'risk')).toBe(false)
+  })
+})
+
 describe('the app map view', () => {
   it('names the lanes and lets a person choose one', () => {
     const chosen: string[] = []

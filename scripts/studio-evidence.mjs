@@ -243,6 +243,7 @@ await page.screenshot({ path: join(shots, 'studio-run-4-design-view.png'), fullP
 const appMap = page.getByRole('region', { name: 'App map' })
 check((await appMap.count()) === 1 && (await appMap.locator('.map-box').count()) >= 4, 'the design view draws the app as a map: a box for the start, each step and the finish')
 check((await appMap.innerText()).includes('Asks a model') && (await appMap.innerText()).includes('Spending cap'), 'the map marks where a model is asked and shows the spending cap')
+check((await appMap.innerText()).includes('Changes things'), 'the map marks the steps that change things, and whether they can be put back')
 await appMap.locator('.map-box', { hasText: 'Asks a model' }).first().click()
 const inspector = page.getByRole('complementary', { name: 'About this step' })
 check((await inspector.count()) === 1 && /controls that act here/i.test(await inspector.innerText()) && /it is set to/i.test(await inspector.innerText()), 'clicking a box on the map opens a plain-words inspector for that step')
