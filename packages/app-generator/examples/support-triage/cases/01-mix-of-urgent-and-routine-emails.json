@@ -1,0 +1,73 @@
+{
+  "case_version": "0.1",
+  "name": "mix of urgent and routine emails",
+  "files": {
+    "outage.txt": "Our whole team cannot log in since this morning. Production is down. Please help ASAP.",
+    "thanks.txt": "Thanks for fixing my issue last week, all good now.",
+    "refund.txt": "I was charged twice and need this fixed today or I will dispute with my bank."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You triage support emails"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "emailId": "outage.txt",
+              "urgent": true,
+              "reason": "Production is down for a whole team."
+            },
+            {
+              "emailId": "thanks.txt",
+              "urgent": false,
+              "reason": "Only a thank-you note."
+            },
+            {
+              "emailId": "refund.txt",
+              "urgent": true,
+              "reason": "Double charge with a same-day deadline."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "outage.txt": "written",
+        "thanks.txt": "written",
+        "refund.txt": "written"
+      }
+    ],
+    "files": {
+      "outage.txt": "Our whole team cannot log in since this morning. Production is down. Please help ASAP.",
+      "refund.txt": "I was charged twice and need this fixed today or I will dispute with my bank.",
+      "thanks.txt": "Thanks for fixing my issue last week, all good now."
+    },
+    "records": {
+      "outage.txt": {
+        "emailId": "outage.txt",
+        "urgent": true,
+        "reason": "Production is down for a whole team."
+      },
+      "thanks.txt": {
+        "emailId": "thanks.txt",
+        "urgent": false,
+        "reason": "Only a thank-you note."
+      },
+      "refund.txt": {
+        "emailId": "refund.txt",
+        "urgent": true,
+        "reason": "Double charge with a same-day deadline."
+      }
+    }
+  }
+}

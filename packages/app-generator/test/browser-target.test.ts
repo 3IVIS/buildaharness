@@ -12,6 +12,7 @@ import { NOTES_DESIGN, REPO, REFERENCE_DESIGN, libraryProblem, linkWorkspaceLibr
 const designs = [
   REFERENCE_DESIGN,
   NOTES_DESIGN,
+  join(REPO, 'packages/app-generator/examples/support-triage/design/support-triage.app.json'),
   ...['meeting-minutes', 'note-editor', 'reading-list', 'ticket-desk'].map((n) => join(REPO, `packages/app-generator/examples/${n}/design/${n}.app.json`)),
 ].filter((p) => existsSync(p))
 
