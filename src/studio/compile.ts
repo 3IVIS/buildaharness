@@ -96,6 +96,6 @@ export async function compileAndRunCases(design: unknown, cases: readonly { name
     lap('run', t, 0)
     return ran.ok ? { ok: true, results: ran.value, ms } : { ok: false, message: ran.message }
   } catch (e) {
-    return { ok: false, message: `The design could not be compiled in this tab: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}` }
+    return { ok: false, message: `The design could not be compiled in this tab: ${e instanceof Error ? e.message.split('\n').slice(0, 5).join(' ') : String(e)}` }
   }
 }

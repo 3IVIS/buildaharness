@@ -42,7 +42,7 @@ export function CompareSurface({ store: given, run = compileAndRunCases }: { sto
       if (blocked) return setProblem(blocked)
       const [ra, rb] = [await run(x.kept.design, x.kept.cases), await run(y.kept.design, x.kept.cases)]
       if (!ra.ok) return setProblem(`${before}: ${ra.message}`)
-      if (!rb.ok) return setProblem(`${after}: ${rb.message}`)
+      if (!rb.ok) return setProblem(/cases cannot be used/.test(rb.message) ? `The cases of ${before} do not fit ${after}, so they cannot be run on it. Compare two versions of the same app. (${rb.message})` : `${after}: ${rb.message}`)
       setChanges(compareResults(ra.results, rb.results))
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e))
