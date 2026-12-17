@@ -3,6 +3,7 @@
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { doctor, formatChecks } from './doctor.js'
+import { GATEWAY_USAGE, startGateway } from './gateway-cli.js'
 import { compareProjects, formatComparison } from './compare.js'
 import { packFolder, unpackFile } from './convert.js'
 import { describeProject } from './inspect.js'
@@ -21,6 +22,8 @@ A project is a .bah file or an unpacked project folder.
                       a project folder from a .bah file, into a new or empty folder.
   compare <before> <after>
                       run the first project's cases against both versions, and say which cases a change breaks or fixes.
+  gateway --policy <file>
+                      a local gateway an existing agent asks before each tool call (approval, spending cap, audit). Try "bah gateway --help".
   inspect <project>   what the project is, what it asks first, and where it can run. Runs nothing.
   test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.
   run <project> [app arguments]
@@ -33,6 +36,21 @@ Exit code: 0 done (and every case passes), 1 a case failed or the project cannot
 
 export async function main(argv: string[], write: (t: string) => void = (t) => void process.stdout.write(t), fail: (t: string) => void = (t) => void process.stderr.write(t)): Promise<number> {
   const [command, path] = argv
+  if (command === 'gateway') {
+    if (argv.includes('--help') || argv.includes('-h')) {
+      write(`${GATEWAY_USAGE}\n`)
+      return 0
+    }
+    const started = await startGateway(argv.slice(1), { note: write })
+    if (!started.ok) {
+      fail(`${started.message}\n`)
+      return started.code
+    }
+    // runs until interrupted
+    await new Promise<void>((resolve) => process.once('SIGINT', () => resolve()))
+    await started.run.running.close()
+    return 0
+  }
   if (command === 'doctor' && argv.length === 1) {
     const checks = await doctor()
     write(`${formatChecks(checks)}\n`)
