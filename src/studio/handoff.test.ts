@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DESIGN_HANDOFF_KEY, handOffDesign, takeHandedOffDesign } from './handoff'
+import { DESIGN_HANDOFF_KEY, handOffDesign, takeHandedOffCases, takeHandedOffDesign } from './handoff'
 
 const memory = () => {
   const m = new Map<string, string>()
@@ -20,5 +20,17 @@ describe('design handoff', () => {
     s.setItem(DESIGN_HANDOFF_KEY, 'not json')
     expect(takeHandedOffDesign(s)).toBeUndefined()
     expect(handOffDesign({}, { setItem: () => { throw new Error('full') } })).toBe(false)
+  })
+})
+
+describe('the cases that travel with a design', () => {
+  it('are kept with the design, read once, and ignored when malformed', () => {
+    const store = new Map<string, string>()
+    const storage = { setItem: (k: string, v: string) => void store.set(k, v), getItem: (k: string) => store.get(k) ?? null, removeItem: (k: string) => void store.delete(k) }
+    expect(handOffDesign({ a: 1 }, storage, [{ name: 'a.json', text: '{}' }])).toBe(true)
+    expect(takeHandedOffCases(storage)).toEqual([{ name: 'a.json', text: '{}' }])
+    expect(takeHandedOffCases(storage)).toEqual([])
+    storage.setItem('bah.design-handoff-cases', '[{"name":1}]')
+    expect(takeHandedOffCases(storage)).toEqual([])
   })
 })
