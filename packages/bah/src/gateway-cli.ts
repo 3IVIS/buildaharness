@@ -73,6 +73,40 @@ call is decided by the policy; a denied call is answered to the agent as a tool 
 asked on your terminal (/dev/tty), not on the MCP channel; with no terminal, a call the policy leaves to you is denied.
 Notes go to stderr, because stdout is the MCP channel.`
 
+/**
+ * A yes/no question put to the person on their terminal (/dev/tty, not the MCP channel). Anything that goes wrong (no terminal, the
+ * terminal closes, no answer in time) is a no: a question that cannot be asked must never allow the call, and must not stop the proxy.
+ */
+export function askOnTerminal(question: string, timeoutMs: number, terminal = '/dev/tty'): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let settled = false
+    let cleanup = (): void => undefined
+    const finish = (answer: boolean): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(answer)
+    }
+    try {
+      const tty = createReadStream(terminal)
+      const rl = createInterface({ input: tty, output: process.stderr })
+      const timer = setTimeout(() => finish(false), timeoutMs)
+      cleanup = () => {
+        clearTimeout(timer)
+        rl.close()
+        tty.destroy()
+      }
+      // the stream's error is re-emitted by the interface: both must be handled, or the process dies
+      tty.on('error', () => finish(false))
+      rl.on('error', () => finish(false))
+      rl.on('close', () => finish(false))
+      rl.question(`${question} [y/N] `, (answer) => finish(/^y(es)?$/i.test(answer.trim())))
+    } catch {
+      finish(false)
+    }
+  })
+}
+
 /** Splits `bah gateway mcp` arguments at `--`: the gateway's own flags, then the server command. */
 export function splitMcpArgs(argv: string[]): { own: string[]; server: string[] } {
   const at = argv.indexOf('--')
@@ -110,19 +144,7 @@ export async function runMcpGateway(argv: string[], io: { stdin: NodeJS.Readable
     return 1
   }
   const timeoutMs = Number(values.timeout ?? 120) * 1000
-  const ask = (question: string): Promise<boolean> =>
-    new Promise<boolean>((resolve) => {
-      let tty
-      try {
-        tty = createReadStream('/dev/tty')
-      } catch {
-        return resolve(false)
-      }
-      tty.on('error', () => resolve(false))
-      const rl = createInterface({ input: tty, output: process.stderr })
-      const timer = setTimeout(() => (rl.close(), tty.destroy(), resolve(false)), timeoutMs)
-      rl.question(`${question} [y/N] `, (answer) => (clearTimeout(timer), rl.close(), tty.destroy(), resolve(/^y(es)?$/i.test(answer.trim()))))
-    })
+  const ask = (question: string): Promise<boolean> => askOnTerminal(question, timeoutMs)
   const gateway = createGateway({
     policy: parsed.policy,
     ask: async (r) => ((await ask(`${r.agent} wants to use ${r.tool}: ${r.summary}\nAllow it?`)) ? 'approve' : 'decline'),
