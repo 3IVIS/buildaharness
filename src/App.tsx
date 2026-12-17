@@ -290,7 +290,7 @@ export function App() {
   if (hash === '#import') return <StudioShell current="import"><ImportSurface /></StudioShell>
   if (hash === '#canvas') return <StudioShell current="canvas" wide><CanvasStudio /></StudioShell>
   if (hash === '#build') return <StudioShell current="build"><BuildSurface /></StudioShell>
-  if (hash === '#design') return <StudioShell current="design"><DesignSurface /></StudioShell>
+  if (hash === '#design') return <StudioShell current="design" wide><DesignSurface /></StudioShell>
   if (hash === '#run' || hash.startsWith('#run/')) return <StudioShell current="run"><RunSurface id={hash.slice('#run/'.length) || undefined} /></StudioShell>
   // the hosted Studio has no canvas: an empty or unknown address is the start screen. The normal build keeps the canvas as its default.
   if (hash === '#start' || studioOnly()) return <StudioShell current="start"><StartView /></StudioShell>
