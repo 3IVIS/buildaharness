@@ -21,4 +21,6 @@ How: the generator runs in the page with the part catalogue passed in. esbuild-w
 - The same compile in Firefox and WebKit, and a cold-cache timing on a slow connection.
 - Keeping the vendor bundle in step with the installed libraries (the Studio build should produce it).
 
-**Decision input for the owner:** option B is feasible and cheap at run time; the open cost is the sandbox review and the 4 MB download. Recommended: go ahead with B, for designs without hand-written code first.
+**Update 2026-12-17.** The owner confirmed option B. The compiled code now runs in a worker, not in the page (`src/studio/sandbox.ts`): no DOM or page storage, network functions (fetch, XMLHttpRequest, WebSocket and the like) replaced with refusals once the shipped libraries have loaded, and a time limit that stops a runaway. `scripts/sandbox-check.mjs` runs hostile code against it in a real browser (it is in the Studio's CI workflow). It is a guard, not a proof of containment: the design still has to be free of hand-written steps, and the cases use a scripted model. Still open: hand-written steps (a review first), Firefox and WebKit runs, cold-cache timing.
+
+**Decision input for the owner (answered: B confirmed):** option B is feasible and cheap at run time; the open cost is the sandbox review and the 4 MB download. Recommended: go ahead with B, for designs without hand-written code first.
