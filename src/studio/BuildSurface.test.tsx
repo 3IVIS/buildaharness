@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { inOrder, scriptedModel } from '@buildaharness/runtime/testkit'
-import { BuildSurface } from './BuildSurface'
+import { BuildSurface, exampleDesign } from './BuildSurface'
 import { toyDesign } from './run-fixture'
 import { DESIGN_HANDOFF_KEY } from './handoff'
 
@@ -13,6 +13,14 @@ const ask = (text: string) => {
 }
 
 describe('Describe an app', () => {
+  it.skipIf(exampleDesign() === undefined)('shows the model a small shipped design as the shape to follow', async () => {
+    const model = scriptedModel(inOrder([JSON.stringify(toyDesign())]))
+    render(<BuildSurface makeClient={() => model} />)
+    ask('sort my documents')
+    await waitFor(() => expect(model.calls.length).toBeGreaterThan(0), { timeout: 5000 })
+    expect(model.calls[0]!.user).toContain('An example of the format:')
+  })
+
   it('drafts a design, says what it can do and asks first, and opens it in the design view only when asked', async () => {
     render(<BuildSurface makeClient={() => scriptedModel(inOrder([JSON.stringify(toyDesign())]))} />)
     ask('sort my documents')

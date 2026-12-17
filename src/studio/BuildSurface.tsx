@@ -10,6 +10,13 @@ import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { appManifest, describeSafetyLevel, DEFAULT_SAFETY_LEVEL, planSafetyLevel, plainSummary, proposeDesign, SAFETY_LEVEL_IDS, type ArchitectResult, type SafetyLevel } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
+import { shippedTemplates } from './templates'
+
+/** A small shipped design shown to the model as the shape to follow. A real model asked without one rarely gets the format right (checked live, 2026-12-18). */
+export const exampleDesign = (): unknown => {
+  const all = shippedTemplates().filter((t) => t.project)
+  return (all.find((t) => t.id === 'note-check') ?? all[0])?.project?.design
+}
 
 const BACKENDS = ['anthropic', 'openai', 'openrouter', 'deepseek'] as const
 type Backend = (typeof BACKENDS)[number]
@@ -33,7 +40,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
     setProblem(undefined)
     setResult(undefined)
     const client = makeClient ? makeClient(backend, apiKey ?? '') : createModelClient({ backend, apiKey, proxyUrl: '', authToken: '' }, { claudeCli: () => undefined })
-    proposeDesign({ request, client, catalogue: partsFile as never })
+    proposeDesign({ request, client, catalogue: partsFile as never, example: exampleDesign() })
       .then(setResult, (e: unknown) => setProblem(`The model could not be reached: ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => setWorking(false))
   }
