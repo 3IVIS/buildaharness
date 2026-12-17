@@ -64,7 +64,7 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
     const checks = await doctor()
     write(`${formatChecks(checks)}\n`)
     // a missing model key is advice, not a fault: only a check that blocks bah itself fails the command
-    return checks.filter((c) => c.name !== 'Model key').every((c) => c.ok) ? 0 : 1
+    return checks.filter((c) => !c.advice).every((c) => c.ok) ? 0 : 1
   }
   if (!command || command === '-h' || command === '--help') {
     write(`${USAGE}\n`)

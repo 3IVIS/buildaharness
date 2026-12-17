@@ -8,6 +8,8 @@ export interface Check {
   name: string
   ok: boolean
   detail: string
+  /** Not a fault: something worth knowing, shown as a note rather than a failure. */
+  advice?: true
 }
 
 const KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY']
@@ -40,10 +42,10 @@ export async function doctor(env: NodeJS.ProcessEnv = process.env, nodeVersion: 
     }
   }
   const set = KEY_VARIABLES.filter((k) => (env[k] ?? '') !== '')
-  checks.push({ name: 'Model key', ok: set.length > 0, detail: set.length > 0 ? `${set.join(', ')} set (value not shown)` : `none of ${KEY_VARIABLES.join(', ')} is set: bah run needs one for apps that call a model; bah test and bah inspect do not` })
+  checks.push({ name: 'Model key', ok: set.length > 0, ...(set.length > 0 ? {} : { advice: true as const }), detail: set.length > 0 ? `${set.join(', ')} set (value not shown)` : `none of ${KEY_VARIABLES.join(', ')} is set: bah run needs one for apps that call a model; bah test and bah inspect do not` })
   return checks
 }
 
 export function formatChecks(checks: readonly Check[]): string {
-  return checks.map((c) => `${c.ok ? 'ok  ' : 'FAIL'}  ${c.name}: ${c.detail}`).join('\n')
+  return checks.map((c) => `${c.ok ? 'ok  ' : c.advice ? 'note' : 'FAIL'}  ${c.name}: ${c.detail}`).join('\n')
 }

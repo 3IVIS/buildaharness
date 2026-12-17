@@ -1,0 +1,15 @@
+# Platform documents
+
+The browser-first platform (Studio, portable projects, the local runtime `bah`): what exists and how it was checked.
+
+| Document | What it covers |
+|---|---|
+| [project-format.md](project-format.md) | The portable project: a folder, also one `.bah` file; safety levels as data |
+| [capabilities.md](capabilities.md) | What each part can do in the browser, locally and remotely, and why |
+| [browser-run-spike.md](browser-run-spike.md) | The spike that showed a generated app runs in a tab |
+| [in-browser-compile-spike.md](in-browser-compile-spike.md) | The spike that showed a design can be compiled and its cases run in the tab (option B) |
+| [bah.md](bah.md) | `bah`: inspect, test, run, compare, pack, unpack, doctor, gateway |
+| [gateway.md](gateway.md) | The gateway for an agent you did not build: policy, approval, spending cap, audit; HTTP, MCP and Python |
+| [evidence/](evidence/) | Screenshots from the real-browser runs of the Studio |
+
+The Studio itself is the root app (`npm run dev`, then `#run`, `#build`, `#design`). Real-browser checks: `node scripts/studio-evidence.mjs <built dist>` (`BROWSER=firefox` or `webkit` for the other engines); it is also a CI workflow (`studio-e2e`).
