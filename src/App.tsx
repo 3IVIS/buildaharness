@@ -16,10 +16,14 @@ import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
 import { DesignSurface }      from './design/DesignSurface'
 import { RunSurface }         from './studio/RunSurface'
-import { StudioNav }          from './studio/StudioNav'
+import { StudioShell }        from './studio/StudioNav'
 import { BuildSurface }       from './studio/BuildSurface'
 import { AuditSurface }       from './studio/AuditSurface'
+import { ImportSurface }      from './studio/ImportSurface'
+import { StartView }          from './studio/StartView'
+import { studioOnly }         from './studio/mode'
 import { CompareSurface }     from './studio/CompareSurface'
+import { CanvasStudio }       from './components/CanvasStudio'
 import { useCanvasStore }     from './store'
 import { useAuthStore }       from './store/auth'
 import { useRunPoller }       from './services/runPoller'
@@ -281,11 +285,15 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  if (hash === '#compare') return <><StudioNav current="compare" /><CompareSurface /></>
-  if (hash === '#audit') return <><StudioNav current="audit" /><AuditSurface /></>
-  if (hash === '#build') return <><StudioNav current="build" /><BuildSurface /></>
-  if (hash === '#design') return <><StudioNav current="design" /><DesignSurface /></>
-  if (hash === '#run' || hash.startsWith('#run/')) return <><StudioNav current="run" /><RunSurface id={hash.slice('#run/'.length) || undefined} /></>
+  if (hash === '#compare') return <StudioShell current="compare"><CompareSurface /></StudioShell>
+  if (hash === '#audit') return <StudioShell current="audit"><AuditSurface /></StudioShell>
+  if (hash === '#import') return <StudioShell current="import"><ImportSurface /></StudioShell>
+  if (hash === '#canvas') return <StudioShell current="canvas" wide><CanvasStudio /></StudioShell>
+  if (hash === '#build') return <StudioShell current="build"><BuildSurface /></StudioShell>
+  if (hash === '#design') return <StudioShell current="design"><DesignSurface /></StudioShell>
+  if (hash === '#run' || hash.startsWith('#run/')) return <StudioShell current="run"><RunSurface id={hash.slice('#run/'.length) || undefined} /></StudioShell>
+  // the hosted Studio has no canvas: an empty or unknown address is the start screen. The normal build keeps the canvas as its default.
+  if (hash === '#start' || studioOnly()) return <StudioShell current="start"><StartView /></StudioShell>
   return <CanvasApp />
 }
 

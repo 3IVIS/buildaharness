@@ -3,7 +3,7 @@
 import type { AppManifest } from '@buildaharness/project'
 import { actionFunctionName, type BrowserAppFactory, type RunTemplate } from './run-controller'
 
-const manifests = import.meta.glob('./templates-generated/*/manifest.json', { eager: true, import: 'default' }) as Record<string, AppManifest & { title?: string }>
+const manifests = import.meta.glob('./templates-generated/*/manifest.json', { eager: true, import: 'default' }) as Record<string, AppManifest & { title?: string; blurb?: string }>
 const browsers = import.meta.glob('./templates-generated/*/src/browser.ts') as Record<string, () => Promise<BrowserAppFactory>>
 const designs = import.meta.glob('./templates-generated/*/design.json', { eager: true, import: 'default' }) as Record<string, unknown>
 const caseLists = import.meta.glob('./templates-generated/*/cases.json', { eager: true, import: 'default' }) as Record<string, { name: string; text: string }[]>
@@ -20,6 +20,7 @@ export function shippedTemplates(): RunTemplate[] {
     return {
       id,
       title: manifest.title ?? manifest.name,
+      ...(manifest.blurb ? { blurb: manifest.blurb } : {}),
       manifest,
       project: designs[`./templates-generated/${id}/design.json`] === undefined ? undefined : { design: designs[`./templates-generated/${id}/design.json`], cases: caseLists[`./templates-generated/${id}/cases.json`] ?? [] },
       async load() {

@@ -8,6 +8,7 @@ import { useCanvasStore, type SettingsTab } from '../store'
 import { useLibraryStore, relativeTime } from '../store/library'
 import { NODE_ICONS, NODE_HEX, HARNESS_NODE_CATEGORY, HARNESS_CATEGORY_LABEL } from '../canvas/nodes/BaseNode'
 import { MarketplacePanel } from './MarketplacePanel'
+import { studioOnly } from '../studio/mode'
 
 type SidebarTab = 'nodes' | 'marketplace'
 // §8 — Expert mode is today's full 27-node palette; Intent mode is a small
@@ -127,21 +128,24 @@ export function Sidebar() {
         >
           Nodes
         </button>
-        <button
-          onClick={() => setTab('marketplace')}
-          style={{
-            flex: 1, padding: '7px 0', fontSize: 10, fontWeight: 600,
-            letterSpacing: '0.05em', textTransform: 'uppercase',
-            background: 'none', border: 'none', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-            borderBottom: tab === 'marketplace' ? '1.5px solid #8b5cf6' : '1.5px solid transparent',
-            color: tab === 'marketplace' ? 'var(--text-primary)' : 'var(--text-tertiary)',
-            transition: 'color 0.1s',
-          }}
-        >
-          <Store size={10} strokeWidth={2} />
-          Community
-        </button>
+        {/* the community nodes come from the server: not in the Studio-only build */}
+        {!studioOnly() && (
+          <button
+            onClick={() => setTab('marketplace')}
+            style={{
+              flex: 1, padding: '7px 0', fontSize: 10, fontWeight: 600,
+              letterSpacing: '0.05em', textTransform: 'uppercase',
+              background: 'none', border: 'none', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
+              borderBottom: tab === 'marketplace' ? '1.5px solid #8b5cf6' : '1.5px solid transparent',
+              color: tab === 'marketplace' ? 'var(--text-primary)' : 'var(--text-tertiary)',
+              transition: 'color 0.1s',
+            }}
+          >
+            <Store size={10} strokeWidth={2} />
+            Community
+          </button>
+        )}
       </div>
 
       {/* Marketplace tab */}
