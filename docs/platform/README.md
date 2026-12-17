@@ -1,23 +1,65 @@
-# Platform documents
+# The platform
 
-The browser-first platform (Studio, portable projects, the local runtime `bah`): what exists and how it was checked.
+A browser-first way to **build** a small AI app from parts that are safe by default, **run** it, and **improve** it with evidence. A second path brings an agent you did not build under the same controls. This page says what a person can do today, how each part was checked, and what is not done. Nothing here is released: the Studio runs from this repository (`npm run dev`), and `bah` is not published.
+
+## What you can do today
+
+### Build
+
+| You want to | Where | Notes |
+|---|---|---|
+| Describe an app in words | Studio `#build` "Describe an app" | A model drafts a design from parts; the design checker and a repair loop vet it; the plain-language summary says what it can do, what it asks first and what leaves your machine. Parts the model had to leave out are listed. Your key is held for the tab only. Nothing is applied or run until you say so. |
+| Choose how careful it is | Same view | Safety levels are data: "Ask me first" is the default; the least careful level needs an explicit tick. |
+| Read or edit a design | Studio `#design` | The design as parts, with the checker's messages. |
+| Start from a template | Studio `#run` | Three ship: Document Intelligence, Note Check, Support Triage. |
+
+### Run
+
+| You want to | Where |
+|---|---|
+| Run an app in the tab with your own key; approve every change it wants to make (it changes the tab's copy of your files, never your folder) | Studio `#run` |
+| See the trace, the spend against your cap, and what the app asks first | Studio `#run` |
+| Keep a project in this browser, export it as one `.bah` file, open it again | Studio `#run`; the format is in [project-format.md](project-format.md) |
+| Run it on your machine, on real folders | `bah run <project>` ([bah.md](bah.md)); not published yet |
+
+### Improve
+
+| You want to | Where | Notes |
+|---|---|---|
+| See what could go wrong, step by step | Studio `#run` "What could go wrong" | Read from each part's own description: what it changes, whether it asks first, how it fails. |
+| Run a design's cases with a pretend model | Studio (Run all cases; the design view) and `bah test` | The design is compiled in the tab and run in a sandboxed worker with no network and a time limit. Designs with hand-written code are refused in the tab. |
+| Compare two versions by what a change does to the cases | Studio `#compare` and `bah compare` | The first version's cases run on both; the view lists the cases a change breaks or fixes. Two versions of one app, not two different apps. |
+| Get more cases | Studio design view "Suggest cases" | A model proposes scenarios only; the design is run on each and what it did is recorded for you to keep or drop. A kept case records today's behaviour: it catches a later change, it does not prove the behaviour right. |
+| See how a real model does on the cases | `bah measure <project>` | Runs the cases with a real model (the `claude` command on your machine: your own login, no key) several times each and reports how often its decisions and outcomes match the recorded ones and each other, with intervals, calls and cost. See [bah.md](bah.md). |
+
+### Bring an agent you did not build
+
+`bah gateway` (HTTP) and `bah gateway mcp` (in front of an MCP server) put your approval, a spending limit and an audit file in front of an existing agent's tool calls; there is a Python client. The Studio's `#audit` view reads the audit file from your disk. See [gateway.md](gateway.md). It governs only the calls that pass through it.
+
+## How it was checked
+
+- Unit and integration tests in CI, including a real-browser Studio script (33+ checks in Chromium, run in CI as `studio-e2e`, also run by hand in Firefox and WebKit): `node scripts/build-templates.mjs && npx vite build --outDir /tmp/studio-dist && node scripts/studio-evidence.mjs /tmp/studio-dist` (`BROWSER=firefox` or `webkit` for the others). Screenshots are in [evidence/](evidence/).
+- Real-model checks through the `claude` command (no key, cents): the architect drafts valid designs (and failed without an example design, which is fixed), a model proposes valid scenarios, `bah measure` ran on Support Triage (15 runs, $0.019, all equal to the recorded ones), and Claude Code ran as the existing agent behind the gateway (allow, deny and ask with no terminal, which found and fixed a crash).
+- The third template, Support Triage, was made with the platform's own pieces: its design was drafted by the architect from one sentence and read by a person; its five cases were proposed by a model, run on the app and read and kept.
+
+## What is not done
+
+- **Not hands-on in Safari**, and no other provider (OpenAI, OpenRouter, DeepSeek) has been tried live; cost per proposal is not measured.
+- **`bah` is not installable** yet (no installer, no update check, no desktop shell, no OS keychain: it reads keys from the environment).
+- **Chat apps do not run in the tab**; only document-style apps do, so the other generator examples are not templates.
+- **Hand-written steps are not run in the tab.** The sandbox is a guard, not a proof of containment.
+- **The gateway** has been tried with one agent and one tool server set up by its author; spend control there is an estimate you give per tool, not the agent's real cost.
+- **No accounts, sharing, sync or hosted runs.** The Studio stays account-free for now.
+- **Measurements are small samples** and the report says so; no reliability figure is claimed for any app.
+
+## The documents
 
 | Document | What it covers |
 |---|---|
 | [project-format.md](project-format.md) | The portable project: a folder, also one `.bah` file; safety levels as data |
 | [capabilities.md](capabilities.md) | What each part can do in the browser, locally and remotely, and why |
+| [bah.md](bah.md) | `bah`: inspect, test, run, compare, measure, pack, unpack, doctor, gateway |
+| [gateway.md](gateway.md) | The gateway: policy, approval, limits, audit; HTTP, MCP and Python; the real-agent run |
 | [browser-run-spike.md](browser-run-spike.md) | The spike that showed a generated app runs in a tab |
-| [in-browser-compile-spike.md](in-browser-compile-spike.md) | The spike that showed a design can be compiled and its cases run in the tab (option B) |
-| [bah.md](bah.md) | `bah`: inspect, test, run, compare, pack, unpack, doctor, gateway |
-| [gateway.md](gateway.md) | The gateway for an agent you did not build: policy, approval, spending cap, audit; HTTP, MCP and Python |
+| [in-browser-compile-spike.md](in-browser-compile-spike.md) | The spike that showed a design can be compiled and its cases run in the tab |
 | [evidence/](evidence/) | Screenshots from the real-browser runs of the Studio |
-
-The Studio itself is the root app (`npm run dev`, then `#run`, `#build`, `#design`). Real-browser checks: `node scripts/studio-evidence.mjs <built dist>` (`BROWSER=firefox` or `webkit` for the other engines); it is also a CI workflow (`studio-e2e`).
-
-### Suggested cases (Phase 4)
-
-In the design view, "Suggest cases" asks a model (the person's own key, held for the tab only) for scenarios: files, scripted model answers and steps, with the expectation left empty. The design is compiled in the tab and run on each scenario with a pretend model, and what it did is written out in plain words. A case the person keeps records what the design does now. That catches a later change; it does not say today's behaviour is right, and the view says so. Checked live through `claude -p` (valid scenarios first time, one call) and in Chromium (the kept cases pass in the tab).
-
-### Third template: Support Triage
-
-`packages/app-generator/examples/support-triage` is the first template the platform made with its own parts: the design was drafted by the architect from one sentence (reads support emails from a folder, says whether each is urgent, never changes a file), checked by the design validator and read by a person; its five cases were proposed by a model, run on the app, and the recorded behaviour read and kept. Its cases say what the app does today, not that it is right. Checked in Chromium: it opens and all its cases pass in the tab.
