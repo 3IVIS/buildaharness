@@ -18,7 +18,7 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'install.sh')
 const SHELLS: string[][] = (process.env.BAH_TEST_SHELLS
   ? process.env.BAH_TEST_SHELLS.split(',').map((x) => x.trim().split(/\s+/))
   : [['sh'], ['dash'], ['bash', '--posix'], ['busybox', 'sh']]
-).filter((argv) => spawnSync(argv[0], [...argv.slice(1), '-c', 'exit 0'], { stdio: 'ignore' }).status === 0)
+).filter((argv) => spawnSync(argv[0]!, [...argv.slice(1), '-c', 'exit 0'], { stdio: 'ignore' }).status === 0)
 const platformKey = `${process.platform}-${process.arch}`
 const supported = ['linux-x64', 'darwin-arm64', 'darwin-x64'].includes(platformKey) && process.platform !== 'win32'
 
@@ -68,7 +68,7 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
   // Async on purpose: a sync spawn would block this process's event loop, and with it the mock server.
   function run(args: string[] = [], env: Record<string, string> = {}): Promise<{ code: number | null; out: string }> {
     return new Promise((resolve) => {
-      const child = spawn(shell[0], [...shell.slice(1), SCRIPT, ...args], {
+      const child = spawn(shell[0]!, [...shell.slice(1), SCRIPT, ...args], {
         env: {
           PATH: process.env.PATH ?? '',
           HOME: work,
@@ -185,7 +185,7 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
 
   it('hard-fails when the manifest names a non-HTTPS asset URL', async () => {
     publish()
-    routes['/bah/latest.json'] = routes['/bah/latest.json'].replace(`${base}/asset`, 'ftp://example.com/asset')
+    routes['/bah/latest.json'] = routes['/bah/latest.json']!.replace(`${base}/asset`, 'ftp://example.com/asset')
     const r = await run()
     expect(r.code).not.toBe(0)
     expect(r.out).toContain('non-HTTPS')
@@ -200,7 +200,7 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
 
   it('rejects a manifest whose tag is not an bah-v* tag', async () => {
     publish()
-    routes['/bah/latest.json'] = routes['/bah/latest.json'].replace('"tag": "bah-v0.4.0"', '"tag": "desktop-v0.4.0"')
+    routes['/bah/latest.json'] = routes['/bah/latest.json']!.replace('"tag": "bah-v0.4.0"', '"tag": "desktop-v0.4.0"')
     const r = await run()
     expect(r.code).not.toBe(0)
     expect(r.out).toContain('lists no release')
@@ -209,7 +209,7 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
   it('works against a file:// manifest override', async () => {
     publish()
     const manifestFile = join(work, 'latest.json')
-    writeFileSync(manifestFile, routes['/bah/latest.json'])
+    writeFileSync(manifestFile, routes['/bah/latest.json']!)
     const r = await run([], { BAH_MANIFEST_URL: `file://${manifestFile}` })
     expect(r.code).toBe(0)
     expect(installedVersion()).toBe('bah 0.4.0')
