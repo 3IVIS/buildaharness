@@ -1,0 +1,28 @@
+{
+  "case_version": "0.1",
+  "name": "empty folder",
+  "files": {},
+  "model": [
+    {
+      "when": {
+        "system": "You triage support emails"
+      },
+      "reply": {
+        "json": {
+          "verdicts": []
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {}
+    ],
+    "files": {}
+  }
+}

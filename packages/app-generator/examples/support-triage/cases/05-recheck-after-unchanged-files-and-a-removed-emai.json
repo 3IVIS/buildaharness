@@ -1,0 +1,77 @@
+{
+  "case_version": "0.1",
+  "name": "recheck after unchanged files and a removed email",
+  "files": {
+    "a.txt": "Server is on fire, need help immediately.",
+    "b.txt": "Do you have a dark mode?"
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You triage support emails"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "emailId": "a.txt",
+              "urgent": true,
+              "reason": "Reports a critical outage."
+            },
+            {
+              "emailId": "b.txt",
+              "urgent": false,
+              "reason": "A feature question."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    },
+    {
+      "run": "check"
+    },
+    {
+      "remove": [
+        "b.txt"
+      ]
+    },
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "written",
+        "b.txt": "written"
+      },
+      {
+        "a.txt": "alreadyDone",
+        "b.txt": "alreadyDone"
+      },
+      {
+        "a.txt": "alreadyDone"
+      }
+    ],
+    "files": {
+      "a.txt": "Server is on fire, need help immediately."
+    },
+    "records": {
+      "a.txt": {
+        "emailId": "a.txt",
+        "urgent": true,
+        "reason": "Reports a critical outage."
+      },
+      "b.txt": {
+        "emailId": "b.txt",
+        "urgent": false,
+        "reason": "A feature question."
+      }
+    }
+  }
+}

@@ -16,6 +16,7 @@ const OUT = join(ROOT, 'src/studio/templates-generated')
 export const TEMPLATES = [
   { id: 'doc-triage', title: 'Document Intelligence', design: 'packages/doc-triage-reference/design/doc-triage.app.json' },
   { id: 'note-check', title: 'Note Check', design: 'packages/app-generator/examples/notes/design/note-check.app.json' },
+  { id: 'support-triage', title: 'Support Triage', design: 'packages/app-generator/examples/support-triage/design/support-triage.app.json' },
 ]
 
 // Where the libraries and the generator are not built (a build that only has the canvas) there are no templates, and the Studio's

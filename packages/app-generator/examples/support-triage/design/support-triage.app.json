@@ -1,0 +1,285 @@
+{
+  "design_version": "0.1",
+  "identity": {
+    "id": "support-triage",
+    "name": "Support triage",
+    "version": "0.1.0",
+    "envPrefix": "SUPPORTTRIAGE"
+  },
+  "model": {
+    "backends": [
+      "anthropic",
+      "openai"
+    ],
+    "backend_setting": "provider",
+    "key_setting": "apiKey",
+    "cap_setting": "budgetUsd",
+    "export_model": "gpt-5-mini"
+  },
+  "settings": {
+    "emailsFolder": {
+      "type": "string",
+      "env": "SUPPORTTRIAGE_FOLDER",
+      "help": "The folder of support emails saved as text files."
+    },
+    "provider": {
+      "type": "enum",
+      "default": "openai",
+      "choices": [
+        "anthropic",
+        "openai"
+      ],
+      "env": "SUPPORTTRIAGE_PROVIDER",
+      "help": "Which model provider to use."
+    },
+    "apiKey": {
+      "type": "string",
+      "secret": true,
+      "env": "SUPPORTTRIAGE_API_KEY",
+      "help": "The provider's API key."
+    },
+    "budgetUsd": {
+      "type": "positive",
+      "default": 0.5,
+      "env": "SUPPORTTRIAGE_BUDGET_USD",
+      "help": "No model call starts once this much has been spent, in dollars."
+    }
+  },
+  "ports": {
+    "emails": {
+      "kind": "folder",
+      "root_setting": "emailsFolder",
+      "extensions": [
+        ".txt"
+      ],
+      "maxFileBytes": 50000,
+      "maxFiles": 200,
+      "maxDepth": 2,
+      "maxChars": 4000
+    }
+  },
+  "records": {
+    "urgency": {
+      "persist": true
+    }
+  },
+  "judgements": {
+    "urgent_or_not": {
+      "system": "You triage support emails for a support team. Each email is shown as \"Document: <path>\" followed by its text. For every email, say whether it is urgent and give one short sentence of reason. Answer with JSON only, no other text: {\"verdicts\": [{\"emailId\": \"<the path exactly as shown after Document:>\", \"urgent\": true or false, \"reason\": \"<one sentence>\"}]}. Give one entry for each email, in any order.",
+      "source": {
+        "port": "emails"
+      },
+      "records": "urgency",
+      "list_key": "verdicts",
+      "id_field": "emailId",
+      "entry": {
+        "type": "object",
+        "properties": {
+          "emailId": {
+            "type": "string"
+          },
+          "urgent": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "emailId",
+          "urgent",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "batch_size": 5,
+      "max_tokens": 1024,
+      "temperature": 0.2
+    }
+  },
+  "actions": {
+    "check": {
+      "description": "Decide which support emails are urgent, with a one-line reason. Running it again looks only at emails that are new or changed.",
+      "stop": "soft",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "check",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "recheck": {
+              "type": "boolean"
+            },
+            "emails": {
+              "type": "array"
+            },
+            "leftOut": {
+              "type": "array"
+            },
+            "status": {
+              "type": "string"
+            },
+            "judged": {
+              "type": "array"
+            },
+            "unchanged": {
+              "type": "array"
+            },
+            "unanswered": {
+              "type": "array"
+            },
+            "failed": {
+              "type": "array"
+            },
+            "notAsked": {
+              "type": "array"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "recheck": {
+                  "type": "boolean",
+                  "description": "look at emails that already have an answer too"
+                }
+              }
+            }
+          },
+          {
+            "id": "find",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "emails"
+            },
+            "output_map": {
+              "documents": "emails",
+              "skipped": "leftOut"
+            }
+          },
+          {
+            "id": "sort",
+            "type": "registered_node",
+            "node_id": "parts.judge_batch",
+            "node_version": 1,
+            "config": {
+              "operation": "judgeBatch",
+              "judgement": "urgent_or_not"
+            },
+            "input_map": {
+              "items": "$.state.emails",
+              "again": "$.state.recheck"
+            },
+            "output_map": {
+              "status": "status",
+              "written": "judged",
+              "alreadyDone": "unchanged",
+              "unanswered": "unanswered",
+              "failed": "failed",
+              "notAsked": "notAsked"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "find"
+          },
+          {
+            "type": "direct",
+            "from": "find",
+            "to": "sort"
+          },
+          {
+            "type": "direct",
+            "from": "sort",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "status",
+        "judged",
+        "unchanged",
+        "unanswered",
+        "failed",
+        "notAsked",
+        "leftOut"
+      ]
+    },
+    "emails": {
+      "description": "The support emails found in the folder.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "emails",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "emails": {
+              "type": "array"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          {
+            "id": "find",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "emails"
+            },
+            "output_map": {
+              "documents": "emails"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "find"
+          },
+          {
+            "type": "direct",
+            "from": "find",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "emails"
+      ]
+    }
+  },
+  "cases": "cases/",
+  "exports": [
+    "langgraph"
+  ]
+}

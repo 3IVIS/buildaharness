@@ -17,3 +17,7 @@ The Studio itself is the root app (`npm run dev`, then `#run`, `#build`, `#desig
 ### Suggested cases (Phase 4)
 
 In the design view, "Suggest cases" asks a model (the person's own key, held for the tab only) for scenarios: files, scripted model answers and steps, with the expectation left empty. The design is compiled in the tab and run on each scenario with a pretend model, and what it did is written out in plain words. A case the person keeps records what the design does now. That catches a later change; it does not say today's behaviour is right, and the view says so. Checked live through `claude -p` (valid scenarios first time, one call) and in Chromium (the kept cases pass in the tab).
+
+### Third template: Support Triage
+
+`packages/app-generator/examples/support-triage` is the first template the platform made with its own parts: the design was drafted by the architect from one sentence (reads support emails from a folder, says whether each is urgent, never changes a file), checked by the design validator and read by a person; its five cases were proposed by a model, run on the app, and the recorded behaviour read and kept. Its cases say what the app does today, not that it is right. Checked in Chromium: it opens and all its cases pass in the tab.

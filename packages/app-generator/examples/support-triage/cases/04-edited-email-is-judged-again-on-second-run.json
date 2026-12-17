@@ -1,0 +1,72 @@
+{
+  "case_version": "0.1",
+  "name": "edited email is judged again on second run",
+  "files": {
+    "login.txt": "I can't remember my password. Whenever you get a chance, could you send a reset link?",
+    "billing.txt": "Please send me last month's invoice."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You triage support emails"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "emailId": "login.txt",
+              "urgent": true,
+              "reason": "The customer is locked out and the email now says it is critical."
+            },
+            {
+              "emailId": "billing.txt",
+              "urgent": false,
+              "reason": "A routine invoice request."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    },
+    {
+      "write": {
+        "login.txt": "I am locked out and our payroll runs in one hour. This is critical, please reset my access now."
+      }
+    },
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "login.txt": "written",
+        "billing.txt": "written"
+      },
+      {
+        "login.txt": "written",
+        "billing.txt": "alreadyDone"
+      }
+    ],
+    "files": {
+      "billing.txt": "Please send me last month's invoice.",
+      "login.txt": "I am locked out and our payroll runs in one hour. This is critical, please reset my access now."
+    },
+    "records": {
+      "login.txt": {
+        "emailId": "login.txt",
+        "urgent": true,
+        "reason": "The customer is locked out and the email now says it is critical."
+      },
+      "billing.txt": {
+        "emailId": "billing.txt",
+        "urgent": false,
+        "reason": "A routine invoice request."
+      }
+    }
+  }
+}

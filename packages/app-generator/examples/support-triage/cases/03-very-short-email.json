@@ -1,0 +1,60 @@
+{
+  "case_version": "0.1",
+  "name": "very short email",
+  "files": {
+    "hi.txt": "Help",
+    "long.txt": "Hello, I would like to know whether you offer a student discount on the annual plan. No rush at all."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You triage support emails"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "emailId": "hi.txt",
+              "urgent": false,
+              "reason": "Too little detail to show urgency."
+            },
+            {
+              "emailId": "long.txt",
+              "urgent": false,
+              "reason": "A general pricing question with no rush."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "hi.txt": "written",
+        "long.txt": "written"
+      }
+    ],
+    "files": {
+      "hi.txt": "Help",
+      "long.txt": "Hello, I would like to know whether you offer a student discount on the annual plan. No rush at all."
+    },
+    "records": {
+      "hi.txt": {
+        "emailId": "hi.txt",
+        "urgent": false,
+        "reason": "Too little detail to show urgency."
+      },
+      "long.txt": {
+        "emailId": "long.txt",
+        "urgent": false,
+        "reason": "A general pricing question with no rush."
+      }
+    }
+  }
+}
