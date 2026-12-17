@@ -19,6 +19,7 @@ import { RunSurface }         from './studio/RunSurface'
 import { StudioNav }          from './studio/StudioNav'
 import { BuildSurface }       from './studio/BuildSurface'
 import { AuditSurface }       from './studio/AuditSurface'
+import { CompareSurface }     from './studio/CompareSurface'
 import { useCanvasStore }     from './store'
 import { useAuthStore }       from './store/auth'
 import { useRunPoller }       from './services/runPoller'
@@ -280,6 +281,7 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
+  if (hash === '#compare') return <><StudioNav current="compare" /><CompareSurface /></>
   if (hash === '#audit') return <><StudioNav current="audit" /><AuditSurface /></>
   if (hash === '#build') return <><StudioNav current="build" /><BuildSurface /></>
   if (hash === '#design') return <><StudioNav current="design" /><DesignSurface /></>
