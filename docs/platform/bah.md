@@ -18,3 +18,17 @@ How `test` and `run` work: the generated app is written to a temporary folder, b
 **Keys.** `bah run` reads the provider key from the environment (`ANTHROPIC_API_KEY` and the like). A project never holds a key. There is no OS keychain integration yet.
 
 **Not yet:** an installer and update manifest, the desktop shell, a hand-over from the browser, and `bah run` for chat apps. Nothing here is published; `@buildaharness/bah` is private until the owner decides names and licence.
+
+
+## `bah measure`
+
+`bah measure <project> [--runs n] [--max-cost usd] [--case name]` runs the project's cases with a **real model** instead of the scripted one, `n` times each (default 3, up to 20), and reports, for each case:
+
+- how often the model's true/false decisions (every `true`/`false` in the records the app keeps) equal the ones the case recorded,
+- how often what became of each item (written, already done, skipped) equals the recorded outcomes, with the first difference shown,
+- how often the decisions equal the most common set across the runs,
+- the number of model calls, and the cost the command reported.
+
+Each rate carries a 95% interval (Wilson). With 3 runs the interval is wide (3 of 3 reads 44% to 100%); the report says so. Wording (free text) is not compared. The model is the `claude` command on this machine (`claude -p`, your own login, no key, no tools, run in a temporary folder), and the run stops at `--max-cost` (default 1 dollar) using the cost that command reports. Other providers are not wired in yet.
+
+First measurement (2026-12-18): the Support Triage template, 5 cases, 3 runs each, 15 runs, $0.019 reported: decisions and outcomes equal the recorded ones in every run. That is a small sample on easy cases, not a reliability figure for the app.

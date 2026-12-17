@@ -186,6 +186,8 @@ export interface CaseRun extends Observed {
 }
 
 export interface RunCaseOptions {
+  /** Answers the app's model calls instead of the case's own script: a live model (`liveModel`), to see what the app does with real answers. */
+  model?: ScriptedModel
   /** Default: an in-memory fs. To use a real, empty folder give its backend (with `stat`) and path. */
   fs?: FsBackend
   root?: string
@@ -248,7 +250,7 @@ export async function runCase(c: AppCase, setup: (env: CaseEnv) => CaseTarget | 
   const root = options.root ?? '/case'
   await fs.mkdir(root)
   await writeAll(fs, root, c.files ?? {})
-  const model = scriptedModel(c.model)
+  const model = options.model ?? scriptedModel(c.model)
   const target = await setup({ fs, root, model, ...(c.mailbox ? { mailbox: mailboxOfCase(c.mailbox) } : {}), ...(c.config ? { config: c.config } : {}), ...(c.seed ? { seed: c.seed } : {}) })
   const outcomes: Record<string, string>[] = []
   for (const s of c.steps) {

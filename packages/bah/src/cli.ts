@@ -4,7 +4,9 @@ import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { doctor, formatChecks } from './doctor.js'
 import { GATEWAY_USAGE, MCP_USAGE, runMcpGateway, startGateway } from './gateway-cli.js'
+import { createClaudeCliClient } from './claude-client.js'
 import { compareProjects, formatComparison } from './compare.js'
+import { formatMeasurement, measureProject } from './measure.js'
 import { packFolder, unpackFile } from './convert.js'
 import { describeProject } from './inspect.js'
 import { loadProject } from './load.js'
@@ -22,6 +24,8 @@ A project is a .bah file or an unpacked project folder.
                       a project folder from a .bah file, into a new or empty folder.
   compare <before> <after>
                       run the first project's cases against both versions, and say which cases a change breaks or fixes.
+  measure <project> [--runs n] [--max-cost usd] [--case name]
+                      run the project's cases with a real model (the claude command on this machine, your own login, no key) n times each (default 3), and say how often its decisions match the recorded ones and each other, with intervals and cost. Stops at --max-cost (default 1).
   gateway mcp --policy <file> -- <server command>
                       the same gateway in front of an MCP server (stdio): denied tool calls never reach the server.
   gateway --policy <file>
@@ -94,6 +98,35 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
       const rows = await compareProjects(a.project, b.project)
       write(`${formatComparison(rows)}\n`)
       return rows.some((r) => r.change === 'broke') ? 1 : 0
+    } catch (e) {
+      fail(`${e instanceof Error ? e.message : String(e)}\n`)
+      return 1
+    }
+  }
+  if (command === 'measure' && path) {
+    const flags = argv.slice(2)
+    const take = (name: string): string | undefined => {
+      const i = flags.indexOf(name)
+      return i >= 0 ? flags[i + 1] : undefined
+    }
+    const known = new Set(['--runs', '--max-cost', '--case'])
+    const bad = flags.filter((f, i) => f.startsWith('--') ? !known.has(f) : !known.has(flags[i - 1] ?? ''))
+    const runs = Number(take('--runs') ?? 3)
+    const maxCost = Number(take('--max-cost') ?? 1)
+    if (bad.length > 0 || !Number.isInteger(runs) || runs < 1 || runs > 20 || !(maxCost > 0)) {
+      fail(`${USAGE}\n(--runs is a whole number from 1 to 20, --max-cost is above 0)\n`)
+      return 2
+    }
+    const loadedForMeasure = await loadProject(path)
+    if (!loadedForMeasure.ok) {
+      fail(`${loadedForMeasure.message}\n`)
+      return 1
+    }
+    try {
+      const only = take('--case')
+      const m = await measureProject(loadedForMeasure.project, { client: createClaudeCliClient(), runs, maxCostUsd: maxCost, ...(only ? { only: [only] } : {}) })
+      write(`${formatMeasurement(m)}\n`)
+      return 0
     } catch (e) {
       fail(`${e instanceof Error ? e.message : String(e)}\n`)
       return 1

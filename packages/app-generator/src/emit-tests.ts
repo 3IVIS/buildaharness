@@ -136,7 +136,7 @@ export function browserCasesFile(header: string): string {
 
 // Runs behaviour cases against this app in the page, on in-memory files and a scripted model: no network, no key, nothing kept.
 
-import { checkCase, parseCase, runCase, type Observed } from '@buildaharness/runtime/testkit'
+import { checkCase, parseCase, runCase, type Observed, type ScriptedModel } from '@buildaharness/runtime/testkit'
 import { createCaseTarget } from './case-target.js'
 
 export interface CaseResult {
@@ -163,12 +163,12 @@ export async function runCases(files: readonly { name: string; text: string }[])
 
 export type CaseObservation = { name: string; ok: true; observed: Observed } | { name: string; ok: false; problem: string }
 
-/** Runs scenarios and says what happened in each, without comparing it with anything: the way to record what the app does now. */
-export async function observeCases(files: readonly { name: string; text: string }[]): Promise<CaseObservation[]> {
+/** Runs scenarios and says what happened in each, without comparing it with anything: the way to record what the app does now. With options.model (a live model) the answers are real ones; give a fresh model for each case. */
+export async function observeCases(files: readonly { name: string; text: string }[], options: { model?: ScriptedModel } = {}): Promise<CaseObservation[]> {
   const out: CaseObservation[] = []
   for (const f of files) {
     try {
-      out.push({ name: f.name, ok: true, observed: await runCase(parseCase(f.text), createCaseTarget) })
+      out.push({ name: f.name, ok: true, observed: await runCase(parseCase(f.text), createCaseTarget, options.model ? { model: options.model } : {}) })
     } catch (error) {
       out.push({ name: f.name, ok: false, problem: error instanceof Error ? error.message : String(error) })
     }
