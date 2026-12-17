@@ -2,6 +2,7 @@
 // bah <command> <project>: open, inspect and test a Build A Harness project on this machine.
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { BAH_VERSION } from './version.js'
 import { doctor, formatChecks } from './doctor.js'
 import { GATEWAY_USAGE, MCP_USAGE, runMcpGateway, startGateway } from './gateway-cli.js'
 import { createClaudeCliClient } from './claude-client.js'
@@ -76,7 +77,7 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
     return command ? 0 : 2
   }
   if (command === '-v' || command === '--version') {
-    write('bah 0.0.1\n')
+    write(`bah ${BAH_VERSION}\n`)
     return 0
   }
   if (command === 'pack' && path) {
