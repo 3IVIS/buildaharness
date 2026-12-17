@@ -45,6 +45,8 @@ export interface CaseMeasure {
   /** Runs whose decisions equal the most common set of decisions across the runs. */
   sameAsMajority: number
   modelCalls: number
+  /** The first run whose outcomes differ from the recorded ones, in words. */
+  outcomeExample?: string
 }
 
 export interface Measurement {
@@ -55,7 +57,10 @@ export interface Measurement {
 }
 
 const key = (d: Record<string, boolean>): string => JSON.stringify(Object.entries(d).sort(([a], [b]) => a.localeCompare(b)))
-const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+/** JSON with the keys of every object in order, so two values that differ only in the order of keys are equal. */
+const canonical = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x))
+const equal = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b)
+export const equalOutcomes = equal
 
 export async function measureProject(project: Project, options: { client: ILLMClient & { totalCostUsd?: number }; runs: number; maxCostUsd?: number; only?: string[] }): Promise<Measurement> {
   const files = generateProject(project.design, { cases: project.cases, target: 'browser' })
@@ -73,6 +78,7 @@ export async function measureProject(project: Project, options: { client: ILLMCl
       let failed = 0
       let sameOutcomes = 0
       let modelCalls = 0
+      let outcomeExample: string | undefined
       for (let i = 0; i < options.runs; i++) {
         if (options.maxCostUsd !== undefined && cost() >= options.maxCostUsd) {
           stoppedEarly = `stopped at the cost limit ($${options.maxCostUsd})`
@@ -92,6 +98,7 @@ export async function measureProject(project: Project, options: { client: ILLMCl
         }
         decisions.push(decisionsOf(seen.observed.records))
         if (recorded.outcomes === undefined || equal(seen.observed.outcomes, recorded.outcomes)) sameOutcomes++
+        else outcomeExample ??= `run ${i + 1} gave ${JSON.stringify(seen.observed.outcomes)}, the case recorded ${JSON.stringify(recorded.outcomes)}`
       }
       const majority = new Map<string, number>()
       for (const d of decisions) majority.set(key(d), (majority.get(key(d)) ?? 0) + 1)
@@ -104,6 +111,7 @@ export async function measureProject(project: Project, options: { client: ILLMCl
         sameOutcomes,
         sameAsMajority: Math.max(0, ...majority.values()),
         modelCalls,
+        ...(outcomeExample ? { outcomeExample } : {}),
       })
       if (stoppedEarly) break
     }
@@ -125,6 +133,7 @@ export function formatMeasurement(m: Measurement): string {
     if (done > 0) {
       lines.push(c.recordedDecisions > 0 ? `  same decisions as the case recorded: ${pct(c.sameAsRecorded, done)}` : '  the case recorded no true/false decisions to compare')
       lines.push(`  same outcomes as the case recorded: ${pct(c.sameOutcomes, done)}`)
+      if (c.outcomeExample) lines.push(`    for example, ${c.outcomeExample}`)
       lines.push(`  same decisions as the most common set across runs: ${pct(c.sameAsMajority, done)}`)
     }
   }

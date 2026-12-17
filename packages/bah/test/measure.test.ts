@@ -26,6 +26,14 @@ describe('the arithmetic', () => {
   })
 })
 
+describe('comparing outcomes', () => {
+  it('does not mind the order of keys', async () => {
+    const { equalOutcomes } = await import('../src/measure.js')
+    expect(equalOutcomes([{ a: 'written', b: 'written' }], [{ b: 'written', a: 'written' }])).toBe(true)
+    expect(equalOutcomes([{ a: 'written' }], [{ a: 'skipped' }])).toBe(false)
+  })
+})
+
 describe('the claude command client', () => {
   it('sends the system prompt, no tools and the conversation, adds up the cost it reports, and says when it reports an error', async () => {
     const seen: { args: string[]; stdin: string }[] = []
