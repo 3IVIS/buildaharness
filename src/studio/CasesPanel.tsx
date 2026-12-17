@@ -4,8 +4,11 @@
  */
 import { useState } from 'react'
 import { compileAndRunCases, whyNotInThePage, type CompileOutcome } from './compile'
+import { SuggestCases } from './SuggestCases'
+import type { ILLMClient } from '@buildaharness/runtime'
+import type { Backend } from './BuildSurface'
 
-export function CasesPanel({ design, cases, valid }: { design: unknown; cases: { name: string; text: string }[]; valid: boolean }) {
+export function CasesPanel({ design, cases, valid, onAdd, makeClient }: { design: unknown; cases: { name: string; text: string }[]; valid: boolean; onAdd?: (added: { name: string; text: string }[]) => void; makeClient?: (backend: Backend, key: string) => ILLMClient }) {
   const [outcome, setOutcome] = useState<CompileOutcome | undefined>()
   const [running, setRunning] = useState(false)
   const blocked = !valid ? 'Fix the problems in the design first.' : cases.length === 0 ? 'This design came without cases. Open it from a template or a project that has cases.' : whyNotInThePage(design)
@@ -27,6 +30,7 @@ export function CasesPanel({ design, cases, valid }: { design: unknown; cases: {
           <ul className="ds-list">{outcome.results.map((r) => <li key={r.name}>{r.ok ? 'passes' : 'fails'}: {r.name}{r.problems.map((p) => <div key={p}><small>{p}</small></div>)}</li>)}</ul>
         </>
       )}
+      <SuggestCases design={design} cases={cases} valid={valid} onAdd={onAdd} makeClient={makeClient} />
     </section>
   )
 }

@@ -5,14 +5,14 @@
 // strong guarantee is that the code runs only for designs with no hand-written steps (compile.ts), and that cases use a scripted model.
 
 /** The worker's own code. It is a module so it can import the bundle. */
-const BOOTSTRAP = (bundleUrl: string): string => `
+const BOOTSTRAP = (bundleUrl: string, entry: string): string => `
 const bundle = await import(${JSON.stringify(bundleUrl)})
 const refuse = (what) => function () { throw new Error(what + ' is not available while the cases run') }
 for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'importScripts', 'indexedDB', 'caches']) {
   try { Object.defineProperty(self, name, { value: refuse(name), configurable: false, writable: false }) } catch {}
 }
 self.onmessage = async (event) => {
-  try { self.postMessage({ ok: true, value: await bundle.runCases(event.data) }) }
+  try { self.postMessage({ ok: true, value: await bundle[${JSON.stringify(entry)}](event.data) }) }
   catch (error) { self.postMessage({ ok: false, message: String(error && error.message || error) }) }
 }
 self.postMessage({ ready: true })
@@ -20,10 +20,10 @@ self.postMessage({ ready: true })
 
 export type SandboxResult<T> = { ok: true; value: T } | { ok: false; message: string }
 
-/** Runs `bundle.runCases(cases)` in a worker and gives the result, or why not (it failed, or took longer than `timeoutMs`). */
-export function runCasesInWorker<T>(bundleCode: string, cases: readonly { name: string; text: string }[], timeoutMs = 60_000): Promise<SandboxResult<T>> {
+/** Runs `bundle[entry](cases)` (`runCases` unless another is named, such as `observeCases`) in a worker and gives the result, or why not (it failed, or took longer than `timeoutMs`). */
+export function runCasesInWorker<T>(bundleCode: string, cases: readonly { name: string; text: string }[], timeoutMs = 60_000, entry = 'runCases'): Promise<SandboxResult<T>> {
   const bundleUrl = URL.createObjectURL(new Blob([bundleCode], { type: 'text/javascript' }))
-  const bootUrl = URL.createObjectURL(new Blob([BOOTSTRAP(bundleUrl)], { type: 'text/javascript' }))
+  const bootUrl = URL.createObjectURL(new Blob([BOOTSTRAP(bundleUrl, entry)], { type: 'text/javascript' }))
   return new Promise<SandboxResult<T>>((resolve) => {
     let worker: Worker | undefined
     const finish = (result: SandboxResult<T>): void => {

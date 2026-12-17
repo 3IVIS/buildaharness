@@ -39,13 +39,18 @@ const check = (ok, what) => {
 const text = (selector = 'main') => page.locator(selector).innerText()
 
 let call
+const judge = (reason) => ({ when: { system: 'You review documents' }, reply: { json: { judged: [{ documentId: 'a.txt', needsAction: false, reason }] } } })
+const SCENARIOS = [
+  { case_version: '0.1', name: 'empty folder', files: {}, model: [], steps: [{ run: 'review' }], expect: {} },
+  { case_version: '0.1', name: 'nothing to do', files: { 'a.txt': 'Lunch notes.' }, model: [judge('Only notes.')], steps: [{ run: 'review' }], expect: {} },
+]
 await page.route('https://api.anthropic.com/**', async (route) => {
   const req = route.request()
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
   if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors })
   call = { headers: req.headers() }
   const asked = req.postData() ?? ''
-  const reply = asked.includes('You design small apps') ? readFileSync(designFile, 'utf8') : JSON.stringify({ judged: [{ documentId: 'a.txt', needsAction: true, reason: 'Payment due.' }, { documentId: 'b.txt', needsAction: false, reason: 'Only notes.' }] })
+  const reply = asked.includes('You design small apps') ? readFileSync(designFile, 'utf8') : asked.includes('You write test scenarios') ? JSON.stringify(SCENARIOS) : JSON.stringify({ judged: [{ documentId: 'a.txt', needsAction: true, reason: 'Payment due.' }, { documentId: 'b.txt', needsAction: false, reason: 'Only notes.' }] })
   const sse = (o) => `data: ${JSON.stringify(o)}\n\n`
   return route.fulfill({
     status: 200,
@@ -212,6 +217,20 @@ await page.getByRole('button', { name: /^Run the cases on this design/ }).click(
 await page.getByText(/^All \d+ cases pass\./).waitFor({ timeout: 90000 })
 check(true, 'the design view compiles the design in the tab and its cases pass')
 await page.screenshot({ path: join(shots, 'studio-run-6-design-cases.png'), fullPage: true })
+const before = Number(/\((\d+)\)/.exec(await page.getByRole('button', { name: /^Run the cases on this design/ }).innerText())[1])
+const panel = page.getByRole('region', { name: 'Suggest cases' })
+await panel.getByLabel('Key').fill('sk-ant-test-key-cases-123')
+await panel.getByRole('button', { name: 'Use for this tab' }).click()
+await panel.getByRole('button', { name: 'Suggest 3 cases' }).click()
+await page.getByText(/-empty-folder\.json$/).waitFor({ timeout: 90000 })
+const suggested = await page.getByRole('region', { name: 'Suggest cases' }).innerText()
+check(suggested.includes('Step 1:') && suggested.includes('Afterwards the folder'), 'suggest cases: each scenario is run in the tab and what the design did is written out in plain words')
+await page.screenshot({ path: join(shots, 'studio-run-8-suggest-cases.png'), fullPage: true })
+await page.getByRole('button', { name: /^Add \d+ to this design/ }).click()
+await page.getByRole('button', { name: new RegExp(`^Run the cases on this design \\(${before + 2}\\)`) }).waitFor()
+await page.getByRole('button', { name: /^Run the cases on this design/ }).click()
+await page.getByText(new RegExp(`^All ${before + 2} cases pass\\.`)).waitFor({ timeout: 90000 })
+check(true, 'suggest cases: the cases kept are added, and all of them, the recorded ones too, pass in the tab')
 
 rmSync(bahPath, { force: true })
 await browser.close()

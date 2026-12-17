@@ -41,6 +41,7 @@ describe('--target', () => {
     // what a page imports reaches no Node module and not app-node, in any design
     const hasCases = browser.has('src/browser-cases.ts')
     expect(hasCases).toBe(browser.has('src/case-target.ts'))
+    if (hasCases) expect(browser.get('src/browser-cases.ts')).toContain('export async function observeCases')
     for (const entry of ['src/core.ts', 'src/browser.ts', ...(hasCases ? ['src/browser-cases.ts'] : [])]) {
       for (const file of closure(browser, entry)) {
         expect(browser.get(file), file).not.toMatch(/from ['"]node:|@buildaharness\/app-node/)
