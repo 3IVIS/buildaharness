@@ -23,6 +23,8 @@ export interface CaseResult { name: string; ok: boolean; problems: string[] }
 export interface RunTemplate {
   id: string
   title: string
+  /** One sentence in plain words: what the app does and what it will not do. */
+  blurb?: string
   manifest: AppManifest
   load(): Promise<BrowserAppFactory>
   /** The result of an action as lines of text (the generated render functions). */

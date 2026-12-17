@@ -52,7 +52,7 @@ jobs:
         run: |
           node scripts/build-templates.mjs
           node scripts/build-vendor.mjs
-          npx vite build --outDir "$RUNNER_TEMP/studio-dist"
+          VITE_STUDIO_ONLY=1 npx vite build --outDir "$RUNNER_TEMP/studio-dist"
 
       - name: Install Chromium (with deps)
         run: npx playwright install --with-deps chromium

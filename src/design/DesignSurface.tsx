@@ -13,6 +13,7 @@ import {
 } from './design-state'
 import { takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
+import { studioOnly } from '../studio/mode'
 import type { MailDecisionOperation } from './design-sections'
 import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
 
@@ -545,7 +546,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
         <h1>Design an app</h1>
         <span className="ds-muted">{draft.identity && isObj(draft.identity) ? String(draft.identity.name) : ''}{state.dirty ? ' (unsaved)' : ''}</span>
         <span className="ds-spacer" />
-        <a className="btn" href="#" aria-label="Back to the flow canvas">Canvas</a>
+        {!studioOnly() && <a className="btn" href="#" aria-label="Back to the flow canvas">Canvas</a>}
+        <a className="btn btn--secondary" href="#compare">Compare versions</a>
         <button className="btn" onClick={() => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) }}>New</button>
         <button className="btn" onClick={() => fileInput.current?.click()}>Open</button>
         <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
