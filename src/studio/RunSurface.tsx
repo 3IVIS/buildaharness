@@ -186,8 +186,6 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
       <p className="run-where">{m.whereItRuns}.</p>
       {state.error && <p role="alert" className="run-bad">{state.error}</p>}
 
-      <Plain template={template} />
-
       <section aria-label="Model">
         <h2>Model</h2>
         {backend && (
@@ -250,6 +248,16 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
         </section>
       ))}
 
+      {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre>{state.result.join('\n')}</pre></section>}
+
+      <section aria-label="Trace">
+        <h2>What happened</h2>
+        <ol>{state.trace.map((t) => <li key={t.n} className={t.tone ? `run-${t.tone}` : undefined}>{t.text}</li>)}</ol>
+      </section>
+
+      {/* what the app is and how to keep it: after the part a person does */}
+      <Plain template={template} />
+
       <section aria-label="Project">
         <h2>Project</h2>
         {onOpen && (
@@ -270,13 +278,6 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
       {store && onOpenBytes && <Saved store={store} template={template.id} bytes={() => c.exportProject()} onOpen={onOpenBytes} />}
 
       <Usage counter={metrics} />
-
-      {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre>{state.result.join('\n')}</pre></section>}
-
-      <section aria-label="Trace">
-        <h2>What happened</h2>
-        <ol>{state.trace.map((t) => <li key={t.n} className={t.tone ? `run-${t.tone}` : undefined}>{t.text}</li>)}</ol>
-      </section>
     </main>
   )
 }
