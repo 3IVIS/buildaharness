@@ -40,3 +40,11 @@ First measurement (2026-12-18): the Support Triage template, 5 cases, 3 runs eac
 Checked on the Mac (Apple silicon), copied to an empty folder and run with a bare environment (no `node_modules`, no Node on `PATH`): `--version`, `inspect`, `test` (5 of 5 cases of Support Triage; 0.24 s warm), `doctor`, `run <project> --help` (the generated app's own help), `run <project> emails` on a real folder, and a bad option's exit code (2). `measure` from the binary also works; on that Mac the `claude` command was not logged in, which `bah measure` now reports as "the model could not be used" instead of as a change in the app's behaviour.
 
 Not done: signing (the binary is unsigned, so Gatekeeper warns on a downloaded copy), the other platforms, the release workflow, `install.sh` and `bah update`; see the plan.
+
+## Updating
+
+`bah update` replaces a standalone `bah` with the latest release. It reads `https://buildaharness.com/bah/latest.json` (never GitHub's repo-wide "latest", which belongs to every product line), downloads the file for this machine, checks it against the published sha256 and only then swaps it in. `bah update --dry-run` says what would happen and changes nothing. A copy installed with npm is not replaced: it says to run `npm update -g @buildaharness/bah`.
+
+## Installing (macOS)
+
+Once a release is published: `curl -fsSL https://buildaharness.com/bah/install.sh | sh`. The script reads the same manifest as `bah update`, downloads the file for this machine, checks its sha256 against the manifest (and against the sidecar next to the file, which must agree), and installs it as `~/.local/bin/bah` (`BAH_INSTALL_DIR` changes the folder). Running it again upgrades in place or says it is up to date. It will not overwrite a file that is not a `bah` binary, or a symlink such as an npm link, without `--force`. It uses https only. There are binaries for macOS (Apple silicon and Intel) first; on Linux and Windows it says there is no binary yet. No release exists yet, so the script says so and points to the releases page.
