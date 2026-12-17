@@ -46,7 +46,7 @@ describe('the Run panel', () => {
     expect(screen.getByText(/no key, no documents/)).toBeTruthy()
     fireEvent.click(open)
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Opened/), { timeout: 5000 })
-    fireEvent.click(await screen.findByRole('button', { name: /^Remove / }, { timeout: 5000 }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove (?!all)/ }, { timeout: 5000 }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Open (?!the design)/ })).toBeNull(), { timeout: 5000 })
   })
 
