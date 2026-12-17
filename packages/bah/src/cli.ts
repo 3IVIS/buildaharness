@@ -7,6 +7,7 @@ import { GATEWAY_USAGE, MCP_USAGE, runMcpGateway, startGateway } from './gateway
 import { createClaudeCliClient } from './claude-client.js'
 import { compareProjects, formatComparison } from './compare.js'
 import { formatMeasurement, measureProject } from './measure.js'
+import { createProviderClient, PROVIDER_BACKENDS, type ProviderBackend } from './provider-client.js'
 import { packFolder, unpackFile } from './convert.js'
 import { describeProject } from './inspect.js'
 import { loadProject } from './load.js'
@@ -24,8 +25,8 @@ A project is a .bah file or an unpacked project folder.
                       a project folder from a .bah file, into a new or empty folder.
   compare <before> <after>
                       run the first project's cases against both versions, and say which cases a change breaks or fixes.
-  measure <project> [--runs n] [--max-cost usd] [--case name]
-                      run the project's cases with a real model (the claude command on this machine, your own login, no key) n times each (default 3), and say how often its decisions match the recorded ones and each other, with intervals and cost. Stops at --max-cost (default 1).
+  measure <project> [--runs n] [--max-cost usd] [--case name] [--backend claude-cli|anthropic|openai|openrouter|deepseek] [--model id]
+                      run the project's cases with a real model n times each (default 3), and say how often its decisions match the recorded ones and each other, with intervals and cost. The default backend is the claude command on this machine (your own login, no key); the others read ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or DEEPSEEK_API_KEY from the environment and need a model with a known price. No call starts past --max-cost (default 1).
   gateway mcp --policy <file> -- <server command>
                       the same gateway in front of an MCP server (stdio): denied tool calls never reach the server.
   gateway --policy <file>
@@ -109,13 +110,24 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
       const i = flags.indexOf(name)
       return i >= 0 ? flags[i + 1] : undefined
     }
-    const known = new Set(['--runs', '--max-cost', '--case'])
+    const known = new Set(['--runs', '--max-cost', '--case', '--backend', '--model'])
     const bad = flags.filter((f, i) => f.startsWith('--') ? !known.has(f) : !known.has(flags[i - 1] ?? ''))
     const runs = Number(take('--runs') ?? 3)
     const maxCost = Number(take('--max-cost') ?? 1)
-    if (bad.length > 0 || !Number.isInteger(runs) || runs < 1 || runs > 20 || !(maxCost > 0)) {
-      fail(`${USAGE}\n(--runs is a whole number from 1 to 20, --max-cost is above 0)\n`)
+    const backend = take('--backend') ?? 'claude-cli'
+    if (bad.length > 0 || !Number.isInteger(runs) || runs < 1 || runs > 20 || !(maxCost > 0) || (backend !== 'claude-cli' && !(PROVIDER_BACKENDS as readonly string[]).includes(backend))) {
+      fail(`${USAGE}\n(--runs is a whole number from 1 to 20, --max-cost is above 0, --backend is claude-cli, anthropic, openai, openrouter or deepseek)\n`)
       return 2
+    }
+    let client
+    if (backend === 'claude-cli') client = createClaudeCliClient({ ...(take('--model') ? { model: take('--model')! } : {}) })
+    else {
+      const made = createProviderClient(backend as ProviderBackend, { maxCostUsd: maxCost, ...(take('--model') ? { model: take('--model')! } : {}) })
+      if (!made.ok) {
+        fail(`${made.message}\n`)
+        return 1
+      }
+      client = made.client
     }
     const loadedForMeasure = await loadProject(path)
     if (!loadedForMeasure.ok) {
@@ -124,7 +136,7 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
     }
     try {
       const only = take('--case')
-      const m = await measureProject(loadedForMeasure.project, { client: createClaudeCliClient(), runs, maxCostUsd: maxCost, ...(only ? { only: [only] } : {}) })
+      const m = await measureProject(loadedForMeasure.project, { client, runs, maxCostUsd: maxCost, ...(only ? { only: [only] } : {}) })
       write(`${formatMeasurement(m)}\n`)
       return 0
     } catch (e) {
