@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildManifest, checkAssetUrls, platformKeyFromAssetName, readMinimumVersion } from './generate-aielia-manifest.mjs'
+import { buildManifest, checkAssetUrls, platformKeyFromAssetName, readMinimumVersion, PRODUCTS } from './generate-aielia-manifest.mjs'
 
 const H = (c) => c.repeat(64)
 const file = (name, c, size = 100) => ({ name, size, sidecar: `${H(c)}  ${name}\n` })
@@ -61,5 +61,30 @@ describe('generate-aielia-manifest', () => {
     expect(failures).toHaveLength(2)
     expect(failures.join('\n')).toMatch(/linux-x64: HTTP 404/)
     expect(failures.join('\n')).toMatch(/win32-x64: boom/)
+  })
+})
+
+describe('the manifest of another product (bah)', () => {
+  const bah = [file('bah-darwin-arm64', 'e'), file('bah-darwin-x64', 'f'), { name: 'bah-darwin-x64.sha256', size: 1, sidecar: '' }]
+
+  it('names its own tag prefix, asset names and required platforms, and leaves Aielia as it was', () => {
+    expect(PRODUCTS.aielia.tagPrefix).toBe('aielia-v')
+    expect(platformKeyFromAssetName('bah-darwin-arm64', 'bah')).toBe('darwin-arm64')
+    expect(platformKeyFromAssetName('bah-darwin-arm64')).toBeNull()
+    expect(platformKeyFromAssetName('aielia-darwin-arm64', 'bah')).toBeNull()
+    const m = buildManifest({ tag: 'bah-v0.1.0', repo: '3IVIS/buildaharness', files: bah, product: 'bah' })
+    expect(m).toEqual({
+      tag: 'bah-v0.1.0',
+      version: '0.1.0',
+      assets: {
+        'darwin-arm64': { url: 'https://github.com/3IVIS/buildaharness/releases/download/bah-v0.1.0/bah-darwin-arm64', sha256: H('e'), size: 100 },
+        'darwin-x64': { url: 'https://github.com/3IVIS/buildaharness/releases/download/bah-v0.1.0/bah-darwin-x64', sha256: H('f'), size: 100 },
+      },
+    })
+  })
+
+  it('refuses another product\'s tag and a release missing a macOS binary', () => {
+    expect(() => buildManifest({ tag: 'aielia-v0.3.1', repo: 'o/r', files: bah, product: 'bah' })).toThrow('does not start with "bah-v"')
+    expect(() => buildManifest({ tag: 'bah-v0.1.0', repo: 'o/r', files: bah.slice(0, 1), product: 'bah' })).toThrow('missing binaries for: darwin-x64')
   })
 })
