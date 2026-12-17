@@ -5,7 +5,7 @@
 // Plan Phase 1 exit: a new user opens the Studio, picks the template, adds a key, runs it, sees the trace, approves a change, takes the
 // result out. The provider endpoint is answered by a route, so no real model call is made and no key is needed.
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import * as playwright from '@playwright/test'
 
@@ -119,6 +119,16 @@ await page.getByRole('status').waitFor()
 check((await page.getByRole('status').innerText()).startsWith('Opened "'), 'the exported project opens again as the same template')
 await page.waitForFunction(() => document.querySelector('input[type=number]')?.value === '0.5')
 check(true, 'the provider and the cap of the project are applied (cap 0.5)')
+// the same project opened from a link (this server stands in for wherever a person hosts a file)
+copyFileSync(bahPath, join(dir, 'shared.bah'))
+await page.getByLabel('Open from a link').fill(`${url}shared.bah`)
+await page.getByRole('button', { name: 'Open', exact: true }).click()
+await page.getByText(/^Opened "/).waitFor()
+check(true, 'open from a link: the project is fetched in the tab and opens as the same template')
+await page.getByLabel('Open from a link').fill(`${url}missing.bah`)
+await page.getByRole('button', { name: 'Open', exact: true }).click()
+await page.getByText(/answered 404/).waitFor()
+check(true, 'open from a link: a link that gives no file says so in words')
 await page.getByRole('button', { name: /^Run all cases/ }).click()
 await page.getByText(/^All \d+ cases pass\.$/).waitFor({ timeout: 60000 })
 check(true, 'run all cases: every case of the design passes in the tab, with a pretend model and no key')
@@ -240,5 +250,6 @@ await page.getByText(new RegExp(`^All ${before + 2} cases pass\\.`)).waitFor({ t
 check(true, 'suggest cases: the cases kept are added, and all of them, the recorded ones too, pass in the tab')
 
 rmSync(bahPath, { force: true })
+rmSync(join(dir, 'shared.bah'), { force: true })
 await browser.close()
 server.close()
