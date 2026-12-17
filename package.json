@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build:templates": "node scripts/build-templates.mjs",
-    "build": "node scripts/build-templates.mjs && tsc && vite build",
+    "build": "node scripts/build-templates.mjs && node scripts/build-vendor.mjs && tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "lint": "eslint src packages spec --max-warnings 0",
@@ -51,7 +51,8 @@
     "typecheck:chat-ui": "npm run typecheck --workspace=packages/chat-ui",
     "dev:desktop": "npm run dev --workspace=packages/desktop",
     "build:desktop": "npm run build --workspace=packages/desktop",
-    "deploy:proxy": "npm run deploy --workspace=packages/proxy"
+    "deploy:proxy": "npm run deploy --workspace=packages/proxy",
+    "build:vendor": "node scripts/build-vendor.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.0.0",
@@ -74,6 +75,7 @@
     "@typescript-eslint/eslint-plugin": "^8.59.3",
     "@typescript-eslint/parser": "^8.59.3",
     "@vitejs/plugin-react": "^4.3.1",
+    "esbuild-wasm": "0.21.5",
     "eslint": "^9.4.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.7",

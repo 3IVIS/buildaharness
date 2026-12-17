@@ -13,7 +13,7 @@ const designFile = resolve(import.meta.dirname, '../packages/doc-triage-referenc
 const dir = resolve(process.argv[2] ?? 'dist')
 const shots = resolve(process.argv[3] ?? 'docs/platform/evidence')
 mkdirSync(shots, { recursive: true })
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2' }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.wasm': 'application/wasm' }
 const server = createServer((req, res) => {
   const p = join(dir, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]))
   if (!existsSync(p)) return res.writeHead(404).end()
@@ -175,6 +175,10 @@ await page.waitForFunction(() => window.location.hash === '#design')
 await page.getByText('doc-triage').first().waitFor()
 check((await page.locator('body').innerText()).includes('review'), 'Open the design shows the same design in the design view')
 await page.screenshot({ path: join(shots, 'studio-run-4-design-view.png'), fullPage: true })
+await page.getByRole('button', { name: /^Run the cases on this design/ }).click()
+await page.getByText(/^All \d+ cases pass\./).waitFor({ timeout: 90000 })
+check(true, 'the design view compiles the design in the tab and its cases pass')
+await page.screenshot({ path: join(shots, 'studio-run-6-design-cases.png'), fullPage: true })
 
 rmSync(bahPath, { force: true })
 await browser.close()

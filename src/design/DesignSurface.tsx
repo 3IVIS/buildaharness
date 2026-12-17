@@ -11,7 +11,8 @@ import {
   booleanSettings, convertValue, FEATURE_KINDS, featureIds, HARNESS_CLASSES, stepConfigOptional, stepConfigOptions, TOOL_EFFECTS, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
-import { takeHandedOffDesign } from '../studio/handoff'
+import { takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
+import { CasesPanel } from '../studio/CasesPanel'
 import type { MailDecisionOperation } from './design-sections'
 import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
 
@@ -469,6 +470,7 @@ function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: 
 export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartCatalogue } = {}) {
   const cat = catalogueOverride ?? catalogue
   const [state, dispatch] = useReducer(designReducer, undefined, () => initialState(takeHandedOffDesign() as Draft | undefined))
+  const [cases] = useState(() => takeHandedOffCases())
   const [message, setMessage] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const parts = useMemo(() => describeParts(cat), [cat])
@@ -675,6 +677,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
               </li>
             ))}
           </ul>
+          <CasesPanel design={draft} cases={cases} valid={validation.ok} />
         </aside>
       </div>
     </div>

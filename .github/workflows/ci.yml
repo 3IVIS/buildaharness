@@ -27,6 +27,7 @@ jobs:
           npm run build:harness
           npm run build:runtime
           npm run build -w packages/nodes
+          npm run build -w packages/app-generator
           npm run build -w packages/project
 
       # Fix #52: run ESLint on every push
@@ -699,6 +700,7 @@ jobs:
           npm run build:harness
           npm run build:runtime
           npm run build -w packages/nodes
+          npm run build -w packages/app-generator
           npm run build -w packages/project
 
       - name: Install adapter + dev deps

@@ -9,6 +9,7 @@ on:
     paths:
       - 'src/**'
       - 'scripts/build-templates.mjs'
+      - 'scripts/build-vendor.mjs'
       - 'scripts/studio-evidence.mjs'
       - 'packages/runtime/**'
       - 'packages/app-generator/**'
@@ -49,6 +50,7 @@ jobs:
       - name: Build the Studio
         run: |
           node scripts/build-templates.mjs
+          node scripts/build-vendor.mjs
           npx vite build --outDir "$RUNNER_TEMP/studio-dist"
 
       - name: Install Chromium (with deps)
