@@ -192,3 +192,18 @@ export function scriptedModel(script: readonly ScriptedRule[] | ReplyFunction): 
     callChatStructured: (messages, tools, options) => ask('callChatStructured', messages, tools, options),
   }
 }
+
+/**
+ * A model that asks a real client instead of following a script, recording its calls the same way, so a case can be run with real
+ * answers. Cases are written for scripted answers: what the app does with a real model varies from run to run.
+ */
+export function liveModel(client: ILLMClient): ScriptedModel {
+  return scriptedModel(async (call) => {
+    const options: ChatOptions = { ...(call.temperature !== undefined ? { temperature: call.temperature } : {}), ...(call.maxTokens !== undefined ? { maxTokens: call.maxTokens } : {}), ...(call.model !== undefined ? { model: call.model } : {}), ...(call.schema ? { structuredOutput: { schema: call.schema } } : {}) }
+    if (call.method === 'callChatStructured') {
+      const r = await client.callChatStructured(call.messages, call.tools, options)
+      return { content: r.content, ...(r.toolCalls ? { toolCalls: r.toolCalls } : {}) }
+    }
+    return { content: await client.callChatSync(call.messages, options) }
+  })
+}
