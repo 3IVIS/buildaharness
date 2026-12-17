@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileSettingsStore, nodeFsBackend } from '@buildaharness/app-node'
 import { scriptedModel } from '@buildaharness/runtime/testkit'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { judgesEverything } from './helpers.js'
 
@@ -105,6 +105,7 @@ describe.skipIf(process.platform === 'win32')('on a real folder', () => {
     await run(first.app, 'review')
     const spent = (await first.app.model()).meter.spentUsd()
     expect(spent).toBeGreaterThan(0)
-    expect((await open().app.model()).meter.spentUsd()).toBe(spent)
+    // the total is saved a moment after the call returns (the meter's record is not awaited by the client), so the "restart" waits for it
+    await vi.waitFor(async () => expect((await open().app.model()).meter.spentUsd()).toBe(spent), { timeout: 5000 })
   })
 })
