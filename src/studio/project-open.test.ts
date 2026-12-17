@@ -43,6 +43,9 @@ describe('opening a project', () => {
     if (opened.kind !== 'other') return
     expect(opened.message).toContain('not one of the templates built into this Studio')
     expect(opened.manifest.actions.length).toBeGreaterThan(0)
+    // what the design view needs to open it
+    expect((opened.design as { identity: { id: string } }).identity.id).toBe(template.manifest.id)
+    expect(Array.isArray(opened.cases)).toBe(true)
   })
 
   it('a file that is not a project is refused in words, never an exception', () => {

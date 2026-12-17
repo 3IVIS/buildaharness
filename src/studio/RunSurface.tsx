@@ -11,6 +11,7 @@ import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
 import { shippedTemplates } from './templates'
 import { metrics, type Metrics } from './metrics'
+import { fetchProject } from './fetch-project'
 import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
 function useController(template: RunTemplate): RunController {
@@ -127,6 +128,17 @@ function download(files: { path: string; text: string }[]): void {
   URL.revokeObjectURL(a.href)
 }
 
+/** Open a project from a link: the file is fetched here, in the tab, from an address the person types; nothing is sent to it but the request. */
+function OpenLink({ onOpen }: { onOpen: (url: string) => void }) {
+  const [url, setUrl] = useState('')
+  return (
+    <p>
+      <label>Open from a link <input type="url" aria-label="Open from a link" placeholder="https://example.com/app.bah" value={url} onChange={(e) => setUrl(e.target.value)} /></label>{' '}
+      <button className="btn" disabled={!url.trim()} onClick={() => onOpen(url.trim())}>Open</button>
+    </p>
+  )
+}
+
 function Saved({ store, template, bytes, onOpen }: { store: ProjectStore; template: string; bytes: () => { ok: true; bytes: Uint8Array; fileName: string } | { ok: false; message: string }; onOpen: (bytes: Uint8Array) => void }) {
   const [rows, setRows] = useState<StoredProject[]>([])
   const [problem, setProblem] = useState<string | undefined>()
@@ -156,7 +168,7 @@ function Saved({ store, template, bytes, onOpen }: { store: ProjectStore; templa
   )
 }
 
-export function Run({ template, settings, onOpen, store, onOpenBytes }: { template: RunTemplate; settings?: Parameters<RunController['applyProjectSettings']>[0]; onOpen?: (file: File) => void; store?: ProjectStore; onOpenBytes?: (bytes: Uint8Array) => void }) {
+export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes }: { template: RunTemplate; settings?: Parameters<RunController['applyProjectSettings']>[0]; onOpen?: (file: File) => void; onOpenLink?: (url: string) => void; store?: ProjectStore; onOpenBytes?: (bytes: Uint8Array) => void }) {
   const c = useController(template)
   useEffect(() => { if (settings) void c.init().then(() => c.applyProjectSettings(settings)) }, [c, settings])
   const state = useSyncExternalStore(c.subscribe, c.state)
@@ -244,6 +256,7 @@ export function Run({ template, settings, onOpen, store, onOpenBytes }: { templa
             <label>Open a project <input type="file" accept=".bah" aria-label="Open a project" onChange={(e) => { const f = e.target.files?.[0]; if (f) onOpen(f); e.target.value = '' }} /></label>
           </p>
         )}
+        {onOpenLink && <OpenLink onOpen={onOpenLink} />}
         <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the design view, or on your own machine with the local runtime (<code>bah test file.bah</code> runs its cases, <code>bah run file.bah</code> runs the app on real folders); the local runtime is not released yet.</p>
         {template.project && <button className="btn" onClick={() => { if (handOffDesign(template.project!.design, undefined, template.project!.cases)) window.location.hash = '#design' }}>Open the design</button>}
         <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) { save(r.fileName, r.bytes, 'application/zip'); metrics.record('project_exported', template.id) } else alert(r.message) }}>Export the project (.bah)</button>
@@ -272,16 +285,21 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
   const templates = useMemo(() => given ?? shippedTemplates(), [given])
   const [opened, setOpened] = useState<{ template: RunTemplate; settings: Parameters<RunController['applyProjectSettings']>[0] } | undefined>()
   const [note, setNote] = useState<string | undefined>()
+  const [other, setOther] = useState<{ design: unknown; cases: { name: string; text: string }[] } | undefined>()
   const [store, setStore] = useState<ProjectStore | undefined>()
   useEffect(() => { void openProjectStore().then(setStore, () => setStore(undefined)) }, [])
   const template = opened?.template ?? templates.find((t) => t.id === id) ?? templates[0]
   if (!template) return <main className="run"><p>No template was built into this copy of the Studio. Run <code>node scripts/build-templates.mjs</code>, then build again.</p></main>
   const openBytes = (bytes: Uint8Array): void => {
     const r = openProject(bytes, templates)
+    setOther(r.kind === 'other' ? { design: r.design, cases: r.cases } : undefined)
     if (r.kind === 'template') {
       setOpened({ template: r.template, settings: r.settings })
       setNote(`Opened "${r.name}".`)
     } else setNote(r.message)
+  }
+  const openLink = (url: string): void => {
+    void fetchProject(url).then((r) => (r.ok ? openBytes(r.bytes) : (setOther(undefined), setNote(r.message))))
   }
   const open = (file: File): void => void file.arrayBuffer().then((buf) => openBytes(new Uint8Array(buf)))
   return (
@@ -292,7 +310,8 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
         </nav>
       )}
       {note && <p role="status" className="run run-note" style={{ minHeight: 0, paddingBottom: 0 }}>{note}</p>}
-      <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} store={store} onOpenBytes={openBytes} />
+      {other && <p className="run" style={{ minHeight: 0, paddingBottom: 0 }}><button className="btn" onClick={() => { if (handOffDesign(other.design, undefined, other.cases)) window.location.hash = '#design' }}>Open in the design view</button></p>}
+      <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} onOpenLink={openLink} store={store} onOpenBytes={openBytes} />
     </>
   )
 }
