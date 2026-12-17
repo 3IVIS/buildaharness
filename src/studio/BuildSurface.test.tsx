@@ -32,6 +32,14 @@ describe('Describe an app', () => {
     expect(JSON.parse(sessionStorage.getItem(DESIGN_HANDOFF_KEY)!).identity.id).toBe((toyDesign() as { identity: { id: string } }).identity.id)
   })
 
+  it('lists what the model left out next to the proposal', async () => {
+    render(<BuildSurface makeClient={() => scriptedModel(inOrder([JSON.stringify({ design: toyDesign(), leftOut: ['Writing a file for each note'] })]))} />)
+    ask('sort my documents')
+    await waitFor(() => expect(screen.getByLabelText('Proposed design')).toBeTruthy(), { timeout: 5000 })
+    expect(screen.getByText('Left out, because the parts cannot do it')).toBeTruthy()
+    expect(screen.getByText('Writing a file for each note')).toBeTruthy()
+  })
+
   it('says what is still wrong when the draft never passes, and keeps nothing', async () => {
     render(<BuildSurface makeClient={() => scriptedModel(() => '{"not":"a design"}')} />)
     ask('anything')

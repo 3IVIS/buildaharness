@@ -80,6 +80,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
         <section aria-label="Proposed design">
           <h2>Proposed: {result.design.identity.name}</h2>
           <p className="run-note">It passed the design check{result.attempts > 1 ? ` after ${result.attempts} tries` : ' first time'}. Whether it is what you meant is for you to judge.</p>
+          {result.leftOut.length > 0 && <><h3>Left out, because the parts cannot do it</h3><ul>{result.leftOut.map((l) => <li key={l}>{l}</li>)}</ul></>}
           <h3>It can</h3><ul>{summary.canDo.map((l) => <li key={l}>{l}</li>)}</ul>
           {summary.asksFirst.length > 0 && <><h3>It asks you first</h3><ul>{summary.asksFirst.map((l) => <li key={l}>{l}</li>)}</ul></>}
           <h3>What leaves this machine</h3><ul>{summary.sends.map((l) => <li key={l}>{l}</li>)}</ul>
