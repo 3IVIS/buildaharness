@@ -30,10 +30,11 @@
  * specific replacements are skipped, with a loud warning, rather than
  * guessing or clobbering a correct on-disk value with nothing.
  */
+import { createHash } from 'crypto'
 import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdtempSync, mkdirSync, cpSync, rmSync, symlinkSync, readdirSync } from 'fs'
 import { spawnSync } from 'child_process'
 import { tmpdir } from 'os'
-import { join, dirname } from 'path'
+import { join, dirname, resolve } from 'path'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'url'
 
@@ -424,39 +425,91 @@ ${pytestRow}
 // Main
 // ---------------------------------------------------------------------------
 
-function main() {
-  const overlay = hasPrivateOverlay()
-  const statsCwd = overlay ? buildPublicOnlySnapshot() : ROOT
-  if (overlay) {
-    console.log(`ℹ️   Overlay detected (${EXTENSIONS.length} stats extension(s) loaded) — computing vitest/pytest counts from a public-only snapshot at ${statsCwd}.`)
-  }
 
-  const nodeTypes = computeNodeTypeCounts()
-  const dockerServices = computeDockerServiceCount()
-  const vitest = computeVitestStats(statsCwd)
+// ---------------------------------------------------------------------------
+// Cache of the counts that need a full test run. The counts depend only on the files, so when no non-ignored file changed since a
+// run that succeeded, the stored counts are the answer and the run is skipped. The fingerprint leaves out what cannot change a
+// count (built output, caches) and the generated docs themselves, so writing the docs does not invalidate it. Stored inside .git,
+// per clone, never committed. CI has no cache and always runs everything. GEN_STATS_NO_CACHE=1 turns it off.
+// ---------------------------------------------------------------------------
 
-  let pytest = null
-  try {
-    pytest = computePytestStats(statsCwd)
-  } catch (err) {
-    console.warn(`⚠️   Skipping pytest-derived stats: ${err.message}`)
-  }
+const FINGERPRINT_SKIP = /(^|\/)(dist|__pycache__|node_modules)\/|^(docs\/stats\.md|README\.md|README_CN\.md)$|\.pyc$/
 
-  // An overlay's targets may document this actual working tree's own
-  // (unsanitized) full suite, not the public-repo count — only worth a
-  // second pytest run when the overlay is actually present and the numbers
-  // could differ; otherwise statsCwd === ROOT already and pytest === pytestLocal.
-  let pytestLocal = pytest
-  if (overlay) {
+function treeFingerprint() {
+  const hash = createHash('sha256')
+  for (const rel of listPublicFiles().filter((f) => !FINGERPRINT_SKIP.test(f)).sort()) {
     try {
-      pytestLocal = computePytestStats(ROOT)
-    } catch (err) {
-      console.warn(`⚠️   Skipping the local (unsanitized) pytest count: ${err.message}`)
-      pytestLocal = null
+      hash.update(`${rel}\0`).update(readFileSync(join(ROOT, rel))).update('\0')
+    } catch {
+      hash.update(`${rel}\0missing\0`)
     }
   }
+  return hash.digest('hex')
+}
 
-  if (overlay) rmSync(statsCwd, { recursive: true, force: true })
+function cachePath() {
+  const r = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' })
+  return r.status === 0 ? join(resolve(ROOT, r.stdout.trim()), 'gen-stats-cache.json') : null
+}
+
+function readCache(fingerprint) {
+  const file = cachePath()
+  if (!file || process.env.GEN_STATS_NO_CACHE || !existsSync(file)) return null
+  try {
+    const c = JSON.parse(readFileSync(file, 'utf8'))
+    return c.fingerprint === fingerprint ? c.counts : null
+  } catch {
+    return null
+  }
+}
+
+function writeCache(fingerprint, counts) {
+  const file = cachePath()
+  if (file) writeFileSync(file, JSON.stringify({ fingerprint, counts }))
+}
+
+function main() {
+  const overlay = hasPrivateOverlay()
+  const nodeTypes = computeNodeTypeCounts()
+  const dockerServices = computeDockerServiceCount()
+  const fingerprint = treeFingerprint()
+  const cached = readCache(fingerprint)
+  let vitest, pytest, pytestLocal
+  if (cached) {
+    console.log('ℹ️   No file changed since the last counted run: using its test counts (GEN_STATS_NO_CACHE=1 runs everything again).')
+    ;({ vitest, pytest, pytestLocal } = cached)
+  } else {
+    const statsCwd = overlay ? buildPublicOnlySnapshot() : ROOT
+    if (overlay) {
+      console.log(`ℹ️   Overlay detected (${EXTENSIONS.length} stats extension(s) loaded) — computing vitest/pytest counts from a public-only snapshot at ${statsCwd}.`)
+    }
+    vitest = computeVitestStats(statsCwd)
+
+    pytest = null
+    try {
+      pytest = computePytestStats(statsCwd)
+    } catch (err) {
+      console.warn(`⚠️   Skipping pytest-derived stats: ${err.message}`)
+    }
+
+    // An overlay's targets may document this actual working tree's own
+    // (unsanitized) full suite, not the public-repo count — only worth a
+    // second pytest run when the overlay is actually present and the numbers
+    // could differ; otherwise statsCwd === ROOT already and pytest === pytestLocal.
+    pytestLocal = pytest
+    if (overlay) {
+      try {
+        pytestLocal = computePytestStats(ROOT)
+      } catch (err) {
+        console.warn(`⚠️   Skipping the local (unsanitized) pytest count: ${err.message}`)
+        pytestLocal = null
+      }
+    }
+
+    if (overlay) rmSync(statsCwd, { recursive: true, force: true })
+    // Only a run that got every number is worth keeping: a missing pytest count must be tried again.
+    if (pytest && pytestLocal) writeCache(fingerprint, { vitest, pytest, pytestLocal })
+  }
 
   const stats = { nodeTypes, dockerServices, vitest, pytest, pytestLocal }
   const replacements = buildReplacements(stats)
