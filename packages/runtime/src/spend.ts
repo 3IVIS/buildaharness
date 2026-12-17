@@ -124,10 +124,24 @@ export interface SpendCapOptions {
  * on an error degrades to "not done", never to a wrong result.
  */
 export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () => number | undefined, { classify, cachedTypes = [] }: SpendCapOptions = {}): ILLMClient {
+  // The meter's writes are awaited before a call returns, so a total is saved by the time the caller sees the answer (a process that is
+  // stopped straight after a call does not lose that call's cost). The in-memory total, and so the cap, were always exact at once.
+  const pending = new Set<Promise<unknown>>()
+  const settled = async (): Promise<void> => {
+    while (pending.size > 0) await Promise.allSettled([...pending])
+  }
   const counted = (messages: ChatMessage[], o?: ChatOptions): ChatOptions => {
     const type = classify?.(messages)
     // a client that cannot cache the prompt ignores this
-    return { ...(type !== undefined && cachedTypes.includes(type) ? { cachePrompt: true } : {}), ...o, onUsage: (u) => { void meter.record(withEstimatedInput(u, messages), type, o?.model); o?.onUsage?.(u) } }
+    return {
+      ...(type !== undefined && cachedTypes.includes(type) ? { cachePrompt: true } : {}),
+      ...o,
+      onUsage: (u) => {
+        const write = meter.record(withEstimatedInput(u, messages), type, o?.model).catch(() => undefined).finally(() => pending.delete(write))
+        pending.add(write)
+        o?.onUsage?.(u)
+      },
+    }
   }
   return {
     // A client that cannot take tool definitions (the claude CLI) must still say so through the cap, or a caller would call it with tools.
@@ -135,14 +149,19 @@ export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () =>
     async *callChat(messages: ChatMessage[], options?: ChatOptions) {
       meter.assertWithinCap(getCap())
       yield* inner.callChat(messages, counted(messages, options))
+      await settled()
     },
     async callChatSync(messages: ChatMessage[], options?: ChatOptions) {
       meter.assertWithinCap(getCap())
-      return inner.callChatSync(messages, counted(messages, options))
+      const text = await inner.callChatSync(messages, counted(messages, options))
+      await settled()
+      return text
     },
     async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions) {
       meter.assertWithinCap(getCap())
-      return inner.callChatStructured(messages, tools, counted(messages, options))
+      const result = await inner.callChatStructured(messages, tools, counted(messages, options))
+      await settled()
+      return result
     },
   }
 }
