@@ -16,6 +16,7 @@ import { CasesPanel } from '../studio/CasesPanel'
 import { AppMapView } from './AppMapView'
 import { StepInspector, type Chosen } from './StepInspector'
 import { buildAppMap } from './app-map'
+import { whatCouldGoWrong } from '../studio/risks'
 import { studioOnly } from '../studio/mode'
 import type { MailDecisionOperation } from './design-sections'
 import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
@@ -480,7 +481,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
   const parts = useMemo(() => describeParts(cat), [cat])
   const validation = useMemo(() => validateDraft(state.draft, cat), [state.draft, cat])
   const draft = state.draft
-  const appMap = useMemo(() => buildAppMap(draft, parts), [draft, parts])
+  const appMap = useMemo(() => buildAppMap(draft, parts, whatCouldGoWrong(draft, cat)), [draft, parts, cat])
   const [chosen, setChosen] = useState<Chosen | null>(null)
   const actions = isObj(draft.actions) ? draft.actions : {}
   const selected = state.selectedAction && actions[state.selectedAction] ? state.selectedAction : null

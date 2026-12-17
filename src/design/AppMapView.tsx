@@ -6,7 +6,7 @@
 import { BOX_H, BOX_W, type AppMap, type MapBox, type MapLane, type MapMark } from './app-map'
 import type { Chosen } from './StepInspector'
 
-const MARK_CLASS: Record<MapMark['kind'], string> = { model: 'map-mark map-mark--model', approval: 'map-mark map-mark--approval', source: 'map-mark map-mark--source' }
+const MARK_CLASS: Record<MapMark['kind'], string> = { risk: 'map-mark map-mark--risk', model: 'map-mark map-mark--model', approval: 'map-mark map-mark--approval', source: 'map-mark map-mark--source' }
 
 function Arrows({ lane }: { lane: MapLane }) {
   const at = new Map(lane.boxes.map((b) => [b.id, b]))

@@ -210,3 +210,4 @@
 .studio .inspector__config dt { min-width: 120px; color: var(--st-ink2); }
 .studio .inspector__config dd { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 13px; overflow-wrap: anywhere; }
 .studio .inspector__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.studio .map-mark--risk { background: var(--st-red-tint); color: var(--st-red); }

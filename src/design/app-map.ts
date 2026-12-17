@@ -8,12 +8,15 @@
  */
 import type { Draft, Json, PartSummary } from './design-state'
 
+/** What `whatCouldGoWrong` says about one step (the fields the map uses). */
+export interface StepRiskLike { action: string; step: string; effect: string; where: string[]; unguarded: boolean; kind?: string }
+
 type Obj = { [key: string]: Json }
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 
 export type MapBoxKind = 'start' | 'step' | 'decision' | 'end'
-export type MapMarkKind = 'model' | 'approval' | 'source'
+export type MapMarkKind = 'model' | 'approval' | 'source' | 'risk'
 export interface MapMark { kind: MapMarkKind; text: string }
 
 export interface MapBox {
@@ -49,7 +52,7 @@ export interface AppMap {
 }
 
 export const BOX_W = 200
-export const BOX_H = 118
+export const BOX_H = 150
 export const GAP_X = 56
 export const GAP_Y = 24
 export const LANE_PAD = 16
@@ -67,8 +70,13 @@ function words(id: string): string {
 }
 
 /** The marks a step carries, from its part and its settings. */
-function marksOf(node: Obj, part: PartSummary | undefined, ports: Obj): MapMark[] {
+function marksOf(node: Obj, part: PartSummary | undefined, ports: Obj, risk: StepRiskLike | undefined): MapMark[] {
   const marks: MapMark[] = []
+  if (risk && (risk.effect === 'reversible' || risk.effect === 'irreversible')) {
+    const where = risk.where.length ? ` (${risk.where.join(', ')})` : ''
+    const how = risk.effect === 'irreversible' ? 'cannot be put back' : 'can be put back'
+    marks.push({ kind: 'risk', text: `Changes things${where}; ${how}${risk.unguarded ? '; nothing asks first' : ''}` })
+  }
   const config = isObj(node.config) ? node.config : {}
   if (str(config.judgement) || (part && part.modelCalls !== '0' && part.modelCalls !== '')) {
     const j = str(config.judgement)
@@ -84,7 +92,7 @@ function marksOf(node: Obj, part: PartSummary | undefined, ports: Obj): MapMark[
 }
 
 /** Lay one action's flow out; null when it has no usable nodes. */
-function laneOf(action: string, a: Obj, parts: Map<string, PartSummary>, ports: Obj, notes: string[]): MapLane | null {
+function laneOf(action: string, a: Obj, parts: Map<string, PartSummary>, ports: Obj, notes: string[], risks: StepRiskLike[]): MapLane | null {
   const flow = a.flow
   if (!isObj(flow) || !Array.isArray(flow.nodes)) return null
   const nodes = flow.nodes.filter((n): n is Obj => isObj(n) && typeof n.id === 'string' && typeof n.type === 'string')
@@ -112,7 +120,7 @@ function laneOf(action: string, a: Obj, parts: Map<string, PartSummary>, ports: 
       const c = col.get(l.from)
       if (c === undefined) continue
       if ((col.get(l.to) ?? -1) < c + 1) {
-        if (c + 1 > nodes.length) { notes.push(`The "${action}" action loops back on itself; the map shows it once, from its start.`); return finishLane(action, a, nodes, links.filter((x) => (col.get(x.to) ?? 0) > (col.get(x.from) ?? 0)), col, parts, ports) }
+        if (c + 1 > nodes.length) { notes.push(`The "${action}" action loops back on itself; the map shows it once, from its start.`); return finishLane(action, a, nodes, links.filter((x) => (col.get(x.to) ?? 0) > (col.get(x.from) ?? 0)), col, parts, ports, risks) }
         col.set(l.to, c + 1)
         changed = true
       }
@@ -120,10 +128,10 @@ function laneOf(action: string, a: Obj, parts: Map<string, PartSummary>, ports: 
     if (!changed) break
   }
   for (const n of nodes) if (!col.has(String(n.id))) { col.set(String(n.id), 0); notes.push(`In the "${action}" action, "${String(n.id)}" is not reached from the start.`) }
-  return finishLane(action, a, nodes, links, col, parts, ports)
+  return finishLane(action, a, nodes, links, col, parts, ports, risks)
 }
 
-function finishLane(action: string, a: Obj, nodes: Obj[], links: MapLink[], col: Map<string, number>, parts: Map<string, PartSummary>, ports: Obj): MapLane {
+function finishLane(action: string, a: Obj, nodes: Obj[], links: MapLink[], col: Map<string, number>, parts: Map<string, PartSummary>, ports: Obj, risks: StepRiskLike[]): MapLane {
   const rowsInCol = new Map<number, number>()
   const boxes: MapBox[] = nodes.map((n) => {
     const id = String(n.id)
@@ -137,7 +145,7 @@ function finishLane(action: string, a: Obj, nodes: Obj[], links: MapLink[], col:
     const detail = part?.description ? firstSentence(part.description) : undefined
     return {
       id, kind, title, ...(detail && kind === 'step' ? { detail } : {}),
-      marks: kind === 'step' ? marksOf(n, part, ports) : [],
+      marks: kind === 'step' ? marksOf(n, part, ports, risks.find((r) => r.action === action && r.step === id)) : [],
       col: c, row: r,
       x: LANE_PAD + c * (BOX_W + GAP_X), y: LANE_PAD + r * (BOX_H + GAP_Y),
     }
@@ -154,7 +162,7 @@ function finishLane(action: string, a: Obj, nodes: Obj[], links: MapLink[], col:
 }
 
 /** Draw a design as lanes of boxes. Never throws: what it cannot place goes in `notes`. */
-export function buildAppMap(draft: Draft, partSummaries: PartSummary[] = []): AppMap {
+export function buildAppMap(draft: Draft, partSummaries: PartSummary[] = [], risks: StepRiskLike[] = []): AppMap {
   const parts = new Map(partSummaries.map((p) => [p.id, p]))
   const identity = isObj(draft.identity) ? draft.identity : {}
   const notes: string[] = []
@@ -163,7 +171,7 @@ export function buildAppMap(draft: Draft, partSummaries: PartSummary[] = []): Ap
   const actions = isObj(draft.actions) ? draft.actions : {}
   for (const [name, a] of Object.entries(actions)) {
     if (!isObj(a)) continue
-    const lane = laneOf(name, a, parts, ports, notes)
+    const lane = laneOf(name, a, parts, ports, notes, risks)
     if (lane) lanes.push(lane)
   }
 
