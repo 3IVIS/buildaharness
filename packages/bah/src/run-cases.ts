@@ -19,3 +19,8 @@ export async function runProjectCases(project: Project, cases: readonly { name: 
     return runCases([...cases])
   })
 }
+
+/** The files the design leaves for a person to write. In a run here they are stand-ins, so a case that needs them can fail for that reason. */
+export function standInFiles(project: Project): string[] {
+  return generateProject(project.design, { cases: project.cases, target: 'browser' }).filter((f) => f.yours).map((f) => f.path)
+}

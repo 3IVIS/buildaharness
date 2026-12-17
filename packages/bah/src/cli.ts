@@ -12,7 +12,7 @@ import { packFolder, unpackFile } from './convert.js'
 import { describeProject } from './inspect.js'
 import { loadProject } from './load.js'
 import { runProjectApp } from './run-app.js'
-import { runProjectCases } from './run-cases.js'
+import { runProjectCases, standInFiles } from './run-cases.js'
 
 const USAGE = `bah <command> [project]
 
@@ -187,6 +187,10 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
   }
   const failed = results.filter((r) => !r.ok).length
   write(failed === 0 ? `All ${results.length} cases pass.\n` : `${failed} of ${results.length} cases fail.\n`)
+  if (failed > 0) {
+    const standIns = standInFiles(loaded.project)
+    if (standIns.length > 0) write(`Note: this design leaves ${standIns.join(', ')} for a person to write; here they are stand-ins, so a case that needs them can fail for that reason.\n`)
+  }
   return failed === 0 ? 0 : 1
 }
 

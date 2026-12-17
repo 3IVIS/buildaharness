@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { CasesPanel } from './CasesPanel'
-import { whyNotInThePage } from './compile'
+import { compileAndRunCases, whyNotInThePage } from './compile'
 
 vi.mock('./compile', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./compile')>()),
@@ -32,5 +32,18 @@ describe('the cases panel', () => {
     expect(screen.getAllByText('Fix the problems in the design first.').length).toBeGreaterThan(0)
     rerender(<CasesPanel design={{}} cases={[]} valid />)
     expect(screen.getByText(/came without cases/)).toBeTruthy()
+  })
+
+  it('says when files left for a person to write are stand-ins, but only when a case fails', async () => {
+    vi.mocked(compileAndRunCases).mockResolvedValueOnce({ ok: true, ms: {}, yours: ['src/chat-hooks.ts'], results: [{ name: 'a.json', ok: false, problems: ['x'] }] })
+    render(<CasesPanel design={{}} cases={cases} valid />)
+    fireEvent.click(screen.getByRole('button', { name: /^Run the cases/ }))
+    await waitFor(() => expect(screen.getByText(/leaves src\/chat-hooks.ts for a person to write/)).toBeTruthy())
+    cleanup()
+    vi.mocked(compileAndRunCases).mockResolvedValueOnce({ ok: true, ms: {}, yours: ['src/chat-hooks.ts'], results: [{ name: 'a.json', ok: true, problems: [] }] })
+    render(<CasesPanel design={{}} cases={cases} valid />)
+    fireEvent.click(screen.getByRole('button', { name: /^Run the cases/ }))
+    await waitFor(() => expect(screen.getByText(/^All 1 cases pass\./)).toBeTruthy())
+    expect(screen.queryByText(/for a person to write/)).toBeNull()
   })
 })

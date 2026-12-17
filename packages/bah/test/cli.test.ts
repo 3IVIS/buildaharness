@@ -105,4 +105,26 @@ describe.skipIf(!existsSync(DESIGN))('bah', () => {
       await rm(dir, { recursive: true, force: true })
     }
   }, 60_000)
+
+  it('runs the cases of a chat app, and says when a case may fail only because files left for a person are stand-ins', async () => {
+    const dir = join(REPO, 'packages/app-generator/examples/ticket-desk')
+    if (!existsSync(join(dir, 'design/ticket-desk.app.json'))) return
+    const { readdirSync } = await import('node:fs')
+    const tmp = await mkdtemp(join(tmpdir(), 'bah-chat-'))
+    try {
+      const design = JSON.parse(readFileSync(join(dir, 'design/ticket-desk.app.json'), 'utf8'))
+      const cases = readdirSync(join(dir, 'cases')).sort().map((name) => ({ name, text: readFileSync(join(dir, 'cases', name), 'utf8') }))
+      const packed = packProject(projectFromDesign(design, { cases }))
+      if (!packed.ok) throw new Error(JSON.stringify(packed.issues))
+      const file = join(tmp, 'ticket-desk.bah')
+      await writeFile(file, packed.bytes)
+      const r = await run('test', file)
+      // its own tests supply the hand-written hooks; here they are stand-ins, so the case that needs them fails and the note says why
+      expect(r.out).toContain('cases fail')
+      expect(r.out).toContain('src/chat-hooks.ts for a person to write')
+      expect(r.code).toBe(1)
+    } finally {
+      await rm(tmp, { recursive: true, force: true })
+    }
+  }, 120_000)
 })

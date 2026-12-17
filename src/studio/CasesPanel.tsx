@@ -27,6 +27,7 @@ export function CasesPanel({ design, cases, valid, onAdd, makeClient }: { design
       {outcome?.ok && (
         <>
           <p role="status">{failed === 0 ? `All ${outcome.results.length} cases pass.` : `${failed} of ${outcome.results.length} cases fail.`} <small>({outcome.ms.bundle ?? 0} ms to compile)</small></p>
+          {failed > 0 && (outcome.yours?.length ?? 0) > 0 && <p className="ds-muted">This design leaves {outcome.yours!.join(', ')} for a person to write; here they are stand-ins, so a case that needs them can fail for that reason.</p>}
           <ul className="ds-list">{outcome.results.map((r) => <li key={r.name}>{r.ok ? 'passes' : 'fails'}: {r.name}{r.problems.map((p) => <div key={p}><small>{p}</small></div>)}</li>)}</ul>
         </>
       )}

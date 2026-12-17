@@ -47,7 +47,7 @@ A browser-first way to **build** a small AI app from parts that are safe by defa
 
 - **Not hands-on in Safari**, and no other provider (OpenAI, OpenRouter, DeepSeek) has been tried live; cost per proposal is not measured.
 - **`bah` is not installable** yet (no installer, no update check, no desktop shell, no OS keychain: it reads keys from the environment).
-- **Chat apps' cases run (in the tab, `bah test`, `bah measure`) but you cannot talk to a chat app in the Studio**: it has no chat view yet, so the chat examples are not templates.
+- **Chat apps' cases run (in the tab, `bah test`, `bah measure`) but you cannot talk to a chat app in the Studio**: it has no chat view yet, so the chat examples are not templates. A design that leaves files for a person to write (a chat app's hooks, a custom step) is run with stand-ins for them; when a case fails, the Studio and `bah test` say that the stand-ins may be the reason (the ticket-desk example is such a design).
 - **Hand-written steps are not run in the tab.** The sandbox is a guard, not a proof of containment.
 - **The gateway** has been tried with one agent and one tool server set up by its author; spend control there is an estimate you give per tool, not the agent's real cost.
 - **No accounts, sharing, sync or hosted runs.** The Studio stays account-free for now.
