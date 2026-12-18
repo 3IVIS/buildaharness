@@ -269,6 +269,20 @@ describe('the inspector', () => {
     expect(sent).toEqual([{ type: 'setStepConfig', action: 'check', nodeId: 'sort', key: 'judgement', value: 'urgent_or_not' }])
   })
 
+  it('says where each input of a step comes from, and connects it to another key of the flow\'s state through the same action', () => {
+    const sent: unknown[] = []
+    const inputs = [{ key: 'items', required: true, current: 'documents', options: ['documents', 'skipped'] }, { key: 'again', required: false, current: '', options: [] }]
+    render(<StepInspector map={map} chosen={{ action: 'check', boxId: 'sort' }} nodeOf={nodeOf} send={(a) => sent.push(a)} onClose={() => {}} inputs={inputs} />)
+    const items = screen.getByLabelText('Input: items') as HTMLSelectElement
+    expect(items.value).toBe('documents')
+    expect(screen.getByText('items (needed)')).toBeTruthy()
+    fireEvent.change(items, { target: { value: 'skipped' } })
+    expect(sent).toEqual([{ type: 'wireInput', action: 'check', nodeId: 'sort', key: 'items', stateKey: 'skipped' }])
+    expect((screen.getByLabelText('Input: again') as HTMLSelectElement).options[0]!.textContent).toBe('not connected')
+    fireEvent.change(items, { target: { value: '' } })
+    expect(sent[1]).toEqual({ type: 'wireInput', action: 'check', nodeId: 'sort', key: 'items', stateKey: undefined })
+  })
+
   it('moves or removes a step through the same actions as the form, and offers nothing to do to the start', () => {
     const sent: unknown[] = []
     render(<StepInspector map={map} chosen={{ action: 'check', boxId: 'sort' }} nodeOf={nodeOf} send={(a) => sent.push(a)} onClose={() => sent.push('closed')} />)

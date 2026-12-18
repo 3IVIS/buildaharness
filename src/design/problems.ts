@@ -34,7 +34,7 @@ export function explainProblems(issues: readonly DesignIssue[], draft: unknown, 
     const base = { action, ...(nodeId ? { nodeId } : {}), where, issue }
     const setting = /^config\.(.+)$/.exec(rest)
     if (setting) return { ...base, headline: `It needs a setting: ${setting[1]}.`, next: nodeId ? 'Open the step and choose it.' : 'Choose it in Settings.' }
-    if (rest === 'input_map') return { ...base, headline: 'Something this step needs is not connected to anything.', next: 'Put a step that provides it before this one, or open the step to see what it needs.' }
+    if (rest === 'input_map') return { ...base, headline: 'Something this step needs is not connected to anything.', next: nodeId ? 'Open the step and choose where each input comes from.' : 'Put a step that provides it before this one.' }
     return { ...base, headline: issue.message }
   })
 }

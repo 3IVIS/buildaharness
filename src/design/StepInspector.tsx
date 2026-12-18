@@ -15,13 +15,17 @@ export type { Chosen }
 
 /** A setting of the chosen step that a person can change here: a choice from the design (`options`) or free text (no options). */
 export interface InspectorField { key: string; noun: string; current: string; options?: string[]; optional: boolean }
+/** One input a step takes from the flow: where it comes from now, and the state keys it could come from. */
+export interface InspectorInput { key: string; required: boolean; current: string; options: string[] }
 
 export function findBox(map: AppMap, chosen: Chosen | null): MapBox | null {
   if (!chosen) return null
   return map.lanes.find((l) => l.action === chosen.action)?.boxes.find((b) => b.id === chosen.boxId) ?? null
 }
 
-export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [], ownClose = true }: {
+export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [], inputs = [], ownClose = true }: {
+  /** The inputs the step takes from the flow, to say where each comes from. */
+  inputs?: InspectorInput[]
   /** False when the inspector is inside a popup that has its own Close. */
   ownClose?: boolean
   /** The settings of this step that can be changed here; the others are shown, not editable. */
@@ -87,6 +91,25 @@ export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [],
                 </div>
               )
             })}
+          </dl>
+        </>
+      )}
+      {inputs.length > 0 && (
+        <>
+          <h4>It takes</h4>
+          <dl className="inspector__config">
+            {inputs.map((i) => (
+              <div key={i.key}>
+                <dt><label htmlFor={`input-${i.key}`}>{i.key}{i.required ? ' (needed)' : ''}</label></dt>
+                <dd>
+                  <select id={`input-${i.key}`} aria-label={`Input: ${i.key}`} value={i.current} onChange={(e) => send({ type: 'wireInput', action: chosen.action, nodeId: box.id, key: i.key, stateKey: e.target.value === '' ? undefined : e.target.value })}>
+                    <option value="">{i.required ? 'choose where it comes from' : 'not connected'}</option>
+                    {i.current !== '' && !i.options.includes(i.current) && <option>{i.current}</option>}
+                    {i.options.map((o) => <option key={o}>{o}</option>)}
+                  </select>
+                </dd>
+              </div>
+            ))}
           </dl>
         </>
       )}

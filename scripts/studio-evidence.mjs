@@ -207,7 +207,11 @@ await settingsDialog.getByRole('button', { name: 'Close' }).click()
   await checkDialog.getByRole('button', { name: 'Open this step' }).first().click()
   await page.getByRole('dialog', { name: 'Step' }).getByLabel('Setting: judgement').waitFor()
   check(true, 'C12: "Open this step" opens that step\'s settings, where the missing setting can be chosen')
-  await page.getByRole('dialog', { name: 'Step' }).getByRole('button', { name: 'Close' }).click()
+  const stepDialog = page.getByRole('dialog', { name: 'Step' })
+  check((await stepDialog.getByLabel('Input: items').inputValue()) === 'documents', 'C13: a step added from the palette is already wired: its input comes from the documents listed before it, and the step popup says so')
+  await stepDialog.getByLabel('Setting: judgement').selectOption('needs_action')
+  await stepDialog.getByRole('button', { name: 'Close' }).click()
+  check((await bar.getByRole('button', { name: /^Check/ }).getAttribute('aria-label')) === 'Check: no problems', 'C13: choosing the missing setting finishes the step: an app built on the canvas passes the checker, with no problems left')
 }
 // a keyboard user keeps their place: closing a panel puts focus back on the link that opened it
 await menuItem('Describe an app in words…')
