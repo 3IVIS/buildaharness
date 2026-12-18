@@ -67,6 +67,12 @@ check((await page.getByRole('region', { name: 'App map' }).locator('.map-box').c
 check((await page.getByRole('link', { name: 'Describe an app in words' }).getAttribute('href')) === '#build', 'one link takes you from the first page to describing an app in words')
 check((await page.getByRole('link', { name: 'Canvas', exact: true }).getAttribute('href')) === '#canvas', 'the first page links to the Canvas, one click away')
 check((await page.getByRole('link', { name: /^Open Document Intelligence/ }).count()) === 1, 'the first page offers the ready-made apps in a slim strip, each with an Open link')
+// a keyboard user keeps their place: closing a panel puts focus back on the link that opened it
+await page.getByRole('link', { name: 'Describe an app in words' }).click()
+await page.getByRole('dialog', { name: 'Describe an app' }).waitFor()
+await page.getByRole('dialog', { name: 'Describe an app' }).getByRole('link', { name: 'Close' }).click()
+await page.getByRole('dialog', { name: 'Describe an app' }).waitFor({ state: 'detached' })
+check((await page.evaluate(() => document.activeElement?.textContent)) === 'Describe an app in words', 'closing a panel returns focus to the link that opened it')
 await page.screenshot({ path: join(shots, 'studio-start.png'), fullPage: true })
 await page.getByRole('link', { name: 'Import', exact: true }).click()
 await page.getByRole('heading', { name: 'Put limits in front of an agent you already use' }).waitFor()
