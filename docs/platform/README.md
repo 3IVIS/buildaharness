@@ -4,6 +4,8 @@ A browser-first way to **build** a small AI app from parts that are safe by defa
 
 ## What you can do today
 
+**One workspace.** The Studio opens on the app itself, drawn as a map, with the parts and the checks around it. Describing an app, comparing versions, importing an agent, reading an audit file, drawing a flow on the canvas and running a ready-made app each open as a panel over that workspace (with a Close link and Escape), so the design is still there behind them. The addresses named below (`#build`, `#compare`, `#import`, `#audit`, `#canvas`, `#run`) open the workspace with that panel showing, so every one of them can still be bookmarked or linked. Running an app keeps going when its panel is closed. The less common parts of a design (features, tools, folders, records and the rest) sit behind one "Advanced" heading in the design form.
+
 ### Build
 
 | You want to | Where | Notes |
