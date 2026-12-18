@@ -51,9 +51,9 @@ export function StudioNav({ current }: { current: StudioView }) {
   )
 }
 
-/** The second row under Design: the form, the canvas, the comparison. */
+/** The second row under Design (and on the first page, so the canvas is one click away): the form, the canvas, the comparison. */
 function DesignNav({ current }: { current: StudioView }) {
-  if (BELONGS_TO[current] !== 'design' && current !== 'design') return null
+  if (BELONGS_TO[current] !== 'design' && current !== 'design' && current !== 'start') return null
   return (
     <nav className="studio-subnav" aria-label="Design">
       {DESIGN_PARTS.map((v) => (
