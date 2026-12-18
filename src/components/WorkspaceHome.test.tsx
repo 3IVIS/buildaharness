@@ -16,4 +16,12 @@ describe('the first page', () => {
     render(<WorkspaceHome />)
     expect(screen.queryByRole('heading', { name: 'What do you want to do?' })).toBeNull()
   })
+
+  it('makes the workspace inert while a panel is open, and not otherwise', () => {
+    const { container, rerender } = render(<WorkspaceHome />)
+    expect(container.querySelector('.workspace-behind')?.hasAttribute('inert')).toBe(false)
+    rerender(<WorkspaceHome panel={<p>panel</p>} />)
+    expect(container.querySelector('.workspace-behind')?.hasAttribute('inert')).toBe(true)
+    expect(container.querySelector('.workspace-behind')?.contains(screen.getByText('panel'))).toBe(false)
+  })
 })

@@ -306,3 +306,6 @@
 
 .ds-advanced { border-top: 1px solid var(--st-line); margin-top: 12px; padding-top: 8px; }
 .ds-advanced > summary { cursor: pointer; font-weight: 600; padding: 6px 0; color: var(--st-ink2); }
+
+/* the wrapper adds no box: the strip and the design lay out as before */
+.workspace-behind { display: contents; }
