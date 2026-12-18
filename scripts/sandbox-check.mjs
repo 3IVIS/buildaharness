@@ -10,7 +10,11 @@ const ROOT = resolve(import.meta.dirname, '..')
 const built = await build({ entryPoints: [resolve(ROOT, 'src/studio/sandbox.ts')], bundle: true, format: 'iife', globalName: 'sandbox', write: false, platform: 'browser', logLevel: 'silent' })
 const script = built.outputFiles[0].text
 
+/** Requests that reached the server for the secret; hostile code that got out would add to this. */
+let secretHits = 0
 const server = createServer((req, res) => {
+  if (req.url === '/secret.js') { secretHits++; return res.writeHead(200, { 'content-type': 'text/javascript', 'access-control-allow-origin': '*' }).end('export default 1') }
+  if (req.url === '/secret') secretHits++
   if (req.url === '/sandbox.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(script)
   if (req.url === '/secret') return res.writeHead(200, { 'content-type': 'text/plain' }).end('server-secret')
   return res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>sandbox</title><script src="/sandbox.js"></script>')
@@ -40,6 +44,18 @@ console.log(`browser: ${engine}`)
 {
   const r = await run(`export async function runCases() { try { new XMLHttpRequest().open('GET', '/secret'); return [{ name: 'xhr', ok: false, problems: ['XMLHttpRequest worked'] }] } catch (e) { return [{ name: 'xhr', ok: true, problems: [] }] } }`, 10000)
   check(r.ok && r.value[0].ok, 'XMLHttpRequest and WebSocket are refused inside the worker')
+}
+{
+  // a worker started from inside the worker is a fresh scope: the refusals set in the first one do not reach it
+  const before = secretHits
+  const r = await run(`export async function runCases() { const origin = self.location.origin; const src = 'fetch(' + JSON.stringify(origin + '/secret') + ').catch(() => {})'; try { const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); await new Promise((res) => setTimeout(res, 800)); w.terminate() } catch (e) {} return [{ name: 'nested', ok: true, problems: [] }] }`, 10000)
+  check(r.ok && secretHits === before, 'a worker started from inside the sandbox cannot reach the network')
+}
+{
+  // a dynamic import of an address is a network request that no override of fetch can stop
+  const before = secretHits
+  const r = await run(`export async function runCases() { try { await import(self.location.origin + '/secret.js') } catch (e) {} return [{ name: 'import', ok: true, problems: [] }] }`, 10000)
+  check(r.ok && secretHits === before, 'a dynamic import of an address cannot reach the network')
 }
 {
   const t0 = Date.now()
