@@ -5,7 +5,7 @@ import type { PartSummary } from '../../design/design-state'
 
 afterEach(cleanup)
 
-const part = (id: string, ops: string[]): PartSummary => ({ id, description: `${id} does a thing`, role: 'node', modelCalls: '0', approval: 'none', support: [], stepOperations: ops, isDecision: false }) as PartSummary
+const part = (id: string, ops: string[]): PartSummary => ({ id, description: `${id} does a thing`, role: 'step', modelCalls: '0', approval: 'none', support: [], stepOperations: ops, isDecision: false })
 const parts = [part('parts.documents', ['listDocuments']), part('parts.judge_batch', ['judgeBatch']), part('parts.activity_log', [])]
 
 describe('PartsPalette', () => {
