@@ -23,7 +23,7 @@ import type { MailDecisionOperation } from './design-sections'
 import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
 
 import { CommandsSection, GoalsSection, LoopsSection, MailDecisionEditor, MemorySection, PlansSection, TurnSection, isMailOperation } from './SectionEditors'
-import { AddByName, Choice, Editable, FeaturePicker, OptionalChoice, strings } from './controls'
+import { AddByName, Choice, Disclosure, Editable, FeaturePicker, OptionalChoice, strings } from './controls'
 
 const catalogue = partsFile as unknown as PartCatalogue
 
@@ -41,13 +41,9 @@ function SchemaProperties({ value, path }: { value: { [k: string]: Json }; path:
   return (
     <div className="ds-nest">
       {Object.entries(value).map(([name, v]) => (
-        <details key={name}>
-          <summary>
-            {name} <span className="ds-muted">{isObj(v) ? String(v.type ?? '') : ''}</span>
-            <button className="btn btn--icon" aria-label={`Remove property ${path.join('.')}.${name}`} onClick={() => ctx.send({ type: 'remove', path: [...path, name] })}>×</button>
-          </summary>
+        <Disclosure key={name} summary={<>{name} <span className="ds-muted">{isObj(v) ? String(v.type ?? '') : ''}</span></>} removeLabel={`Remove property ${path.join('.')}.${name}`} onRemove={() => ctx.send({ type: 'remove', path: [...path, name] })}>
           {isObj(v) && <Fields value={v} path={[...path, name]} />}
-        </details>
+        </Disclosure>
       ))}
       <AddByName placeholder={`New property of ${path[path.length - 2] ?? 'schema'}`} state={ctx.state} onAdd={ctx.send} make={(name) => ({ type: 'addProperty', path, name })} />
     </div>
@@ -77,13 +73,9 @@ function Fields({ value, path }: { value: { [k: string]: Json }; path: (string |
               </div>
               <div className="ds-nest">
                 {v.map((item, i) => (
-                  <details key={i}>
-                    <summary>
-                      {key} {i + 1}
-                      <button className="btn btn--icon" aria-label={`Remove ${label}.${i}`} onClick={() => send({ type: 'remove', path: [...at, i] })}>×</button>
-                    </summary>
+                  <Disclosure key={i} summary={`${key} ${i + 1}`} removeLabel={`Remove ${label}.${i}`} onRemove={() => send({ type: 'remove', path: [...at, i] })}>
                     {isObj(item) ? <Fields value={item} path={[...at, i]} /> : <Editable label={`${label}.${i}`} value={item} onCommit={(n) => change([...at, i], n)} />}
-                  </details>
+                  </Disclosure>
                 ))}
               </div>
             </div>
@@ -564,11 +556,7 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
       <section className="ds-block" aria-label={title}>
         <h3>{title}</h3>
         {isObj(value) && Object.entries(value).map(([name, v]) => (
-          <details key={name} open={issuesUnder(validation.issues, `${key}.${name}`).length > 0}>
-            <summary>
-              {name}
-              <button className="btn btn--icon" aria-label={`Remove ${name}`} onClick={() => dispatch(key === 'tools' ? { type: 'removeTool', name } : key === 'custom_actions' ? { type: 'removeCustomAction', name } : { type: 'remove', path: [key, name] })}>×</button>
-            </summary>
+          <Disclosure key={name} summary={name} open={issuesUnder(validation.issues, `${key}.${name}`).length > 0} removeLabel={`Remove ${name}`} onRemove={() => dispatch(key === 'tools' ? { type: 'removeTool', name } : key === 'custom_actions' ? { type: 'removeCustomAction', name } : { type: 'remove', path: [key, name] })}>
             {isObj(v) && key === 'decisions' && typeof v.part === 'string' && (
               <p className="ds-muted">Approval kind of {v.part.split('@')[0]}: {partApproval(cat, v.part) ?? 'unknown part'}; this decision needs {String(v.needs)}.</p>
             )}
@@ -577,7 +565,7 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
               : isObj(v) && key === 'tools' ? <ToolEditor name={name} tool={v} />
               : isObj(v) && key === 'custom_actions' ? <CustomActionEditor name={name} value={v} />
               : isObj(v) && <Fields value={v} path={[key, name]} />}
-          </details>
+          </Disclosure>
         ))}
         <AddByName placeholder={placeholder} state={state} onAdd={send} make={make} />
         {extra}
@@ -676,13 +664,9 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
             <section className="ds-block" aria-label="Features">
               <h3>Features</h3>
               {featureEntries.map((f) => (
-                <details key={String(f.id)}>
-                  <summary>
-                    {String(f.id)} <span className="ds-muted">{String(f.kind)}</span>
-                    <button className="btn btn--icon" aria-label={`Remove feature ${String(f.id)}`} onClick={() => send({ type: 'removeFeature', id: String(f.id) })}>×</button>
-                  </summary>
+                <Disclosure key={String(f.id)} summary={<>{String(f.id)} <span className="ds-muted">{String(f.kind)}</span></>} removeLabel={`Remove feature ${String(f.id)}`} onRemove={() => send({ type: 'removeFeature', id: String(f.id) })}>
                   <FeatureEditor feature={f} />
-                </details>
+                </Disclosure>
               ))}
               <AddByName placeholder="New feature id" state={state} onAdd={send} make={(id) => ({ type: 'addFeature', id, kind: featureKind })} />
               <select aria-label="Feature kind" value={featureKind} onChange={(e) => setFeatureKind(e.target.value as FeatureKind)}>

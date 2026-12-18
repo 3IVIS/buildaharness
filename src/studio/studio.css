@@ -316,3 +316,8 @@
 @media (max-width: 700px) { .side-panel--wide { width: 100%; } }
 .side-panel--wide .side-panel__bar { position: absolute; top: 0.5rem; right: 0.75rem; padding: 0; background: none; }
 .side-panel--wide .canvas-studio__bar { padding-right: 6rem; }
+
+/* a disclosure with its remove icon beside it, not inside its summary */
+.ds-disclosure { position: relative; }
+.ds-disclosure > details { margin: 12px 0; }
+.ds-disclosure__remove { position: absolute; top: 8px; right: 10px; }

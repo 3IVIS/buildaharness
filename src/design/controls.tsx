@@ -1,4 +1,5 @@
 /** Small controls shared by the design surface and its section editors. */
+import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { explainRefusal } from './design-state'
 import type { DesignAction, DesignState, Json } from './design-state'
@@ -48,6 +49,16 @@ export function Choice({ value, options, label, onPick }: { value: Json | undefi
       {current === '' && <option value="">choose</option>}
       {all.map((o) => <option key={o}>{o}</option>)}
     </select>
+  )
+}
+
+/** A disclosure with a remove icon beside it. The icon is not inside the summary: a control inside a summary is a control inside a control, which a screen reader cannot reach. */
+export function Disclosure({ summary, removeLabel, onRemove, open, children }: { summary: React.ReactNode; removeLabel: string; onRemove: () => void; open?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="ds-disclosure">
+      <details {...(open !== undefined ? { open } : {})}><summary>{summary}</summary>{children}</details>
+      <button className="btn btn--icon ds-disclosure__remove" aria-label={removeLabel} onClick={onRemove}>×</button>
+    </div>
   )
 }
 
