@@ -236,7 +236,7 @@ export function stepConfigKeys(part: CataloguePart, operation: string): Record<s
 // ---------------------------------------------------------------------------
 
 export type DesignAction =
-  | { type: 'load'; draft: Draft }
+  | { type: 'load'; draft: Draft; /** True when the draft is a change not yet saved (a change asked for in words, or put back). */ dirty?: boolean }
   | { type: 'new' }
   | { type: 'set'; path: (string | number)[]; value: Json }
   | { type: 'remove'; path: (string | number)[] }
@@ -491,7 +491,7 @@ const uniqueId = (taken: Set<string>, base: string): string => {
 export function designReducer(state: DesignState, action: DesignAction): DesignState {
   switch (action.type) {
     case 'load':
-      return initialState(action.draft)
+      return action.dirty ? { ...initialState(action.draft), dirty: true } : initialState(action.draft)
     case 'new':
       return { ...initialState(starterDraft()), dirty: true }
     case 'selectAction':

@@ -13,6 +13,7 @@ import {
 } from './design-state'
 import { takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
+import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from './AppMapView'
 import { StepInspector, type Chosen, type InspectorField } from './StepInspector'
 import { buildAppMap } from './app-map'
@@ -483,6 +484,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
   const draft = state.draft
   const appMap = useMemo(() => buildAppMap(draft, parts, whatCouldGoWrong(draft, cat)), [draft, parts, cat])
   const [chosen, setChosen] = useState<Chosen | null>(null)
+  /** The design as it was before the last change asked for in words, so it can be put back. */
+  const [before, setBefore] = useState<Draft | null>(null)
   const inspectorFields = useMemo((): InspectorField[] => {
     if (!chosen) return []
     const act = isObj(draft.actions) ? draft.actions[chosen.action] : undefined
@@ -710,6 +713,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
             ))}
           </ul>
           <CasesPanel design={draft} cases={cases} valid={validation.ok} onFailures={(byAction) => setFailing({ for: draft, byAction })} onAdd={(added) => setCases((c) => [...c, ...added])} />
+          <AskForChange design={draft} onApply={(next) => { setBefore(draft); dispatch({ type: 'load', draft: next as Draft, dirty: true }) }} />
+          {before && <p role="status">The design was changed. <button className="btn btn--secondary" onClick={() => { dispatch({ type: 'load', draft: before, dirty: true }); setBefore(null) }}>Put the previous design back</button></p>}
         </aside>
       </div>
     </div>
