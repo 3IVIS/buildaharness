@@ -229,3 +229,5 @@
 .studio .key-entry { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .studio .key-entry label { margin: 6px 0; }
 .studio .key-entry--held { align-items: center; }
+.studio .map-box--static { cursor: default; }
+.studio div.map-lane__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 16px 0; }

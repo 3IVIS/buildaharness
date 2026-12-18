@@ -4,14 +4,14 @@
  * design actions as the form below, so the map and the form never disagree.
  */
 import { useEffect, useRef } from 'react'
-import type { AppMap, MapBox } from './app-map'
+import type { AppMap, Chosen, MapBox } from '../studio/app-map'
 import type { DesignAction, Json } from './design-state'
 
 
 const isObj = (v: Json | undefined): v is { [k: string]: Json } => typeof v === 'object' && v !== null && !Array.isArray(v)
 const show = (v: Json): string => (typeof v === 'string' ? v : JSON.stringify(v))
 
-export interface Chosen { action: string; boxId: string }
+export type { Chosen }
 
 /** A setting of the chosen step that a person can change here: a choice from the design (`options`) or free text (no options). */
 export interface InspectorField { key: string; noun: string; current: string; options?: string[]; optional: boolean }

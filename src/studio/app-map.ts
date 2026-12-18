@@ -1,12 +1,20 @@
 /**
  * The app map: a design drawn as boxes and connections. Pure functions, no React, no DOM, no node:*.
  *
- * Share or keep (2026-12-18): KEPT in the canvas app (src/design), beside flow-tree.ts and design-state.ts. It only reads a design
+ * Share or keep (2026-12-18): in src/studio so the Build screen and the design view both draw it (src/design may import src/studio, not the
+ * other way round). It only reads a design
  * and the parts catalogue summaries; nothing here edits a design. Each action becomes a lane: the start, its steps, its
  * yes/no decisions and its end, laid out left to right by how far a box is from the start. A box says in words what it does and
  * carries marks where a control acts: it asks a model, it waits for a person's approval, it reads a folder or other source.
  */
-import type { Draft, Json, PartSummary } from './design-state'
+/** A design is plain JSON; the map reads it as such and takes no type from the design view. */
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
+type Draft = { [key: string]: Json }
+/** What the map needs to know of a part (the design view's `PartSummary` has these and more). */
+export interface PartSummary { id: string; description: string; modelCalls: string; approval: string }
+
+/** The box a person has chosen on the map. */
+export interface Chosen { action: string; boxId: string }
 
 /** What `whatCouldGoWrong` says about one step (the fields the map uses). */
 export interface StepRiskLike { action: string; step: string; effect: string; where: string[]; unguarded: boolean; kind?: string }
@@ -52,7 +60,7 @@ export interface AppMap {
 }
 
 export const BOX_W = 200
-export const BOX_H = 150
+export const BOX_H = 180
 export const GAP_X = 56
 export const GAP_Y = 24
 export const LANE_PAD = 16

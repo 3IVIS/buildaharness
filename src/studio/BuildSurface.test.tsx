@@ -32,6 +32,16 @@ describe('Describe an app', () => {
     expect(JSON.parse(sessionStorage.getItem(DESIGN_HANDOFF_KEY)!).identity.id).toBe((toyDesign() as { identity: { id: string } }).identity.id)
   })
 
+  it('draws the draft as a map, read only, with the steps in order', async () => {
+    render(<BuildSurface makeClient={() => scriptedModel(inOrder([JSON.stringify(toyDesign())]))} />)
+    ask('sort my documents')
+    await waitFor(() => expect(screen.getByLabelText('The draft as a map')).toBeTruthy(), { timeout: 5000 })
+    const map = screen.getByLabelText('The draft as a map')
+    expect(map.querySelector('[aria-label="App map"]')).toBeTruthy()
+    expect(map.querySelectorAll('.map-box').length).toBeGreaterThan(2)
+    expect(map.querySelectorAll('[role="button"]').length).toBe(0)
+  })
+
   it('lists what the model left out next to the proposal', async () => {
     render(<BuildSurface makeClient={() => scriptedModel(inOrder([JSON.stringify({ design: toyDesign(), leftOut: ['Writing a file for each note'] })]))} />)
     ask('sort my documents')

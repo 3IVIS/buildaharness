@@ -224,6 +224,8 @@ await page.getByLabel('What should it do?').fill('sort my documents and ask befo
 await page.getByRole('button', { name: 'Draft a design' }).click()
 await page.getByRole('region', { name: 'Proposed design' }).waitFor({ timeout: 30000 })
 check((await text()).includes('It asks you first') && (await text()).includes('passed the design check'), 'describe an app: a draft passes the design check and says in plain words what it asks first')
+check((await page.getByLabel('The draft as a map').locator('.map-box').count()) > 2 && (await page.getByLabel('The draft as a map').getByRole('button').count()) === 0, 'describe an app: the draft is also drawn as a map (read only)')
+await page.screenshot({ path: join(shots, 'studio-build-map.png'), fullPage: true })
 await page.getByRole('button', { name: /Open in the design view/ }).click()
 await page.waitForFunction(() => window.location.hash === '#design')
 await page.getByText('doc-triage').first().waitFor()

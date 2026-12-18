@@ -11,6 +11,9 @@ import { appManifest, describeSafetyLevel, DEFAULT_SAFETY_LEVEL, planSafetyLevel
 import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
 import { KeyEntry } from './KeyEntry'
+import { AppMapView } from './AppMapView'
+import { buildAppMap, type PartSummary } from './app-map'
+import { whatCouldGoWrong } from './risks'
 import { explainModelFailure } from './model-failure'
 import { shippedTemplates } from './templates'
 
@@ -19,6 +22,9 @@ export const exampleDesign = (): unknown => {
   const all = shippedTemplates().filter((t) => t.project)
   return (all.find((t) => t.id === 'note-check') ?? all[0])?.project?.design
 }
+
+/** The parts catalogue, reduced to what the map needs to describe a step. */
+const partSummaries = (): PartSummary[] => (partsFile as unknown as { parts: { id: string; description?: string; modelCalls?: string; approval?: string }[] }).parts.map((p) => ({ id: p.id, description: p.description ?? '', modelCalls: p.modelCalls ?? '0', approval: p.approval ?? 'none' }))
 
 export const BACKENDS = ['anthropic', 'openai', 'openrouter', 'deepseek'] as const
 export type Backend = (typeof BACKENDS)[number]
@@ -49,6 +55,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
   const plan = result?.ok ? planSafetyLevel(result.design, level) : undefined
   const described = describeSafetyLevel(level)
   const summary = result?.ok ? plainSummary(appManifest(result.design, partsFile as never)) : undefined
+  const drawn = useMemo(() => (result?.ok ? buildAppMap(result.design as never, partSummaries(), whatCouldGoWrong(result.design, partsFile as never)) : undefined), [result])
   return (
     <main className="run" aria-label="Describe an app">
       <h1>Describe an app</h1>
@@ -79,6 +86,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
         <section aria-label="Proposed design">
           <h2>Proposed: {result.design.identity.name}</h2>
           <p className="run-note">It passed the design check{result.attempts > 1 ? ` after ${result.attempts} tries` : ' first time'}. Whether it is what you meant is for you to judge.</p>
+          {drawn && <div aria-label="The draft as a map"><AppMapView map={drawn} /></div>}
           {result.leftOut.length > 0 && <><h3>Left out, because the parts cannot do it</h3><ul>{result.leftOut.map((l) => <li key={l}>{l}</li>)}</ul></>}
           <h3>It can</h3><ul>{summary.canDo.map((l) => <li key={l}>{l}</li>)}</ul>
           {summary.asksFirst.length > 0 && <><h3>It asks you first</h3><ul>{summary.asksFirst.map((l) => <li key={l}>{l}</li>)}</ul></>}
