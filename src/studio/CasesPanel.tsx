@@ -5,16 +5,17 @@
 import { useState } from 'react'
 import { compileAndRunCases, whyNotInThePage, type CompileOutcome } from './compile'
 import { SuggestCases } from './SuggestCases'
+import { failuresByAction } from './case-actions'
 import type { ILLMClient } from '@buildaharness/runtime'
 import type { Backend } from './BuildSurface'
 
-export function CasesPanel({ design, cases, valid, onAdd, makeClient }: { design: unknown; cases: { name: string; text: string }[]; valid: boolean; onAdd?: (added: { name: string; text: string }[]) => void; makeClient?: (backend: Backend, key: string) => ILLMClient }) {
+export function CasesPanel({ design, cases, valid, onAdd, makeClient, onFailures }: { design: unknown; cases: { name: string; text: string }[]; valid: boolean; onAdd?: (added: { name: string; text: string }[]) => void; makeClient?: (backend: Backend, key: string) => ILLMClient; /** Told after each run which actions have failing cases (empty when all pass). */ onFailures?: (byAction: Record<string, string[]>) => void }) {
   const [outcome, setOutcome] = useState<CompileOutcome | undefined>()
   const [running, setRunning] = useState(false)
   const blocked = !valid ? 'Fix the problems in the design first.' : cases.length === 0 ? 'This design came without cases. Open it from a template or a project that has cases.' : whyNotInThePage(design)
   const run = (): void => {
     setRunning(true)
-    compileAndRunCases(design, cases).then(setOutcome).finally(() => setRunning(false))
+    compileAndRunCases(design, cases).then((o) => { setOutcome(o); onFailures?.(o.ok ? failuresByAction(cases, o.results) : {}) }).finally(() => setRunning(false))
   }
   const failed = outcome?.ok ? outcome.results.filter((r) => !r.ok).length : 0
   return (

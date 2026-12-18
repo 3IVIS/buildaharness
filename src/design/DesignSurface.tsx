@@ -483,6 +483,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
   const draft = state.draft
   const appMap = useMemo(() => buildAppMap(draft, parts, whatCouldGoWrong(draft, cat)), [draft, parts, cat])
   const [chosen, setChosen] = useState<Chosen | null>(null)
+  /** Failing cases by action from the last run; dropped when the design changes, because they no longer describe it. */
+  const [failing, setFailing] = useState<{ for: Draft; byAction: Record<string, string[]> } | null>(null)
   const actions = isObj(draft.actions) ? draft.actions : {}
   const selected = state.selectedAction && actions[state.selectedAction] ? state.selectedAction : null
   const selectedAction = selected ? actions[selected] : undefined
@@ -562,7 +564,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
       </header>
       {message && <div className="ds-refusal" role="alert">{message}</div>}
       <div className="ds-mapband">
-        <AppMapView map={appMap} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} chosen={chosen} onChoose={setChosen} />
+        <AppMapView map={appMap} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} chosen={chosen} onChoose={setChosen} failing={failing && failing.for === draft ? failing.byAction : {}} />
         <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)}
           nodeOf={(action, id) => { const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined; const nodes = isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []; const n = nodes.find((x) => isObj(x) && x.id === id); return isObj(n) ? n : undefined }} />
       </div>
@@ -690,7 +692,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
               </li>
             ))}
           </ul>
-          <CasesPanel design={draft} cases={cases} valid={validation.ok} onAdd={(added) => setCases((c) => [...c, ...added])} />
+          <CasesPanel design={draft} cases={cases} valid={validation.ok} onFailures={(byAction) => setFailing({ for: draft, byAction })} onAdd={(added) => setCases((c) => [...c, ...added])} />
         </aside>
       </div>
     </div>
