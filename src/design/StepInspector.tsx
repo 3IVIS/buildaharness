@@ -42,6 +42,8 @@ export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [],
   const node = nodeOf(chosen.action, chosen.boxId)
   const config = node && isObj(node.config) ? node.config : {}
   const editable = box.kind === 'step' || box.kind === 'decision'
+  // what is set, then what the part takes that is not set yet (a step added a moment ago has none of its settings)
+  const shownKeys = [...Object.keys(config), ...fields.map((f) => f.key).filter((k) => !(k in config))]
   return (
     <aside className="inspector" aria-label="About this step" ref={shown}>
       <div className="inspector__head">
@@ -59,13 +61,14 @@ export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [],
           <ul className="inspector__marks">{box.marks.map((m, i) => <li key={i} className={`map-mark map-mark--${m.kind}`}>{m.text}</li>)}</ul>
         </>
       )}
-      {Object.keys(config).length > 0 && (
+      {shownKeys.length > 0 && (
         <>
           <h4>It is set to</h4>
           <dl className="inspector__config">
-            {Object.entries(config).map(([k, v]) => {
+            {shownKeys.map((k) => {
+              const v = config[k]
               const f = fields.find((x) => x.key === k)
-              if (!f) return (<div key={k}><dt>{k}</dt><dd>{show(v)}</dd></div>)
+              if (!f) return (<div key={k}><dt>{k}</dt><dd>{show(v as Json)}</dd></div>)
               const change = (value: string): void => send({ type: 'setStepConfig', action: chosen.action, nodeId: box.id, key: k, value })
               return (
                 <div key={k}>
