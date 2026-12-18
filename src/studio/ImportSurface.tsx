@@ -21,15 +21,15 @@ export function ImportSurface() {
       <p><a className="btn" href="#audit">Open an audit file</a></p>
       <details>
         <summary>A policy to start from</summary>
-        <pre aria-label="Example policy">{POLICY}</pre>
+        <pre tabIndex={0} aria-label="Example policy">{POLICY}</pre>
         <p className="ds-muted">&ldquo;ask&rdquo; stops and asks you each time; a tool you name is allowed or denied outright. The spending limit counts what each allowed call is assumed to cost, because a tool call does not say.</p>
       </details>
       <details>
         <summary>How to start the gate (technical)</summary>
         <p>For an agent that uses MCP tools, put the gate in front of the tool server:</p>
-        <pre>bah gateway mcp --policy policy.json --audit audit.jsonl -- &lt;the tool server command&gt;</pre>
+        <pre tabIndex={0} aria-label="Command for a tool server">bah gateway mcp --policy policy.json --audit audit.jsonl -- &lt;the tool server command&gt;</pre>
         <p>For any other agent, start the gate and send each tool call to it before running it:</p>
-        <pre>bah gateway --policy policy.json --audit audit.jsonl</pre>
+        <pre tabIndex={0} aria-label="Command for an HTTP agent">bah gateway --policy policy.json --audit audit.jsonl</pre>
         <p className="ds-muted">The gate only governs the calls that go through it. <code>bah</code> is the local program of this project; it is not yet a download, so this step needs a copy built from the repository.</p>
       </details>
     </section>

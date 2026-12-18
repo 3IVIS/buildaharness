@@ -106,7 +106,7 @@ function Code({ template }: { template: RunTemplate }) {
       {files && (
         <>
           <label>File{' '}<select value={shown} onChange={(e) => setShown(e.target.value)}>{files.map((f) => <option key={f.path}>{f.path}</option>)}</select></label>
-          <pre aria-label="Source" className="run-code">{file?.text}</pre>
+          <pre tabIndex={0} aria-label="Source" className="run-code">{file?.text}</pre>
         </>
       )}
     </section>
@@ -241,7 +241,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
         <section key={d.id} className="run-decision" aria-label="Needs your approval">
           <h2>Needs your approval</h2>
           <p><strong>{d.summary}</strong></p>
-          {d.details && <pre>{d.details}</pre>}
+          {d.details && <pre tabIndex={0} aria-label="Details">{d.details}</pre>}
           {d.items && <ul>{d.items.map((i) => <li key={i.id}>{i.label}</li>)}</ul>}
           {(d.warnings ?? []).map((w) => <p key={w} className="run-warn">{w}</p>)}
           <p>{d.reversible ? 'This can be undone.' : 'This cannot be undone.'} It changes the copy of the files kept in this tab; your own folder is not touched. Download the documents to take the result out.</p>
@@ -249,7 +249,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
         </section>
       ))}
 
-      {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre>{state.result.join('\n')}</pre></section>}
+      {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre tabIndex={0} aria-label="Result text">{state.result.join('\n')}</pre></section>}
 
       <section aria-label="Trace">
         <h2>What happened</h2>
