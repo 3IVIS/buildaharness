@@ -3,11 +3,12 @@
  * in words); below it is the app drawn as a map with the parts and the checks around it, with a real example already loaded so there is
  * something to look at and change. Nothing here runs a model or uses a key.
  */
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { DesignSurface } from '../design/DesignSurface'
 import { shippedTemplates } from '../studio/templates'
 
-export function WorkspaceHome() {
+/** `panel` is whatever is open over the workspace (the Build panel); the design underneath stays mounted, so nothing a person did is lost. `example` loads the sample app. */
+export function WorkspaceHome({ panel, example = true }: { panel?: ReactNode; example?: boolean } = {}) {
   const templates = useMemo(() => shippedTemplates(), [])
   const starter = templates.find((t) => t.id === 'doc-triage' && t.project) ?? templates.find((t) => t.project)
   return (
@@ -20,7 +21,8 @@ export function WorkspaceHome() {
         <span className="home-strip__spacer" />
         <a className="btn" href="#build">Describe an app in words</a>
       </nav>
-      <DesignSurface {...(starter?.project ? { startWith: { design: starter.project.design, cases: starter.project.cases } } : {})} />
+      <DesignSurface {...(example && starter?.project ? { startWith: { design: starter.project.design, cases: starter.project.cases } } : {})} />
+      {panel}
     </>
   )
 }

@@ -14,9 +14,9 @@ import { DeploymentPanel }     from './components/DeploymentPanel'
 import { FeedbackBar }        from './components/FeedbackBar'
 import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
-import { DesignSurface }      from './design/DesignSurface'
 import { RunSurface }         from './studio/RunSurface'
 import { StudioShell }        from './studio/StudioNav'
+import { SidePanel }          from './studio/SidePanel'
 import { BuildSurface }       from './studio/BuildSurface'
 import { AuditSurface }       from './studio/AuditSurface'
 import { ImportSurface }      from './studio/ImportSurface'
@@ -289,11 +289,13 @@ export function App() {
   if (hash === '#audit') return <StudioShell current="audit"><AuditSurface /></StudioShell>
   if (hash === '#import') return <StudioShell current="import"><ImportSurface /></StudioShell>
   if (hash === '#canvas') return <StudioShell current="canvas" wide><CanvasStudio /></StudioShell>
-  if (hash === '#build') return <StudioShell current="build"><BuildSurface /></StudioShell>
-  if (hash === '#design') return <StudioShell current="design" wide><DesignSurface /></StudioShell>
   if (hash === '#run' || hash.startsWith('#run/')) return <StudioShell current="run"><RunSurface id={hash.slice('#run/'.length) || undefined} /></StudioShell>
   // the hosted Studio has no canvas: an empty or unknown address is the start screen. The normal build keeps the canvas as its default.
-  if (hash === '#start' || studioOnly()) return <StudioShell current="start" wide><WorkspaceHome /></StudioShell>
+  // the start, design and build addresses are one workspace: the design stays mounted, and Build opens over it as a panel
+  if (hash === '#start' || hash === '#design' || hash === '#build' || studioOnly()) {
+    const current = hash === '#design' ? 'design' : hash === '#build' ? 'build' : 'start'
+    return <StudioShell current={current} wide><WorkspaceHome example={current !== 'design'} panel={hash === '#build' ? <SidePanel title="Describe an app"><BuildSurface /></SidePanel> : undefined} /></StudioShell>
+  }
   return <CanvasApp />
 }
 

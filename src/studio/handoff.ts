@@ -3,12 +3,16 @@
 export const DESIGN_HANDOFF_KEY = 'bah.design-handoff'
 export const CASES_HANDOFF_KEY = 'bah.design-handoff-cases'
 
+/** Fired after a design is handed over, so a design view that is already open (the workspace stays mounted behind its panels) loads it. */
+export const HANDOFF_EVENT = 'bah:design-handoff'
+
 export type HandedCases = { name: string; text: string }[]
 
 export function handOffDesign(design: unknown, storage: Pick<Storage, 'setItem'> = sessionStorage, cases?: HandedCases): boolean {
   try {
     storage.setItem(DESIGN_HANDOFF_KEY, JSON.stringify(design))
     if (cases && cases.length > 0) storage.setItem(CASES_HANDOFF_KEY, JSON.stringify(cases))
+    try { window.dispatchEvent(new Event(HANDOFF_EVENT)) } catch { /* no window: nothing is open to tell */ }
     return true
   } catch {
     return false
