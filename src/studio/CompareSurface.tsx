@@ -56,7 +56,7 @@ export function CompareSurface({ store: given, run = compileAndRunCases }: { sto
       <h1>Compare two versions</h1>
       <p className="run-note">Runs the first project's cases against both designs with a pretend model, so you see what a change does to them. No key, no network, nothing kept. A real model's answers vary, and this does not measure that.</p>
       {store && !store.persistent && <p role="alert">This browser blocks storage, so no projects are kept here to compare.</p>}
-      {store?.persistent && rows.length < 2 && <p className="run-note">Keep two projects from the Run view (Save in this browser), then come back.</p>}
+      {store?.persistent && rows.length < 2 && <p className="run-note">Keep two projects from the Run view ("Keep this project here"), then come back.</p>}
       {rows.length >= 2 && (
         <>
           <label>Before <select value={before} onChange={(e) => setBefore(e.target.value)}><option value="">Choose…</option>{rows.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}</select></label>{' '}
