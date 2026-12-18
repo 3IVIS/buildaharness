@@ -76,6 +76,23 @@ describe('designToGraph: the whole app as one canvas graph', () => {
     expect(designToGraph({}, map).nodes.find((n) => n.id === 'app::title')?.data).toMatchObject({ name: 'Untitled app', actions: [] })
     expect(splitStepId('app::title')).toBeUndefined()
   })
+  it('puts the limits in a column under the title on a narrow screen, and the lanes below them', () => {
+    const wide = designToGraph(design, map)
+    const narrow = designToGraph(design, map, {}, new Set(), { stackControls: true })
+    const cw = narrow.nodes.filter((n) => n.type === 'control')
+    expect(cw.every((c) => c.position.x === 0)).toBe(true)
+    expect(new Set(cw.map((c) => c.position.y)).size).toBe(cw.length)
+    const firstLane = (g: typeof wide) => g.nodes.find((n) => n.type === 'lane')!.position.y
+    expect(firstLane(narrow)).toBeGreaterThan(firstLane(wide))
+  })
+  it('marks the box of a step that has a problem, first, as needing attention', () => {
+    const a = names[0]!
+    const stepNode = design.actions[a]!.flow.nodes.find((n) => (n as { type?: string }).type === 'registered_node')!.id
+    const g = designToGraph(design, map, {}, new Set(), { problems: new Map([[stepId(a, stepNode), ['It needs a setting: judgement']]]) })
+    const marks = (g.nodes.find((n) => n.id === stepId(a, stepNode))!.data as { marks: { kind: string; text: string }[] }).marks
+    expect(marks[0]).toEqual({ kind: 'problem', text: 'Needs attention: It needs a setting: judgement' })
+    expect(marks.length).toBeGreaterThan(1)
+  })
   it('reads a canvas id back into an action and a step', () => {
     expect(splitStepId(stepId('review', 'list'))).toEqual({ action: 'review', node: 'list' })
     expect(splitStepId(laneId('review'))).toBeUndefined()

@@ -46,7 +46,14 @@ export interface AppGraph { nodes: CanvasNode[]; edges: XYEdge[] }
  * `editable`: the actions whose flow the design can edit as a line of steps. In those, a step on the main line can be dragged and joined,
  * and the start can be joined from; elsewhere the boxes are fixed.
  */
-export function designToGraph(draft: unknown, map: AppMap, failing: Record<string, string[]> = {}, editable: ReadonlySet<string> = new Set()): AppGraph {
+export interface GraphOptions {
+  /** For each step (`action::node`), what is wrong with it: shown on its box as needing attention. */
+  problems?: ReadonlyMap<string, string[]>
+  /** On a narrow screen the limits go in a column under the title, not in a row beside it. */
+  stackControls?: boolean
+}
+
+export function designToGraph(draft: unknown, map: AppMap, failing: Record<string, string[]> = {}, editable: ReadonlySet<string> = new Set(), options: GraphOptions = {}): AppGraph {
   const nodes: CanvasNode[] = []
   const edges: XYEdge[] = []
   const actions = isObj(draft) && isObj(draft.actions) ? draft.actions : {}
@@ -56,10 +63,12 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
   const appName = isObj(draft) && isObj(draft.identity) && typeof draft.identity.name === 'string' && draft.identity.name ? draft.identity.name : 'Untitled app'
   nodes.push({ id: 'app::title', type: 'app', position: { x: 0, y: 0 }, data: { name: appName, actions: names }, draggable: false, selectable: false })
   // the controls that act on the whole app, in a row beside the title
+  const stacked = options.stackControls === true
   map.controls.forEach((c: MapMark, i) => {
-    nodes.push({ id: `control::${i}`, type: 'control', position: { x: HEADER_W + 24 + i * (CONTROL_W + 16), y: (HEADER_H - CONTROL_H) / 2 }, data: { kind: c.kind, text: c.text, first: i === 0 }, draggable: false, selectable: false })
+    const at = stacked ? { x: 0, y: HEADER_H + 8 + i * (CONTROL_H + 8) } : { x: HEADER_W + 24 + i * (CONTROL_W + 16), y: (HEADER_H - CONTROL_H) / 2 }
+    nodes.push({ id: `control::${i}`, type: 'control', position: at, data: { kind: c.kind, text: c.text, first: i === 0 }, draggable: false, selectable: false })
   })
-  let y = HEADER_H + CONTROLS_GAP
+  let y = (stacked ? HEADER_H + 8 + map.controls.length * (CONTROL_H + 8) : HEADER_H) + CONTROLS_GAP
 
   const marksOf = new Map<string, MapMark[]>()
   const titleOf = new Map<string, string>()
@@ -70,7 +79,7 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
     const flow = isObj(a.flow) && Array.isArray(a.flow.nodes) && Array.isArray(a.flow.edges) ? (a.flow as unknown as FlowSpec) : undefined
     const made = flow ? specToGraph(flow) : { nodes: [] as CanvasNode[], edges: [] as XYEdge[] }
     // a lane is laid out with boxes as tall as its busiest step needs, so it does not take room it does not need
-    const most = Math.max(0, ...made.nodes.map((n) => (marksOf.get(stepId(action, n.id)) ?? []).length))
+    const most = Math.max(0, ...made.nodes.map((n) => (marksOf.get(stepId(action, n.id)) ?? []).length + (options.problems?.get(stepId(action, n.id)) ?? []).length))
     const stepH = most >= 2 ? STEP_H : most === 1 ? STEP_H_ONE : STEP_H_PLAIN
     const placed = computeLayout(made.nodes, made.edges, { nodesep: 24, ranksep: 56, margin: 0, height: stepH })
 
@@ -81,7 +90,8 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
     const steps = placed.map((n) => {
       maxX = Math.max(maxX, n.position.x + NODE_W)
       maxY = Math.max(maxY, n.position.y + stepH)
-      const marks = marksOf.get(stepId(action, n.id))
+      const trouble = (options.problems?.get(stepId(action, n.id)) ?? []).map((text): MapMark => ({ kind: 'problem' as MapMark['kind'], text: `Needs attention: ${text}` }))
+      const marks = [...trouble, ...(marksOf.get(stepId(action, n.id)) ?? [])]
       // a part's step has no name of its own in the design file: the old map's plain-words title ("List", "Judge") is its label
       const label = typeof n.data.label === 'string' && n.data.label ? n.data.label : titleOf.get(stepId(action, n.id))
       return {
@@ -90,7 +100,7 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
         parentId: lane,
         // a step's place inside its lane: under the lane's title, with a margin
         position: { x: n.position.x + LANE_PAD, y: n.position.y + LANE_HEAD },
-        data: { ...n.data, ...(label ? { label } : {}), ...(marks && marks.length > 0 ? { marks } : {}), action, nodeId: n.id },
+        data: { ...n.data, ...(label ? { label } : {}), ...(marks.length > 0 ? { marks } : {}), action, nodeId: n.id },
         // a step on the main line of an editable action can be moved and joined; the start can be joined from; the finish stays
         draggable: line.has(n.id),
         connectable: line.has(n.id) || (editable.has(action) && n.type === 'input'),

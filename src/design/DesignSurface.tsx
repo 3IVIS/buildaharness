@@ -17,6 +17,7 @@ import { SidePanel } from '../studio/SidePanel'
 import { WholeAppCanvas, type AppEdits } from '../components/whole-app/WholeAppCanvas'
 import { PartsPalette } from '../components/whole-app/PartsPalette'
 import { AppMenu, type MenuEntry } from '../components/whole-app/AppMenu'
+import { explainProblems, problemMarks } from './problems'
 import { indexAfter, indexByX, mainLine, movesBetween } from '../components/whole-app/edit-ops'
 import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from '../studio/AppMapView'
@@ -697,11 +698,24 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
         </main>
   )
   /** The problems found in the design, and the panels for checking and changing it. */
+  const titleOfStep = (action: string, id: string): string => appMap.lanes.find((l) => l.action === action)?.boxes.find((b) => b.id === id)?.title ?? id
+  const plainProblems = useMemo(() => explainProblems(validation.issues, draft, titleOfStep), [validation.issues, draft, appMap]) // eslint-disable-line react-hooks/exhaustive-deps
+  const stepProblems = useMemo(() => problemMarks(plainProblems), [plainProblems])
+  /** Opens a step's own settings: from a problem, this is "go and fix it". */
+  const openStep = (action: string, node: string): void => { setPopup(null); dispatch({ type: 'selectAction', name: action }); setChosen({ action, boxId: node }) }
   const dockEl = (
  <>
           <h2>{validation.ok ? 'No problems' : `${validation.issues.length} problem${validation.issues.length === 1 ? '' : 's'}`}</h2>
-          <ul className="ds-list">
-            {validation.issues.map((i, n) => <li key={n}><code>{i.path}</code> {i.message}</li>)}
+          <ul className="ds-list ds-problems">
+            {plainProblems.map((p, n) => (
+              <li key={n}>
+                {p.where && <strong className="ds-problems__where">{p.where}</strong>}
+                <span className="ds-problems__what">{p.headline}</span>
+                {p.next && <span className="ds-muted"> {p.next}</span>}
+                {p.action && p.nodeId && <> <button type="button" className="btn btn--secondary ds-problems__open" onClick={() => openStep(p.action!, p.nodeId!)}>Open this step</button></>}
+                <details className="ds-problems__detail"><summary>Technical detail</summary><code>{p.issue.path}</code> {p.issue.message}</details>
+              </li>
+            ))}
           </ul>
           <div className="dock-tabs" role="tablist" aria-label="Panels beside the design">
             {([['cases', 'Cases'], ['ask', 'Ask for a change'], ['export', 'Export check']] as const).map(([id, label]) => (
@@ -752,8 +766,10 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
       const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === partId)
       if (!part) return
       dispatch({ type: 'selectAction', name: target })
-      send({ type: 'addStep', action: target, part: part as never, operation, into: undefined })
-      setNote(`Added ${partId.replace('parts.', '')} (${operation}) to the end of "${target}". Drag it to move it.`)
+      const add: DesignAction = { type: 'addStep', action: target, part: part as never, operation, into: undefined }
+      const worse = validateDraft(designReducer(state, add).draft, cat).issues.length > validation.issues.length
+      send(add)
+      setNote(`Added ${partId.replace('parts.', '')} (${operation}) to the end of "${target}". ${worse ? 'It needs setting up: press the new box, or open Check, to see what.' : 'Drag it to move it.'}`)
     },
     onReorder: (action, node, centres) => {
       const order = isObj(actions[action]) ? mainLine((actions[action] as { [k: string]: Json }).flow) : null
@@ -821,7 +837,7 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
               <PartsPalette parts={parts} onAdd={(partId, operation) => canvasEdits.onAddPart(undefined, partId, operation)} />
               <div className="home-canvas__stage">
                 {note && <p className="home-note" role="status">{note}</p>}
-                {canvasPaused ? <p className="ds-muted home-canvas__paused">The flow editor has the canvas.</p> : <WholeAppCanvas draft={draft} map={appMap} failing={failing && failing.for === draft ? failing.byAction : NO_FAILURES} edits={canvasEdits} />}
+                {canvasPaused ? <p className="ds-muted home-canvas__paused">The flow editor has the canvas.</p> : <WholeAppCanvas draft={draft} map={appMap} failing={failing && failing.for === draft ? failing.byAction : NO_FAILURES} edits={canvasEdits} problems={stepProblems} />}
               </div>
             </main>
           </div>

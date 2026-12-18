@@ -4,7 +4,7 @@
  * person's own flow file (the flow editor); while this view is mounted it borrows the store with `_viewOnly` set, so nothing it puts there
  * is saved, and on leaving it puts the person's own flow back.
  */
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { Canvas, type DesignHandlers } from '../../canvas/Canvas'
 import { useCanvasStore } from '../../store'
@@ -32,8 +32,23 @@ export interface AppEdits {
   onDelete: (action: string, node: string) => void
 }
 
-export function WholeAppCanvas({ draft, map, failing, edits }: { draft: unknown; map: AppMap; failing: Record<string, string[]>; edits: AppEdits }) {
-  const graph = useMemo(() => designToGraph(draft, map, failing, edits.editable), [draft, map, failing, edits.editable])
+/** True on a phone-width screen. */
+function useNarrow(): boolean {
+  const query = '(max-width: 700px)'
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const m = window.matchMedia(query)
+    const on = (): void => setNarrow(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
+
+export function WholeAppCanvas({ draft, map, failing, edits, problems }: { draft: unknown; map: AppMap; failing: Record<string, string[]>; edits: AppEdits; /** What is wrong, by step (`action::node`). */ problems?: ReadonlyMap<string, string[]> }) {
+  const narrow = useNarrow()
+  const graph = useMemo(() => designToGraph(draft, map, failing, edits.editable, { stackControls: narrow, ...(problems ? { problems } : {}) }), [draft, map, failing, edits.editable, narrow, problems])
   const latest = useRef(graph)
   latest.current = graph
   const settle = (): void => { window.setTimeout(() => useCanvasStore.setState({ nodes: latest.current.nodes }), 0) }

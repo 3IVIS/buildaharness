@@ -257,6 +257,18 @@ describe('the inspector', () => {
     expect(screen.getByRole('complementary', { name: 'About this step' }).textContent).toContain('operation')
   })
 
+  it('offers a setting the step takes but does not have yet, so a step just added can be finished', () => {
+    const sent: unknown[] = []
+    const bare = (action: string, id: string) => ({ ...(nodeOf(action, id) as object), config: { operation: 'judgeBatch' } }) as never
+    const fields = [{ key: 'judgement', noun: 'judgement', current: '', options: ['urgent_or_not'], optional: false }]
+    render(<StepInspector map={map} chosen={{ action: 'check', boxId: 'sort' }} nodeOf={bare} send={(a) => sent.push(a)} onClose={() => {}} fields={fields} />)
+    const select = screen.getByLabelText('Setting: judgement') as HTMLSelectElement
+    expect(select.value).toBe('')
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['choose a judgement', 'urgent_or_not'])
+    fireEvent.change(select, { target: { value: 'urgent_or_not' } })
+    expect(sent).toEqual([{ type: 'setStepConfig', action: 'check', nodeId: 'sort', key: 'judgement', value: 'urgent_or_not' }])
+  })
+
   it('moves or removes a step through the same actions as the form, and offers nothing to do to the start', () => {
     const sent: unknown[] = []
     render(<StepInspector map={map} chosen={{ action: 'check', boxId: 'sort' }} nodeOf={nodeOf} send={(a) => sent.push(a)} onClose={() => sent.push('closed')} />)

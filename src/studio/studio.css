@@ -358,11 +358,12 @@
 .studio .whole-app { position: relative; }
 .studio .whole-app__empty { position: absolute; z-index: 5; top: 24px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--st-line); border-radius: var(--st-radius); background: var(--st-paper); color: var(--st-ink2); font-size: 14px; }
 
-/* on a phone: the controls are one scrolling row (the right edge fades to say so), and the minimap, which would sit on the zoom buttons, is hidden */
+/* on a phone: the controls wrap onto two rows (a scrolling row would clip the app menu), and the minimap, which would sit on the zoom buttons, is hidden */
 @media (max-width: 700px) {
-  .studio .home-bar { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; gap: 6px; padding: 6px 12px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
-  .studio .home-bar > * { flex: none; }
+  .studio .home-bar { gap: 6px; padding: 6px 12px; }
   .studio .home-bar .ds-spacer { display: none; }
+  .studio .home-bar__brand { margin-right: 0; }
+  .studio .app-menu__title { max-width: 11ch; }
   .studio .react-flow__minimap { display: none; }
 }
 
@@ -393,3 +394,11 @@
 .studio .app-menu__sep { border-top: 1px solid var(--st-line); margin-top: 6px; padding-top: 6px; }
 .studio .app-menu__item { display: block; width: 100%; padding: 8px 16px; text-align: left; background: none; border: 0; font: inherit; font-size: 14px; color: var(--st-ink); text-decoration: none; cursor: pointer; }
 .studio .app-menu__item:hover, .studio .app-menu__item:focus-visible { background: var(--st-accent-tint); outline: none; }
+.studio .cf-mark--problem { background: var(--st-red-tint); color: var(--st-red); font-weight: 700; }
+.studio .ds-problems { list-style: none; padding: 0; }
+.studio .ds-problems li { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--st-line); border-left: 4px solid var(--st-red); border-radius: var(--st-radius); background: var(--st-paper); }
+.studio .ds-problems__where { display: block; font-size: 13px; color: var(--st-ink2); }
+.studio .ds-problems__what { font-weight: 600; }
+.studio .ds-problems__open { margin-top: 6px; min-height: 30px; padding: 2px 12px; font-size: 13px; }
+.studio .ds-problems__detail { margin-top: 6px; font-size: 12px; color: var(--st-ink3); }
+.studio .ds-problems__detail summary { cursor: pointer; }
