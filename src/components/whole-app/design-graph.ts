@@ -21,6 +21,9 @@ export const LANE_PAD = 16
 export const LANE_GAP = 24
 export const CONTROL_W = 300
 export const CONTROL_H = 64
+/** The title of the app, top left, and beside it the limits on the whole app. */
+export const HEADER_W = 340
+export const HEADER_H = 72
 const CONTROLS_GAP = 32
 
 /** `<action>::<node id>`: a step's id on the whole-app canvas, so two actions can both have a step called "list". */
@@ -29,7 +32,7 @@ export const laneId = (action: string): string => `lane::${action}`
 /** The action and the step inside it, from a canvas id; undefined for lanes and controls. */
 export function splitStepId(id: string): { action: string; node: string } | undefined {
   const i = id.indexOf('::')
-  if (i < 0 || id.startsWith('lane::') || id.startsWith('control::')) return undefined
+  if (i < 0 || id.startsWith('lane::') || id.startsWith('control::') || id.startsWith('app::')) return undefined
   return { action: id.slice(0, i), node: id.slice(i + 2) }
 }
 
@@ -41,11 +44,15 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
   const edges: XYEdge[] = []
   const actions = isObj(draft) && isObj(draft.actions) ? draft.actions : {}
 
-  // the controls that act on the whole app, in a row above the lanes
+  // what this is: one app, with its name, and how many things it can do. The lanes below are those things.
+  const names = Object.entries(actions).filter(([, a]) => isObj(a)).map(([n]) => n)
+  const appName = isObj(draft) && isObj(draft.identity) && typeof draft.identity.name === 'string' && draft.identity.name ? draft.identity.name : 'Untitled app'
+  nodes.push({ id: 'app::title', type: 'app', position: { x: 0, y: 0 }, data: { name: appName, actions: names }, draggable: false, selectable: false })
+  // the controls that act on the whole app, in a row beside the title
   map.controls.forEach((c: MapMark, i) => {
-    nodes.push({ id: `control::${i}`, type: 'control', position: { x: i * (CONTROL_W + 16), y: 0 }, data: { kind: c.kind, text: c.text }, draggable: false, selectable: false })
+    nodes.push({ id: `control::${i}`, type: 'control', position: { x: HEADER_W + 24 + i * (CONTROL_W + 16), y: (HEADER_H - CONTROL_H) / 2 }, data: { kind: c.kind, text: c.text, first: i === 0 }, draggable: false, selectable: false })
   })
-  let y = map.controls.length > 0 ? CONTROL_H + CONTROLS_GAP : 0
+  let y = HEADER_H + CONTROLS_GAP
 
   const marksOf = new Map<string, MapMark[]>()
   const titleOf = new Map<string, string>()
