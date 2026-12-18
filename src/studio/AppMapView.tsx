@@ -34,11 +34,15 @@ function Arrows({ lane }: { lane: MapLane }) {
   )
 }
 
+/** The start and the finish carry nothing to read, so they are short and centred on the arrows. */
+const END_H = 56
+
 function Box({ box, on, onChoose }: { box: MapBox; on: boolean; onChoose?: () => void }) {
+  const small = box.kind === 'start' || box.kind === 'end'
   // with nothing to choose it for (the Build screen shows the map as a picture), a box is plain text, not a button
   const press = onChoose ? { role: 'button', tabIndex: 0, 'aria-pressed': on, onClick: onChoose, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChoose() } } } : {}
   return (
-    <div className={`map-box map-box--${box.kind}${on ? ' map-box--on' : ''}${onChoose ? '' : ' map-box--static'}`} style={{ left: box.x, top: box.y, width: BOX_W, height: BOX_H }}
+    <div className={`map-box map-box--${box.kind}${on ? ' map-box--on' : ''}${onChoose ? '' : ' map-box--static'}`} style={{ left: box.x, top: small ? box.y + (BOX_H - END_H) / 2 : box.y, width: BOX_W, height: small ? END_H : BOX_H }}
       {...press} aria-label={`${box.title}${box.marks.length ? `. ${box.marks.map((m) => m.text).join('. ')}` : ''}`}>
       <p className="map-box__title">{box.title}</p>
       {box.detail && <p className="map-box__detail">{box.detail}</p>}

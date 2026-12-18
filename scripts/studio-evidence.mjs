@@ -322,6 +322,29 @@ check(true, 'suggest cases: the cases kept are added, and all of them, the recor
   rmSync(join(dir, 'chat.bah'), { force: true })
 }
 
+// Phone width: on every screen, nothing sticks out past the right edge unless it sits inside a container that scrolls on its own.
+{
+  const phone = await browser.newPage({ viewport: { width: 390, height: 800 } })
+  const sticksOut = () => phone.evaluate(() => {
+    const w = window.innerWidth
+    const scrolls = (el) => { for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) { const o = getComputedStyle(n).overflowX; if (o !== 'visible' && n.getBoundingClientRect().right <= w + 1) return true } return false }
+    return [...document.querySelectorAll('body *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > w + 1 && getComputedStyle(el).position !== 'fixed' && !scrolls(el) }).slice(0, 3).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}`)
+  })
+  for (const hash of ['start', 'build', 'import', 'compare', 'audit', 'canvas', 'run/doc-triage']) {
+    await phone.goto(`${url}#${hash}`)
+    await phone.waitForTimeout(900)
+    const bad = await sticksOut()
+    check(bad.length === 0, `at phone width (390 px) #${hash} has nothing sticking out past the edge${bad.length ? `: ${bad.join(', ')}` : ''}`)
+  }
+  await phone.goto(`${url}#run/doc-triage`)
+  await phone.getByRole('button', { name: 'Open the design' }).click()
+  await phone.waitForFunction(() => window.location.hash === '#design')
+  await phone.waitForTimeout(1200)
+  const bad = await sticksOut()
+  check(bad.length === 0, `at phone width (390 px) #design has nothing sticking out past the edge${bad.length ? `: ${bad.join(', ')}` : ''}`)
+  await phone.close()
+}
+
 rmSync(bahPath, { force: true })
 rmSync(join(dir, 'shared.bah'), { force: true })
 await browser.close()

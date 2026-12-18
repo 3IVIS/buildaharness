@@ -231,3 +231,33 @@
 .studio .key-entry--held { align-items: center; }
 .studio .map-box--static { cursor: default; }
 .studio div.map-lane__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 16px 0; }
+
+/* ── Narrow screens (phones): the working path first, nothing cramped ── */
+.studio .canvas-studio__narrow { display: none; }
+@media (max-width: 700px) {
+  /* the design view: the design itself before the long parts list, then the checks */
+  .studio .ds-body > section[aria-label="Parts"] { order: 2; }
+  .studio .ds-body > main { order: 1; }
+  .studio .ds-body > aside { order: 3; }
+  .studio .ds-mapband { max-height: 72vh; padding: 12px 12px 0; }
+  .studio .ds-head { padding: 8px 12px; gap: 8px; }
+  .studio .ds-head .btn { min-height: 36px; padding: 4px 12px; font-size: 14px; }
+  .studio .map-lane__add { position: static; margin: 8px 16px 0; }
+  .studio .map-lane__head { padding-right: 16px; }
+  .studio .studio-nav { gap: 4px 12px; }
+  .studio .studio-nav__link { padding: 6px 8px; }
+  .studio .studio-subnav { padding: 6px 12px; overflow-x: auto; }
+  .studio .canvas-studio { height: auto; min-height: 0; }
+  .studio .canvas-studio__workspace { min-height: 520px; }
+  .studio .canvas-studio__narrow { display: block; margin: 0; padding: 8px 16px; font-size: 14px; background: var(--st-accent-tint); color: var(--st-accent-ink); max-width: none; }
+  .studio .canvas-studio__note { font-size: 13px; padding: 6px 16px; }
+  .studio .cards { grid-template-columns: 1fr; }
+  .studio .key-entry { gap: 8px; }
+  /* the floating canvas toolbar wraps instead of running past the edge */
+  .studio .canvas-toolbar { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+}
+
+/* file pickers: the browser's own button, in the Studio's style */
+.studio input[type=file] { padding: 6px; min-height: 0; background: var(--st-paper); border: 1px solid var(--st-line); border-radius: 6px; font: inherit; font-size: 14px; color: var(--st-ink2); max-width: 100%; }
+.studio input[type=file]::file-selector-button { font: inherit; font-weight: 500; font-size: 14px; color: var(--st-ink); background: var(--st-bg2); border: 1px solid var(--st-line); border-radius: 4px; padding: 6px 12px; margin-right: 10px; cursor: pointer; }
+.studio input[type=file]::file-selector-button:hover { background: var(--st-accent-tint); }
