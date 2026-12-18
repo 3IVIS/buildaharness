@@ -32,6 +32,8 @@ and compiling it to an agent framework.
 | Use an assistant built this way | [The apps](#2--three-apps-built-from-the-libraries) |
 | Describe an app and generate its code | [Build an app from shared parts](docs/app-from-parts/README.md) |
 | Draw a harness and compile it to LangGraph, CrewAI, Mastra or MS Agent Framework | [The canvas](#3--draw-a-harness) |
+| Build, run and check a small AI app in your browser, with your own key and no account | [The Studio](https://buildaharness.com/studio/) · [what it does today](docs/platform/README.md) |
+| Put your approval, a spending limit and an audit record in front of an agent you did not build | [`bah gateway`](docs/platform/gateway.md) (the `bah` command is not released yet; it runs from this repository) |
 
 Sites: [buildaharness.com](https://buildaharness.com) (libraries and developer docs) ·
 [myaielia.com](https://myaielia.com) (the apps).
