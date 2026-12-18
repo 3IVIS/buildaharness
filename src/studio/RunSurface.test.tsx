@@ -16,6 +16,18 @@ describe('the Run panel', () => {
     expect(screen.getByText(/No template was built/)).toBeTruthy()
   })
 
+  it('says what to do before running: a key and documents are missing, then neither is', async () => {
+    render(<Run template={toy({ keys: [] })} />)
+    await waitFor(() => expect((screen.getByRole('button', { name: 'count' }) as HTMLButtonElement).disabled).toBe(false))
+    const hint = () => screen.queryByLabelText('Before you run')?.textContent ?? ''
+    expect(hint()).toContain('add documents in the Documents section above')
+    fireEvent.change(screen.getByLabelText('Add documents'), { target: { files: [txt('a.txt', 'A')] } })
+    await waitFor(() => expect(screen.getByText('a.txt')).toBeTruthy())
+    expect(hint()).not.toContain('add documents')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all' }))
+    await waitFor(() => expect(screen.queryByText('a.txt')).toBeNull())
+  })
+
   it('adds documents, runs an action, asks before changing the tab\'s copy, and shows what happened', async () => {
     render(<Run template={toy({ keys: [] })} />)
     await waitFor(() => expect((screen.getByRole('button', { name: 'count' }) as HTMLButtonElement).disabled).toBe(false))

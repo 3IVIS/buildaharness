@@ -10,6 +10,7 @@ import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { describeObserved, proposeCases, recordExpectations, type CaseText } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { KeyEntry } from './KeyEntry'
+import { explainModelFailure } from './model-failure'
 import { BACKENDS, type Backend } from './BuildSurface'
 import { compileAndObserveCases, whyNotInThePage } from './compile'
 import { shippedTemplates } from './templates'
@@ -70,7 +71,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
         }),
       )
     } catch (e) {
-      setProblem(`The model could not be reached: ${e instanceof Error ? e.message : String(e)}`)
+      setProblem(explainModelFailure(e))
     } finally {
       setWorking(false)
     }
