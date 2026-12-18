@@ -6,11 +6,11 @@
  */
 import { useMemo, useState } from 'react'
 import { createModelClient, type ILLMClient } from '@buildaharness/runtime'
-import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { appManifest, describeSafetyLevel, DEFAULT_SAFETY_LEVEL, planSafetyLevel, plainSummary, proposeDesign, SAFETY_LEVEL_IDS, type ArchitectResult, type SafetyLevel } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
 import { KeyEntry } from './KeyEntry'
+import { studioKey, useStudioKeyHeld } from './session-key'
 import { AppMapView } from './AppMapView'
 import { buildAppMap, type PartSummary } from './app-map'
 import { whatCouldGoWrong } from './risks'
@@ -30,10 +30,9 @@ export const BACKENDS = ['anthropic', 'openai', 'openrouter', 'deepseek'] as con
 export type Backend = (typeof BACKENDS)[number]
 
 export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, key: string) => ILLMClient }) {
-  const keys = useMemo(() => createSessionKeyHolder(), [])
   const [request, setRequest] = useState('')
   const [backend, setBackend] = useState<Backend>('anthropic')
-  const [held, setHeld] = useState(false)
+  const held = useStudioKeyHeld()
   const [working, setWorking] = useState(false)
   const [result, setResult] = useState<ArchitectResult | undefined>()
   const [problem, setProblem] = useState<string | undefined>()
@@ -41,7 +40,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
   const [riskOk, setRiskOk] = useState(false)
 
   const propose = (): void => {
-    const apiKey = keys.get()
+    const apiKey = studioKey.get()
     if (!apiKey && !makeClient) return setProblem('Add your key first.')
     setWorking(true)
     setProblem(undefined)
@@ -64,7 +63,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
       <section aria-label="Model">
         <h2>Model</h2>
         <label>Provider{' '}<select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
-        <KeyEntry held={held} onUse={(k) => { keys.set(k); setHeld(true) }} onForget={() => { keys.clear(); setHeld(false) }} />
+        <KeyEntry held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
         <p className="run-note">The key stays in this tab until you close it. It is sent to the provider you chose and nowhere else.</p>
       </section>
 

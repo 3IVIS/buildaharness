@@ -4,28 +4,27 @@
  * person says so, and applying it keeps the previous design so it can be put back. The key is held for the tab only. Each request is up
  * to three model calls on the person's key.
  */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { createModelClient, type ILLMClient } from '@buildaharness/runtime'
-import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { proposeDesign, type ArchitectResult } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { BACKENDS, exampleDesign, type Backend } from './BuildSurface'
 import { KeyEntry } from './KeyEntry'
+import { studioKey, useStudioKeyHeld } from './session-key'
 import { explainModelFailure } from './model-failure'
 
 const SHOWN = 12
 
 export function AskForChange({ design, onApply, makeClient }: { design: unknown; onApply: (design: unknown) => void; makeClient?: (backend: Backend, key: string) => ILLMClient }) {
-  const keys = useMemo(() => createSessionKeyHolder(), [])
   const [request, setRequest] = useState('')
   const [backend, setBackend] = useState<Backend>('anthropic')
-  const [held, setHeld] = useState(false)
+  const held = useStudioKeyHeld()
   const [working, setWorking] = useState(false)
   const [result, setResult] = useState<ArchitectResult | undefined>()
   const [problem, setProblem] = useState<string | undefined>()
 
   const draft = (): void => {
-    const apiKey = keys.get()
+    const apiKey = studioKey.get()
     if (!apiKey && !makeClient) return setProblem('Add your key first.')
     setWorking(true)
     setProblem(undefined)
@@ -41,7 +40,7 @@ export function AskForChange({ design, onApply, makeClient }: { design: unknown;
       <h3>Ask for a change</h3>
       <p className="ds-muted">Say what should be different. A model drafts the changed design and the design check tests it; you see what would change before anything is applied.</p>
       <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>
-      <KeyEntry held={held} onUse={(k) => { keys.set(k); setHeld(true) }} onForget={() => { keys.clear(); setHeld(false) }} />
+      <KeyEntry held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
       <label>What should change?<textarea aria-label="What should change?" rows={3} value={request} onChange={(e) => setRequest(e.target.value)} /></label>
       <button className="btn" disabled={working || request.trim() === '' || (!held && !makeClient)} onClick={draft}>{working ? 'Drafting…' : 'Draft the change'}</button>
       {problem && <p role="alert">{problem}</p>}

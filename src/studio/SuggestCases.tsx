@@ -4,12 +4,12 @@
  * does now (it catches a later change; whether today's behaviour is right is for the person to say). The key is held for the tab only
  * and goes to the provider the person chose, and nowhere else. Each suggestion is up to three model calls on the person's key.
  */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { createModelClient, type ILLMClient } from '@buildaharness/runtime'
-import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { describeObserved, proposeCases, recordExpectations, type CaseText } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { KeyEntry } from './KeyEntry'
+import { studioKey, useStudioKeyHeld } from './session-key'
 import { explainModelFailure } from './model-failure'
 import { BACKENDS, type Backend } from './BuildSurface'
 import { compileAndObserveCases, whyNotInThePage } from './compile'
@@ -42,9 +42,8 @@ async function checkAgainst(design: unknown, cases: readonly CaseText[]): Promis
 }
 
 export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { design: unknown; cases: readonly CaseText[]; valid: boolean; onAdd?: (added: CaseText[]) => void; makeClient?: (backend: Backend, key: string) => ILLMClient }) {
-  const keys = useMemo(() => createSessionKeyHolder(), [])
   const [backend, setBackend] = useState<Backend>('anthropic')
-  const [held, setHeld] = useState(false)
+  const held = useStudioKeyHeld()
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
   const [found, setFound] = useState<Suggestion[] | undefined>()
@@ -53,7 +52,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
   const examples = examplesFor(cases)
 
   const suggest = async (): Promise<void> => {
-    const apiKey = keys.get()
+    const apiKey = studioKey.get()
     if (!apiKey && !makeClient) return setProblem('Add your key first.')
     setWorking(true)
     setProblem(undefined)
@@ -85,7 +84,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
       {!makeClient && (
         <div>
           <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
-          <KeyEntry held={held} onUse={(k) => { keys.set(k); setHeld(true) }} onForget={() => { keys.clear(); setHeld(false) }} />
+          <KeyEntry held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
         </div>
       )}
       <label>What to probe (optional) <input type="text" maxLength={300} value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="for example: an empty folder, a very long document" /></label>{' '}

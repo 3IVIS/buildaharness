@@ -14,10 +14,11 @@ import { metrics, type Metrics } from './metrics'
 import { fetchProject } from './fetch-project'
 import { TemplateCards } from './TemplateCards'
 import { KeyEntry } from './KeyEntry'
+import { studioKey } from './session-key'
 import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
 function useController(template: RunTemplate): RunController {
-  const controller = useMemo(() => createRunController(template), [template])
+  const controller = useMemo(() => createRunController(template, { keys: studioKey }), [template])
   useEffect(() => void controller.init(), [controller])
   return controller
 }
