@@ -10,6 +10,7 @@ import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { appManifest, describeSafetyLevel, DEFAULT_SAFETY_LEVEL, planSafetyLevel, plainSummary, proposeDesign, SAFETY_LEVEL_IDS, type ArchitectResult, type SafetyLevel } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
+import { KeyEntry } from './KeyEntry'
 import { shippedTemplates } from './templates'
 
 /** A small shipped design shown to the model as the shape to follow. A real model asked without one rarely gets the format right (checked live, 2026-12-18). */
@@ -25,7 +26,6 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
   const keys = useMemo(() => createSessionKeyHolder(), [])
   const [request, setRequest] = useState('')
   const [backend, setBackend] = useState<Backend>('anthropic')
-  const [key, setKey] = useState('')
   const [held, setHeld] = useState(false)
   const [working, setWorking] = useState(false)
   const [result, setResult] = useState<ArchitectResult | undefined>()
@@ -56,9 +56,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
       <section aria-label="Model">
         <h2>Model</h2>
         <label>Provider{' '}<select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
-        <label>Key{' '}<input type="password" autoComplete="off" value={key} placeholder={held ? 'held for this tab' : 'your API key'} onChange={(e) => setKey(e.target.value)} /></label>{' '}
-        <button className="btn" disabled={!key} onClick={() => { keys.set(key); setKey(''); setHeld(true) }}>Use for this tab</button>
-        {held && <button className="btn" onClick={() => { keys.clear(); setHeld(false) }}>Forget the key</button>}
+        <KeyEntry held={held} onUse={(k) => { keys.set(k); setHeld(true) }} onForget={() => { keys.clear(); setHeld(false) }} />
         <p className="run-note">The key stays in this tab until you close it. It is sent to the provider you chose and nowhere else.</p>
       </section>
 
