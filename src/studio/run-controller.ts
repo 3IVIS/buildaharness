@@ -105,6 +105,7 @@ export function createRunController(template: RunTemplate, options: RunControlle
   const capKey = manifest.model?.capSetting
   let factory: BrowserAppFactory | undefined
   let fs: BrowserFs | undefined
+  let starting: Promise<void> = Promise.resolve()
   let current: { app: RunnableApp; folders: Record<string, string> } | undefined
   let step = 0
   let s: RunState = {
@@ -173,16 +174,20 @@ export function createRunController(template: RunTemplate, options: RunControlle
       listeners.add(l)
       return () => void listeners.delete(l)
     },
-    async init() {
-      try {
-        factory = await template.load()
-        fs = options.fs ?? (await openIdbFsBackend({ dbName: options.dbName ?? `bah-run-${template.id}` }))
-        set({ persistent: fs.persistent })
-        await build()
-        set({ phase: 'ready' })
-      } catch (e) {
-        set({ phase: 'ready', error: e instanceof Error ? e.message : String(e) })
-      }
+    init() {
+      // Remembered, so a file added while the app is still starting is held until it is ready instead of being dropped.
+      starting = (async () => {
+        try {
+          factory = await template.load()
+          fs = options.fs ?? (await openIdbFsBackend({ dbName: options.dbName ?? `bah-run-${template.id}` }))
+          set({ persistent: fs.persistent })
+          await build()
+          set({ phase: 'ready' })
+        } catch (e) {
+          set({ phase: 'ready', error: e instanceof Error ? e.message : String(e) })
+        }
+      })()
+      return starting
     },
     async setKey(key) {
       keys.set(key)
@@ -206,6 +211,7 @@ export function createRunController(template: RunTemplate, options: RunControlle
       await build()
     },
     async addFiles(files) {
+      await starting
       if (!fs || !current) return
       const limits = manifest.folders[0]
       const r = await writeUploadedFiles(fs, folder(), files, { extensions: limits?.extensions, maxFileBytes: limits?.maxFileBytes, maxFiles: limits?.maxFiles })

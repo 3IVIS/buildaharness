@@ -22,9 +22,9 @@ The browser hides `crypto.randomUUID` and `crypto.subtle` there, and the compile
 
 ## How to check it
 
-- `node scripts/sandbox-check.mjs` (Chromium; `BROWSER=firefox` or `webkit` where installed): runs deliberately hostile code in the sandbox and counts the requests that reach a server. Seven checks: cannot see the page, `fetch` refused, XHR and WebSocket refused, a worker started from inside cannot reach the network, a dynamic `import()` of an address cannot, an endless loop is stopped, honest code runs.
+- `node scripts/sandbox-check.mjs` (Chromium; `BROWSER=firefox` or `webkit` where the browser runs): runs deliberately hostile code in the sandbox and counts the requests that reach a server. Seven checks: cannot see the page, `fetch` refused, XHR and WebSocket refused, a worker started from inside cannot reach the network, a dynamic `import()` of an address cannot, an endless loop is stopped, honest code runs.
 - `node scripts/studio-evidence.mjs <built Studio>` (Studio-only build): compiles and runs real designs through the sandbox and checks no network request leaves the page except the model provider's.
-- CI runs both in `studio-e2e.yml` (Chromium).
+- CI runs both in `studio-e2e.yml` (Chromium only). Firefox was run by hand.
 
 ## What was found while preparing this review (and fixed)
 
@@ -32,7 +32,7 @@ The first version relied only on the replacements in layer 4. Hostile code that 
 
 ## Where the authors are least sure (please look here first)
 
-- **Firefox and WebKit.** The CSP-in-`srcdoc` plus blob worker design was built and checked in Chromium only. It was not run in Firefox or WebKit when this was written (not installed where it was built). If a browser ignores the policy, only layer 4 remains.
+- **Browsers.** The CSP-in-`srcdoc` plus blob worker design was built in Chromium. Checked since in **Firefox** (the seven hostile-code checks pass, and a real design compiles and runs all 14 of its cases through the sandbox in about a second). **Not checked in WebKit**: it could not be run where this was built (it needs system libraries that need root, and the Mac was unreachable). If a browser ignores the policy, only layer 4 remains.
 - **The frame talks to the page with `postMessage(…, '*')`** (an opaque origin has no other target). The page accepts only messages whose `source` is its own frame window. The message carries the cases in and the results out.
 - **Resource exhaustion.** The time limit ends a loop; it does not bound memory. Code that allocates without limit may crash the tab before 60 seconds.
 - **`'unsafe-inline'`** is in `script-src` for the frame's own small inline script. The frame's script is a constant in `sandbox.ts`; nothing from a design is placed in it.

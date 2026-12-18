@@ -22,6 +22,14 @@ describe('the run controller', () => {
     expect(c.state().spend).toEqual({ spentUsd: 0.25, capUsd: 1 })
   })
 
+  it('keeps a document added while the app is still starting, instead of dropping it', async () => {
+    const fs = await openIdbFsBackend({ factory: null })
+    const c = createRunController(toy({ keys: [] }), { fs, settings: createMemorySettingsStore() })
+    void c.init() // not awaited: the person is quick
+    await c.addFiles([file('early.txt', 'E')])
+    expect(c.state().documents).toEqual([{ path: 'early.txt', size: 1 }])
+  })
+
   it('takes uploaded documents under the app limits and says what it left out', async () => {
     const { c } = await ready()
     await c.addFiles([file('a.txt', 'A'), file('b.pdf', 'x'), file('c.txt', 'x'.repeat(500))])
