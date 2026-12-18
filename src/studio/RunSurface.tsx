@@ -186,7 +186,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
   useEffect(() => { if (shown > 0) metrics.record('approval_shown', template.id) }, [shown, template.id])
   return (
     <main className="run" aria-label={template.title}>
-      <h1>{template.title}</h1>
+      <h1 id="run-app-title" tabIndex={-1}>{template.title}</h1>
       <p className="run-where">{m.whereItRuns}.</p>
       {state.error && <p role="alert" className="run-bad">{state.error}</p>}
 
@@ -306,7 +306,7 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
   const open = (file: File): void => void file.arrayBuffer().then((buf) => openBytes(new Uint8Array(buf)))
   return (
     <>
-      {templates.length > 1 && <TemplateCards templates={templates} currentId={opened ? undefined : template.id} onPick={() => { setOpened(undefined); setNote(undefined); setOther(undefined) }} />}
+      {templates.length > 1 && <TemplateCards scrollToApp templates={templates} currentId={opened ? undefined : template.id} onPick={() => { setOpened(undefined); setNote(undefined); setOther(undefined) }} />}
       {note && <p role="status" className="run run-note" style={{ minHeight: 0, paddingBottom: 0 }}>{note}</p>}
       {other && <p className="run" style={{ minHeight: 0, paddingBottom: 0 }}><button className="btn" onClick={() => { if (handOffDesign(other.design, undefined, other.cases)) window.location.hash = '#design' }}>Open in the design view</button></p>}
       <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} onOpenLink={openLink} store={store} onOpenBytes={openBytes} />

@@ -59,12 +59,14 @@ await page.route('https://api.anthropic.com/**', async (route) => {
   })
 })
 
-// the start screen: the address with no hash opens it in the hosted (Studio-only) build; three tasks, no flow canvas
+// the first page is the workspace: the address with no hash opens it in the hosted (Studio-only) build, with an example already drawn as a map
 await page.goto(url)
-await page.getByRole('heading', { name: 'What do you want to do?' }).waitFor()
-check((await page.getByRole('link', { name: /^Build:/ }).count()) === 1 && (await page.getByRole('link', { name: /^Design:/ }).count()) === 1 && (await page.getByRole('link', { name: /^Import:/ }).count()) === 1, 'the start screen offers three tasks: Build, Design, Import')
+await page.getByRole('region', { name: 'App map' }).waitFor()
+check((await page.getByRole('link', { name: 'Build', exact: true }).count()) === 1 && (await page.getByRole('link', { name: 'Design', exact: true }).count()) === 1 && (await page.getByRole('link', { name: 'Import', exact: true }).count()) === 1, 'the navigation names the tasks: Build, Design, Import')
+check((await page.getByRole('region', { name: 'App map' }).locator('.map-box').count()) >= 4, 'the first page shows an example app drawn as a map, ready to look at and change')
+check((await page.getByRole('link', { name: 'Describe an app in words' }).getAttribute('href')) === '#build', 'one link takes you from the first page to describing an app in words')
 check((await page.getByRole('link', { name: /canvas/i }).count()) === 0, 'there is no flow canvas link in the Studio build')
-check((await page.getByRole('link', { name: /^Open Document Intelligence/ }).count()) === 1, 'the start screen shows the ready-made apps as cards with an Open button')
+check((await page.getByRole('link', { name: /^Open Document Intelligence/ }).count()) === 1, 'the first page offers the ready-made apps in a slim strip, each with an Open link')
 await page.screenshot({ path: join(shots, 'studio-start.png'), fullPage: true })
 await page.getByRole('link', { name: 'Import', exact: true }).click()
 await page.getByRole('heading', { name: 'Put limits in front of an agent you already use' }).waitFor()
