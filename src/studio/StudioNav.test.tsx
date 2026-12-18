@@ -49,6 +49,15 @@ describe('the view navigation', () => {
     expect(screen.queryByRole('navigation', { name: 'Design' })).toBeNull()
   })
 
+  it('shows the Design form, Canvas and Compare tabs on the first page too, so the canvas is one click away', () => {
+    render(<StudioShell current="start"><p>x</p></StudioShell>)
+    const sub = screen.getByRole('navigation', { name: 'Design' })
+    expect(sub.querySelector('a[href="#canvas"]')?.textContent).toBe('Canvas')
+    expect(sub.querySelector('a[href="#design"]')?.textContent).toBe('Design form')
+    expect(sub.querySelector('a[href="#compare"]')?.textContent).toBe('Compare')
+    expect(sub.querySelector('[aria-current="page"]')).toBeNull()
+  })
+
   it('has no old workspace link in the Studio-only build', () => {
     vi.stubEnv('VITE_STUDIO_ONLY', '1')
     expect(studioOnly()).toBe(true)
