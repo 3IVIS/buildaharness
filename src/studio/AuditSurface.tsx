@@ -13,7 +13,7 @@ export function AuditSurface() {
     void file.text().then((text) => setSummary(parseAudit(text)))
   }
   return (
-    <main className="run" aria-label="Gateway audit">
+    <section className="run" aria-label="Gateway audit">
       <h1>Gateway audit</h1>
       <p className="run-note">Open the file <code>bah gateway --audit</code> wrote (one JSON line per tool call). It is read in this tab and goes nowhere. The audit shows the calls that went through the gateway; it cannot show what an agent did some other way.</p>
       <label>Open an audit file <input type="file" accept=".jsonl,.json,.txt" aria-label="Open an audit file" onChange={(e) => { const f = e.target.files?.[0]; if (f) open(f); e.target.value = '' }} /></label>
@@ -36,6 +36,6 @@ export function AuditSurface() {
           </section>
         </>
       )}
-    </main>
+    </section>
   )
 }

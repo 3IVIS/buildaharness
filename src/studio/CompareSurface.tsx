@@ -52,7 +52,7 @@ export function CompareSurface({ store: given, run = compileAndRunCases }: { sto
   }
 
   return (
-    <main className="run" aria-label="Compare projects">
+    <section className="run" aria-label="Compare projects">
       <h1>Compare two versions</h1>
       <p className="run-note">Runs the first project's cases against both designs with a pretend model, so you see what a change does to them. No key, no network, nothing kept. A real model's answers vary, and this does not measure that.</p>
       {store && !store.persistent && <p role="alert">This browser blocks storage, so no projects are kept here to compare.</p>}
@@ -78,6 +78,6 @@ export function CompareSurface({ store: given, run = compileAndRunCases }: { sto
           </ul>
         </section>
       )}
-    </main>
+    </section>
   )
 }

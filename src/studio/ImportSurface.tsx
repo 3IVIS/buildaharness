@@ -9,7 +9,7 @@ const POLICY = `{
 
 export function ImportSurface() {
   return (
-    <main aria-label="Import">
+    <section aria-label="Import">
       <p className="eyebrow">Import</p>
       <h1>Put limits in front of an agent you already use</h1>
       <p className="lead">The agent keeps working the way it does now. Every tool it asks to use goes past a gate first, which allows it, asks you, or says no, and keeps a record.</p>
@@ -32,6 +32,6 @@ export function ImportSurface() {
         <pre>bah gateway --policy policy.json --audit audit.jsonl</pre>
         <p className="ds-muted">The gate only governs the calls that go through it. <code>bah</code> is the local program of this project; it is not yet a download, so this step needs a copy built from the repository.</p>
       </details>
-    </main>
+    </section>
   )
 }

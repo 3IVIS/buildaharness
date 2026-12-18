@@ -180,6 +180,7 @@ await page.getByRole('button', { name: 'Keep this project here' }).click()
 await page.getByRole('button', { name: /^Open note/ }).first().waitFor()
 await page.goto(`${url}#compare`)
 await page.getByRole('heading', { name: 'Compare two versions' }).waitFor()
+check((await page.getByRole('dialog', { name: 'Compare two versions' }).count()) === 1 && (await page.getByRole('region', { name: 'App map' }).count()) === 1, 'Compare opens as a panel over the workspace, with the design still behind it')
 // two versions of one app: the kept document project, and a copy of it under another name
 await page.evaluate(() => new Promise((resolve, reject) => {
   const open = indexedDB.open('buildaharness-projects', 1)

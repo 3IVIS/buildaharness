@@ -277,6 +277,14 @@ function useCollab() {
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 
+/** The views that open over the workspace as a panel, by address. */
+const PANELS: Record<string, { view: 'build' | 'compare' | 'import' | 'audit'; title: string; body: ReactNode } | undefined> = {
+  '#build': { view: 'build', title: 'Describe an app', body: <BuildSurface /> },
+  '#compare': { view: 'compare', title: 'Compare two versions', body: <CompareSurface /> },
+  '#import': { view: 'import', title: 'Put limits in front of an agent you already use', body: <ImportSurface /> },
+  '#audit': { view: 'audit', title: 'Gateway audit', body: <AuditSurface /> },
+}
+
 /** `#design` opens the app design surface (src/design) instead of the flow canvas; `#run` runs a template in the tab (src/studio). */
 export function App() {
   const [hash, setHash] = useState(() => window.location.hash)
@@ -285,16 +293,14 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  if (hash === '#compare') return <StudioShell current="compare"><CompareSurface /></StudioShell>
-  if (hash === '#audit') return <StudioShell current="audit"><AuditSurface /></StudioShell>
-  if (hash === '#import') return <StudioShell current="import"><ImportSurface /></StudioShell>
   if (hash === '#canvas') return <StudioShell current="canvas" wide><CanvasStudio /></StudioShell>
   if (hash === '#run' || hash.startsWith('#run/')) return <StudioShell current="run"><RunSurface id={hash.slice('#run/'.length) || undefined} /></StudioShell>
   // the hosted Studio has no canvas: an empty or unknown address is the start screen. The normal build keeps the canvas as its default.
-  // the start, design and build addresses are one workspace: the design stays mounted, and Build opens over it as a panel
-  if (hash === '#start' || hash === '#design' || hash === '#build' || studioOnly()) {
-    const current = hash === '#design' ? 'design' : hash === '#build' ? 'build' : 'start'
-    return <StudioShell current={current} wide><WorkspaceHome example={current !== 'design'} panel={hash === '#build' ? <SidePanel title="Describe an app"><BuildSurface /></SidePanel> : undefined} /></StudioShell>
+  // the start, design, build, compare, import and audit addresses are one workspace: the design stays mounted, and everything but Design opens over it as a panel
+  if (hash === '#start' || hash === '#design' || PANELS[hash] || studioOnly()) {
+    const panel = PANELS[hash]
+    const current = hash === '#design' ? 'design' : panel ? panel.view : 'start'
+    return <StudioShell current={current} wide><WorkspaceHome example={current !== 'design'} panel={panel ? <SidePanel title={panel.title}>{panel.body}</SidePanel> : undefined} /></StudioShell>
   }
   return <CanvasApp />
 }
