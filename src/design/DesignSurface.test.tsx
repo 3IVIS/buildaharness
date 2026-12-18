@@ -14,6 +14,15 @@ describe('DesignSurface', () => {
     expect(screen.getByLabelText('Remove documents')).toBeTruthy()
     expect(screen.getByLabelText('documents port')).toBeTruthy()
   })
+  it('puts the less common parts of the design behind Advanced, closed to start with, and keeps Identity, Model and Actions in front', () => {
+    const { container } = render(<DesignSurface />)
+    const adv = container.querySelector('details.ds-advanced') as HTMLDetailsElement
+    expect(adv.open).toBe(false)
+    expect(adv.querySelector('summary')?.textContent).toMatch(/^Advanced: features, tools/)
+    expect(adv.querySelector('[aria-label="Features"]')).toBeTruthy()
+    for (const front of ['Identity', 'Model', 'Settings', 'Actions']) expect(adv.querySelector(`section[aria-label="${front}"]`)).toBeNull()
+    expect(container.querySelector(`section[aria-label="Actions"]`)).toBeTruthy()
+  })
   it('click-to-edit changes a value', () => {
     render(<DesignSurface />)
     fireEvent.click(screen.getByLabelText('Edit identity.name'))
