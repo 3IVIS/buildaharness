@@ -292,4 +292,10 @@
   .studio .ds-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
   .studio .ds-head .ds-spacer { display: none; }
   .studio .ds-mapband { max-height: none; }
+  /* the two rows that scroll sideways fade out at the right edge, so it is clear there is more; the padding lets the last button clear the fade at the end */
+  .studio .home-strip, .studio .ds-head {
+    padding-right: 40px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  }
 }
