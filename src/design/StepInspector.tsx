@@ -21,7 +21,9 @@ export function findBox(map: AppMap, chosen: Chosen | null): MapBox | null {
   return map.lanes.find((l) => l.action === chosen.action)?.boxes.find((b) => b.id === chosen.boxId) ?? null
 }
 
-export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [] }: {
+export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [], ownClose = true }: {
+  /** False when the inspector is inside a popup that has its own Close. */
+  ownClose?: boolean
   /** The settings of this step that can be changed here; the others are shown, not editable. */
   fields?: InspectorField[]
   map: AppMap
@@ -44,7 +46,7 @@ export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [] 
     <aside className="inspector" aria-label="About this step" ref={shown}>
       <div className="inspector__head">
         <h3 className="inspector__title">{box.title}</h3>
-        <button type="button" className="btn btn--quiet" onClick={onClose}>Close</button>
+        {ownClose && <button type="button" className="btn btn--quiet" onClick={onClose}>Close</button>}
       </div>
       <p className="ds-muted">In the “{chosen.action}” action.</p>
       {box.kind === 'start' && <p>Where this action begins. What the person gives it arrives here.</p>}

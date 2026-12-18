@@ -64,7 +64,8 @@ function DesignNav({ current }: { current: StudioView }) {
 }
 
 /** Every Studio view sits in this: the light theme (src/studio/studio.css) and the navigation. */
-export function StudioShell({ current, wide, children }: { current: StudioView; wide?: boolean; children: ReactNode }) {
+export function StudioShell({ current, wide, bare, children }: { current: StudioView; wide?: boolean; /** The canvas home has its own single row of controls, so no navigation rows. */ bare?: boolean; children: ReactNode }) {
+  if (bare) return <div className="studio studio--bare"><div className="studio-main studio-main--wide studio-main--bare">{children}</div></div>
   return (
     <div className="studio">
       <StudioNav current={current} />

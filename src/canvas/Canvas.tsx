@@ -83,7 +83,11 @@ function desaturateForMinimap(hex: string): string {
   return `#${h(mx(r))}${h(mx(g))}${h(mx(b))}`
 }
 
-export function Canvas() {
+/**
+ * `readOnly` is for the whole-app view: the boxes cannot be moved or joined from here, and a click on one calls `onOpenNode` (the design's
+ * own settings for that step) instead of selecting it for the flow editor's panel. Without it this is the flow editor's canvas, unchanged.
+ */
+export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; onOpenNode?: (id: string) => void } = {}) {
   const {
     nodes, edges, onNodesChange, onEdgesChange, onConnect,
     selectNode, selectEdge, addNode, addAnnotation,
@@ -97,10 +101,13 @@ export function Canvas() {
     if (e.shiftKey) {
       e.stopPropagation()
       toggle(node.id)
+    } else if (readOnly) {
+      selectNode(node.id)
+      onOpenNode?.(node.id)
     } else {
       selectNode(node.id)
     }
-  }, [selectNode, toggle])
+  }, [selectNode, toggle, readOnly, onOpenNode])
 
   const onEdgeClick: EdgeMouseHandler = useCallback((_e, edge) => selectEdge(edge.id), [selectEdge])
 
@@ -123,13 +130,13 @@ export function Canvas() {
         return
       }
 
-      if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !inInput) {
+      if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !inInput && !readOnly) {
         addAnnotation({ x: 300 + Math.random() * 100, y: 200 + Math.random() * 100 })
       }
     }
     window.addEventListener('keydown', handler, { capture: true })
     return () => window.removeEventListener('keydown', handler, { capture: true })
-  }, [addAnnotation, focusId, clear])
+  }, [addAnnotation, focusId, clear, readOnly])
 
   // Apply focus-mode opacity to nodes
   const displayNodes = focusId
@@ -188,6 +195,8 @@ export function Canvas() {
         edges={displayEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
+        nodesDraggable={!readOnly}
+        nodesConnectable={!readOnly}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
