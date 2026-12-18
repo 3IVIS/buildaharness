@@ -221,6 +221,13 @@ describe('the app map view', () => {
     expect(screen.getByRole('button', { name: /^emails/ }).textContent).not.toContain('fail')
   })
 
+  it('offers to add a step to a lane, naming the action', () => {
+    const asked: string[] = []
+    render(<AppMapView map={buildAppMap(draft, parts)} selected={null} onSelect={() => {}} chosen={null} onChoose={() => {}} onAddStep={(a) => asked.push(a)} />)
+    screen.getByRole('button', { name: 'Add a step to emails' }).click()
+    expect(asked).toEqual(['emails'])
+  })
+
   it('says there is nothing to draw for an empty design', () => {
     render(<AppMapView map={buildAppMap({ design_version: '0.1' } as Draft, parts)} selected={null} onSelect={() => {}} chosen={null} onChoose={() => {}} />)
     expect(screen.getByText(/nothing to draw yet/)).toBeTruthy()

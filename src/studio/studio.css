@@ -220,3 +220,6 @@
 .studio .btn.btn--icon:hover { background: var(--st-bg2); color: var(--st-ink); border-color: var(--st-line); }
 .studio .btn.btn--icon[aria-label^="Remove"]:hover { color: var(--st-red); background: var(--st-red-tint); }
 .studio .ds-col { padding-left: 16px; padding-right: 16px; }
+.studio .map-lane { position: relative; }
+.studio .map-lane__add { position: absolute; top: 8px; right: 12px; min-height: 30px; padding: 2px 12px; font-size: 13px; }
+.studio .ds-adding { margin: 0; padding: 8px 24px; max-width: none; background: var(--st-accent-tint); color: var(--st-accent-ink); border-bottom: 1px solid var(--st-line); border-radius: 0; }
