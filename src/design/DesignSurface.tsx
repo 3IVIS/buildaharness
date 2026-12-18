@@ -483,6 +483,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
   const draft = state.draft
   const appMap = useMemo(() => buildAppMap(draft, parts, whatCouldGoWrong(draft, cat)), [draft, parts, cat])
   const [chosen, setChosen] = useState<Chosen | null>(null)
+  /** The action a person asked to add a step to from the map: the parts list says so until a part is chosen. */
+  const [adding, setAdding] = useState<string | null>(null)
   /** Failing cases by action from the last run; dropped when the design changes, because they no longer describe it. */
   const [failing, setFailing] = useState<{ for: Draft; byAction: Record<string, string[]> } | null>(null)
   const actions = isObj(draft.actions) ? draft.actions : {}
@@ -564,14 +566,15 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
       </header>
       {message && <div className="ds-refusal" role="alert">{message}</div>}
       <div className="ds-mapband">
-        <AppMapView map={appMap} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} chosen={chosen} onChoose={setChosen} failing={failing && failing.for === draft ? failing.byAction : {}} />
+        <AppMapView map={appMap} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} chosen={chosen} onChoose={setChosen} onAddStep={(name) => { dispatch({ type: 'selectAction', name }); setAdding(name); window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Filter parts"]')?.focus(), 0) }} failing={failing && failing.for === draft ? failing.byAction : {}} />
         <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)}
           nodeOf={(action, id) => { const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined; const nodes = isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []; const n = nodes.find((x) => isObj(x) && x.id === id); return isObj(n) ? n : undefined }} />
       </div>
+      {adding && <p role="status" className="ds-adding">Choose a part from the list on the left to add it to the end of “{adding}”.</p>}
       <div className="ds-body">
         <Catalogue parts={parts} canAdd={!!selected && canAddHere} onAdd={(p, op) => {
           const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === p.id)
-          if (part && selected) send({ type: 'addStep', action: selected, part: part as never, operation: op, into: addPlace })
+          if (part && selected) { send({ type: 'addStep', action: selected, part: part as never, operation: op, into: addPlace }); setAdding(null) }
         }} />
         <main className="ds-col" aria-label="Design">
           <section className="ds-block" aria-label="Identity">
