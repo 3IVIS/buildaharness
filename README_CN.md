@@ -28,6 +28,8 @@
 | 使用按这种方式构建的助手 | [应用](#2--基于这些库构建的三款应用) |
 | 描述一个应用并生成它的代码 | [用共享部件构建应用](docs/app-from-parts/README.md)（英文） |
 | 绘制线束并编译到 LangGraph、CrewAI、Mastra 或 MS Agent Framework | [画布](#3--绘制线束) |
+| 在浏览器里用自己的密钥、无需账号，构建、运行并检查一个小型 AI 应用 | [Studio](https://buildaharness.com/studio/) · [目前能做什么](docs/platform/README.md)（英文） |
+| 在你没有构建的智能体前面加上审批、花费上限和审计记录 | [`bah gateway`](docs/platform/gateway.md)（英文；`bah` 命令尚未发布，目前从本仓库运行） |
 
 站点：[buildaharness.com](https://buildaharness.com)（库与开发者文档）· [myaielia.com](https://myaielia.com)（应用）。
 
