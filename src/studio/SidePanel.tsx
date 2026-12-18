@@ -7,14 +7,15 @@ export function SidePanel({ title, closeHref = '#start', wide = false, hidden = 
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (hidden) return
+    const panel = ref.current
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const on = (e: KeyboardEvent): void => { if (e.key === 'Escape') window.location.hash = closeHref }
     window.addEventListener('keydown', on)
-    ref.current?.focus({ preventScroll: true })
+    panel?.focus({ preventScroll: true })
     return () => {
       window.removeEventListener('keydown', on)
       // give focus back to what opened the panel, if it is still on the page (not the page body, and not something inside this panel)
-      if (opener && opener !== document.body && document.contains(opener) && !ref.current?.contains(opener)) opener.focus({ preventScroll: true })
+      if (opener && opener !== document.body && document.contains(opener) && !panel?.contains(opener)) opener.focus({ preventScroll: true })
     }
   }, [closeHref, hidden])
   return (
