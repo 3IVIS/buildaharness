@@ -13,9 +13,12 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 
 /** The room a step is given in its lane: taller than a bare box, because a step can carry marks. */
 export const STEP_H = 150
-export const LANE_HEAD = 56
-export const LANE_PAD = 24
-export const LANE_GAP = 40
+/** A step with one mark, and with none, are shorter. */
+export const STEP_H_ONE = 116
+export const STEP_H_PLAIN = 84
+export const LANE_HEAD = 44
+export const LANE_PAD = 16
+export const LANE_GAP = 24
 export const CONTROL_W = 300
 export const CONTROL_H = 64
 const CONTROLS_GAP = 32
@@ -52,14 +55,17 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
     if (!isObj(a)) continue
     const flow = isObj(a.flow) && Array.isArray(a.flow.nodes) && Array.isArray(a.flow.edges) ? (a.flow as unknown as FlowSpec) : undefined
     const made = flow ? specToGraph(flow) : { nodes: [] as CanvasNode[], edges: [] as XYEdge[] }
-    const placed = computeLayout(made.nodes, made.edges, { nodesep: 24, ranksep: 56, margin: 0, height: STEP_H })
+    // a lane is laid out with boxes as tall as its busiest step needs, so it does not take room it does not need
+    const most = Math.max(0, ...made.nodes.map((n) => (marksOf.get(stepId(action, n.id)) ?? []).length))
+    const stepH = most >= 2 ? STEP_H : most === 1 ? STEP_H_ONE : STEP_H_PLAIN
+    const placed = computeLayout(made.nodes, made.edges, { nodesep: 24, ranksep: 56, margin: 0, height: stepH })
 
     let maxX = 0
     let maxY = 0
     const lane = laneId(action)
     const steps = placed.map((n) => {
       maxX = Math.max(maxX, n.position.x + NODE_W)
-      maxY = Math.max(maxY, n.position.y + STEP_H)
+      maxY = Math.max(maxY, n.position.y + stepH)
       const marks = marksOf.get(stepId(action, n.id))
       // a part's step has no name of its own in the design file: the old map's plain-words title ("List", "Judge") is its label
       const label = typeof n.data.label === 'string' && n.data.label ? n.data.label : titleOf.get(stepId(action, n.id))
@@ -75,7 +81,7 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
       } as CanvasNode
     })
     const width = Math.max(maxX + LANE_PAD * 2, 480)
-    const height = Math.max(maxY + LANE_HEAD + LANE_PAD, 160)
+    const height = Math.max(maxY + LANE_HEAD + LANE_PAD, 150)
     nodes.push({
       id: lane, type: 'lane', position: { x: 0, y }, selectable: false, draggable: false, zIndex: 0,
       style: { width, height },

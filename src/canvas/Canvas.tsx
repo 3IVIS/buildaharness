@@ -1,7 +1,7 @@
-import { useCallback, useState, useEffect, useMemo } from 'react'
+import { useCallback, useState, useEffect, useMemo, useRef } from 'react'
 import {
   ReactFlow, Background, MiniMap, BackgroundVariant,
-  useReactFlow,
+  useReactFlow, useNodesInitialized,
   type Node, type NodeMouseHandler, type EdgeMouseHandler,
 } from '@xyflow/react'
 import { useCanvasStore } from '../store'
@@ -204,7 +204,7 @@ export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; o
         onEdgeClick={onEdgeClick}
         onPaneClick={onPaneClick}
         fitView
-        fitViewOptions={{ padding: 0.2 }}
+        fitViewOptions={{ padding: readOnly ? 0.06 : 0.2 }}
         minZoom={0.2}
         maxZoom={2}
         defaultEdgeOptions={{
@@ -216,6 +216,7 @@ export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; o
             Fix: previously onDrop used raw clientX/Y which broke under zoom/pan.
             screenToFlowPosition() accounts for viewport transform correctly. */}
         <DnDHandler addNode={addNode} />
+        {readOnly && <PhoneFit />}
 
         {/* Regions render BELOW nodes inside the viewport */}
         <RegionLayer />
@@ -268,4 +269,28 @@ function DnDHandler({ addNode }: { addNode: (type: AnyNodeType, pos: { x: number
       onDrop={onDrop}
     />
   )
+}
+
+// ── PhoneFit — on a phone, fit the app to the screen's width and start at the top ──────────────────
+// Fitting both the width and the height of a tall graph into a narrow screen shrinks it past reading. Start at a size that can be read (the
+// whole width when that is big enough), align the top left, and let the person pan. Done once, when the boxes are first measured, so an edit does not move the view.
+function PhoneFit() {
+  const { setViewport, getNodes } = useReactFlow()
+  const ready = useNodesInitialized()
+  const done = useRef(false)
+  useEffect(() => {
+    if (!ready || done.current || window.innerWidth > 700) return
+    const nodes = getNodes()
+    if (nodes.length === 0) return
+    let minX = Infinity, minY = Infinity, maxX = -Infinity
+    for (const n of nodes) {
+      const w = n.measured?.width ?? n.width ?? Number((n.style as { width?: number } | undefined)?.width ?? 0)
+      minX = Math.min(minX, n.position.x); minY = Math.min(minY, n.position.y); maxX = Math.max(maxX, n.position.x + w)
+    }
+    // readable first: the whole width only if that is still big enough to read, else a size that can be read, panning for the rest
+    const zoom = Math.min(1, Math.max(0.75, (window.innerWidth - 16) / Math.max(maxX - minX, 1)))
+    done.current = true
+    void setViewport({ x: 8 - minX * zoom, y: 8 - minY * zoom, zoom })
+  }, [ready, getNodes, setViewport])
+  return null
 }
