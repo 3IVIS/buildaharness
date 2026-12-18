@@ -278,10 +278,11 @@ function useCollab() {
 // ─── App ─────────────────────────────────────────────────────────────────────
 
 /** The views that open over the workspace as a panel, by address. */
-const PANELS: Record<string, { view: 'build' | 'compare' | 'import' | 'audit'; title: string; body: ReactNode } | undefined> = {
+const PANELS: Record<string, { view: 'build' | 'compare' | 'import' | 'audit' | 'canvas'; title: string; body: ReactNode; wide?: boolean; closeHref?: string } | undefined> = {
   '#build': { view: 'build', title: 'Describe an app', body: <BuildSurface /> },
   '#compare': { view: 'compare', title: 'Compare two versions', body: <CompareSurface /> },
   '#import': { view: 'import', title: 'Put limits in front of an agent you already use', body: <ImportSurface /> },
+  '#canvas': { view: 'canvas', title: 'Flow canvas', body: <CanvasStudio />, wide: true, closeHref: '#design' },
   '#audit': { view: 'audit', title: 'Gateway audit', body: <AuditSurface /> },
 }
 
@@ -293,14 +294,13 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  if (hash === '#canvas') return <StudioShell current="canvas" wide><CanvasStudio /></StudioShell>
   if (hash === '#run' || hash.startsWith('#run/')) return <StudioShell current="run"><RunSurface id={hash.slice('#run/'.length) || undefined} /></StudioShell>
   // the hosted Studio has no canvas: an empty or unknown address is the start screen. The normal build keeps the canvas as its default.
   // the start, design, build, compare, import and audit addresses are one workspace: the design stays mounted, and everything but Design opens over it as a panel
   if (hash === '#start' || hash === '#design' || PANELS[hash] || studioOnly()) {
     const panel = PANELS[hash]
     const current = hash === '#design' ? 'design' : panel ? panel.view : 'start'
-    return <StudioShell current={current} wide><WorkspaceHome example={current !== 'design'} panel={panel ? <SidePanel title={panel.title}>{panel.body}</SidePanel> : undefined} /></StudioShell>
+    return <StudioShell current={current} wide><WorkspaceHome example={current !== 'design'} panel={panel ? <SidePanel title={panel.title} wide={panel.wide} closeHref={panel.closeHref}>{panel.body}</SidePanel> : undefined} /></StudioShell>
   }
   return <CanvasApp />
 }
