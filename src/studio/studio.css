@@ -268,3 +268,9 @@
 .studio .home-strip__label { font-size: 13px; color: var(--st-ink2); margin-right: 4px; }
 .studio .home-strip__spacer { flex: 1; }
 @media (max-width: 700px) { .studio .home-strip { padding: 8px 12px; } .studio .home-strip__spacer { display: none; } }
+
+/* ── The panels beside the design, as tabs ── */
+.studio .dock-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 8px; border-bottom: 1px solid var(--st-line); }
+.studio .dock-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; font: inherit; font-size: 14px; font-weight: 500; color: var(--st-ink2); cursor: pointer; margin-bottom: -1px; }
+.studio .dock-tab:hover { color: var(--st-ink); }
+.studio .dock-tab--on { color: var(--st-accent-ink); border-bottom-color: var(--st-accent); }
