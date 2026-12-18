@@ -15,7 +15,12 @@ import {
   ProcessConceptNode,
 } from './harness'
 
+import { LaneNode, ControlNode } from './AppNodes'
+
 export const nodeTypes: NodeTypes = {
+  // the whole-app view (src/components/whole-app): the container of one action's steps, and a label for something that acts on the whole app
+  lane:             LaneNode,
+  control:          ControlNode,
   // v0.2 node types
   input:            InputNode,
   output:           OutputNode,

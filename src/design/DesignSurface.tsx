@@ -13,6 +13,8 @@ import {
 } from './design-state'
 import { HANDOFF_EVENT, handOffFlow, takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
+import { SidePanel } from '../studio/SidePanel'
+import { WholeAppCanvas } from '../components/whole-app/WholeAppCanvas'
 import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from '../studio/AppMapView'
 import { StepInspector, type Chosen, type InspectorField } from './StepInspector'
@@ -465,7 +467,9 @@ function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: 
   )
 }
 
-export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverride?: PartCatalogue; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
+const NO_FAILURES: Record<string, string[]> = {}
+
+export function DesignSurface({ catalogueOverride, startWith, layout = 'classic', canvasPaused = false }: { catalogueOverride?: PartCatalogue; /** `canvas`: the whole app on the canvas, one row of controls above it, and the form, the cases and a step's settings as popups. */ layout?: 'classic' | 'canvas'; /** The flow editor has the canvas for now (its popup is open), so the whole-app view steps aside and gives the canvas back. */ canvasPaused?: boolean; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
   const cat = catalogueOverride ?? catalogue
   const [state, dispatch] = useReducer(designReducer, undefined, () => initialState((takeHandedOffDesign() ?? startWith?.design) as Draft | undefined))
   const [cases, setCases] = useState(() => { const handed = takeHandedOffCases(); return handed.length > 0 ? handed : state.draft === startWith?.design ? startWith.cases : [] })
@@ -514,6 +518,8 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
   }, [chosen, draft, cat])
   /** The action a person asked to add a step to from the map: the parts list says so until a part is chosen. */
   const [adding, setAdding] = useState<string | null>(null)
+  /** In the canvas layout: which popup is open. */
+  const [popup, setPopup] = useState<'settings' | 'cases' | null>(null)
   /** Failing cases by action from the last run; dropped when the design changes, because they no longer describe it. */
   const [failing, setFailing] = useState<{ for: Draft; byAction: Record<string, string[]> } | null>(null)
   const actions = isObj(draft.actions) ? draft.actions : {}
@@ -573,34 +579,13 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
     )
   }
 
-  return (
-    <FieldsContext.Provider value={{ state, cat, send }}>
-    <div className="ds-root">
-      <style>{CSS}</style>
-      <header className="ds-head">
-        <h1>Design an app</h1>
-        <span className="ds-muted">{draft.identity && isObj(draft.identity) ? String(draft.identity.name) : ''}{state.dirty ? ' (unsaved)' : ''}</span>
-        <span className="ds-spacer" />
-        {!studioOnly() && <a className="btn" href="#" aria-label="Back to the flow canvas">Canvas</a>}
-        <a className="btn btn--secondary" href="#compare">Compare versions</a>
-        <button className="btn" onClick={() => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) }}>New</button>
-        <button className="btn" onClick={() => fileInput.current?.click()}>Open</button>
-        <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
-        <button className="btn btn--primary" onClick={save}>Save {designFileName(draft)}</button>
-      </header>
-      {message && <div className="ds-refusal" role="alert">{message}</div>}
-      <div className="ds-mapband">
-        <AppMapView map={appMap} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} chosen={chosen} onChoose={setChosen} onAddStep={(name) => { dispatch({ type: 'selectAction', name }); setAdding(name); window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Filter parts"]')?.focus(), 0) }} failing={failing && failing.for === draft ? failing.byAction : {}} />
-        <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)} fields={inspectorFields}
-          nodeOf={(action, id) => { const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined; const nodes = isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []; const n = nodes.find((x) => isObj(x) && x.id === id); return isObj(n) ? n : undefined }} />
-      </div>
-      {adding && <p role="status" className="ds-adding">Choose a part from the list on the left to add it to the end of “{adding}”.</p>}
-      <div className="ds-body">
+  const catalogueEl = (
         <Catalogue parts={parts} canAdd={!!selected && canAddHere} onAdd={(p, op) => {
           const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === p.id)
           if (part && selected) { send({ type: 'addStep', action: selected, part: part as never, operation: op, into: addPlace }); setAdding(null) }
         }} />
+  )
+  const formEl = (
         <main className="ds-col" aria-label="Design">
           <section className="ds-block" aria-label="Identity">
             <h3>Identity</h3>
@@ -630,7 +615,7 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
             {selected && isObj(selectedAction) && (
               <div className="ds-action">
                 {isObj(selectedAction.flow) && (
-                  <p><button className="btn btn--secondary" onClick={() => { if (handOffFlow({ action: selected, flow: selectedAction.flow as Record<string, unknown>, design: draft as Record<string, unknown>, cases })) window.location.hash = '#canvas' }}>Edit this action's flow on the canvas</button></p>
+                  <p><button className="btn btn--secondary" onClick={() => { setPopup(null); if (handOffFlow({ action: selected, flow: selectedAction.flow as Record<string, unknown>, design: draft as Record<string, unknown>, cases })) window.location.hash = '#canvas' }}>Edit this action's flow on the canvas</button></p>
                 )}
                 <div className="ds-row"><span className="ds-key">description</span>
                   <Editable label="description" value={selectedAction.description} onCommit={(v) => send(v === undefined ? { type: 'remove', path: ['actions', selected, 'description'] } : { type: 'set', path: ['actions', selected, 'description'], value: v })} /></div>
@@ -707,7 +692,10 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
             </section>
           </details>
         </main>
-        <aside className="ds-col" aria-label="Problems">
+  )
+  /** The problems found in the design, and the panels for checking and changing it. */
+  const dockEl = (
+ <>
           <h2>{validation.ok ? 'No problems' : `${validation.issues.length} problem${validation.issues.length === 1 ? '' : 's'}`}</h2>
           <ul className="ds-list">
             {validation.issues.map((i, n) => <li key={n}><code>{i.path}</code> {i.message}</li>)}
@@ -735,6 +723,104 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
             ))}
           </ul>
           </div>
+ </>
+  )
+  const inspectorEl = (
+        <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)} ownClose={layout !== 'canvas'} fields={inspectorFields}
+          nodeOf={(action, id) => { const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined; const nodes = isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []; const n = nodes.find((x) => isObj(x) && x.id === id); return isObj(n) ? n : undefined }} />
+  )
+
+  if (layout === 'canvas') {
+    const closePopup = (): void => setPopup(null)
+    const problems = validation.ok ? 'No problems' : `${validation.issues.length} problem${validation.issues.length === 1 ? '' : 's'}`
+    // while a popup is open, the canvas and the bar behind it cannot be tabbed to or read aloud
+    const behind = popup || chosen ? { inert: '' } : {}
+    return (
+      <FieldsContext.Provider value={{ state, cat, send }}>
+        <div className="ds-root ds-root--canvas">
+          <style>{CSS}</style>
+          <div className="home-behind" {...behind}>
+            <header className="home-bar" aria-label="The studio">
+              <a className="home-bar__brand" href="#start">buildaharness</a>
+              <select className="home-bar__action" aria-label="Action" value={selected ?? ''} onChange={(e) => dispatch({ type: 'selectAction', name: e.target.value })}>
+                {Object.keys(actions).map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+              <a className="btn btn--secondary" href="#build">Build</a>
+              <a className="btn btn--secondary" href="#run">Ready-made apps</a>
+              <button type="button" className="btn btn--secondary" onClick={() => setPopup('cases')}>Cases</button>
+              <a className="btn btn--secondary" href="#compare">Compare</a>
+              <a className="btn btn--secondary" href="#import">Import</a>
+              <button type="button" className="btn btn--secondary" onClick={() => setPopup('settings')}>Settings</button>
+              <span className="ds-spacer" />
+              <span className="ds-muted home-bar__name">{draft.identity && isObj(draft.identity) ? String(draft.identity.name) : ''}{state.dirty ? ' (unsaved)' : ''}</span>
+              <button type="button" className={validation.ok ? 'btn btn--secondary' : 'btn btn--secondary home-bar__problems'} onClick={() => setPopup('cases')}>{problems}</button>
+              <button type="button" className="btn btn--primary" aria-label={`Save ${designFileName(draft)}`} title={`Save ${designFileName(draft)}`} onClick={save}>Save</button>
+            </header>
+            {message && <div className="ds-refusal" role="alert">{message}</div>}
+            <div className="home-canvas">
+              {canvasPaused ? <p className="ds-muted home-canvas__paused">The flow editor has the canvas.</p> : <WholeAppCanvas draft={draft} map={appMap} failing={failing && failing.for === draft ? failing.byAction : NO_FAILURES}
+                onOpenStep={(action, node) => { dispatch({ type: 'selectAction', name: action }); setChosen({ action, boxId: node }) }} />}
+            </div>
+          </div>
+          {popup === 'settings' && (
+            <SidePanel title="Settings" wide onClose={closePopup}>
+              <div className="ds-settings">
+                <p className="ds-filebar">
+                  <button className="btn" onClick={() => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) }}>New</button>{' '}
+                  <button className="btn" onClick={() => fileInput.current?.click()}>Open</button>{' '}
+                  <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
+                  <button className="btn btn--primary" onClick={save}>Save {designFileName(draft)}</button>
+                </p>
+                <div className="ds-body ds-body--popup">
+                  {catalogueEl}
+                  {formEl}
+                </div>
+              </div>
+            </SidePanel>
+          )}
+          {popup === 'cases' && (
+            <SidePanel title="Cases" onClose={closePopup}>
+              <div className="ds-col ds-col--popup" aria-label="Problems">{dockEl}</div>
+            </SidePanel>
+          )}
+          {chosen && !popup && (
+            <SidePanel title="Step" onClose={() => setChosen(null)}>
+              <div className="ds-col ds-col--popup">{inspectorEl}</div>
+            </SidePanel>
+          )}
+        </div>
+      </FieldsContext.Provider>
+    )
+  }
+
+  return (
+    <FieldsContext.Provider value={{ state, cat, send }}>
+    <div className="ds-root">
+      <style>{CSS}</style>
+      <header className="ds-head">
+        <h1>Design an app</h1>
+        <span className="ds-muted">{draft.identity && isObj(draft.identity) ? String(draft.identity.name) : ''}{state.dirty ? ' (unsaved)' : ''}</span>
+        <span className="ds-spacer" />
+        {!studioOnly() && <a className="btn" href="#" aria-label="Back to the flow canvas">Canvas</a>}
+        <a className="btn btn--secondary" href="#compare">Compare versions</a>
+        <button className="btn" onClick={() => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) }}>New</button>
+        <button className="btn" onClick={() => fileInput.current?.click()}>Open</button>
+        <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
+        <button className="btn btn--primary" onClick={save}>Save {designFileName(draft)}</button>
+      </header>
+      {message && <div className="ds-refusal" role="alert">{message}</div>}
+      <div className="ds-mapband">
+        <AppMapView map={appMap} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} chosen={chosen} onChoose={setChosen} onAddStep={(name) => { dispatch({ type: 'selectAction', name }); setAdding(name); window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Filter parts"]')?.focus(), 0) }} failing={failing && failing.for === draft ? failing.byAction : {}} />
+        {inspectorEl}
+      </div>
+      {adding && <p role="status" className="ds-adding">Choose a part from the list on the left to add it to the end of “{adding}”.</p>}
+      <div className="ds-body">
+        {catalogueEl}
+        {formEl}
+        <aside className="ds-col" aria-label="Problems">
+          {dockEl}
         </aside>
       </div>
     </div>

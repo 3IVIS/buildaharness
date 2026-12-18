@@ -290,7 +290,9 @@ const PANELS: Record<string, { view: 'build' | 'compare' | 'import' | 'audit' | 
 function RunHost({ hash }: { hash: string }) {
   const active = hash === '#run' || hash.startsWith('#run/')
   const [last, setLast] = useState<{ id: string | undefined } | null>(null)
-  const idNow = active ? hash.slice('#run/'.length) || undefined : undefined
+  // `#run` with no app named opens the app that was open last, so the Ready-made apps link goes back to the run that is still there
+  const named = active ? hash.slice('#run/'.length) || undefined : undefined
+  const idNow = active ? named ?? last?.id : undefined
   useEffect(() => { if (active) setLast({ id: idNow }) }, [active, idNow])
   if (!active && !last) return null
   const id = active ? idNow : last?.id
@@ -312,7 +314,7 @@ export function App() {
     const panel = PANELS[hash]
     const current = hash === '#design' ? 'design' : panel ? panel.view : runActive ? 'run' : 'start'
     const shown = panel ? <SidePanel title={panel.title} wide={panel.wide} closeHref={panel.closeHref}>{panel.body}</SidePanel> : undefined
-    return <StudioShell current={current} wide><WorkspaceHome example={current !== 'design' && !runActive} covered={!!panel || runActive} panel={<>{shown}<RunHost hash={hash} /></>} /></StudioShell>
+    return <StudioShell current={current} wide bare><WorkspaceHome example={current !== 'design' && !runActive} covered={!!panel || runActive} canvasPaused={hash === '#canvas'} panel={<>{shown}<RunHost hash={hash} /></>} /></StudioShell>
   }
   return <CanvasApp />
 }
