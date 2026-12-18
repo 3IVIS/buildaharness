@@ -77,7 +77,7 @@ export function AppMapView({ map, selected = null, onSelect, chosen = null, onCh
           })()}
           {onAddStep && <button type="button" className="btn btn--secondary map-lane__add" onClick={() => onAddStep(lane.action)}>Add a step to {lane.action}</button>}
           <div className="map-lane__scroll">
-            <div className="map-lane__canvas" style={{ width: lane.width, height: lane.height }} role="img" aria-label={`The ${lane.action} action: ${lane.boxes.filter((b) => b.kind === 'step').map((b) => b.title).join(', then ') || 'no steps'}`}>
+            <div className="map-lane__canvas" style={{ width: lane.width, height: lane.height }} role="group" aria-label={`The ${lane.action} action: ${lane.boxes.filter((b) => b.kind === 'step').map((b) => b.title).join(', then ') || 'no steps'}`}>
               <Arrows lane={lane} />
               {lane.boxes.map((b) => <Box key={b.id} box={b} on={chosen?.action === lane.action && chosen.boxId === b.id} onChoose={onChoose ? () => { onSelect?.(lane.action); onChoose({ action: lane.action, boxId: b.id }) } : undefined} />)}
             </div>

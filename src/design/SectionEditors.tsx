@@ -9,7 +9,7 @@ import type React from 'react'
 import type { DesignAction, DesignState, Json } from './design-state'
 import { featuresOfKind, mailboxPorts, offByDefaultSettings, optInSwitches, persistedStores, restorableDecisions, stageUseOptions } from './design-sections'
 import type { MailDecisionOperation } from './design-sections'
-import { AddByName, Choice, Editable, FeaturePicker, OptionalChoice, strings } from './controls'
+import { AddByName, Choice, Disclosure, Editable, FeaturePicker, OptionalChoice, strings } from './controls'
 import { issuesUnder } from './design-state'
 import type { DesignIssue } from '@buildaharness/flow-spec/design'
 
@@ -81,11 +81,10 @@ export function LoopsSection({ state, send, issues }: Props) {
     <section className="ds-block" aria-label="Loops">
       <h3>Loops</h3>
       {Object.entries(loops).map(([name, loop]) => isObj(loop) && (
-        <details key={name} open={issuesUnder(issues, `loops.${name}`).length > 0}>
-          <summary>{name}<Remove label={`Remove loop ${name}`} onClick={() => send({ type: 'removeLoop', name })} /></summary>
+        <Disclosure key={name} summary={name} open={issuesUnder(issues, `loops.${name}`).length > 0} removeLabel={`Remove loop ${name}`} onRemove={() => send({ type: 'removeLoop', name })}>
           <LoopEditor name={name} loop={loop} state={state} send={send} />
           <Problems issues={issues} prefix={`loops.${name}`} />
-        </details>
+        </Disclosure>
       ))}
       <AddByName placeholder="New loop name" state={state} onAdd={send} make={(name) => ({ type: 'addLoop', name })} />
     </section>
@@ -246,10 +245,9 @@ export function TurnSection({ state, send, issues }: Props) {
     <section className="ds-block" aria-label="Turn">
       <h3>Turn</h3>
       {Object.entries(turns).map(([name, turn]) => isObj(turn) && (
-        <details key={name} open>
-          <summary>{name}<Remove label={`Remove turn ${name}`} onClick={() => send({ type: 'removeTurn', name })} /></summary>
+        <Disclosure key={name} summary={name} open removeLabel={`Remove turn ${name}`} onRemove={() => send({ type: 'removeTurn', name })}>
           <TurnEditor name={name} turn={turn} state={state} send={send} issues={issues} />
-        </details>
+        </Disclosure>
       ))}
       <AddByName placeholder="New turn name" state={state} onAdd={send} make={(name) => ({ type: 'addTurn', name })} />
     </section>
@@ -312,19 +310,16 @@ export function CommandsSection({ state, send, issues }: Props) {
         <div className="ds-fields">
           <Row k="surfaces"><Editable label="commands.surfaces" value={surfaces} onCommit={(v) => v !== undefined && setC('surfaces', v)} /></Row>
           {rows.map((row) => (
-            <details key={String(row.name)}>
-              <summary>{String(row.name)} <span className="ds-muted">{String(row.surfaces)}</span>
-                <Remove label={`Remove command ${String(row.name)}`} onClick={() => send({ type: 'removeCommand', name: String(row.name) })} /></summary>
+            <Disclosure key={String(row.name)} summary={<>{String(row.name)} <span className="ds-muted">{String(row.surfaces)}</span></>} removeLabel={`Remove command ${String(row.name)}`} onRemove={() => send({ type: 'removeCommand', name: String(row.name) })}>
               <CommandRowEditor row={row} surfaces={surfaces} send={send} />
-            </details>
+            </Disclosure>
           ))}
           <AddByName placeholder="New command" state={state} onAdd={send} make={(name) => ({ type: 'addCommand', name })} />
           <div className="ds-key">providers</div>
           {providers.map((p) => (
-            <details key={String(p.id)}>
-              <summary>{String(p.id)}<Remove label={`Remove provider ${String(p.id)}`} onClick={() => send({ type: 'removeProvider', id: String(p.id) })} /></summary>
+            <Disclosure key={String(p.id)} summary={String(p.id)} removeLabel={`Remove provider ${String(p.id)}`} onRemove={() => send({ type: 'removeProvider', id: String(p.id) })}>
               <ProviderEditor provider={p} send={send} />
-            </details>
+            </Disclosure>
           ))}
           <AddByName placeholder="New provider id" state={state} onAdd={send} make={(id) => ({ type: 'addProvider', id })} />
           <Row k="first run"><input type="checkbox" aria-label="commands.first_run" checked={!!firstRun} onChange={(e) => setC('first_run', e.target.checked ? true : undefined)} /></Row>
