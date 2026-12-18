@@ -223,3 +223,9 @@
 .studio .map-lane { position: relative; }
 .studio .map-lane__add { position: absolute; top: 8px; right: 12px; min-height: 30px; padding: 2px 12px; font-size: 13px; }
 .studio .ds-adding { margin: 0; padding: 8px 24px; max-width: none; background: var(--st-accent-tint); color: var(--st-accent-ink); border-bottom: 1px solid var(--st-line); border-radius: 0; }
+
+/* marks inside a map box wrap as a rounded label, not a pill; the key field and its button share a line */
+.studio .map-box .map-mark { display: block; border-radius: 8px; padding: 3px 8px; line-height: 1.3; }
+.studio .key-entry { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.studio .key-entry label { margin: 6px 0; }
+.studio .key-entry--held { align-items: center; }

@@ -3,6 +3,7 @@
  * acts on it, and the few things a person does to a step (move it earlier or later, remove it). Edits go through the same
  * design actions as the form below, so the map and the form never disagree.
  */
+import { useEffect, useRef } from 'react'
 import type { AppMap, MapBox } from './app-map'
 import type { DesignAction, Json } from './design-state'
 
@@ -31,12 +32,16 @@ export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [] 
   onClose: () => void
 }) {
   const box = findBox(map, chosen)
+  const shown = useRef<HTMLElement>(null)
+  const id = chosen ? `${chosen.action}/${chosen.boxId}` : ''
+  // the map area scrolls; bring the inspector into view when a box is chosen
+  useEffect(() => { if (id) shown.current?.scrollIntoView?.({ block: 'nearest' }) }, [id])
   if (!chosen || !box) return null
   const node = nodeOf(chosen.action, chosen.boxId)
   const config = node && isObj(node.config) ? node.config : {}
   const editable = box.kind === 'step' || box.kind === 'decision'
   return (
-    <aside className="inspector" aria-label="About this step">
+    <aside className="inspector" aria-label="About this step" ref={shown}>
       <div className="inspector__head">
         <h3 className="inspector__title">{box.title}</h3>
         <button type="button" className="btn btn--quiet" onClick={onClose}>Close</button>
