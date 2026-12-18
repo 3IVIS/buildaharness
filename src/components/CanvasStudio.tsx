@@ -16,6 +16,7 @@ import { ProblemsPanel } from './ProblemsPanel'
 import { ErrorBanner } from './ErrorBanner'
 import { ImportDialog } from './ImportDialog'
 import { validateCrossRefs } from '../spec/validation'
+import { handOffDesign, takeHandedOffFlow, withActionFlow } from '../studio/handoff'
 
 class Guard extends Component<{ children: ReactNode }, { failed?: string }> {
   state: { failed?: string } = {}
@@ -34,6 +35,9 @@ export function CanvasStudio() {
     undo, redo, canUndo, canRedo, selectedNodeId, selectedEdgeId, deleteNode, deleteEdge, closePanel, closeEdgePanel,
   } = useCanvasStore()
   const [importing, setImporting] = useState(false)
+  /** The action of a design whose flow is open here (sent from the design view): its edits can be put back into that design. */
+  const [fromDesign] = useState(() => takeHandedOffFlow())
+  useEffect(() => { if (fromDesign) loadFlow(fromDesign.flow as never) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   const [copied, setCopied] = useState(false)
   const problems = (zodErrors?.issues.length ?? 0) + crossRefErrors.length
 
@@ -69,6 +73,20 @@ export function CanvasStudio() {
     URL.revokeObjectURL(url)
   }
 
+  /** Puts the edited flow into the design, then opens the design (with its cases) again. A flow that does not pass the canvas's own check stays here, with the problems showing. */
+  function putBack(): void {
+    if (!fromDesign) return
+    const spec = exportSpec()
+    if (!spec) { validate(); if (!isProblemsOpen) toggleProblems(); return }
+    if (handOffDesign(withActionFlow(fromDesign.design, fromDesign.action, spec), undefined, fromDesign.cases)) window.location.hash = '#design'
+  }
+
+  /** Back to the design exactly as it was sent, without the edits made here. */
+  function discard(): void {
+    if (!fromDesign) return
+    if (handOffDesign(fromDesign.design, undefined, fromDesign.cases)) window.location.hash = '#design'
+  }
+
   function copy(): void {
     const spec = exportSpec()
     if (!spec) return
@@ -93,9 +111,16 @@ export function CanvasStudio() {
         <button className="btn" onClick={saveAsFile}>Save as a file</button>
       </div>
       <p className="canvas-studio__narrow" role="note">The flow editor works best on a wider screen. On a phone you can open, check and save a flow, but drawing is easier on a computer.</p>
+      {fromDesign && (
+        <p className="canvas-studio__note" role="status">
+          You are editing the flow of the <strong>{fromDesign.action}</strong> action from your design.{' '}
+          <button className="btn" onClick={putBack}>Put it back in the design</button>{' '}
+          <button className="btn btn--secondary" onClick={discard}>Go back without these changes</button>
+        </p>
+      )}
       <p className="canvas-studio__note">
         This is the flow editor. A flow is a set of steps and how they connect. It is kept in this browser while you work; save it as a file to keep a copy.
-        It is <strong>not yet joined to an app's design</strong>: changing a flow here does not change a design, and a design opened in the Design view does not appear here.
+        It is <strong>joined to an app's design only one action at a time</strong>: choose an action in the Design view and use "Edit this action's flow on the canvas", and the edits can be put back. A flow opened any other way does not change a design.
         Running a flow needs a server and is not part of this page.
       </p>
       <Guard>

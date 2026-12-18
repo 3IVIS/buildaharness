@@ -11,7 +11,7 @@ import {
   booleanSettings, convertValue, FEATURE_KINDS, featureIds, HARNESS_CLASSES, stepConfigOptional, stepConfigOptions, TOOL_EFFECTS, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
-import { HANDOFF_EVENT, takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
+import { HANDOFF_EVENT, handOffFlow, takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
 import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from '../studio/AppMapView'
@@ -687,6 +687,9 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
             <AddByName placeholder="New action name" state={state} onAdd={send} make={(name) => ({ type: 'addAction', name })} />
             {selected && isObj(selectedAction) && (
               <div className="ds-action">
+                {isObj(selectedAction.flow) && (
+                  <p><button className="btn btn--secondary" onClick={() => { if (handOffFlow({ action: selected, flow: selectedAction.flow as Record<string, unknown>, design: draft as Record<string, unknown>, cases })) window.location.hash = '#canvas' }}>Edit this action's flow on the canvas</button></p>
+                )}
                 <div className="ds-row"><span className="ds-key">description</span>
                   <Editable label="description" value={selectedAction.description} onCommit={(v) => send(v === undefined ? { type: 'remove', path: ['actions', selected, 'description'] } : { type: 'set', path: ['actions', selected, 'description'], value: v })} /></div>
                 <div className="ds-row"><span className="ds-key">stop</span>

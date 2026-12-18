@@ -291,13 +291,28 @@ await page.getByText(new RegExp(`^All ${before + 2} cases pass\\.`)).waitFor({ t
 check(true, 'suggest cases: the cases kept are added, and all of them, the recorded ones too, pass in the tab')
 
 // the flow canvas inside the Studio: no sign-in and no server; a flow opened from a file, kept in this browser, saved as a file
+// the canvas and the design are joined one action at a time: send an action's flow to the canvas, edit it there, put it back
+{
+  await page.goto(url)
+  await page.getByRole('region', { name: 'App map' }).waitFor()
+  await page.getByRole('link', { name: 'Design', exact: true }).click()
+  await page.getByRole('tab', { name: 'review' }).click()
+  await page.getByRole('button', { name: "Edit this action's flow on the canvas" }).click()
+  await page.waitForFunction(() => window.location.hash === '#canvas')
+  await page.getByText('You are editing the flow of the').waitFor()
+  check((await page.locator('.react-flow__node').count()) >= 3, 'the action\'s flow opens on the canvas as boxes')
+  await page.getByRole('button', { name: 'Put it back in the design' }).click()
+  await page.waitForFunction(() => window.location.hash === '#design')
+  await page.getByRole('region', { name: 'App map' }).waitFor()
+  check((await page.getByRole('region', { name: 'App map' }).locator('.map-box').count()) >= 4 && (await page.locator('body').innerText()).includes('Document triage'), 'putting the flow back returns to the same design, with its map')
+}
 {
   const flow = JSON.parse(readFileSync(designFile, 'utf8')).actions.review.flow
   const flowPath = join(dir, 'review-flow.json')
   writeFileSync(flowPath, JSON.stringify(flow))
   await page.goto(`${url}#canvas`)
   await page.getByLabel('Flow name').waitFor()
-  check((await page.locator('.canvas-studio__note').innerText()).includes('not yet joined'), 'the canvas page says plainly that it is not yet joined to an app design')
+  check((await page.locator('.canvas-studio__note').innerText()).includes('joined to an app\'s design only one action at a time'), 'the canvas page says plainly how it is joined to an app design: one action at a time')
   check((await page.getByRole('button', { name: /^(Run|Deploy|Publish)/ }).count()) === 0, 'the Studio canvas has no Run, Deploy or Publish (they need a server)')
   check((await page.getByRole('link', { name: 'Canvas', exact: true }).count()) === 1, 'Canvas is listed under Design')
   await page.getByRole('button', { name: 'Open a flow file' }).click()
