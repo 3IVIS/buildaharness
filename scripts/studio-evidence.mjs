@@ -83,6 +83,8 @@ check((await appCanvas.locator('.react-flow__node').count()) >= laneNames.length
 const canvasText = await appCanvas.innerText()
 check(/Spending cap/.test(canvasText) && /Model providers/.test(canvasText) && /Asks a model/.test(canvasText) && /Reads folder/.test(canvasText), 'C5: the spending cap, the model providers and where a model is asked or a folder read are drawn on the canvas')
 check((await appCanvas.locator('.react-flow__node-registered_node .cf-node').count()) === partSteps && (await appCanvas.locator('.react-flow__node-input .cf-node, .react-flow__node-output .cf-node').count()) >= laneNames.length, 'C7: each step is drawn by the canvas\'s own node components, as in the flow editor')
+// C11: it is clear at a glance that this is one app and these are its actions
+check((await appCanvas.getByRole('heading', { name: /Document triage/ }).count()) === 1 && new RegExp(`${laneNames.length} actions`).test(canvasText) && (await appCanvas.locator('.app-lane__tag', { hasText: 'Action' }).count()) === laneNames.length && /Limits on the whole app/.test(canvasText), 'C11: the canvas names the app and says how many actions it has, labels each lane "Action", and captions the limits on the whole app')
 // C3: everything else is a popup over the canvas, and closing it leaves the canvas as it was
 const nodesBefore = await appCanvas.locator('.react-flow__node').count()
 const popups = [

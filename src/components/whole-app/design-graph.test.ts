@@ -66,7 +66,15 @@ describe('designToGraph: the whole app as one canvas graph', () => {
   it('does not break on a design with no actions, or an action with no flow', () => {
     expect(designToGraph({}, map).nodes.filter((n) => n.type === 'lane')).toHaveLength(0)
     const bare = designToGraph({ actions: { a: { description: 'x' } } }, { ...map, lanes: [], controls: [] })
-    expect(bare.nodes.map((n) => n.id)).toEqual([laneId('a')])
+    expect(bare.nodes.map((n) => n.id)).toEqual(['app::title', laneId('a')])
+  })
+  it('says what this is: one app with a name and its actions, so the lanes read as parts of one app', () => {
+    const title = g.nodes.find((n) => n.id === 'app::title')
+    expect(title?.type).toBe('app')
+    expect((title!.data as { name: string }).name).toBe('Document triage')
+    expect((title!.data as { actions: string[] }).actions).toEqual(names)
+    expect(designToGraph({}, map).nodes.find((n) => n.id === 'app::title')?.data).toMatchObject({ name: 'Untitled app', actions: [] })
+    expect(splitStepId('app::title')).toBeUndefined()
   })
   it('reads a canvas id back into an action and a step', () => {
     expect(splitStepId(stepId('review', 'list'))).toEqual({ action: 'review', node: 'list' })

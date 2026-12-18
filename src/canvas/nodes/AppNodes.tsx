@@ -6,6 +6,18 @@
 interface LaneProps { data: Record<string, unknown> }
 interface ControlProps { data: Record<string, unknown> }
 
+/** The title of the app on the canvas: its name and how many actions it has, so it is plain that the lanes below are parts of one app. */
+export function AppTitleNode({ data }: { data: Record<string, unknown> }) {
+  const actions = Array.isArray(data.actions) ? (data.actions as string[]) : []
+  return (
+    <div className="app-title" role="heading" aria-level={1}>
+      <span className="app-title__tag">App</span>
+      <span className="app-title__name">{String(data.name ?? '')}</span>
+      <span className="app-title__sub">{actions.length === 0 ? 'no actions yet' : actions.length === 1 ? '1 action' : `${actions.length} actions`}{actions.length > 0 ? ': each lane below is one thing this app can do' : ''}</span>
+    </div>
+  )
+}
+
 export function LaneNode({ data }: LaneProps) {
   const action = String(data.action ?? '')
   const description = typeof data.description === 'string' ? data.description : ''
@@ -13,6 +25,7 @@ export function LaneNode({ data }: LaneProps) {
   return (
     <div className="app-lane" role="group" aria-label={`The ${action} action`}>
       <div className="app-lane__head">
+        <span className="app-lane__tag">Action</span>
         <span className="app-lane__name">{action}</span>
         {description && <span className="app-lane__desc">{description}</span>}
         {failing.length > 0 && <span className="cf-mark cf-mark--risk" role="status">{failing.length === 1 ? '1 case fails' : `${failing.length} cases fail`}: {failing.join(', ')}</span>}
@@ -22,5 +35,5 @@ export function LaneNode({ data }: LaneProps) {
 }
 
 export function ControlNode({ data }: ControlProps) {
-  return <div className={`app-control cf-mark cf-mark--${String(data.kind ?? 'model')}`}>{String(data.text ?? '')}</div>
+  return <div className={`app-control cf-mark cf-mark--${String(data.kind ?? 'model')}`}>{data.first ? <strong className="app-control__label">Limits on the whole app: </strong> : null}{String(data.text ?? '')}</div>
 }
