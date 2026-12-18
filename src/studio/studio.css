@@ -348,7 +348,8 @@
 .studio .home-bar__name { font-size: 13px; }
 @media (max-width: 1250px) { .studio .home-bar__name { display: none; } }
 .studio .home-bar__problems { color: var(--st-red); border-color: var(--st-red); }
-.studio .home-canvas { flex: 1; min-height: 0; position: relative; }
+.studio .home-canvas { flex: 1; min-height: 0; position: relative; display: flex; }
+.studio .home-canvas__stage { flex: 1; min-width: 0; position: relative; }
 .studio .whole-app, .studio .whole-app .canvas-area { width: 100%; height: 100%; }
 .studio .ds-body--popup { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 0; min-height: 0; }
 .studio .ds-col--popup { border: 0; padding: 0; overflow: visible; }
@@ -372,3 +373,15 @@
 .studio .app-title__name { font-size: 24px; font-weight: 700; line-height: 1.15; color: var(--st-ink); }
 .studio .app-title__sub { font-size: 13px; color: var(--st-ink2); }
 .studio .app-control__label { font-weight: 700; }
+
+/* editing on the canvas: the parts palette on the left, and a line saying what an edit did */
+.studio .parts-palette { flex: none; width: 220px; overflow-y: auto; padding: 12px; background: var(--st-paper); border-right: 1px solid var(--st-line); }
+.studio .parts-palette__title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--st-ink3); margin: 0 0 4px; }
+.studio .parts-palette__hint { font-size: 12px; color: var(--st-ink2); margin: 0 0 8px; }
+.studio .parts-palette__list { list-style: none; margin: 8px 0 0; padding: 0; }
+.studio .parts-palette__part { margin: 0 0 10px; }
+.studio .parts-palette__name { display: block; font-size: 12px; font-weight: 600; color: var(--st-ink); margin-bottom: 2px; overflow-wrap: anywhere; }
+.studio .parts-palette__chip { display: inline-block; margin: 2px 4px 2px 0; padding: 3px 10px; border: 1px solid var(--st-line); border-radius: 999px; background: var(--st-bg); color: var(--st-ink); font: inherit; font-size: 12px; cursor: grab; }
+.studio .parts-palette__chip:hover { background: var(--st-accent-tint); border-color: var(--st-accent); }
+.studio .home-note { position: absolute; z-index: 6; left: 50%; top: 12px; transform: translateX(-50%); max-width: min(640px, 90%); margin: 0; padding: 8px 14px; border: 1px solid var(--st-line); border-radius: var(--st-radius); background: var(--st-paper); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); font-size: 13px; color: var(--st-ink); }
+@media (max-width: 700px) { .studio .parts-palette { display: none; } }
