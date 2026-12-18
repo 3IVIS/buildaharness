@@ -11,6 +11,9 @@ A browser-first way to **build** a small AI app from parts that are safe by defa
 | Describe an app in words | Studio `#build` "Describe an app" | A model drafts a design from parts; the design checker and a repair loop vet it; the plain-language summary says what it can do, what it asks first and what leaves your machine. Parts the model had to leave out are listed. Your key is held for the tab only. Nothing is applied or run until you say so. |
 | Choose how careful it is | Same view | Safety levels are data: "Ask me first" is the default; the least careful level needs an explicit tick. |
 | Read or edit a design | Studio `#design` | The design as parts, with the checker's messages. |
+| See the design as a map | Studio `#design`, the "App map" at the top | One lane per action: boxes for the start, each step, each yes/no decision and the finish, with marks where a control acts (asks a model, waits for your approval, reads a folder, changes things and whether anything asks first), the spending cap and the providers above. Click a box for a plain-words inspector: what it does, what it is set to (changeable there), move or remove it. After the cases are run, an action with failing cases says so on its lane. "Add a step to <action>" takes you to the parts list. It is drawn from the design; the form below edits the same design. |
+| Ask for a change in words | Studio `#design` "Ask for a change" | A model drafts the changed design from the current one, the design check tests it, and the differences are listed. Nothing is applied until you say so, and the previous design can be put back. Checked once live with a real model (rename the app and change its cap: exactly those two differences). |
+| Draw or edit a flow on a canvas, with no account | Studio `#canvas` | Open a flow file, edit it, save it as a file or copy it as JSON; the work is kept in this browser. It is not yet joined to an app's design, and Run, Deploy and Publish (they need a server) are not on this page. |
 | Start from a template | Studio `#run` | Three ship: Document Intelligence, Note Check, Support Triage. |
 
 ### Run
@@ -39,7 +42,7 @@ A browser-first way to **build** a small AI app from parts that are safe by defa
 
 ## How it was checked
 
-- Unit and integration tests in CI, including a real-browser Studio script (33+ checks in Chromium, run in CI as `studio-e2e`, also run by hand in Firefox and WebKit): `node scripts/build-templates.mjs && npx vite build --outDir /tmp/studio-dist && node scripts/studio-evidence.mjs /tmp/studio-dist` (`BROWSER=firefox` or `webkit` for the others). Screenshots are in [evidence/](evidence/).
+- Unit and integration tests in CI, including a real-browser Studio script (50+ checks in Chromium, run in CI as `studio-e2e`, also run by hand in Firefox and WebKit): `node scripts/build-templates.mjs && npx vite build --outDir /tmp/studio-dist && node scripts/studio-evidence.mjs /tmp/studio-dist` (`BROWSER=firefox` or `webkit` for the others). Screenshots are in [evidence/](evidence/).
 - Real-model checks through the `claude` command (no key, cents): the architect drafts valid designs (and failed without an example design, which is fixed), a model proposes valid scenarios, `bah measure` ran on Support Triage (15 runs, $0.019, all equal to the recorded ones), and Claude Code ran as the existing agent behind the gateway (allow, deny and ask with no terminal, which found and fixed a crash).
 - The third template, Support Triage, was made with the platform's own pieces: its design was drafted by the architect from one sentence and read by a person; its five cases were proposed by a model, run on the app and read and kept.
 
