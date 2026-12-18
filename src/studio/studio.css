@@ -385,3 +385,11 @@
 .studio .parts-palette__chip:hover { background: var(--st-accent-tint); border-color: var(--st-accent); }
 .studio .home-note { position: absolute; z-index: 6; left: 50%; top: 12px; transform: translateX(-50%); max-width: min(640px, 90%); margin: 0; padding: 8px 14px; border: 1px solid var(--st-line); border-radius: var(--st-radius); background: var(--st-paper); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); font-size: 13px; color: var(--st-ink); }
 @media (max-width: 700px) { .studio .parts-palette { display: none; } }
+
+/* the app menu: one button that holds everything done to the app as a whole */
+.studio .app-menu { position: relative; }
+.studio .app-menu__title { font-weight: 600; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.studio .app-menu__list { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 260px; margin: 0; padding: 6px 0; list-style: none; background: var(--st-paper); border: 1px solid var(--st-line); border-radius: var(--st-radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.16); }
+.studio .app-menu__sep { border-top: 1px solid var(--st-line); margin-top: 6px; padding-top: 6px; }
+.studio .app-menu__item { display: block; width: 100%; padding: 8px 16px; text-align: left; background: none; border: 0; font: inherit; font-size: 14px; color: var(--st-ink); text-decoration: none; cursor: pointer; }
+.studio .app-menu__item:hover, .studio .app-menu__item:focus-visible { background: var(--st-accent-tint); outline: none; }
