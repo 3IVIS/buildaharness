@@ -484,6 +484,8 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
   const draft = state.draft
   const appMap = useMemo(() => buildAppMap(draft, parts, whatCouldGoWrong(draft, cat)), [draft, parts, cat])
   const [chosen, setChosen] = useState<Chosen | null>(null)
+  /** Which panel beside the design is showing: the cases first, because that is where a person checks what they changed. */
+  const [dockTab, setDockTab] = useState<'cases' | 'ask' | 'export'>('cases')
   /** The design as it was before the last change asked for in words, so it can be put back. */
   const [before, setBefore] = useState<Draft | null>(null)
   const inspectorFields = useMemo((): InspectorField[] => {
@@ -705,7 +707,19 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
           <ul className="ds-list">
             {validation.issues.map((i, n) => <li key={n}><code>{i.path}</code> {i.message}</li>)}
           </ul>
-          <h2>Export check</h2>
+          <div className="dock-tabs" role="tablist" aria-label="Panels beside the design">
+            {([['cases', 'Cases'], ['ask', 'Ask for a change'], ['export', 'Export check']] as const).map(([id, label]) => (
+              <button key={id} type="button" role="tab" id={`dock-tab-${id}`} aria-selected={dockTab === id} aria-controls={`dock-panel-${id}`} className={dockTab === id ? 'dock-tab dock-tab--on' : 'dock-tab'} onClick={() => setDockTab(id)}>{label}</button>
+            ))}
+          </div>
+          <div role="tabpanel" id="dock-panel-cases" aria-label="Cases panel" hidden={dockTab !== 'cases'}>
+          <CasesPanel design={draft} cases={cases} valid={validation.ok} onFailures={(byAction) => setFailing({ for: draft, byAction })} onAdd={(added) => setCases((c) => [...c, ...added])} />
+          </div>
+          <div role="tabpanel" id="dock-panel-ask" aria-label="Ask for a change panel" hidden={dockTab !== 'ask'}>
+          <AskForChange design={draft} onApply={(next) => { setBefore(draft); dispatch({ type: 'load', draft: next as Draft, dirty: true }) }} />
+          {before && <p role="status">The design was changed. <button className="btn btn--secondary" onClick={() => { dispatch({ type: 'load', draft: before, dirty: true }); setBefore(null) }}>Put the previous design back</button></p>}
+          </div>
+          <div role="tabpanel" id="dock-panel-export" aria-label="Export panel" hidden={dockTab !== 'export'}>
           <ul className="ds-list" aria-label="Export check">
             {exports.map((c) => (
               <li key={c.framework} data-framework={c.framework}>
@@ -715,9 +729,7 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
               </li>
             ))}
           </ul>
-          <CasesPanel design={draft} cases={cases} valid={validation.ok} onFailures={(byAction) => setFailing({ for: draft, byAction })} onAdd={(added) => setCases((c) => [...c, ...added])} />
-          <AskForChange design={draft} onApply={(next) => { setBefore(draft); dispatch({ type: 'load', draft: next as Draft, dirty: true }) }} />
-          {before && <p role="status">The design was changed. <button className="btn btn--secondary" onClick={() => { dispatch({ type: 'load', draft: before, dirty: true }); setBefore(null) }}>Put the previous design back</button></p>}
+          </div>
         </aside>
       </div>
     </div>
