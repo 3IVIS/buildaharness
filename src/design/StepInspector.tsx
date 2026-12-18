@@ -12,12 +12,17 @@ const show = (v: Json): string => (typeof v === 'string' ? v : JSON.stringify(v)
 
 export interface Chosen { action: string; boxId: string }
 
+/** A setting of the chosen step that a person can change here: a choice from the design (`options`) or free text (no options). */
+export interface InspectorField { key: string; noun: string; current: string; options?: string[]; optional: boolean }
+
 export function findBox(map: AppMap, chosen: Chosen | null): MapBox | null {
   if (!chosen) return null
   return map.lanes.find((l) => l.action === chosen.action)?.boxes.find((b) => b.id === chosen.boxId) ?? null
 }
 
-export function StepInspector({ map, chosen, nodeOf, send, onClose }: {
+export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [] }: {
+  /** The settings of this step that can be changed here; the others are shown, not editable. */
+  fields?: InspectorField[]
   map: AppMap
   chosen: Chosen | null
   /** The design's node for the chosen box (for what it is set to). */
@@ -51,7 +56,27 @@ export function StepInspector({ map, chosen, nodeOf, send, onClose }: {
         <>
           <h4>It is set to</h4>
           <dl className="inspector__config">
-            {Object.entries(config).map(([k, v]) => (<div key={k}><dt>{k}</dt><dd>{show(v)}</dd></div>))}
+            {Object.entries(config).map(([k, v]) => {
+              const f = fields.find((x) => x.key === k)
+              if (!f) return (<div key={k}><dt>{k}</dt><dd>{show(v)}</dd></div>)
+              const change = (value: string): void => send({ type: 'setStepConfig', action: chosen.action, nodeId: box.id, key: k, value })
+              return (
+                <div key={k}>
+                  <dt><label htmlFor={`setting-${k}`}>{k}</label></dt>
+                  <dd>
+                    {f.options ? (
+                      <select id={`setting-${k}`} aria-label={`Setting: ${k}`} value={f.current} onChange={(e) => change(e.target.value)}>
+                        <option value="">{f.optional ? 'none' : `choose a ${f.noun}`}</option>
+                        {f.current !== '' && !f.options.includes(f.current) && <option>{f.current}</option>}
+                        {f.options.map((o) => <option key={o}>{o}</option>)}
+                      </select>
+                    ) : (
+                      <input id={`setting-${k}`} aria-label={`Setting: ${k}`} value={f.current} onChange={(e) => change(e.target.value)} />
+                    )}
+                  </dd>
+                </div>
+              )
+            })}
           </dl>
         </>
       )}

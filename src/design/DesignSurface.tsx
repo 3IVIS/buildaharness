@@ -13,8 +13,9 @@ import {
 } from './design-state'
 import { takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
+import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from './AppMapView'
-import { StepInspector, type Chosen } from './StepInspector'
+import { StepInspector, type Chosen, type InspectorField } from './StepInspector'
 import { buildAppMap } from './app-map'
 import { whatCouldGoWrong } from '../studio/risks'
 import { studioOnly } from '../studio/mode'
@@ -483,6 +484,25 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
   const draft = state.draft
   const appMap = useMemo(() => buildAppMap(draft, parts, whatCouldGoWrong(draft, cat)), [draft, parts, cat])
   const [chosen, setChosen] = useState<Chosen | null>(null)
+  /** The design as it was before the last change asked for in words, so it can be put back. */
+  const [before, setBefore] = useState<Draft | null>(null)
+  const inspectorFields = useMemo((): InspectorField[] => {
+    if (!chosen) return []
+    const act = isObj(draft.actions) ? draft.actions[chosen.action] : undefined
+    const flow = isObj(act) ? act.flow : undefined
+    const node = (isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []).find((x) => isObj(x) && x.id === chosen.boxId)
+    if (!isObj(node)) return []
+    const part = (cat.parts as readonly { id: string }[]).find((p) => p.id === node.node_id) as Parameters<typeof stepConfigKeys>[0] | undefined
+    const config = isObj(node.config) ? node.config : {}
+    const op = String(config.operation ?? '')
+    if (!part) return []
+    const keys = stepConfigKeys(part, op)
+    return Object.entries(keys).map(([key, kind]) => ({
+      key, current: String(config[key] ?? ''), optional: stepConfigOptional(part, op, key),
+      noun: kind === 'folder_port' ? 'port' : kind === 'setting' ? 'setting' : kind === 'judgement' ? 'judgement' : 'field',
+      ...(stepConfigOptions(draft, keys, config, key) ? { options: stepConfigOptions(draft, keys, config, key)! } : {}),
+    }))
+  }, [chosen, draft, cat])
   /** The action a person asked to add a step to from the map: the parts list says so until a part is chosen. */
   const [adding, setAdding] = useState<string | null>(null)
   /** Failing cases by action from the last run; dropped when the design changes, because they no longer describe it. */
@@ -567,7 +587,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
       {message && <div className="ds-refusal" role="alert">{message}</div>}
       <div className="ds-mapband">
         <AppMapView map={appMap} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} chosen={chosen} onChoose={setChosen} onAddStep={(name) => { dispatch({ type: 'selectAction', name }); setAdding(name); window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Filter parts"]')?.focus(), 0) }} failing={failing && failing.for === draft ? failing.byAction : {}} />
-        <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)}
+        <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)} fields={inspectorFields}
           nodeOf={(action, id) => { const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined; const nodes = isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []; const n = nodes.find((x) => isObj(x) && x.id === id); return isObj(n) ? n : undefined }} />
       </div>
       {adding && <p role="status" className="ds-adding">Choose a part from the list on the left to add it to the end of “{adding}”.</p>}
@@ -696,6 +716,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
             ))}
           </ul>
           <CasesPanel design={draft} cases={cases} valid={validation.ok} onFailures={(byAction) => setFailing({ for: draft, byAction })} onAdd={(added) => setCases((c) => [...c, ...added])} />
+          <AskForChange design={draft} onApply={(next) => { setBefore(draft); dispatch({ type: 'load', draft: next as Draft, dirty: true }) }} />
+          {before && <p role="status">The design was changed. <button className="btn btn--secondary" onClick={() => { dispatch({ type: 'load', draft: before, dirty: true }); setBefore(null) }}>Put the previous design back</button></p>}
         </aside>
       </div>
     </div>
