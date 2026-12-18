@@ -214,6 +214,13 @@ describe('the app map view', () => {
     expect(screen.getByRole('list', { name: 'Controls on the whole app' }).textContent).toContain('Spending cap')
   })
 
+  it('shows the failing cases on the lane of the action they run', () => {
+    render(<AppMapView map={buildAppMap(draft, parts)} selected={null} onSelect={() => {}} chosen={null} onChoose={() => {}} failing={{ check: ['empty folder', 'long email'] }} />)
+    const lane = screen.getByRole('button', { name: /^check/ })
+    expect(lane.textContent).toContain('2 cases fail: empty folder, long email')
+    expect(screen.getByRole('button', { name: /^emails/ }).textContent).not.toContain('fail')
+  })
+
   it('says there is nothing to draw for an empty design', () => {
     render(<AppMapView map={buildAppMap({ design_version: '0.1' } as Draft, parts)} selected={null} onSelect={() => {}} chosen={null} onChoose={() => {}} />)
     expect(screen.getByText(/nothing to draw yet/)).toBeTruthy()

@@ -46,7 +46,7 @@ function Box({ box, on, onChoose }: { box: MapBox; on: boolean; onChoose: () => 
   )
 }
 
-export function AppMapView({ map, selected, onSelect, chosen, onChoose }: { map: AppMap; selected: string | null; onSelect: (action: string) => void; chosen: Chosen | null; onChoose: (c: Chosen) => void }) {
+export function AppMapView({ map, selected, onSelect, chosen, onChoose, failing = {} }: { map: AppMap; /** Failing case names by action, from the last run of the cases. */ failing?: Record<string, string[]>; selected: string | null; onSelect: (action: string) => void; chosen: Chosen | null; onChoose: (c: Chosen) => void }) {
   return (
     <section className="map" aria-label="App map">
       <h2 className="map__title">App map: {map.name}</h2>
@@ -61,6 +61,7 @@ export function AppMapView({ map, selected, onSelect, chosen, onChoose }: { map:
           <button type="button" className="map-lane__head" aria-pressed={lane.action === selected} onClick={() => onSelect(lane.action)}>
             <span className="map-lane__name">{lane.action}</span>
             {lane.description && <span className="map-lane__desc">{lane.description}</span>}
+            {failing[lane.action] && <span className="map-mark map-mark--risk" role="status">{failing[lane.action]!.length === 1 ? '1 case fails' : `${failing[lane.action]!.length} cases fail`}: {failing[lane.action]!.join(', ')}</span>}
           </button>
           <div className="map-lane__scroll">
             <div className="map-lane__canvas" style={{ width: lane.width, height: lane.height }} role="img" aria-label={`The ${lane.action} action: ${lane.boxes.filter((b) => b.kind === 'step').map((b) => b.title).join(', then ') || 'no steps'}`}>
