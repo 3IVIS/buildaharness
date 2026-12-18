@@ -356,3 +356,11 @@
 @media (max-width: 700px) { .studio .ds-body--popup { grid-template-columns: minmax(0, 1fr); } }
 .studio .whole-app { position: relative; }
 .studio .whole-app__empty { position: absolute; z-index: 5; top: 24px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--st-line); border-radius: var(--st-radius); background: var(--st-paper); color: var(--st-ink2); font-size: 14px; }
+
+/* on a phone: the controls are one scrolling row (the right edge fades to say so), and the minimap, which would sit on the zoom buttons, is hidden */
+@media (max-width: 700px) {
+  .studio .home-bar { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; gap: 6px; padding: 6px 12px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  .studio .home-bar > * { flex: none; }
+  .studio .home-bar .ds-spacer { display: none; }
+  .studio .react-flow__minimap { display: none; }
+}
