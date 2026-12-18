@@ -309,3 +309,10 @@
 
 /* the wrapper adds no box: the strip and the design lay out as before */
 .workspace-behind { display: contents; }
+
+/* the flow canvas needs room: nearly the whole width, a sliver of the workspace left in view on a wide screen */
+.side-panel--wide { width: min(110rem, calc(100% - 3rem)); padding: 0.5rem 0.75rem; }
+.side-panel--wide .canvas-studio { height: calc(100vh - 4.5rem); }
+@media (max-width: 700px) { .side-panel--wide { width: 100%; } }
+.side-panel--wide .side-panel__close { position: absolute; top: 0.5rem; right: 0.75rem; float: none; }
+.side-panel--wide .canvas-studio__bar { padding-right: 6rem; }
