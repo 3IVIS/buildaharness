@@ -84,12 +84,26 @@ function desaturateForMinimap(hex: string): string {
 }
 
 /**
- * `readOnly` is for the whole-app view: the boxes cannot be moved or joined from here, and a click on one calls `onOpenNode` (the design's
- * own settings for that step) instead of selecting it for the flow editor's panel. Without it this is the flow editor's canvas, unchanged.
+ * `design` is for the whole-app view, where the canvas edits a design file, not a flow of its own: the boxes can be dragged, joined and
+ * deleted only as the design allows (each box says so with its own draggable and connectable flags), those gestures call these handlers
+ * instead of changing the canvas store, and a click on a box calls `onOpenNode`. Without it this is the flow editor's canvas, unchanged.
  */
-export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; onOpenNode?: (id: string) => void } = {}) {
+export interface DesignHandlers {
+  onOpenNode: (id: string) => void
+  /** A part from the palette was dropped on the canvas, at this place (canvas coordinates). */
+  onDropPart: (raw: string, at: { x: number; y: number }) => void
+  /** A box was let go, where it now is. */
+  onDragStop: (node: Node) => void
+  /** An arrow was drawn from one box to another. */
+  onConnectNodes: (source: string, target: string) => void
+  /** Delete or Backspace was pressed with this box selected. */
+  onDeleteNode: (id: string) => void
+}
+
+export function Canvas({ design }: { design?: DesignHandlers } = {}) {
+  const readOnly = design !== undefined
   const {
-    nodes, edges, onNodesChange, onEdgesChange, onConnect,
+    nodes, edges, onNodesChange, onEdgesChange, onConnect, selectedNodeId,
     selectNode, selectEdge, addNode, addAnnotation,
   } = useCanvasStore()
 
@@ -103,11 +117,11 @@ export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; o
       toggle(node.id)
     } else if (readOnly) {
       selectNode(node.id)
-      onOpenNode?.(node.id)
+      design.onOpenNode(node.id)
     } else {
       selectNode(node.id)
     }
-  }, [selectNode, toggle, readOnly, onOpenNode])
+  }, [selectNode, toggle, readOnly, design])
 
   const onEdgeClick: EdgeMouseHandler = useCallback((_e, edge) => selectEdge(edge.id), [selectEdge])
 
@@ -130,13 +144,19 @@ export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; o
         return
       }
 
+      if (design && (e.key === 'Delete' || e.key === 'Backspace') && !inInput && selectedNodeId) {
+        e.preventDefault()
+        design.onDeleteNode(selectedNodeId)
+        return
+      }
+
       if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !inInput && !readOnly) {
         addAnnotation({ x: 300 + Math.random() * 100, y: 200 + Math.random() * 100 })
       }
     }
     window.addEventListener('keydown', handler, { capture: true })
     return () => window.removeEventListener('keydown', handler, { capture: true })
-  }, [addAnnotation, focusId, clear, readOnly])
+  }, [addAnnotation, focusId, clear, readOnly, design, selectedNodeId])
 
   // Apply focus-mode opacity to nodes
   const displayNodes = focusId
@@ -195,11 +215,11 @@ export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; o
         edges={displayEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        nodesDraggable={!readOnly}
-        nodesConnectable={!readOnly}
+        deleteKeyCode={readOnly ? null : undefined}
+        onNodeDragStop={design ? (_e, node) => design.onDragStop(node) : undefined}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
+        onConnect={design ? (c) => { if (c.source && c.target) design.onConnectNodes(c.source, c.target) } : onConnect}
         onNodeClick={onNodeClick}
         onEdgeClick={onEdgeClick}
         onPaneClick={onPaneClick}
@@ -215,7 +235,7 @@ export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; o
         {/* DnDHandler must be inside <ReactFlow> so useReactFlow() has provider context.
             Fix: previously onDrop used raw clientX/Y which broke under zoom/pan.
             screenToFlowPosition() accounts for viewport transform correctly. */}
-        <DnDHandler addNode={addNode} />
+        <DnDHandler addNode={addNode} {...(design ? { onDropPart: design.onDropPart } : {})} />
         {readOnly && <PhoneFit />}
 
         {/* Regions render BELOW nodes inside the viewport */}
@@ -243,7 +263,7 @@ export function Canvas({ readOnly = false, onOpenNode }: { readOnly?: boolean; o
 // Fix: Canvas previously calculated drop position with raw clientX/Y coordinates,
 // which gave wrong results when the user had zoomed or panned the canvas.
 // useReactFlow().screenToFlowPosition() applies the viewport transform correctly.
-function DnDHandler({ addNode }: { addNode: (type: AnyNodeType, pos: { x: number; y: number }) => void }) {
+function DnDHandler({ addNode, onDropPart }: { addNode: (type: AnyNodeType, pos: { x: number; y: number }) => void; onDropPart?: (raw: string, at: { x: number; y: number }) => void }) {
   const { screenToFlowPosition } = useReactFlow()
 
   const onDragOver = useCallback((e: React.DragEvent) => {
@@ -253,6 +273,7 @@ function DnDHandler({ addNode }: { addNode: (type: AnyNodeType, pos: { x: number
 
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
+    if (e.dataTransfer.getData('application/buildaharness-part')) return // the listener on the canvas takes parts
     const type = e.dataTransfer.getData('application/buildaharness-node')
     if (!type) return
     // screenToFlowPosition converts screen px → flow coordinate space,
@@ -261,9 +282,28 @@ function DnDHandler({ addNode }: { addNode: (type: AnyNodeType, pos: { x: number
     addNode(type as AnyNodeType, position)
   }, [addNode, screenToFlowPosition])
 
+  // A part dropped from the palette can land on a lane, which sits above the overlay below: listen on the whole canvas for those.
+  const overlay = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const canvas = overlay.current?.closest('.react-flow')
+    if (!onDropPart || !canvas) return
+    const over = (e: Event): void => { if ((e as DragEvent).dataTransfer?.types.includes('application/buildaharness-part')) { e.preventDefault(); (e as DragEvent).dataTransfer!.dropEffect = 'copy' } }
+    const drop = (e: Event): void => {
+      const d = e as DragEvent
+      const part = d.dataTransfer?.getData('application/buildaharness-part')
+      if (!part) return
+      e.preventDefault()
+      onDropPart(part, screenToFlowPosition({ x: d.clientX, y: d.clientY }))
+    }
+    canvas.addEventListener('dragover', over)
+    canvas.addEventListener('drop', drop)
+    return () => { canvas.removeEventListener('dragover', over); canvas.removeEventListener('drop', drop) }
+  }, [onDropPart, screenToFlowPosition])
+
   // Render an invisible overlay div that catches drag events across the full viewport
   return (
     <div
+      ref={overlay}
       style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'all' }}
       onDragOver={onDragOver}
       onDrop={onDrop}

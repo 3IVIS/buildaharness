@@ -14,7 +14,9 @@ import {
 import { HANDOFF_EVENT, handOffFlow, takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
 import { SidePanel } from '../studio/SidePanel'
-import { WholeAppCanvas } from '../components/whole-app/WholeAppCanvas'
+import { WholeAppCanvas, type AppEdits } from '../components/whole-app/WholeAppCanvas'
+import { PartsPalette } from '../components/whole-app/PartsPalette'
+import { indexAfter, indexByX, mainLine, movesBetween } from '../components/whole-app/edit-ops'
 import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from '../studio/AppMapView'
 import { StepInspector, type Chosen, type InspectorField } from './StepInspector'
@@ -730,6 +732,58 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
           nodeOf={(action, id) => { const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined; const nodes = isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []; const n = nodes.find((x) => isObj(x) && x.id === id); return isObj(n) ? n : undefined }} />
   )
 
+  /** What the canvas asks of the design: every edit goes through the design's own actions, and the canvas redraws from the result. */
+  const [note, setNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (!note) return
+    const t = window.setTimeout(() => setNote(null), 6000)
+    return () => window.clearTimeout(t)
+  }, [note])
+  const editableActions = useMemo(() => new Set(Object.entries(isObj(draft.actions) ? draft.actions : {}).filter(([, a]) => isObj(a) && mainLine(a.flow) !== null).map(([n]) => n)), [draft])
+  const titleOf = (action: string, id: string): string => appMap.lanes.find((l) => l.action === action)?.boxes.find((b) => b.id === id)?.title ?? id
+  const canvasEdits: AppEdits = {
+    editable: editableActions,
+    onOpenStep: (action, node) => { dispatch({ type: 'selectAction', name: action }); setChosen({ action, boxId: node }) },
+    onAddPart: (action, partId, operation) => {
+      const target = action ?? selected ?? Object.keys(actions)[0]
+      if (!target) return setNote('This app has no action yet. Add one in Settings, then add parts to it.')
+      if (!editableActions.has(target)) return setNote(`The "${target}" action has branches that cannot be edited on the canvas. Add the step in Settings.`)
+      const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === partId)
+      if (!part) return
+      dispatch({ type: 'selectAction', name: target })
+      send({ type: 'addStep', action: target, part: part as never, operation, into: undefined })
+      setNote(`Added ${partId.replace('parts.', '')} (${operation}) to the end of "${target}". Drag it to move it.`)
+    },
+    onReorder: (action, node, centres) => {
+      const order = isObj(actions[action]) ? mainLine((actions[action] as { [k: string]: Json }).flow) : null
+      const at = order ? order.indexOf(node) : -1
+      if (!order || at < 0) return
+      const to = indexByX(order, (id) => centres[id] ?? Number.POSITIVE_INFINITY, node, centres[node] ?? 0)
+      const moves = movesBetween(at, to)
+      for (const by of moves) send({ type: 'moveStep', action, nodeId: node, by })
+      if (moves.length > 0) setNote(`Moved "${titleOf(action, node)}" ${moves[0] === 1 ? 'later' : 'earlier'} in "${action}".`)
+    },
+    onConnect: (action, source, target) => {
+      const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined
+      const order = mainLine(flow)
+      const input = parseFlowTree(flow)?.input.id
+      if (!order || !source) return
+      const to = indexAfter(order, source === input ? 'start' : source, target)
+      if (to === null) return setNote('Those two steps are already joined that way.')
+      for (const by of movesBetween(order.indexOf(target), to)) send({ type: 'moveStep', action, nodeId: target, by })
+      setNote(`"${titleOf(action, target)}" now runs right after ${source === input ? 'the start' : `"${titleOf(action, source)}"`} in "${action}". Steps run in a line, so joining two steps puts one after the other.`)
+    },
+    onDelete: (action, node) => {
+      const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined
+      const tree = parseFlowTree(flow)
+      if (!tree) return setNote(`The "${action}" action has branches that cannot be edited on the canvas. Remove the step in Settings.`)
+      if (node === tree.input.id || node === tree.output.id) return setNote('The start and the finish of an action stay.')
+      send({ type: 'removeStep', action, nodeId: node })
+      setChosen(null)
+      setNote(`Removed "${titleOf(action, node)}" from "${action}".`)
+    },
+  }
+
   if (layout === 'canvas') {
     const closePopup = (): void => setPopup(null)
     const problems = validation.ok ? 'No problems' : `${validation.issues.length} problem${validation.issues.length === 1 ? '' : 's'}`
@@ -757,10 +811,13 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
               <button type="button" className="btn btn--primary" aria-label={`Save ${designFileName(draft)}`} title={`Save ${designFileName(draft)}`} onClick={save}>Save</button>
             </header>
             {message && <div className="ds-refusal" role="alert">{message}</div>}
-            <div className="home-canvas">
-              {canvasPaused ? <p className="ds-muted home-canvas__paused">The flow editor has the canvas.</p> : <WholeAppCanvas draft={draft} map={appMap} failing={failing && failing.for === draft ? failing.byAction : NO_FAILURES}
-                onOpenStep={(action, node) => { dispatch({ type: 'selectAction', name: action }); setChosen({ action, boxId: node }) }} />}
-            </div>
+            <main className="home-canvas" aria-label="The canvas">
+              <PartsPalette parts={parts} onAdd={(partId, operation) => canvasEdits.onAddPart(undefined, partId, operation)} />
+              <div className="home-canvas__stage">
+                {note && <p className="home-note" role="status">{note}</p>}
+                {canvasPaused ? <p className="ds-muted home-canvas__paused">The flow editor has the canvas.</p> : <WholeAppCanvas draft={draft} map={appMap} failing={failing && failing.for === draft ? failing.byAction : NO_FAILURES} edits={canvasEdits} />}
+              </div>
+            </main>
           </div>
           {popup === 'settings' && (
             <SidePanel title="Settings" wide onClose={closePopup}>

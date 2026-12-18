@@ -7,6 +7,7 @@ import type { FlowSpec } from '../../spec/schema'
 import { computeLayout, NODE_W, specToGraph } from '../../store/spec-graph'
 import type { CanvasNode } from '../../store'
 import type { AppMap, MapMark } from '../../studio/app-map'
+import { mainLine } from './edit-ops'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -16,6 +17,8 @@ export const STEP_H = 150
 /** A step with one mark, and with none, are shorter. */
 export const STEP_H_ONE = 116
 export const STEP_H_PLAIN = 84
+/** A step's width on the canvas (the canvas's own box). */
+export const NODE_W_STEP = NODE_W
 export const LANE_HEAD = 44
 export const LANE_PAD = 16
 export const LANE_GAP = 24
@@ -39,7 +42,11 @@ export function splitStepId(id: string): { action: string; node: string } | unde
 export interface AppGraph { nodes: CanvasNode[]; edges: XYEdge[] }
 
 /** `failing`: case names that fail, by action (from the last run of the cases). */
-export function designToGraph(draft: unknown, map: AppMap, failing: Record<string, string[]> = {}): AppGraph {
+/**
+ * `editable`: the actions whose flow the design can edit as a line of steps. In those, a step on the main line can be dragged and joined,
+ * and the start can be joined from; elsewhere the boxes are fixed.
+ */
+export function designToGraph(draft: unknown, map: AppMap, failing: Record<string, string[]> = {}, editable: ReadonlySet<string> = new Set()): AppGraph {
   const nodes: CanvasNode[] = []
   const edges: XYEdge[] = []
   const actions = isObj(draft) && isObj(draft.actions) ? draft.actions : {}
@@ -70,6 +77,7 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
     let maxX = 0
     let maxY = 0
     const lane = laneId(action)
+    const line = editable.has(action) ? new Set(mainLine(flow) ?? []) : new Set<string>()
     const steps = placed.map((n) => {
       maxX = Math.max(maxX, n.position.x + NODE_W)
       maxY = Math.max(maxY, n.position.y + stepH)
@@ -83,8 +91,9 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
         // a step's place inside its lane: under the lane's title, with a margin
         position: { x: n.position.x + LANE_PAD, y: n.position.y + LANE_HEAD },
         data: { ...n.data, ...(label ? { label } : {}), ...(marks && marks.length > 0 ? { marks } : {}), action, nodeId: n.id },
-        draggable: false,
-        connectable: false,
+        // a step on the main line of an editable action can be moved and joined; the start can be joined from; the finish stays
+        draggable: line.has(n.id),
+        connectable: line.has(n.id) || (editable.has(action) && n.type === 'input'),
       } as CanvasNode
     })
     const width = Math.max(maxX + LANE_PAD * 2, 480)

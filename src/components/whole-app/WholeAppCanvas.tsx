@@ -4,12 +4,13 @@
  * person's own flow file (the flow editor); while this view is mounted it borrows the store with `_viewOnly` set, so nothing it puts there
  * is saved, and on leaving it puts the person's own flow back.
  */
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { Canvas } from '../../canvas/Canvas'
+import { Canvas, type DesignHandlers } from '../../canvas/Canvas'
 import { useCanvasStore } from '../../store'
 import type { AppMap } from '../../studio/app-map'
-import { designToGraph, splitStepId } from './design-graph'
+import { designToGraph, splitStepId, NODE_W_STEP } from './design-graph'
+import { laneAt } from './edit-ops'
 
 type Stored = ReturnType<typeof useCanvasStore.getState>
 const own = (s: Stored) => ({
@@ -17,8 +18,52 @@ const own = (s: Stored) => ({
   tools: s.tools, modelDefaults: s.modelDefaults, flowConfig: s.flowConfig, _nodeCounter: s._nodeCounter, lastModifiedAt: s.lastModifiedAt,
 })
 
-export function WholeAppCanvas({ draft, map, failing, onOpenStep }: { draft: unknown; map: AppMap; failing: Record<string, string[]>; onOpenStep: (action: string, node: string) => void }) {
-  const graph = useMemo(() => designToGraph(draft, map, failing), [draft, map, failing])
+/** What the canvas asks the design to do. The design decides what is allowed, and answers by changing; the canvas redraws from the design. */
+export interface AppEdits {
+  /** The actions whose flow can be edited as a line of steps. */
+  editable: ReadonlySet<string>
+  onOpenStep: (action: string, node: string) => void
+  /** A part was dropped on an action's lane, or on empty canvas (action undefined: the one chosen in the menu). */
+  onAddPart: (action: string | undefined, partId: string, operation: string) => void
+  /** A step was dragged: `centres` are the middles (left to right position) of the steps of its lane, the dragged one where it was let go. */
+  onReorder: (action: string, node: string, centres: Record<string, number>) => void
+  /** An arrow was drawn: `source` is a step id, or the lane's start (`null`). */
+  onConnect: (action: string, source: string | null, target: string) => void
+  onDelete: (action: string, node: string) => void
+}
+
+export function WholeAppCanvas({ draft, map, failing, edits }: { draft: unknown; map: AppMap; failing: Record<string, string[]>; edits: AppEdits }) {
+  const graph = useMemo(() => designToGraph(draft, map, failing, edits.editable), [draft, map, failing, edits.editable])
+  const latest = useRef(graph)
+  latest.current = graph
+  const settle = (): void => { window.setTimeout(() => useCanvasStore.setState({ nodes: latest.current.nodes }), 0) }
+
+  const handlers: DesignHandlers = {
+    onOpenNode: (id) => { const s = splitStepId(id); if (s) edits.onOpenStep(s.action, s.node) },
+    onDropPart: (raw, at) => {
+      let part: { partId?: string; operation?: string }
+      try { part = JSON.parse(raw) as typeof part } catch { return }
+      if (!part.partId || !part.operation) return
+      const lanes = latest.current.nodes.filter((n) => n.type === 'lane').map((n) => ({ id: String(n.data.action), x: n.position.x, y: n.position.y, w: Number((n.style as { width: number }).width), h: Number((n.style as { height: number }).height) }))
+      edits.onAddPart(laneAt(lanes, at), part.partId, part.operation)
+    },
+    onDragStop: (node) => {
+      const s = splitStepId(node.id)
+      if (s) {
+        const centres: Record<string, number> = {}
+        for (const n of latest.current.nodes) if (n.parentId === `lane::${s.action}`) { const k = splitStepId(n.id); if (k) centres[k.node] = n.position.x + NODE_W_STEP / 2 }
+        centres[s.node] = node.position.x + NODE_W_STEP / 2
+        edits.onReorder(s.action, s.node, centres)
+      }
+      settle()
+    },
+    onConnectNodes: (source, target) => {
+      const a = splitStepId(source), b = splitStepId(target)
+      if (a && b && a.action === b.action) edits.onConnect(a.action, a.node, b.node)
+      settle()
+    },
+    onDeleteNode: (id) => { const s = splitStepId(id); if (s) edits.onDelete(s.action, s.node) },
+  }
 
   // borrow the store: keep the person's own flow, mark the store as showing a view, and give the flow back on leaving
   useEffect(() => {
@@ -38,7 +83,7 @@ export function WholeAppCanvas({ draft, map, failing, onOpenStep }: { draft: unk
         <p className="whole-app__empty" role="status">There is nothing to draw yet: this design has no actions. Open Settings to add one, or Build to describe an app.</p>
       )}
       <ReactFlowProvider>
-        <Canvas readOnly onOpenNode={(id) => { const s = splitStepId(id); if (s) onOpenStep(s.action, s.node) }} />
+        <Canvas design={handlers} />
       </ReactFlowProvider>
     </div>
   )
