@@ -11,16 +11,33 @@ beforeAll(() => {
 afterEach(cleanup)
 
 describe('the first page is the canvas', () => {
-  it('has the app on the canvas and one bar of controls above it', () => {
+  it('has the app on the canvas and one bar of four controls above it: the app menu, the action menu, Check and Settings', () => {
     render(<WorkspaceHome />)
     const bar = screen.getByLabelText('The studio')
-    expect(within(bar).getByRole('link', { name: 'Build' }).getAttribute('href')).toBe('#build')
-    expect(within(bar).getByRole('link', { name: 'Ready-made apps' }).getAttribute('href')).toBe('#run')
-    expect(within(bar).getByRole('link', { name: 'Compare' }).getAttribute('href')).toBe('#compare')
-    expect(within(bar).getByRole('link', { name: 'Import' }).getAttribute('href')).toBe('#import')
-    expect(within(bar).getByRole('button', { name: 'Cases' })).toBeTruthy()
+    expect(within(bar).getByRole('button', { name: /▾$|^(Document triage|My app)/ })).toBeTruthy()
+    expect(within(bar).getByLabelText('Action')).toBeTruthy()
+    expect(within(bar).getByRole('button', { name: /^Check/ })).toBeTruthy()
     expect(within(bar).getByRole('button', { name: 'Settings' })).toBeTruthy()
+    expect(within(bar).queryByRole('link', { name: 'Compare' })).toBeNull()
     expect(screen.getByRole('region', { name: 'The app on the canvas' })).toBeTruthy()
+  })
+
+  it('keeps everything done to the app as a whole in the app menu', () => {
+    render(<WorkspaceHome />)
+    const bar = screen.getByLabelText('The studio')
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(within(bar).getByRole('button', { name: /^(Document triage|My app)/ }))
+    const menu = screen.getByRole('menu', { name: 'The app' })
+    const names = within(menu).getAllByRole('menuitem').map((m) => m.textContent)
+    expect(names.slice(0, 4)).toEqual(['New app', 'Start from a ready-made app…', 'Describe an app in words…', 'Open a design file…'])
+    expect(names[4]).toMatch(/^Save .+\.app\.json$/)
+    expect(names.slice(5)).toEqual(['Compare versions', 'Import an agent…'])
+    expect(within(menu).getByRole('menuitem', { name: 'Describe an app in words…' }).getAttribute('href')).toBe('#build')
+    expect(within(menu).getByRole('menuitem', { name: 'Start from a ready-made app…' }).getAttribute('href')).toBe('#run')
+    expect(within(menu).getByRole('menuitem', { name: 'Compare versions' }).getAttribute('href')).toBe('#compare')
+    expect(within(menu).getByRole('menuitem', { name: 'Import an agent…' }).getAttribute('href')).toBe('#import')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 
   it('shows no form and no page of text: the design form is not on the page', () => {
@@ -42,11 +59,11 @@ describe('the first page is the canvas', () => {
     expect(screen.getByRole('region', { name: 'The app on the canvas' })).toBeTruthy()
   })
 
-  it('opens Cases as a popup, and the canvas behind a popup is inert', () => {
+  it('opens Check as a popup, and the canvas behind a popup is inert', () => {
     const { container } = render(<WorkspaceHome />)
     expect(container.querySelector('.home-behind')?.hasAttribute('inert')).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Cases' }))
-    expect(screen.getByRole('dialog', { name: 'Cases' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Check/ }))
+    expect(screen.getByRole('dialog', { name: 'Check' })).toBeTruthy()
     expect(container.querySelector('.home-behind')?.hasAttribute('inert')).toBe(true)
   })
 

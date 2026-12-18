@@ -16,6 +16,7 @@ import { CasesPanel } from '../studio/CasesPanel'
 import { SidePanel } from '../studio/SidePanel'
 import { WholeAppCanvas, type AppEdits } from '../components/whole-app/WholeAppCanvas'
 import { PartsPalette } from '../components/whole-app/PartsPalette'
+import { AppMenu, type MenuEntry } from '../components/whole-app/AppMenu'
 import { indexAfter, indexByX, mainLine, movesBetween } from '../components/whole-app/edit-ops'
 import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from '../studio/AppMapView'
@@ -789,6 +790,15 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
     const problems = validation.ok ? 'No problems' : `${validation.issues.length} problem${validation.issues.length === 1 ? '' : 's'}`
     // while a popup is open, the canvas and the bar behind it cannot be tabbed to or read aloud
     const behind = popup || chosen ? { inert: '' } : {}
+    const menuEntries: MenuEntry[] = [
+      { label: 'New app', onSelect: () => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) } },
+      { label: 'Start from a ready-made app…', href: '#run' },
+      { label: 'Describe an app in words…', href: '#build' },
+      { label: 'Open a design file…', onSelect: () => fileInput.current?.click(), separated: true },
+      { label: `Save ${designFileName(draft)}`, onSelect: save },
+      { label: 'Compare versions', href: '#compare', separated: true },
+      { label: 'Import an agent…', href: '#import' },
+    ]
     return (
       <FieldsContext.Provider value={{ state, cat, send }}>
         <div className="ds-root ds-root--canvas">
@@ -796,20 +806,16 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
           <div className="home-behind" {...behind}>
             <header className="home-bar" aria-label="The studio">
               <a className="home-bar__brand" href="#start">buildaharness</a>
+              <AppMenu title={`${draft.identity && isObj(draft.identity) && draft.identity.name ? String(draft.identity.name) : 'Untitled app'}${state.dirty ? ' (unsaved)' : ''}`} entries={menuEntries} />
               <select className="home-bar__action" aria-label="Action" value={selected ?? ''} onChange={(e) => dispatch({ type: 'selectAction', name: e.target.value })}>
                 {Object.keys(actions).map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
-              <a className="btn btn--secondary" href="#build">Build</a>
-              <a className="btn btn--secondary" href="#run">Ready-made apps</a>
-              <button type="button" className="btn btn--secondary" onClick={() => setPopup('cases')}>Cases</button>
-              <a className="btn btn--secondary" href="#compare">Compare</a>
-              <a className="btn btn--secondary" href="#import">Import</a>
-              <button type="button" className="btn btn--secondary" onClick={() => setPopup('settings')}>Settings</button>
               <span className="ds-spacer" />
-              <span className="ds-muted home-bar__name">{draft.identity && isObj(draft.identity) ? String(draft.identity.name) : ''}{state.dirty ? ' (unsaved)' : ''}</span>
-              <button type="button" className={validation.ok ? 'btn btn--secondary' : 'btn btn--secondary home-bar__problems'} onClick={() => setPopup('cases')}>{problems}</button>
-              <button type="button" className="btn btn--primary" aria-label={`Save ${designFileName(draft)}`} title={`Save ${designFileName(draft)}`} onClick={save}>Save</button>
+              <button type="button" className={validation.ok ? 'btn btn--secondary' : 'btn btn--secondary home-bar__problems'} aria-label={validation.ok ? 'Check: no problems' : `Check: ${problems}`} onClick={() => setPopup('cases')}>{validation.ok ? 'Check' : `Check (${validation.issues.length})`}</button>
+              <button type="button" className="btn btn--secondary" onClick={() => setPopup('settings')}>Settings</button>
             </header>
+            <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
             {message && <div className="ds-refusal" role="alert">{message}</div>}
             <main className="home-canvas" aria-label="The canvas">
               <PartsPalette parts={parts} onAdd={(partId, operation) => canvasEdits.onAddPart(undefined, partId, operation)} />
@@ -822,13 +828,6 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
           {popup === 'settings' && (
             <SidePanel title="Settings" wide onClose={closePopup}>
               <div className="ds-settings">
-                <p className="ds-filebar">
-                  <button className="btn" onClick={() => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) }}>New</button>{' '}
-                  <button className="btn" onClick={() => fileInput.current?.click()}>Open</button>{' '}
-                  <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
-                    onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
-                  <button className="btn btn--primary" onClick={save}>Save {designFileName(draft)}</button>
-                </p>
                 <div className="ds-body ds-body--popup">
                   {catalogueEl}
                   {formEl}
@@ -837,7 +836,7 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
             </SidePanel>
           )}
           {popup === 'cases' && (
-            <SidePanel title="Cases" onClose={closePopup}>
+            <SidePanel title="Check" onClose={closePopup}>
               <div className="ds-col ds-col--popup" aria-label="Problems">{dockEl}</div>
             </SidePanel>
           )}

@@ -77,6 +77,8 @@ const paletteBox = await page.getByRole('complementary', { name: 'Parts' }).boun
 check(!!box && box.width + paletteBox.width >= view.width * 0.95 && box.height >= view.height * 0.8 && (await appCanvas.locator('.react-flow').count()) === 1, 'C1: the first screen is the canvas (the real flow editor on React Flow), with the parts palette beside it, filling the window')
 check((await page.getByLabel('Action', { exact: true }).count()) === 1 && (await page.getByLabel('Action', { exact: true }).boundingBox()).y < box.y, 'C1: an action menu sits above the canvas')
 const bar = page.getByLabel('The studio')
+/** Everything done to the app as a whole is in the app menu: open it, press an entry. */
+const menuItem = async (name) => { await bar.getByRole('button', { name: /^(Document triage|My app|Untitled app|.*\(unsaved\))/ }).first().click(); await page.getByRole('menuitem', { name }).click() }
 check((await bar.boundingBox()).height < 70 && (await page.evaluate(() => [...document.querySelectorAll('nav')].filter((n) => !n.closest('.whole-app') && n.offsetParent !== null).length)) === 0, 'C2: above the canvas there is one row of controls, no second row and no tabs')
 check((await page.getByLabel('Filter parts').count()) === 0 && (await page.getByRole('heading', { name: 'Identity' }).count()) === 0 && (await page.locator('form:visible').count()) === 0 && (await page.getByRole('dialog').count()) === 0, 'C2: no form, no parts list and no page of text is on the first screen')
 check((await appCanvas.locator('.react-flow__node-lane').count()) === laneNames.length, `C5: every action is a lane on the one canvas (${laneNames.length})`)
@@ -89,16 +91,16 @@ check((await appCanvas.getByRole('heading', { name: /Document triage/ }).count()
 // C3: everything else is a popup over the canvas, and closing it leaves the canvas as it was
 const nodesBefore = await appCanvas.locator('.react-flow__node').count()
 const popups = [
-  [() => bar.getByRole('link', { name: 'Build', exact: true }), 'Describe an app'],
-  [() => bar.getByRole('link', { name: 'Ready-made apps' }), 'Ready-made apps'],
-  [() => bar.getByRole('button', { name: 'Cases' }), 'Cases'],
-  [() => bar.getByRole('link', { name: 'Compare' }), 'Compare two versions'],
-  [() => bar.getByRole('link', { name: 'Import' }), 'Put limits in front of an agent you already use'],
-  [() => bar.getByRole('button', { name: 'Settings' }), 'Settings'],
+  [() => menuItem('Describe an app in words…'), 'Describe an app'],
+  [() => menuItem('Start from a ready-made app…'), 'Ready-made apps'],
+  [() => bar.getByRole('button', { name: /^Check/ }).click(), 'Check'],
+  [() => menuItem('Compare versions'), 'Compare two versions'],
+  [() => menuItem('Import an agent…'), 'Put limits in front of an agent you already use'],
+  [() => bar.getByRole('button', { name: 'Settings' }).click(), 'Settings'],
 ]
 let popupsOk = true
 for (const [trigger, title] of popups) {
-  await trigger().click()
+  await trigger()
   const dialog = page.getByRole('dialog', { name: title })
   await dialog.waitFor()
   const over = (await dialog.count()) === 1
@@ -166,14 +168,38 @@ await settingsDialog.getByRole('button', { name: 'Close' }).click()
   check(j2.x < l2.x && (await page.getByRole('status').filter({ hasText: /now runs right after the start/ }).count()) === 1, 'C6: drawing an arrow from one box to another makes the second run right after the first, and the canvas says so')
   void startNode; void judgeNode
 }
+// ===== C10: fewer controls, and C9: create a new app on the canvas, build on it, save it =====
+{
+  await page.goto(url); await page.reload(); await appCanvas.waitFor()
+  const controls = await bar.locator('button, select, a').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()))
+  check(controls.length === 5 && controls.includes('buildaharness') && controls.some((c) => c.startsWith('Document triage')) && controls.includes('Action') && controls.some((c) => c.startsWith('Check')) && controls.includes('Settings'), `C10: the one row holds the app menu, the action menu, Check and Settings (and the name): ${controls.length} controls, not ten`)
+  await bar.getByRole('button', { name: /^Document triage/ }).click()
+  const entries = await page.getByRole('menu', { name: 'The app' }).getByRole('menuitem').allInnerTexts()
+  check(['New app', 'Start from a ready-made app…', 'Describe an app in words…', 'Open a design file…', 'Compare versions', 'Import an agent…'].every((e) => entries.includes(e)) && entries.some((e) => e.startsWith('Save ')), 'C10: new, ready-made, describe, open, save, compare and import are all in the app menu')
+  await page.keyboard.press('Escape')
+  page.once('dialog', (d) => void d.accept())
+  await menuItem('New app')
+  await page.getByRole('heading', { name: /My app/ }).first().waitFor()
+  check((await appCanvas.locator('.react-flow__node-lane').count()) === 1 && (await appCanvas.getByRole('heading', { name: /My app/ }).count()) === 1, 'C9: New app opens a blank app on the canvas: its name, and one action to build in')
+  const helloSteps = () => appCanvas.locator('.react-flow__node[data-id^="hello::"]').count()
+  const blank = await helloSteps()
+  await page.getByRole('complementary', { name: 'Parts' }).getByRole('button', { name: 'Add documents listDocuments' }).click()
+  await page.waitForFunction((n) => document.querySelectorAll('.react-flow__node[data-id^="hello::"]').length === n, blank + 1, { timeout: 5000 }).catch(() => {})
+  check((await helloSteps()) === blank + 1, 'C9: a part from the palette can be added to the new app, on the canvas')
+  const download = page.waitForEvent('download', { timeout: 5000 })
+  await bar.getByRole('button', { name: /^My app/ }).click()
+  await page.getByRole('menuitem', { name: /^Save / }).click()
+  check(/\.app\.json$/.test((await download).suggestedFilename()), 'C9: the new app can be saved as a design file from the app menu')
+}
 // a keyboard user keeps their place: closing a panel puts focus back on the link that opened it
-await bar.getByRole('link', { name: 'Build', exact: true }).click()
+await menuItem('Describe an app in words…')
 await page.getByRole('dialog', { name: 'Describe an app' }).waitFor()
 await page.getByRole('dialog', { name: 'Describe an app' }).getByRole('link', { name: 'Close' }).click()
 await page.getByRole('dialog', { name: 'Describe an app' }).waitFor({ state: 'detached' })
-check((await page.evaluate(() => document.activeElement?.textContent)) === 'Build', 'closing a panel returns focus to the link that opened it')
+const focused = await page.evaluate(() => document.activeElement?.textContent)
+check(/▾$/.test(focused ?? ''), 'closing a panel returns focus to the control that opened it (the app menu)')
 await page.screenshot({ path: join(shots, 'studio-start.png'), fullPage: true })
-await bar.getByRole('link', { name: 'Import' }).click()
+await menuItem('Import an agent…')
 await page.getByRole('heading', { name: 'Put limits in front of an agent you already use' }).waitFor()
 check(true, 'the Import page says in plain words how to put limits in front of an agent')
 await page.goto(`${url}#run`)
@@ -326,7 +352,7 @@ await run.getByRole('link', { name: 'Close' }).click()
 await page.waitForFunction(() => window.location.hash === '#start')
 await run.waitFor({ state: 'hidden' })
 check((await page.getByRole('dialog', { name: 'Ready-made apps' }).count()) === 0, 'closing the ready-made apps panel hides it')
-await page.getByRole('link', { name: 'Ready-made apps' }).click()
+await menuItem('Start from a ready-made app…')
 await page.getByRole('dialog', { name: 'Ready-made apps' }).waitFor()
 await run.waitFor()
 check((await run.getByText(/^All \d+ cases pass\.$/).count()) === 1, 'a run that finished is still there when the panel is opened again')
@@ -373,10 +399,10 @@ await page.getByRole('dialog', { name: 'Step' }).getByRole('button', { name: 'Cl
 await page.getByRole('dialog', { name: 'Step' }).waitFor({ state: 'hidden' })
 // Cases, Ask for a change and the export check are one popup over the canvas
 const openCases = async () => {
-  if ((await page.getByRole('dialog', { name: 'Cases' }).count()) === 0) await bar.getByRole('button', { name: /^(Cases|No problems|\d+ problems?)$/ }).first().click()
-  await page.getByRole('dialog', { name: 'Cases' }).waitFor()
+  if ((await page.getByRole('dialog', { name: 'Check' }).count()) === 0) await bar.getByRole('button', { name: /^Check/ }).click()
+  await page.getByRole('dialog', { name: 'Check' }).waitFor()
 }
-const closeCases = async () => { await page.getByRole('dialog', { name: 'Cases' }).getByRole('button', { name: 'Close' }).click(); await page.getByRole('dialog', { name: 'Cases' }).waitFor({ state: 'hidden' }) }
+const closeCases = async () => { await page.getByRole('dialog', { name: 'Check' }).getByRole('button', { name: 'Close' }).click(); await page.getByRole('dialog', { name: 'Check' }).waitFor({ state: 'hidden' }) }
 await openCases()
 await page.getByRole('tab', { name: 'Ask for a change' }).click()
 const askChange = page.getByRole('region', { name: 'Ask for a change' })
