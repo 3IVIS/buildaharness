@@ -56,7 +56,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
   const summary = result?.ok ? plainSummary(appManifest(result.design, partsFile as never)) : undefined
   const drawn = useMemo(() => (result?.ok ? buildAppMap(result.design as never, partSummaries(), whatCouldGoWrong(result.design, partsFile as never)) : undefined), [result])
   return (
-    <main className="run" aria-label="Describe an app">
+    <section className="run" aria-label="Describe an app">
       <h1>Describe an app</h1>
       <p className="run-note">Say what you want in your own words. A model drafts a design, the design checker tests it, and you review it before anything is kept. It uses your key, for up to three model calls per draft, and it never runs or changes anything by itself.</p>
 
@@ -99,6 +99,6 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
           <button className="btn" disabled={described.optIn && !riskOk} onClick={() => { if (handOffDesign(plan?.design ?? result.design)) window.location.hash = '#design' }}>Open in the design view to review and edit</button>
         </section>
       )}
-    </main>
+    </section>
   )
 }

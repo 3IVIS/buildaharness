@@ -4,14 +4,14 @@
  * the thing itself or an icon.
  */
 import type React from 'react'
-import { createContext, useContext, useMemo, useReducer, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import partsFile from '@buildaharness/nodes/parts.json'
 import {
   booleanSettings, convertValue, FEATURE_KINDS, featureIds, HARNESS_CLASSES, stepConfigOptional, stepConfigOptions, TOOL_EFFECTS, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
-import { takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
+import { HANDOFF_EVENT, takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
 import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from '../studio/AppMapView'
@@ -488,6 +488,19 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
   const [dockTab, setDockTab] = useState<'cases' | 'ask' | 'export'>('cases')
   /** The design as it was before the last change asked for in words, so it can be put back. */
   const [before, setBefore] = useState<Draft | null>(null)
+  // a design handed over while this view is already open (from the Build panel) replaces the one on the page
+  useEffect(() => {
+    const on = (): void => {
+      const handed = takeHandedOffDesign()
+      if (!handed) return
+      dispatch({ type: 'load', draft: handed as Draft })
+      setCases(takeHandedOffCases())
+      setChosen(null)
+      setBefore(null)
+    }
+    window.addEventListener(HANDOFF_EVENT, on)
+    return () => window.removeEventListener(HANDOFF_EVENT, on)
+  }, [])
   const inspectorFields = useMemo((): InspectorField[] => {
     if (!chosen) return []
     const act = isObj(draft.actions) ? draft.actions[chosen.action] : undefined
