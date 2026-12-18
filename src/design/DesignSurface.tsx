@@ -18,10 +18,11 @@ import { WholeAppCanvas, type AppEdits } from '../components/whole-app/WholeAppC
 import { PartsPalette } from '../components/whole-app/PartsPalette'
 import { AppMenu, type MenuEntry } from '../components/whole-app/AppMenu'
 import { explainProblems, problemMarks } from './problems'
+import { availableKeys, nodesBefore, stepIo, typesAgree, wiredKey } from './wiring'
 import { indexAfter, indexByX, mainLine, movesBetween } from '../components/whole-app/edit-ops'
 import { AskForChange } from '../studio/AskForChange'
 import { AppMapView } from '../studio/AppMapView'
-import { StepInspector, type Chosen, type InspectorField } from './StepInspector'
+import { StepInspector, type Chosen, type InspectorField, type InspectorInput } from './StepInspector'
 import { buildAppMap } from '../studio/app-map'
 import { whatCouldGoWrong } from '../studio/risks'
 import { studioOnly } from '../studio/mode'
@@ -520,6 +521,24 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
       ...(stepConfigOptions(draft, keys, config, key) ? { options: stepConfigOptions(draft, keys, config, key)! } : {}),
     }))
   }, [chosen, draft, cat])
+  const inspectorInputs = useMemo((): InspectorInput[] => {
+    if (!chosen) return []
+    const act = isObj(draft.actions) ? draft.actions[chosen.action] : undefined
+    const flow = isObj(act) ? act.flow : undefined
+    const tree = parseFlowTree(flow)
+    if (!isObj(flow) || !tree) return []
+    const node = (Array.isArray(flow.nodes) ? flow.nodes : []).find((x) => isObj(x) && x.id === chosen.boxId)
+    if (!isObj(node) || node.type !== 'registered_node') return []
+    const part = (cat.parts as readonly { id: string }[]).find((p) => p.id === node.node_id) as Parameters<typeof stepIo>[0] | undefined
+    const before = nodesBefore(tree, chosen.boxId)
+    if (!part || !before) return []
+    const mapped = isObj(node.input_map) ? node.input_map : {}
+    const keys = availableKeys(flow, before)
+    return stepIo(part, String((isObj(node.config) ? node.config.operation : '') ?? '')).inputs.map((i) => ({
+      key: i.name, required: i.required, current: wiredKey(mapped[i.name]) ?? '',
+      options: keys.filter((k) => typesAgree(k.type, i.type)).map((k) => k.key),
+    }))
+  }, [chosen, draft, cat])
   /** The action a person asked to add a step to from the map: the parts list says so until a part is chosen. */
   const [adding, setAdding] = useState<string | null>(null)
   /** In the canvas layout: which popup is open. */
@@ -743,7 +762,7 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
  </>
   )
   const inspectorEl = (
-        <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)} ownClose={layout !== 'canvas'} fields={inspectorFields}
+        <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)} ownClose={layout !== 'canvas'} fields={inspectorFields} inputs={inspectorInputs}
           nodeOf={(action, id) => { const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined; const nodes = isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []; const n = nodes.find((x) => isObj(x) && x.id === id); return isObj(n) ? n : undefined }} />
   )
 
