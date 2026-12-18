@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import partsFile from '@buildaharness/nodes/parts.json'
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import { buildAppMap } from './app-map'
@@ -237,6 +237,17 @@ describe('the inspector', () => {
     expect(panel.textContent).toContain('Asks a model: Urgent or not')
     expect(panel.textContent).toContain('judgement')
     expect(panel.textContent).toContain('urgent_or_not')
+  })
+
+  it('changes a setting of the step through the same action as the form', () => {
+    const sent: unknown[] = []
+    const fields = [{ key: 'judgement', noun: 'judgement', current: 'urgent_or_not', options: ['urgent_or_not', 'other_question'], optional: false }]
+    render(<StepInspector map={map} chosen={{ action: 'check', boxId: 'sort' }} nodeOf={nodeOf} send={(a) => sent.push(a)} onClose={() => {}} fields={fields} />)
+    const select = screen.getByLabelText('Setting: judgement') as HTMLSelectElement
+    expect(select.value).toBe('urgent_or_not')
+    fireEvent.change(select, { target: { value: 'other_question' } })
+    expect(sent).toEqual([{ type: 'setStepConfig', action: 'check', nodeId: 'sort', key: 'judgement', value: 'other_question' }])
+    expect(screen.getByRole('complementary', { name: 'About this step' }).textContent).toContain('operation')
   })
 
   it('moves or removes a step through the same actions as the form, and offers nothing to do to the start', () => {
