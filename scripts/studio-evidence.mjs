@@ -219,9 +219,11 @@ check(true, 'the third template (Support Triage, drafted by the architect, its c
 // the run is kept when the panel is closed: closing hides it, and opening it again shows the same finished run, not a fresh page
 await run.getByRole('link', { name: 'Close' }).click()
 await page.waitForFunction(() => window.location.hash === '#start')
+await run.waitFor({ state: 'hidden' })
 check((await page.getByRole('dialog', { name: 'Ready-made apps' }).count()) === 0, 'closing the ready-made apps panel hides it')
 await page.getByRole('link', { name: 'Open Support Triage' }).first().click()
 await page.waitForFunction(() => window.location.hash === '#run/support-triage')
+await run.waitFor()
 check((await run.getByText(/^All \d+ cases pass\.$/).count()) === 1, 'a run that finished is still there when the panel is opened again')
 await run.getByRole('link', { name: 'Document Intelligence' }).click()
 await run.getByRole('heading', { name: 'Document Intelligence' }).waitFor()
