@@ -4,8 +4,9 @@ import { inOrder, scriptedModel } from '@buildaharness/runtime/testkit'
 import { BuildSurface, exampleDesign } from './BuildSurface'
 import { toyDesign } from './run-fixture'
 import { DESIGN_HANDOFF_KEY } from './handoff'
+import { studioKey } from './session-key'
 
-afterEach(() => { cleanup(); sessionStorage.clear() })
+afterEach(() => { cleanup(); sessionStorage.clear(); studioKey.clear() })
 
 const ask = (text: string) => {
   fireEvent.change(screen.getByLabelText('What should it do?'), { target: { value: text } })

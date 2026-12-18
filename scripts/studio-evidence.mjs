@@ -268,8 +268,13 @@ check(await page.getByLabel('Filter parts').evaluate((el) => el === document.act
 await page.screenshot({ path: join(shots, 'studio-run-6-design-cases.png'), fullPage: true })
 const before = Number(/\((\d+)\)/.exec(await page.getByRole('button', { name: /^Run the cases on this design/ }).innerText())[1])
 const panel = page.getByRole('region', { name: 'Suggest cases' })
-await panel.getByLabel('Key').fill('sk-ant-test-key-cases-123')
-await panel.getByRole('button', { name: 'Use for this tab' }).click()
+// one key for the whole session: if it was entered on another screen it is already held here, and no second box is shown
+if ((await panel.getByLabel('Key').count()) === 0) {
+  check((await panel.getByText('A key is held for this tab.').count()) === 1, 'a key entered once is held on the other screens: Suggest cases already has it and does not ask again')
+} else {
+  await panel.getByLabel('Key').fill('sk-ant-test-key-cases-123')
+  await panel.getByRole('button', { name: 'Use for this tab' }).click()
+}
 await panel.getByRole('button', { name: 'Suggest 3 cases' }).click()
 await page.getByText(/-empty-folder\.json$/).waitFor({ timeout: 90000 })
 const suggested = await page.getByRole('region', { name: 'Suggest cases' }).innerText()
