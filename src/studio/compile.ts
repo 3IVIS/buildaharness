@@ -17,6 +17,19 @@ const VENDOR: Record<string, string> = {
   zod: 'vendor/zod.js',
 }
 
+const vendorCache = new Map<string, Promise<string>>()
+/** A shipped library file (vendor/<name>), fetched once from this page's own server. */
+function vendorText(name: string, base: string): Promise<string> {
+  const url = new URL(`vendor/${name}`, base).href
+  let text = vendorCache.get(url)
+  if (!text) {
+    text = fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`could not load ${name} (${r.status})`))))
+    text.catch(() => vendorCache.delete(url))
+    vendorCache.set(url, text)
+  }
+  return text
+}
+
 type Esbuild = typeof import('esbuild-wasm')
 let started: Promise<Esbuild> | undefined
 
@@ -93,7 +106,8 @@ async function compileAndRun<T>(design: unknown, cases: readonly { name: string;
             b.onResolve({ filter: /.*/ }, (a) => {
               if (a.kind === 'entry-point' && a.path.startsWith('mem:')) return { path: a.path, namespace: 'mem' }
               const vendor = VENDOR[a.path]
-              if (vendor) return { path: new URL(vendor, base).href, external: true }
+              if (vendor) return { path: vendor.replace(/^vendor\//, ''), namespace: 'vendor' }
+              if (a.namespace === 'vendor' && a.path.startsWith('./')) return { path: a.path.slice(2), namespace: 'vendor' }
               if (a.path.startsWith('.')) {
                 let path = normalise(a.importer, a.path).replace(/\.js$/, '.ts')
                 if (!map.has(path) && map.has(`${path}/index.ts`)) path = `${path}/index.ts`
@@ -101,6 +115,8 @@ async function compileAndRun<T>(design: unknown, cases: readonly { name: string;
               }
               return { errors: [{ text: `cannot resolve ${a.path}` }] }
             })
+            // The shipped libraries are bundled in, fetched from this page's own server: the sandbox has no network and no origin, so it cannot load them itself.
+            b.onLoad({ filter: /.*/, namespace: 'vendor' }, async (a) => ({ contents: await vendorText(a.path, base), loader: 'js' }))
             b.onLoad({ filter: /.*/, namespace: 'mem' }, (a) => ({ contents: map.get(a.path.replace(/^mem:/, '')) ?? '', loader: 'ts' }))
           },
         },
