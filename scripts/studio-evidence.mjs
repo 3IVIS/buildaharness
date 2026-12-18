@@ -223,6 +223,7 @@ await page.getByRole('link', { name: 'Build', exact: true }).click()
 await page.getByRole('heading', { name: 'Describe an app' }).waitFor()
 // Build is a panel over the workspace: the design stays behind it, so the page has more than one Key box, and these steps stay in the panel
 const buildPanel = page.getByRole('dialog', { name: 'Describe an app' })
+check((await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => b.textContent === 'Use for this tab' && !b.closest('[inert]')).length)) === 1, 'with the Build panel open there is one key box to use: the workspace behind it is inert')
 await buildPanel.getByLabel('Key').fill('sk-ant-test-key-build-123')
 await buildPanel.getByRole('button', { name: 'Use for this tab' }).click()
 await buildPanel.getByLabel('What should it do?').fill('sort my documents and ask before moving them')

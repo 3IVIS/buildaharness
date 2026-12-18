@@ -303,3 +303,9 @@
 /* A panel over the workspace (Build): from the right on a wide screen, the whole width on a phone */
 .side-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(36rem, 100%); z-index: 20; overflow: auto; background: var(--st-paper); color: var(--st-ink); border-left: 1px solid var(--st-line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.12); padding: 1rem 1.25rem; outline: none; }
 .side-panel__close { position: sticky; top: 0; float: right; z-index: 1; }
+
+.ds-advanced { border-top: 1px solid var(--st-line); margin-top: 12px; padding-top: 8px; }
+.ds-advanced > summary { cursor: pointer; font-weight: 600; padding: 6px 0; color: var(--st-ink2); }
+
+/* the wrapper adds no box: the strip and the design lay out as before */
+.workspace-behind { display: contents; }

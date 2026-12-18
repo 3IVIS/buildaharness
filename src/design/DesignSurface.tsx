@@ -488,6 +488,8 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
   const [dockTab, setDockTab] = useState<'cases' | 'ask' | 'export'>('cases')
   /** The design as it was before the last change asked for in words, so it can be put back. */
   const [before, setBefore] = useState<Draft | null>(null)
+  /** The less common parts of the design (features, tools, folders, records and the rest) sit behind one heading, so the common ones come first. */
+  const [advanced, setAdvanced] = useState(false)
   // a design handed over while this view is already open (from the Build panel) replaces the one on the page
   useEffect(() => {
     const on = (): void => {
@@ -628,54 +630,6 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
             )}
           </section>
           {section('settings', 'Settings', (name) => ({ type: 'addSetting', name }), 'New setting name')}
-          <section className="ds-block" aria-label="Features">
-            <h3>Features</h3>
-            {featureEntries.map((f) => (
-              <details key={String(f.id)}>
-                <summary>
-                  {String(f.id)} <span className="ds-muted">{String(f.kind)}</span>
-                  <button className="btn btn--icon" aria-label={`Remove feature ${String(f.id)}`} onClick={() => send({ type: 'removeFeature', id: String(f.id) })}>×</button>
-                </summary>
-                <FeatureEditor feature={f} />
-              </details>
-            ))}
-            <AddByName placeholder="New feature id" state={state} onAdd={send} make={(id) => ({ type: 'addFeature', id, kind: featureKind })} />
-            <select aria-label="Feature kind" value={featureKind} onChange={(e) => setFeatureKind(e.target.value as FeatureKind)}>
-              <option value="switch">switch (on or off)</option><option value="mode">mode (named choices)</option><option value="budget">budget (a number)</option>
-            </select>
-          </section>
-          {section('tools', 'Tools', (name) => ({ type: 'addTool', name }), 'New tool name')}
-          {section('ports', 'Ports', (name) => ({ type: 'addPort', name }), 'New folder port name',
-            <>
-              <AddByName placeholder="New extractor name" state={state} onAdd={send} make={(name) => ({ type: 'addExtractor', name })} />
-              <AddByName placeholder="New mailbox name" state={state} onAdd={send} make={(name) => ({ type: 'addMailbox', name })} />
-            </>)}
-          {section('records', 'Records', (name) => ({ type: 'addRecords', name }), 'New records name')}
-          {section('judgements', 'Judgements', (name) => ({ type: 'addJudgement', name }), 'New judgement name')}
-          {section('decisions', 'Decisions', (name) => (decisionKind === 'move' || decisionKind === 'undo' ? { type: 'addDecision', name, operation: decisionKind } : { type: 'addMailDecision', name, operation: decisionKind }), 'New decision name',
-            <select aria-label="Decision kind" value={decisionKind} onChange={(e) => setDecisionKind(e.target.value as typeof decisionKind)}>
-              <option value="move">move (needs approval)</option><option value="undo">undo (of a move)</option>
-              <option value="send">send (mail, needs approval)</option><option value="organise">organise (mail)</option>
-              <option value="junk_move">junk_move (mail)</option><option value="restore">restore (puts mail back)</option>
-            </select>)}
-          {section('app_steps', 'App steps', (name) => ({ type: 'addAppStep', name }), 'New app step name')}
-          {section('app_modules', 'App modules', (name) => ({ type: 'addAppModule', name }), 'New app module name')}
-          {section('record_ops', 'Record operations', (name) => ({ type: 'addRecordOp', name }), 'New record operation name')}
-          {section('custom_actions', 'Custom actions', (name) => ({ type: 'addCustomAction', name }), 'New custom action name')}
-          <LoopsSection state={state} send={send} issues={validation.issues} />
-          <MemorySection state={state} send={send} issues={validation.issues} />
-          <PlansSection state={state} send={send} issues={validation.issues} />
-          <GoalsSection state={state} send={send} issues={validation.issues} />
-          <TurnSection state={state} send={send} issues={validation.issues} />
-          <CommandsSection state={state} send={send} issues={validation.issues} />
-          <section className="ds-block" aria-label="Exports">
-            <h3>Exports</h3>
-            {FRAMEWORKS.map((f) => (
-              <label key={f} className="ds-row">
-                <input type="checkbox" checked={chosenExports.includes(f)} onChange={() => send({ type: 'toggleExport', framework: f })} /> {f}
-              </label>
-            ))}
-          </section>
           <section className="ds-block" aria-label="Actions">
             <h3>Actions</h3>
             <div className="ds-tabs" role="tablist">
@@ -717,6 +671,57 @@ export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverr
               </div>
             )}
           </section>
+          <details className="ds-advanced" open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+            <summary>Advanced: features, tools, folders, records, judgements, decisions, loops, memory, exports{validation.issues.length > 0 ? ` (${validation.issues.length} to look at)` : ''}</summary>
+            <section className="ds-block" aria-label="Features">
+              <h3>Features</h3>
+              {featureEntries.map((f) => (
+                <details key={String(f.id)}>
+                  <summary>
+                    {String(f.id)} <span className="ds-muted">{String(f.kind)}</span>
+                    <button className="btn btn--icon" aria-label={`Remove feature ${String(f.id)}`} onClick={() => send({ type: 'removeFeature', id: String(f.id) })}>×</button>
+                  </summary>
+                  <FeatureEditor feature={f} />
+                </details>
+              ))}
+              <AddByName placeholder="New feature id" state={state} onAdd={send} make={(id) => ({ type: 'addFeature', id, kind: featureKind })} />
+              <select aria-label="Feature kind" value={featureKind} onChange={(e) => setFeatureKind(e.target.value as FeatureKind)}>
+                <option value="switch">switch (on or off)</option><option value="mode">mode (named choices)</option><option value="budget">budget (a number)</option>
+              </select>
+            </section>
+            {section('tools', 'Tools', (name) => ({ type: 'addTool', name }), 'New tool name')}
+            {section('ports', 'Ports', (name) => ({ type: 'addPort', name }), 'New folder port name',
+              <>
+                <AddByName placeholder="New extractor name" state={state} onAdd={send} make={(name) => ({ type: 'addExtractor', name })} />
+                <AddByName placeholder="New mailbox name" state={state} onAdd={send} make={(name) => ({ type: 'addMailbox', name })} />
+              </>)}
+            {section('records', 'Records', (name) => ({ type: 'addRecords', name }), 'New records name')}
+            {section('judgements', 'Judgements', (name) => ({ type: 'addJudgement', name }), 'New judgement name')}
+            {section('decisions', 'Decisions', (name) => (decisionKind === 'move' || decisionKind === 'undo' ? { type: 'addDecision', name, operation: decisionKind } : { type: 'addMailDecision', name, operation: decisionKind }), 'New decision name',
+              <select aria-label="Decision kind" value={decisionKind} onChange={(e) => setDecisionKind(e.target.value as typeof decisionKind)}>
+                <option value="move">move (needs approval)</option><option value="undo">undo (of a move)</option>
+                <option value="send">send (mail, needs approval)</option><option value="organise">organise (mail)</option>
+                <option value="junk_move">junk_move (mail)</option><option value="restore">restore (puts mail back)</option>
+              </select>)}
+            {section('app_steps', 'App steps', (name) => ({ type: 'addAppStep', name }), 'New app step name')}
+            {section('app_modules', 'App modules', (name) => ({ type: 'addAppModule', name }), 'New app module name')}
+            {section('record_ops', 'Record operations', (name) => ({ type: 'addRecordOp', name }), 'New record operation name')}
+            {section('custom_actions', 'Custom actions', (name) => ({ type: 'addCustomAction', name }), 'New custom action name')}
+            <LoopsSection state={state} send={send} issues={validation.issues} />
+            <MemorySection state={state} send={send} issues={validation.issues} />
+            <PlansSection state={state} send={send} issues={validation.issues} />
+            <GoalsSection state={state} send={send} issues={validation.issues} />
+            <TurnSection state={state} send={send} issues={validation.issues} />
+            <CommandsSection state={state} send={send} issues={validation.issues} />
+            <section className="ds-block" aria-label="Exports">
+              <h3>Exports</h3>
+              {FRAMEWORKS.map((f) => (
+                <label key={f} className="ds-row">
+                  <input type="checkbox" checked={chosenExports.includes(f)} onChange={() => send({ type: 'toggleExport', framework: f })} /> {f}
+                </label>
+              ))}
+            </section>
+          </details>
         </main>
         <aside className="ds-col" aria-label="Problems">
           <h2>{validation.ok ? 'No problems' : `${validation.issues.length} problem${validation.issues.length === 1 ? '' : 's'}`}</h2>

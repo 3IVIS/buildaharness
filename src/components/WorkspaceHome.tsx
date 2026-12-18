@@ -11,8 +11,11 @@ import { shippedTemplates } from '../studio/templates'
 export function WorkspaceHome({ panel, example = true }: { panel?: ReactNode; example?: boolean } = {}) {
   const templates = useMemo(() => shippedTemplates(), [])
   const starter = templates.find((t) => t.id === 'doc-triage' && t.project) ?? templates.find((t) => t.project)
+  // while a panel is open, the workspace behind it is inert: it cannot be tabbed to or read aloud, so there is one "Use for this tab" on the page, not two
+  const behind = panel ? { inert: '' } : {}
   return (
     <>
+      <div className="workspace-behind" {...behind}>
       <nav className="home-strip" aria-label="Start">
         <span className="home-strip__label">Try a ready-made app</span>
         {templates.map((t) => (
@@ -22,6 +25,7 @@ export function WorkspaceHome({ panel, example = true }: { panel?: ReactNode; ex
         <a className="btn" href="#build">Describe an app in words</a>
       </nav>
       <DesignSurface {...(example && starter?.project ? { startWith: { design: starter.project.design, cases: starter.project.cases } } : {})} />
+      </div>
       {panel}
     </>
   )
