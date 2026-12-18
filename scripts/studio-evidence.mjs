@@ -292,20 +292,38 @@ await page.getByText(new RegExp(`^All ${before + 2} cases pass\\.`)).waitFor({ t
 check(true, 'suggest cases: the cases kept are added, and all of them, the recorded ones too, pass in the tab')
 
 // the flow canvas inside the Studio: no sign-in and no server; a flow opened from a file, kept in this browser, saved as a file
-// the canvas and the design are joined one action at a time: send an action's flow to the canvas, edit it there, put it back
+// the canvas and the design are joined one action at a time: send an action's flow to the canvas, edit it there, put it back, or go back without the edit
 {
   await page.goto(url)
   await page.getByRole('region', { name: 'App map' }).waitFor()
   await page.getByRole('link', { name: 'Design', exact: true }).click()
-  await page.getByRole('tab', { name: 'review' }).click()
-  await page.getByRole('button', { name: "Edit this action's flow on the canvas" }).click()
-  await page.waitForFunction(() => window.location.hash === '#canvas')
-  await page.getByText('You are editing the flow of the').waitFor()
-  check((await page.locator('.react-flow__node').count()) >= 3, 'the action\'s flow opens on the canvas as boxes')
+  const reviewBoxes = () => page.locator('.map-lane').filter({ has: page.locator('.map-lane__name', { hasText: /^review$/ }) }).locator('.map-box').count()
+  const before = await reviewBoxes()
+  const toCanvas = async () => {
+    await page.getByRole('tab', { name: 'review' }).click()
+    await page.getByRole('button', { name: "Edit this action's flow on the canvas" }).click()
+    await page.waitForFunction(() => window.location.hash === '#canvas')
+    await page.getByText('You are editing the flow of the').waitFor()
+  }
+  const removeOneStep = async () => {
+    await page.locator('.react-flow__node').nth(1).click()
+    await page.keyboard.press('Delete')
+  }
+  await toCanvas()
+  const nodes = await page.locator('.react-flow__node').count()
+  check(nodes >= 3, 'the action\'s flow opens on the canvas as boxes')
+  await removeOneStep()
+  check((await page.locator('.react-flow__node').count()) === nodes - 1, 'a step can be removed on the canvas')
+  await page.getByRole('button', { name: 'Go back without these changes' }).click()
+  await page.waitForFunction(() => window.location.hash === '#design')
+  await page.getByRole('region', { name: 'App map' }).waitFor()
+  check((await reviewBoxes()) === before, 'going back without the changes leaves the design as it was')
+  await toCanvas()
+  await removeOneStep()
   await page.getByRole('button', { name: 'Put it back in the design' }).click()
   await page.waitForFunction(() => window.location.hash === '#design')
   await page.getByRole('region', { name: 'App map' }).waitFor()
-  check((await page.getByRole('region', { name: 'App map' }).locator('.map-box').count()) >= 4 && (await page.locator('body').innerText()).includes('Document triage'), 'putting the flow back returns to the same design, with its map')
+  check((await reviewBoxes()) === before - 1 && (await page.locator('body').innerText()).includes('Document triage'), 'putting the flow back changes that action in the same design: one step fewer on its map')
 }
 {
   const flow = JSON.parse(readFileSync(designFile, 'utf8')).actions.review.flow
