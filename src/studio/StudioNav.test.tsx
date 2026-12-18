@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { StudioNav, StudioShell, viewOfHash } from './StudioNav'
 import { studioOnly } from './mode'
-import { StartView } from './StartView'
 import { ImportSurface } from './ImportSurface'
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs() })
@@ -66,16 +65,7 @@ describe('the view navigation', () => {
   })
 })
 
-describe('the start screen and the Import page', () => {
-  it('offers the three tasks in plain words, each with one button', () => {
-    render(<StartView />)
-    expect(screen.getByRole('heading', { name: 'What do you want to do?' })).toBeTruthy()
-    for (const [name, hash] of [['Build', '#build'], ['Design', '#design'], ['Import', '#import']] as const) {
-      expect(screen.getByRole('heading', { name })).toBeTruthy()
-      expect(screen.getByRole('link', { name: new RegExp(`^${name}:`) }).getAttribute('href')).toBe(hash)
-    }
-  })
-
+describe('the Import page', () => {
   it('says what Import does, gives a policy to start from, and links the audit reader', () => {
     render(<ImportSurface />)
     expect(screen.getByRole('heading', { name: 'Put limits in front of an agent you already use' })).toBeTruthy()

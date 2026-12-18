@@ -261,3 +261,10 @@
 .studio input[type=file] { padding: 6px; min-height: 0; background: var(--st-paper); border: 1px solid var(--st-line); border-radius: 6px; font: inherit; font-size: 14px; color: var(--st-ink2); max-width: 100%; }
 .studio input[type=file]::file-selector-button { font: inherit; font-weight: 500; font-size: 14px; color: var(--st-ink); background: var(--st-bg2); border: 1px solid var(--st-line); border-radius: 4px; padding: 6px 12px; margin-right: 10px; cursor: pointer; }
 .studio input[type=file]::file-selector-button:hover { background: var(--st-accent-tint); }
+
+/* ── The first page: a slim strip above the workspace ── */
+.studio .home-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px; background: var(--st-paper); border-bottom: 1px solid var(--st-line); }
+.studio .home-strip .btn { min-height: 34px; padding: 4px 12px; font-size: 14px; }
+.studio .home-strip__label { font-size: 13px; color: var(--st-ink2); margin-right: 4px; }
+.studio .home-strip__spacer { flex: 1; }
+@media (max-width: 700px) { .studio .home-strip { padding: 8px 12px; } .studio .home-strip__spacer { display: none; } }

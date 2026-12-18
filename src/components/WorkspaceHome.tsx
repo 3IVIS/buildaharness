@@ -1,0 +1,26 @@
+/**
+ * The first page of the Studio: the workspace itself, not a page about it. One slim strip says where to start (an example, or a description
+ * in words); below it is the app drawn as a map with the parts and the checks around it, with a real example already loaded so there is
+ * something to look at and change. Nothing here runs a model or uses a key.
+ */
+import { useMemo } from 'react'
+import { DesignSurface } from '../design/DesignSurface'
+import { shippedTemplates } from '../studio/templates'
+
+export function WorkspaceHome() {
+  const templates = useMemo(() => shippedTemplates(), [])
+  const starter = templates.find((t) => t.id === 'doc-triage' && t.project) ?? templates.find((t) => t.project)
+  return (
+    <>
+      <nav className="home-strip" aria-label="Start">
+        <span className="home-strip__label">Try a ready-made app</span>
+        {templates.map((t) => (
+          <a key={t.id} className="btn btn--secondary" href={`#run/${t.id}`} aria-label={`Open ${t.title}`}>{t.title}</a>
+        ))}
+        <span className="home-strip__spacer" />
+        <a className="btn" href="#build">Describe an app in words</a>
+      </nav>
+      <DesignSurface {...(starter?.project ? { startWith: { design: starter.project.design, cases: starter.project.cases } } : {})} />
+    </>
+  )
+}

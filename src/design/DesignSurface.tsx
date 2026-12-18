@@ -473,10 +473,10 @@ function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: 
   )
 }
 
-export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartCatalogue } = {}) {
+export function DesignSurface({ catalogueOverride, startWith }: { catalogueOverride?: PartCatalogue; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
   const cat = catalogueOverride ?? catalogue
-  const [state, dispatch] = useReducer(designReducer, undefined, () => initialState(takeHandedOffDesign() as Draft | undefined))
-  const [cases, setCases] = useState(() => takeHandedOffCases())
+  const [state, dispatch] = useReducer(designReducer, undefined, () => initialState((takeHandedOffDesign() ?? startWith?.design) as Draft | undefined))
+  const [cases, setCases] = useState(() => { const handed = takeHandedOffCases(); return handed.length > 0 ? handed : state.draft === startWith?.design ? startWith.cases : [] })
   const [message, setMessage] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const parts = useMemo(() => describeParts(cat), [cat])
