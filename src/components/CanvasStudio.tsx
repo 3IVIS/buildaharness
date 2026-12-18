@@ -92,6 +92,7 @@ export function CanvasStudio() {
         <button className="btn btn--secondary" onClick={copy}>{copied ? 'Copied' : 'Copy as JSON'}</button>
         <button className="btn" onClick={saveAsFile}>Save as a file</button>
       </div>
+      <p className="canvas-studio__narrow" role="note">The flow editor works best on a wider screen. On a phone you can open, check and save a flow, but drawing is easier on a computer.</p>
       <p className="canvas-studio__note">
         This is the flow editor. A flow is a set of steps and how they connect. It is kept in this browser while you work; save it as a file to keep a copy.
         It is <strong>not yet joined to an app's design</strong>: changing a flow here does not change a design, and a design opened in the Design view does not appear here.
