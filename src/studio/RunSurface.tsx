@@ -186,7 +186,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
   ]
   useEffect(() => { if (shown > 0) metrics.record('approval_shown', template.id) }, [shown, template.id])
   return (
-    <main className="run" aria-label={template.title}>
+    <section className="run" aria-label={template.title}>
       <h1 id="run-app-title" tabIndex={-1}>{template.title}</h1>
       <p className="run-where">{m.whereItRuns}.</p>
       {state.error && <p role="alert" className="run-bad">{state.error}</p>}
@@ -279,7 +279,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
       {store && onOpenBytes && <Saved store={store} template={template.id} bytes={() => c.exportProject()} onOpen={onOpenBytes} />}
 
       <Usage counter={metrics} />
-    </main>
+    </section>
   )
 }
 
@@ -292,7 +292,7 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
   const [store, setStore] = useState<ProjectStore | undefined>()
   useEffect(() => { void openProjectStore().then(setStore, () => setStore(undefined)) }, [])
   const template = opened?.template ?? templates.find((t) => t.id === id) ?? templates[0]
-  if (!template) return <main className="run"><p>No template was built into this copy of the Studio. Run <code>node scripts/build-templates.mjs</code>, then build again.</p></main>
+  if (!template) return <section className="run"><p>No template was built into this copy of the Studio. Run <code>node scripts/build-templates.mjs</code>, then build again.</p></section>
   const openBytes = (bytes: Uint8Array): void => {
     const r = openProject(bytes, templates)
     setOther(r.kind === 'other' ? { design: r.design, cases: r.cases } : undefined)

@@ -286,6 +286,17 @@ const PANELS: Record<string, { view: 'build' | 'compare' | 'import' | 'audit' | 
   '#audit': { view: 'audit', title: 'Gateway audit', body: <AuditSurface /> },
 }
 
+/** The ready-made apps and the app that is running. Once opened it stays in the page when the panel is closed (only hidden), so a run in progress, the documents added and the approvals waiting are still there when it is opened again. */
+function RunHost({ hash }: { hash: string }) {
+  const active = hash === '#run' || hash.startsWith('#run/')
+  const [last, setLast] = useState<{ id: string | undefined } | null>(null)
+  const idNow = active ? hash.slice('#run/'.length) || undefined : undefined
+  useEffect(() => { if (active) setLast({ id: idNow }) }, [active, idNow])
+  if (!active && !last) return null
+  const id = active ? idNow : last?.id
+  return <SidePanel title="Ready-made apps" hidden={!active}><RunSurface id={id} /></SidePanel>
+}
+
 /** `#design` opens the app design surface (src/design) instead of the flow canvas; `#run` runs a template in the tab (src/studio). */
 export function App() {
   const [hash, setHash] = useState(() => window.location.hash)
@@ -294,13 +305,14 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  if (hash === '#run' || hash.startsWith('#run/')) return <StudioShell current="run"><RunSurface id={hash.slice('#run/'.length) || undefined} /></StudioShell>
   // the hosted Studio has no canvas: an empty or unknown address is the start screen. The normal build keeps the canvas as its default.
   // the start, design, build, compare, import and audit addresses are one workspace: the design stays mounted, and everything but Design opens over it as a panel
-  if (hash === '#start' || hash === '#design' || PANELS[hash] || studioOnly()) {
+  const runActive = hash === '#run' || hash.startsWith('#run/')
+  if (hash === '#start' || hash === '#design' || PANELS[hash] || runActive || studioOnly()) {
     const panel = PANELS[hash]
-    const current = hash === '#design' ? 'design' : panel ? panel.view : 'start'
-    return <StudioShell current={current} wide><WorkspaceHome example={current !== 'design'} panel={panel ? <SidePanel title={panel.title} wide={panel.wide} closeHref={panel.closeHref}>{panel.body}</SidePanel> : undefined} /></StudioShell>
+    const current = hash === '#design' ? 'design' : panel ? panel.view : runActive ? 'run' : 'start'
+    const shown = panel ? <SidePanel title={panel.title} wide={panel.wide} closeHref={panel.closeHref}>{panel.body}</SidePanel> : undefined
+    return <StudioShell current={current} wide><WorkspaceHome example={current !== 'design' && !runActive} covered={!!panel || runActive} panel={<>{shown}<RunHost hash={hash} /></>} /></StudioShell>
   }
   return <CanvasApp />
 }
