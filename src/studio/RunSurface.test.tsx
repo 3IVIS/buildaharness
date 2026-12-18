@@ -5,8 +5,9 @@ import { Run, RunSurface } from './RunSurface'
 import { toy, toyDesign } from './run-fixture'
 import { packProject, projectFromDesign } from '@buildaharness/project'
 import { DESIGN_HANDOFF_KEY } from './handoff'
+import { studioKey } from './session-key'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); studioKey.clear() })
 
 const txt = (name: string, text: string) => new File([text], name, { type: 'text/plain' })
 

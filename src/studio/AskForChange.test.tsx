@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { inOrder, scriptedModel } from '@buildaharness/runtime/testkit'
 import { AskForChange } from './AskForChange'
 import { toyDesign } from './run-fixture'
+import { studioKey } from './session-key'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); studioKey.clear() })
 
 const changed = () => {
   const d = JSON.parse(JSON.stringify(toyDesign())) as { identity: { name: string } }
