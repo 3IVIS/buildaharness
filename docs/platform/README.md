@@ -66,4 +66,5 @@ A browser-first way to **build** a small AI app from parts that are safe by defa
 | [gateway.md](gateway.md) | The gateway: policy, approval, limits, audit; HTTP, MCP and Python; the real-agent run |
 | [browser-run-spike.md](browser-run-spike.md) | The spike that showed a generated app runs in a tab |
 | [in-browser-compile-spike.md](in-browser-compile-spike.md) | The spike that showed a design can be compiled and its cases run in the tab |
+| [templates.md](templates.md) | What a template must be, how to make one, the checks before it is added |
 | [evidence/](evidence/) | Screenshots from the real-browser runs of the Studio |
