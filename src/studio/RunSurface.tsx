@@ -179,6 +179,10 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
   const cap = m.settings.find((s) => s.role === 'spend_cap')
   const busy = state.phase !== 'ready'
   const shown = state.decisions.length
+  const before = [
+    ...(backend && !state.keyPresent ? ['add your key in the Model section above'] : []),
+    ...(m.folders.length > 0 && state.documents.length === 0 ? ['add documents in the Documents section above'] : []),
+  ]
   useEffect(() => { if (shown > 0) metrics.record('approval_shown', template.id) }, [shown, template.id])
   return (
     <main className="run" aria-label={template.title}>
@@ -223,6 +227,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
 
       <section aria-label="Actions">
         <h2>Run</h2>
+        {before.length > 0 && <p className="run-note" aria-label="Before you run">Before you run: {before.join(', and ')}. Some actions, such as listing the documents, work without a key.</p>}
         {m.actions.filter((a) => !a.decision).map((a) => (
           <button key={a.name} className="btn" disabled={busy} title={a.description} onClick={() => void c.start(a.name).then((o) => metrics.record(o.status === 'done' ? 'run_finished' : 'run_failed', template.id))}>{a.name}</button>
         ))}

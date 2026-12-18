@@ -11,6 +11,7 @@ import { appManifest, describeSafetyLevel, DEFAULT_SAFETY_LEVEL, planSafetyLevel
 import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
 import { KeyEntry } from './KeyEntry'
+import { explainModelFailure } from './model-failure'
 import { shippedTemplates } from './templates'
 
 /** A small shipped design shown to the model as the shape to follow. A real model asked without one rarely gets the format right (checked live, 2026-12-18). */
@@ -41,7 +42,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
     setResult(undefined)
     const client = makeClient ? makeClient(backend, apiKey ?? '') : createModelClient({ backend, apiKey, proxyUrl: '', authToken: '' }, { claudeCli: () => undefined })
     proposeDesign({ request, client, catalogue: partsFile as never, example: exampleDesign() })
-      .then(setResult, (e: unknown) => setProblem(`The model could not be reached: ${e instanceof Error ? e.message : String(e)}`))
+      .then(setResult, (e: unknown) => setProblem(explainModelFailure(e)))
       .finally(() => setWorking(false))
   }
 
