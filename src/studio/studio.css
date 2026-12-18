@@ -302,7 +302,7 @@
 
 /* A panel over the workspace (Build): from the right on a wide screen, the whole width on a phone */
 .side-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(36rem, 100%); z-index: 20; overflow: auto; background: var(--st-paper); color: var(--st-ink); border-left: 1px solid var(--st-line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.12); padding: 1rem 1.25rem; outline: none; }
-.side-panel__close { position: sticky; top: 0; float: right; z-index: 1; }
+.side-panel__bar { display: flex; justify-content: flex-end; position: sticky; top: 0; z-index: 1; background: var(--st-paper); padding-bottom: 0.5rem; }
 
 .ds-advanced { border-top: 1px solid var(--st-line); margin-top: 12px; padding-top: 8px; }
 .ds-advanced > summary { cursor: pointer; font-weight: 600; padding: 6px 0; color: var(--st-ink2); }
@@ -314,5 +314,5 @@
 .side-panel--wide { width: min(110rem, calc(100% - 3rem)); padding: 0.5rem 0.75rem; }
 .side-panel--wide .canvas-studio { height: calc(100vh - 4.5rem); }
 @media (max-width: 700px) { .side-panel--wide { width: 100%; } }
-.side-panel--wide .side-panel__close { position: absolute; top: 0.5rem; right: 0.75rem; float: none; }
+.side-panel--wide .side-panel__bar { position: absolute; top: 0.5rem; right: 0.75rem; padding: 0; background: none; }
 .side-panel--wide .canvas-studio__bar { padding-right: 6rem; }

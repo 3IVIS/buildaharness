@@ -13,7 +13,7 @@ export function SidePanel({ title, closeHref = '#start', wide = false, hidden = 
   }, [closeHref, hidden])
   return (
     <aside ref={ref} hidden={hidden} tabIndex={-1} className={wide ? 'side-panel side-panel--wide' : 'side-panel'} role="dialog" aria-label={title}>
-      <a className="btn btn--secondary side-panel__close" href={closeHref}>Close</a>
+      <div className="side-panel__bar"><a className="btn btn--secondary side-panel__close" href={closeHref}>Close</a></div>
       {children}
     </aside>
   )
