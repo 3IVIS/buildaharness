@@ -16,7 +16,8 @@ import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
 import { RunSurface }         from './studio/RunSurface'
 import { AppPicker }          from './studio/AppPicker'
-import { currentApp }         from './studio/current-app'
+import { chooseApp, currentApp } from './studio/current-app'
+import { handOffDesign }      from './studio/handoff'
 import { shippedTemplates }   from './studio/templates'
 import { StudioShell }        from './studio/StudioShell'
 import { SidePanel }          from './studio/SidePanel'
@@ -313,6 +314,15 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
+  // an address that names an app (`#run/<id>`, as the guided pages use) puts that sample on the canvas, the same as choosing it in Sample apps
+  useEffect(() => {
+    const id = hash.startsWith('#run/') ? hash.slice('#run/'.length) : undefined
+    if (!id || id === currentApp.get()) return
+    const t = shippedTemplates().find((x) => x.id === id)
+    if (!t?.project) return
+    chooseApp(id)
+    handOffDesign(t.project.design, undefined, t.project.cases)
+  }, [hash])
   // the hosted Studio has no canvas: an empty or unknown address is the start screen. The normal build keeps the canvas as its default.
   // the start, design, build, compare, import and audit addresses are one workspace: the design stays mounted, and everything but Design opens over it as a panel
   const runActive = hash === '#run' || hash.startsWith('#run/')

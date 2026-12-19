@@ -1,7 +1,7 @@
 /**
  * The parts palette, on the left of the canvas: the app's own parts (read a folder, ask a model, wait for approval and so on), each with
  * the operations it can be used for as a step. Drag one onto a lane to add a step at the end of that action, or press it to add it to the
- * action chosen in the menu. The same list as the Settings popup, as blocks to place.
+ * action chosen in the menu. The parts are no longer listed in Settings: this is the one place to add them.
  */
 import { useState } from 'react'
 import type { PartSummary } from '../../design/design-state'
@@ -16,6 +16,7 @@ export function PartsPalette({ parts, onAdd }: { parts: PartSummary[]; onAdd: (p
     <aside className="parts-palette" aria-label="Parts">
       <h2 className="parts-palette__title">Parts</h2>
       <p className="parts-palette__hint">Drag a part onto an action to add a step to it, or press it to add it to the chosen action.</p>
+      <p className="parts-palette__hint"><a href="https://buildaharness.com/parts" target="_blank" rel="noopener noreferrer">What each part does</a> (opens the Parts page)</p>
       <input className="ds-input" placeholder="Find a part" aria-label="Find a part" value={query} onChange={(e) => setQuery(e.target.value)} />
       <ul className="parts-palette__list">
         {shown.map((p) => (

@@ -42,7 +42,7 @@ describe('the first page is the canvas', () => {
 
   it('shows no form and no page of text: the design form is not on the page', () => {
     render(<WorkspaceHome />)
-    expect(screen.queryByLabelText('Filter parts')).toBeNull()
+    expect(screen.getAllByLabelText('Find a part').length).toBe(1)
     expect(screen.queryByRole('heading', { name: 'Identity' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'What do you want to do?' })).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -52,7 +52,7 @@ describe('the first page is the canvas', () => {
     render(<WorkspaceHome />)
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     const dialog = screen.getByRole('dialog', { name: 'Settings' })
-    expect(within(dialog).getByLabelText('Filter parts')).toBeTruthy()
+    expect(within(dialog).queryByLabelText('Filter parts')).toBeNull()
     expect(within(dialog).getByRole('heading', { name: 'Identity' })).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
