@@ -26,7 +26,7 @@ import { StepInspector, type Chosen, type InspectorField, type InspectorInput } 
 import { buildAppFacts } from '../studio/app-facts'
 import { whatCouldGoWrong } from '../studio/risks'
 import type { MailDecisionOperation } from './design-sections'
-import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
+import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, Place, TreeItem } from './design-state'
 
 import { CommandsSection, GoalsSection, LoopsSection, MailDecisionEditor, MemorySection, PlansSection, TurnSection, isMailOperation } from './SectionEditors'
 import { AddByName, Choice, Disclosure, Editable, FeaturePicker, OptionalChoice, strings } from './controls'
@@ -259,7 +259,7 @@ function FlowEditor({ items, place, ...flow }: { items: TreeItem[]; place: Place
           )
         })}
       </ol>
-      {items.length === 0 && <p className="ds-muted">{place ? 'Empty: this side does nothing.' : 'No steps yet. Open a part on the left and add it here.'}</p>}
+      {items.length === 0 && <p className="ds-muted">{place ? 'Empty: this side does nothing.' : 'No steps yet. Add a part from the palette on the canvas.'}</p>}
       {!place && (
         <div className="ds-row">
           <button className="btn" aria-label="Add condition to main line" onClick={() => send({ type: 'addCondition', action })}>Add condition</button>
@@ -436,41 +436,6 @@ function MailboxEditor({ name, port }: { name: string; port: { [k: string]: Json
   )
 }
 
-function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: PartSummary, op: string) => void; canAdd: boolean }) {
-  const [open, setOpen] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  const shown = parts.filter((p) => (p.id + ' ' + p.description).toLowerCase().includes(query.toLowerCase()))
-  return (
-    <section className="ds-col" aria-label="Parts">
-      <h2>Parts</h2>
-      <input className="ds-input" placeholder="Filter parts" aria-label="Filter parts" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <ul className="ds-list">
-        {shown.map((p) => (
-          <li key={p.id}>
-            <button className="ds-part" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>
-              <strong>{p.id.replace('parts.', '')}</strong> <span className="ds-tag">{p.role}</span>
-              {p.stepOperations.length > 0 && <span className="ds-tag ds-tag--ok">usable</span>}
-            </button>
-            {open === p.id && (
-              <div className="ds-detail">
-                <p>{p.description}</p>
-                <p className="ds-muted">Model calls: {p.modelCalls}. Approval: {p.approval}.</p>
-                <div className="ds-support" aria-label="Framework support">
-                  {p.support.map((s) => <span key={s.framework} className={`ds-tag ds-tag--${s.level}`}>{s.framework}: {s.level}</span>)}
-                </div>
-                {p.stepOperations.map((op) => (
-                  <button key={op} className="btn btn--primary" disabled={!canAdd} onClick={() => onAdd(p, op)}>Add {op} to action</button>
-                ))}
-                {p.stepOperations.length === 0 && <p className="ds-muted">{p.isDecision ? 'Used as a decision, not a step.' : 'No code template yet: it cannot be added to an action.'}</p>}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 const NO_FAILURES: Record<string, string[]> = {}
 
 export function DesignSurface({ catalogueOverride, startWith, canvasPaused = false, notice }: { catalogueOverride?: PartCatalogue; /** A line shown between the bar and the canvas (what the app on the canvas still needs before it can run). */ notice?: React.ReactNode; /** The flow editor has the canvas for now (its popup is open), so the whole-app view steps aside and gives the canvas back. */ canvasPaused?: boolean; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
@@ -604,12 +569,6 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
     )
   }
 
-  const catalogueEl = (
-        <Catalogue parts={parts} canAdd={!!selected && canAddHere} onAdd={(p, op) => {
-          const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === p.id)
-          if (part && selected) { send({ type: 'addStep', action: selected, part: part as never, operation: op, into: addPlace }) }
-        }} />
-  )
   const formEl = (
         <main className="ds-col" aria-label="Design">
           <section className="ds-block" aria-label="Identity">
@@ -783,14 +742,15 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
     onAddPart: (action, partId, operation) => {
       const target = action ?? selected ?? Object.keys(actions)[0]
       if (!target) return setNote('This app has no action yet. Add one in Settings, then add parts to it.')
-      if (!editableActions.has(target)) return setNote(`The "${target}" action has branches that cannot be edited on the canvas. Add the step in Settings.`)
       const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === partId)
       if (!part) return
       dispatch({ type: 'selectAction', name: target })
-      const add: DesignAction = { type: 'addStep', action: target, part: part as never, operation, into: undefined }
+      // "Add parts to" in Settings (the main line, or one side of a condition) says where the palette puts it; the main line unless chosen
+      const into = target === selected && canAddHere ? addPlace : undefined
+      const add: DesignAction = { type: 'addStep', action: target, part: part as never, operation, into }
       const worse = validateDraft(designReducer(state, add).draft, cat).issues.length > validation.issues.length
       send(add)
-      setNote(`Added ${partId.replace('parts.', '')} (${operation}) to the end of "${target}". ${worse ? 'It needs setting up: press the new box, or open Check, to see what.' : 'Drag it to move it.'}`)
+      setNote(`Added ${partId.replace('parts.', '')} (${operation}) to ${into ? `a side of a condition in "${target}"` : `the end of "${target}"`}. ${worse ? 'It needs setting up: press the new box, or open Check, to see what.' : 'Drag it to move it.'}`)
     },
     onReorder: (action, node, centres) => {
       const order = isObj(actions[action]) ? mainLine((actions[action] as { [k: string]: Json }).flow) : null
@@ -866,7 +826,6 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
             <SidePanel title="Settings" wide onClose={closePopup}>
               <div className="ds-settings">
                 <div className="ds-body ds-body--popup">
-                  {catalogueEl}
                   {formEl}
                 </div>
               </div>
