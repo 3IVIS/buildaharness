@@ -13,7 +13,14 @@ const renders = import.meta.glob('./templates-generated/*/src/render.ts') as Rec
 
 const idOf = (path: string): string => path.split('/')[2] ?? ''
 
+let shipped: RunTemplate[] | undefined
+/** The same list every time, so the views that show it share one controller per app. */
 export function shippedTemplates(): RunTemplate[] {
+  shipped ??= build()
+  return shipped
+}
+
+function build(): RunTemplate[] {
   return Object.entries(manifests).map(([path, manifest]) => {
     const id = idOf(path)
     let render: Record<string, unknown> | undefined

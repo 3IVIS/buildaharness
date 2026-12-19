@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { plainSummary, whatCouldGoWrong } from '@buildaharness/project'
 import partsCatalogue from '@buildaharness/nodes/parts.json'
-import { createRunController, type CaseResult, type RunController, type RunTemplate } from './run-controller'
+import { type CaseResult, type RunController, type RunTemplate } from './run-controller'
 import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
 import { shippedTemplates } from './templates'
@@ -14,11 +14,11 @@ import { metrics, type Metrics } from './metrics'
 import { fetchProject } from './fetch-project'
 import { TemplateCards } from './TemplateCards'
 import { KeyEntry } from './KeyEntry'
-import { studioKey } from './session-key'
+import { chooseApp, sharedController } from './current-app'
 import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
 function useController(template: RunTemplate): RunController {
-  const controller = useMemo(() => createRunController(template, { keys: studioKey }), [template])
+  const controller = sharedController(template)
   useEffect(() => void controller.init(), [controller])
   return controller
 }
@@ -268,7 +268,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
         )}
         {onOpenLink && <OpenLink onOpen={onOpenLink} />}
         <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the design view, or on your own machine with the local runtime (<code>bah test file.bah</code> runs its cases, <code>bah run file.bah</code> runs the app on real folders); the local runtime is not released yet.</p>
-        {template.project && <button className="btn" onClick={() => { if (handOffDesign(template.project!.design, undefined, template.project!.cases)) window.location.hash = '#design' }}>Open the design</button>}
+        {template.project && <button className="btn" onClick={() => { chooseApp(template.id); if (handOffDesign(template.project!.design, undefined, template.project!.cases)) window.location.hash = '#design' }}>Open the design</button>}
         <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) { save(r.fileName, r.bytes, 'application/zip'); metrics.record('project_exported', template.id) } else alert(r.message) }}>Export the project (.bah)</button>
       </section>
 
@@ -284,13 +284,15 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
 }
 
 /** `#run` opens the first shipped template; `#run/<id>` a named one. */
-export function RunSurface({ id, templates: given }: { id?: string; templates?: RunTemplate[] }) {
+export function RunSurface({ id, templates: given, cards = true }: { id?: string; templates?: RunTemplate[]; /** The cards that pick another app. The popup over the canvas leaves them out: the canvas has its own chooser, and this popup is for the app on it. */ cards?: boolean }) {
   const templates = useMemo(() => given ?? shippedTemplates(), [given])
   const [opened, setOpened] = useState<{ template: RunTemplate; settings: Parameters<RunController['applyProjectSettings']>[0] } | undefined>()
   const [note, setNote] = useState<string | undefined>()
   const [other, setOther] = useState<{ design: unknown; cases: { name: string; text: string }[] } | undefined>()
   const [store, setStore] = useState<ProjectStore | undefined>()
   useEffect(() => { void openProjectStore().then(setStore, () => setStore(undefined)) }, [])
+  // another app put on the canvas replaces whatever was opened from a file here
+  useEffect(() => { setOpened(undefined); setNote(undefined); setOther(undefined) }, [id])
   const template = opened?.template ?? templates.find((t) => t.id === id) ?? templates[0]
   if (!template) return <section className="run"><p>No template was built into this copy of the Studio. Run <code>node scripts/build-templates.mjs</code>, then build again.</p></section>
   const openBytes = (bytes: Uint8Array): void => {
@@ -307,7 +309,7 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
   const open = (file: File): void => void file.arrayBuffer().then((buf) => openBytes(new Uint8Array(buf)))
   return (
     <>
-      {templates.length > 1 && <TemplateCards scrollToApp templates={templates} currentId={opened ? undefined : template.id} onPick={() => { setOpened(undefined); setNote(undefined); setOther(undefined) }} />}
+      {cards && templates.length > 1 && <TemplateCards scrollToApp templates={templates} currentId={opened ? undefined : template.id} onPick={() => { setOpened(undefined); setNote(undefined); setOther(undefined) }} />}
       {note && <p role="status" className="run run-note" style={{ minHeight: 0, paddingBottom: 0 }}>{note}</p>}
       {other && <p className="run" style={{ minHeight: 0, paddingBottom: 0 }}><button className="btn" onClick={() => { if (handOffDesign(other.design, undefined, other.cases)) window.location.hash = '#design' }}>Open in the design view</button></p>}
       <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} onOpenLink={openLink} store={store} onOpenBytes={openBytes} />
