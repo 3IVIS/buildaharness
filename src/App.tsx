@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AuthGate }           from './components/AuthGate'
 import { Toolbar }            from './components/Toolbar'
 import { Sidebar }            from './components/Sidebar'
@@ -15,6 +15,9 @@ import { FeedbackBar }        from './components/FeedbackBar'
 import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
 import { RunSurface }         from './studio/RunSurface'
+import { AppPicker }          from './studio/AppPicker'
+import { currentApp }         from './studio/current-app'
+import { shippedTemplates }   from './studio/templates'
 import { StudioShell }        from './studio/StudioShell'
 import { SidePanel }          from './studio/SidePanel'
 import { BuildSurface }       from './studio/BuildSurface'
@@ -284,19 +287,22 @@ const PANELS: Record<string, { title: string; body: ReactNode; wide?: boolean; c
   '#import': { title: 'Put limits in front of an agent you already use', body: <ImportSurface /> },
   '#canvas': { title: 'Flow canvas', body: <CanvasStudio />, wide: true, closeHref: '#design' },
   '#audit': { title: 'Gateway audit', body: <AuditSurface /> },
+  '#apps': { title: 'Sample apps', body: <AppPicker /> },
 }
 
 /** The ready-made apps and the app that is running. Once opened it stays in the page when the panel is closed (only hidden), so a run in progress, the documents added and the approvals waiting are still there when it is opened again. */
 function RunHost({ hash }: { hash: string }) {
   const active = hash === '#run' || hash.startsWith('#run/')
   const [last, setLast] = useState<{ id: string | undefined } | null>(null)
+  const onCanvas = useSyncExternalStore(currentApp.subscribe, currentApp.get)
   // `#run` with no app named opens the app that was open last, so the Ready-made apps link goes back to the run that is still there
   const named = active ? hash.slice('#run/'.length) || undefined : undefined
-  const idNow = active ? named ?? last?.id : undefined
+  const idNow = active ? named ?? onCanvas ?? last?.id : undefined
   useEffect(() => { if (active) setLast({ id: idNow }) }, [active, idNow])
   if (!active && !last) return null
   const id = active ? idNow : last?.id
-  return <SidePanel title="Ready-made apps" hidden={!active}><RunSurface id={id} /></SidePanel>
+  const title = shippedTemplates().find((t) => t.id === id)?.title
+  return <SidePanel title={title ? `Set up and run ${title}` : 'Set up and run'} hidden={!active}><RunSurface id={id} cards={false} /></SidePanel>
 }
 
 /** `#design` opens the app design surface (src/design) instead of the flow canvas; `#run` runs a template in the tab (src/studio). */

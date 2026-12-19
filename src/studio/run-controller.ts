@@ -106,6 +106,7 @@ export function createRunController(template: RunTemplate, options: RunControlle
   let factory: BrowserAppFactory | undefined
   let fs: BrowserFs | undefined
   let starting: Promise<void> = Promise.resolve()
+  let started = false
   let current: { app: RunnableApp; folders: Record<string, string> } | undefined
   let step = 0
   let s: RunState = {
@@ -175,6 +176,9 @@ export function createRunController(template: RunTemplate, options: RunControlle
       return () => void listeners.delete(l)
     },
     init() {
+      // Started once, however many views ask (the notice above the canvas and the Run popup share one controller).
+      if (started) return starting
+      started = true
       // Remembered, so a file added while the app is still starting is held until it is ready instead of being dropped.
       starting = (async () => {
         try {

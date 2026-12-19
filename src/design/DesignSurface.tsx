@@ -11,6 +11,7 @@ import {
   booleanSettings, convertValue, FEATURE_KINDS, featureIds, HARNESS_CLASSES, stepConfigOptional, stepConfigOptions, TOOL_EFFECTS, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
+import { adoptChosenApp, chooseApp } from '../studio/current-app'
 import { HANDOFF_EVENT, handOffFlow, takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
 import { SidePanel } from '../studio/SidePanel'
@@ -472,9 +473,11 @@ function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: 
 
 const NO_FAILURES: Record<string, string[]> = {}
 
-export function DesignSurface({ catalogueOverride, startWith, canvasPaused = false }: { catalogueOverride?: PartCatalogue; /** The flow editor has the canvas for now (its popup is open), so the whole-app view steps aside and gives the canvas back. */ canvasPaused?: boolean; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
+export function DesignSurface({ catalogueOverride, startWith, canvasPaused = false, notice }: { catalogueOverride?: PartCatalogue; /** A line shown between the bar and the canvas (what the app on the canvas still needs before it can run). */ notice?: React.ReactNode; /** The flow editor has the canvas for now (its popup is open), so the whole-app view steps aside and gives the canvas back. */ canvasPaused?: boolean; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
   const cat = catalogueOverride ?? catalogue
   const [state, dispatch] = useReducer(designReducer, undefined, () => initialState((takeHandedOffDesign() ?? startWith?.design) as Draft | undefined))
+  const dirtyRef = useRef(false)
+  dirtyRef.current = state.dirty
   const [cases, setCases] = useState(() => { const handed = takeHandedOffCases(); return handed.length > 0 ? handed : state.draft === startWith?.design ? startWith.cases : [] })
   const [message, setMessage] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -494,8 +497,11 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
     const on = (): void => {
       const handed = takeHandedOffDesign()
       if (!handed) return
+      const cases = takeHandedOffCases()
+      if (dirtyRef.current && !window.confirm('Discard the unsaved design?')) { chooseApp(undefined); return }
       dispatch({ type: 'load', draft: handed as Draft })
-      setCases(takeHandedOffCases())
+      adoptChosenApp()
+      setCases(cases)
       setChosen(null)
       setBefore(null)
     }
@@ -566,7 +572,7 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
   }
   const load = async (file: File) => {
     const result = parseDesignFile(await file.text())
-    if (result.ok) { dispatch({ type: 'load', draft: result.draft }); setMessage(null) } else setMessage(result.message)
+    if (result.ok) { dispatch({ type: 'load', draft: result.draft }); chooseApp(undefined); adoptChosenApp(); setMessage(null) } else setMessage(result.message)
   }
 
   const [decisionKind, setDecisionKind] = useState<'move' | 'undo' | MailDecisionOperation>('move')
@@ -821,8 +827,8 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
     // while a popup is open, the canvas and the bar behind it cannot be tabbed to or read aloud
     const behind = popup || chosen ? { inert: '' } : {}
     const menuEntries: MenuEntry[] = [
-      { label: 'New app', onSelect: () => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) } },
-      { label: 'Start from a ready-made app…', href: '#run' },
+      { label: 'New app', onSelect: () => { if (!state.dirty || window.confirm('Discard the unsaved design?')) { dispatch({ type: 'new' }); chooseApp(undefined); adoptChosenApp() } } },
+      { label: 'Sample apps…', href: '#apps' },
       { label: 'Describe an app in words…', href: '#build' },
       { label: 'Open a design file…', onSelect: () => fileInput.current?.click(), separated: true },
       { label: `Save ${designFileName(draft)}`, onSelect: save },
@@ -847,6 +853,7 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
             <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
             {message && <div className="ds-refusal" role="alert">{message}</div>}
+            {notice}
             <main className="home-canvas" aria-label="The canvas">
               <PartsPalette parts={parts} onAdd={(partId, operation) => canvasEdits.onAddPart(undefined, partId, operation)} />
               <div className="home-canvas__stage">
