@@ -55,20 +55,7 @@
 .studio *, .studio *::before, .studio *::after { box-sizing: border-box; }
 
 /* ── Navigation ── */
-.studio-nav {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px;
-  padding: 14px 24px;
-  background: var(--st-paper);
-  border-bottom: 1px solid var(--st-line);
-}
-.studio-nav__brand { font-weight: 600; font-size: 17px; letter-spacing: -.01em; color: var(--st-ink); text-decoration: none; }
-.studio-nav__links { display: flex; flex-wrap: wrap; gap: 4px; }
-.studio-nav__link {
-  padding: 6px 12px; border-radius: 6px;
-  color: var(--st-ink2); text-decoration: none; font-weight: 500; font-size: 15px;
-}
-.studio-nav__link:hover { background: var(--st-bg2); color: var(--st-ink); }
-.studio-nav__link--on { background: var(--st-accent-tint); color: var(--st-accent-ink); }
+
 .studio a:focus-visible, .studio button:focus-visible, .studio input:focus-visible, .studio select:focus-visible, .studio textarea:focus-visible, .studio summary:focus-visible {
   outline: none; box-shadow: var(--st-focus); border-radius: 6px;
 }
@@ -151,15 +138,11 @@
 
 @media (max-width: 640px) {
   .studio-main { padding: 20px 16px 60px; }
-  .studio-nav { padding: 12px 16px; }
+  
   .studio h1 { font-size: 26px; }
 }
 
 /* ── Under Design: the form, the canvas, the comparison ── */
-.studio-subnav { display: flex; gap: 4px; padding: 6px 24px; background: var(--st-bg2); border-bottom: 1px solid var(--st-line); }
-.studio-subnav__link { padding: 4px 12px; border-radius: 6px; font-size: 14px; font-weight: 500; color: var(--st-ink2); text-decoration: none; }
-.studio-subnav__link:hover { background: var(--st-paper); color: var(--st-ink); }
-.studio-subnav__link--on { background: var(--st-paper); color: var(--st-accent-ink); box-shadow: inset 0 0 0 1px var(--st-line); }
 
 /* ── The canvas page: the whole window, with a bar and a note above the editor ── */
 .studio-main--wide { max-width: none; padding: 0; }
@@ -173,33 +156,12 @@
 .canvas-studio__stage { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
 
 /* ── The app map: lanes of boxes and arrows, with marks where a control acts ── */
-.studio .map { margin: 0 0 24px; }
-.studio .map__title { margin: 0 0 8px; font-size: 20px; }
-.studio .map__controls { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+
 .studio .map-mark { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; margin: 4px 4px 0 0; background: var(--st-bg2); color: var(--st-ink2); }
 .studio .map-mark--model { background: var(--st-accent-tint); color: var(--st-accent-ink); }
 .studio .map-mark--approval { background: var(--st-amber-tint); color: var(--st-amber); }
 .studio .map-mark--source { background: var(--st-green-tint); color: var(--st-green); }
-.studio .map-lane { border: 1px solid var(--st-line); border-radius: 10px; background: var(--st-paper); margin: 12px 0; }
-.studio .map-lane--on { border-color: var(--st-accent); box-shadow: 0 0 0 1px var(--st-accent); }
-.studio .map-lane__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; width: 100%; padding: 10px 16px 0; background: none; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
-.studio .map-lane__name { font-weight: 600; }
-.studio .map-lane__desc { color: var(--st-ink2); font-size: 14px; }
-.studio .map-lane__scroll { overflow-x: auto; }
-.studio .map-lane__canvas { position: relative; color: var(--st-ink3); }
-.studio .map-arrows { position: absolute; left: 0; top: 0; }
-.studio .map-edge-label { font-size: 11px; fill: var(--st-ink2); }
-.studio .map-box { position: absolute; box-sizing: border-box; padding: 8px 10px; background: var(--st-paper); border: 1px solid var(--st-line); border-radius: 8px; color: var(--st-ink); }
-.studio .map-box--start, .studio .map-box--end { background: var(--st-bg2); border-style: dashed; }
-.studio .map-box--decision { border-color: var(--st-amber); background: var(--st-amber-tint); }
-.studio .map-box__title { margin: 0; font-size: 14px; font-weight: 600; }
-.studio .map-box__detail { margin: 2px 0 0; font-size: 12px; color: var(--st-ink2); line-height: 1.35; }
-.studio .ds-mapband { flex: none; padding: 16px 24px 0; max-height: max(320px, calc(100vh - 330px)); overflow-y: auto; border-bottom: 1px solid var(--st-line); background: var(--st-bg); }
-.studio .ds-mapband .map { margin-bottom: 12px; }
-.studio .map-box { overflow: hidden; }
-.studio .map-box__detail { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.studio .map-box { cursor: pointer; }
-.studio .map-box--on { border-color: var(--st-accent); box-shadow: 0 0 0 2px var(--st-accent); }
+
 .studio .inspector { background: var(--st-paper); border: 1px solid var(--st-accent); border-radius: 10px; padding: 12px 16px; margin: 0 0 12px; }
 .studio .inspector__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .studio .inspector__title { margin: 0; font-size: 17px; }
@@ -220,17 +182,14 @@
 .studio .btn.btn--icon:hover { background: var(--st-bg2); color: var(--st-ink); border-color: var(--st-line); }
 .studio .btn.btn--icon[aria-label^="Remove"]:hover { color: var(--st-red); background: var(--st-red-tint); }
 .studio .ds-col { padding-left: 16px; padding-right: 16px; }
-.studio .map-lane { position: relative; }
-.studio .map-lane__add { position: absolute; top: 8px; right: 12px; min-height: 30px; padding: 2px 12px; font-size: 13px; }
+
 .studio .ds-adding { margin: 0; padding: 8px 24px; max-width: none; background: var(--st-accent-tint); color: var(--st-accent-ink); border-bottom: 1px solid var(--st-line); border-radius: 0; }
 
 /* marks inside a map box wrap as a rounded label, not a pill; the key field and its button share a line */
-.studio .map-box .map-mark { display: block; border-radius: 8px; padding: 3px 8px; line-height: 1.3; }
+
 .studio .key-entry { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .studio .key-entry label { margin: 6px 0; }
 .studio .key-entry--held { align-items: center; }
-.studio .map-box--static { cursor: default; }
-.studio div.map-lane__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 16px 0; }
 
 /* ── Narrow screens (phones): the working path first, nothing cramped ── */
 .studio .canvas-studio__narrow { display: none; }
@@ -239,14 +198,14 @@
   .studio .ds-body > section[aria-label="Parts"] { order: 2; }
   .studio .ds-body > main { order: 1; }
   .studio .ds-body > aside { order: 3; }
-  .studio .ds-mapband { max-height: 72vh; padding: 12px 12px 0; }
-  .studio .ds-head { padding: 8px 12px; gap: 8px; }
-  .studio .ds-head .btn { min-height: 36px; padding: 4px 12px; font-size: 14px; }
-  .studio .map-lane__add { position: static; margin: 8px 16px 0; }
-  .studio .map-lane__head { padding-right: 16px; }
-  .studio .studio-nav { gap: 4px 12px; }
-  .studio .studio-nav__link { padding: 6px 8px; }
-  .studio .studio-subnav { padding: 6px 12px; overflow-x: auto; }
+  
+  
+  
+  
+  
+  
+  
+  
   .studio .canvas-studio { height: auto; min-height: 0; }
   .studio .canvas-studio__workspace { min-height: 520px; }
   .studio .canvas-studio__narrow { display: block; margin: 0; padding: 8px 16px; font-size: 14px; background: var(--st-accent-tint); color: var(--st-accent-ink); max-width: none; }
@@ -263,11 +222,6 @@
 .studio input[type=file]::file-selector-button:hover { background: var(--st-accent-tint); }
 
 /* ── The first page: a slim strip above the workspace ── */
-.studio .home-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px; background: var(--st-paper); border-bottom: 1px solid var(--st-line); }
-.studio .home-strip .btn { min-height: 34px; padding: 4px 12px; font-size: 14px; }
-.studio .home-strip__label { font-size: 13px; color: var(--st-ink2); margin-right: 4px; }
-.studio .home-strip__spacer { flex: 1; }
-@media (max-width: 700px) { .studio .home-strip { padding: 8px 12px; } .studio .home-strip__spacer { display: none; } }
 
 /* ── The panels beside the design, as tabs ── */
 .studio .dock-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 8px; border-bottom: 1px solid var(--st-line); }
@@ -276,29 +230,6 @@
 .studio .dock-tab--on { color: var(--st-accent-ink); border-bottom-color: var(--st-accent); }
 
 /* a lane that scrolls sideways shows a soft edge where there is more to see */
-.studio .map-lane__scroll {
-  background:
-    linear-gradient(to right, var(--st-paper) 30%, transparent) 0 0 / 36px 100% no-repeat local,
-    linear-gradient(to left, var(--st-paper) 30%, transparent) 100% 0 / 36px 100% no-repeat local,
-    radial-gradient(farthest-side at 0 50%, oklch(.3 .02 270 / .22), transparent) 0 0 / 12px 100% no-repeat scroll,
-    radial-gradient(farthest-side at 100% 50%, oklch(.3 .02 270 / .22), transparent) 100% 0 / 12px 100% no-repeat scroll;
-}
-@media (max-width: 700px) {
-  /* a compact top: one scrolling row for the starts, one for the buttons, the title kept for screen readers only */
-  .studio .home-strip { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; gap: 6px; }
-  .studio .home-strip__label { display: none; }
-  .studio .ds-head { flex: none; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
-  .studio .ds-head .ds-muted { flex: none; }
-  .studio .ds-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
-  .studio .ds-head .ds-spacer { display: none; }
-  .studio .ds-mapband { max-height: none; }
-  /* the two rows that scroll sideways fade out at the right edge, so it is clear there is more; the padding lets the last button clear the fade at the end */
-  .studio .home-strip, .studio .ds-head {
-    padding-right: 40px;
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-  }
-}
 
 /* A panel over the workspace (Build): from the right on a wide screen, the whole width on a phone */
 .side-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(36rem, 100%); z-index: 20; overflow: auto; background: var(--st-paper); color: var(--st-ink); border-left: 1px solid var(--st-line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.12); padding: 1rem 1.25rem; outline: none; }

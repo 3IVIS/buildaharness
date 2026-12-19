@@ -17,7 +17,7 @@ export function WorkspaceHome({ panel, example = true, covered = panel !== undef
   return (
     <>
       <div className="workspace-behind" {...behind}>
-        <DesignSurface layout="canvas" canvasPaused={canvasPaused} {...(example && starter?.project ? { startWith: { design: starter.project.design, cases: starter.project.cases } } : {})} />
+        <DesignSurface canvasPaused={canvasPaused} {...(example && starter?.project ? { startWith: { design: starter.project.design, cases: starter.project.cases } } : {})} />
       </div>
       {panel}
     </>

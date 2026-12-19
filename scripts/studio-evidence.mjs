@@ -393,7 +393,7 @@ await buildPanel.getByLabel('What should it do?').fill('sort my documents and as
 await buildPanel.getByRole('button', { name: 'Draft a design' }).click()
 await page.getByRole('region', { name: 'Proposed design' }).waitFor({ timeout: 30000 })
 check((await text()).includes('It asks you first') && (await text()).includes('passed the design check'), 'describe an app: a draft passes the design check and says in plain words what it asks first')
-check((await page.getByLabel('The draft as a map').locator('.map-box').count()) > 2 && (await page.getByLabel('The draft as a map').getByRole('button').count()) === 0, 'describe an app: the draft is also drawn as a map (read only)')
+check((await page.getByLabel('The draft as a map').count()) === 0 && (await page.getByRole('dialog', { name: 'Describe an app' }).locator('.map-box').count()) === 0, 'C8: Build does not draw a second picture of the draft: it says it in words and the canvas draws it once it is opened')
 await page.screenshot({ path: join(shots, 'studio-build-map.png'), fullPage: true })
 await buildPanel.getByRole('button', { name: /Open in the design view/ }).click()
 await page.waitForFunction(() => window.location.hash === '#design')

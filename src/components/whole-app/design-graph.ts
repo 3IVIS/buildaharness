@@ -6,7 +6,7 @@ import type { Edge as XYEdge } from '@xyflow/react'
 import type { FlowSpec } from '../../spec/schema'
 import { computeLayout, NODE_W, specToGraph } from '../../store/spec-graph'
 import type { CanvasNode } from '../../store'
-import type { AppMap, MapMark } from '../../studio/app-map'
+import type { AppFacts, FactMark } from '../../studio/app-facts'
 import { mainLine } from './edit-ops'
 
 type Obj = Record<string, unknown>
@@ -53,7 +53,7 @@ export interface GraphOptions {
   stackControls?: boolean
 }
 
-export function designToGraph(draft: unknown, map: AppMap, failing: Record<string, string[]> = {}, editable: ReadonlySet<string> = new Set(), options: GraphOptions = {}): AppGraph {
+export function designToGraph(draft: unknown, map: AppFacts, failing: Record<string, string[]> = {}, editable: ReadonlySet<string> = new Set(), options: GraphOptions = {}): AppGraph {
   const nodes: CanvasNode[] = []
   const edges: XYEdge[] = []
   const actions = isObj(draft) && isObj(draft.actions) ? draft.actions : {}
@@ -64,13 +64,13 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
   nodes.push({ id: 'app::title', type: 'app', position: { x: 0, y: 0 }, data: { name: appName, actions: names }, draggable: false, selectable: false })
   // the controls that act on the whole app, in a row beside the title
   const stacked = options.stackControls === true
-  map.controls.forEach((c: MapMark, i) => {
+  map.controls.forEach((c: FactMark, i) => {
     const at = stacked ? { x: 0, y: HEADER_H + 8 + i * (CONTROL_H + 8) } : { x: HEADER_W + 24 + i * (CONTROL_W + 16), y: (HEADER_H - CONTROL_H) / 2 }
     nodes.push({ id: `control::${i}`, type: 'control', position: at, data: { kind: c.kind, text: c.text, first: i === 0 }, draggable: false, selectable: false })
   })
   let y = (stacked ? HEADER_H + 8 + map.controls.length * (CONTROL_H + 8) : HEADER_H) + CONTROLS_GAP
 
-  const marksOf = new Map<string, MapMark[]>()
+  const marksOf = new Map<string, FactMark[]>()
   const titleOf = new Map<string, string>()
   for (const lane of map.lanes) for (const box of lane.boxes) { marksOf.set(stepId(lane.action, box.id), box.marks); titleOf.set(stepId(lane.action, box.id), box.title) }
 
@@ -90,7 +90,7 @@ export function designToGraph(draft: unknown, map: AppMap, failing: Record<strin
     const steps = placed.map((n) => {
       maxX = Math.max(maxX, n.position.x + NODE_W)
       maxY = Math.max(maxY, n.position.y + stepH)
-      const trouble = (options.problems?.get(stepId(action, n.id)) ?? []).map((text): MapMark => ({ kind: 'problem' as MapMark['kind'], text: `Needs attention: ${text}` }))
+      const trouble = (options.problems?.get(stepId(action, n.id)) ?? []).map((text): FactMark => ({ kind: 'problem' as FactMark['kind'], text: `Needs attention: ${text}` }))
       const marks = [...trouble, ...(marksOf.get(stepId(action, n.id)) ?? [])]
       // a part's step has no name of its own in the design file: the old map's plain-words title ("List", "Judge") is its label
       const label = typeof n.data.label === 'string' && n.data.label ? n.data.label : titleOf.get(stepId(action, n.id))

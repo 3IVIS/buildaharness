@@ -15,7 +15,7 @@ import { FeedbackBar }        from './components/FeedbackBar'
 import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
 import { RunSurface }         from './studio/RunSurface'
-import { StudioShell }        from './studio/StudioNav'
+import { StudioShell }        from './studio/StudioShell'
 import { SidePanel }          from './studio/SidePanel'
 import { BuildSurface }       from './studio/BuildSurface'
 import { AuditSurface }       from './studio/AuditSurface'
@@ -278,12 +278,12 @@ function useCollab() {
 // ─── App ─────────────────────────────────────────────────────────────────────
 
 /** The views that open over the workspace as a panel, by address. */
-const PANELS: Record<string, { view: 'build' | 'compare' | 'import' | 'audit' | 'canvas'; title: string; body: ReactNode; wide?: boolean; closeHref?: string } | undefined> = {
-  '#build': { view: 'build', title: 'Describe an app', body: <BuildSurface /> },
-  '#compare': { view: 'compare', title: 'Compare two versions', body: <CompareSurface /> },
-  '#import': { view: 'import', title: 'Put limits in front of an agent you already use', body: <ImportSurface /> },
-  '#canvas': { view: 'canvas', title: 'Flow canvas', body: <CanvasStudio />, wide: true, closeHref: '#design' },
-  '#audit': { view: 'audit', title: 'Gateway audit', body: <AuditSurface /> },
+const PANELS: Record<string, { title: string; body: ReactNode; wide?: boolean; closeHref?: string } | undefined> = {
+  '#build': { title: 'Describe an app', body: <BuildSurface /> },
+  '#compare': { title: 'Compare two versions', body: <CompareSurface /> },
+  '#import': { title: 'Put limits in front of an agent you already use', body: <ImportSurface /> },
+  '#canvas': { title: 'Flow canvas', body: <CanvasStudio />, wide: true, closeHref: '#design' },
+  '#audit': { title: 'Gateway audit', body: <AuditSurface /> },
 }
 
 /** The ready-made apps and the app that is running. Once opened it stays in the page when the panel is closed (only hidden), so a run in progress, the documents added and the approvals waiting are still there when it is opened again. */
@@ -312,9 +312,8 @@ export function App() {
   const runActive = hash === '#run' || hash.startsWith('#run/')
   if (hash === '#start' || hash === '#design' || PANELS[hash] || runActive || studioOnly()) {
     const panel = PANELS[hash]
-    const current = hash === '#design' ? 'design' : panel ? panel.view : runActive ? 'run' : 'start'
     const shown = panel ? <SidePanel title={panel.title} wide={panel.wide} closeHref={panel.closeHref}>{panel.body}</SidePanel> : undefined
-    return <StudioShell current={current} wide bare><WorkspaceHome example={current !== 'design' && !runActive} covered={!!panel || runActive} canvasPaused={hash === '#canvas'} panel={<>{shown}<RunHost hash={hash} /></>} /></StudioShell>
+    return <StudioShell><WorkspaceHome example={hash !== '#design' && !runActive} covered={!!panel || runActive} canvasPaused={hash === '#canvas'} panel={<>{shown}<RunHost hash={hash} /></>} /></StudioShell>
   }
   return <CanvasApp />
 }

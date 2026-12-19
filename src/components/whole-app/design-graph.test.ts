@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import partsFile from '@buildaharness/nodes/parts.json'
-import { buildAppMap, type PartSummary } from '../../studio/app-map'
+import { buildAppFacts, type PartSummary } from '../../studio/app-facts'
 import { whatCouldGoWrong } from '../../studio/risks'
 import { designToGraph, laneId, splitStepId, stepId } from './design-graph'
 
 const design = JSON.parse(readFileSync(join(__dirname, '../../../packages/doc-triage-reference/design/doc-triage.app.json'), 'utf8')) as { actions: Record<string, { flow: { nodes: { id: string }[]; edges: unknown[] } }> }
 const parts: PartSummary[] = (partsFile as unknown as { parts: { id: string; description?: string; modelCalls?: string; approval?: string }[] }).parts.map((p) => ({ id: p.id, description: p.description ?? '', modelCalls: p.modelCalls ?? '0', approval: p.approval ?? 'none' }))
-const map = buildAppMap(design as never, parts, whatCouldGoWrong(design, partsFile as never))
+const map = buildAppFacts(design as never, parts, whatCouldGoWrong(design, partsFile as never))
 
 describe('designToGraph: the whole app as one canvas graph', () => {
   const g = designToGraph(design, map)
