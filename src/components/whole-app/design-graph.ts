@@ -28,6 +28,8 @@ export const CONTROL_H = 64
 export const HEADER_W = 340
 export const HEADER_H = 72
 const CONTROLS_GAP = 32
+/** A limits chip stacked under the title is about two lines of text. */
+const CHIP_H = 52
 
 /** `<action>::<node id>`: a step's id on the whole-app canvas, so two actions can both have a step called "list". */
 export const stepId = (action: string, node: string): string => `${action}::${node}`
@@ -65,10 +67,10 @@ export function designToGraph(draft: unknown, map: AppFacts, failing: Record<str
   // the controls that act on the whole app, in a row beside the title
   const stacked = options.stackControls === true
   map.controls.forEach((c: FactMark, i) => {
-    const at = stacked ? { x: 0, y: HEADER_H + 8 + i * (CONTROL_H + 8) } : { x: HEADER_W + 24 + i * (CONTROL_W + 16), y: (HEADER_H - CONTROL_H) / 2 }
+    const at = stacked ? { x: 0, y: HEADER_H + 4 + i * (CHIP_H + 4) } : { x: HEADER_W + 24 + i * (CONTROL_W + 16), y: (HEADER_H - CONTROL_H) / 2 }
     nodes.push({ id: `control::${i}`, type: 'control', position: at, data: { kind: c.kind, text: c.text, first: i === 0 }, draggable: false, selectable: false })
   })
-  let y = (stacked ? HEADER_H + 8 + map.controls.length * (CONTROL_H + 8) : HEADER_H) + CONTROLS_GAP
+  let y = (stacked ? HEADER_H + 4 + map.controls.length * (CHIP_H + 4) : HEADER_H) + (stacked ? 12 : CONTROLS_GAP)
 
   const marksOf = new Map<string, FactMark[]>()
   const titleOf = new Map<string, string>()
