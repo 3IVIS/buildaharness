@@ -213,7 +213,7 @@
   .studio .cards { grid-template-columns: 1fr; }
   .studio .key-entry { gap: 8px; }
   /* the floating canvas toolbar wraps instead of running past the edge */
-  .studio .canvas-toolbar { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+  .studio .canvas-toolbar { max-width: calc(100% - 16px); flex-wrap: nowrap; justify-content: center; }
 }
 
 /* file pickers: the browser's own button, in the Studio's style */
@@ -333,3 +333,10 @@
 .studio .ds-problems__open { margin-top: 6px; min-height: 30px; padding: 2px 12px; font-size: 13px; }
 .studio .ds-problems__detail { margin-top: 6px; font-size: 12px; color: var(--st-ink3); }
 .studio .ds-problems__detail summary { cursor: pointer; }
+
+/* on a phone the zoom buttons are one small row hugging the bottom edge, so they hide as little of the last lane as they can */
+@media (max-width: 700px) {
+  .studio .canvas-toolbar { bottom: 6px; padding: 2px 4px; gap: 0; }
+  .studio .canvas-toolbar__btn { width: 32px; height: 32px; padding: 0; }
+  .studio .canvas-toolbar__sep { margin: 0 1px; }
+}
