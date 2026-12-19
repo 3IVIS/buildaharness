@@ -599,7 +599,7 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
             {selected && isObj(selectedAction) && (
               <div className="ds-action">
                 {isObj(selectedAction.flow) && (
-                  <p><button className="btn btn--secondary" onClick={() => { setPopup(null); if (handOffFlow({ action: selected, flow: selectedAction.flow as Record<string, unknown>, design: draft as Record<string, unknown>, cases })) window.location.hash = '#canvas' }}>Edit this action's flow on the canvas</button></p>
+                  <p><button className="btn btn--secondary" onClick={() => { setPopup(null); if (handOffFlow({ action: selected, flow: selectedAction.flow as Record<string, unknown>, design: draft as Record<string, unknown>, cases })) window.location.hash = '#canvas' }}>Edit this action's flow in the flow editor</button></p>
                 )}
                 <div className="ds-row"><span className="ds-key">description</span>
                   <Editable label="description" value={selectedAction.description} onCommit={(v) => send(v === undefined ? { type: 'remove', path: ['actions', selected, 'description'] } : { type: 'set', path: ['actions', selected, 'description'], value: v })} /></div>
@@ -790,6 +790,7 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
       { label: 'New app', onSelect: () => { if (!state.dirty || window.confirm('Discard the unsaved design?')) { dispatch({ type: 'new' }); chooseApp(undefined); adoptChosenApp() } } },
       { label: 'Sample apps…', href: '#apps' },
       { label: 'Describe an app in words…', href: '#build' },
+      { label: 'Open the flow editor…', href: '#canvas' },
       { label: 'Open a design file…', onSelect: () => fileInput.current?.click(), separated: true },
       { label: `Save ${designFileName(draft)}`, onSelect: save },
       { label: 'Compare versions', href: '#compare', separated: true },

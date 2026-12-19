@@ -140,6 +140,7 @@ check((await appCanvas.getByRole('heading', { name: /Document triage/ }).count()
 const nodesBefore = await appCanvas.locator('.react-flow__node').count()
 const popups = [
   [() => menuItem('Describe an app in words…'), 'Describe an app'],
+  [() => menuItem('Open the flow editor…'), 'Flow editor'],
   [() => menuItem('Sample apps…'), 'Sample apps'],
   [() => bar.getByRole('button', { name: /^Check/ }).click(), 'Check'],
   [() => menuItem('Compare versions'), 'Compare two versions'],
@@ -223,7 +224,7 @@ await settingsDialog.getByRole('button', { name: 'Close' }).click()
   check(controls.length === 5 && controls.includes('buildaharness') && controls.some((c) => c.startsWith('Document triage')) && controls.includes('Action') && controls.some((c) => c.startsWith('Check')) && controls.includes('Settings'), `C10: the one row holds the app menu, the action menu, Check and Settings (and the name): ${controls.length} controls, not ten`)
   await bar.getByRole('button', { name: /^Document triage/ }).click()
   const entries = await page.getByRole('menu', { name: 'The app' }).getByRole('menuitem').allInnerTexts()
-  check(['New app', 'Sample apps…', 'Describe an app in words…', 'Open a design file…', 'Compare versions', 'Import an agent…'].every((e) => entries.includes(e)) && entries.some((e) => e.startsWith('Save ')), 'C10: new, sample apps, describe, open, save, compare and import are all in the app menu')
+  check(['New app', 'Sample apps…', 'Describe an app in words…', 'Open the flow editor…', 'Open a design file…', 'Compare versions', 'Import an agent…'].every((e) => entries.includes(e)) && entries.some((e) => e.startsWith('Save ')), 'C10: new, sample apps, describe, flow editor, open, save, compare and import are all in the app menu')
   await page.keyboard.press('Escape')
   page.once('dialog', (d) => void d.accept())
   await menuItem('New app')
@@ -519,7 +520,7 @@ await closeCases()
     await bar.getByRole('button', { name: 'Settings' }).click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.getByRole('tab', { name: 'review' }).click()
-    await settings.getByRole('button', { name: "Edit this action's flow on the canvas" }).click()
+    await settings.getByRole('button', { name: "Edit this action's flow in the flow editor" }).click()
     await page.waitForFunction(() => window.location.hash === '#canvas')
     await page.getByText('You are editing the flow of the').waitFor()
   }
@@ -550,8 +551,8 @@ await closeCases()
   await page.goto(`${url}#canvas`)
   await page.getByLabel('Flow name').waitFor()
   check((await page.locator('.canvas-studio__note').innerText()).includes('joined to an app\'s design only one action at a time'), 'the canvas page says plainly how it is joined to an app design: one action at a time')
-  check((await page.getByRole('dialog', { name: 'Flow canvas' }).getByRole('button', { name: /^(Run|Deploy|Publish)/ }).count()) === 0, 'the Studio canvas has no Run, Deploy or Publish (they need a server)')
-  check((await page.getByRole('dialog', { name: 'Flow canvas' }).count()) === 1, 'the canvas opens as a wide panel over the workspace')
+  check((await page.getByRole('dialog', { name: 'Flow editor' }).getByRole('button', { name: /^(Run|Deploy|Publish)/ }).count()) === 0, 'the Studio canvas has no Run, Deploy or Publish (they need a server)')
+  check((await page.getByRole('dialog', { name: 'Flow editor' }).count()) === 1, 'the canvas opens as a wide panel over the workspace')
   await page.screenshot({ path: join(shots, 'studio-canvas-panel.png') })
   await page.getByRole('button', { name: 'Open a flow file' }).click()
   await page.setInputFiles('input[type=file][accept=".json"]', flowPath)
@@ -624,6 +625,16 @@ await closeCases()
   await phone.close()
 }
 
+// Owner, 2026-12-19: be clear about what each canvas is and how to use it
+{
+  await go('#canvas')
+  const editor = page.getByRole('dialog', { name: 'Flow editor' })
+  await editor.waitFor()
+  const said = await editor.locator('.canvas-studio__note').first().innerText()
+  check(/edits one flow at a time/.test(said) && /cannot run or deploy/.test(said) && /change an app/.test(said), 'T1: the flow editor says what it is (one flow, as a file), what it cannot do (run, deploy) and where to go to change an app')
+  await editor.getByRole('link', { name: 'Close' }).or(editor.getByRole('button', { name: 'Close' })).click()
+  await editor.waitFor({ state: 'hidden' })
+}
 // A guided page opens the Studio on #run/<id>: the popup is about that app, and so is the canvas behind it (Website session, 2026-12-19)
 {
   const direct = await browser.newPage({ viewport: { width: 1000, height: 1100 } })

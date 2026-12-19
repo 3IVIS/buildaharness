@@ -286,7 +286,7 @@ const PANELS: Record<string, { title: string; body: ReactNode; wide?: boolean; c
   '#build': { title: 'Describe an app', body: <BuildSurface /> },
   '#compare': { title: 'Compare two versions', body: <CompareSurface /> },
   '#import': { title: 'Put limits in front of an agent you already use', body: <ImportSurface /> },
-  '#canvas': { title: 'Flow canvas', body: <CanvasStudio />, wide: true, closeHref: '#design' },
+  '#canvas': { title: 'Flow editor', body: <CanvasStudio />, wide: true, closeHref: '#design' },
   '#audit': { title: 'Gateway audit', body: <AuditSurface /> },
   '#apps': { title: 'Sample apps', body: <AppPicker /> },
 }
