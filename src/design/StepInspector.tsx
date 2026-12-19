@@ -4,7 +4,7 @@
  * design actions as the form below, so the map and the form never disagree.
  */
 import { useEffect, useRef } from 'react'
-import type { AppMap, Chosen, MapBox } from '../studio/app-map'
+import type { AppFacts, Chosen, FactBox } from '../studio/app-facts'
 import type { DesignAction, Json } from './design-state'
 
 
@@ -18,7 +18,7 @@ export interface InspectorField { key: string; noun: string; current: string; op
 /** One input a step takes from the flow: where it comes from now, and the state keys it could come from. */
 export interface InspectorInput { key: string; required: boolean; current: string; options: string[] }
 
-export function findBox(map: AppMap, chosen: Chosen | null): MapBox | null {
+export function findBox(map: AppFacts, chosen: Chosen | null): FactBox | null {
   if (!chosen) return null
   return map.lanes.find((l) => l.action === chosen.action)?.boxes.find((b) => b.id === chosen.boxId) ?? null
 }
@@ -30,7 +30,7 @@ export function StepInspector({ map, chosen, nodeOf, send, onClose, fields = [],
   ownClose?: boolean
   /** The settings of this step that can be changed here; the others are shown, not editable. */
   fields?: InspectorField[]
-  map: AppMap
+  map: AppFacts
   chosen: Chosen | null
   /** The design's node for the chosen box (for what it is set to). */
   nodeOf: (action: string, id: string) => { [k: string]: Json } | undefined

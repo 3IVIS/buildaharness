@@ -21,11 +21,9 @@ import { explainProblems, problemMarks } from './problems'
 import { availableKeys, nodesBefore, stepIo, typesAgree, wiredKey } from './wiring'
 import { indexAfter, indexByX, mainLine, movesBetween } from '../components/whole-app/edit-ops'
 import { AskForChange } from '../studio/AskForChange'
-import { AppMapView } from '../studio/AppMapView'
 import { StepInspector, type Chosen, type InspectorField, type InspectorInput } from './StepInspector'
-import { buildAppMap } from '../studio/app-map'
+import { buildAppFacts } from '../studio/app-facts'
 import { whatCouldGoWrong } from '../studio/risks'
-import { studioOnly } from '../studio/mode'
 import type { MailDecisionOperation } from './design-sections'
 import type { DesignAction, DesignState, Draft, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
 
@@ -474,7 +472,7 @@ function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: 
 
 const NO_FAILURES: Record<string, string[]> = {}
 
-export function DesignSurface({ catalogueOverride, startWith, layout = 'classic', canvasPaused = false }: { catalogueOverride?: PartCatalogue; /** `canvas`: the whole app on the canvas, one row of controls above it, and the form, the cases and a step's settings as popups. */ layout?: 'classic' | 'canvas'; /** The flow editor has the canvas for now (its popup is open), so the whole-app view steps aside and gives the canvas back. */ canvasPaused?: boolean; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
+export function DesignSurface({ catalogueOverride, startWith, canvasPaused = false }: { catalogueOverride?: PartCatalogue; /** The flow editor has the canvas for now (its popup is open), so the whole-app view steps aside and gives the canvas back. */ canvasPaused?: boolean; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
   const cat = catalogueOverride ?? catalogue
   const [state, dispatch] = useReducer(designReducer, undefined, () => initialState((takeHandedOffDesign() ?? startWith?.design) as Draft | undefined))
   const [cases, setCases] = useState(() => { const handed = takeHandedOffCases(); return handed.length > 0 ? handed : state.draft === startWith?.design ? startWith.cases : [] })
@@ -483,7 +481,7 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
   const parts = useMemo(() => describeParts(cat), [cat])
   const validation = useMemo(() => validateDraft(state.draft, cat), [state.draft, cat])
   const draft = state.draft
-  const appMap = useMemo(() => buildAppMap(draft, parts, whatCouldGoWrong(draft, cat)), [draft, parts, cat])
+  const appMap = useMemo(() => buildAppFacts(draft, parts, whatCouldGoWrong(draft, cat)), [draft, parts, cat])
   const [chosen, setChosen] = useState<Chosen | null>(null)
   /** Which panel beside the design is showing: the cases first, because that is where a person checks what they changed. */
   const [dockTab, setDockTab] = useState<'cases' | 'ask' | 'export'>('cases')
@@ -539,8 +537,6 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
       options: keys.filter((k) => typesAgree(k.type, i.type)).map((k) => k.key),
     }))
   }, [chosen, draft, cat])
-  /** The action a person asked to add a step to from the map: the parts list says so until a part is chosen. */
-  const [adding, setAdding] = useState<string | null>(null)
   /** In the canvas layout: which popup is open. */
   const [popup, setPopup] = useState<'settings' | 'cases' | null>(null)
   /** Failing cases by action from the last run; dropped when the design changes, because they no longer describe it. */
@@ -605,7 +601,7 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
   const catalogueEl = (
         <Catalogue parts={parts} canAdd={!!selected && canAddHere} onAdd={(p, op) => {
           const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === p.id)
-          if (part && selected) { send({ type: 'addStep', action: selected, part: part as never, operation: op, into: addPlace }); setAdding(null) }
+          if (part && selected) { send({ type: 'addStep', action: selected, part: part as never, operation: op, into: addPlace }) }
         }} />
   )
   const formEl = (
@@ -762,7 +758,7 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
  </>
   )
   const inspectorEl = (
-        <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)} ownClose={layout !== 'canvas'} fields={inspectorFields} inputs={inspectorInputs}
+        <StepInspector map={appMap} chosen={chosen} send={send} onClose={() => setChosen(null)} ownClose={false} fields={inspectorFields} inputs={inspectorInputs}
           nodeOf={(action, id) => { const flow = isObj(actions[action]) ? (actions[action] as { [k: string]: Json }).flow : undefined; const nodes = isObj(flow) && Array.isArray(flow.nodes) ? flow.nodes : []; const n = nodes.find((x) => isObj(x) && x.id === id); return isObj(n) ? n : undefined }} />
   )
 
@@ -820,7 +816,6 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
     },
   }
 
-  if (layout === 'canvas') {
     const closePopup = (): void => setPopup(null)
     const problems = validation.ok ? 'No problems' : `${validation.issues.length} problem${validation.issues.length === 1 ? '' : 's'}`
     // while a popup is open, the canvas and the bar behind it cannot be tabbed to or read aloud
@@ -883,40 +878,6 @@ export function DesignSurface({ catalogueOverride, startWith, layout = 'classic'
         </div>
       </FieldsContext.Provider>
     )
-  }
-
-  return (
-    <FieldsContext.Provider value={{ state, cat, send }}>
-    <div className="ds-root">
-      <style>{CSS}</style>
-      <header className="ds-head">
-        <h1>Design an app</h1>
-        <span className="ds-muted">{draft.identity && isObj(draft.identity) ? String(draft.identity.name) : ''}{state.dirty ? ' (unsaved)' : ''}</span>
-        <span className="ds-spacer" />
-        {!studioOnly() && <a className="btn" href="#" aria-label="Back to the flow canvas">Canvas</a>}
-        <a className="btn btn--secondary" href="#compare">Compare versions</a>
-        <button className="btn" onClick={() => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) }}>New</button>
-        <button className="btn" onClick={() => fileInput.current?.click()}>Open</button>
-        <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
-        <button className="btn btn--primary" onClick={save}>Save {designFileName(draft)}</button>
-      </header>
-      {message && <div className="ds-refusal" role="alert">{message}</div>}
-      <div className="ds-mapband">
-        <AppMapView map={appMap} selected={selected} onSelect={(name) => dispatch({ type: 'selectAction', name })} chosen={chosen} onChoose={setChosen} onAddStep={(name) => { dispatch({ type: 'selectAction', name }); setAdding(name); window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Filter parts"]')?.focus(), 0) }} failing={failing && failing.for === draft ? failing.byAction : {}} />
-        {inspectorEl}
-      </div>
-      {adding && <p role="status" className="ds-adding">Choose a part from the list on the left to add it to the end of “{adding}”.</p>}
-      <div className="ds-body">
-        {catalogueEl}
-        {formEl}
-        <aside className="ds-col" aria-label="Problems">
-          {dockEl}
-        </aside>
-      </div>
-    </div>
-    </FieldsContext.Provider>
-  )
 }
 
 const CSS = `
@@ -926,8 +887,7 @@ const CSS = `
 :root[data-theme=light] .ds-root{--ds-ok:#047857;--ds-warn:#b45309;--ds-bad:#b91c1c;--ds-focus:#2563eb}
 .ds-root *{box-sizing:border-box}
 .ds-root :is(button,input,select,summary,a):focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
-.ds-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border-subtle,#333)}
-.ds-head h1{font-size:15px;margin:0}.ds-spacer{flex:1}
+.ds-spacer{flex:1}
 .ds-body{display:grid;grid-template-columns:minmax(220px,320px) minmax(0,1fr) minmax(220px,340px);flex:1;min-height:0}
 .ds-col{overflow:auto;padding:12px;border-right:1px solid var(--border-subtle,#333);min-width:0;overflow-wrap:anywhere}
 @media (max-width:900px){

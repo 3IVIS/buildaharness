@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { Canvas, type DesignHandlers } from '../../canvas/Canvas'
 import { useCanvasStore } from '../../store'
-import type { AppMap } from '../../studio/app-map'
+import type { AppFacts } from '../../studio/app-facts'
 import { designToGraph, splitStepId, NODE_W_STEP } from './design-graph'
 import { laneAt } from './edit-ops'
 
@@ -46,7 +46,7 @@ function useNarrow(): boolean {
   return narrow
 }
 
-export function WholeAppCanvas({ draft, map, failing, edits, problems }: { draft: unknown; map: AppMap; failing: Record<string, string[]>; edits: AppEdits; /** What is wrong, by step (`action::node`). */ problems?: ReadonlyMap<string, string[]> }) {
+export function WholeAppCanvas({ draft, map, failing, edits, problems }: { draft: unknown; map: AppFacts; failing: Record<string, string[]>; edits: AppEdits; /** What is wrong, by step (`action::node`). */ problems?: ReadonlyMap<string, string[]> }) {
   const narrow = useNarrow()
   const graph = useMemo(() => designToGraph(draft, map, failing, edits.editable, { stackControls: narrow, ...(problems ? { problems } : {}) }), [draft, map, failing, edits.editable, narrow, problems])
   const latest = useRef(graph)
