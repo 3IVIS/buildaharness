@@ -623,6 +623,19 @@ await closeCases()
   await phone.close()
 }
 
+// A guided page opens the Studio on #run/<id>: the popup is about that app, and so is the canvas behind it (Website session, 2026-12-19)
+{
+  const direct = await browser.newPage({ viewport: { width: 1000, height: 1100 } })
+  await direct.goto(`${url}#run/doc-triage`)
+  const setupDialog = direct.getByRole('dialog', { name: 'Set up and run Document Intelligence' })
+  await setupDialog.waitFor()
+  await setupDialog.getByRole('link', { name: 'Close' }).click()
+  await setupDialog.waitFor({ state: 'hidden' })
+  const lanes = direct.getByRole('region', { name: 'The app on the canvas' }).locator('.react-flow__node-lane')
+  await lanes.first().waitFor({ timeout: 20000 })
+  check((await lanes.count()) >= 1 && (await direct.getByText(/nothing to draw yet/).count()) === 0 && /Document triage/.test(await direct.getByLabel('The studio').innerText()), 'opening #run/<id> directly puts that sample app on the canvas: closing its setup popup shows the app, not an empty one')
+  await direct.close()
+}
 rmSync(bahPath, { force: true })
 rmSync(join(dir, 'shared.bah'), { force: true })
 await browser.close()
