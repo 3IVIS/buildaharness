@@ -119,9 +119,10 @@ export function CanvasStudio() {
         </p>
       )}
       <p className="canvas-studio__note">
-        This is the flow editor. A flow is a set of steps and how they connect. It is kept in this browser while you work; save it as a file to keep a copy.
-        It is <strong>joined to an app's design only one action at a time</strong>: choose an action in the Design view and use "Edit this action's flow on the canvas", and the edits can be put back. A flow opened any other way does not change a design.
-        Running a flow needs a server and is not part of this page.
+        <strong>This is the flow editor: it edits one flow at a time, as a file.</strong> A flow is a set of steps and how they connect. It is kept in this browser while you work; save it as a file to keep a copy.
+        It <strong>cannot run or deploy</strong> a flow here: that needs a server (the full canvas app, which you run yourself).
+        To change an <em>app</em> (several actions, with limits, approvals and test cases), close this and use the app view you came from.
+        It is <strong>joined to an app's design only one action at a time</strong>: choose an action there and use "Edit this action's flow in the flow editor", and the edits can be put back. A flow opened any other way does not change a design.
       </p>
       <Guard>
         <ErrorBanner />
