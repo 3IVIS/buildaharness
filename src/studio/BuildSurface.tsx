@@ -11,7 +11,7 @@ import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
 import { KeyEntry } from './KeyEntry'
 import { ProviderGuide } from './ProviderGuide'
-import { studioKey, useStudioKeyHeld } from './session-key'
+import { studioKey, useStudioKeyHeld, useStudioProvider } from './session-key'
 import { explainModelFailure } from './model-failure'
 import { shippedTemplates } from './templates'
 
@@ -28,7 +28,7 @@ export type Backend = (typeof BACKENDS)[number]
 
 export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, key: string) => ILLMClient }) {
   const [request, setRequest] = useState('')
-  const [backend, setBackend] = useState<Backend>('anthropic')
+  const [backend, setBackend] = useStudioProvider()
   const held = useStudioKeyHeld()
   const [working, setWorking] = useState(false)
   const [result, setResult] = useState<ArchitectResult | undefined>()
@@ -58,7 +58,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
 
       <section aria-label="Model">
         <h2>Model</h2>
-        <label>Provider{' '}<select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
+        <label>Provider{' '}<select value={backend} onChange={(e) => setBackend(e.target.value)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
         <ProviderGuide backend={backend} /><KeyEntry backend={backend} held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
         <p className="run-note">The key stays in this tab until you close it. It is sent to the provider you chose and nowhere else.</p>
       </section>

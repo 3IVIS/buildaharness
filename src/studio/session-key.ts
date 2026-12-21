@@ -23,3 +23,29 @@ export const studioKey: SessionKeyHolder & { subscribe(listener: () => void): ()
 export function useStudioKeyHeld(): boolean {
   return useSyncExternalStore(studioKey.subscribe, () => studioKey.present, () => false)
 }
+
+// ---- Which provider the key is for: one choice for the whole session, like the key itself (held in memory, never stored) ----
+type Provider = 'anthropic' | 'openai' | 'openrouter' | 'deepseek'
+let providerNow: Provider = 'anthropic'
+let providerChosen = false
+const providerListeners = new Set<() => void>()
+
+export const studioProvider = {
+  get: (): Provider => providerNow,
+  /** Whether anyone has picked one yet: until then each app keeps its own default. */
+  get chosen(): boolean { return providerChosen },
+  set(p: string): void {
+    if (p !== 'anthropic' && p !== 'openai' && p !== 'openrouter' && p !== 'deepseek') return
+    providerChosen = true
+    if (p === providerNow) return
+    providerNow = p
+    providerListeners.forEach((l) => l())
+  },
+  subscribe: (l: () => void): (() => void) => { providerListeners.add(l); return () => void providerListeners.delete(l) },
+}
+
+/** The provider chosen for this tab, and a way to change it; every screen that asks for a key shows the same one. */
+export function useStudioProvider(): [Provider, (p: string) => void] {
+  const p = useSyncExternalStore(studioProvider.subscribe, studioProvider.get, () => 'anthropic' as Provider)
+  return [p, studioProvider.set]
+}

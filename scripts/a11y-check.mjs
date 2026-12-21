@@ -13,7 +13,7 @@ import * as playwright from '@playwright/test'
 
 const AXE_VERSION = '4.10.2'
 const dir = resolve(process.argv[2] ?? 'dist')
-const ROUTES = ['start', 'design', 'build', 'compare', 'import', 'audit', 'canvas', 'apps', 'run/doc-triage']
+const ROUTES = ['start', 'design', 'build', 'compare', 'import', 'audit', 'canvas', 'apps', 'key', 'run/doc-triage']
 
 const scratch = join(tmpdir(), `bah-axe-${AXE_VERSION}`)
 const axePath = join(scratch, 'node_modules', 'axe-core', 'axe.min.js')

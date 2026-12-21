@@ -25,6 +25,12 @@ export function startedWith(id: string | undefined): void { if (current === unde
 const controllers = new WeakMap<RunTemplate, RunController>()
 export function sharedController(template: RunTemplate): RunController {
   let c = controllers.get(template)
-  if (!c) { c = createRunController(template, { keys: studioKey }); controllers.set(template, c) }
+  if (!c) {
+    c = createRunController(template, { keys: studioKey })
+    controllers.set(template, c)
+    // a key given in the Model key popup (or any other screen) is the key this app runs with
+    const made = c
+    studioKey.subscribe(() => void made.refreshKey())
+  }
   return c
 }

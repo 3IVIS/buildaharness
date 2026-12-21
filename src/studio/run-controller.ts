@@ -80,6 +80,8 @@ export interface RunController {
   init(): Promise<void>
   setKey(key: string): Promise<void>
   clearKey(): Promise<void>
+  /** The key holder was changed elsewhere (the Model key popup, Build): take the key it holds now. */
+  refreshKey(): Promise<void>
   /** What a project held: the provider and the cap, when the template allows them. Anything else in it is ignored. */
   applyProjectSettings(settings: { model?: { backend?: string }; limits?: { spendCapUsd?: number } }): Promise<void>
   /** A setting a person may change (the backend, the cap). The key has `setKey`. */
@@ -192,6 +194,10 @@ export function createRunController(template: RunTemplate, options: RunControlle
         }
       })()
       return starting
+    },
+    async refreshKey() {
+      await starting
+      if (current && keys.present !== s.keyPresent) await build()
     },
     async setKey(key) {
       keys.set(key)
