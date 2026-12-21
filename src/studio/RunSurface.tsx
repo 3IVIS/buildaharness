@@ -16,6 +16,7 @@ import { TemplateCards } from './TemplateCards'
 import { KeyEntry } from './KeyEntry'
 import { ProviderGuide } from './ProviderGuide'
 import { chooseApp, sharedController } from './current-app'
+import { studioProvider, useStudioProvider } from './session-key'
 import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
 function useController(template: RunTemplate): RunController {
@@ -179,6 +180,13 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
   const m = template.manifest
   const backend = m.settings.find((s) => s.role === 'model_backend')
   const cap = m.settings.find((s) => s.role === 'spend_cap')
+  const [chosen, chooseProvider] = useStudioProvider()
+  const picked = studioProvider.chosen
+  const backendKey = backend?.key
+  // the provider picked anywhere in the Studio (the Model key popup, Build) is the one this app uses, once anyone has picked
+  useEffect(() => {
+    if (backendKey && picked && (backend?.choices ?? []).includes(chosen) && state.values[backendKey] !== chosen) void c.setValue(backendKey, chosen)
+  }, [c, backendKey, backend?.choices, chosen, picked, state.values])
   const busy = state.phase !== 'ready'
   const shown = state.decisions.length
   const before = [
@@ -197,7 +205,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
         {backend && (
           <label>
             Provider{' '}
-            <select value={String(state.values[backend.key] ?? '')} onChange={(e) => void c.setValue(backend.key, e.target.value)}>
+            <select value={String(state.values[backend.key] ?? '')} onChange={(e) => { chooseProvider(e.target.value); void c.setValue(backend.key, e.target.value) }}>
               {(backend.choices ?? []).map((b) => <option key={b}>{b}</option>)}
             </select>
           </label>

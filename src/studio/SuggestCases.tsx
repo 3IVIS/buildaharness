@@ -10,7 +10,7 @@ import { describeObserved, proposeCases, recordExpectations, type CaseText } fro
 import partsFile from '@buildaharness/nodes/parts.json'
 import { KeyEntry } from './KeyEntry'
 import { ProviderGuide } from './ProviderGuide'
-import { studioKey, useStudioKeyHeld } from './session-key'
+import { studioKey, useStudioKeyHeld, useStudioProvider } from './session-key'
 import { explainModelFailure } from './model-failure'
 import { BACKENDS, type Backend } from './BuildSurface'
 import { compileAndObserveCases, whyNotInThePage } from './compile'
@@ -43,7 +43,7 @@ async function checkAgainst(design: unknown, cases: readonly CaseText[]): Promis
 }
 
 export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { design: unknown; cases: readonly CaseText[]; valid: boolean; onAdd?: (added: CaseText[]) => void; makeClient?: (backend: Backend, key: string) => ILLMClient }) {
-  const [backend, setBackend] = useState<Backend>('anthropic')
+  const [backend, setBackend] = useStudioProvider()
   const held = useStudioKeyHeld()
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
@@ -84,7 +84,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
       <p className="ds-muted">A model proposes scenarios; the design is run on each here, with a pretend model, and you see what it did. A case you keep records what the design does now: it catches a later change, and only you can say whether today's behaviour is right. {examples.length === 0 && 'There is no example case to show the format, so none can be suggested.'}</p>
       {!makeClient && (
         <div>
-          <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
+          <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
           <ProviderGuide backend={backend} /><KeyEntry backend={backend} held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
         </div>
       )}

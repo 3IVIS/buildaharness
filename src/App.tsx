@@ -16,6 +16,7 @@ import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
 import { RunSurface }         from './studio/RunSurface'
 import { AppPicker }          from './studio/AppPicker'
+import { ModelKeyPanel }      from './studio/ModelKeyPanel'
 import { chooseApp, currentApp } from './studio/current-app'
 import { handOffDesign }      from './studio/handoff'
 import { shippedTemplates }   from './studio/templates'
@@ -289,6 +290,7 @@ const PANELS: Record<string, { title: string; body: ReactNode; wide?: boolean; c
   '#canvas': { title: 'Flow editor', body: <CanvasStudio />, wide: true, closeHref: '#design' },
   '#audit': { title: 'Gateway audit', body: <AuditSurface /> },
   '#apps': { title: 'Sample apps', body: <AppPicker /> },
+  '#key': { title: 'Your model key', body: <ModelKeyPanel /> },
 }
 
 /** The ready-made apps and the app that is running. Once opened it stays in the page when the panel is closed (only hidden), so a run in progress, the documents added and the approvals waiting are still there when it is opened again. */

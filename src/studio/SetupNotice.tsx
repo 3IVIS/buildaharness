@@ -18,15 +18,14 @@ function Needs({ template }: { template: RunTemplate }) {
   const state = useSyncExternalStore(c.subscribe, c.state)
   if (state.phase === 'loading') return null
   const m = template.manifest
-  const missing = [
-    ...(m.settings.some((s) => s.role === 'model_backend') && !state.keyPresent ? ['a model key'] : []),
-    ...(m.folders.length > 0 && state.documents.length === 0 ? ['documents'] : []),
-  ]
+  const noKey = m.settings.some((s) => s.role === 'model_backend') && !state.keyPresent
+  const noDocs = m.folders.length > 0 && state.documents.length === 0
+  const missing = [...(noKey ? ['a model key'] : []), ...(noDocs ? ['documents'] : [])]
   if (missing.length === 0) return null
   return (
     <p className="home-notice" role="status" aria-label="Not set up yet">
       <span>Not set up yet: {missing.join(' and ')}. You can look around the flow without {missing.length > 1 ? 'them' : 'it'}.</span>{' '}
-      <a href="#run">Set up {template.title}</a>
+      {noKey && !noDocs ? <a href="#key">Add your key</a> : <a href="#run">Set up {template.title}</a>}
     </p>
   )
 }

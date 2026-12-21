@@ -12,6 +12,7 @@ import {
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
 import { adoptChosenApp, chooseApp } from '../studio/current-app'
+import { useStudioKeyHeld } from '../studio/session-key'
 import { HANDOFF_EVENT, handOffFlow, takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
 import { CasesPanel } from '../studio/CasesPanel'
 import { SidePanel } from '../studio/SidePanel'
@@ -441,6 +442,7 @@ const NO_FAILURES: Record<string, string[]> = {}
 export function DesignSurface({ catalogueOverride, startWith, canvasPaused = false, notice }: { catalogueOverride?: PartCatalogue; /** A line shown between the bar and the canvas (what the app on the canvas still needs before it can run). */ notice?: React.ReactNode; /** The flow editor has the canvas for now (its popup is open), so the whole-app view steps aside and gives the canvas back. */ canvasPaused?: boolean; /** A design (and its cases) to open when nothing was handed over: the first page shows a real example, not an empty form. */ startWith?: { design: unknown; cases: { name: string; text: string }[] } } = {}) {
   const cat = catalogueOverride ?? catalogue
   const [state, dispatch] = useReducer(designReducer, undefined, () => initialState((takeHandedOffDesign() ?? startWith?.design) as Draft | undefined))
+  const keyHeld = useStudioKeyHeld()
   const dirtyRef = useRef(false)
   dirtyRef.current = state.dirty
   const [cases, setCases] = useState(() => { const handed = takeHandedOffCases(); return handed.length > 0 ? handed : state.draft === startWith?.design ? startWith.cases : [] })
@@ -809,6 +811,7 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
               </select>
               <span className="ds-spacer" />
               <button type="button" className={validation.ok ? 'btn btn--secondary' : 'btn btn--secondary home-bar__problems'} aria-label={validation.ok ? 'Check: no problems' : `Check: ${problems}`} onClick={() => setPopup('cases')}>{validation.ok ? 'Check' : `Check (${validation.issues.length})`}</button>
+              <a className="btn btn--secondary" href="#key">{keyHeld ? 'Model key: set' : 'Model key'}</a>
               <button type="button" className="btn btn--secondary" onClick={() => setPopup('settings')}>Settings</button>
             </header>
             <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"

@@ -11,14 +11,14 @@ import partsFile from '@buildaharness/nodes/parts.json'
 import { BACKENDS, exampleDesign, type Backend } from './BuildSurface'
 import { KeyEntry } from './KeyEntry'
 import { ProviderGuide } from './ProviderGuide'
-import { studioKey, useStudioKeyHeld } from './session-key'
+import { studioKey, useStudioKeyHeld, useStudioProvider } from './session-key'
 import { explainModelFailure } from './model-failure'
 
 const SHOWN = 12
 
 export function AskForChange({ design, onApply, makeClient }: { design: unknown; onApply: (design: unknown) => void; makeClient?: (backend: Backend, key: string) => ILLMClient }) {
   const [request, setRequest] = useState('')
-  const [backend, setBackend] = useState<Backend>('anthropic')
+  const [backend, setBackend] = useStudioProvider()
   const held = useStudioKeyHeld()
   const [working, setWorking] = useState(false)
   const [result, setResult] = useState<ArchitectResult | undefined>()
@@ -40,7 +40,7 @@ export function AskForChange({ design, onApply, makeClient }: { design: unknown;
     <section aria-label="Ask for a change">
       <h3>Ask for a change</h3>
       <p className="ds-muted">Say what should be different. A model drafts the changed design and the design check tests it; you see what would change before anything is applied.</p>
-      <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>
+      <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>
       <ProviderGuide backend={backend} /><KeyEntry backend={backend} held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
       <label>What should change?<textarea aria-label="What should change?" rows={3} value={request} onChange={(e) => setRequest(e.target.value)} /></label>
       <button className="btn" disabled={working || request.trim() === '' || (!held && !makeClient)} onClick={draft}>{working ? 'Drafting…' : 'Draft the change'}</button>
