@@ -179,7 +179,7 @@ describe('what it refuses, and says where', () => {
     const proxy = documentDesign()
     proxy.model.backends.push('proxy')
     proxy.settings.backend.choices.push('proxy')
-    expectRefused(proxy, 'model.backends[3]', '"proxy" needs more than a key')
+    expectRefused(proxy, 'model.backends[4]', '"proxy" needs more than a key')
 
     const shared = documentDesign()
     shared.judgements.other = { ...shared.judgements.needs_action }

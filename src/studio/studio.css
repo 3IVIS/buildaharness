@@ -342,3 +342,7 @@
   .studio .canvas-toolbar__btn { width: 32px; height: 32px; padding: 0; }
   .studio .canvas-toolbar__sep { margin: 0 1px; }
 }
+
+.studio .provider-guide { margin: 8px 0; padding: 4px 12px; border: 1px solid var(--st-line); border-radius: 6px; }
+.studio .provider-guide summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.studio .provider-guide ol { padding-left: 22px; }

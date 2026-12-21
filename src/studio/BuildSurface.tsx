@@ -10,6 +10,7 @@ import { appManifest, describeSafetyLevel, DEFAULT_SAFETY_LEVEL, planSafetyLevel
 import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
 import { KeyEntry } from './KeyEntry'
+import { ProviderGuide } from './ProviderGuide'
 import { studioKey, useStudioKeyHeld } from './session-key'
 import { explainModelFailure } from './model-failure'
 import { shippedTemplates } from './templates'
@@ -58,7 +59,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
       <section aria-label="Model">
         <h2>Model</h2>
         <label>Provider{' '}<select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
-        <KeyEntry held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
+        <ProviderGuide backend={backend} /><KeyEntry backend={backend} held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
         <p className="run-note">The key stays in this tab until you close it. It is sent to the provider you chose and nowhere else.</p>
       </section>
 

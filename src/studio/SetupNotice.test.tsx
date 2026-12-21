@@ -28,7 +28,7 @@ describe('the notice above the canvas', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'count' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.change(screen.getByLabelText('Add documents'), { target: { files: [new File(['A'], 'a.txt', { type: 'text/plain' })] } })
     await waitFor(() => expect(screen.getByRole('status', { name: 'Not set up yet' }).textContent).toContain('Not set up yet: a model key.'))
-    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'k' } })
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-ant-notice-key-0123456789' } })
     fireEvent.click(screen.getByRole('button', { name: 'Use for this tab' }))
     await waitFor(() => expect(screen.queryByRole('status', { name: 'Not set up yet' })).toBeNull())
     await act(async () => { chooseApp(undefined); adoptChosenApp() })

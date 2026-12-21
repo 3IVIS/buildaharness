@@ -45,10 +45,10 @@ describe('the Run panel', () => {
   it('holds the key for the tab and never prints it', async () => {
     render(<Run template={toy({ keys: [] })} />)
     await waitFor(() => expect((screen.getByRole('button', { name: 'count' }) as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-secret-xyz' } })
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-ant-secret-xyz-0123456789' } })
     fireEvent.click(screen.getByRole('button', { name: 'Use for this tab' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Forget the key' })).toBeTruthy())
-    expect(document.body.innerHTML).not.toContain('sk-secret-xyz')
+    expect(document.body.innerHTML).not.toContain('sk-ant-secret-xyz-0123456789')
   })
 
   it('keeps a project in this browser, lists it, opens it again and removes it', async () => {

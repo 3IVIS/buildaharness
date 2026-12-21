@@ -14,6 +14,7 @@ import { metrics, type Metrics } from './metrics'
 import { fetchProject } from './fetch-project'
 import { TemplateCards } from './TemplateCards'
 import { KeyEntry } from './KeyEntry'
+import { ProviderGuide } from './ProviderGuide'
 import { chooseApp, sharedController } from './current-app'
 import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
@@ -200,8 +201,9 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
               {(backend.choices ?? []).map((b) => <option key={b}>{b}</option>)}
             </select>
           </label>
-        )}{' '}
-        <KeyEntry held={state.keyPresent} onUse={(k) => c.setKey(k)} onForget={() => c.clearKey()} />
+        )}
+        {backend && <ProviderGuide backend={String(state.values[backend.key] ?? '')} />}{' '}
+        <KeyEntry backend={backend ? String(state.values[backend.key] ?? '') : undefined} held={state.keyPresent} onUse={(k) => c.setKey(k)} onForget={() => c.clearKey()} />
         <p className="run-note">The key stays in this tab until you close it. It is sent to the provider you chose and nowhere else.</p>
         {cap && (
           <label>

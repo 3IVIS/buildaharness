@@ -9,6 +9,7 @@ import { createModelClient, type ILLMClient } from '@buildaharness/runtime'
 import { describeObserved, proposeCases, recordExpectations, type CaseText } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { KeyEntry } from './KeyEntry'
+import { ProviderGuide } from './ProviderGuide'
 import { studioKey, useStudioKeyHeld } from './session-key'
 import { explainModelFailure } from './model-failure'
 import { BACKENDS, type Backend } from './BuildSurface'
@@ -84,7 +85,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
       {!makeClient && (
         <div>
           <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
-          <KeyEntry held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
+          <ProviderGuide backend={backend} /><KeyEntry backend={backend} held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
         </div>
       )}
       <label>What to probe (optional) <input type="text" maxLength={300} value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="for example: an empty folder, a very long document" /></label>{' '}

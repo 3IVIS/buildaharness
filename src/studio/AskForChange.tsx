@@ -10,6 +10,7 @@ import { proposeDesign, type ArchitectResult } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { BACKENDS, exampleDesign, type Backend } from './BuildSurface'
 import { KeyEntry } from './KeyEntry'
+import { ProviderGuide } from './ProviderGuide'
 import { studioKey, useStudioKeyHeld } from './session-key'
 import { explainModelFailure } from './model-failure'
 
@@ -40,7 +41,7 @@ export function AskForChange({ design, onApply, makeClient }: { design: unknown;
       <h3>Ask for a change</h3>
       <p className="ds-muted">Say what should be different. A model drafts the changed design and the design check tests it; you see what would change before anything is applied.</p>
       <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>
-      <KeyEntry held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
+      <ProviderGuide backend={backend} /><KeyEntry backend={backend} held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
       <label>What should change?<textarea aria-label="What should change?" rows={3} value={request} onChange={(e) => setRequest(e.target.value)} /></label>
       <button className="btn" disabled={working || request.trim() === '' || (!held && !makeClient)} onClick={draft}>{working ? 'Drafting…' : 'Draft the change'}</button>
       {problem && <p role="alert">{problem}</p>}

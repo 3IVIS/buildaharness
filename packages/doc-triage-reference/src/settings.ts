@@ -1,6 +1,6 @@
 import { defineSettings } from '@buildaharness/runtime'
 
-export const BACKENDS = ['anthropic', 'openai', 'openrouter'] as const
+export const BACKENDS = ['anthropic', 'openai', 'openrouter', 'deepseek'] as const
 export type Backend = (typeof BACKENDS)[number]
 
 export interface Config {
