@@ -9,6 +9,16 @@
 | [app-from-parts/parts.md](app-from-parts/parts.md) | Every shared part: inputs, outputs, failure behaviour, support (generated) |
 | [architecture.md](architecture.md) | How the libraries, apps, canvas, adapters and harness fit together |
 
+## The Studio and the platform
+
+| Page | For |
+|---|---|
+| [platform/README.md](platform/README.md) | What a person can do in the Studio today (build, run, improve an app; bring an agent under the same controls), how it was checked, what is not done |
+| [platform/templates.md](platform/templates.md) | The sample apps, and how to make one |
+| [platform/project-format.md](platform/project-format.md) | The portable project (`.bah`) |
+| [platform/bah.md](platform/bah.md) · [platform/gateway.md](platform/gateway.md) | The `bah` command and the gateway for an agent you did not build |
+| [platform/capabilities.md](platform/capabilities.md) | What each part can do in the browser, locally and remotely |
+
 ## Packages
 
 [runtime](../packages/runtime/README.md) · [harness](../packages/harness/README.md) ·

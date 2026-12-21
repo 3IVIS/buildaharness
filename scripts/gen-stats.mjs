@@ -288,48 +288,12 @@ function buildReplacements(stats) {
       ),
     },
     {
-      file: 'README.md',
-      apply: single(
-        /(\| \*prompt in → answer out\* \| \*)(\d+)( nodes · 11 layers\* \|)/,
-        (_m, pre, _num, post) => `${pre}${nodeTypes.total}${post}`,
-      ),
-    },
-    {
-      file: 'README.md',
-      apply: single(
-        /(Canvas with )(\d+ node types \(\d+ execution \+ \d+ harness\))/,
-        (_m, pre) => `${pre}${nodeTypes.total} node types (${nodeTypes.execution} execution + ${nodeTypes.harness} harness)`,
-      ),
-    },
-    {
       // Moved out of README.md into docs/nodes.md when the README was
       // restructured to lead with the assistant (2026-09-02).
       file: 'docs/nodes.md',
       apply: single(
         /(built from \*\*)(\d+)( core nodes\*\* and \*\*)(\d+)( harness-layer nodes\*\*)/,
         (_m, p1, _n1, p2, _n2, p3) => `${p1}${nodeTypes.execution}${p2}${nodeTypes.harness}${p3}`,
-      ),
-    },
-    {
-      file: 'README.md',
-      apply: single(
-        /(docker compose up(?: {2,})?# start all )(\d+)( services)/,
-        (_m, pre, _num, post) => `${pre}${dockerServices}${post}`,
-      ),
-    },
-    {
-      file: 'README.md',
-      pytest: true,
-      apply: single(
-        /(# MAF suite \()(\d+)( tests\))/,
-        (_m, pre, _num, post) => `${pre}${pytest.maf}${post}`,
-      ),
-    },
-    {
-      file: 'README.md',
-      apply: single(
-        /(all )(\d+)( node types, edges, fields)/,
-        (_m, pre, _num, post) => `${pre}${nodeTypes.total}${post}`,
       ),
     },
 
@@ -340,35 +304,6 @@ function buildReplacements(stats) {
       apply: single(
         /(!\[Tests\]\(https:\/\/img\.shields\.io\/badge\/测试-)([^-]+)(-brightgreen\.svg\))/,
         (_m, pre, _num, post) => `${pre}${formatThousands(totalTests).replace(/,/g, '%2C')}%20通过${post}`,
-      ),
-    },
-    {
-      file: 'README_CN.md',
-      apply: single(
-        /(\| \*提示输入 → 答案输出\* \| \*)(\d+)( 个节点 · 11 层\* \|)/,
-        (_m, pre, _num, post) => `${pre}${nodeTypes.total}${post}`,
-      ),
-    },
-    {
-      file: 'README_CN.md',
-      apply: single(
-        /(画布，含 )(\d+)( 种节点类型（)(\d+)( 个执行节点 \+ )(\d+)( 个线束节点）)/,
-        (_m, p1, _n1, p2, _n2, p3, _n3, p4) => `${p1}${nodeTypes.total}${p2}${nodeTypes.execution}${p3}${nodeTypes.harness}${p4}`,
-      ),
-    },
-    {
-      file: 'README_CN.md',
-      apply: single(
-        /(docker compose up(?: {2,})?# 启动全部 )(\d+)( 个服务)/,
-        (_m, pre, _num, post) => `${pre}${dockerServices}${post}`,
-      ),
-    },
-    {
-      file: 'README_CN.md',
-      pytest: true,
-      apply: single(
-        /(# MAF 套件（)(\d+)( 个测试）)/,
-        (_m, pre, _num, post) => `${pre}${pytest.maf}${post}`,
       ),
     },
 
