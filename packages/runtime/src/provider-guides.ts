@@ -3,7 +3,7 @@
  * and what the key looks like. Shared by every place that asks for a key (Aielia's CLI and chat app, the Studio), so they give the same
  * directions and the same wording. Data and pure functions only: no Node, no DOM (`fetch` is a parameter).
  */
-import { checkApiKeyFormat, testApiKey, type KeyProvider, type KeyTestResult } from './provider-setup'
+import { checkApiKeyFormat, testApiKey, type KeyProvider, type KeyTestResult } from './parts/provider-setup'
 
 export type KeyedBackend = 'anthropic' | 'openai' | 'openrouter' | 'deepseek'
 
