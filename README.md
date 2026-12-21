@@ -26,6 +26,8 @@ them in a browser Studio, as libraries, or in front of an agent you already have
 Open the **[Studio](https://buildaharness.com/studio/)**. It opens on a sample app drawn as a canvas: one lane per
 thing the app can do, a marker wherever it asks a model, waits for your approval or changes something.
 
+[![The Studio: a sample app drawn as a canvas, one lane per action](docs/platform/studio-home.png)](https://buildaharness.com/studio/)
+
 1. **Look around.** Switch sample apps, click a step, press **Check** to see what could go wrong, in plain words.
 2. **Add your model key** (OpenRouter, Anthropic, OpenAI or DeepSeek; [how to get one](https://buildaharness.com/get-a-key/openrouter)). It stays in the tab's memory: never stored, never in the address.
 3. **Run it on your own documents.** It asks before it changes anything, stops at your spending cap, and shows what happened.
