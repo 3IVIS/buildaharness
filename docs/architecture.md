@@ -4,9 +4,10 @@
 
 buildaharness is a harness for building AI agent workflows. The core idea is a **neutral intermediate representation** (the FlowSpec) that decouples authoring from execution. The canvas authors specs; adapters compile them; the adapter API executes and observes them.
 
-The repository holds three things on one harness:
+The repository holds four things on one harness:
 
 - **The libraries** — the harness (`packages/harness`), the shared parts in `@buildaharness/runtime` and `@buildaharness/app-node`, and the app generator and exporter; see [Libraries and apps from parts](#libraries-and-apps-from-parts).
+- **The Studio** — a browser app at buildaharness.com/studio for building, running and checking a small app from parts, with no server and no account ([The Studio](#the-studio)).
 - **The workflow platform** — canvas, FlowSpec, the four runtime adapters, the adapter API and the node service (everything from "Services" to "Harness layer" below).
 - **Aielia** — an everyday chat assistant (`@buildaharness/aielia`) that runs the TypeScript harness client-side on every turn. The CLI, the browser app and the Tauri desktop app are three surfaces over one shared implementation; see [Aielia (the assistant)](#aielia-the-assistant).
 
@@ -327,6 +328,18 @@ Anything a second app could use lives in a library, not in an app. `@buildaharne
 Two tools start from an app **design file**: `@buildaharness/app-generator` writes a standalone TypeScript project, and `@buildaharness/app-exporter` writes a LangGraph, CrewAI or Microsoft Agent Framework project (not every action can be exported). `packages/doc-triage-reference` is a hand-written app used as the generator's target. See the [guide](app-from-parts/README.md).
 
 Aielia Chat, Write and Email are the apps built this way; screens and platform code stay in each app.
+
+## The Studio
+
+The Studio (`src/studio`, `src/design`, `src/components/whole-app`; built with `VITE_STUDIO_ONLY=1`) is a static web app: there is no adapter server behind it. Its pieces:
+
+- **The design file** (`*.app.json`) is the app. `src/design` reads, checks and edits it through one reducer (`designReducer`); every change on screen is one of its actions, so the file is always what the canvas shows.
+- **The canvas** (`src/components/whole-app`) draws the whole app, one lane per action, with the flow editor's own box components (`src/canvas`). It is the home screen; everything else (sample apps, the app's setup and run popup, Check, Settings, the model key, Build, Compare, Import, the flow editor) is a popup over it with its own address (`#apps`, `#run`, `#key`, ...).
+- **Running** compiles the design in the tab (`src/studio/compile.ts`) and runs it in a module worker with no network, no page access and a time limit (`src/studio/sandbox.ts`); the sample apps are generated browser bundles (`scripts/build-templates.mjs`). Files live in the tab (IndexedDB), changes go through approval, and a spending cap is enforced by the runtime's meter.
+- **The model key** is held in memory by `src/studio/session-key.ts` and by nothing else: never in storage, an address or a saved project. The provider directions and key checks are shared with Aielia (`packages/runtime/src/provider-guides.ts`).
+- **Dependency direction:** `src/studio` may import `spec`, `harness`, `runtime`, `nodes`, `project` and `app-generator`, not `aielia` (`scripts/eslint-layers.mjs`).
+
+What it does today and what it does not: [docs/platform/README.md](platform/README.md). How it is checked: [tests-and-scripts.md](tests-and-scripts.md#the-studios-checks).
 
 ## Aielia (the assistant)
 
