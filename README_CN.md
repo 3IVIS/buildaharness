@@ -24,6 +24,8 @@
 
 打开 **[Studio](https://buildaharness.com/studio/)**。它一打开就是一个示例应用，画成一张画布：应用能做的每件事是一条泳道，凡是调用模型、等待你审批或会改动东西的地方都有标记。
 
+[![Studio：画成画布的示例应用，每个动作一条泳道](docs/platform/studio-home.png)](https://buildaharness.com/studio/)
+
 1. **先看看。** 切换示例应用，点开一个步骤，按 **Check** 用大白话查看可能出什么问题。
 2. **填入你的模型密钥**（OpenRouter、Anthropic、OpenAI 或 DeepSeek；[如何获取](https://buildaharness.com/get-a-key/openrouter)，英文）。密钥只保存在这个标签页的内存里：不存储，也不会出现在地址里。
 3. **用你自己的文档运行。** 改动任何东西之前它都会先询问，到达花费上限就停止，并显示发生了什么。
