@@ -62,10 +62,10 @@ describe('Describe an app', () => {
     render(<BuildSurface />)
     fireEvent.change(screen.getByLabelText('What should it do?'), { target: { value: 'x' } })
     expect((screen.getByRole('button', { name: 'Draft a design' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-secret-abc' } })
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-ant-secret-abc-0123456789' } })
     fireEvent.click(screen.getByRole('button', { name: 'Use for this tab' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Forget the key' })).toBeTruthy())
-    expect(document.body.innerHTML).not.toContain('sk-secret-abc')
+    expect(document.body.innerHTML).not.toContain('sk-ant-secret-abc-0123456789')
   })
 
   it('shows what a safety level changes, and does not offer the opt-in level until it is chosen knowingly', async () => {

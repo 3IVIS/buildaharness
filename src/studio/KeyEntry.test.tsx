@@ -33,3 +33,18 @@ describe('entering a key', () => {
     expect(forgot).toBe(1)
   })
 })
+
+describe('entering a key for a provider', () => {
+  it('refuses a key that plainly belongs to another provider, in a plain sentence, and keeps what was typed out of the app', () => {
+    const got: string[] = []
+    render(<KeyEntry backend="deepseek" held={false} onUse={(k) => void got.push(k)} onForget={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-ant-api03-0123456789abcdef0123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use for this tab' }))
+    expect(screen.getByRole('alert').textContent).toMatch(/looks like an Anthropic key, not a DeepSeek one/)
+    expect(got).toEqual([])
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: ' "sk-0123456789abcdef0123" ' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Use for this tab' }))
+    expect(got).toEqual(['sk-0123456789abcdef0123'])
+  })
+})

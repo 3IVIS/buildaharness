@@ -21,7 +21,7 @@ describe('appManifest', () => {
     const design = JSON.parse(readFileSync(new URL('../../doc-triage-reference/design/doc-triage.app.json', import.meta.url), 'utf8'))
     const m = appManifest(design, catalogue)
     expect(m.folders).toEqual([{ name: 'docs', setting: 'folder', extensions: ['.txt', '.md', '.markdown'], maxFileBytes: 100000, maxFiles: 500 }])
-    expect(m.model).toEqual({ backends: ['anthropic', 'openai', 'openrouter'], backendSetting: 'backend', keySetting: 'apiKey', capSetting: 'capUsd' })
+    expect(m.model).toEqual({ backends: ['anthropic', 'openai', 'openrouter', 'deepseek'], backendSetting: 'backend', keySetting: 'apiKey', capSetting: 'capUsd' })
     expect(m.actions.find((a) => a.name === 'move')?.decision).toBe('move')
     expect(m.settings.find((s) => s.key === 'capUsd')?.role).toBe('spend_cap')
     expect(m.environments.browser.status).toBe('runs')

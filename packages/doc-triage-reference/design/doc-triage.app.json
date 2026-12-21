@@ -10,7 +10,8 @@
     "backends": [
       "anthropic",
       "openai",
-      "openrouter"
+      "openrouter",
+      "deepseek"
     ],
     "backend_setting": "backend",
     "key_setting": "apiKey",
@@ -28,7 +29,8 @@
       "choices": [
         "anthropic",
         "openai",
-        "openrouter"
+        "openrouter",
+        "deepseek"
       ],
       "default": "anthropic",
       "env": "DOCTRIAGE_BACKEND",

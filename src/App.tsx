@@ -316,7 +316,8 @@ export function App() {
   }, [])
   // an address that names an app (`#run/<id>`, as the guided pages use) puts that sample on the canvas, the same as choosing it in Sample apps
   useEffect(() => {
-    const id = hash.startsWith('#run/') ? hash.slice('#run/'.length) : undefined
+    // a bare `#run` opened first (nothing on the canvas yet) is the first sample, which is what its popup shows
+    const id = hash.startsWith('#run/') ? hash.slice('#run/'.length) : hash === '#run' && currentApp.get() === undefined ? shippedTemplates().find((x) => x.project)?.id : undefined
     if (!id || id === currentApp.get()) return
     const t = shippedTemplates().find((x) => x.id === id)
     if (!t?.project) return

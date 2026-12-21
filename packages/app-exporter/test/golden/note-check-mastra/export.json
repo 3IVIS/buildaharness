@@ -2,7 +2,7 @@
   "exporter": "0.2.0",
   "runtime": "mastra",
   "app": "note-check",
-  "designSha256": "029368fe8a95d898f92e9d683240f30cc3a4b331b8eb7cd1c54005d5cb75d59c",
+  "designSha256": "dc887f4ae68a9aa75bbdebaf2877a1413d7a3f06e6543a288803da6351d454b8",
   "flows": [
     {
       "name": "check",
