@@ -1,6 +1,6 @@
 # Making a template
 
-A template is a ready-made app that appears as a card on the Studio's start screen and under "Ready-made apps", and opens in the tab with a pretend model first. Three ship today: Document Intelligence, Note Check and Support Triage. This page says what a template must be, how to make one, and what we check before it is added. Today templates are added by a pull request to this repository; there is no upload service and no accounts.
+A template is a ready-made app that appears as a card under "Sample apps" in the Studio (app menu, `#apps`), is put on the canvas when chosen, and opens in the tab with a pretend model first. Three ship today: Document Intelligence, Note Check and Support Triage. This page says what a template must be, how to make one, and what we check before it is added. Today templates are added by a pull request to this repository; there is no upload service and no accounts.
 
 ## What a template is
 

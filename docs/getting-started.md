@@ -1,10 +1,11 @@
 # Getting started
 
-There are three ways in. Pick the one that matches what you want:
+There are four ways in. Pick the one that matches what you want:
 
+- **Build and check a small AI app in your browser** — open the [Studio](https://buildaharness.com/studio/): nothing to install, no account, your own key (held in the tab, never stored). [What it does today](platform/README.md).
 - **Use the assistant** — the 5-minute path below.
 - **Use the libraries in your own code, or generate an app from them** — start with the
-  [README's library examples](../README.md#1--the-libraries) or [Build an app from shared parts](app-from-parts/README.md).
+  [README's library example](../README.md#use-the-libraries) or [Build an app from shared parts](app-from-parts/README.md).
 - **Draw a harness and compile it** — the 15-minute path below.
 
 ---

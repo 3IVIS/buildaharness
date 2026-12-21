@@ -6,6 +6,7 @@ v0.8.0, public alpha. The repository holds the shared libraries, the apps built 
 
 - **Libraries** — `@buildaharness/harness`, `runtime`, `app-node`, `flow-spec`, `react`, `canvas`, `proxy`, and the app tools `app-generator` and `app-exporter`
 - **Apps** — Aielia (`@buildaharness/aielia`: Chat, Write and, in development, Email), with a CLI, a browser build (`packages/chat-ui`) and a desktop app (`packages/desktop`)
+- **The Studio** — the browser app at [buildaharness.com/studio](https://buildaharness.com/studio/) (`src/studio`, `src/design`, `src/components/whole-app`): build, run and check a small app on a canvas, with your own key held in the tab. See [docs/platform/README.md](docs/platform/README.md)
 - **Platform** — FlowSpec v1.0.0 with 29 node types (16 execution + 13 harness), the canvas, the LangGraph, CrewAI, Mastra and MS Agent Framework compilers, the adapter API (auth, runs, HITL, deploy, marketplace, eval), the node service, Langfuse tracing, Helm chart and Yjs collaboration
 
 The documentation index is [docs/README.md](docs/README.md).
@@ -277,6 +278,17 @@ code, not a second copy.
 
 If you touch a counted number quoted in `README.md` / `README_CN.md` / `docs/`,
 run `node scripts/gen-stats.mjs` (CI runs `--check`).
+
+---
+
+## Working on the Studio
+
+The Studio is `src/studio` (popups, running, keys), `src/design` (the design file and its editing) and `src/components/whole-app` (the canvas view). Every promise it makes to a person is a named check in `scripts/studio-evidence.mjs`, run in a real browser: add or change a check in the same pull request as the behaviour ([how to run them](docs/tests-and-scripts.md#the-studios-checks)). A few rules that have each cost time:
+
+- A person's model key is held in memory for the tab only. Never write it to storage, an address or a saved file.
+- Code in `src/studio` may not import `packages/aielia`; a thing both need (the provider directions, for one) goes in `packages/runtime`.
+- A new hash route (`#something`) must also be added to the route guard of the hosted shell; tell the maintainers in the pull request.
+- Do not add a second drawing of an app next to the canvas: the canvas draws it, and a new box type is added there (`src/canvas/nodes`).
 
 ---
 

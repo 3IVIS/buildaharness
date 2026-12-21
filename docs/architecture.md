@@ -80,6 +80,19 @@ Full mapping (every layer and persistent state object → primitive), the "who w
 | `langfuse` | langfuse/langfuse:3 | 3001 | Langfuse UI + API |
 | `langfuse-worker` | langfuse/langfuse-worker:3 | — | Async trace persistence (BullMQ consumer) |
 
+## Frameworks
+
+All four runtimes compile from the same `flow.json`, with no rewriting. `/compile` checks the target runtime's actual capabilities first: a FlowSpec that needs something the runtime does not support (durable checkpointing, token streaming) fails fast with a clear error instead of silently degrading.
+
+| Runtime | Language | HITL | Key integration |
+|:--|:--|:--|:--|
+| **LangGraph** | Python | `interrupt()` | `@observe` · harness child spans |
+| **CrewAI** | Python | — | `context_from → Task.context` · tier-aware memory |
+| **Mastra** | TypeScript | `suspend()/resume()` | Node.js sidecar |
+| **MS Agent Framework** | Python | `_HitlPause` | `AgentGroupChat` native · OTel → Langfuse |
+
+Compile with `POST /compile?runtime=langgraph`. Deploy as a REST endpoint, an MCP tool or an A2A agent in one step. Observability is a self-hosted Langfuse that starts with `docker compose up`: per-node child spans across all four runtimes, token, latency and cost per node through LiteLLM, a live "View trace" link in the canvas after each run, and managed prompts through the Langfuse prompt API (`prompt_ref` on any `llm_call` node).
+
 ## Data flows
 
 ### Execution flow
