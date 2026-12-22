@@ -3615,7 +3615,7 @@ Organising mail as a decision: a change (move, label, archive, read, star) is pr
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `previewChange` | What a change would touch, row by row. Changes nothing. | change: object, messageIds: array<string> | BulkPreview |
-| `applyChange` | Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused. | change: object, messageIds: array<string>, confirmed?: boolean | MailAction |
+| `applyChange` | Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused, unless the context says noCeiling (only a change the owner confirmed on a review screen). | change: object, messageIds: array<string>, confirmed?: boolean | MailAction |
 | `undoAction` | Puts each message back as it was, unless it changed since the action or is gone: those are reported. | actionId: string | UndoResult |
 
 ### Usage note
@@ -4478,7 +4478,7 @@ The mail capabilities as one object a screen can drive, read-only by constructio
 - **Types:** `WorkbenchOptions`, `WorkbenchPorts`, `WorkbenchReadTools`, `WorkbenchToolDeps`, `WorkbenchDraftInput`, `WorkbenchOrganiseDeps`, `WorkbenchEvent`, `ModelFn`, `SpamRow`, `RuleProposal`, `CatchUpView`, `SenderRow`, `SenderGroup`, `SendersView`, `SpamView`, `AskResult`, `FilingMoveReport`, `FilingUndoReport`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: mail moves, only through a confirmed filing move, which is logged and can be undone; network: the model behind the model function; the mail provider given
 - **Ports it needs:** `o` (WorkbenchOptions, required): The provider, an already-synced cache, the model function (text in, text out), and the two ports: the read-only tool runner and the reply drafter.
-- **Failure:** reports. A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; more than the ceiling is refused before anything moves.
+- **Failure:** reports. A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; a filing move the owner confirmed on the review screen is not held to the per-turn ceiling (a tool, rule or model change is).
 - **Limits:** Counts cover the mail synced to the cache. The two moves are only for a caller that holds a person's approval: it is not a model tool.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
