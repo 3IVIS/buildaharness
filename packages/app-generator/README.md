@@ -97,3 +97,10 @@ already generated are not read or changed; moving one to the new libraries means
 ## Tests
 
 `npm test` in this package. `test/fidelity.test.ts` generates the document app into a temporary folder, links the built libraries as `npm install` would, typechecks, builds, runs its own tests and runs the shared case runner against the reference app and the generated one; it does the same for the second design (`examples/notes`). `test/variants.test.ts` does it for designs that use the options the document app does not. The tests need the libraries built (`npm run build -w spec`, then `build:runtime` and `build:app-node`) and say so, skipping, when they are not.
+
+## Record changes (`changes`)
+
+A design with a `changes` section (one kind of record: `noun`, `fields`, `operations`, and two prompts, `system` and `reading`) also gets
+`src/record-changes.ts` with its tests. `createRecordChanges({ memory, client })` holds the records and gives `ask(message, mode)` (modes
+`auto`, `answer`, `suggest`, `change`), `accept(proposal)` and `undo(actionId)`. A batch is applied all or none. It is a module of the
+generated project: no action or chat tool calls it yet, and exports refuse the section.

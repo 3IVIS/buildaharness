@@ -8,6 +8,11 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+### Added — the app design file
+
+- `changes` (`noun`, `fields`, `operations`, `system`, `reading`): typed changes to records that a model proposes from a message, under chat
+  modes, applied all or none with preview and undo. Exports refuse it. FlowSpec is unchanged.
+
 ---
 
 ## [1.3.0] — 2026-12-10

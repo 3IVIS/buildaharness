@@ -3048,6 +3048,75 @@
           "additionalProperties": false,
           "description": "A tool through which the model proposes an edit of a text that a yes applies (needs `texts` and `chat_app`)."
         },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "noun": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What one record is called (`book`)."
+            },
+            "fields": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "optional": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "pattern": "^[a-z][a-zA-Z0-9_]*$"
+              },
+              "description": "The fields of a record. The id is not a field."
+            },
+            "operations": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "add",
+                  "edit",
+                  "remove"
+                ]
+              },
+              "minItems": 1,
+              "description": "What the model may do to the records."
+            },
+            "system": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The instructions for proposing operations: the answer is `{ operations: [{ op, id, fields? }] }`."
+            },
+            "reading": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The instructions for reading a message in Auto mode: the answer is `{ intent }`, one of `change`, `suggest`, `question`."
+            }
+          },
+          "required": [
+            "noun",
+            "fields",
+            "operations",
+            "system",
+            "reading"
+          ],
+          "additionalProperties": false,
+          "description": "Typed changes to records that a model proposes from a message, under chat modes, with preview and undo (needs `model`)."
+        },
         "judges": {
           "type": "object",
           "additionalProperties": {

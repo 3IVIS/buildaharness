@@ -1305,6 +1305,22 @@ const AskAndApply = z
   })
   .strict()
 
+/**
+ * Typed changes to a list of records, proposed by a model from a message (`parts.chat_mode`, `ask_and_apply`, `operation_batch`,
+ * `change_log`). The generator writes `src/record-changes.ts`: the records, `ask(message, mode)`, `accept` and `undo`.
+ */
+const Changes = z
+  .object({
+    noun: z.string().min(1).describe('What one record is called (`book`).'),
+    fields: z
+      .record(Ident, z.object({ type: z.enum(['string', 'number', 'boolean']), optional: z.boolean().optional() }).strict())
+      .describe('The fields of a record. The id is not a field.'),
+    operations: z.array(z.enum(['add', 'edit', 'remove'])).min(1).describe('What the model may do to the records.'),
+    system: z.string().min(1).describe('The instructions for proposing operations: the answer is `{ operations: [{ op, id, fields? }] }`.'),
+    reading: z.string().min(1).describe('The instructions for reading a message in Auto mode: the answer is `{ intent }`, one of `change`, `suggest`, `question`.'),
+  })
+  .strict()
+
 export const AppDesign = z
   .object({
     design_version: z.literal('0.1'),
@@ -1326,6 +1342,7 @@ export const AppDesign = z
     texts: Texts.optional().describe('A store of texts with suggestions, comments and saved versions (Write\'s articles).'),
     claims: Claims.optional().describe('Claims of a text with the passage each cites, checked by a judge (needs `texts` and `judges`).'),
     ask_and_apply: AskAndApply.optional().describe('A tool through which the model proposes an edit of a text that a yes applies (needs `texts` and `chat_app`).'),
+    changes: Changes.optional().describe('Typed changes to records that a model proposes from a message, under chat modes, with preview and undo (needs `model`).'),
     judges: z.record(Ident, JudgeDef).optional().describe('Fixed questions put to a model (`parts.judge`): prompt, answer shape, fail-safe verdict and the turn stage that calls each.'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
