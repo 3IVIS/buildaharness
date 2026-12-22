@@ -1,11 +1,12 @@
 import { isTauri } from '@tauri-apps/api/core'
+import { NEW_APP_SCREENS } from './app-screens'
 
-/** The screens of Aielia: the chat, the article writer and the mail page. */
-export type AppId = 'chat' | 'write' | 'email'
+/** The screens of Aielia: the chat, the article writer, the mail page, plans and routines. */
+export type AppId = 'chat' | 'write' | 'email' | 'plan' | 'routines'
 
-export const APP_LABEL: Record<AppId, string> = { chat: 'Chat', write: 'Write', email: 'Email' }
+export const APP_LABEL: Record<AppId, string> = { chat: 'Chat', write: 'Write', email: 'Email', plan: 'Plan', routines: 'Routines' }
 
-const ENV_KEY: Record<AppId, string> = { chat: 'VITE_APP_URL_CHAT', write: 'VITE_APP_URL_WRITE', email: 'VITE_APP_URL_EMAIL' }
+const ENV_KEY: Record<AppId, string> = { chat: 'VITE_APP_URL_CHAT', write: 'VITE_APP_URL_WRITE', email: 'VITE_APP_URL_EMAIL', plan: 'VITE_APP_URL_PLAN', routines: 'VITE_APP_URL_ROUTINES' }
 
 type Env = Record<string, unknown>
 
@@ -56,10 +57,15 @@ export function appSwitchHandler(current: AppId, options: AppSwitchOptions = {})
   }
 }
 
-const ALL_APPS: AppId[] = ['chat', 'write', 'email']
+/** The screens every build of the desktop app has. */
+export const BASE_APPS: readonly AppId[] = ['chat', 'write', 'email']
+export const ALL_APPS: readonly AppId[] = [...BASE_APPS, 'plan', 'routines']
 
-/** The screens the drop-down offers: on the desktop all of them; on hosted pages the open one and those whose address the build names. */
-export function availableApps(current: AppId, options: { env?: Env; desktopApp?: boolean } = {}): AppId[] {
-  const { env, desktopApp = isTauri() } = options
-  return ALL_APPS.filter((a) => a === current || desktopApp || !!webSwitchUrl(a, env))
+/**
+ * The screens the drop-down offers: on the desktop the three built-in ones and any with a screen registered (app-screens.ts); on hosted
+ * pages the open one and those whose address the build names.
+ */
+export function availableApps(current: AppId, options: { env?: Env; desktopApp?: boolean; screens?: readonly string[] } = {}): AppId[] {
+  const { env, desktopApp = isTauri(), screens = Object.keys(NEW_APP_SCREENS) } = options
+  return ALL_APPS.filter((a) => a === current || (desktopApp ? BASE_APPS.includes(a) || screens.includes(a) : !!webSwitchUrl(a, env)))
 }

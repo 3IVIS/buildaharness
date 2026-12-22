@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { APP_LABEL, type AppId } from '../app-switch'
+import { ALL_APPS, APP_LABEL, BASE_APPS, availableApps, type AppId } from '../app-switch'
 import './app-switcher.css'
-
-const ORDER: AppId[] = ['chat', 'write', 'email']
 
 /**
  * The small drop-down after "Aielia" in the page title: "Chat ▾" / "Write ▾". It lists both screens, marks the open one, and
  * calls onSelect for the other. Shown only where there is a place to switch to (see appSwitchHandler).
  */
-export function AppSwitcher({ current, onSelect, disabled = false, apps }: { current: AppId; onSelect: (target: AppId) => void; disabled?: boolean; /** The screens to list (default: all). */ apps?: AppId[] }): React.JSX.Element {
+export function AppSwitcher({ current, onSelect, disabled = false, apps }: { current: AppId; onSelect: (target: AppId) => void; disabled?: boolean; /** The screens to list (default: Chat, Write, Email and any other that is available). */ apps?: AppId[] }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -24,6 +22,10 @@ export function AppSwitcher({ current, onSelect, disabled = false, apps }: { cur
   useEffect(() => {
     if (open) root.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
   }, [open])
+
+  const listed = ALL_APPS.filter((id) => (apps ? apps.includes(id) : BASE_APPS.includes(id) || availableApps(current).includes(id)))
+  // The hover text always names the built-in three, and a further screen only when it is listed.
+  const names = ALL_APPS.filter((id) => BASE_APPS.includes(id) || listed.includes(id)).map((id) => APP_LABEL[id])
 
   function close(refocus: boolean): void {
     setOpen(false)
@@ -48,7 +50,7 @@ export function AppSwitcher({ current, onSelect, disabled = false, apps }: { cur
         className="app-switcher__button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Switch between Aielia Chat, Write and Email"
+        title={`Switch between Aielia ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
       >
@@ -56,7 +58,7 @@ export function AppSwitcher({ current, onSelect, disabled = false, apps }: { cur
       </button>
       {open && (
         <div className="app-switcher__menu" role="menu" aria-label="Switch app" onKeyDown={onMenuKey}>
-          {ORDER.filter((id) => !apps || apps.includes(id)).map((id) => (
+          {listed.map((id) => (
             <button
               key={id}
               type="button"
