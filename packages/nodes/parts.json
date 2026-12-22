@@ -26689,7 +26689,7 @@
         },
         {
           "export": "applyChange",
-          "description": "Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused.",
+          "description": "Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused, unless the context says noCeiling (only a change the owner confirmed on a review screen).",
           "input": {
             "type": "object",
             "properties": {
@@ -30039,7 +30039,7 @@
       ],
       "failure": {
         "behaviour": "reports",
-        "description": "A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; more than the ceiling is refused before anything moves.",
+        "description": "A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; a filing move the owner confirmed on the review screen is not held to the per-turn ceiling (a tool, rule or model change is).",
         "statuses": [],
         "throws": []
       },
