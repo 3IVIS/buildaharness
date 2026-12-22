@@ -643,6 +643,8 @@ export { nextIdeaId, addIdeaToList, setIdeaStateIn, editIdeaIn } from './parts/i
 export type { IdeaLike, IdeaWords, IdeaListResult } from './parts/idea-list'
 export { clipItemLabel, issueCount, spanTouches, renderIssueLines, pickCheckTargets } from './parts/issue-batches'
 export type { IssueItemLike, IssueBatchLike } from './parts/issue-batches'
+export { findingKey, sortFindings, readFindings, gatherFindings, createFindingDismissals, findingBatches } from './parts/issue-batches'
+export type { Finding, FindingReadRules, DismissalStore } from './parts/issue-batches'
 export { attachSourceToRange } from './parts/text-source-attach'
 export type { AttachRecord, AttachPorts, AttachOutcome } from './parts/text-source-attach'
 export { captureAndStore, recordMessage, buildCaptureContext, createMemoryCapturePort, captureContextSource } from './parts/capture-turn'

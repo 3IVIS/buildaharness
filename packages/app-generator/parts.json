@@ -23915,12 +23915,21 @@
     },
     {
       "version": 1,
-      "ports": [],
+      "ports": [
+        {
+          "name": "store",
+          "type": "DismissalStore",
+          "description": "Where dismissed keys are kept.",
+          "required": true
+        }
+      ],
       "modelCalls": "0",
       "effects": {
-        "level": "none",
+        "level": "reversible",
         "network": [],
-        "storage": []
+        "storage": [
+          "the dismissed finding keys"
+        ]
       },
       "approval": "none",
       "support": {
@@ -23930,7 +23939,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.issue_batches",
-      "description": "What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed).",
+      "description": "What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). Findings: what code checks and a model review say about an item, with a severity, a reason, optional operations that would fix it and a remembered dismissal.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -23940,11 +23949,20 @@
           "issueCount",
           "spanTouches",
           "renderIssueLines",
-          "pickCheckTargets"
+          "pickCheckTargets",
+          "findingKey",
+          "sortFindings",
+          "readFindings",
+          "gatherFindings",
+          "createFindingDismissals",
+          "findingBatches"
         ],
         "types": [
           "IssueItemLike",
-          "IssueBatchLike"
+          "IssueBatchLike",
+          "Finding",
+          "FindingReadRules",
+          "DismissalStore"
         ]
       },
       "operations": [
@@ -24071,15 +24089,177 @@
             }
           ],
           "output": {}
+        },
+        {
+          "export": "findingKey",
+          "description": "What a dismissal of a finding remembers.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "itemId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "about": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "itemId",
+              "kind"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "sortFindings",
+          "description": "Findings, most severe first.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "findings",
+              "description": "The findings.",
+              "required": true
+            },
+            {
+              "name": "severities",
+              "description": "The severities, most severe first.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "readFindings",
+          "description": "A model review's parsed reply as findings, or nothing when it is not usable.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "parsed",
+              "description": "The parsed reply.",
+              "required": true
+            },
+            {
+              "name": "rules",
+              "description": "The known items, kinds and severities, and how to read an operation.",
+              "required": true,
+              "type": "FindingReadRules"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "gatherFindings",
+          "description": "The code checks' and the review's findings together, saying whether the review failed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "code",
+              "description": "The findings of the code checks.",
+              "required": true
+            },
+            {
+              "name": "review",
+              "description": "The model review; null or a throw means it failed.",
+              "required": false
+            },
+            {
+              "name": "severities",
+              "description": "The severities, most severe first.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "findings": {
+                "type": "array",
+                "items": {}
+              },
+              "reviewFailed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "findings",
+              "reviewFailed"
+            ]
+          }
+        },
+        {
+          "export": "createFindingDismissals",
+          "description": "Dismiss, restore, and split findings into open and dismissed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "Reads and writes the dismissed keys.",
+              "required": true,
+              "type": "DismissalStore"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "findingBatches",
+          "description": "Findings as issue batches, one per severity.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "findings",
+              "description": "The findings.",
+              "required": true
+            },
+            {
+              "name": "words",
+              "description": "The severities, the titles and the labels.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
         }
       ],
       "failure": {
-        "behaviour": "never",
-        "description": "Pure: a refusal is a result.",
+        "behaviour": "reports",
+        "description": "A failed review and an unreadable dismissal store are results; a dismissal that cannot be saved throws.",
         "statuses": [],
-        "throws": []
+        "throws": [
+          "Error"
+        ]
       },
-      "limits": "Which item belongs to which batch is the app's.",
+      "limits": "Which item belongs to which batch, what the checks and severities are and what an operation is are the app's. Dismissed keys are never pruned.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Issue batches"

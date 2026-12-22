@@ -105,7 +105,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.input_editor`](#partsinput_editor) | code / helper | The state and key handling of a multi-line input box with history: one state value (draft, cursor, sent lines, recall position, the draft kept while recalling), and `applyKey` giving the next state and, when Enter sent the draft, the line to send. Enter after a backslash makes a newline; Up and Down move between wrapped rows first and recall earlier lines only at the first or last row; while a question is asked there is no recall and the answer is not kept. Typing, paste (line ends normalised) and dropping the draft when a question appears or goes away. |
 | [`parts.instruction_fragments`](#partsinstruction_fragments) | code / helper | Four size-capped slots of instruction text, one per phase (plan step, verification, failure recovery, tool use), loaded once at session start through the app's loader. A protected base paragraph follows every non-empty block and no fragment can remove it. With every slot empty the prompt is returned untouched, the same string. Judge and classifier prompts get no slot. |
 | [`parts.intent_classifier`](#partsintent_classifier) | code / step | Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. A design can also declare the other judgements of the answer as data (flags, choices, string lists, index lists, a name from a list, a task list, each with the conditions under which it counts) and the notes that tell the classifier what the session already holds (a plan is active, constraints in force, keys of stored facts); the part builds the schema, reads the answer by one set of rules and gives the careful answer on failure. |
-| [`parts.issue_batches`](#partsissue_batches) | code / wiring | What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). |
+| [`parts.issue_batches`](#partsissue_batches) | code / wiring | What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). Findings: what code checks and a model review say about an item, with a severity, a reason, optional operations that would fix it and a remembered dismissal. |
 | [`parts.job`](#partsjob) | code / wiring | Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended. |
 | [`parts.json_config_store`](#partsjson_config_store) | code / wiring | Settings kept in one JSON file: merged on save, written whole and owner-only. |
 | [`parts.jsonl_log`](#partsjsonl_log) | code / helper | An append-only log of events, one JSON object per line (`at`, `sessionId`, `kind`, `content`), in a file only its owner can read. The content is not scrubbed, so a caller turns it on deliberately. The folder is made and a file left by an older version is restricted on the first write. A logging problem is given to the app's error hook and never reaches what is being logged. |
@@ -3093,13 +3093,14 @@ Reads what a user message asks for with one model call whose answer has many fie
 
 ## parts.issue_batches
 
-What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed).
+What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). Findings: what code checks and a model review say about an item, with a severity, a reason, optional operations that would fix it and a remembered dismissal.
 
-- **Import:** `@buildaharness/runtime`: `clipItemLabel`, `issueCount`, `spanTouches`, `renderIssueLines`, `pickCheckTargets`
-- **Types:** `IssueItemLike`, `IssueBatchLike`
-- **Model calls:** 0. **Approval:** none. **Effects:** none
-- **Failure:** never. Pure: a refusal is a result.
-- **Limits:** Which item belongs to which batch is the app's.
+- **Import:** `@buildaharness/runtime`: `clipItemLabel`, `issueCount`, `spanTouches`, `renderIssueLines`, `pickCheckTargets`, `findingKey`, `sortFindings`, `readFindings`, `gatherFindings`, `createFindingDismissals`, `findingBatches`
+- **Types:** `IssueItemLike`, `IssueBatchLike`, `Finding`, `FindingReadRules`, `DismissalStore`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the dismissed finding keys
+- **Ports it needs:** `store` (DismissalStore, required): Where dismissed keys are kept.
+- **Failure:** reports. A failed review and an unreadable dismissal store are results; a dismissal that cannot be saved throws. Throws: `Error`.
+- **Limits:** Which item belongs to which batch, what the checks and severities are and what an operation is are the app's. Dismissed keys are never pruned.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
@@ -3109,10 +3110,18 @@ What needs the person's attention in batches: count them, say them as plain line
 | `spanTouches` | Whether the span touches the range. |  | boolean |
 | `renderIssueLines` | The batches as plain lines. | choiceLabel: string, perGroup?: number | string |
 | `pickCheckTargets` | The ids to check and how many were left over. | limit: number | none |
+| `findingKey` | What a dismissal of a finding remembers. | itemId: string, kind: string, about?: string, basis?: string | string |
+| `sortFindings` | Findings, most severe first. |  | array |
+| `readFindings` | A model review's parsed reply as findings, or nothing when it is not usable. |  | array |
+| `gatherFindings` | The code checks' and the review's findings together, saying whether the review failed. |  | findings: array, reviewFailed: boolean |
+| `createFindingDismissals` | Dismiss, restore, and split findings into open and dismissed. |  | none |
+| `findingBatches` | Findings as issue batches, one per severity. |  | array |
 
 ### Usage note
 
 `issueCount`, `renderIssueLines`, `spanTouches`, `clipItemLabel`, `pickCheckTargets` (`issue-batches.ts`) work on what needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, and pick the next claims to check (factual ones no check backs yet, in text order, up to a limit, named ones even when backed). Which item is in which batch is the app's.
+
+A finding adds to an item of a batch: the item it is about, a kind, a severity, a reason, and optionally the operations that would fix it. Findings come from the app's code checks and from a model review: `readFindings` is the `read` of a [judge](#judge) for the latter (unknown items, kinds and severities are left out; one unreadable operation drops all of that finding's operations), and `gatherFindings` puts both together, most severe first, saying when the review failed. `createFindingDismissals(store)` remembers dismissals by item, kind, `about` and `basis`, not by the reason's wording; give `basis` a fingerprint of the item so a dismissal lapses when the item changes. `findingBatches` turns findings into batches for the functions above. Nothing here applies an operation: pass a finding's `ops` to an [operation batch](#operation-batch). A reason may hold text taken from the items; an app that says it to a model wraps it as outside content.
 
 ## parts.job
 
