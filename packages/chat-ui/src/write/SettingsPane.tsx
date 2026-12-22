@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { readSpendCap } from '@buildaharness/runtime'
 import { editedSecret, selectStored } from '../stored-secret'
 import { CLI_DEFAULT_LABEL, activityReport, summarizeActivity, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
 import { ModelPicker } from './ModelPicker'
@@ -65,7 +66,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       )}
       {autoModel === chatModel && <p className="write__warn">Same model as the chat<Hint text="A different, smaller model gives you a second opinion and costs less." /></p>}
       <label>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." />
-        <input aria-label="Spending cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={() => { const n = Number(cap); void save({ spendCapUsd: cap.trim() !== '' && Number.isFinite(n) && n > 0 ? n : undefined }) }} />
+        <input aria-label="Spending cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={() => { const read = readSpendCap(cap); void save({ spendCapUsd: read.ok ? read.capUsd : undefined }) }} />
       </label>
       <ProxyNotice bare />
       {onDeleteAll && (

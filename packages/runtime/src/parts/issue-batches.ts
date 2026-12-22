@@ -1,3 +1,5 @@
+import { createKeyedQueue } from './keyed-queue'
+
 /**
  * Part: what needs the person's attention, grouped in batches and said as plain lines. The app decides which item belongs to which category from its
  * own records; this part counts the batches, says them for the answering model (a few lines per group, and how many more are open), shortens an
@@ -153,15 +155,13 @@ export interface DismissalStore {
 }
 
 export function createFindingDismissals(store: DismissalStore) {
-  let queue: Promise<unknown> = Promise.resolve()
+  const queue = createKeyedQueue()
   function change(edit: (keys: Set<string>) => void): Promise<void> {
-    const run = queue.then(async () => {
+    return queue.run('', async () => {
       const keys = new Set(await store.read())
       edit(keys)
       await store.write([...keys])
     })
-    queue = run.catch(() => undefined)
-    return run
   }
   return {
     dismiss: (f: Pick<Finding, 'itemId' | 'kind' | 'about' | 'basis'>): Promise<void> => change((keys) => void keys.add(findingKey(f))),

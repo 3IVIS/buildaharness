@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { readSpendCap } from '@buildaharness/runtime'
 import { ConnectionSettings } from '../write/ConnectionSettings'
 import type { WriteConnection as Connection } from '../write/write-config'
 
@@ -16,11 +17,9 @@ export function ConnectionSpendSettings(p: ConnectionSpendSettingsProps): React.
   const [cap, setCap] = useState('')
   useEffect(() => setCap(p.capUsd === undefined ? '' : String(p.capUsd)), [p.capUsd])
   function save(): void {
-    const text = cap.trim()
-    const n = Number(text)
-    if (text === '') p.onCap(undefined)
+    const read = readSpendCap(cap)
     // A mistyped amount keeps the cap there was: it must not silently lift the limit.
-    else if (Number.isFinite(n) && n > 0) p.onCap(n)
+    if (read.ok) p.onCap(read.capUsd)
     else setCap(p.capUsd === undefined ? '' : String(p.capUsd))
   }
   return (

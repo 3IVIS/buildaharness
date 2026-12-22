@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
+import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
@@ -177,7 +177,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     return next
   })
   const widthOf = (selector: string, fallback: number): number => mainRef.current?.querySelector(selector)?.getBoundingClientRect().width || fallback
-  const roomFor = (other: number): number => Math.max(0, (mainRef.current?.clientWidth ?? 1200) - RAIL_WIDTH - other - MIN_TEXT)
+  const roomFor = (other: number): number => sideRoom({ area: mainRef.current?.clientWidth ?? 1200, taken: [RAIL_WIDTH, other], keep: MIN_TEXT })
   /** On a tablet the side panel floats over the text, so it takes no room from it (and the chat may use all but the text's minimum). */
   const panelTakesRoom = (): boolean => railOpen && isDesktop()
   // Every message the app has for the writer goes into the chat; the banner only repeats the latest one where the chat is not on screen.
@@ -457,10 +457,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   })
 
   function pickTab(id: Tab): void {
-    if (isWide() && tab === id && railOpen) setRailOpen(false)
-    else { setTab(id); setRailOpen(true) }
+    const next = pickSideTab({ tab, open: railOpen }, id, { wide: isWide() })
+    setTab(next.tab as Tab)
+    setRailOpen(next.open)
   }
-  const isOn = (id: Tab): boolean => tab === id && (railOpen || id === 'text' || id === 'chat')
+  const isOn = (id: Tab): boolean => sideTabOn({ tab, open: railOpen }, id, ['text', 'chat'])
 
   // ---- delete all data
   async function deleteAllData(): Promise<void> {

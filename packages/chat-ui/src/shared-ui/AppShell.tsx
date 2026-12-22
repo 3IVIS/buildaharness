@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { clampSide, DEFAULT_LAYOUT_METRICS, type KeyValuePort } from '@buildaharness/runtime'
+import { clampSide, DEFAULT_LAYOUT_METRICS, layoutFromMedia, pickSideTab, sideRoom, sideTabOn, type KeyValuePort } from '@buildaharness/runtime'
 import { AppSwitcher } from '../components/AppSwitcher'
 import { APP_LABEL, availableApps, type AppId } from '../app-switch'
 import { ChatPane, type ChatPaneProps } from './ChatPane'
@@ -11,6 +11,8 @@ import '../write/write.css'
 /** The room always left to the main pane while a neighbour is dragged wider. */
 const MAIN_MIN = 320
 const RAIL_WIDTH = 76
+/** The tabs with a pane of their own, which open no side panel. */
+const FIXED_TABS = ['main', 'chat']
 
 export interface AppShellProps {
   app: AppId
@@ -32,7 +34,7 @@ export interface AppShellProps {
   store?: KeyValuePort
 }
 
-const wide = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.(`(min-width: ${DEFAULT_LAYOUT_METRICS.tabletMin}px)`).matches
+const wide = (): boolean => layoutFromMedia((q) => !!window.matchMedia?.(q).matches) !== 'phone'
 
 function readSize(store: KeyValuePort | undefined, key: string): number | undefined {
   try {
@@ -64,17 +66,19 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   }
   const width = (selector: string): number => main.current?.querySelector(selector)?.getBoundingClientRect().width || DEFAULT_LAYOUT_METRICS.sideDefault
   const limits = (other: string | undefined) => (): { min: number; max: number } => {
-    const room = (main.current?.clientWidth || window.innerWidth) - RAIL_WIDTH - MAIN_MIN - (other ? width(other) : 0)
+    const room = sideRoom({ area: main.current?.clientWidth || window.innerWidth, taken: [RAIL_WIDTH, other ? width(other) : 0], keep: MAIN_MIN })
     return { min: DEFAULT_LAYOUT_METRICS.sideMin, max: clampSide(DEFAULT_LAYOUT_METRICS.sideMax, room) }
   }
 
   const open = panelOpen && tab !== 'main' && tab !== 'chat'
   const rail: RailTab[] = [{ id: 'text', ...p.mainTab }, ...p.tabs, { id: 'chat', label: 'Chat', icon: p.chatIcon }]
-  const isOn = (id: string): boolean => (id === 'text' ? tab === 'main' : id === tab && (id === 'chat' || panelOpen))
+  // The rail calls the main pane 'text', as write.css does.
+  const tabOf = (id: string): string => (id === 'text' ? 'main' : id)
+  const isOn = (id: string): boolean => sideTabOn({ tab, open: panelOpen }, tabOf(id), FIXED_TABS)
   function pick(id: string): void {
-    if (id === 'text') setTab('main')
-    else if (id === tab && panelOpen && wide()) setPanelOpen(false)
-    else { setTab(id); if (id !== 'chat') setPanelOpen(true) }
+    const next = pickSideTab({ tab, open: panelOpen }, tabOf(id), { wide: wide(), fixed: FIXED_TABS })
+    setTab(next.tab)
+    setPanelOpen(next.open)
   }
 
   return (

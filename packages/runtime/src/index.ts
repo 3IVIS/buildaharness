@@ -20,7 +20,7 @@ export { withSideCallPolicy, isTransientFailure, SIDE_CALL_HEDGE_AFTER_MS, SIDE_
 export type { SideCallPolicyOptions } from './hedging'
 export {
   createSpendMeter, withSpendCap, SpendCapReachedError, estimateInputTokens, withEstimatedInput,
-  checkSpendCap, addTurnToSpend, EMPTY_SPEND_STATE,
+  checkSpendCap, addTurnToSpend, EMPTY_SPEND_STATE, readSpendCap,
 } from './spend'
 export type { SpendMeter, SpendSnapshot, SpendStore, SpendStoreKeys, CountedUsage, SpendCapOptions, SpendCapConfig, SpendState, SpendCapCheck, SpendCapHints } from './spend'
 export type { MappedItem } from './executors/map-nodes'
@@ -340,7 +340,8 @@ export { groupListRows, dayKey, todayOrEarlier, windowRange, scrollToRow, itemIn
 export type { ListRow, WindowRange, NavKey } from './parts/list-view'
 export { SWIPE_THRESHOLD, settleSheet, swipeOutcome, emptySwipeLog, applySwipe, undoSwipe, startTodoFlow, currentTodo, stepTodoFlow } from './parts/gesture-log'
 export type { SheetState, SwipeAction, SwipeRecord, SwipeLog, TodoFlowItem, TodoFlow, TodoFlowStep } from './parts/gesture-log'
-export { DEFAULT_LAYOUT_METRICS, layoutFor, layoutFromMedia, clampSide, readerPlacement } from './parts/responsive-layout'
+export { DEFAULT_LAYOUT_METRICS, layoutFor, layoutFromMedia, clampSide, readerPlacement, sideRoom, pickSideTab, sideTabOn } from './parts/responsive-layout'
+export type { SideTabState } from './parts/responsive-layout'
 export type { LayoutMode, LayoutMetrics } from './parts/responsive-layout'
 export { wrapDraftIntoRows, offsetToRowCol, rowColToOffset, homeOffset, endOffset, computeViewportStart } from './parts/text-edit-buffer'
 export type { DraftRow } from './parts/text-edit-buffer'

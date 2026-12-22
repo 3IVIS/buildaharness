@@ -200,7 +200,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.report_file`](#partsreport_file) | code / step | One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename. |
 | [`parts.resend_transport`](#partsresend_transport) | code / helper | Delivers one message through the Resend HTTP API: a single authenticated POST in Node or the browser. A network failure or a non-success answer becomes the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and sender come from the app's settings, never from the model. |
 | [`parts.resolve_flow`](#partsresolve_flow) | code / wiring | Resolving the issues of a text one category at a time: the wanted categories in a fixed order, a stop honoured between categories (the ones already worked on keep what they did), the acceptance of prepared suggestions last when asked, and the wording each action reports (suggested changes added and where to accept them, accepted and no longer fitting, checked of total, dismissed or confirmed). |
-| [`parts.responsive_layout`](#partsresponsive_layout) | code / helper | Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it. |
+| [`parts.responsive_layout`](#partsresponsive_layout) | code / helper | Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, whether a reader sits beside the list, below it or replaces it, and what a click on a rail of side panels opens or closes. |
 | [`parts.sample_mode`](#partssample_mode) | code / wiring | Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data. |
 | [`parts.sample_plan`](#partssample_plan) | code / wiring | A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer's tests. The viewer snapshot is made from it by the app. |
 | [`parts.scripted_client`](#partsscripted_client) | code / helper | A deterministic model client for tests and demos, with no network, key or model: structured calls are answered by an intercept the app gives, then by the first side call whose marker the system prompt contains (an inert default), else by the next scripted response in order; running out throws; plain chat streams fixed chunks. |
@@ -1038,7 +1038,7 @@ Small mechanics around the model calls and page reads of a service: a model clie
 
 A model client with a spending cap in dollars and a record of what each type of call cost.
 
-- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`
+- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`, `readSpendCap`
 - **Types:** `CapMeter`, `CallType`, `UnpricedPolicy`, `SpendMeter`, `TextModelOptions`
 - **Model calls:** 0 itself; it counts and refuses the calls made through it. **Approval:** none. **Effects:** reversible; stores: spend total and totals by type, under two settings keys
 - **Ports it needs:** `store` (SettingsStore, required): Totals survive a restart only with a persistent one.; `inner` (ILLMClient, required): The model client being capped.
@@ -1050,6 +1050,7 @@ A model client with a spending cap in dollars and a record of what each type of 
 | `createCapMeter` | The running total, kept in the settings store. | keys?: object, unpriced?: "refuse" \| "allow" | CapMeter |
 | `createCappedClient` | Count every call and start none once the cap is reached. | cachedTypes?: array<string> | ILLMClient |
 | `textModelOf` | A client as (system, user, options?) => text. `defaults` and each call's options may carry maxTokens, temperature and signal; only what is given is passed on. |  | TextModel |
+| `readSpendCap` | A cap as typed: empty is no limit, a positive amount is the cap, anything else is refused (`ok` false). | text: string | ok: boolean, capUsd?: number |
 | `withCallType` | Name every call made through the client. | callType: string | ILLMClient |
 
 ### Usage note
@@ -1069,6 +1070,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 - **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. Until then, and under `'allow'`, its calls are counted at the highest price in the table (never $0), so the cap still trips, early at worst; show `unpricedModels()`. The claude CLI is exempt.
 - **Not counted:** a client that reports no usage at all.
 - **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
+- **A typed cap:** `readSpendCap(text)` gives `{ ok: true, capUsd }` (empty: no limit) or `{ ok: false }` for anything that is not a positive amount.
 
 ## parts.capture_turn
 
@@ -5820,10 +5822,10 @@ suggestionReport(category, added, none, model); acceptedReport(category, accepte
 
 ## parts.responsive_layout
 
-Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it.
+Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, whether a reader sits beside the list, below it or replaces it, and what a click on a rail of side panels opens or closes.
 
-- **Import:** `@buildaharness/runtime`: `layoutFor`, `layoutFromMedia`, `clampSide`, `readerPlacement`, `DEFAULT_LAYOUT_METRICS`
-- **Types:** `LayoutMode`, `LayoutMetrics`
+- **Import:** `@buildaharness/runtime`: `layoutFor`, `layoutFromMedia`, `clampSide`, `readerPlacement`, `sideRoom`, `pickSideTab`, `sideTabOn`, `DEFAULT_LAYOUT_METRICS`
+- **Types:** `LayoutMode`, `LayoutMetrics`, `SideTabState`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Cannot fail on typed input.
 - **Limits:** Reading the real window width or media query is the screen's (it supplies `matches`).
@@ -5835,6 +5837,9 @@ Which layout a width gets (phone, tablet, desktop) from breakpoints the app can 
 | `layoutFromMedia` | The layout from a media-query test; no test reads as a phone. |  | string |
 | `clampSide` | The side column width within its minimum, its maximum and the room there is. | px: number, room?: number | number |
 | `readerPlacement` | Beside, below or replacing the list. | mode: "phone" \| "tablet" \| "desktop", viewportWidth: number, sideWidth: number, railPinned: boolean | string |
+| `sideRoom` | The room a side column may take beside the widths already taken and the width kept for the main pane. | area: number, taken?: array<number>, keep: number | number |
+| `pickSideTab` | The rail after a click: the tab opens its panel, or closes it on a second click where panes sit side by side. | s: object, id: string, o: object | tab: string, open: boolean |
+| `sideTabOn` | Whether a rail button shows as on. | s: object, id: string, fixed?: array<string> | boolean |
 
 ### Usage note
 
@@ -5843,6 +5848,9 @@ layoutFor(window.innerWidth)                  // 'phone' < 640 <= 'tablet' < 960
 layoutFromMedia((q) => window.matchMedia(q).matches)
 clampSide(dragPx, roomPx)                     // 260..640 by default
 readerPlacement('desktop', width, sideWidth, railPinned)   // 'beside' | 'below' | 'replace'
+sideRoom({ area, taken: [railPx, otherPx], keep: mainPx }) // what a dragged column may take
+pickSideTab({ tab, open }, id, { wide, fixed })            // the rail after a click
+sideTabOn({ tab, open }, id, fixed)                        // whether its button shows as on
 ```
 
 - **Numbers:** `DEFAULT_LAYOUT_METRICS`; every function takes a `LayoutMetrics` to change them. No media test reads as a phone.

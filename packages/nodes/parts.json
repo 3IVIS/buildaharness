@@ -5544,7 +5544,8 @@
           "createSpendMeter",
           "withSpendCap",
           "estimateInputTokens",
-          "withEstimatedInput"
+          "withEstimatedInput",
+          "readSpendCap"
         ],
         "types": [
           "CapMeter",
@@ -5663,6 +5664,36 @@
             }
           ],
           "returns": "TextModel"
+        },
+        {
+          "export": "readSpendCap",
+          "description": "A cap as typed: empty is no limit, a positive amount is the cap, anything else is refused (`ok` false).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "capUsd": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          }
         },
         {
           "export": "withCallType",
@@ -38671,7 +38702,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.responsive_layout",
-      "description": "Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it.",
+      "description": "Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, whether a reader sits beside the list, below it or replaces it, and what a click on a rail of side panels opens or closes.",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -38681,11 +38712,15 @@
           "layoutFromMedia",
           "clampSide",
           "readerPlacement",
+          "sideRoom",
+          "pickSideTab",
+          "sideTabOn",
           "DEFAULT_LAYOUT_METRICS"
         ],
         "types": [
           "LayoutMode",
-          "LayoutMetrics"
+          "LayoutMetrics",
+          "SideTabState"
         ]
       },
       "operations": [
@@ -38824,6 +38859,142 @@
               "below",
               "replace"
             ]
+          }
+        },
+        {
+          "export": "sideRoom",
+          "description": "The room a side column may take beside the widths already taken and the width kept for the main pane.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "area": {
+                "type": "number"
+              },
+              "taken": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "keep": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "area",
+              "keep"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "pickSideTab",
+          "description": "The rail after a click: the tab opens its panel, or closes it on a second click where panes sit side by side.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "s": {
+                "type": "object",
+                "properties": {
+                  "tab": {
+                    "type": "string"
+                  },
+                  "open": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "tab",
+                  "open"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "o": {
+                "type": "object",
+                "properties": {
+                  "wide": {
+                    "type": "boolean"
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "wide"
+                ]
+              }
+            },
+            "required": [
+              "s",
+              "id",
+              "o"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "tab": {
+                "type": "string"
+              },
+              "open": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tab",
+              "open"
+            ]
+          },
+          "returns": "SideTabState"
+        },
+        {
+          "export": "sideTabOn",
+          "description": "Whether a rail button shows as on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "s": {
+                "type": "object",
+                "properties": {
+                  "tab": {
+                    "type": "string"
+                  },
+                  "open": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "tab",
+                  "open"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "fixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "s",
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
           }
         }
       ],

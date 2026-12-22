@@ -125,6 +125,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 - **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. Until then, and under `'allow'`, its calls are counted at the highest price in the table (never $0), so the cap still trips, early at worst; show `unpricedModels()`. The claude CLI is exempt.
 - **Not counted:** a client that reports no usage at all.
 - **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
+- **A typed cap:** `readSpendCap(text)` gives `{ ok: true, capUsd }` (empty: no limit) or `{ ok: false }` for anything that is not a positive amount.
 
 ## Settings store
 
@@ -889,6 +890,9 @@ layoutFor(window.innerWidth)                  // 'phone' < 640 <= 'tablet' < 960
 layoutFromMedia((q) => window.matchMedia(q).matches)
 clampSide(dragPx, roomPx)                     // 260..640 by default
 readerPlacement('desktop', width, sideWidth, railPinned)   // 'beside' | 'below' | 'replace'
+sideRoom({ area, taken: [railPx, otherPx], keep: mainPx }) // what a dragged column may take
+pickSideTab({ tab, open }, id, { wide, fixed })            // the rail after a click
+sideTabOn({ tab, open }, id, fixed)                        // whether its button shows as on
 ```
 
 - **Numbers:** `DEFAULT_LAYOUT_METRICS`; every function takes a `LayoutMetrics` to change them. No media test reads as a phone.

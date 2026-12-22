@@ -2,6 +2,7 @@
 // logging and undo are the change log's; this adds whole-batch validation, the revision and the roll back.
 import { canonicalJson, sha256Hex } from './canonical'
 import type { ChangeLog, ChangePreview, LogRecord, UndoOutcome } from './change-log'
+import { createKeyedQueue } from './keyed-queue'
 
 export interface BatchSnapshot<S> {
   items: { id: string; state: S }[]
@@ -55,12 +56,8 @@ export function createOperationBatch<S, Op>(o: {
   read: BatchReader<S>
   rules: OperationRules<S, Op>
 }): OperationBatch<S, Op> {
-  let queue: Promise<unknown> = Promise.resolve()
-  function serial<T>(work: () => Promise<T>): Promise<T> {
-    const run = queue.then(work)
-    queue = run.then(() => undefined, () => undefined)
-    return run
-  }
+  const queue = createKeyedQueue()
+  const serial = <T>(work: () => Promise<T>): Promise<T> => queue.run('', work)
   const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
   async function snapshot(): Promise<{ revision: string; items: Map<string, S> }> {
