@@ -54025,7 +54025,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.write_connection",
-      "description": "What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model's last error and the wiping of all of it. Also the sentence a chat turn says when it did not finish: the model's own error, else the turn's reason, else that none was given, then the hint for the backend.",
+      "description": "What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model's last error and the wiping of all of it. Any app with such a connection can use it: its spend totals can have keys of their own, and calls can be counted by type. Also the sentence a chat turn says when it did not finish: the model's own error, else the turn's reason, else that none was given, then the hint for the backend.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -54096,8 +54096,13 @@
             },
             {
               "name": "keys",
-              "description": "The setting keys of the chat model, the automatic-checks model and the token.",
+              "description": "The setting keys of the chat model, the automatic-checks model, the token (only when kept) and, optionally, the spend totals.",
               "required": true
+            },
+            {
+              "name": "callTypes",
+              "description": "Counts calls under their type: classify for a call that carries no name, cachedTypes.",
+              "required": false
             },
             {
               "name": "loadPermissions",
