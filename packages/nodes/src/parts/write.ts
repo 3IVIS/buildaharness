@@ -7,6 +7,9 @@ const found = obj({ found: bool, start: num, end: num, how: oneOf('exact', 'tole
 const span = obj({ start: num, end: num, quote: str }, ['start', 'end', 'quote'])
 const proposal = obj({ id: str, span, replacement: str, state: oneOf('pending', 'accepted', 'rejected', 'edited_accepted', 'stale') }, ['id', 'span', 'replacement', 'state'])
 
+const depScope = obj({ kind: str, type: str }, ['kind', 'type'])
+const depCode = [code('items', 'The tree items (id, parentId, order).'), code('links', 'The links.')]
+
 export const writeParts = [
   part({
     id: 'parts.text_anchor',
@@ -781,16 +784,22 @@ export const writeParts = [
   }),
   part({
     id: 'parts.link_graph',
-    description: "Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built.",
+    description: "Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now.",
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['clampConfidence', 'nextLinkId', 'wouldCycle', 'drawLink', 'proposedLink'], types: ['GraphLinkEnd', 'GraphLink', 'DrawMessages', 'DrawResult'] },
+    implementation: { import: RUNTIME, exports: ['clampConfidence', 'nextLinkId', 'wouldCycle', 'drawLink', 'proposedLink', 'leafDependencies', 'checkDependency', 'dependencyProblem', 'dependencyPredecessors', 'dependencySuccessors', 'readyItems'], types: ['GraphLinkEnd', 'GraphLink', 'DrawMessages', 'DrawResult', 'DependencyScope', 'LeafDependency', 'DependencyRefusal', 'DependencyCheck', 'ReadyRules'] },
     operations: [
       { export: 'clampConfidence', description: 'A confidence between 0 and 1, or nothing.', input: obj(), code: [code('value', 'The model\'s value.')], output: anything },
       { export: 'nextLinkId', description: 'The next free link id.', input: obj({ prefix: str }), code: [code('links', 'The links.')], output: str },
       { export: 'wouldCycle', description: 'Whether the link would close a circle.', input: obj({ kind: str, type: str, from: str, to: str }, ['kind', 'type', 'from', 'to']), code: [code('links', 'The links.')], output: bool },
       { export: 'drawLink', description: 'The links with the drawn link, or the reason it was refused.', input: obj({ from: str, to: str, kind: str, type: str, now: str }, ['from', 'to', 'kind', 'type', 'now']), code: [code('links', 'The links.'), code('rules', 'exists, acyclic, messages and make.')], output: anything, returns: 'DrawResult' },
       { export: 'proposedLink', description: 'A link a model proposed.', input: obj(), code: [code('links', 'The links.'), code('input', 'The ends, kind, confidence, reason and make.')], output: anything },
+      { export: 'leafDependencies', description: 'The dependencies between leaves, each with its link.', input: obj({ scope: depScope }, ['scope']), code: depCode, output: anything, returns: 'LeafDependency' },
+      { export: 'checkDependency', description: 'Whether one item may be made to come before another, or why not.', input: obj({ scope: depScope, from: str, to: str }, ['scope', 'from', 'to']), code: depCode, output: anything, returns: 'DependencyCheck' },
+      { export: 'dependencyProblem', description: 'The first link to an item above or below, or circle, in a tree and its links; nothing when there is none.', input: obj({ scope: depScope }, ['scope']), code: depCode, output: anything, returns: 'DependencyRefusal' },
+      { export: 'dependencyPredecessors', description: 'The leaves directly before an item.', input: obj({ scope: depScope, id: str }, ['scope', 'id']), code: depCode, output: anything },
+      { export: 'dependencySuccessors', description: 'The leaves directly after an item.', input: obj({ scope: depScope, id: str }, ['scope', 'id']), code: depCode, output: anything },
+      { export: 'readyItems', description: 'The leaves that can be started now.', input: obj({ scope: depScope }, ['scope']), code: [...depCode, code('rules', 'finished and eligible.')], output: anything },
     ],
     approval: 'none',
     failure: never('Pure: a refusal is a result.'),

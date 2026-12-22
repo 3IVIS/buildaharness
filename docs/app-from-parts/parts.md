@@ -118,7 +118,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.layer_policy`](#partslayer_policy) | code / wiring | Routes the harness's optional layers through its layer policy: the five semantic escalations, the opt-in layers and the model's injection check. An explicit environment value for a layer always wins, then the policy's decision (adaptive mode only), then the default (on). A plan only restricts: it never switches a layer on, and the injection check can be skipped only on a proof that no untrusted content or no tool-capable next step exists. Any error gives the static behaviour. |
 | [`parts.layer_switches`](#partslayer_switches) | code / helper | The user-facing on/off surface for a set of reasoning layers (or checks), over rows of data with one environment flag each: the saved choices are written into the environment the layers already read, an operator's own value wins and shows as pinned, a layer without a flag is locked, a follower is on exactly when its leader is, and a layer whose requirement is off is reported, not changed. Also the change of one choice (refusing an unknown, locked or following id), the cleaning of a saved value and the grouped listing. |
 | [`parts.layer_telemetry`](#partslayer_telemetry) | code / helper | Writes the outcome row of a reasoning layer (enums, counts, ids and costs only, built by the harness) to the local experience store under a key. Observational: no row, an unavailable store or a store that throws changes nothing. |
-| [`parts.link_graph`](#partslink_graph) | code / wiring | Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. |
+| [`parts.link_graph`](#partslink_graph) | code / wiring | Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now. |
 | [`parts.list_view`](#partslist_view) | code / helper | A list a screen draws, over any item type: rows with group headers, the window of rows to draw for a scroll position, the scroll that keeps a row in view, keyboard movement that skips headers, and the keys of a shift-selected range. |
 | [`parts.log_redaction`](#partslog_redaction) | code / helper | Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group). |
 | [`parts.loop_notes`](#partsloop_notes) | code / helper | The wording of the notes put in front of the model during a tool turn (a pre-check conflict, a failed attempt, a message the user sent mid-turn, investigation findings) as a table of headers, and the one rule that lays the items under a header. |
@@ -3462,10 +3462,10 @@ Writes the outcome row of a reasoning layer (enums, counts, ids and costs only, 
 
 ## parts.link_graph
 
-Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built.
+Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now.
 
-- **Import:** `@buildaharness/runtime`: `clampConfidence`, `nextLinkId`, `wouldCycle`, `drawLink`, `proposedLink`
-- **Types:** `GraphLinkEnd`, `GraphLink`, `DrawMessages`, `DrawResult`
+- **Import:** `@buildaharness/runtime`: `clampConfidence`, `nextLinkId`, `wouldCycle`, `drawLink`, `proposedLink`, `leafDependencies`, `checkDependency`, `dependencyProblem`, `dependencyPredecessors`, `dependencySuccessors`, `readyItems`
+- **Types:** `GraphLinkEnd`, `GraphLink`, `DrawMessages`, `DrawResult`, `DependencyScope`, `LeafDependency`, `DependencyRefusal`, `DependencyCheck`, `ReadyRules`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure: a refusal is a result.
 - **Limits:** What a link is and its wording are the app's.
@@ -3478,10 +3478,18 @@ Typed links between the items of a record, generic over the app's link type: dra
 | `wouldCycle` | Whether the link would close a circle. | kind: string, type: string, from: string, to: string | boolean |
 | `drawLink` | The links with the drawn link, or the reason it was refused. | from: string, to: string, kind: string, type: string, now: string | none |
 | `proposedLink` | A link a model proposed. |  | none |
+| `leafDependencies` | The dependencies between leaves, each with its link. | scope: object | none |
+| `checkDependency` | Whether one item may be made to come before another, or why not. | scope: object, from: string, to: string | none |
+| `dependencyProblem` | The first link to an item above or below, or circle, in a tree and its links; nothing when there is none. | scope: object | none |
+| `dependencyPredecessors` | The leaves directly before an item. | scope: object, id: string | none |
+| `dependencySuccessors` | The leaves directly after an item. | scope: object, id: string | none |
+| `readyItems` | The leaves that can be started now. | scope: object | none |
 
 ### Usage note
 
 `drawLink`, `proposedLink`, `wouldCycle`, `nextLinkId`, `clampConfidence` (`link-graph.ts`) are typed links between the items of a record, generic over the app's link type. A link the person draws is origin `drawn` and a model can never change it; drawing one a model only proposed confirms it; an already existing one and, for the kind named `acyclic`, a circle are refused with the app's words. A link a model proposes gets its id, a confidence clamped to 0..1 and origin `proposed` in one place. The app builds its own link from the base with `make`.
+
+The same links can be the dependencies between the items of a tree (`work_tree`): the scope `{ kind, type }` says which links they are, and `from` comes before `to`. A link on a parent means all of its leaves (`leafDependencies` gives the pairs, each with its link id, where the app keeps a lag or a note). `checkDependency` refuses a new link on itself, to an unknown item, between an item and one above it, or closing a circle among the leaves, and returns the leaf ids of the circle and the links that make it; call it before `drawLink`, without `acyclic`, which only sees the links as written. `dependencyProblem` checks a whole tree with its links, so ask it about the items after a move, indent, outdent or import. `dependencyPredecessors` and `dependencySuccessors` give the direct neighbours as leaves, and `readyItems(items, links, scope, { finished, eligible? })` the leaves that can be started now; whether a dropped item still holds others back, or a start date is reached, is the app's rule.
 
 ## parts.list_view
 

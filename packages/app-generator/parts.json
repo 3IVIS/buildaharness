@@ -26209,7 +26209,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.link_graph",
-      "description": "Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built.",
+      "description": "Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -26219,13 +26219,24 @@
           "nextLinkId",
           "wouldCycle",
           "drawLink",
-          "proposedLink"
+          "proposedLink",
+          "leafDependencies",
+          "checkDependency",
+          "dependencyProblem",
+          "dependencyPredecessors",
+          "dependencySuccessors",
+          "readyItems"
         ],
         "types": [
           "GraphLinkEnd",
           "GraphLink",
           "DrawMessages",
-          "DrawResult"
+          "DrawResult",
+          "DependencyScope",
+          "LeafDependency",
+          "DependencyRefusal",
+          "DependencyCheck",
+          "ReadyRules"
         ]
       },
       "operations": [
@@ -26365,6 +26376,270 @@
             {
               "name": "input",
               "description": "The ends, kind, confidence, reason and make.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "leafDependencies",
+          "description": "The dependencies between leaves, each with its link.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "LeafDependency"
+        },
+        {
+          "export": "checkDependency",
+          "description": "Whether one item may be made to come before another, or why not.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope",
+              "from",
+              "to"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "DependencyCheck"
+        },
+        {
+          "export": "dependencyProblem",
+          "description": "The first link to an item above or below, or circle, in a tree and its links; nothing when there is none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "DependencyRefusal"
+        },
+        {
+          "export": "dependencyPredecessors",
+          "description": "The leaves directly before an item.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope",
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "dependencySuccessors",
+          "description": "The leaves directly after an item.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope",
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "readyItems",
+          "description": "The leaves that can be started now.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            },
+            {
+              "name": "rules",
+              "description": "finished and eligible.",
               "required": true
             }
           ],
