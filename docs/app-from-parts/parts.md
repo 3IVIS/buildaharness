@@ -22,7 +22,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.article_flow_ports`](#partsarticle_flow_ports) | code / wiring | The ports objects of the verification flows of an article service, built over its accessors: the repositories attached per article and the index kept per reader (one reader gives itself, several are searched as one), and the ports of the repository search, of recording one search result and of verifying one claim on the web, with the article id bound once. |
 | [`parts.article_judges`](#partsarticle_judges) | code / helper | The model-judged steps over an article record and the issue batches: proposing dependencies between sections (each checked for existence, self reference, duplicates and circles), proposing which claims a stored source bears on, judging which sections a change affects, judging whether a changed source matters to the claims that cite it, suggesting new ideas, and grouping everything that needs the writer into batches. Each model step builds the question from the record, asks once, checks the shape and applies every item with the record's own rules; the prompts and the record rules come in as parameters. |
 | [`parts.article_ops`](#partsarticle_ops) | code / helper | Operations that load a record by id, compute a change from it and (usually) save it, declared as a table and turned into methods: the loading, the saving and the order (load, compute, save only when the operation says so, give the result) are written once, and each entry says only what it computes. |
-| [`parts.ask_and_apply`](#partsask_and_apply) | model / step | Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. |
+| [`parts.ask_and_apply`](#partsask_and_apply) | model / step | Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. askForChanges asks for typed operations instead: an operation batch checks them, a refusal is sent back to the model once, then they are previewed or applied all or none, with a result line made from the applied operations; questions the model has are returned first, for the caller to stage. |
 | [`parts.ask_answers`](#partsask_answers) | code / helper | Answering structured questions (the ask-question mechanism): the in-progress answer of one question, the order of its options (recommended first, stable otherwise), how a draft becomes the answer that is sent (selected, selected with a note, or free text; nothing while unanswered), and how questions and answers read as text. Generic over the app's question and answer types. |
 | [`parts.ask_clarification`](#partsask_clarification) | code / wiring | Staged structured questions, resolved by id. The questions and what is needed to carry on are stored under one id; the answer must validate against exactly the staged questions (none or a bad one leaves the turn waiting, never coerced), is folded into the paused run through a one-shot channel, and the run resumes; a follow-up question raised while resuming is staged the same way. Only the session that staged a batch can resolve it. The answer can instead be handed to the ordinary turn and the paused run dropped. |
 | [`parts.ask_model`](#partsask_model) | model / step | Asks a model one structured question, reads the JSON tolerantly, checks its shape and returns a value. The caller says what happens with no usable answer. |
@@ -779,20 +779,22 @@ Operations that load a record by id, compute a change from it and (usually) save
 
 ## parts.ask_and_apply
 
-Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call.
+Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. askForChanges asks for typed operations instead: an operation batch checks them, a refusal is sent back to the model once, then they are previewed or applied all or none, with a result line made from the applied operations; questions the model has are returned first, for the caller to stage.
 
-- **Import:** `@buildaharness/runtime`: `askAndApply`, `askChecked`, `ANSWER_UNREADABLE`
-- **Types:** `AskAndApply`, `AskAndApplyQuestion`, `AskChecked`
-- **Model calls:** 1. **Approval:** none. **Effects:** none
+- **Import:** `@buildaharness/runtime`: `askAndApply`, `askChecked`, `askForChanges`, `applyProposal`, `ANSWER_UNREADABLE`, `DEFAULT_RETRY_INSTRUCTION`
+- **Types:** `AskAndApply`, `AskAndApplyQuestion`, `AskChecked`, `AskForChanges`, `ChangeProposal`, `AppliedChange`, `ChangeAnswer`, `AskForChangesResult`
+- **Model calls:** 1 (askForChanges: up to 2). **Approval:** none. **Effects:** none
 - **Ports it needs:** `client` (ILLMClient, required): The model.
 - **Failure:** reports. A failed call, a reply with no JSON or an answer of the wrong shape is the app's failed result with a reason; the call never throws. Statuses: `failed`.
-- **Limits:** What is written stays the app's `apply`: it is bound to the app's own types. The prompt and the shape check are the app's.
+- **Limits:** What is written stays the app's `apply`: it is bound to the app's own types. The prompt and the shape check are the app's. askForChanges writes only through the batch; the reasons and the previous answer it sends back to the model may hold outside text from the items.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `askAndApply` | Ask once, then apply a checked answer or give the failed result. | callType: string, system: string, input: any, schema: object, model?: string, history?: object | none |
 | `askChecked` | The first two steps alone: the checked answer or the reason, for a step that asks several times and applies once. | callType: string, system: string, input: any, schema: object | none |
+| `askForChanges` | Ask for operations, check them with the batch, send the reasons back once, then propose or apply them. | callType: string, system: string, input: any, schema: object, mode: "apply" \| "propose", label: string, confirmed?: boolean, retryInstruction?: string | status: "questions" \| "proposed" \| "applied" \| "needs_confirmation" \| "nothing" \| "stale" \| "over_ceiling" \| "rejected" \| "failed" |
+| `applyProposal` | Apply a proposed change the person accepted. | label: string, confirmed?: boolean | status: string |
 
 ### Usage note
 
@@ -810,6 +812,13 @@ const result = await askAndApply({
 - **Failure:** a failed call, a reply with no JSON and an answer of the wrong shape all call `failed(reason)`: the error's message, or `ANSWER_UNREADABLE`. Nothing is thrown by the call. An error thrown inside `apply` is not caught.
 - **`askChecked`:** the first two steps alone, `{ ok: true, answer } | { ok: false, reason }`, for a step that asks several times and applies once.
 - **Not covered:** what is written; that stays the app's `apply`, since it is bound to the app's own types.
+
+`askForChanges` is the form for a change made of typed operations. The answer's operations are checked by an operation batch
+(below); if it refuses them, or the answer has the wrong shape, the model is asked once more with the reasons. `mode: 'propose'`
+stops at the preview (apply it later with `applyProposal`); `mode: 'apply'` makes all the changes or none and returns a line made
+by `describe` from the applied operations, never from what the model said. When the answer holds questions, nothing is changed and
+they come back for `createAskClarification(...).stageAndRespond`. The revision is taken before the call, so an edit made while the
+model works gives `stale`. An aborted `signal` throws `TurnAbortedError`, as `askModel` does. A failed call is not repeated.
 
 ## parts.ask_answers
 

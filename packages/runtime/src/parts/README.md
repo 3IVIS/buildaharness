@@ -47,6 +47,13 @@ const result = await askAndApply({
 - **`askChecked`:** the first two steps alone, `{ ok: true, answer } | { ok: false, reason }`, for a step that asks several times and applies once.
 - **Not covered:** what is written; that stays the app's `apply`, since it is bound to the app's own types.
 
+`askForChanges` is the form for a change made of typed operations. The answer's operations are checked by an operation batch
+(below); if it refuses them, or the answer has the wrong shape, the model is asked once more with the reasons. `mode: 'propose'`
+stops at the preview (apply it later with `applyProposal`); `mode: 'apply'` makes all the changes or none and returns a line made
+by `describe` from the applied operations, never from what the model said. When the answer holds questions, nothing is changed and
+they come back for `createAskClarification(...).stageAndRespond`. The revision is taken before the call, so an edit made while the
+model works gives `stale`. An aborted `signal` throws `TurnAbortedError`, as `askModel` does. A failed call is not repeated.
+
 ## Claim reconciliation
 
 `reconcileModelClaims({ markdown, sections, claims, modelClaims }, { editText, create, makeId? })` matches the claims a model found in a text with the stored ones: a sure match keeps its id (changed wording goes through `editText`, which resets what depended on the old wording); an unsure match keeps the claim and sets `needsRecheck`; a confirmed claim the model no longer finds is kept with `needsRecheck`; an unconfirmed one that is gone is dropped and reported in `removed`; the model never changes a confirmed claim's kind; a quote that is not in the text goes to `unanchored`; a quote overlapping one already taken is ignored; the section is the deepest one that holds the position. Result `{ claims, added, matched, flagged, removed, unanchored }`, claims in text order. Generic over the claim and section types (`StoredClaim`). `readModelClaims(raw, kinds, fallback)` reads the model's `{ claims: [{ quote, kind, matchesId, sure }] }` (undefined when it is not a list). `batchSections(sections, markdown, maxChars)` groups sections so one call stays within a size. `dropLinksToMissing(meta, type, liveIds)` takes out links that end at a record of that type that no longer exists. Pure; the question to the model is `askChecked`.

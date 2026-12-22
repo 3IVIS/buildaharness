@@ -452,10 +452,10 @@ export const writeParts = [
   }),
   part({
     id: 'parts.ask_and_apply',
-    description: 'Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app\'s answer type and result type: the prompt, the schema, the shape check and the step that writes are the app\'s; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call.',
+    description: 'Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app\'s answer type and result type: the prompt, the schema, the shape check and the step that writes are the app\'s; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. askForChanges asks for typed operations instead: an operation batch checks them, a refusal is sent back to the model once, then they are previewed or applied all or none, with a result line made from the applied operations; questions the model has are returned first, for the caller to stage.',
     kind: 'model',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['askAndApply', 'askChecked', 'ANSWER_UNREADABLE'], types: ['AskAndApply', 'AskAndApplyQuestion', 'AskChecked'] },
+    implementation: { import: RUNTIME, exports: ['askAndApply', 'askChecked', 'askForChanges', 'applyProposal', 'ANSWER_UNREADABLE', 'DEFAULT_RETRY_INSTRUCTION'], types: ['AskAndApply', 'AskAndApplyQuestion', 'AskChecked', 'AskForChanges', 'ChangeProposal', 'AppliedChange', 'ChangeAnswer', 'AskForChangesResult'] },
     operations: [
       {
         export: 'askAndApply',
@@ -472,11 +472,28 @@ export const writeParts = [
         output: anything,
       },
       { export: 'askChecked', description: 'The first two steps alone: the checked answer or the reason, for a step that asks several times and applies once.', input: obj({ callType: str, system: str, input: anything, schema: obj() }, ['callType', 'system', 'input', 'schema']), code: [code('read', 'The shape check.'), optional('client', 'The model client.', 'ILLMClient')], output: anything, returns: 'AskChecked' },
+      {
+        export: 'askForChanges',
+        description: 'Ask for operations, check them with the batch, send the reasons back once, then propose or apply them.',
+        input: obj({ callType: str, system: str, input: anything, schema: obj(), mode: oneOf('apply', 'propose'), label: str, confirmed: bool, retryInstruction: str }, ['callType', 'system', 'input', 'schema', 'mode', 'label']),
+        code: [
+          code('read', 'The shape check.'),
+          code('operations', 'The operations of an answer.'),
+          code('describe', 'The result line for the applied operations.'),
+          optional('questions', 'The questions of an answer; any means nothing is changed.'),
+          code('batch', 'Previews and applies (parts.operation_batch).', 'OperationBatch'),
+          optional('client', 'The model client.', 'ILLMClient'),
+          optional('signal', 'Aborting throws, and nothing is changed.'),
+        ],
+        output: obj({ status: oneOf('questions', 'proposed', 'applied', 'needs_confirmation', 'nothing', 'stale', 'over_ceiling', 'rejected', 'failed') }, ['status']),
+        returns: 'AskForChangesResult',
+      },
+      { export: 'applyProposal', description: 'Apply a proposed change the person accepted.', input: obj({ label: str, confirmed: bool }, ['label']), code: [code('batch', 'The batches.', 'OperationBatch'), code('proposal', 'What was proposed.', 'ChangeProposal'), code('describe', 'The result line.')], output: obj({ status: str }, ['status']), returns: 'AppliedChange' },
     ],
     ports: [port('client', 'ILLMClient', 'The model.', { nodePort: 'model' })],
-    modelCalls: '1',
+    modelCalls: '1 (askForChanges: up to 2)',
     failure: reports('A failed call, a reply with no JSON or an answer of the wrong shape is the app\'s failed result with a reason; the call never throws.', ['failed']),
-    limits: 'What is written stays the app\'s `apply`: it is bound to the app\'s own types. The prompt and the shape check are the app\'s.',
+    limits: 'What is written stays the app\'s `apply`: it is bound to the app\'s own types. The prompt and the shape check are the app\'s. askForChanges writes only through the batch; the reasons and the previous answer it sends back to the model may hold outside text from the items.',
     docs: note('Ask and apply'),
   }),
   part({
