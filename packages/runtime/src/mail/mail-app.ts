@@ -78,11 +78,22 @@ function moveKind(wb: MailWorkbench<unknown>): ActionKind<MovePlan, FilingMoveRe
 
 /** Passes the counts and steps of the workbench to the job while one action runs. Actions running together see each other's. */
 async function watched<T>(wb: MailWorkbench<unknown>, ctx: AppActionContext, work: () => Promise<T>): Promise<T> {
+  let answered = 0
+  let failed = 0
+  let lastError = ''
   const stop = wb.listen((e) => {
     if (e.kind === 'count') ctx.progress({ kind: 'count', label: e.label, done: e.done, total: e.total })
     else if (e.kind === 'step') ctx.note(e.text)
+    else if (e.kind === 'model_end') answered++
+    else if (e.kind === 'model_error') { failed++; lastError = e.error }
   })
-  try { return await work() } finally { stop() }
+  try {
+    const result = await work()
+    // Every task swallows a failed model call and carries on with what it has, so with no answer at all its result would read as "nothing found".
+    // Say that the model did not answer instead of returning that result.
+    if (failed > 0 && answered === 0) throw new Error(`The AI did not answer (${failed} call${failed === 1 ? '' : 's'} failed), so nothing was reviewed. This is not an empty result. ${lastError}`.trim())
+    return result
+  } finally { stop() }
 }
 
 export function workbenchActions<D>(wb: MailWorkbench<D>) {
