@@ -49823,6 +49823,213 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.tree_exchange",
+      "description": "A tree of items in and out of text files: a nested Markdown list with key and value lines read and written (refused with the line), CSV written with formula cells made harmless, JSON read with the line of what is wrong, parents from depths, and ids for imported items that collide with none.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "readMarkdownList",
+          "writeMarkdownList",
+          "treeFromDepths",
+          "freshIds",
+          "writeCsv",
+          "readJsonText"
+        ],
+        "types": [
+          "ListField",
+          "ListEntry",
+          "MarkdownList",
+          "MarkdownListKeys",
+          "MarkdownListRefusal",
+          "MarkdownListRead",
+          "JsonTextRead"
+        ]
+      },
+      "operations": [
+        {
+          "export": "readMarkdownList",
+          "description": "The heading, header lines and items of a nested list, or the line that cannot be read.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "keys",
+              "description": "The keys allowed above and under items, and the key other lines are kept under.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "MarkdownListRead"
+        },
+        {
+          "export": "writeMarkdownList",
+          "description": "The list as Markdown that reads back to the same list.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The heading, header fields and entries.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "treeFromDepths",
+          "description": "The parent and order of each item from the depths of a list.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "depths": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "depths",
+              "ids"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "freshIds",
+          "description": "An id for every imported id: itself when free, else a new one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "wanted": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "taken": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "wanted",
+              "taken"
+            ]
+          },
+          "code": [
+            {
+              "name": "next",
+              "description": "A new id, given the ids in use.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "writeCsv",
+          "description": "Columns and rows as CSV, safe to open in a spreadsheet.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {}
+                }
+              }
+            },
+            "required": [
+              "columns",
+              "rows"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "readJsonText",
+          "description": "The value of a JSON text, or the line where it stops being JSON.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "JsonTextRead"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Reads lists, not headings (see markdown_outline). The text read is outside data, returned only as strings; the app checks the values. CSV is written, not read.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tree exchange"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.turn_context",
       "description": "Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app's context sources for a turn are joined into one.",
       "kind": "code",

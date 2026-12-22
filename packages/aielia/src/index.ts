@@ -326,6 +326,8 @@ export { WORKPLAN_VERSION, WORKPLAN_DEPENDENCY, WorkplanSchema, WorkplanTaskSche
 export type { Workplan, WorkplanTask, WorkplanLink, WorkplanIssue, WorkplanStatus } from './planner/model.js'
 export { WorkplanOperationSchema, workplanRules, workplanItems, workplanFromItems, applyWorkplanOperations, previewWorkplanChange, workplanStatuses, workplanView, PREVIEW_TASK_LIMIT } from './planner/operations.js'
 export type { WorkplanOperation, WorkplanAuthor, WorkplanHeader, WorkplanItem, WorkplanApplyResult, PreviewReason, WorkplanPreview, WorkplanCheck, WorkplanFinding, WorkplanView } from './planner/operations.js'
+export { exportWorkplanMarkdown, exportWorkplanJson, exportWorkplanCsv, importWorkplan, appendWorkplan } from './planner/exchange.js'
+export type { WorkplanImportResult } from './planner/exchange.js'
 export { planStoreFor } from './planner/plan-store.js'
 export type { PlanBundle, PlanRef, WorkplanSnapshot, PlanStore } from './planner/plan-store.js'
 export { createPlanStoreService, PLAN_UNDO_LIMIT } from './planner/plan-service.js'

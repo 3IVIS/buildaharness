@@ -4,7 +4,9 @@
 // assistant's own. Pure: no node:* and no DOM imports.
 import { adapterLogStore, addSnapshot, canonicalJson, createChangeLog, frozenCopy, nextNumberedId, restoreVersion, writeInTurn } from '@buildaharness/runtime'
 import type { ChangeLog, MemoryAdapter, RetentionRule, UndoOutcome } from '@buildaharness/runtime'
+import { appendWorkplan, importWorkplan } from './exchange.js'
 import { createWorkplan, readWorkplan } from './model.js'
+import type { WorkplanImportResult } from './exchange.js'
 import type { Workplan } from './model.js'
 import { applyWorkplanOperations, workplanFromItems, workplanItems } from './operations.js'
 import type { WorkplanAuthor, WorkplanItem } from './operations.js'
@@ -128,6 +130,29 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
         await store.save(id, { plan, snapshots: [], redo: [] })
         return plan
       })
+    },
+
+    /** A file's text as a new stored plan; a refused file stores nothing. */
+    importNew(text: string, format: 'markdown' | 'json'): Promise<WorkplanImportResult> {
+      return writeInTurn(store, '#create', async () => {
+        const id = nextNumberedId((await store.list()).map((r) => r.id), (n) => `p${n}`)
+        const read = importWorkplan(text, format, id)
+        if (!read.ok) return read
+        await logFor(id).records.clear()
+        await store.save(id, { plan: sorted(plain(read.plan)), snapshots: [], redo: [] })
+        return read
+      })
+    },
+
+    /** A file's tasks added to a plan, as one undo step. */
+    importInto(planId: string, text: string, format: 'markdown' | 'json'): Promise<PlanChangeResult> {
+      return inTurn(planId, () =>
+        change(planId, 'import', (plan) => {
+          const read = importWorkplan(text, format, planId)
+          if (!read.ok) return refused(read.line === undefined ? read.reason : `line ${read.line}: ${read.reason}`)
+          return { ok: true, plan: sorted({ ...appendWorkplan(plan, read.plan), revision: plan.revision + 1 }) }
+        }),
+      )
     },
 
     /** Removes the plan, its versions and its change log. */
