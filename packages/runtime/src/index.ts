@@ -126,6 +126,7 @@ export type { WorkspaceToolsContext, StageAction, FileToolResult, ShellToolResul
 export { explainShellOutput, recentTranscriptHistory, SYNTHESIS_HISTORY_MESSAGES } from './parts/shell-output-reply'
 export type { ShellReplyPorts, ShellReplyContext } from './parts/shell-output-reply'
 export { createChangeLog, adapterLogStore, undoKind } from './parts/change-log'
+export { canonicalJson } from './parts/canonical'
 export { createOperationBatch } from './parts/operation-batch'
 export type { BatchSnapshot, BatchReader, BatchDraft, OperationRules, BatchReason, BatchPreview, BatchResult, OperationBatch } from './parts/operation-batch'
 export { fileLogStore } from './parts/change-log-files'

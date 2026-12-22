@@ -6017,7 +6017,8 @@
           "adapterLogStore",
           "fileLogStore",
           "chatUndoCodec",
-          "undoKind"
+          "undoKind",
+          "canonicalJson"
         ],
         "types": [
           "Subject",
@@ -6529,6 +6530,20 @@
             }
           },
           "returns": "LogRecord"
+        },
+        {
+          "export": "canonicalJson",
+          "description": "Sorted-key JSON, so equal values give equal text, for example to compare two states of an item. Throws on a value JSON would change.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {}
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": []
         },
         {
           "export": "adapterLogStore",

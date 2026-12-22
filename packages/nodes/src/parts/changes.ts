@@ -101,7 +101,7 @@ export const changeParts = [
     description: 'Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['createChangeLog', 'adapterLogStore', 'fileLogStore', 'chatUndoCodec', 'undoKind'], types: ['Subject', 'ChangeEntry', 'LogRecord', 'ChangeLogStore', 'ChangeLog', 'ChangePreview', 'ChangeResult', 'UndoPreview', 'UndoOutcome', 'UndoRefusal', 'FileLogOptions', 'ChatUndoCodecOptions'] },
+    implementation: { import: RUNTIME, exports: ['createChangeLog', 'adapterLogStore', 'fileLogStore', 'chatUndoCodec', 'undoKind', 'canonicalJson'], types: ['Subject', 'ChangeEntry', 'LogRecord', 'ChangeLogStore', 'ChangeLog', 'ChangePreview', 'ChangeResult', 'UndoPreview', 'UndoOutcome', 'UndoRefusal', 'FileLogOptions', 'ChatUndoCodecOptions'] },
     operations: [
       { export: 'createChangeLog', description: 'The log of one kind of thing.', input: obj({ kind: str, ceiling: num }, ['kind']), code: [code('subject', 'Reads, writes and compares an item.', 'Subject'), code('store', 'Keeps the log.', 'ChangeLogStore'), optional('now', 'Clock.'), optional('newId', 'Id maker.')], returns: 'ChangeLog' },
       { export: 'createChangeLog', method: 'preview', description: 'What would change.', input: obj({ wanted: list(obj({ id: str, locator: anything })) }, ['wanted']), code: [code('next', 'On each wanted item: its new state, null to remove it.')], output: obj({ rows: list(obj()), unchanged: list(str), missing: list(str), overCeiling: bool, needsConfirmation: bool }), returns: 'ChangePreview' },
@@ -111,6 +111,7 @@ export const changeParts = [
       { export: 'createChangeLog', method: 'undo', description: 'Restore.', input: actionArg, code: [], output: obj({ restored: list(str), conflicts, refused }), returns: 'UndoOutcome' },
       { export: 'createChangeLog', method: 'list', description: 'Records, newest first.', input: obj(), code: [], output: list(logRecord) },
       { export: 'createChangeLog', method: 'latestUndoable', description: 'The newest record that can be undone.', input: obj(), code: [], output: logRecord, returns: 'LogRecord' },
+      { export: 'canonicalJson', description: 'Sorted-key JSON, so equal values give equal text, for example to compare two states of an item. Throws on a value JSON would change.', input: obj({ value: anything }, ['value']), code: [] },
       { export: 'adapterLogStore', description: 'The log over a memory adapter.', input: obj({ prefix: str, retain: num }, ['prefix', 'retain']), code: [code('adapter', 'Storage.', 'MemoryAdapter')], returns: 'ChangeLogStore' },
       { export: 'fileLogStore', description: 'The log as one JSON file per record, newest kept; encode and decode give it another shape.', input: obj({ dir: str, retain: num }, ['dir', 'retain']), code: [code('fs', 'Files.', 'FsBackend'), optional('decode', 'Reads a stored value as a record.'), optional('encode', 'The value written for a record.')], returns: 'ChangeLogStore' },
       { export: 'chatUndoCodec', description: 'The decode and encode pair for Chat\'s `.undo-log` entries, byte for byte. Not yet used by an app.', input: obj({ formatVersion: num }), code: [], output: obj() },

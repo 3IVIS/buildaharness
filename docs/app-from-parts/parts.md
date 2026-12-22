@@ -1102,7 +1102,7 @@ One turn of chat-held state: what a message adds (comments, decisions, correctio
 
 Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since.
 
-- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `fileLogStore`, `chatUndoCodec`, `undoKind`
+- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `fileLogStore`, `chatUndoCodec`, `undoKind`, `canonicalJson`
 - **Types:** `Subject`, `ChangeEntry`, `LogRecord`, `ChangeLogStore`, `ChangeLog`, `ChangePreview`, `ChangeResult`, `UndoPreview`, `UndoOutcome`, `UndoRefusal`, `FileLogOptions`, `ChatUndoCodecOptions`
 - **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the subject; the log, which holds their prior content
 - **Ports it needs:** `subject` (Subject, required): What an item is; parts.file_changes has one for text files.; `store` (ChangeLogStore, required): Keeps the log.; `adapter` (MemoryAdapter, optional): For adapterLogStore.; `fs` (FsBackend, optional): For fileLogStore.
@@ -1120,6 +1120,7 @@ Makes a change, logs it first, and undoes it. Undo never overwrites an item that
 | `createChangeLog` | Restore. | actionId: string | restored?: array<string>, conflicts?: array<object>, refused?: "not_found" \| "already_undone" \| "in_progress" \| "unsettled" |
 | `createChangeLog` | Records, newest first. |  | array |
 | `createChangeLog` | The newest record that can be undone. |  | actionId?: string, kind?: string, label?: string, at?: string, status?: string, entries?: array<object>, notUndoable?: array<object> |
+| `canonicalJson` | Sorted-key JSON, so equal values give equal text, for example to compare two states of an item. Throws on a value JSON would change. | value: any |  |
 | `adapterLogStore` | The log over a memory adapter. | prefix: string, retain: number | ChangeLogStore |
 | `fileLogStore` | The log as one JSON file per record, newest kept; encode and decode give it another shape. | dir: string, retain: number | ChangeLogStore |
 | `chatUndoCodec` | The decode and encode pair for Chat's `.undo-log` entries, byte for byte. Not yet used by an app. | formatVersion?: number |  |
