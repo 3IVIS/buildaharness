@@ -4,6 +4,7 @@
 // of the calls, what each branch says and what is undone first are decided here. Methods in the port types are bivariant on purpose, so a service
 // with wider parameter types fits.
 import { TurnAbortedError } from '../stop'
+import { chatModeOf, routeChatMode, type ChatOutcome } from './chat-mode'
 import type { Job, JobContext, JobEvent, JobRunner } from './job'
 import {
   articleNameFromFile, chatWorkKind, chatWorkLabel, draftResultText, editResultText, emptyFileLine, filesAddedText, jobEndLines, lastOwnMessageIndex,
@@ -166,6 +167,10 @@ export interface ChatTurnState {
 
 export interface ChatTurnInput { override?: string; mode?: 'answer' | 'suggest' | 'edit' | 'auto'; base?: ChatTurnState['chat']; textNow?: string; nameOpen: string; nameClose: string }
 
+/** Write stores Change as `edit`. */
+const WRITE_MODE_VALUES = { change: 'edit' } as const
+const OUTCOME_OF_INTENT: Record<WriterReading['intent'], ChatOutcome> = { edit: 'apply', rewrite: 'draft', suggest: 'propose', check: 'review', verify: 'review', answer: 'answer' }
+
 /** One chat message, the same path whether typed or composed by the Adjust control. `mode` overrides the chat's mode for this message. */
 export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutcome<C>, E extends EditOutcome<C>, O extends EditOutcome<C>, ST extends string, C>(
   p: ChatTurnPorts<B, D, E, O, ST, C>,
@@ -190,25 +195,36 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
   // The conversation as it stood before this message (a resend passes it without the message it replaces).
   const before = i.base ?? s.chat
   const { history, lastReply } = modelConversation(before, i.nameOpen, i.nameClose) as { history: ChatHistory; lastReply: string | undefined }
-  if (asked === 'auto') {
-    // The model reads the message (and what Aielia last said) to tell an edit from a question; a failure counts as a question.
-    let read: WriterReading | undefined
-    await p.chatRun('Reading your message', async (step) => { read = await services.intent(text, { articleHasText: !!(activeId && draft.trim()), lastReply }, { signal: step.signal }) }, 'other', false)
-    if (!read) return
-    const reading: WriterReading = read
-    // A request to check the whole article's claims is the check itself, not a talk about it.
-    if (reading.intent === 'check') { void p.flushDraft().then(() => p.checkFromChat(false)); return }
+  // In Auto the model reads the message (and what Aielia last said) to tell an edit from a question; a forced mode makes no call.
+  const route = await routeChatMode<WriterReading>({
+    mode: chatModeOf(asked, WRITE_MODE_VALUES) ?? 'answer',
+    read: async () => {
+      let read: WriterReading | undefined
+      await p.chatRun('Reading your message', async (step) => { read = await services.intent(text, { articleHasText: !!(activeId && draft.trim()), lastReply }, { signal: step.signal }) }, 'other', false)
+      // No reading at all means the job was stopped or failed (the reader itself answers `answer` when the model fails): the message goes nowhere.
+      return read ?? null
+    },
+    outcomeOf: (r) => OUTCOME_OF_INTENT[r.intent],
+  })
+  if (!route) return
+  const { outcome, reading } = route
+  if (outcome === 'review') {
     // A request to look for sources on the web for the claims is the menu's search-and-verify.
-    if (reading.intent === 'verify') {
+    if (reading?.intent === 'verify') {
       if (!services.canSearch) { p.sayInChat(NO_BEARING_MESSAGE); return }
       void p.flushDraft().then(() => p.verifyFromChat(false, null))
       return
     }
-    rewriting = reading.intent === 'rewrite'
+    // A request to check the whole article's claims is the check itself, not a talk about it.
+    void p.flushDraft().then(() => p.checkFromChat(false))
+    return
+  }
+  rewriting = outcome === 'draft'
+  how = outcome === 'apply' || outcome === 'draft' ? 'edit' : outcome === 'propose' ? 'suggest' : 'answer'
+  if (reading) {
     scope = reading.scope
-    how = reading.intent === 'rewrite' ? 'edit' : reading.intent
     links = how === 'answer' ? [] : reading.links
-  } else how = asked
+  }
   const wantEdits = how === 'suggest'
   let ask = text
   let refNote = ''

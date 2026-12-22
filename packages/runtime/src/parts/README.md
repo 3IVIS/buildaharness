@@ -182,6 +182,20 @@ await batch.undo(result.record.actionId)                     // the whole batch,
 A change made to any item between preview and apply makes the batch `stale`. If a write fails, what was written is undone. This is
 not a storage transaction: a process that ends mid write leaves a log record to undo by hand.
 
+## Chat modes
+
+`routeChatMode({ mode, read, outcomeOf })` says where one message goes under the modes Auto, Just answer, Suggest and Change: `apply`,
+`propose`, `draft`, `review` or `answer`. `read` (the app's model call, with its own prompt and intent values) runs in Auto only.
+
+```ts
+const route = await routeChatMode({ mode, read: () => readWish(message), outcomeOf: (r) => OUTCOME[r.wish] })   // null = stopped
+const box = chatModeBox({ auto: 'Decide for me', answer: 'Only talk', change: 'Change the bed' }, hints)
+```
+
+A forced mode makes no reading call, Just answer changes nothing, and a failed or unclear reading is `answer`. A `read` that returns
+`null` (the person stopped) routes nowhere, and a thrown stop passes through. `chatModeBox` gives a mode box its options from the
+app's wording; an app with its own stored value for a mode passes it (`{ change: 'edit' }`) and reads it back with `chatModeOf`.
+
 ## Documents of a folder
 
 ```ts

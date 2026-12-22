@@ -535,6 +535,8 @@ export {
   unreadableFileLine, emptyFileLine, unsupportedFileLine, filesAddedText, folderFileNotice, sourceReadNotice, sourcePlacedNotice, articleNameFromFile, exportFileName, titleBase, busyTitle, doneTitle,
 } from './parts/write-job-wording'
 export type { JobEndInput, JobSpendSnapshot, ChatHow, ChatScope, EditPart } from './parts/write-job-wording'
+export { CHAT_MODES, chatModeOf, chatModeBox, routeChatMode } from './parts/chat-mode'
+export type { ChatModeId, ChatOutcome, ChatModeValues, ChatModeBox, ChatRoute, ChatRouteRequest } from './parts/chat-mode'
 export { runWriteJob, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork } from './parts/write-chat-turn'
 export type { JobTrace, RunJobPorts, TurnStep, TurnLine, TurnBundle, ChatDraftOutcome, EditOutcome, ChatHistory, WriterReading, ChatTurnService, ChatTurnModels, ChatTurnPorts, ChatTurnState, ChatTurnInput, ResendLine, ResendPorts, RepoCheckPorts, DropPorts, ImportPorts } from './parts/write-chat-turn'
 export { explanationCommand, projectCommand, emailCommand, undoActionCommand, answerChatCommand, mountChatApp } from './parts/command-outcome'

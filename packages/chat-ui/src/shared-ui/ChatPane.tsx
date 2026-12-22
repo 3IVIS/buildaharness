@@ -1,3 +1,4 @@
+import type { ChatModeBox as ModeOptions } from '@buildaharness/runtime'
 import { ModelPicker } from './ModelPicker'
 import { PRIVACY_URL, TERMS_URL } from '@buildaharness/aielia'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -64,11 +65,12 @@ export interface ChatLine<U = unknown> {
   undo?: U
 }
 
+/** The mode box: its options and hints come from the chat mode part (`chatModeBox`); the choice is the host's. */
 export interface ChatModeBox {
   value: string
-  options: readonly { value: string; label: string }[]
+  options: ModeOptions['options']
   /** What hovering the box says, by mode. */
-  hints?: Readonly<Record<string, string>>
+  hints?: ModeOptions['hints']
   onChange: (value: string) => void
 }
 

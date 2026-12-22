@@ -38,6 +38,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.chat_app_state`](#partschat_app_state) | code / helper | The state decisions of a chat screen: the live turn as a reducer (start, progress, token, tool step, end), which entries an undo removes, how an approval or plan card is marked resolved, what a typed message does (ignore, ask for setup, steer a running turn, send), whether a saved setting waits for the running turn, what a declined request does, what to release when a turn ends, the entry a finished turn leaves (reply, stop marker, cards, escalation), the usage total and the order of the health checks. |
 | [`parts.chat_edit_flow`](#partschat_edit_flow) | model / wiring | The skeleton of a chat edit: the present text is saved as a version first, the model is asked (the listener hears asking), the answer is dropped when the person stopped the run, a failed answer ends with the app's failed result, else it is applied (applying, with a short note). |
 | [`parts.chat_history`](#partschat_history) | code / wiring | The conversation so far as the earlier messages of a model call that changes a document, so an instruction like "add the rest of those" can be followed: the newest turns, each clipped, runs by one side joined, the oldest dropped to fit, starting with the person and ending with the assistant. Put before the document so what stays the same from one request to the next stays at the start. |
+| [`parts.chat_mode`](#partschat_mode) | code / step | The chat modes Auto, Just answer, Suggest and Change, and where a message goes under each: apply, propose, draft, review or answer. In Auto the app's own reading of the message decides; a forced mode makes no reading call, and anything failed or unclear is an answer, which changes nothing. Also the options of a mode box, from the app's wording. |
 | [`parts.chat_session_actions`](#partschat_session_actions) | code / helper | The header and panel actions of a chat screen around the assistant, over ports: undo the last exchange (the notice clears itself after five seconds; the lines that go are the screen's), clear the conversation and reset what was derived from it, export the transcript when it has something in it, delete everything the browser keeps after a yes, open a panel as loading and then with data, and run one memory-panel action with a busy flag and a reload; what Send does with the composer's text (a command the screen answers, the setup prompt, a steering message while a turn runs, or a turn); and what a declined approval does (resume a staged action, or record the decline now or when the running turn ends). None does anything while the assistant is still starting. |
 | [`parts.chat_staged_actions`](#partschat_staged_actions) | code / helper | Actions a model proposes (write a file, run a command, send an email, undo) kept as files in Chat's record format until the person says yes in the conversation, then applied by id through the shared approve: stage, load, discard, sweep the abandoned (older than 24 hours), and apply, which leaves the record in place when the work throws and refuses an unknown id, another kind, an overlapping apply or a payload edited since staging. New records are version 1 bytes or the version 2 superset while the app's switch says so; both are always read. |
 | [`parts.chat_staged_apply`](#partschat_staged_apply) | code / helper | Carries out one staged action after a yes: a write (path checked again, what was there recorded for undo, then written), a command (cwd checked, workspace snapshots before and after, an undo entry from the difference), an undo (restore and remove; never itself logged) and an email (the outgoing-text check repeated, then the injected transport). A failure to record the undo entry after the action landed is logged and never fails the action, so a second approval cannot repeat it. |
@@ -1220,6 +1221,37 @@ The conversation so far as the earlier messages of a model call that changes a d
 ### Usage note
 
 `chatHistoryMessages(turns)` makes the earlier messages of a model call from `ChatTurn { from: 'you' | 'aielia', text }`: the newest 12 turns, each cut to 2,000 characters, runs by one side joined, ending with the assistant (the person's newest message is the instruction, which the caller adds), the oldest dropped to stay within 8,000 characters and to start with the person. `CHAT_HISTORY_NOTE` is the sentence to add to the instructions of such a call.
+
+## parts.chat_mode
+
+The chat modes Auto, Just answer, Suggest and Change, and where a message goes under each: apply, propose, draft, review or answer. In Auto the app's own reading of the message decides; a forced mode makes no reading call, and anything failed or unclear is an answer, which changes nothing. Also the options of a mode box, from the app's wording.
+
+- **Import:** `@buildaharness/runtime`: `CHAT_MODES`, `chatModeOf`, `chatModeBox`, `routeChatMode`
+- **Types:** `ChatModeId`, `ChatOutcome`, `ChatModeValues`, `ChatModeBox`, `ChatRoute`, `ChatRouteRequest`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. A reading that fails or cannot be used is an answer; a stop passes through.
+- **Limits:** It does not read the message or make the change: the prompt, the intent values and what each outcome does are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `routeChatMode` | Where one message goes. | mode: "auto" \| "answer" \| "suggest" \| "change" | outcome: "apply" \| "propose" \| "draft" \| "review" \| "answer", reading?: any |
+| `chatModeBox` | The options and hints of a mode box. | labels: object, hints?: object, values?: object | options?: array<object>, hints?: object |
+| `chatModeOf` | The mode a stored value stands for. | value: string, values?: object | string |
+
+### Usage note
+
+`routeChatMode({ mode, read, outcomeOf })` says where one message goes under the modes Auto, Just answer, Suggest and Change: `apply`,
+`propose`, `draft`, `review` or `answer`. `read` (the app's model call, with its own prompt and intent values) runs in Auto only.
+
+```ts
+const route = await routeChatMode({ mode, read: () => readWish(message), outcomeOf: (r) => OUTCOME[r.wish] })   // null = stopped
+const box = chatModeBox({ auto: 'Decide for me', answer: 'Only talk', change: 'Change the bed' }, hints)
+```
+
+A forced mode makes no reading call, Just answer changes nothing, and a failed or unclear reading is `answer`. A `read` that returns
+`null` (the person stopped) routes nowhere, and a thrown stop passes through. `chatModeBox` gives a mode box its options from the
+app's wording; an app with its own stored value for a mode passes it (`{ change: 'edit' }`) and reads it back with `chatModeOf`.
 
 ## parts.chat_session_actions
 

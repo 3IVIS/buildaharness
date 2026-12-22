@@ -6941,6 +6941,186 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.chat_mode",
+      "description": "The chat modes Auto, Just answer, Suggest and Change, and where a message goes under each: apply, propose, draft, review or answer. In Auto the app's own reading of the message decides; a forced mode makes no reading call, and anything failed or unclear is an answer, which changes nothing. Also the options of a mode box, from the app's wording.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "CHAT_MODES",
+          "chatModeOf",
+          "chatModeBox",
+          "routeChatMode"
+        ],
+        "types": [
+          "ChatModeId",
+          "ChatOutcome",
+          "ChatModeValues",
+          "ChatModeBox",
+          "ChatRoute",
+          "ChatRouteRequest"
+        ]
+      },
+      "operations": [
+        {
+          "export": "routeChatMode",
+          "description": "Where one message goes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "answer",
+                  "suggest",
+                  "change"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "code": [
+            {
+              "name": "read",
+              "description": "Reads the message; called in Auto only. null means stopped.",
+              "required": true
+            },
+            {
+              "name": "outcomeOf",
+              "description": "What a reading leads to.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "apply",
+                  "propose",
+                  "draft",
+                  "review",
+                  "answer"
+                ]
+              },
+              "reading": {}
+            },
+            "required": [
+              "outcome"
+            ]
+          }
+        },
+        {
+          "export": "chatModeBox",
+          "description": "The options and hints of a mode box.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "labels": {
+                "type": "object",
+                "properties": {}
+              },
+              "hints": {
+                "type": "object",
+                "properties": {}
+              },
+              "values": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "labels"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "hints": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          }
+        },
+        {
+          "export": "chatModeOf",
+          "description": "The mode a stored value stands for.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "values": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "answer",
+              "suggest",
+              "change"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "A reading that fails or cannot be used is an answer; a stop passes through.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It does not read the message or make the change: the prompt, the intent values and what each outcome does are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Chat modes"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "irreversible",
         "network": [],
         "storage": [
