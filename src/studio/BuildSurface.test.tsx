@@ -4,8 +4,9 @@ import { inOrder, scriptedModel } from '@buildaharness/runtime/testkit'
 import { BuildSurface, exampleDesign } from './BuildSurface'
 import { toyDesign } from './run-fixture'
 import { DESIGN_HANDOFF_KEY } from './handoff'
+import { studioKey } from './session-key'
 
-afterEach(() => { cleanup(); sessionStorage.clear() })
+afterEach(() => { cleanup(); sessionStorage.clear(); studioKey.clear() })
 
 const ask = (text: string) => {
   fireEvent.change(screen.getByLabelText('What should it do?'), { target: { value: text } })
@@ -32,6 +33,15 @@ describe('Describe an app', () => {
     expect(JSON.parse(sessionStorage.getItem(DESIGN_HANDOFF_KEY)!).identity.id).toBe((toyDesign() as { identity: { id: string } }).identity.id)
   })
 
+  it('does not draw a second picture of the app: the draft is said in words, and drawn on the canvas once it is opened', async () => {
+    const { container } = render(<BuildSurface makeClient={() => scriptedModel(inOrder([JSON.stringify(toyDesign())]))} />)
+    ask('sort my documents')
+    await waitFor(() => expect(screen.getByLabelText('Proposed design')).toBeTruthy(), { timeout: 5000 })
+    expect(container.querySelector('.map-box')).toBeNull()
+    expect(screen.queryByLabelText('The draft as a map')).toBeNull()
+    expect(screen.getByText(/Open in the design view/, { selector: 'p' })).toBeTruthy()
+  })
+
   it('lists what the model left out next to the proposal', async () => {
     render(<BuildSurface makeClient={() => scriptedModel(inOrder([JSON.stringify({ design: toyDesign(), leftOut: ['Writing a file for each note'] })]))} />)
     ask('sort my documents')
@@ -52,10 +62,10 @@ describe('Describe an app', () => {
     render(<BuildSurface />)
     fireEvent.change(screen.getByLabelText('What should it do?'), { target: { value: 'x' } })
     expect((screen.getByRole('button', { name: 'Draft a design' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-secret-abc' } })
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-ant-secret-abc-0123456789' } })
     fireEvent.click(screen.getByRole('button', { name: 'Use for this tab' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Forget the key' })).toBeTruthy())
-    expect(document.body.innerHTML).not.toContain('sk-secret-abc')
+    expect(document.body.innerHTML).not.toContain('sk-ant-secret-abc-0123456789')
   })
 
   it('shows what a safety level changes, and does not offer the opt-in level until it is chosen knowingly', async () => {

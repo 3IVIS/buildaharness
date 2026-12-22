@@ -7,6 +7,8 @@ bah inspect <project>   what the project is, what it asks first, where it can ru
 bah pack <folder> [--out file.bah]   one .bah file from a project folder
 bah unpack <file.bah> <folder>      a project folder from a .bah file (new or empty folder; nothing is overwritten)
 bah compare <before> <after>   the first project's cases against both versions: which cases a change breaks or fixes (exact: the model is scripted)
+bah measure <project> [--runs n] [--max-cost usd] [--case name] [--backend b] [--model id]   the cases with a real model, n times each: how often its decisions match the recorded ones and each other, with intervals and cost
+bah update [--dry-run]   replace a standalone bah with the latest release (checked against its published sha256 first)
 bah gateway mcp --policy <file> -- <server command>   the same gateway in front of an MCP server (stdio)
 bah gateway --policy <file>   a local gateway an existing agent asks before each tool call (policy, approval, spending cap, audit); see docs/platform/gateway.md
 bah test <project>      run the project's cases with a pretend model: no key, no network, nothing kept.

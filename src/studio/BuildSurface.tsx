@@ -4,12 +4,15 @@
  * says so; nothing is applied or run by itself. The key is held for the tab only and goes to the provider the person chose, and
  * nowhere else. Each proposal is up to three model calls on the person's key.
  */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { createModelClient, type ILLMClient } from '@buildaharness/runtime'
-import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { appManifest, describeSafetyLevel, DEFAULT_SAFETY_LEVEL, planSafetyLevel, plainSummary, proposeDesign, SAFETY_LEVEL_IDS, type ArchitectResult, type SafetyLevel } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
 import { handOffDesign } from './handoff'
+import { KeyEntry } from './KeyEntry'
+import { ProviderGuide } from './ProviderGuide'
+import { studioKey, useStudioKeyHeld, useStudioProvider } from './session-key'
+import { explainModelFailure } from './model-failure'
 import { shippedTemplates } from './templates'
 
 /** A small shipped design shown to the model as the shape to follow. A real model asked without one rarely gets the format right (checked live, 2026-12-18). */
@@ -18,15 +21,15 @@ export const exampleDesign = (): unknown => {
   return (all.find((t) => t.id === 'note-check') ?? all[0])?.project?.design
 }
 
+/** The parts catalogue, reduced to what the map needs to describe a step. */
+
 export const BACKENDS = ['anthropic', 'openai', 'openrouter', 'deepseek'] as const
 export type Backend = (typeof BACKENDS)[number]
 
 export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, key: string) => ILLMClient }) {
-  const keys = useMemo(() => createSessionKeyHolder(), [])
   const [request, setRequest] = useState('')
-  const [backend, setBackend] = useState<Backend>('anthropic')
-  const [key, setKey] = useState('')
-  const [held, setHeld] = useState(false)
+  const [backend, setBackend] = useStudioProvider()
+  const held = useStudioKeyHeld()
   const [working, setWorking] = useState(false)
   const [result, setResult] = useState<ArchitectResult | undefined>()
   const [problem, setProblem] = useState<string | undefined>()
@@ -34,14 +37,14 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
   const [riskOk, setRiskOk] = useState(false)
 
   const propose = (): void => {
-    const apiKey = keys.get()
+    const apiKey = studioKey.get()
     if (!apiKey && !makeClient) return setProblem('Add your key first.')
     setWorking(true)
     setProblem(undefined)
     setResult(undefined)
     const client = makeClient ? makeClient(backend, apiKey ?? '') : createModelClient({ backend, apiKey, proxyUrl: '', authToken: '' }, { claudeCli: () => undefined })
     proposeDesign({ request, client, catalogue: partsFile as never, example: exampleDesign() })
-      .then(setResult, (e: unknown) => setProblem(`The model could not be reached: ${e instanceof Error ? e.message : String(e)}`))
+      .then(setResult, (e: unknown) => setProblem(explainModelFailure(e)))
       .finally(() => setWorking(false))
   }
 
@@ -49,16 +52,14 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
   const described = describeSafetyLevel(level)
   const summary = result?.ok ? plainSummary(appManifest(result.design, partsFile as never)) : undefined
   return (
-    <main className="run" aria-label="Describe an app">
+    <section className="run" aria-label="Describe an app">
       <h1>Describe an app</h1>
       <p className="run-note">Say what you want in your own words. A model drafts a design, the design checker tests it, and you review it before anything is kept. It uses your key, for up to three model calls per draft, and it never runs or changes anything by itself.</p>
 
       <section aria-label="Model">
         <h2>Model</h2>
-        <label>Provider{' '}<select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
-        <label>Key{' '}<input type="password" autoComplete="off" value={key} placeholder={held ? 'held for this tab' : 'your API key'} onChange={(e) => setKey(e.target.value)} /></label>{' '}
-        <button className="btn" disabled={!key} onClick={() => { keys.set(key); setKey(''); setHeld(true) }}>Use for this tab</button>
-        {held && <button className="btn" onClick={() => { keys.clear(); setHeld(false) }}>Forget the key</button>}
+        <label>Provider{' '}<select value={backend} onChange={(e) => setBackend(e.target.value)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
+        <ProviderGuide backend={backend} /><KeyEntry backend={backend} held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
         <p className="run-note">The key stays in this tab until you close it. It is sent to the provider you chose and nowhere else.</p>
       </section>
 
@@ -80,6 +81,7 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
         <section aria-label="Proposed design">
           <h2>Proposed: {result.design.identity.name}</h2>
           <p className="run-note">It passed the design check{result.attempts > 1 ? ` after ${result.attempts} tries` : ' first time'}. Whether it is what you meant is for you to judge.</p>
+          <p className="run-note">Press “Open in the design view” to see it drawn on the canvas, where it can be changed.</p>
           {result.leftOut.length > 0 && <><h3>Left out, because the parts cannot do it</h3><ul>{result.leftOut.map((l) => <li key={l}>{l}</li>)}</ul></>}
           <h3>It can</h3><ul>{summary.canDo.map((l) => <li key={l}>{l}</li>)}</ul>
           {summary.asksFirst.length > 0 && <><h3>It asks you first</h3><ul>{summary.asksFirst.map((l) => <li key={l}>{l}</li>)}</ul></>}
@@ -93,6 +95,6 @@ export function BuildSurface({ makeClient }: { makeClient?: (backend: Backend, k
           <button className="btn" disabled={described.optIn && !riskOk} onClick={() => { if (handOffDesign(plan?.design ?? result.design)) window.location.hash = '#design' }}>Open in the design view to review and edit</button>
         </section>
       )}
-    </main>
+    </section>
   )
 }

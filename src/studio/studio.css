@@ -1,0 +1,348 @@
+/*
+ * The Studio's light theme: the tokens of buildaharness.com (assets/site-base.css) under one scope, `.studio`, so the flow canvas keeps its own
+ * dark look. The old dark tokens (--bg-base, --text-primary and the rest) are remapped inside the scope, so the views that still use them
+ * (the design view) take the light theme without being rewritten. Fonts are the self-hosted IBM Plex (public/fonts/fonts.css): no request
+ * leaves the page for a font.
+ */
+.studio {
+  --st-bg: oklch(.972 .008 270);
+  --st-bg2: oklch(.948 .012 270);
+  --st-paper: oklch(.985 .008 270);
+  --st-ink: oklch(.19 .024 270);
+  --st-ink2: oklch(.37 .02 270);
+  --st-ink3: oklch(.51 .018 270);
+  --st-line: oklch(.84 .014 270);
+  --st-accent: oklch(.46 .16 268);
+  --st-accent-ink: oklch(.36 .16 270);
+  --st-accent-tint: oklch(.94 .03 268);
+  --st-green: oklch(.38 .12 148);
+  --st-green-tint: oklch(.93 .04 148);
+  --st-red: oklch(.45 .12 22);
+  --st-red-tint: oklch(.95 .03 22);
+  --st-amber: oklch(.5 .14 75);
+  --st-amber-tint: oklch(.96 .04 80);
+  --st-radius: 8px;
+  --st-focus: 0 0 0 3px oklch(.46 .16 268 / .35);
+
+  /* the dark canvas tokens, remapped for what still uses them */
+  --bg-canvas: var(--st-bg);
+  --bg-base: var(--st-paper);
+  --bg-raised: var(--st-paper);
+  --bg-overlay: var(--st-bg2);
+  --bg-hover: oklch(.93 .012 270);
+  --bg-active: oklch(.9 .02 270);
+  --bg-selected: var(--st-accent-tint);
+  --border: var(--st-line);
+  --border-mid: var(--st-line);
+  --border-hi: var(--st-ink3);
+  --text-primary: var(--st-ink);
+  --text-secondary: var(--st-ink2);
+  --text-tertiary: var(--st-ink3);
+  --text-mono: var(--st-ink2);
+  --blue: var(--st-accent);
+  --green: var(--st-green);
+  --hint: var(--st-ink3);
+  --border-blue: var(--st-accent);
+
+  min-height: 100vh;
+  background: var(--st-bg);
+  color: var(--st-ink);
+  font-family: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.studio *, .studio *::before, .studio *::after { box-sizing: border-box; }
+
+/* ── Navigation ── */
+
+.studio a:focus-visible, .studio button:focus-visible, .studio input:focus-visible, .studio select:focus-visible, .studio textarea:focus-visible, .studio summary:focus-visible {
+  outline: none; box-shadow: var(--st-focus); border-radius: 6px;
+}
+
+/* ── Page ── */
+.studio-main { max-width: 980px; margin: 0 auto; padding: 32px 24px 80px; }
+.studio-main .run, .studio-main main { max-width: none; min-height: 0; padding: 0; margin: 0; background: transparent; color: inherit; }
+.studio h1 { font-size: 30px; font-weight: 400; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 8px; color: var(--st-ink); }
+.studio h2 { font-size: 20px; font-weight: 500; line-height: 1.3; margin: 32px 0 8px; color: var(--st-ink); }
+.studio h3 { font-size: 15px; font-weight: 600; margin: 20px 0 6px; color: var(--st-ink); }
+.studio p { margin: 8px 0; max-width: 68ch; }
+.studio a { color: var(--st-accent-ink); }
+.studio small { color: var(--st-ink3); font-size: 13px; }
+.studio code, .studio pre { font-family: 'IBM Plex Mono', 'Fira Code', ui-monospace, monospace; font-size: 13px; }
+.studio pre { background: var(--st-bg2); border: 1px solid var(--st-line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; }
+.studio ul, .studio ol { padding-left: 22px; margin: 6px 0; }
+.studio li { margin: 3px 0; }
+.studio .ds-list { list-style: none; padding: 0; }
+.studio .ds-list li { padding: 10px 0; border-bottom: 1px solid var(--st-line); }
+.studio .ds-muted, .studio .run-note { color: var(--st-ink2); font-size: 15px; }
+.studio .eyebrow { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--st-ink3); margin: 0 0 6px; }
+.studio .lead { font-size: 18px; color: var(--st-ink2); max-width: 60ch; }
+
+/* ── Buttons and fields ── */
+.studio .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; padding: 8px 16px;
+  background: var(--st-ink); color: #fff; border: 1px solid var(--st-ink); border-radius: 4px;
+  font: inherit; font-weight: 500; font-size: 15px; line-height: 1.2; cursor: pointer; text-decoration: none;
+  transform: none;
+}
+.studio .btn:hover { background: oklch(.28 .03 270); }
+.studio .btn:active { transform: none; background: oklch(.15 .02 270); }
+.studio .btn:disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
+.studio .btn--secondary, .studio .btn.secondary { background: var(--st-paper); color: var(--st-ink); border-color: var(--st-line); }
+.studio .btn--secondary:hover, .studio .btn.secondary:hover { background: var(--st-bg2); }
+.studio .btn--quiet { background: transparent; color: var(--st-accent-ink); border-color: transparent; padding-left: 8px; padding-right: 8px; }
+.studio .btn--quiet:hover { background: var(--st-accent-tint); }
+.studio .btn--danger { background: var(--st-paper); color: var(--st-red); border-color: var(--st-red); }
+.studio .btn--danger:hover { background: var(--st-red-tint); }
+.studio input[type=text], .studio input[type=password], .studio input[type=url], .studio input[type=number], .studio input:not([type]), .studio select, .studio textarea {
+  font: inherit; font-size: 15px; color: var(--st-ink);
+  background: var(--st-paper); border: 1px solid var(--st-line); border-radius: 6px;
+  padding: 8px 10px; min-height: 40px; max-width: 100%;
+}
+.studio textarea { width: 100%; min-height: 110px; line-height: 1.5; }
+.studio input:focus, .studio select:focus, .studio textarea:focus { border-color: var(--st-accent); }
+.studio label { display: inline-flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 500; color: var(--st-ink2); margin: 6px 14px 6px 0; }
+.studio label input[type=checkbox], .studio label input[type=radio] { margin-right: 6px; }
+.studio label:has(input[type=checkbox]), .studio label:has(input[type=radio]) { flex-direction: row; align-items: center; font-weight: 400; color: var(--st-ink); }
+
+/* ── Cards ── */
+.studio .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin: 20px 0; }
+.studio .card {
+  display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+  background: var(--st-paper); border: 1px solid var(--st-line); border-radius: 10px; padding: 20px;
+}
+.studio .card h2, .studio .card h3, .studio .card .card__title { margin: 0; font-size: 19px; font-weight: 500; color: var(--st-ink); }
+.studio .card p { margin: 0 0 8px; color: var(--st-ink2); font-size: 15px; }
+.studio .card p.card__title { color: var(--st-ink); font-size: 19px; margin: 0; }
+.studio .card .btn { margin-top: auto; }
+.studio .card--current { border-color: var(--st-accent); box-shadow: 0 0 0 1px var(--st-accent); }
+
+/* ── Status: say it in words, with a colour as well ── */
+.studio [role=alert] { background: var(--st-red-tint); color: var(--st-red); border: 1px solid oklch(.8 .06 22); border-radius: 6px; padding: 10px 14px; }
+.studio [role=status] { background: var(--st-accent-tint); color: var(--st-accent-ink); border-radius: 6px; padding: 8px 14px; }
+.studio .run-bad { color: var(--st-red); }
+.studio .run-warn { color: var(--st-amber); }
+.studio .chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--st-bg2); color: var(--st-ink2); }
+.studio .chip--ok { background: var(--st-green-tint); color: var(--st-green); }
+.studio .chip--warn { background: var(--st-amber-tint); color: var(--st-amber); }
+
+/* ── Folded sections ── */
+.studio details { border: 1px solid var(--st-line); border-radius: var(--st-radius); background: var(--st-paper); margin: 12px 0; }
+.studio details > summary { cursor: pointer; padding: 12px 16px; font-weight: 500; list-style: none; }
+.studio details > summary::-webkit-details-marker { display: none; }
+.studio details > summary::before { content: '▸'; display: inline-block; width: 1.2em; color: var(--st-ink3); }
+.studio details[open] > summary::before { content: '▾'; }
+.studio details > :not(summary) { padding: 0 16px 14px; }
+
+@media (max-width: 640px) {
+  .studio-main { padding: 20px 16px 60px; }
+  
+  .studio h1 { font-size: 26px; }
+}
+
+/* ── Under Design: the form, the canvas, the comparison ── */
+
+/* ── The canvas page: the whole window, with a bar and a note above the editor ── */
+.studio-main--wide { max-width: none; padding: 0; }
+.canvas-studio { display: flex; flex-direction: column; height: calc(100vh - 100px); min-height: 480px; }
+.canvas-studio__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; background: var(--st-paper); border-bottom: 1px solid var(--st-line); }
+.canvas-studio__bar .btn { min-height: 34px; padding: 4px 12px; font-size: 14px; }
+.canvas-studio__name { min-width: 220px; font-weight: 500; }
+.canvas-studio__spacer { flex: 1; }
+.studio .canvas-studio__note { margin: 0; max-width: none; padding: 8px 16px; font-size: 14px; background: var(--st-amber-tint); color: var(--st-ink2); border-bottom: 1px solid var(--st-line); }
+.canvas-studio__workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.canvas-studio__stage { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+
+/* ── The app map: lanes of boxes and arrows, with marks where a control acts ── */
+
+.studio .map-mark { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; margin: 4px 4px 0 0; background: var(--st-bg2); color: var(--st-ink2); }
+.studio .map-mark--model { background: var(--st-accent-tint); color: var(--st-accent-ink); }
+.studio .map-mark--approval { background: var(--st-amber-tint); color: var(--st-amber); }
+.studio .map-mark--source { background: var(--st-green-tint); color: var(--st-green); }
+
+.studio .inspector { background: var(--st-paper); border: 1px solid var(--st-accent); border-radius: 10px; padding: 12px 16px; margin: 0 0 12px; }
+.studio .inspector__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.studio .inspector__title { margin: 0; font-size: 17px; }
+.studio .inspector h4 { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--st-ink3); }
+.studio .inspector__marks { list-style: none; padding: 0; margin: 0; }
+.studio .inspector__config { margin: 0; display: grid; gap: 2px; font-size: 14px; }
+.studio .inspector__config div { display: flex; gap: 12px; }
+.studio .inspector__config dt { min-width: 120px; color: var(--st-ink2); }
+.studio .inspector__config dd { margin: 0; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.studio .inspector__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.studio .map-mark--risk { background: var(--st-red-tint); color: var(--st-red); }
+
+/* ── Small icon buttons in the design form (remove ×, add +, move ↑ ↓): quiet and small, not the primary button ── */
+.studio .btn.btn--icon {
+  min-height: 26px; min-width: 26px; padding: 0 6px; font-size: 15px; line-height: 1;
+  background: transparent; color: var(--st-ink3); border: 1px solid transparent; border-radius: 4px;
+}
+.studio .btn.btn--icon:hover { background: var(--st-bg2); color: var(--st-ink); border-color: var(--st-line); }
+.studio .btn.btn--icon[aria-label^="Remove"]:hover { color: var(--st-red); background: var(--st-red-tint); }
+.studio .ds-col { padding-left: 16px; padding-right: 16px; }
+
+.studio .ds-adding { margin: 0; padding: 8px 24px; max-width: none; background: var(--st-accent-tint); color: var(--st-accent-ink); border-bottom: 1px solid var(--st-line); border-radius: 0; }
+
+/* marks inside a map box wrap as a rounded label, not a pill; the key field and its button share a line */
+
+.studio .key-entry { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.studio .key-entry label { margin: 6px 0; }
+.studio .key-entry--held { align-items: center; }
+
+/* ── Narrow screens (phones): the working path first, nothing cramped ── */
+.studio .canvas-studio__narrow { display: none; }
+@media (max-width: 700px) {
+  /* the design view: the design itself before the long parts list, then the checks */
+  .studio .ds-body > section[aria-label="Parts"] { order: 2; }
+  .studio .ds-body > main { order: 1; }
+  .studio .ds-body > aside { order: 3; }
+  
+  
+  
+  
+  
+  
+  
+  
+  .studio .canvas-studio { height: auto; min-height: 0; }
+  .studio .canvas-studio__workspace { min-height: 520px; }
+  .studio .canvas-studio__narrow { display: block; margin: 0; padding: 8px 16px; font-size: 14px; background: var(--st-accent-tint); color: var(--st-accent-ink); max-width: none; }
+  .studio .canvas-studio__note { font-size: 13px; padding: 6px 16px; }
+  .studio .cards { grid-template-columns: 1fr; }
+  .studio .key-entry { gap: 8px; }
+  /* the floating canvas toolbar wraps instead of running past the edge */
+  .studio .canvas-toolbar { max-width: calc(100% - 16px); flex-wrap: nowrap; justify-content: center; }
+}
+
+/* file pickers: the browser's own button, in the Studio's style */
+.studio input[type=file] { padding: 6px; min-height: 0; background: var(--st-paper); border: 1px solid var(--st-line); border-radius: 6px; font: inherit; font-size: 14px; color: var(--st-ink2); max-width: 100%; }
+.studio input[type=file]::file-selector-button { font: inherit; font-weight: 500; font-size: 14px; color: var(--st-ink); background: var(--st-bg2); border: 1px solid var(--st-line); border-radius: 4px; padding: 6px 12px; margin-right: 10px; cursor: pointer; }
+.studio input[type=file]::file-selector-button:hover { background: var(--st-accent-tint); }
+
+/* ── The first page: a slim strip above the workspace ── */
+
+/* ── The panels beside the design, as tabs ── */
+.studio .dock-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 8px; border-bottom: 1px solid var(--st-line); }
+.studio .dock-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; font: inherit; font-size: 14px; font-weight: 500; color: var(--st-ink2); cursor: pointer; margin-bottom: -1px; }
+.studio .dock-tab:hover { color: var(--st-ink); }
+.studio .dock-tab--on { color: var(--st-accent-ink); border-bottom-color: var(--st-accent); }
+
+/* a lane that scrolls sideways shows a soft edge where there is more to see */
+
+/* A panel over the workspace (Build): from the right on a wide screen, the whole width on a phone */
+.side-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(36rem, 100%); z-index: 20; overflow: auto; background: var(--st-paper); color: var(--st-ink); border-left: 1px solid var(--st-line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.12); padding: 1rem 1.25rem; outline: none; }
+.side-panel__bar { display: flex; justify-content: flex-end; position: sticky; top: 0; z-index: 1; background: var(--st-paper); padding-bottom: 0.5rem; }
+
+.ds-advanced { border-top: 1px solid var(--st-line); margin-top: 12px; padding-top: 8px; }
+.ds-advanced > summary { cursor: pointer; font-weight: 600; padding: 6px 0; color: var(--st-ink2); }
+
+/* the wrapper adds no box: the strip and the design lay out as before */
+.workspace-behind { display: contents; }
+
+/* the flow canvas needs room: nearly the whole width, a sliver of the workspace left in view on a wide screen */
+.side-panel--wide { width: min(110rem, calc(100% - 3rem)); padding: 0.5rem 0.75rem; }
+.side-panel--wide .canvas-studio { height: calc(100vh - 4.5rem); }
+@media (max-width: 700px) { .side-panel--wide { width: 100%; } }
+.side-panel--wide .side-panel__bar { position: absolute; top: 0.5rem; right: 0.75rem; padding: 0; background: none; }
+.side-panel--wide .canvas-studio__bar { padding-right: 6rem; }
+
+/* a disclosure with its remove icon beside it, not inside its summary */
+.ds-disclosure { position: relative; }
+.ds-disclosure > details { margin: 12px 0; }
+.ds-disclosure__remove { position: absolute; top: 8px; right: 10px; }
+
+/* the whole app on the canvas: marks on the steps, a lane per action, controls along the top. The same colours as the marks of the old map. */
+.studio .cf-mark { display: block; padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.3; margin: 4px 0 0; background: var(--st-bg2); color: var(--st-ink2); }
+.studio .cf-mark--model { background: var(--st-accent-tint); color: var(--st-accent-ink); }
+.studio .cf-mark--approval { background: var(--st-amber-tint); color: var(--st-amber); }
+.studio .cf-mark--source { background: var(--st-green-tint); color: var(--st-green); }
+.studio .cf-mark--risk { background: var(--st-red-tint); color: var(--st-red); }
+.studio .cf-node__marks { padding: 0 10px 8px; }
+.studio .app-lane { width: 100%; height: 100%; border: 1px solid var(--st-line); border-radius: var(--st-radius); background: color-mix(in oklab, var(--st-paper) 70%, transparent); }
+.studio .app-lane__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 12px 16px; }
+.studio .app-lane__name { font-weight: 600; font-size: 16px; color: var(--st-ink); }
+.studio .app-lane__desc { font-size: 13px; color: var(--st-ink2); }
+.studio .app-control { display: inline-block; width: auto; max-width: 300px; margin: 0; border-radius: 999px; padding: 6px 14px; font-size: 13px; }
+
+/* the canvas is the home: one bar, then the canvas filling the rest of the window */
+.studio--bare { min-height: 100vh; }
+.studio-main--bare { height: 100vh; display: flex; flex-direction: column; }
+.studio .workspace-behind { display: contents; }
+.studio .ds-root--canvas { height: 100vh; display: flex; flex-direction: column; }
+.studio .home-behind { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.studio .home-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--st-paper); border-bottom: 1px solid var(--st-line); }
+.studio .home-bar .btn { min-height: 34px; padding: 4px 12px; font-size: 14px; }
+.studio .home-notice { max-width: none; margin: 0; padding: 6px 16px; font-size: 14px; background: var(--st-paper); border-bottom: 1px solid var(--st-line); color: var(--st-ink, inherit); }
+.studio .home-notice a { font-weight: 600; }
+.studio .home-bar__brand { font-weight: 700; color: var(--st-accent-ink); text-decoration: none; margin-right: 8px; }
+.studio .home-bar__action { min-height: 34px; font-size: 14px; }
+.studio .home-bar__name { font-size: 13px; }
+@media (max-width: 1250px) { .studio .home-bar__name { display: none; } }
+.studio .home-bar__problems { color: var(--st-red); border-color: var(--st-red); }
+.studio .home-canvas { flex: 1; min-height: 0; position: relative; display: flex; }
+.studio .home-canvas__stage { flex: 1; min-width: 0; position: relative; }
+.studio .whole-app, .studio .whole-app .canvas-area { width: 100%; height: 100%; }
+.studio .ds-body--popup { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 0; min-height: 0; }
+.studio .ds-col--popup { border: 0; padding: 0; overflow: visible; }
+.studio .ds-filebar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+@media (max-width: 700px) { .studio .ds-body--popup { grid-template-columns: minmax(0, 1fr); } }
+.studio .whole-app { position: relative; }
+.studio .whole-app__empty { position: absolute; z-index: 5; top: 24px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 16px; border: 1px solid var(--st-line); border-radius: var(--st-radius); background: var(--st-paper); color: var(--st-ink2); font-size: 14px; }
+
+/* on a phone: the controls wrap onto two rows (a scrolling row would clip the app menu), and the minimap, which would sit on the zoom buttons, is hidden */
+@media (max-width: 700px) {
+  .studio .home-bar { gap: 6px; padding: 6px 12px; }
+  .studio .home-bar .ds-spacer { display: none; }
+  .studio .home-bar__brand { margin-right: 0; }
+  .studio .app-menu__title { max-width: 11ch; }
+  .studio .react-flow__minimap { display: none; }
+}
+
+/* what the screen is: one app, and its actions */
+.studio .app-title { display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 340px; height: 72px; padding: 0 4px; }
+.studio .app-title__tag, .studio .app-lane__tag { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--st-ink3); }
+.studio .app-lane__tag { margin-right: 2px; }
+.studio .app-title__name { font-size: 24px; font-weight: 700; line-height: 1.15; color: var(--st-ink); }
+.studio .app-title__sub { font-size: 13px; color: var(--st-ink2); }
+.studio .app-control__label { font-weight: 700; }
+
+/* editing on the canvas: the parts palette on the left, and a line saying what an edit did */
+.studio .parts-palette { flex: none; width: 220px; overflow-y: auto; padding: 12px; background: var(--st-paper); border-right: 1px solid var(--st-line); }
+.studio .parts-palette__title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--st-ink3); margin: 0 0 4px; }
+.studio .parts-palette__hint { font-size: 12px; color: var(--st-ink2); margin: 0 0 8px; }
+.studio .parts-palette__list { list-style: none; margin: 8px 0 0; padding: 0; }
+.studio .parts-palette__part { margin: 0 0 10px; }
+.studio .parts-palette__name { display: block; font-size: 12px; font-weight: 600; color: var(--st-ink); margin-bottom: 2px; overflow-wrap: anywhere; }
+.studio .parts-palette__chip { display: inline-block; margin: 2px 4px 2px 0; padding: 3px 10px; border: 1px solid var(--st-line); border-radius: 999px; background: var(--st-bg); color: var(--st-ink); font: inherit; font-size: 12px; cursor: grab; }
+.studio .parts-palette__chip:hover { background: var(--st-accent-tint); border-color: var(--st-accent); }
+.studio .home-note { position: absolute; z-index: 6; left: 50%; top: 12px; transform: translateX(-50%); max-width: min(640px, 90%); margin: 0; padding: 8px 14px; border: 1px solid var(--st-line); border-radius: var(--st-radius); background: var(--st-paper); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); font-size: 13px; color: var(--st-ink); }
+@media (max-width: 700px) { .studio .parts-palette { display: none; } }
+
+/* the app menu: one button that holds everything done to the app as a whole */
+.studio .app-menu { position: relative; }
+.studio .app-menu__title { font-weight: 600; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.studio .app-menu__list { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 260px; margin: 0; padding: 6px 0; list-style: none; background: var(--st-paper); border: 1px solid var(--st-line); border-radius: var(--st-radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.16); }
+.studio .app-menu__sep { border-top: 1px solid var(--st-line); margin-top: 6px; padding-top: 6px; }
+.studio .app-menu__item { display: block; width: 100%; padding: 8px 16px; text-align: left; background: none; border: 0; font: inherit; font-size: 14px; color: var(--st-ink); text-decoration: none; cursor: pointer; }
+.studio .app-menu__item:hover, .studio .app-menu__item:focus-visible { background: var(--st-accent-tint); outline: none; }
+.studio .cf-mark--problem { background: var(--st-red-tint); color: var(--st-red); font-weight: 700; }
+.studio .ds-problems { list-style: none; padding: 0; }
+.studio .ds-problems li { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--st-line); border-left: 4px solid var(--st-red); border-radius: var(--st-radius); background: var(--st-paper); }
+.studio .ds-problems__where { display: block; font-size: 13px; color: var(--st-ink2); }
+.studio .ds-problems__what { font-weight: 600; }
+.studio .ds-problems__open { margin-top: 6px; min-height: 30px; padding: 2px 12px; font-size: 13px; }
+.studio .ds-problems__detail { margin-top: 6px; font-size: 12px; color: var(--st-ink3); }
+.studio .ds-problems__detail summary { cursor: pointer; }
+
+/* on a phone the zoom buttons are one small row hugging the bottom edge, so they hide as little of the last lane as they can */
+@media (max-width: 700px) {
+  .studio .canvas-toolbar { bottom: 6px; padding: 2px 4px; gap: 0; }
+  .studio .canvas-toolbar__btn { width: 32px; height: 32px; padding: 0; }
+  .studio .canvas-toolbar__sep { margin: 0 1px; }
+}
+
+.studio .provider-guide { margin: 8px 0; padding: 4px 12px; border: 1px solid var(--st-line); border-radius: 6px; }
+.studio .provider-guide summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.studio .provider-guide ol { padding-left: 22px; }

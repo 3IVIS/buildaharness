@@ -300,3 +300,8 @@ export async function exportFiles(fs: FsBackend, root: string): Promise<{ path: 
   await walk(root)
   return out
 }
+
+// Provider directions and key checks, for the screens that ask for a key (the same wording Aielia shows).
+export { cleanApiKey, checkApiKeyFormat, testApiKey } from './parts/provider-setup'
+export { PROVIDER_GUIDES, getProviderGuide, keyedBackend, checkProviderKey, testProviderKey } from './provider-guides'
+export type { KeyedBackend, ProviderGuideInfo } from './provider-guides'

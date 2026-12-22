@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AuthGate }           from './components/AuthGate'
 import { Toolbar }            from './components/Toolbar'
 import { Sidebar }            from './components/Sidebar'
@@ -14,12 +14,21 @@ import { DeploymentPanel }     from './components/DeploymentPanel'
 import { FeedbackBar }        from './components/FeedbackBar'
 import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
-import { DesignSurface }      from './design/DesignSurface'
 import { RunSurface }         from './studio/RunSurface'
-import { StudioNav }          from './studio/StudioNav'
+import { AppPicker }          from './studio/AppPicker'
+import { ModelKeyPanel }      from './studio/ModelKeyPanel'
+import { chooseApp, currentApp } from './studio/current-app'
+import { handOffDesign }      from './studio/handoff'
+import { shippedTemplates }   from './studio/templates'
+import { StudioShell }        from './studio/StudioShell'
+import { SidePanel }          from './studio/SidePanel'
 import { BuildSurface }       from './studio/BuildSurface'
 import { AuditSurface }       from './studio/AuditSurface'
+import { ImportSurface }      from './studio/ImportSurface'
+import { WorkspaceHome }       from './components/WorkspaceHome'
+import { studioOnly }         from './studio/mode'
 import { CompareSurface }     from './studio/CompareSurface'
+import { CanvasStudio }       from './components/CanvasStudio'
 import { useCanvasStore }     from './store'
 import { useAuthStore }       from './store/auth'
 import { useRunPoller }       from './services/runPoller'
@@ -273,6 +282,32 @@ function useCollab() {
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 
+/** The views that open over the workspace as a panel, by address. */
+const PANELS: Record<string, { title: string; body: ReactNode; wide?: boolean; closeHref?: string } | undefined> = {
+  '#build': { title: 'Describe an app', body: <BuildSurface /> },
+  '#compare': { title: 'Compare two versions', body: <CompareSurface /> },
+  '#import': { title: 'Put limits in front of an agent you already use', body: <ImportSurface /> },
+  '#canvas': { title: 'Flow editor', body: <CanvasStudio />, wide: true, closeHref: '#design' },
+  '#audit': { title: 'Gateway audit', body: <AuditSurface /> },
+  '#apps': { title: 'Sample apps', body: <AppPicker /> },
+  '#key': { title: 'Your model key', body: <ModelKeyPanel /> },
+}
+
+/** The ready-made apps and the app that is running. Once opened it stays in the page when the panel is closed (only hidden), so a run in progress, the documents added and the approvals waiting are still there when it is opened again. */
+function RunHost({ hash }: { hash: string }) {
+  const active = hash === '#run' || hash.startsWith('#run/')
+  const [last, setLast] = useState<{ id: string | undefined } | null>(null)
+  const onCanvas = useSyncExternalStore(currentApp.subscribe, currentApp.get)
+  // `#run` with no app named opens the app that was open last, so the Ready-made apps link goes back to the run that is still there
+  const named = active ? hash.slice('#run/'.length) || undefined : undefined
+  const idNow = active ? named ?? onCanvas ?? last?.id : undefined
+  useEffect(() => { if (active) setLast({ id: idNow }) }, [active, idNow])
+  if (!active && !last) return null
+  const id = active ? idNow : last?.id
+  const title = shippedTemplates().find((t) => t.id === id)?.title
+  return <SidePanel title={title ? `Set up and run ${title}` : 'Set up and run'} hidden={!active}><RunSurface id={id} cards={false} /></SidePanel>
+}
+
 /** `#design` opens the app design surface (src/design) instead of the flow canvas; `#run` runs a template in the tab (src/studio). */
 export function App() {
   const [hash, setHash] = useState(() => window.location.hash)
@@ -281,11 +316,24 @@ export function App() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  if (hash === '#compare') return <><StudioNav current="compare" /><CompareSurface /></>
-  if (hash === '#audit') return <><StudioNav current="audit" /><AuditSurface /></>
-  if (hash === '#build') return <><StudioNav current="build" /><BuildSurface /></>
-  if (hash === '#design') return <><StudioNav current="design" /><DesignSurface /></>
-  if (hash === '#run' || hash.startsWith('#run/')) return <><StudioNav current="run" /><RunSurface id={hash.slice('#run/'.length) || undefined} /></>
+  // an address that names an app (`#run/<id>`, as the guided pages use) puts that sample on the canvas, the same as choosing it in Sample apps
+  useEffect(() => {
+    // a bare `#run` opened first (nothing on the canvas yet) is the first sample, which is what its popup shows
+    const id = hash.startsWith('#run/') ? hash.slice('#run/'.length) : hash === '#run' && currentApp.get() === undefined ? shippedTemplates().find((x) => x.project)?.id : undefined
+    if (!id || id === currentApp.get()) return
+    const t = shippedTemplates().find((x) => x.id === id)
+    if (!t?.project) return
+    chooseApp(id)
+    handOffDesign(t.project.design, undefined, t.project.cases)
+  }, [hash])
+  // the hosted Studio has no canvas: an empty or unknown address is the start screen. The normal build keeps the canvas as its default.
+  // the start, design, build, compare, import and audit addresses are one workspace: the design stays mounted, and everything but Design opens over it as a panel
+  const runActive = hash === '#run' || hash.startsWith('#run/')
+  if (hash === '#start' || hash === '#design' || PANELS[hash] || runActive || studioOnly()) {
+    const panel = PANELS[hash]
+    const shown = panel ? <SidePanel title={panel.title} wide={panel.wide} closeHref={panel.closeHref}>{panel.body}</SidePanel> : undefined
+    return <StudioShell><WorkspaceHome example={hash !== '#design' && !runActive} covered={!!panel || runActive} canvasPaused={hash === '#canvas'} panel={<>{shown}<RunHost hash={hash} /></>} /></StudioShell>
+  }
   return <CanvasApp />
 }
 

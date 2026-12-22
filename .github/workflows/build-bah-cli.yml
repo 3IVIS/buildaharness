@@ -1,0 +1,115 @@
+name: Build bah binaries
+
+# Triggers on tags matching bah-v* (for example `git tag bah-v0.1.0 && git push origin bah-v0.1.0`).
+#
+# Builds the standalone (Node single executable) `bah` binary natively per OS and architecture, and attaches each binary and its
+# .sha256 sidecar to a DRAFT GitHub Release. A person publishing that draft is what triggers publish-bah-manifest.yml, which writes the
+# manifest to buildaharness.com. macOS only for now (Apple silicon and Intel); Linux and Windows legs come later.
+#
+# One final job creates the release, so parallel legs cannot create duplicate drafts.
+# Unsigned: macOS Gatekeeper warns on first launch until the binaries are signed and notarised.
+
+on:
+  push:
+    tags:
+      - 'bah-v*'
+
+jobs:
+  check-version:
+    name: Check version matches tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-bah-version-sync.mjs --tag "$GITHUB_REF_NAME"
+
+  build:
+    name: Build ${{ matrix.asset }}
+    needs: check-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest       # Apple silicon
+            asset: bah-darwin-arm64
+          - runner: macos-15-intel     # Intel Mac; verify this label still exists on the first real tag push
+            asset: bah-darwin-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+
+      - name: Build workspace dependencies
+        run: |
+          npm run build --workspace=packages/harness
+          npm run build --workspace=packages/runtime
+          npm run build --workspace=packages/app-node
+          npm run build --workspace=packages/nodes
+          npm run build --workspace=packages/project
+          npm run build --workspace=packages/app-generator
+          npm run build --workspace=packages/bah
+
+      - name: Build the binary
+        run: npm run build:sea --workspace=packages/bah
+
+      - name: Check the binary was produced under the expected name
+        shell: bash
+        working-directory: packages/bah/sea-build
+        run: |
+          for f in "${{ matrix.asset }}" "${{ matrix.asset }}.sha256"; do
+            [ -f "$f" ] || { echo "Missing expected build output: $f (found: $(ls))"; exit 1; }
+          done
+
+      - name: Smoke test, the version
+        shell: bash
+        working-directory: packages/bah/sea-build
+        run: |
+          OUT=$(./"${{ matrix.asset }}" --version)
+          echo "$OUT"
+          echo "$OUT" | grep -q "${GITHUB_REF_NAME#bah-v}" || { echo "--version does not contain the tag's version"; exit 1; }
+
+      # The binary must compile and run an app on its own, with no Node and no node_modules from the build: it compiles a design with its
+      # own esbuild and runs the cases. Run from an empty folder so nothing of the checkout is found.
+      - name: Smoke test, run the cases of a design
+        shell: bash
+        run: |
+          node packages/bah/scripts/make-smoke-project.mjs "$RUNNER_TEMP/smoke.bah"
+          BIN="$PWD/packages/bah/sea-build/${{ matrix.asset }}"
+          mkdir "$RUNNER_TEMP/empty" && cd "$RUNNER_TEMP/empty"
+          "$BIN" test "$RUNNER_TEMP/smoke.bah" | tee out.txt
+          grep -q "All 14 cases pass" out.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            packages/bah/sea-build/${{ matrix.asset }}
+            packages/bah/sea-build/${{ matrix.asset }}.sha256
+          if-no-files-found: error
+
+  release:
+    name: Create draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - run: ls -l release-assets
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 'bah ${{ github.ref_name }}'
+          body: |
+            Standalone `bah` binaries for macOS (no Node required). Unsigned: macOS Gatekeeper warns on first launch.
+            Publishing this release updates https://buildaharness.com/bah/latest.json, which the install script and `bah update` read.
+          draft: true
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: release-assets/*

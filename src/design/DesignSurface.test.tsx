@@ -1,26 +1,34 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
 import { DesignSurface } from './DesignSurface'
+import { appMenu, inSettings, renderDesign, showCheck, showSettings } from './test-helpers'
 
 describe('DesignSurface', () => {
   it('lists parts, adds one to a new action and shows live problems', () => {
-    render(<DesignSurface />)
-    expect(screen.getByText(/problem/)).toBeTruthy()
+    renderDesign(<DesignSurface />)
+    expect(screen.getByRole('button', { name: /^Check/ }).getAttribute('aria-label')).toMatch(/problem/)
     fireEvent.change(screen.getByLabelText('New action name'), { target: { value: 'list' } })
     fireEvent.keyDown(screen.getByLabelText('New action name'), { key: 'Enter' })
-    fireEvent.click(screen.getByText('documents'))
-    expect(screen.getByLabelText('Framework support').textContent).toMatch(/langgraph/)
-    fireEvent.click(screen.getByText('Add listDocuments to action'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add documents listDocuments' }))
     expect(screen.getByLabelText('Remove documents')).toBeTruthy()
     expect(screen.getByLabelText('documents port')).toBeTruthy()
   })
+  it('puts the less common parts of the design behind Advanced, closed to start with, and keeps Identity, Model and Actions in front', () => {
+    const { container } = renderDesign(<DesignSurface />)
+    const adv = container.querySelector('details.ds-advanced') as HTMLDetailsElement
+    expect(adv.open).toBe(false)
+    expect(adv.querySelector('summary')?.textContent).toMatch(/^Advanced: features, tools/)
+    expect(adv.querySelector('[aria-label="Features"]')).toBeTruthy()
+    for (const front of ['Identity', 'Model', 'Settings', 'Actions']) expect(adv.querySelector(`section[aria-label="${front}"]`)).toBeNull()
+    expect(container.querySelector(`section[aria-label="Actions"]`)).toBeTruthy()
+  })
   it('click-to-edit changes a value', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     fireEvent.click(screen.getByLabelText('Edit identity.name'))
     const input = screen.getByLabelText('identity.name')
     fireEvent.change(input, { target: { value: 'Renamed' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(screen.getByText('Renamed')).toBeTruthy()
+    expect(inSettings().getByText('Renamed')).toBeTruthy()
     expect(screen.getByText(/unsaved/)).toBeTruthy()
   })
   const add = (placeholder: string, name: string) => {
@@ -28,7 +36,7 @@ describe('DesignSurface', () => {
     fireEvent.keyDown(screen.getByLabelText(placeholder), { key: 'Enter' })
   }
   it('adds a model and edits it with choices from the settings', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     fireEvent.click(screen.getByText('Add model'))
     expect(screen.getByLabelText('model.key_setting')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('model.key_setting'), { target: { value: 'backend' } })
@@ -37,7 +45,7 @@ describe('DesignSurface', () => {
     expect(screen.getByText('Add model')).toBeTruthy()
   })
   it('adds records, a decision and an extractor, and shows the part approval kind', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New records name', 'judged')
     add('New extractor name', 'word')
     add('New decision name', 'move')
@@ -50,14 +58,14 @@ describe('DesignSurface', () => {
     expect(screen.getByLabelText('decisions.back.of')).toBeTruthy()
   })
   it('adds an app step and its schema properties', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New app step name', 'tidy')
     add('New property of input', 'path')
     expect(screen.getByLabelText('Remove property app_steps.tidy.input.properties.path')).toBeTruthy()
     expect(screen.getByLabelText('app_steps.tidy.input.properties.path.type')).toBeTruthy()
   })
   it('edits judgement entry properties and lists array items', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New judgement name', 'triage')
     expect(screen.getByLabelText('judgements.triage.entry.properties.path.type')).toBeTruthy()
     add('New property of entry', 'needsAction')
@@ -67,23 +75,25 @@ describe('DesignSurface', () => {
     expect(screen.queryByLabelText('judgements.triage.entry.properties.needsAction.type')).toBeNull()
   })
   it('explains per framework what can and cannot be exported', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
+    showCheck()
     const list = screen.getByLabelText('Export check')
     expect(list.textContent).toMatch(/can export to: langgraph/)
+    showSettings()
     add('New app step name', 'tidy')
-    expect(list.textContent).toMatch(/not yet: langgraph because app_steps/)
+    showCheck()
+    expect(screen.getByLabelText('Export check').textContent).toMatch(/not yet: langgraph because app_steps/)
   })
   it('chooses exports and starts a new design', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     fireEvent.click(screen.getByLabelText(/^langgraph$/))
     expect((screen.getByLabelText(/^langgraph$/) as HTMLInputElement).checked).toBe(true)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    fireEvent.click(screen.getByText('New'))
+    appMenu('New app')
     expect(screen.getByRole('tab', { name: 'hello' })).toBeTruthy()
-    expect(screen.getByLabelText('Back to the flow canvas').getAttribute('href')).toBe('#')
   })
   it('edits a flow with a condition: inputs, branches, parts inside a branch, moving and removing', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New action name', 'list')
     expect(screen.getByLabelText('Add condition to main line')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('Add condition to main line'))
@@ -101,8 +111,7 @@ describe('DesignSurface', () => {
     expect(screen.getByLabelText('check otherwise')).toBeTruthy()
     // a part goes into the chosen side
     fireEvent.click(screen.getByLabelText('Add steps to check no'))
-    fireEvent.click(screen.getByText('documents'))
-    fireEvent.click(screen.getByText('Add listDocuments to action'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add documents listDocuments' }))
     const otherwise = screen.getByLabelText('check otherwise')
     expect(otherwise.textContent).toMatch(/documents/)
     expect(screen.getByLabelText('check if true').textContent).not.toMatch(/documents/)
@@ -119,15 +128,14 @@ describe('DesignSurface', () => {
     expect(screen.getByLabelText('Remove documents')).toBeTruthy()
   })
   it('shows a flow it cannot edit as read-only text', () => {
-    render(<DesignSurface />)
-    fireEvent.click(screen.getByText('Open'))
+    renderDesign(<DesignSurface />)
     const draft = JSON.parse(JSON.stringify({ design_version: '0.1', identity: { id: 'a', name: 'A', version: '0.1.0', envPrefix: 'A' }, settings: {}, actions: { go: { stop: 'none', flow: { spec_version: '1.0.0', id: 'go', state_schema: { type: 'object', properties: {} }, nodes: [{ id: 'start', type: 'input' }, { id: 'f', type: 'parallel_fork', targets: ['a', 'b'] }, { id: 'done', type: 'output' }], edges: [] } } } }))
     const file = new File([JSON.stringify(draft)], 'a.app.json', { type: 'application/json' })
     fireEvent.change(screen.getByLabelText('Open design file'), { target: { files: [file] } })
     return screen.findByText(/not editable here/).then((el) => expect(el).toBeTruthy())
   })
   it('picks backends and extractors from lists, and keeps the type of the compared value', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     fireEvent.click(screen.getByText('Add model'))
     fireEvent.click(screen.getByLabelText('model.backends: openai'))
     expect((screen.getByLabelText('model.backends: openai') as HTMLInputElement).checked).toBe(true)
@@ -149,7 +157,7 @@ describe('DesignSurface', () => {
     expect(screen.getByLabelText('Edit decisions.move.plan.where.equals').textContent).toBe('7')
   })
   it('edits features: kind, default, who, requires, and refuses to remove one that is used', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     fireEvent.change(screen.getByLabelText('Feature kind'), { target: { value: 'mode' } })
     add('New feature id', 'plan')
     add('New feature id', 'deep')
@@ -173,7 +181,7 @@ describe('DesignSurface', () => {
     expect(screen.queryByLabelText('features.plan.kind')).toBeNull()
   })
   it('edits tools with the feature and decision pickers, and needs_features on an action', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New feature id', 'web')
     add('New records name', 'judged')
     add('New decision name', 'approveSend')
@@ -193,7 +201,7 @@ describe('DesignSurface', () => {
     expect(screen.queryByLabelText('tools.fetch.effect')).toBeNull()
   })
   it('edits a custom action: description, stop, features, input properties', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New feature id', 'digest')
     add('New custom action name', 'send-digest')
     fireEvent.click(screen.getByLabelText('Edit custom_actions.send-digest.description'))
@@ -210,7 +218,7 @@ describe('DesignSurface', () => {
     expect(screen.getByLabelText('custom_actions.send-digest.output.properties.sent.type')).toBeTruthy()
   })
   it('edits a mailbox port: route, read setting, exclusion lists and limits', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New mailbox name', 'inbox')
     expect((screen.getByLabelText('ports.inbox.read_setting') as HTMLSelectElement).value).toBe('inboxRead')
     fireEvent.change(screen.getByLabelText('ports.inbox.route'), { target: { value: 'gmail' } })
@@ -233,22 +241,22 @@ describe('DesignSurface', () => {
     expect(screen.getByLabelText('Edit ports.inbox.window_days').textContent).toBe('30')
   })
   it('the export panel shows why features, tools, custom actions and mailboxes block exports', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New feature id', 'web')
     add('New tool name', 'fetch')
     add('New custom action name', 'go-now')
+    showCheck()
     const text = screen.getByLabelText('Export check').textContent ?? ''
     expect(text).toMatch(/not yet: langgraph because .*features: exports do not carry features/)
     expect(text).toMatch(/tools: exports do not carry a tool manifest/)
     expect(text).toMatch(/custom_actions\.go-now: exports refuse a hand-written action/)
   })
   it('picks the fields of a report_file step from the design', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New action name', 'report')
     add('New setting name', 'folder')
     add('New judgement name', 'notes')
-    fireEvent.click(screen.getByText('report_file'))
-    fireEvent.click(screen.getByText(/^Add writeReport/))
+    fireEvent.click(screen.getByRole('button', { name: /^Add report_file writeReport/ }))
     const folder = screen.getByLabelText('report_file folder_setting') as HTMLSelectElement
     expect([...folder.options].map((o) => o.value)).toContain('folder')
     fireEvent.change(screen.getByLabelText('report_file judgement'), { target: { value: 'notes' } })

@@ -5,8 +5,9 @@ import { Run, RunSurface } from './RunSurface'
 import { toy, toyDesign } from './run-fixture'
 import { packProject, projectFromDesign } from '@buildaharness/project'
 import { DESIGN_HANDOFF_KEY } from './handoff'
+import { studioKey } from './session-key'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); studioKey.clear() })
 
 const txt = (name: string, text: string) => new File([text], name, { type: 'text/plain' })
 
@@ -14,6 +15,18 @@ describe('the Run panel', () => {
   it('says plainly when no template was built into this copy', () => {
     render(<RunSurface templates={[]} />)
     expect(screen.getByText(/No template was built/)).toBeTruthy()
+  })
+
+  it('says what to do before running: a key and documents are missing, then neither is', async () => {
+    render(<Run template={toy({ keys: [] })} />)
+    await waitFor(() => expect((screen.getByRole('button', { name: 'count' }) as HTMLButtonElement).disabled).toBe(false))
+    const hint = () => screen.queryByLabelText('Before you run')?.textContent ?? ''
+    expect(hint()).toContain('add documents in the Documents section above')
+    fireEvent.change(screen.getByLabelText('Add documents'), { target: { files: [txt('a.txt', 'A')] } })
+    await waitFor(() => expect(screen.getByText('a.txt')).toBeTruthy())
+    expect(hint()).not.toContain('add documents')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all' }))
+    await waitFor(() => expect(screen.queryByText('a.txt')).toBeNull())
   })
 
   it('adds documents, runs an action, asks before changing the tab\'s copy, and shows what happened', async () => {
@@ -32,10 +45,10 @@ describe('the Run panel', () => {
   it('holds the key for the tab and never prints it', async () => {
     render(<Run template={toy({ keys: [] })} />)
     await waitFor(() => expect((screen.getByRole('button', { name: 'count' }) as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-secret-xyz' } })
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'sk-ant-secret-xyz-0123456789' } })
     fireEvent.click(screen.getByRole('button', { name: 'Use for this tab' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Forget the key' })).toBeTruthy())
-    expect(document.body.innerHTML).not.toContain('sk-secret-xyz')
+    expect(document.body.innerHTML).not.toContain('sk-ant-secret-xyz-0123456789')
   })
 
   it('keeps a project in this browser, lists it, opens it again and removes it', async () => {

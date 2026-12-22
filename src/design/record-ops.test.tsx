@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
 import { designReducer, initialState } from './design-state'
 import type { DesignAction } from './design-state'
 import { DesignSurface } from './DesignSurface'
+import { renderDesign } from './test-helpers'
 
 const run = (actions: DesignAction[]) => actions.reduce(designReducer, initialState())
 
@@ -15,7 +16,7 @@ describe('record operations and app modules in the design surface', () => {
   })
 
   it('shows the sections, edits a field and removes an operation', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     const add = (placeholder: string, name: string) => {
       fireEvent.change(screen.getByLabelText(placeholder), { target: { value: name } })
       fireEvent.keyDown(screen.getByLabelText(placeholder), { key: 'Enter' })

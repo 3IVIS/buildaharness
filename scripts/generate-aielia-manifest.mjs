@@ -26,6 +26,15 @@ export const TAG_PREFIX = 'aielia-v'
 /** The four binaries a complete release must carry (Stage 3's matrix). */
 export const REQUIRED_PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64']
 
+/**
+ * The products that publish a manifest this way. `bah` starts with the two macOS binaries (its Linux and Windows legs are added when they
+ * are built); it has no minimum version of its own. Aielia is the default everywhere, so its callers are unchanged.
+ */
+export const PRODUCTS = {
+  aielia: { tagPrefix: TAG_PREFIX, assetPrefix: 'aielia', requiredPlatforms: REQUIRED_PLATFORMS, minimumVersion: true },
+  bah: { tagPrefix: 'bah-v', assetPrefix: 'bah', requiredPlatforms: ['darwin-arm64', 'darwin-x64'], minimumVersion: false },
+}
+
 // not `new URL(..., import.meta.url)`: the test runner rewrites that form into a non-file URL
 const MINIMUM_VERSION_SOURCE = join(dirname(fileURLToPath(import.meta.url)), '../packages/aielia/src/approvals-shared-format-flag.ts')
 
@@ -39,8 +48,8 @@ export function readMinimumVersion(text = readFileSync(MINIMUM_VERSION_SOURCE, '
 const olderThan = (a, b) => a.localeCompare(b, 'en', { numeric: true }) < 0
 
 /** `aielia-linux-x64` / `aielia-win32-x64.exe` → `linux-x64` / `win32-x64`; anything else (e.g. `.sha256`) → null. */
-export function platformKeyFromAssetName(name) {
-  const m = /^aielia-([a-z0-9]+-[a-z0-9]+?)(?:\.exe)?$/.exec(name)
+export function platformKeyFromAssetName(name, product = 'aielia') {
+  const m = new RegExp(`^${PRODUCTS[product].assetPrefix}-([a-z0-9]+-[a-z0-9]+?)(?:\\.exe)?$`).exec(name)
   return m ? m[1] : null
 }
 
@@ -48,13 +57,14 @@ export function platformKeyFromAssetName(name) {
  * Pure: `files` is `[{name, size, sidecar}]` where `sidecar` is the text of `<name>.sha256`.
  * Throws on a bad tag, a missing/malformed checksum, or a missing required platform.
  */
-export function buildManifest({ tag, repo, files, minimumVersion, requiredPlatforms = REQUIRED_PLATFORMS }) {
-  if (!tag.startsWith(TAG_PREFIX)) throw new Error(`Tag "${tag}" does not start with "${TAG_PREFIX}"`)
-  const version = tag.slice(TAG_PREFIX.length)
+export function buildManifest({ tag, repo, files, minimumVersion, product = 'aielia', requiredPlatforms = PRODUCTS[product].requiredPlatforms }) {
+  const prefix = PRODUCTS[product].tagPrefix
+  if (!tag.startsWith(prefix)) throw new Error(`Tag "${tag}" does not start with "${prefix}"`)
+  const version = tag.slice(prefix.length)
   if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error(`Tag "${tag}" carries no semver version`)
   const assets = {}
   for (const f of files) {
-    const key = platformKeyFromAssetName(f.name)
+    const key = platformKeyFromAssetName(f.name, product)
     if (!key) continue
     const m = /\b[0-9a-fA-F]{64}\b/.exec(f.sidecar ?? '')
     if (!m) throw new Error(`No sha256 found in the sidecar for ${f.name}`)
@@ -85,9 +95,9 @@ export async function checkAssetUrls(manifest, fetchFn = fetch) {
   return failures
 }
 
-export function readAssetDir(dir) {
+export function readAssetDir(dir, product = 'aielia') {
   return readdirSync(dir)
-    .filter((n) => platformKeyFromAssetName(n))
+    .filter((n) => platformKeyFromAssetName(n, product))
     .map((name) => {
       let sidecar
       try { sidecar = readFileSync(join(dir, `${name}.sha256`), 'utf8') } catch { /* reported by buildManifest */ }
@@ -102,11 +112,12 @@ async function main() {
   const repo = flag('--repo')
   const dir = flag('--assets-dir')
   const out = flag('--out')
-  if (!tag || !repo || !dir || !out) {
-    console.error('usage: generate-aielia-manifest.mjs --tag <aielia-vX.Y.Z> --repo <owner/repo> --assets-dir <dir> --out <file> [--check-urls]')
+  const product = flag('--product') ?? 'aielia'
+  if (!tag || !repo || !dir || !out || !PRODUCTS[product]) {
+    console.error(`usage: generate-aielia-manifest.mjs --tag <${PRODUCTS[product]?.tagPrefix ?? 'aielia-v'}X.Y.Z> --repo <owner/repo> --assets-dir <dir> --out <file> [--product ${Object.keys(PRODUCTS).join('|')}] [--check-urls]`)
     process.exit(2)
   }
-  const manifest = buildManifest({ tag, repo, files: readAssetDir(resolve(dir)), minimumVersion: readMinimumVersion() })
+  const manifest = buildManifest({ tag, repo, files: readAssetDir(resolve(dir), product), product, ...(PRODUCTS[product].minimumVersion ? { minimumVersion: readMinimumVersion() } : {}) })
   if (args.includes('--check-urls')) {
     const failures = await checkAssetUrls(manifest)
     if (failures.length) {

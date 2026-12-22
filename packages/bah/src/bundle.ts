@@ -9,6 +9,8 @@ import { build } from 'esbuild'
 
 /** Every node_modules folder above this install, so the generated code finds @buildaharness/runtime, zod and the rest as this install does. */
 function librariesFrom(): string[] {
+  // the standalone binary carries its own libraries (unpacked once) and has no node_modules above it
+  if (process.env.BAH_LIBRARIES) return [process.env.BAH_LIBRARIES]
   const found: string[] = []
   for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
     const candidate = join(dir, 'node_modules')

@@ -9,7 +9,9 @@
   "model": {
     "backends": [
       "anthropic",
-      "openai"
+      "openai",
+      "openrouter",
+      "deepseek"
     ],
     "backend_setting": "provider",
     "key_setting": "apiKey",
@@ -27,7 +29,9 @@
       "default": "openai",
       "choices": [
         "anthropic",
-        "openai"
+        "openai",
+        "openrouter",
+        "deepseek"
       ],
       "env": "SUPPORTTRIAGE_PROVIDER",
       "help": "Which model provider to use."

@@ -6,16 +6,21 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { plainSummary, whatCouldGoWrong } from '@buildaharness/project'
 import partsCatalogue from '@buildaharness/nodes/parts.json'
-import { createRunController, type CaseResult, type RunController, type RunTemplate } from './run-controller'
+import { type CaseResult, type RunController, type RunTemplate } from './run-controller'
 import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
 import { shippedTemplates } from './templates'
 import { metrics, type Metrics } from './metrics'
 import { fetchProject } from './fetch-project'
+import { TemplateCards } from './TemplateCards'
+import { KeyEntry } from './KeyEntry'
+import { ProviderGuide } from './ProviderGuide'
+import { chooseApp, sharedController } from './current-app'
+import { studioProvider, useStudioProvider } from './session-key'
 import { openProjectStore, type ProjectStore, type StoredProject } from './project-store'
 
 function useController(template: RunTemplate): RunController {
-  const controller = useMemo(() => createRunController(template), [template])
+  const controller = sharedController(template)
   useEffect(() => void controller.init(), [controller])
   return controller
 }
@@ -103,7 +108,7 @@ function Code({ template }: { template: RunTemplate }) {
       {files && (
         <>
           <label>File{' '}<select value={shown} onChange={(e) => setShown(e.target.value)}>{files.map((f) => <option key={f.path}>{f.path}</option>)}</select></label>
-          <pre aria-label="Source" className="run-code">{file?.text}</pre>
+          <pre tabIndex={0} aria-label="Source" className="run-code">{file?.text}</pre>
         </>
       )}
     </section>
@@ -172,37 +177,41 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
   const c = useController(template)
   useEffect(() => { if (settings) void c.init().then(() => c.applyProjectSettings(settings)) }, [c, settings])
   const state = useSyncExternalStore(c.subscribe, c.state)
-  const [key, setKey] = useState('')
   const m = template.manifest
   const backend = m.settings.find((s) => s.role === 'model_backend')
   const cap = m.settings.find((s) => s.role === 'spend_cap')
+  const [chosen, chooseProvider] = useStudioProvider()
+  const picked = studioProvider.chosen
+  const backendKey = backend?.key
+  // the provider picked anywhere in the Studio (the Model key popup, Build) is the one this app uses, once anyone has picked
+  useEffect(() => {
+    if (backendKey && picked && (backend?.choices ?? []).includes(chosen) && state.values[backendKey] !== chosen) void c.setValue(backendKey, chosen)
+  }, [c, backendKey, backend?.choices, chosen, picked, state.values])
   const busy = state.phase !== 'ready'
   const shown = state.decisions.length
+  const before = [
+    ...(backend && !state.keyPresent ? ['add your key in the Model section above'] : []),
+    ...(m.folders.length > 0 && state.documents.length === 0 ? ['add documents in the Documents section above'] : []),
+  ]
   useEffect(() => { if (shown > 0) metrics.record('approval_shown', template.id) }, [shown, template.id])
   return (
-    <main className="run" aria-label={template.title}>
-      <h1>{template.title}</h1>
+    <section className="run" aria-label={template.title}>
+      <h1 id="run-app-title" tabIndex={-1}>{template.title}</h1>
       <p className="run-where">{m.whereItRuns}.</p>
       {state.error && <p role="alert" className="run-bad">{state.error}</p>}
-
-      <Plain template={template} />
 
       <section aria-label="Model">
         <h2>Model</h2>
         {backend && (
           <label>
             Provider{' '}
-            <select value={String(state.values[backend.key] ?? '')} onChange={(e) => void c.setValue(backend.key, e.target.value)}>
+            <select value={String(state.values[backend.key] ?? '')} onChange={(e) => { chooseProvider(e.target.value); void c.setValue(backend.key, e.target.value) }}>
               {(backend.choices ?? []).map((b) => <option key={b}>{b}</option>)}
             </select>
           </label>
-        )}{' '}
-        <label>
-          Key{' '}
-          <input type="password" autoComplete="off" value={key} placeholder={state.keyPresent ? 'held for this tab' : 'your API key'} onChange={(e) => setKey(e.target.value)} />
-        </label>{' '}
-        <button className="btn" disabled={!key} onClick={() => void c.setKey(key).then(() => setKey(''))}>Use for this tab</button>
-        {state.keyPresent && <button className="btn" onClick={() => void c.clearKey()}>Forget the key</button>}
+        )}
+        {backend && <ProviderGuide backend={String(state.values[backend.key] ?? '')} />}{' '}
+        <KeyEntry backend={backend ? String(state.values[backend.key] ?? '') : undefined} held={state.keyPresent} onUse={(k) => c.setKey(k)} onForget={() => c.clearKey()} />
         <p className="run-note">The key stays in this tab until you close it. It is sent to the provider you chose and nowhere else.</p>
         {cap && (
           <label>
@@ -229,6 +238,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
 
       <section aria-label="Actions">
         <h2>Run</h2>
+        {before.length > 0 && <p className="run-note" aria-label="Before you run">Before you run: {before.join(', and ')}. Some actions, such as listing the documents, work without a key.</p>}
         {m.actions.filter((a) => !a.decision).map((a) => (
           <button key={a.name} className="btn" disabled={busy} title={a.description} onClick={() => void c.start(a.name).then((o) => metrics.record(o.status === 'done' ? 'run_finished' : 'run_failed', template.id))}>{a.name}</button>
         ))}
@@ -241,13 +251,23 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
         <section key={d.id} className="run-decision" aria-label="Needs your approval">
           <h2>Needs your approval</h2>
           <p><strong>{d.summary}</strong></p>
-          {d.details && <pre>{d.details}</pre>}
+          {d.details && <pre tabIndex={0} aria-label="Details">{d.details}</pre>}
           {d.items && <ul>{d.items.map((i) => <li key={i.id}>{i.label}</li>)}</ul>}
           {(d.warnings ?? []).map((w) => <p key={w} className="run-warn">{w}</p>)}
           <p>{d.reversible ? 'This can be undone.' : 'This cannot be undone.'} It changes the copy of the files kept in this tab; your own folder is not touched. Download the documents to take the result out.</p>
           {d.choices.map((ch) => <button key={ch.id} className="btn" onClick={() => void c.decide(d.id, ch.id)}>{ch.label}</button>)}
         </section>
       ))}
+
+      {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre tabIndex={0} aria-label="Result text">{state.result.join('\n')}</pre></section>}
+
+      <section aria-label="Trace">
+        <h2>What happened</h2>
+        <ol>{state.trace.map((t) => <li key={t.n} className={t.tone ? `run-${t.tone}` : undefined}>{t.text}</li>)}</ol>
+      </section>
+
+      {/* what the app is and how to keep it: after the part a person does */}
+      <Plain template={template} />
 
       <section aria-label="Project">
         <h2>Project</h2>
@@ -258,7 +278,7 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
         )}
         {onOpenLink && <OpenLink onOpen={onOpenLink} />}
         <p className="run-note">A project is this app's design and its test cases in one file (.bah). It holds your provider and cap, never your key or your documents. Open it in the design view, or on your own machine with the local runtime (<code>bah test file.bah</code> runs its cases, <code>bah run file.bah</code> runs the app on real folders); the local runtime is not released yet.</p>
-        {template.project && <button className="btn" onClick={() => { if (handOffDesign(template.project!.design, undefined, template.project!.cases)) window.location.hash = '#design' }}>Open the design</button>}
+        {template.project && <button className="btn" onClick={() => { chooseApp(template.id); if (handOffDesign(template.project!.design, undefined, template.project!.cases)) window.location.hash = '#design' }}>Open the design</button>}
         <button className="btn" onClick={() => { const r = c.exportProject(); if (r.ok) { save(r.fileName, r.bytes, 'application/zip'); metrics.record('project_exported', template.id) } else alert(r.message) }}>Export the project (.bah)</button>
       </section>
 
@@ -269,27 +289,22 @@ export function Run({ template, settings, onOpen, onOpenLink, store, onOpenBytes
       {store && onOpenBytes && <Saved store={store} template={template.id} bytes={() => c.exportProject()} onOpen={onOpenBytes} />}
 
       <Usage counter={metrics} />
-
-      {state.result.length > 0 && <section aria-label="Result"><h2>Result</h2><pre>{state.result.join('\n')}</pre></section>}
-
-      <section aria-label="Trace">
-        <h2>What happened</h2>
-        <ol>{state.trace.map((t) => <li key={t.n} className={t.tone ? `run-${t.tone}` : undefined}>{t.text}</li>)}</ol>
-      </section>
-    </main>
+    </section>
   )
 }
 
 /** `#run` opens the first shipped template; `#run/<id>` a named one. */
-export function RunSurface({ id, templates: given }: { id?: string; templates?: RunTemplate[] }) {
+export function RunSurface({ id, templates: given, cards = true }: { id?: string; templates?: RunTemplate[]; /** The cards that pick another app. The popup over the canvas leaves them out: the canvas has its own chooser, and this popup is for the app on it. */ cards?: boolean }) {
   const templates = useMemo(() => given ?? shippedTemplates(), [given])
   const [opened, setOpened] = useState<{ template: RunTemplate; settings: Parameters<RunController['applyProjectSettings']>[0] } | undefined>()
   const [note, setNote] = useState<string | undefined>()
   const [other, setOther] = useState<{ design: unknown; cases: { name: string; text: string }[] } | undefined>()
   const [store, setStore] = useState<ProjectStore | undefined>()
   useEffect(() => { void openProjectStore().then(setStore, () => setStore(undefined)) }, [])
+  // another app put on the canvas replaces whatever was opened from a file here
+  useEffect(() => { setOpened(undefined); setNote(undefined); setOther(undefined) }, [id])
   const template = opened?.template ?? templates.find((t) => t.id === id) ?? templates[0]
-  if (!template) return <main className="run"><p>No template was built into this copy of the Studio. Run <code>node scripts/build-templates.mjs</code>, then build again.</p></main>
+  if (!template) return <section className="run"><p>No template was built into this copy of the Studio. Run <code>node scripts/build-templates.mjs</code>, then build again.</p></section>
   const openBytes = (bytes: Uint8Array): void => {
     const r = openProject(bytes, templates)
     setOther(r.kind === 'other' ? { design: r.design, cases: r.cases } : undefined)
@@ -304,11 +319,7 @@ export function RunSurface({ id, templates: given }: { id?: string; templates?: 
   const open = (file: File): void => void file.arrayBuffer().then((buf) => openBytes(new Uint8Array(buf)))
   return (
     <>
-      {templates.length > 1 && (
-        <nav className="run run-templates" aria-label="Templates" style={{ minHeight: 0, paddingBottom: 0 }}>
-          {templates.map((t) => <a key={t.id} href={`#run/${t.id}`} aria-current={t.id === template.id && !opened ? 'page' : undefined} onClick={() => { setOpened(undefined); setNote(undefined) }}>{t.title}</a>)}
-        </nav>
-      )}
+      {cards && templates.length > 1 && <TemplateCards scrollToApp templates={templates} currentId={opened ? undefined : template.id} onPick={() => { setOpened(undefined); setNote(undefined); setOther(undefined) }} />}
       {note && <p role="status" className="run run-note" style={{ minHeight: 0, paddingBottom: 0 }}>{note}</p>}
       {other && <p className="run" style={{ minHeight: 0, paddingBottom: 0 }}><button className="btn" onClick={() => { if (handOffDesign(other.design, undefined, other.cases)) window.location.hash = '#design' }}>Open in the design view</button></p>}
       <Run key={template.id + (opened ? ':opened' : '')} template={template} settings={opened?.settings} onOpen={open} onOpenLink={openLink} store={store} onOpenBytes={openBytes} />

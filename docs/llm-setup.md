@@ -1,5 +1,7 @@
 # LLM provider setup
 
+This page is for the full stack (the adapter and LiteLLM). The Studio and the assistant call a provider directly instead: Anthropic, OpenAI, OpenRouter or DeepSeek, with your own key. How to get one: [buildaharness.com/keys](https://buildaharness.com/keys).
+
 Build A Harness routes all LLM calls through **LiteLLM** — a unified proxy that sits between the adapters and the actual model providers. You pick a model name in your flow spec; LiteLLM sends it to the right provider.
 
 ```

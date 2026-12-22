@@ -1,6 +1,6 @@
 name: Browser E2E (Studio)
 
-# The Studio's Run panel in real headless Chromium: the document template, a pretend provider endpoint (no key, no real model call),
+# The Studio's Run panel in real headless Chromium and Firefox (WebKit is not run in CI): the document template, a pretend provider endpoint (no key, no real model call),
 # approval, export and re-open of a .bah, kept projects, run all cases, navigation. Not a required check; runs on PRs that touch the Studio.
 
 on:
@@ -26,8 +26,18 @@ concurrency:
 
 jobs:
   chromium:
-    name: Studio Playwright (Chromium)
+    name: Studio Playwright (${{ matrix.label }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            label: Chromium
+          - browser: firefox
+            label: Firefox
+    env:
+      BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,10 +62,10 @@ jobs:
         run: |
           node scripts/build-templates.mjs
           node scripts/build-vendor.mjs
-          npx vite build --outDir "$RUNNER_TEMP/studio-dist"
+          VITE_STUDIO_ONLY=1 npx vite build --outDir "$RUNNER_TEMP/studio-dist"
 
-      - name: Install Chromium (with deps)
-        run: npx playwright install --with-deps chromium
+      - name: Install the browser (with deps)
+        run: npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: Drive the Studio
         run: node scripts/studio-evidence.mjs "$RUNNER_TEMP/studio-dist" "$RUNNER_TEMP/evidence"
@@ -66,5 +76,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: studio-evidence
+          name: studio-evidence-${{ matrix.browser }}
           path: ${{ runner.temp }}/evidence

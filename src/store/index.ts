@@ -11,7 +11,7 @@ import {
   type Connection,
 } from '@xyflow/react'
 import { z } from 'zod'
-import dagre from '@dagrejs/dagre'
+import { computeLayout, specToGraph } from './spec-graph'
 import type {
   FlowSpec, AnyNodeType, AdapterName,
   AgentDef, MemoryStoreDef, ToolDef, ModelDefaults, FlowConfig,
@@ -114,6 +114,8 @@ export interface HitlState {
 
 export interface CanvasStore extends PersistedState {
   // Transient UI state — not persisted
+  /** True while the canvas is showing something that is not the person's own flow (the whole-app view): nothing it holds is saved to local storage. */
+  _viewOnly:       boolean
   selectedNodeId:  string | null
   isPanelOpen:     boolean
   selectedEdgeId:  string | null
@@ -301,18 +303,25 @@ const NODE_DEFAULTS: Partial<Record<AnyNodeType, NodeData>> = {
   agent_debate:    { label: 'Agent debate',    config: { agents: [], max_rounds: 10, speaker_selection: 'round_robin', allow_repeat_speaker: false } },
 }
 
-function computeLayout(nodes: CanvasNode[], edges: XYEdge[]): CanvasNode[] {
-  const g = new dagre.graphlib.Graph()
-  g.setDefaultEdgeLabel(() => ({}))
-  g.setGraph({ rankdir: 'LR', nodesep: 50, ranksep: 100, marginx: 60, marginy: 60 })
-  nodes.forEach((n) => g.setNode(n.id, { width: 248, height: 86 }))
-  edges.forEach((e) => { try { g.setEdge(e.source, e.target) } catch {} })
-  dagre.layout(g)
-  return nodes.map((n) => {
-    const p = g.node(n.id)
-    return p ? { ...n, position: { x: p.x - 124, y: p.y - 43 } } : n
-  })
+/** The part of the store that is saved to local storage. */
+function persistedPart(state: CanvasStore): PersistedState {
+  return {
+    nodes:          state.nodes,
+    edges:          state.edges,
+    flowMeta:       state.flowMeta,
+    stateSchema:    state.stateSchema,
+    agents:         state.agents,
+    memoryStores:   state.memoryStores,
+    tools:          state.tools,
+    modelDefaults:  state.modelDefaults,
+    flowConfig:     state.flowConfig,
+    _nodeCounter:   state._nodeCounter,
+    lastModifiedAt: state.lastModifiedAt,
+    _collabRoomKey: state._collabRoomKey,
+  }
 }
+/** What was last saved while the store held the person's own flow; kept so the whole-app view (`_viewOnly`) can leave it as it was. */
+let lastPersisted: PersistedState | null = null
 
 // Fix #28: capture full spec state for undo, not just nodes+edges.
 function _snapshot(s: PersistedState): Snapshot {
@@ -348,6 +357,7 @@ export const useCanvasStore = create<CanvasStore>()(
       _collabRoomKey: crypto.randomUUID(),
 
       // ── Transient initial values ──────────────────────────────────────────
+      _viewOnly: false,
       selectedNodeId: null, isPanelOpen: false,
       selectedEdgeId: null, isEdgePanelOpen: false,
       isSettingsOpen: false, settingsTab: 'meta' as SettingsTab,
@@ -660,44 +670,7 @@ export const useCanvasStore = create<CanvasStore>()(
           clearTimeout(_updateDebounceTimer)
           _updateDebounceTimer = null
         }
-        const nodes: CanvasNode[] = spec.nodes.map((n) => {
-          const { id, type, position, label, description, runtime_support, ...rest } = n as Record<string, unknown>
-          return {
-            id: id as string, type: type as string,
-            position: (position as { x: number; y: number }) ?? { x: 0, y: 0 },
-            data: { label, description, runtime_support, ...rest },
-          }
-        })
-
-        const edges: XYEdge[] = spec.edges.flatMap((e, i) => {
-          if (e.type === 'conditional') {
-            const branchEdges: XYEdge[] = e.branches.map((branch, bi) => ({
-              id:     `${e.id ?? `e-${i}`}-b${bi}`,
-              source: e.from,
-              target: branch.to,
-              type:   'conditional',
-              data:   { label: branch.label ?? '' },
-            }))
-            const branchTargets = new Set(e.branches.map((b) => b.to))
-            if (!branchTargets.has(e.default_target)) {
-              branchEdges.push({
-                id:     `${e.id ?? `e-${i}`}-default`,
-                source: e.from,
-                target: e.default_target,
-                type:   'conditional',
-                data:   { label: 'default' },
-              })
-            }
-            return branchEdges
-          }
-          const edgeData   = (e as Record<string, unknown>).data as Record<string, unknown> | undefined
-          const visualType = (edgeData?.visual_type as string | undefined) ?? 'direct'
-          return [{
-            id: e.id ?? `e-${i}`, source: e.from, target: e.to,
-            type: visualType,
-            data: { label: e.label ?? '', context_from: e.context_from ?? [] },
-          }]
-        })
+        const { nodes, edges } = specToGraph(spec)
 
         const maxCounter = nodes.reduce((max, n) => {
           const m = n.id.match(/\d+$/)
@@ -839,21 +812,12 @@ export const useCanvasStore = create<CanvasStore>()(
       storage: createJSONStorage(() => localStorage),
       version: STORAGE_VERSION,
 
-      partialize: (state): PersistedState => ({
-        nodes:          state.nodes,
-        edges:          state.edges,
-        flowMeta:       state.flowMeta,
-        stateSchema:    state.stateSchema,
-        agents:         state.agents,
-        memoryStores:   state.memoryStores,
-        tools:          state.tools,
-        modelDefaults:  state.modelDefaults,
-        flowConfig:     state.flowConfig,
-        _nodeCounter:   state._nodeCounter,
-        lastModifiedAt: state.lastModifiedAt,
-        _collabRoomKey: state._collabRoomKey,
-      }),
-
+      partialize: (state): PersistedState => {
+        const now = persistedPart(state)
+        if (!state._viewOnly) { lastPersisted = now; return now }
+        // the whole-app view is on the canvas: keep what was saved before it, never save the view
+        return lastPersisted ?? { ...now, nodes: [], edges: [] }
+      },
       migrate: (persisted, version) => {
         if (version === 0) {
           return {

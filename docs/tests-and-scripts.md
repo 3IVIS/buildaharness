@@ -131,6 +131,21 @@ Run with `npm test` (Vitest). The root run aggregates `src/` and every `packages
 
 ---
 
+## The Studio's checks
+
+The Studio (`src/studio`, `src/design`, `src/components/whole-app`) is checked in a real browser, not only by unit tests. Build it first:
+
+```bash
+node scripts/build-templates.mjs                       # the sample apps' bundles (needs the libraries built)
+VITE_STUDIO_ONLY=1 npx vite build --outDir /tmp/studio-dist
+node scripts/studio-evidence.mjs /tmp/studio-dist      # about 125 named checks; BROWSER=firefox or BROWSER=webkit for the others
+node scripts/a11y-check.mjs /tmp/studio-dist           # axe-core over every route, every disclosure opened
+node scripts/check-contrast.mjs                        # the Studio's colour pairs against WCAG AA
+node scripts/sandbox-check.mjs                         # the sandbox that runs a design's cases, with code that misbehaves
+```
+
+`studio-evidence.mjs` drives the Studio the way a person does (open the first screen, switch sample apps, edit on the canvas, enter a key, run cases) and each check is named after what a person was promised; a failing check names the promise. CI runs it in Chromium and Firefox (`.github/workflows/studio-e2e.yml`); WebKit is run by hand on a Mac. It rewrites screenshots under `docs/platform/evidence/`; discard them with `git checkout -- docs/platform/evidence` unless you mean to update them. `a11y-check.mjs` installs `axe-core` into a temporary folder on first use and changes nothing in `package.json`.
+
 ## Scripts (`scripts/`)
 
 All scripts run from the project root. Credentials are read from `.env` unless overridden by environment variables.

@@ -4,11 +4,14 @@
  * does now (it catches a later change; whether today's behaviour is right is for the person to say). The key is held for the tab only
  * and goes to the provider the person chose, and nowhere else. Each suggestion is up to three model calls on the person's key.
  */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { createModelClient, type ILLMClient } from '@buildaharness/runtime'
-import { createSessionKeyHolder } from '@buildaharness/runtime/browser'
 import { describeObserved, proposeCases, recordExpectations, type CaseText } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
+import { KeyEntry } from './KeyEntry'
+import { ProviderGuide } from './ProviderGuide'
+import { studioKey, useStudioKeyHeld, useStudioProvider } from './session-key'
+import { explainModelFailure } from './model-failure'
 import { BACKENDS, type Backend } from './BuildSurface'
 import { compileAndObserveCases, whyNotInThePage } from './compile'
 import { shippedTemplates } from './templates'
@@ -40,10 +43,8 @@ async function checkAgainst(design: unknown, cases: readonly CaseText[]): Promis
 }
 
 export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { design: unknown; cases: readonly CaseText[]; valid: boolean; onAdd?: (added: CaseText[]) => void; makeClient?: (backend: Backend, key: string) => ILLMClient }) {
-  const keys = useMemo(() => createSessionKeyHolder(), [])
-  const [backend, setBackend] = useState<Backend>('anthropic')
-  const [key, setKey] = useState('')
-  const [held, setHeld] = useState(false)
+  const [backend, setBackend] = useStudioProvider()
+  const held = useStudioKeyHeld()
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
   const [found, setFound] = useState<Suggestion[] | undefined>()
@@ -52,7 +53,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
   const examples = examplesFor(cases)
 
   const suggest = async (): Promise<void> => {
-    const apiKey = keys.get()
+    const apiKey = studioKey.get()
     if (!apiKey && !makeClient) return setProblem('Add your key first.')
     setWorking(true)
     setProblem(undefined)
@@ -70,7 +71,7 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
         }),
       )
     } catch (e) {
-      setProblem(`The model could not be reached: ${e instanceof Error ? e.message : String(e)}`)
+      setProblem(explainModelFailure(e))
     } finally {
       setWorking(false)
     }
@@ -83,10 +84,8 @@ export function SuggestCases({ design, cases, valid, onAdd, makeClient }: { desi
       <p className="ds-muted">A model proposes scenarios; the design is run on each here, with a pretend model, and you see what it did. A case you keep records what the design does now: it catches a later change, and only you can say whether today's behaviour is right. {examples.length === 0 && 'There is no example case to show the format, so none can be suggested.'}</p>
       {!makeClient && (
         <div>
-          <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
-          <label>Key <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></label>{' '}
-          <button className="btn" onClick={() => { keys.set(key); setKey(''); setHeld(true) }}>Use for this tab</button>
-          {held && <span role="status"> Key held for this tab only.</span>}
+          <label>Provider <select value={backend} onChange={(e) => setBackend(e.target.value)}>{BACKENDS.map((b) => <option key={b}>{b}</option>)}</select></label>{' '}
+          <ProviderGuide backend={backend} /><KeyEntry backend={backend} held={held} onUse={(k) => studioKey.set(k)} onForget={() => studioKey.clear()} />
         </div>
       )}
       <label>What to probe (optional) <input type="text" maxLength={300} value={focus} onChange={(e) => setFocus(e.target.value)} placeholder="for example: an empty folder, a very long document" /></label>{' '}

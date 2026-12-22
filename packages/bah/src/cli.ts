@@ -2,6 +2,8 @@
 // bah <command> <project>: open, inspect and test a Build A Harness project on this machine.
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { BAH_VERSION } from './version.js'
+import { runUpdateCommand } from './self-update.js'
 import { doctor, formatChecks } from './doctor.js'
 import { GATEWAY_USAGE, MCP_USAGE, runMcpGateway, startGateway } from './gateway-cli.js'
 import { createClaudeCliClient } from './claude-client.js'
@@ -18,6 +20,7 @@ const USAGE = `bah <command> [project]
 
 A project is a .bah file or an unpacked project folder.
 
+  update [--dry-run]  replace this standalone bah with the latest release (checked against its published sha256 first). --dry-run says what would happen and changes nothing.
   doctor              whether this machine can run bah: Node.js, the bundler, the libraries, a writable temp folder, a model key (value never shown).
   pack <folder> [--out file.bah]
                       one .bah file from a project folder. Never overwrites.
@@ -75,8 +78,15 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
     write(`${USAGE}\n`)
     return command ? 0 : 2
   }
+  if (command === 'update') {
+    if (argv.length > 2 || (argv[1] !== undefined && argv[1] !== '--dry-run')) {
+      fail(`${USAGE}\n`)
+      return 2
+    }
+    return runUpdateCommand({ dryRun: argv[1] === '--dry-run', log: (line) => write(`${line}\n`) })
+  }
   if (command === '-v' || command === '--version') {
-    write('bah 0.0.1\n')
+    write(`bah ${BAH_VERSION}\n`)
     return 0
   }
   if (command === 'pack' && path) {

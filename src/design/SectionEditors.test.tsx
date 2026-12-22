@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
 import { DesignSurface } from './DesignSurface'
+import { renderDesign, showCheck, showSettings } from './test-helpers'
 
 const add = (placeholder: string, name: string) => {
   fireEvent.change(screen.getByLabelText(placeholder), { target: { value: name } })
@@ -21,7 +22,7 @@ const problems = (prefix: string) => screen.queryByLabelText(`Problems in ${pref
 
 describe('loops', () => {
   it('says why a loop cannot be added without a tool, then edits one', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New loop name', 'chat')
     expect(screen.getByText(/add a tool first/)).toBeTruthy()
     add('New tool name', 'read_file')
@@ -53,7 +54,7 @@ describe('loops', () => {
     expect(screen.queryByLabelText('loops.chat.gate')).toBeNull()
   })
   it('shows the validator problem for an outward tool without a gate inside the loop', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New tool name', 'send_note')
     pick('tools.send_note.effect', 'outward')
     add('New loop name', 'chat')
@@ -65,7 +66,7 @@ describe('loops', () => {
 
 describe('memory, plans and goals', () => {
   it('adds memory on a kept store and edits its settings', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     fireEvent.click(screen.getByText('Add memory'))
     expect(alerts()).toMatch(/records store that is kept/)
     add('New records name', 'facts')
@@ -94,7 +95,7 @@ describe('memory, plans and goals', () => {
     expect(screen.getByText('Add memory')).toBeTruthy()
   })
   it('offers a mode feature for the write mode and drops the fixed mode', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New records name', 'facts')
     add('New feature id', 'writeMode')
     pick('features.writeMode.kind', 'mode')
@@ -106,7 +107,7 @@ describe('memory, plans and goals', () => {
     expect(value('memory.write_mode')).toBe('user_only')
   })
   it('adds plans and goals with their own stores and refuses a shared one', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New records name', 'planStore')
     add('New records name', 'goalStore')
     fireEvent.click(screen.getByText('Add plans'))
@@ -131,7 +132,7 @@ describe('memory, plans and goals', () => {
 
 describe('turn', () => {
   const setup = () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New tool name', 'read_file')
     add('New loop name', 'chat')
     add('New turn name', 'main')
@@ -192,7 +193,7 @@ describe('turn', () => {
 
 describe('commands', () => {
   it('builds the table, providers, first run and terms', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     fireEvent.click(screen.getByText('Add commands'))
     expect(text('commands.surfaces')).toBe('cli, window')
     add('New command', '/memory forget')
@@ -240,7 +241,7 @@ describe('commands', () => {
 
 describe('mail decisions', () => {
   it('adds a send decision on a mailbox and edits its limits', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     pick('Decision kind', 'send')
     add('New decision name', 'send')
     expect(alerts()).toMatch(/mailbox port first/)
@@ -255,7 +256,7 @@ describe('mail decisions', () => {
     expect(screen.getByText(/Approval kind of parts.mail_send/)).toBeTruthy()
   })
   it('adds organise, junk_move and restore, and asks for a restore or irreversible', () => {
-    render(<DesignSurface />)
+    renderDesign(<DesignSurface />)
     add('New mailbox name', 'inbox')
     pick('Decision kind', 'restore')
     add('New decision name', 'put_back')
@@ -287,9 +288,10 @@ describe('mail decisions', () => {
 
 describe('export panel', () => {
   it('names each of these sections as the reason a framework is refused', () => {
-    render(<DesignSurface />)
-    const list = screen.getByLabelText('Export check')
-    expect(list.textContent).toMatch(/can export to: langgraph/)
+    renderDesign(<DesignSurface />)
+    showCheck()
+    expect(screen.getByLabelText('Export check').textContent).toMatch(/can export to: langgraph/)
+    showSettings()
     add('New tool name', 'read_file')
     add('New loop name', 'chat')
     add('New records name', 'facts')
@@ -300,6 +302,8 @@ describe('export panel', () => {
     fireEvent.click(screen.getByText('Add goals'))
     add('New turn name', 'main')
     fireEvent.click(screen.getByText('Add commands'))
+    showCheck()
+    const list = screen.getByLabelText('Export check')
     for (const framework of ['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework']) {
       const item = list.querySelector(`[data-framework="${framework}"]`)!.textContent!
       expect(item).toMatch(/not yet/)

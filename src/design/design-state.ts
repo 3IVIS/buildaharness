@@ -16,6 +16,7 @@ import { conditionExpr, contains, defaultCondition, listAt, locate, parseFlowTre
 import type { ConditionValue, FlowTree, Place, TreeItem } from './flow-tree'
 
 import { applySectionAction, explainSectionRefusal } from './design-sections'
+import { stateRef, wireNewStep } from './wiring'
 import type { SectionAction } from './design-sections'
 export * from './design-sections'
 export { parseCondition, parseFlowTree } from './flow-tree'
@@ -120,6 +121,14 @@ function withTree(draft: Draft, actionName: string, edit: (tree: FlowTree, flow:
   if (!tree || !edit(tree, act.flow)) return false
   writeFlowTree(act.flow, tree)
   return true
+}
+
+/** Every node of a flow tree in the order the flow runs: the input, then the items of the main line (a condition, then its two sides). */
+const nodesInOrder = (tree: FlowTree): { [key: string]: Json }[] => {
+  const out: { [key: string]: Json }[] = [tree.input]
+  const add = (items: TreeItem[]) => items.forEach((i) => { out.push(i.node); if (i.kind === 'condition') { add(i.yes); add(i.no) } })
+  add(tree.main)
+  return out
 }
 
 const flowIds = (tree: FlowTree): string[] => {
@@ -236,7 +245,7 @@ export function stepConfigKeys(part: CataloguePart, operation: string): Record<s
 // ---------------------------------------------------------------------------
 
 export type DesignAction =
-  | { type: 'load'; draft: Draft }
+  | { type: 'load'; draft: Draft; /** True when the draft is a change not yet saved (a change asked for in words, or put back). */ dirty?: boolean }
   | { type: 'new' }
   | { type: 'set'; path: (string | number)[]; value: Json }
   | { type: 'remove'; path: (string | number)[] }
@@ -262,6 +271,8 @@ export type DesignAction =
   | { type: 'removeStep'; action: string; nodeId: string }
   | { type: 'moveStep'; action: string; nodeId: string; by: -1 | 1 }
   | { type: 'setStepConfig'; action: string; nodeId: string; key: string; value: Json }
+  /** Say where one input of a step comes from: a key of the flow's state (undefined: connected to nothing). */
+  | { type: 'wireInput'; action: string; nodeId: string; key: string; stateKey: string | undefined }
   /** Add a condition (if/else) at the end of the main line or of one side of another condition. `key` is the state key it tests. */
   | { type: 'addCondition'; action: string; into?: Place; key?: string }
   /** Change what a condition tests. The expression is built, never typed, so it always matches what the validator reads. */
@@ -491,7 +502,7 @@ const uniqueId = (taken: Set<string>, base: string): string => {
 export function designReducer(state: DesignState, action: DesignAction): DesignState {
   switch (action.type) {
     case 'load':
-      return initialState(action.draft)
+      return action.dirty ? { ...initialState(action.draft), dirty: true } : initialState(action.draft)
     case 'new':
       return { ...initialState(starterDraft()), dirty: true }
     case 'selectAction':
@@ -610,15 +621,28 @@ function apply(draft: Draft, action: DesignAction, state: DesignState): boolean 
       delete section(draft, 'actions')[action.name]
       return true
     case 'addStep': {
-      return withTree(draft, action.action, (tree) => {
+      return withTree(draft, action.action, (tree, flow) => {
         const list = listAt(tree, action.into)
         if (!list) return false
         const taken = new Set(flowIds(tree))
         const id = uniqueId(taken, (action.part.id.split('.').pop() ?? 'step'))
-        list.push({
-          kind: 'step',
-          node: { id, type: 'registered_node', node_id: action.part.id, node_version: action.part.version, config: { operation: action.operation } },
-        })
+        const before = nodesInOrder(tree)
+        const node: { [key: string]: Json } = { id, type: 'registered_node', node_id: action.part.id, node_version: action.part.version, config: { operation: action.operation } }
+        list.push({ kind: 'step', node })
+        // a step that has just been added is wired the way the reference designs are: its outputs to state, its inputs to the best earlier output
+        wireNewStep(flow, node, action.part, action.operation, before)
+        return true
+      })
+    }
+    case 'wireInput': {
+      return withTree(draft, action.action, (tree) => {
+        const at = locate(tree, action.nodeId)
+        const item = at?.list[at.index]
+        if (!item || item.kind !== 'step') return false
+        const map = isObject(item.node.input_map) ? item.node.input_map : (item.node.input_map = {})
+        if (action.stateKey === undefined) delete map[action.key]
+        else map[action.key] = stateRef(action.stateKey)
+        if (Object.keys(map).length === 0) delete item.node.input_map
         return true
       })
     }
@@ -874,6 +898,7 @@ export function explainRefusal(state: DesignState, action: DesignAction): string
     case 'removeStep':
     case 'moveStep':
     case 'setStepConfig':
+    case 'wireInput':
     case 'addCondition':
     case 'setCondition':
     case 'moveStepInto':
@@ -888,6 +913,11 @@ export function explainRefusal(state: DesignState, action: DesignAction): string
       if (action.type === 'addActionInput') {
         if (!IDENT.test(action.name)) return 'An input name starts with a lower-case letter and uses letters, digits and _.'
         return action.name in stateProps(flow) ? `"${action.name}" is already a field of the flow's state.` : null
+      }
+      if (action.type === 'wireInput') {
+        if (action.stateKey !== undefined && !(action.stateKey in stateProps(flow))) return `"${action.stateKey}" is not a key of the flow's state.`
+        const at = locate(tree, action.nodeId)
+        return at && at.list[at.index]?.kind === 'step' ? null : `"${action.nodeId}" is not a step.`
       }
       if (action.type === 'addCondition') {
         const key = action.key ?? firstInputKey(flow)

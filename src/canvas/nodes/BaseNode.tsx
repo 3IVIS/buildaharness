@@ -181,6 +181,8 @@ export function BaseNode({
   const glyph  = NODE_GLYPH_MOD[type]
   const label  = (data.label as string) || NODE_TYPE_LABELS[type]
   const runtimeOverride = data.runtime_support as RuntimeSupportOverride | undefined
+  /** Set by the whole-app view only: what the design says acts at this step (asks a model, waits for approval, changes things). */
+  const marks = Array.isArray(data.marks) ? (data.marks as { kind: string; text: string }[]) : []
 
   const pinnedLevel: SupportLevel | null = preferredAdapter
     ? getSupportLevel(type, preferredAdapter, runtimeOverride)
@@ -244,6 +246,12 @@ export function BaseNode({
         <div className="cf-node__body">
           {preview && <div className="cf-node__preview">{preview}</div>}
           {children}
+        </div>
+      )}
+
+      {marks.length > 0 && (
+        <div className="cf-node__marks">
+          {marks.map((m, i) => <span key={i} className={`cf-mark cf-mark--${m.kind}`}>{m.text}</span>)}
         </div>
       )}
 

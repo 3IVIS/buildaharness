@@ -1,0 +1,102 @@
+name: Publish bah update manifest
+
+# Runs when a person publishes the draft release build-bah-cli.yml created. Writes the product-scoped manifest
+# `bah/latest.json` (tag, per-asset URL, size and sha256) plus the install script into the buildaharness-pages repo, which serves
+# https://buildaharness.com/. `bah update` and the install script resolve through that manifest, never GitHub's repo-wide
+# /releases/latest, which is shared with every other *-v* release line in this repo.
+#
+# Needs secrets.BUILDAHARNESS_PAGES_DEPLOY_KEY: a write deploy key on 3IVIS/buildaharness-pages (the owner creates it).
+# workflow_dispatch with a tag lets a failed publish be re-run without publishing the release again.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish the manifest for (e.g. bah-v0.3.1)'
+        required: true
+
+# Its own group: a shared group could drop an older pending run, which would silently discard a manifest publish. The push step
+# rebases and retries instead.
+concurrency:
+  group: publish-bah-manifest
+  cancel-in-progress: false
+
+jobs:
+  publish-manifest:
+    name: Write manifest to buildaharness-pages
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'bah-v')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      contents: read
+
+    steps:
+      # The installers and manifest generator come from main, not from the release's tag: a tag is
+      # cut before later installer fixes land, and publishing it must not copy older install.sh /
+      # install.ps1 over the site's newer ones (it did exactly that for bah-v0.3.6). The release
+      # ASSETS are still fetched by tag below.
+      - name: Checkout buildaharness (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Check deploy key is present
+        run: |
+          if [ -z "${{ secrets.BUILDAHARNESS_PAGES_DEPLOY_KEY }}" ]; then
+            echo "❌  secrets.BUILDAHARNESS_PAGES_DEPLOY_KEY is not set — cannot push to 3IVIS/buildaharness-pages."
+            exit 1
+          fi
+
+      - name: Download release assets
+        run: |
+          case "$TAG" in bah-v*) ;; *) echo "❌  $TAG is not an bah-v* tag"; exit 1 ;; esac
+          mkdir release-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --pattern 'bah-*'
+          ls -l release-assets
+
+      # HEAD-checks every asset URL and fails unless each is a 200, so a broken manifest is never published.
+      - name: Generate manifest
+        run: |
+          node scripts/generate-aielia-manifest.mjs --product bah \
+            --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --assets-dir release-assets --out latest.json --check-urls
+          cat latest.json
+
+      - name: Checkout buildaharness-pages
+        uses: actions/checkout@v4
+        with:
+          repository: 3IVIS/buildaharness-pages
+          ssh-key: ${{ secrets.BUILDAHARNESS_PAGES_DEPLOY_KEY }}
+          path: pages
+
+      - name: Sync manifest and install script into pages/bah/
+        run: |
+          mkdir -p pages/bah
+          cp latest.json pages/bah/latest.json
+          # The installer comes from main (a guarded copy: a missing file never fails the publish).
+          if [ -f packages/bah/install.sh ]; then cp packages/bah/install.sh pages/bah/install.sh; fi
+
+      - name: Commit and push if changed
+        working-directory: pages
+        run: |
+          git config user.name  "buildaharness-ci"
+          git config user.email "ci@buildaharness.com"
+          for f in bah/latest.json bah/install.sh; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if git diff --cached --quiet; then
+            echo "No changes, nothing to publish."
+            exit 0
+          fi
+          git commit -m "publish: bah manifest for $TAG"
+          for attempt in 1 2 3; do
+            if git push; then exit 0; fi
+            echo "push failed (attempt $attempt), rebasing onto origin and retrying"
+            git pull --rebase origin main
+          done
+          echo "Could not push after 3 attempts"
+          exit 1
