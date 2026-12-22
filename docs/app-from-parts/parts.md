@@ -295,6 +295,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.web_html`](#partsweb_html) | code / helper | HTML as markdown, and the title of a page. |
 | [`parts.web_tools`](#partsweb_tools) | code / step | Web search and page fetch as two tools, with the address check on every redirect and size and type limits. |
 | [`parts.work_progress`](#partswork_progress) | code / helper | What to show while a job runs: a checklist, the running time and the newest results. |
+| [`parts.work_tree`](#partswork_tree) | code / wiring | An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves. |
 | [`parts.workspace_path`](#partsworkspace_path) | code / helper | Keeps a path inside a workspace folder, as text and after following links. |
 | [`parts.wrap_untrusted`](#partswrap_untrusted) | code / helper | Marks outside text as data for a model: tags around it, tags inside it neutralised, and a warning in front of flagged text. |
 | [`parts.write_article_actions`](#partswrite_article_actions) | code / helper | The small actions of the Write screen that are a sequence over ports: make an article with a heading of its own name and open it, rename it with the current name offered, choose a folder and say how many files it holds, add one of its files as a source and place it, detach a repository, add a comment or a source (a link, or the passage itself) to the selected text, add a source (reading a web page) and place it (tied to the selected text, else the claims it may bear on are proposed), open a saved version to view or compare, read the style from the text and say what was filled, and grow, shrink and double-click the selection by text units (pure steps over the stack of earlier selections). |
@@ -8151,6 +8152,36 @@ const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, us
 - **Interrupted:** `interrupted()` names a job that never ended; `clearInterrupted()` once told. Another open window's running job looks interrupted. The marker holds the label.
 - **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
 - **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.
+
+## parts.work_tree
+
+An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves.
+
+- **Import:** `@buildaharness/runtime`: `treeChildren`, `treeAncestors`, `treeSubtree`, `flattenTree`, `numberTree`, `treeProblems`, `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem`, `removeTreeItem`, `rollUpTree`
+- **Types:** `TreeItem`, `TreeRefusal`, `TreeResult`, `TreePlace`, `TreeProblem`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a refusal is a result.
+- **Limits:** The words for a refusal are the app's. The operations assume a tree; treeProblems checks a stored or imported list.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `treeChildren` | The children of an item in order, or the top-level items. | parentId?: string | array |
+| `treeAncestors` | The ids above an item, its parent first. | id: string | array |
+| `treeSubtree` | An item and everything below it, in reading order. | id: string | array |
+| `flattenTree` | Every item in reading order with its depth. |  | array |
+| `numberTree` | The outline number of every item. |  | none |
+| `treeProblems` | Repeated ids, missing parents and circles; empty for a tree. |  | array |
+| `addTreeItem` | The list with a new item at a place, or a refusal. | place?: object | none |
+| `moveTreeItem` | The list with an item and its subtree moved, or a refusal. | id: string, place: object | none |
+| `indentTreeItem` | The item under its previous sibling, or a refusal. | id: string | none |
+| `outdentTreeItem` | The item after its parent, or a refusal. | id: string | none |
+| `removeTreeItem` | The list without an item and its subtree, with the removed ids. | id: string | none |
+| `rollUpTree` | A value for every item: a leaf's own, a parent's combined from its children's. |  | none |
+
+### Usage note
+
+An ordered tree kept as a flat list (`work-tree.ts`), generic over the app's item type: each item has an `id`, an optional `parentId` (absent at the top) and an `order` among its siblings. `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem` and `removeTreeItem` return a new list with the affected siblings numbered 0, 1, 2 again, or a refusal code (`under_itself` for a move below itself); the input is never changed and an item that does not change is returned as is. Indent makes an item the last child of the sibling before it; outdent makes it the next sibling of its parent and leaves the later siblings where they are. Removing takes everything below and names the removed ids. `flattenTree`, `numberTree` ("1.2.3"), `treeChildren`, `treeAncestors` and `treeSubtree` read it. `rollUpTree(items, leaf, combine)` works a value out from the leaves up, so a parent's value is derived and never typed. The operations assume a tree; check a stored or imported list with `treeProblems` (repeated id, missing parent, circle) first.
 
 ## parts.workspace_path
 

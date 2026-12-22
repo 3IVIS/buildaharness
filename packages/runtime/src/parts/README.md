@@ -1893,3 +1893,7 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 ## Tool server support
 
 `isLikelyEmailAddress(text)` and `switchFromEnv(env, names, whenUnset)` (first variable set wins; `1`, `true`, `on`, `yes` are on, any other value is off) are the small checks a stdio tool server needs without importing the rest of the runtime. `warnedText(text, detection)` puts the injection warning in front of flagged text; `wrapUntrusted` wraps it.
+
+## Work tree
+
+An ordered tree kept as a flat list (`work-tree.ts`), generic over the app's item type: each item has an `id`, an optional `parentId` (absent at the top) and an `order` among its siblings. `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem` and `removeTreeItem` return a new list with the affected siblings numbered 0, 1, 2 again, or a refusal code (`under_itself` for a move below itself); the input is never changed and an item that does not change is returned as is. Indent makes an item the last child of the sibling before it; outdent makes it the next sibling of its parent and leaves the later siblings where they are. Removing takes everything below and names the removed ids. `flattenTree`, `numberTree` ("1.2.3"), `treeChildren`, `treeAncestors` and `treeSubtree` read it. `rollUpTree(items, leaf, combine)` works a value out from the leaves up, so a parent's value is derived and never typed. The operations assume a tree; check a stored or imported list with `treeProblems` (repeated id, missing parent, circle) first.

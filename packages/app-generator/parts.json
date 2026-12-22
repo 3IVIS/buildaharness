@@ -53920,6 +53920,363 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.work_tree",
+      "description": "An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "treeChildren",
+          "treeAncestors",
+          "treeSubtree",
+          "flattenTree",
+          "numberTree",
+          "treeProblems",
+          "addTreeItem",
+          "moveTreeItem",
+          "indentTreeItem",
+          "outdentTreeItem",
+          "removeTreeItem",
+          "rollUpTree"
+        ],
+        "types": [
+          "TreeItem",
+          "TreeRefusal",
+          "TreeResult",
+          "TreePlace",
+          "TreeProblem"
+        ]
+      },
+      "operations": [
+        {
+          "export": "treeChildren",
+          "description": "The children of an item in order, or the top-level items.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "parentId": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "treeAncestors",
+          "description": "The ids above an item, its parent first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "treeSubtree",
+          "description": "An item and everything below it, in reading order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "flattenTree",
+          "description": "Every item in reading order with its depth.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "numberTree",
+          "description": "The outline number of every item.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "treeProblems",
+          "description": "Repeated ids, missing parents and circles; empty for a tree.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "TreeProblem"
+        },
+        {
+          "export": "addTreeItem",
+          "description": "The list with a new item at a place, or a refusal.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "place": {
+                "type": "object",
+                "properties": {
+                  "parentId": {
+                    "type": "string"
+                  },
+                  "index": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "item",
+              "description": "The new item.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreeResult"
+        },
+        {
+          "export": "moveTreeItem",
+          "description": "The list with an item and its subtree moved, or a refusal.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "place": {
+                "type": "object",
+                "properties": {
+                  "parentId": {
+                    "type": "string"
+                  },
+                  "index": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "place"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreeResult"
+        },
+        {
+          "export": "indentTreeItem",
+          "description": "The item under its previous sibling, or a refusal.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreeResult"
+        },
+        {
+          "export": "outdentTreeItem",
+          "description": "The item after its parent, or a refusal.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreeResult"
+        },
+        {
+          "export": "removeTreeItem",
+          "description": "The list without an item and its subtree, with the removed ids.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "rollUpTree",
+          "description": "A value for every item: a leaf's own, a parent's combined from its children's.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "leaf",
+              "description": "The value of a leaf.",
+              "required": true
+            },
+            {
+              "name": "combine",
+              "description": "A parent's value from its children's values.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The words for a refusal are the app's. The operations assume a tree; treeProblems checks a stored or imported list.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Work tree"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "backend",

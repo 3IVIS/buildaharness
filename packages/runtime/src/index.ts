@@ -680,3 +680,5 @@ export type { SettingMatch, SettingCheckData, SettingRuleData } from './parts/se
 export { buildTurnFactsWith } from './parts/turn-facts'
 export type { TurnFactsPorts } from './parts/turn-facts'
 export { stripTerminalControls, oneLine, indentBlock } from './terminal-text'
+export { treeChildren, treeAncestors, treeSubtree, flattenTree, numberTree, treeProblems, addTreeItem, moveTreeItem, indentTreeItem, outdentTreeItem, removeTreeItem, rollUpTree } from './parts/work-tree'
+export type { TreeItem, TreeRefusal, TreeResult, TreePlace, TreeProblem } from './parts/work-tree'
