@@ -162,6 +162,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.node_fs`](#partsnode_fs) | code / wiring | A file backend over Node; files under private roots are owner-only. |
 | [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
 | [`parts.node_self_update`](#partsnode_self_update) | code / wiring | The Node side of self-update: a streamed download that refuses to write through anything already at the path and hashes exactly the bytes written, the hash of the file on disk, an atomic replace of the running binary (rename on Unix; on Windows rename aside to `.old` and roll back if the second rename fails), the throttle cache file, and the clean-up of leftovers from an earlier update. |
+| [`parts.operation_batch`](#partsoperation_batch) | code / step | Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo. |
 | [`parts.own_connection`](#partsown_connection) | code / wiring | An app's own connection to a model and the web, kept apart from every other screen's settings: a provider and key (or a self-hosted proxy's address), an optional page-reading proxy, a search key and a repository token; cleaned on the way in, stored under the app's own key (a storage that fails is reported, never thrown), turned into the config keys the assistant reads, and the web proxy found from it or the build defaults. |
 | [`parts.page_to_article`](#partspage_to_article) | code / wiring | The text of a fetched page or opened file made ready to edit: HTML turned into Markdown, line endings normalised, blank-line runs cut to one, trailing spaces dropped; the title is the first top-level heading, or the HTML title, or the first short line, or the address's host. |
 | [`parts.panel_views`](#partspanel_views) | code / helper | The view models of the small full-screen panels: the memory panel (write-mode options, the saving button label, pending-fact notes, proposal and history rows with whether each can be undone, digest lines, which archived facts can be restored), the goals panel (visibility label, task summary, status badge, sibling label, loading or empty), search hits (role label, accessible name, no-results line) and the plan graph export (goal, time stamp, the viewer handshake); and what a panel still decided for itself: the 1-based number a list button passes, the memory lists with their defaults, how one search hit reads (plain text, who, when, accessible name, clipped snippet), what a submitted search does (blank clears, a failure is reported and passed on) and the labels of one goal thread row. |
@@ -4779,6 +4780,41 @@ The Node side of self-update: a streamed download that refuses to write through 
 | `createFileUpdateCache` | The throttle cache as `<dataDir>/update-check.json`; an unreadable file is no cache, an unwritable directory is ignored. | dataDir: string, fileName?: string | none |
 | `replaceBinary` | Install the verified file over the binary; rolls back on Windows when the second rename fails. | execPath: string, newFile: string, platform?: string |  |
 | `cleanupStaleUpdateFiles` | Remove a previous update's leftovers; never throws. | execPath?: string |  |
+
+## parts.operation_batch
+
+Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo.
+
+- **Import:** `@buildaharness/runtime`: `createOperationBatch`
+- **Types:** `BatchSnapshot`, `BatchReader`, `BatchDraft`, `OperationRules`, `BatchReason`, `BatchPreview`, `BatchResult`, `OperationBatch`
+- **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the collection; the log, which holds their prior content
+- **Ports it needs:** `log` (ChangeLog, required): The log of this kind of item (parts.change_log).; `read` (BatchReader, required): The whole collection.; `rules` (OperationRules, required): What the operations mean.
+- **Failure:** reports. Refusals are results. A failed write is rolled back; what cannot be is listed with its log id. Statuses: `rejected`, `stale`, `nothing`, `needs_confirmation`, `over_ceiling`, `failed`.
+- **Limits:** One process. All or none is by undoing after a failed write, not a storage transaction: a crash mid write leaves a record to undo by hand.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createOperationBatch` | The batches of one collection. |  | OperationBatch |
+| `createOperationBatch` | The revision of the collection now. |  | string |
+| `createOperationBatch` | Check every operation and show what would change. | ops: array, baseRevision?: string | status: "ready" \| "stale" \| "rejected", revision: string, changes?: object, reasons?: array<object> |
+| `createOperationBatch` | Make all the previewed changes, or none. | preview: object, label: string, confirmed?: boolean | status: "applied" \| "nothing" \| "stale" \| "needs_confirmation" \| "over_ceiling" \| "failed", record?: object, error?: string, left?: array<string>, actionId?: string |
+| `createOperationBatch` | Restore the whole batch, or nothing if an item changed since. | actionId: string | restored?: array<string>, conflicts?: array<object>, refused?: "not_found" \| "already_undone" \| "in_progress" \| "unsettled" |
+
+### Usage note
+
+`createOperationBatch({ log, read, rules })` applies several typed operations to a collection **all or none**. `log` is a change log
+(above) over the same items, `read` returns all of them (with a revision, or one is hashed from them), and `rules.apply(draft, op)`
+returns the reason an operation cannot be applied; `rules.validate(draft)` checks the result.
+
+```ts
+const preview = await batch.preview(ops, { baseRevision })   // ready | stale | rejected (all reasons at once)
+const result = await batch.apply(preview, { label: 'Move two jars', confirmed: true })
+await batch.undo(result.record.actionId)                     // the whole batch, or nothing if an item changed since
+```
+
+A change made to any item between preview and apply makes the batch `stale`. If a write fails, what was written is undone. This is
+not a storage transaction: a process that ends mid write leaves a log record to undo by hand.
 
 ## parts.own_connection
 

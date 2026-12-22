@@ -167,6 +167,21 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
 
+## Operation batch
+
+`createOperationBatch({ log, read, rules })` applies several typed operations to a collection **all or none**. `log` is a change log
+(above) over the same items, `read` returns all of them (with a revision, or one is hashed from them), and `rules.apply(draft, op)`
+returns the reason an operation cannot be applied; `rules.validate(draft)` checks the result.
+
+```ts
+const preview = await batch.preview(ops, { baseRevision })   // ready | stale | rejected (all reasons at once)
+const result = await batch.apply(preview, { label: 'Move two jars', confirmed: true })
+await batch.undo(result.record.actionId)                     // the whole batch, or nothing if an item changed since
+```
+
+A change made to any item between preview and apply makes the batch `stale`. If a write fails, what was written is undone. This is
+not a storage transaction: a process that ends mid write leaves a log record to undo by hand.
+
 ## Documents of a folder
 
 ```ts

@@ -31612,6 +31612,306 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "log",
+          "type": "ChangeLog",
+          "description": "The log of this kind of item (parts.change_log).",
+          "required": true
+        },
+        {
+          "name": "read",
+          "type": "BatchReader",
+          "description": "The whole collection.",
+          "required": true
+        },
+        {
+          "name": "rules",
+          "type": "OperationRules",
+          "description": "What the operations mean.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the items of the collection; the log, which holds their prior content"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.operation_batch",
+      "description": "Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createOperationBatch"
+        ],
+        "types": [
+          "BatchSnapshot",
+          "BatchReader",
+          "BatchDraft",
+          "OperationRules",
+          "BatchReason",
+          "BatchPreview",
+          "BatchResult",
+          "OperationBatch"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createOperationBatch",
+          "description": "The batches of one collection.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "log",
+              "description": "Writes, logs and undoes.",
+              "required": true,
+              "type": "ChangeLog"
+            },
+            {
+              "name": "read",
+              "description": "All items, with a revision if the app keeps one.",
+              "required": true
+            },
+            {
+              "name": "rules",
+              "description": "Applies one operation to a draft and checks the result.",
+              "required": true,
+              "type": "OperationRules"
+            }
+          ],
+          "returns": "OperationBatch"
+        },
+        {
+          "export": "createOperationBatch",
+          "method": "revision",
+          "description": "The revision of the collection now.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createOperationBatch",
+          "method": "preview",
+          "description": "Check every operation and show what would change.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ops": {
+                "type": "array",
+                "items": {}
+              },
+              "baseRevision": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ops"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "stale",
+                  "rejected"
+                ]
+              },
+              "revision": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "object",
+                "properties": {}
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "number"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "status",
+              "revision"
+            ]
+          },
+          "returns": "BatchPreview"
+        },
+        {
+          "export": "createOperationBatch",
+          "method": "apply",
+          "description": "Make all the previewed changes, or none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "preview": {
+                "type": "object",
+                "properties": {}
+              },
+              "label": {
+                "type": "string"
+              },
+              "confirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "preview",
+              "label"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "applied",
+                  "nothing",
+                  "stale",
+                  "needs_confirmation",
+                  "over_ceiling",
+                  "failed"
+                ]
+              },
+              "record": {
+                "type": "object",
+                "properties": {}
+              },
+              "error": {
+                "type": "string"
+              },
+              "left": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "actionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "returns": "BatchResult"
+        },
+        {
+          "export": "createOperationBatch",
+          "method": "undo",
+          "description": "Restore the whole batch, or nothing if an item changed since.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "actionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "actionId"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "restored": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "conflicts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "changed_since",
+                        "not_found",
+                        "failed"
+                      ]
+                    }
+                  }
+                }
+              },
+              "refused": {
+                "type": "string",
+                "enum": [
+                  "not_found",
+                  "already_undone",
+                  "in_progress",
+                  "unsettled"
+                ]
+              }
+            }
+          },
+          "returns": "UndoOutcome"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Refusals are results. A failed write is rolled back; what cannot be is listed with its log id.",
+        "statuses": [
+          "rejected",
+          "stale",
+          "nothing",
+          "needs_confirmation",
+          "over_ceiling",
+          "failed"
+        ],
+        "throws": []
+      },
+      "limits": "One process. All or none is by undoing after a failed write, not a storage transaction: a crash mid write leaves a record to undo by hand.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Operation batch"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
