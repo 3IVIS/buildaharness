@@ -267,6 +267,7 @@
 .email-settings input[type='checkbox'] { margin-top: 3px; accent-color: var(--accent-solid); width: 16px; height: 16px; }
 .email-settings input:not([type='checkbox']) { width: 100%; box-sizing: border-box; }
 .email-settings__note { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.email-settings__status { color: var(--muted); font-size: 0.85rem; margin-left: 0.5rem; }
 .email-settings [role='alertdialog'] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--red-a18); border-radius: 10px; background: var(--red-a08); }
 .email-settings__revoke { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .email-settings__revoke p { margin: 4px 0; }
@@ -353,3 +354,4 @@
 
 /* What Aielia may change on a signed-in account (AccountSwitches). */
 .email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.write-host__working { margin-left: 0.75rem; color: var(--muted); font-size: 0.85rem; }

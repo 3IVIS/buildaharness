@@ -116,6 +116,10 @@ describe('Email host: the settings screen', () => {
     await openSettings()
     fireEvent.change(screen.getByLabelText(/Review window for/), { target: { value: '7' } })
     await waitFor(() => expect(Object.entries(localStorage).find(([k]) => k.includes('email:review-window:local:'))?.[1]).toBe('7'))
+    // The settings row says it is working and then that it is done (a status, not a popup).
+    await waitFor(() => expect(document.querySelector('.email-settings__status')?.textContent ?? '').toMatch(/Done\.|Saved\./), { timeout: 4000 })
+    // The same is said beside the settings button, so it stays visible when the panel is closed.
+    expect(document.querySelector('.write-host__working')?.textContent ?? '').toMatch(/Done:|Saved for/)
   })
 
   it('a draft is checked for facts by default, and not when switched off', async () => {

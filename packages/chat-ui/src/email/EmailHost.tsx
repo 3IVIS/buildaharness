@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, createMailSpendMeter, resultOf, withMailSpendCap,
+  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, createMailSpendMeter, resultOf, reviewWindowLabel, withMailSpendCap,
   type DisconnectResult, type MailPermissions, type MailPrivacy, type RemovableSettings, type ReviewWindow, type SpendMeter,
 } from '@buildaharness/aielia'
 import {
@@ -83,6 +83,9 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const remote = useRef(new Map<string, { rec: AccountRecord; provider: EmailProvider }>())
   const loaded = useRef(new Map<string, SampleMailbox>())
   const [notice, setNotice] = useState<string | undefined>()
+  /** What the host is doing in the background, shown beside the settings button so it stays visible when the settings panel is closed. */
+  const [working, setWorking] = useState<string | undefined>()
+  const workingToken = useRef(0)
   const [busy, setBusy] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [, setSwitchVersion] = useState(0)
@@ -266,10 +269,23 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   }
 
   const changeWindow = async (id: string, next: ReviewWindow): Promise<void> => {
-    showAccount(id, { reviewWindow: next })
+    const token = ++workingToken.current
+    const say = (text: string | undefined): void => { if (workingToken.current === token) setWorking(text) }
+    const name = settingsAccounts.find((a) => a.id === id)?.address ?? 'this account'
+    showAccount(id, { reviewWindow: next, windowStatus: 'Saving…' })
+    say(`Saving the review window for ${name}…`)
     await run('setWindow', { id, window: next })
+    const key = mailboxKey(id)
+    const open = chosen?.active === key
+    if (open) { showAccount(id, { windowStatus: 'Loading mail…' }); say(`Loading mail for ${name}…`) }
     await reload(id)
+    // A reload that failed leaves the mailbox out of the kept set and says why in the notice; only a loaded one is reported as done.
+    const ok = !open || loaded.current.has(key)
+    showAccount(id, { windowStatus: ok ? (open ? 'Done.' : 'Saved. Used the next time this account is opened.') : 'Could not load. See the message above.' })
+    say(ok ? (open ? `Done: ${name} now covers ${reviewWindowLabel(next).toLowerCase()}.` : `Saved for ${name}. Used the next time it is opened.`) : `Could not load mail for ${name}.`)
+    setTimeout(() => { showAccount(id, { windowStatus: undefined }); say(undefined) }, 6000)
   }
+
 
   const changePermissions = async (next: MailPermissions): Promise<void> => {
     permissionsRef.current = next // takes effect at the next call
@@ -368,6 +384,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       {notice && <p role="status" className="write-host__notice">{notice}</p>}
       <div className="write-host__bar">
         <button type="button" aria-expanded={showSettings} onClick={toggleSettings}>Email settings</button>
+        {working && <span role="status" className="write-host__working">{working}</span>}
       </div>
       {showSettings && (
         <div className="email-settings-panel">
