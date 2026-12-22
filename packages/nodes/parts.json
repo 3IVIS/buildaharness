@@ -5736,7 +5736,8 @@
           "captureAndStore",
           "recordMessage",
           "buildCaptureContext",
-          "createMemoryCapturePort"
+          "createMemoryCapturePort",
+          "captureContextSource"
         ],
         "types": [
           "CapturePort",
@@ -5749,6 +5750,23 @@
         ]
       },
       "operations": [
+        {
+          "export": "captureContextSource",
+          "description": "The turn context of a port, its words and its steps, as one source.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "rule",
+              "description": "The port, the notes and the steps for the turn's model.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TurnContextSource"
+        },
         {
           "export": "captureAndStore",
           "description": "The state, active text and note after storing what the message adds.",
@@ -49035,7 +49053,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.turn_context",
-      "description": "Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines.",
+      "description": "Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app's context sources for a turn are joined into one.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -49043,7 +49061,14 @@
         "exports": [
           "contextBlock",
           "clipWithNote",
-          "bulletLines"
+          "bulletLines",
+          "renderOutline",
+          "joinContextSources"
+        ],
+        "types": [
+          "OutlineRules",
+          "TurnContextSource",
+          "TurnContextRequest"
         ]
       },
       "operations": [
@@ -49116,6 +49141,51 @@
           "output": {
             "type": "string"
           }
+        },
+        {
+          "export": "renderOutline",
+          "description": "Records as an indented outline within a budget, wrapped as outside content, with a line that counts what did not fit.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "The line of an item, its children, the budget and the note.",
+              "required": true,
+              "type": "OutlineRules"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "joinContextSources",
+          "description": "Several context sources as one; a failing one adds nothing.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "sources",
+              "description": "The app's sources, a list.",
+              "required": true,
+              "type": "TurnContextSource"
+            }
+          ],
+          "output": {},
+          "returns": "TurnContextSource"
         }
       ],
       "failure": {

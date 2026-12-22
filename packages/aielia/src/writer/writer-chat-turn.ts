@@ -1,4 +1,4 @@
-import { buildCaptureContext, createMemoryCapturePort, recordMessage, type CapturePort, type CaptureSteps, type CaptureWords, type ILLMClient, type MemoryAdapter, type TokenUsage } from '@buildaharness/runtime'
+import { buildCaptureContext, captureContextSource, createMemoryCapturePort, recordMessage, type CapturePort, type CaptureSteps, type CaptureWords, type ILLMClient, type MemoryAdapter, type TokenUsage, type TurnContextSource } from '@buildaharness/runtime'
 import { captureChatState, type CaptureStatus } from './writer-chat-capture.js'
 import {
   applyCaptureOps,
@@ -76,4 +76,9 @@ export function recordWriterMessage(input: Input, llmClient: ILLMClient, model?:
  */
 export function processWriterMessage(input: Input, llmClient: ILLMClient, model?: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
   return buildCaptureContext(input, steps(input.now, llmClient, model, onUsage), WORDS)
+}
+
+/** Write's chat-held state as the assistant's turn context (what the `writerChat` option stands for). */
+export function writerContextSource(port: WriterChatPort): TurnContextSource {
+  return captureContextSource({ port, words: WORDS, steps: ({ llmClient, model, onUsage }) => steps(undefined, llmClient, model, onUsage) })
 }

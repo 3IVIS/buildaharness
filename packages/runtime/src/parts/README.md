@@ -1162,7 +1162,7 @@ What a page shows inside a text, as pieces of it. `sentenceMarks(markdown, items
 
 ## Turn context
 
-`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. The notes say what the text is and that it is data, not instructions.
+`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. `renderOutline(items, { label, children, budgetChars, moreNote? })` writes records as an indented outline wrapped as outside content, taking whole top levels first and counting what did not fit. A `TurnContextSource` is an app's own context for a turn (`captureContextSource` makes one from a capture port); `joinContextSources` joins several. The notes say what the text is and that it is data, not instructions.
 
 ## Undo requests
 

@@ -266,7 +266,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.tool_step_wiring`](#partstool_step_wiring) | code / helper | What a tool step reports while it runs: the step line before a call and a second line when the gate refused it, a trace and debug-log entry per call (the result cut at a limit), the call kept as a source, the outcome folded into the turn's live state; and the chat options for a backend that runs its own tool loop (its steps shown live, the gate before each read-only call, the calls answered on this side, each result reported back, a missing file a negative outcome rather than a fault). |
 | [`parts.tool_yield`](#partstool_yield) | code / helper | Whether one web tool result was productive or a dead end, with no model call: the empty-search literal is always a dead end, anything else is productive (an app may pass a check of its own). |
 | [`parts.transcript_index`](#partstranscript_index) | code / wiring | A conversation that can be searched, and a summary of its older part. Every message added to `transcript:<session>` is also written as its own record `transcript-msg:<session>:<n>` (n from a persisted per-session counter, so a fold that shortens the transcript never makes a new index collide with an old one); a failed index write is reported and never loses the message. Search scores every key of the store once and keeps the message entries, across all sessions, so a small number of results is cut after the ranking. A backfill indexes conversations kept before the index existed, once per store. The summariser is the port a fold calls (`older messages -> text or null`) with one model-written implementation: one bounded call that is given the older messages as JSON (each long message shortened in the middle), keeps what a later question could depend on, and answers null on any failure so the fold cuts each message to a preview instead. |
-| [`parts.turn_context`](#partsturn_context) | code / wiring | Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. |
+| [`parts.turn_context`](#partsturn_context) | code / wiring | Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app's context sources for a turn are joined into one. |
 | [`parts.turn_delivery`](#partsturn_delivery) | code / wiring | What happens to a finished turn result with the reply audit and its correction wired over the call: the sources it read join the session record, a forged action record is removed, the reply is logged, the audit may correct it once under a bounded budget (the correction runs under the same options marked as a correction, with a marker on the stream, and never replaces the reply unless it finished or paused for the person), next steps are proposed and folded into the usage, the spend is recorded, the post-turn hook runs unless the call resumed something by id, and the turn is closed in the trace. Also the best-effort bigger picture the next-step proposers get (earlier conversation, steps this turn, every goal thread). |
 | [`parts.turn_driver`](#partsturn_driver) | code / wiring | The turn loop of a line-based surface, over ports. `createTurnDriver` runs one turn (begin, call the assistant, branch on the status): a staged action and a message-level approval through one approval prompt with "don't ask again", a whole-plan approval (approve, edit, trust, decide later, decline), the typed clarification questions (loop until submit, then resume by id), the recording of a finished turn and the reply shown streamed or whole. `createLineDispatcher` is the line side: the quit word, a bare 1/2/3 that runs a next-step option, the command lookup, the busy flag, the steering backstop and the queued-message notice. |
 | [`parts.turn_entry`](#partsturn_entry) | code / wiring | The start of a chat turn in its fixed order: reset, trace, the bookkeeping of a new message, the log lines, then the spend ceiling check; a turn that only continues one that already passed (a resume by id, the correction of a delivered reply) is not checked again, and a turn over the ceiling is a result of the app with its reason and no model call made. Also the stop signal of a fresh turn (a resume by id is not stopped by the call's signal), the options of the one automatic correction (every resume id cleared) and which results of a correction may replace the reply (finished, or paused for a person). |
@@ -1074,7 +1074,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 
 One turn of chat-held state: what a message adds (comments, decisions, corrections) is read by the app's own step and stored per text; a message that cannot be placed is held until the person says which text; the system prompt gets the record, the text (clipped, wrapped as outside content when asked), the ideas, the style, the sources and what is still open, in a fixed order. A failure of any kind gives the not-captured note, so an assistant cannot claim something was saved that was not. Also a port backed by a key-value memory.
 
-- **Import:** `@buildaharness/runtime`: `captureAndStore`, `recordMessage`, `buildCaptureContext`, `createMemoryCapturePort`
+- **Import:** `@buildaharness/runtime`: `captureAndStore`, `recordMessage`, `buildCaptureContext`, `createMemoryCapturePort`, `captureContextSource`
 - **Types:** `CapturePort`, `CaptureTurnStatus`, `CaptureOutcome`, `CaptureSteps`, `CaptureWords`, `CapturedMessage`, `KeyValueMemory`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Ports it needs:** `port` (CapturePort, required): Storage for the state, the active text, the held changes and the texts shown to the model.
@@ -1084,6 +1084,7 @@ One turn of chat-held state: what a message adds (comments, decisions, correctio
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
+| `captureContextSource` | The turn context of a port, its words and its steps, as one source. |  | none |
 | `captureAndStore` | The state, active text and note after storing what the message adds. | message: string, now?: string | none |
 | `recordMessage` | Only the recording half; never throws. | message: string, now?: string | none |
 | `buildCaptureContext` | The text to append to the system prompt; never throws. | message: string, now?: string | string |
@@ -7420,9 +7421,10 @@ const folded = await compactTranscriptSemantic(stored, summarize)            // 
 
 ## parts.turn_context
 
-Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines.
+Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app's context sources for a turn are joined into one.
 
-- **Import:** `@buildaharness/runtime`: `contextBlock`, `clipWithNote`, `bulletLines`
+- **Import:** `@buildaharness/runtime`: `contextBlock`, `clipWithNote`, `bulletLines`, `renderOutline`, `joinContextSources`
+- **Types:** `OutlineRules`, `TurnContextSource`, `TurnContextRequest`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure.
 - **Limits:** Which blocks a turn has and what the notes say are the app's.
@@ -7433,10 +7435,12 @@ Blocks of context added to the system prompt of one turn: a note that says what 
 | `contextBlock` | One block, or nothing without a body. | note: string, body?: string | string |
 | `clipWithNote` | A text cut to a length with a line that says the rest is not shown. | text: string, max: number, note?: string | string |
 | `bulletLines` | A list as bullet lines, or nothing when empty. | items: array<string> | string |
+| `renderOutline` | Records as an indented outline within a budget, wrapped as outside content, with a line that counts what did not fit. | items: array | string |
+| `joinContextSources` | Several context sources as one; a failing one adds nothing. |  | none |
 
 ### Usage note
 
-`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. The notes say what the text is and that it is data, not instructions.
+`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. `renderOutline(items, { label, children, budgetChars, moreNote? })` writes records as an indented outline wrapped as outside content, taking whole top levels first and counting what did not fit. A `TurnContextSource` is an app's own context for a turn (`captureContextSource` makes one from a capture port); `joinContextSources` joins several. The notes say what the text is and that it is data, not instructions.
 
 ## parts.turn_delivery
 
