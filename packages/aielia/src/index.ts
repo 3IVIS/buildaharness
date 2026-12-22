@@ -321,3 +321,8 @@ export { DEFAULT_LIFECYCLE_CONFIG, emptyLifecycleState, loadedProcedures, addDra
 export type { LifecycleConfig, ProcedureDraft, ProcedureStats, ProcedureLifecycleState, CuratorOp, ProcedureCurator } from './procedure-lifecycle.js'
 export { ADVISOR_SURFACE_REGISTRY, DATA_SURFACES, HARNESS_CORE_ALLOWLIST, VETTED_FEATURE_PRESETS, VETTED_BACKENDS, UNREGISTERED_SURFACE_IDS, isHarnessCoreKeyAllowed, checkCapabilityGrant, checkSurfaceValue, dataSurfaceKernelOverlaps } from './advisor-data-surfaces.js'
 export type { GrantCheck } from './advisor-data-surfaces.js'
+
+export { WORKPLAN_VERSION, WORKPLAN_DEPENDENCY, WorkplanSchema, WorkplanTaskSchema, WorkplanLinkSchema, WorkplanIssueSchema, WorkplanStatusSchema, readWorkplan, createWorkplan } from './planner/model.js'
+export type { Workplan, WorkplanTask, WorkplanLink, WorkplanIssue, WorkplanStatus } from './planner/model.js'
+export { WorkplanOperationSchema, workplanRules, workplanItems, workplanFromItems, applyWorkplanOperations, previewWorkplanChange, workplanStatuses, workplanView, PREVIEW_TASK_LIMIT } from './planner/operations.js'
+export type { WorkplanOperation, WorkplanAuthor, WorkplanHeader, WorkplanItem, WorkplanApplyResult, PreviewReason, WorkplanPreview, WorkplanCheck, WorkplanFinding, WorkplanView } from './planner/operations.js'
