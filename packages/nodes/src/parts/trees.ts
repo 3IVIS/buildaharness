@@ -5,7 +5,30 @@ const items = code('items', "The items (id, parentId, order, and what the app ad
 const id = obj({ id: str }, ['id'])
 const place = obj({ parentId: str, index: num })
 
+const links = code('links', "The links (id, kind, from, to, and what the app adds).")
+
 export const treeParts = [
+  part({
+    id: 'parts.schedule',
+    description: 'A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['scheduleTree', 'DEFAULT_CALENDAR'], types: ['WorkingCalendar', 'ScheduleTask', 'ScheduleOptions', 'ScheduledTask', 'ScheduleRefusal', 'ScheduleResult'] },
+    operations: [
+      {
+        export: 'scheduleTree',
+        description: 'Computed dates, slack and ready tasks by id, or why there is no schedule.',
+        input: obj({ scope: obj({ kind: str, type: str }, ['kind', 'type']), today: str, projectStart: str, deadline: str, calendar: obj({ workingDays: list(num), holidays: list(str) }, ['workingDays']) }, ['scope', 'today']),
+        code: [items, links, code('task', "What a task's duration, dates and status are."), code('lag', 'The working days a dependency waits.')],
+        output: anything,
+        returns: 'ScheduleResult',
+      },
+    ],
+    approval: 'none',
+    failure: never('Pure: a refusal is a result.'),
+    limits: 'Finish-to-start dependencies only. Whole working days. No resource levelling. The words for a refusal or a flag are the app\'s.',
+    docs: note('Schedule'),
+  }),
   part({
     id: 'parts.work_tree',
     description: "An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves.",

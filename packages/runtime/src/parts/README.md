@@ -1899,3 +1899,16 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 ## Work tree
 
 An ordered tree kept as a flat list (`work-tree.ts`), generic over the app's item type: each item has an `id`, an optional `parentId` (absent at the top) and an `order` among its siblings. `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem` and `removeTreeItem` return a new list with the affected siblings numbered 0, 1, 2 again, or a refusal code (`under_itself` for a move below itself); the input is never changed and an item that does not change is returned as is. Indent makes an item the last child of the sibling before it; outdent makes it the next sibling of its parent and leaves the later siblings where they are. Removing takes everything below and names the removed ids. `flattenTree`, `numberTree` ("1.2.3"), `treeChildren`, `treeAncestors` and `treeSubtree` read it. `rollUpTree(items, leaf, combine)` works a value out from the leaves up, so a parent's value is derived and never typed. The operations assume a tree; check a stored or imported list with `treeProblems` (repeated id, missing parent, circle) first.
+
+## Schedule
+
+`scheduleTree(items, links, scope, options)` (`schedule.ts`) works a timeline out from a tree of tasks (`work_tree`), its dependencies (`link_graph`) and a working calendar. It is computed each time, never stored. `options.task(item)` reads `duration` (working days, 0 is a milestone), `notBefore`, `due`, `actualStart`, `actualFinish`, `finished` and `dropped`; `options.lag(link)` gives the working days to wait (negative overlaps). Dates are `YYYY-MM-DD` strings with no time zone, and `today` is a parameter.
+
+- **Forward:** a task starts at the latest of the project start, each predecessor's finish plus lag, and its `notBefore` (a parent's holds for everything below). Actual dates win.
+- **Backward:** from the deadline, or the computed end without one, to latest dates and slack. Unfinished tasks with no slack are `critical`. A deadline later than the computed end leaves nothing critical.
+- A due date or deadline never moves a task; it only gives `lateBy` in working days. A finished task with no actual finish is not called late.
+- A leaf without a duration counts as 1 and is flagged `noEstimate`. A parent's dates, duration and flags come from its leaves; its own duration and actual dates are not read.
+- A dropped task (or one below a dropped parent) has no dates, but what came before it still comes before what came after.
+- A milestone is shown on the day the work before it ends, or on its own day when a date or the project start holds it.
+- Without `projectStart` only day numbers are given (the first working day is 1); dates and the deadline are not applied, except `notBefore` in `ready`, and `datesIgnored` says so.
+- `ready` lists the leaves that can be started today. A refusal is a code (`circle`, `ancestor`, `not_a_tree`, `bad_date`, `bad_duration`, `bad_lag`, `no_working_days`); the words are the app's.

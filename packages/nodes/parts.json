@@ -39492,6 +39492,136 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.schedule",
+      "description": "A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "scheduleTree",
+          "DEFAULT_CALENDAR"
+        ],
+        "types": [
+          "WorkingCalendar",
+          "ScheduleTask",
+          "ScheduleOptions",
+          "ScheduledTask",
+          "ScheduleRefusal",
+          "ScheduleResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "scheduleTree",
+          "description": "Computed dates, slack and ready tasks by id, or why there is no schedule.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              },
+              "today": {
+                "type": "string"
+              },
+              "projectStart": {
+                "type": "string"
+              },
+              "deadline": {
+                "type": "string"
+              },
+              "calendar": {
+                "type": "object",
+                "properties": {
+                  "workingDays": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "holidays": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "workingDays"
+                ]
+              }
+            },
+            "required": [
+              "scope",
+              "today"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links (id, kind, from, to, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "task",
+              "description": "What a task's duration, dates and status are.",
+              "required": true
+            },
+            {
+              "name": "lag",
+              "description": "The working days a dependency waits.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "ScheduleResult"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Finish-to-start dependencies only. Whole working days. No resource levelling. The words for a refusal or a flag are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Schedule"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",

@@ -203,6 +203,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.responsive_layout`](#partsresponsive_layout) | code / helper | Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, whether a reader sits beside the list, below it or replaces it, and what a click on a rail of side panels opens or closes. |
 | [`parts.sample_mode`](#partssample_mode) | code / wiring | Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data. |
 | [`parts.sample_plan`](#partssample_plan) | code / wiring | A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer's tests. The viewer snapshot is made from it by the app. |
+| [`parts.schedule`](#partsschedule) | code / wiring | A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today. |
 | [`parts.scripted_client`](#partsscripted_client) | code / helper | A deterministic model client for tests and demos, with no network, key or model: structured calls are answered by an intercept the app gives, then by the first side call whose marker the system prompt contains (an inert default), else by the next scripted response in order; running out throws; plain chat streams fixed chunks. |
 | [`parts.scripted_search_fixture`](#partsscripted_search_fixture) | code / helper | Scripted-client fixtures for a batch of list items: the request message (one item per line), the ordered model script (one web_search call per scripted yield, then the final answer unless the last three yields were dead ends), and a stateful search mock that plays the yields back in the same order (an empty result for a dead end). Generic over the item; the items are the app's data. |
 | [`parts.search_panel_state`](#partssearch_panel_state) | code / helper | The state of a search panel as a reducer: the typed query, the hits of the last search (none until one ran), whether a search is running and which hit is expanded. A blank query clears the results instead of searching; a failed search keeps the old results. Generic over the hit type. |
@@ -5912,6 +5913,34 @@ A nine-task plan with every task status (complete, running, pending, waiting for
 ### Usage note
 
 `sampleNineTaskPlan()` (`sample-plan.ts`) returns a nine-task plan with every task status (complete, running, pending, human required, blocked, failed, cancelled) as plain data, for demos and the plan viewer's tests. The app turns it into its viewer snapshot.
+
+## parts.schedule
+
+A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.
+
+- **Import:** `@buildaharness/runtime`: `scheduleTree`, `DEFAULT_CALENDAR`
+- **Types:** `WorkingCalendar`, `ScheduleTask`, `ScheduleOptions`, `ScheduledTask`, `ScheduleRefusal`, `ScheduleResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a refusal is a result.
+- **Limits:** Finish-to-start dependencies only. Whole working days. No resource levelling. The words for a refusal or a flag are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `scheduleTree` | Computed dates, slack and ready tasks by id, or why there is no schedule. | scope: object, today: string, projectStart?: string, deadline?: string, calendar?: object | none |
+
+### Usage note
+
+`scheduleTree(items, links, scope, options)` (`schedule.ts`) works a timeline out from a tree of tasks (`work_tree`), its dependencies (`link_graph`) and a working calendar. It is computed each time, never stored. `options.task(item)` reads `duration` (working days, 0 is a milestone), `notBefore`, `due`, `actualStart`, `actualFinish`, `finished` and `dropped`; `options.lag(link)` gives the working days to wait (negative overlaps). Dates are `YYYY-MM-DD` strings with no time zone, and `today` is a parameter.
+
+- **Forward:** a task starts at the latest of the project start, each predecessor's finish plus lag, and its `notBefore` (a parent's holds for everything below). Actual dates win.
+- **Backward:** from the deadline, or the computed end without one, to latest dates and slack. Unfinished tasks with no slack are `critical`. A deadline later than the computed end leaves nothing critical.
+- A due date or deadline never moves a task; it only gives `lateBy` in working days. A finished task with no actual finish is not called late.
+- A leaf without a duration counts as 1 and is flagged `noEstimate`. A parent's dates, duration and flags come from its leaves; its own duration and actual dates are not read.
+- A dropped task (or one below a dropped parent) has no dates, but what came before it still comes before what came after.
+- A milestone is shown on the day the work before it ends, or on its own day when a date or the project start holds it.
+- Without `projectStart` only day numbers are given (the first working day is 1); dates and the deadline are not applied, except `notBefore` in `ready`, and `datesIgnored` says so.
+- `ready` lists the leaves that can be started today. A refusal is a code (`circle`, `ancestor`, `not_a_tree`, `bad_date`, `bad_duration`, `bad_lag`, `no_working_days`); the words are the app's.
 
 ## parts.scripted_client
 
