@@ -101,6 +101,15 @@ describe('action log', () => {
     expect(t.take(1)).toBe(false)
   })
 
+  it('a change the owner confirmed on a review screen (noCeiling) is not held to the ceiling; the same change from a tool is', async () => {
+    const { ctx, c } = await setup()
+    const tiny = { ...ctx, turn: new TurnCeiling(2) }
+    const ids = await inboxIds(c, 3)
+    await expect(applyChange(tiny, { type: 'flag', starred: true }, ids, { confirmed: true })).rejects.toMatchObject({ code: 'ceiling' })
+    const action = await applyChange({ ...tiny, noCeiling: true }, { type: 'flag', starred: true }, ids, { confirmed: true })
+    expect(action?.entries).toHaveLength(3)
+  })
+
   it('the ceiling counts across calls in one turn', async () => {
     const { ctx, c } = await setup()
     const turn = new TurnCeiling(3)

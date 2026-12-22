@@ -194,6 +194,8 @@ export interface ActionContext {
   /** Injected so tests are deterministic. */
   now?: () => string
   turn?: TurnCeiling
+  /** Set only for a change the owner confirmed on a review screen (filing suggestions): it is not held to the per-turn ceiling. Anything triggered by a tool, a rule or the model keeps the ceiling. */
+  noCeiling?: boolean
   /** How often, and how long apart, to look for a moved message the mail program has not written yet. */
   settle?: { attempts: number; sleep: (ms: number) => Promise<void>; delayMs: number }
 }
@@ -231,7 +233,7 @@ async function load(ctx: ActionContext, id: string): Promise<Message | undefined
 const sameOrGone = (a: MessageState | null, b: MessageState | null): boolean => (a === null || b === null ? a === b : sameState(a, b))
 const clock = (ctx: ActionContext): string => (ctx.now ?? (() => new Date().toISOString()))()
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-const ceilingOf = (ctx: ActionContext): number => Math.min(BULK_CEILING_PER_TURN, (ctx.turn ?? new TurnCeiling()).remaining())
+const ceilingOf = (ctx: ActionContext): number => ctx.noCeiling ? Number.POSITIVE_INFINITY : Math.min(BULK_CEILING_PER_TURN, (ctx.turn ?? new TurnCeiling()).remaining())
 
 function changeLog(ctx: ActionContext, subject: Subject<MessageState>, ceiling?: number) {
   return createChangeLog<MessageState>({
@@ -370,7 +372,7 @@ export async function applyChange(
     throw new EmailActionError('needs_confirmation', `${preview.rows.length} messages: preview and confirm first`)
   }
   const ids = preview.rows.map((r) => r.messageId)
-  if (ctx.turn && !ctx.turn.take(ids.length)) throw new EmailActionError('ceiling', 'turn ceiling reached')
+  if (!ctx.noCeiling && ctx.turn && !ctx.turn.take(ids.length)) throw new EmailActionError('ceiling', 'turn ceiling reached')
 
   const failed: { error?: unknown } = {}
   const rows = preview.rows.map((r) => ({

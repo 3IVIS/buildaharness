@@ -1,5 +1,5 @@
 import { OrganiseSession, SnoozeStore, type OrganiseDeps, type OrganiseActionContext, type MailToolDefinition } from './mail-organise-tools'
-import { BULK_CEILING_PER_TURN, EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
+import { EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
 import type { MovePlan } from './mail-filing-review'
 import { mailTodayLine } from './mail-input'
 import type { Account, FilingRule, Folder, Message, Thread, Triage } from './model'
@@ -350,14 +350,13 @@ export class MailWorkbench<D = unknown> {
 
   /**
    * Move what the owner confirmed on the review screen. Only a person's approval reaches this (email/app.ts): it is not a model tool, so mail text cannot trigger it.
-   * Only a thread's messages that are in the inbox move; its sent and already filed messages stay. More than the ceiling is refused before
-   * anything moves. It stops at the first failure and reports what had moved.
+   * Only a thread's messages that are in the inbox move; its sent and already filed messages stay. It is not held to the per-turn ceiling (the owner confirmed it). It stops at the first failure and reports what had moved.
    */
   async moveFiled(plan: MovePlan): Promise<FilingMoveReport> {
     const batches = plan.moves.map((m) => ({ ...m, ids: this.inboxIdsOf(m.threadIds) })).filter((b) => b.ids.length > 0)
     const report: FilingMoveReport = { moved: [], total: 0, actionIds: [] }
-    const asked = batches.reduce((n, b) => n + b.ids.length, 0)
-    if (asked > BULK_CEILING_PER_TURN) return { ...report, error: `${asked} messages is more than the ${BULK_CEILING_PER_TURN} that can move at once. Untick some and move the rest afterwards.` }
+    // The owner confirmed exactly these moves on the review screen, so the per-turn ceiling that guards model- and rule-triggered changes does not apply.
+    const ctx = { ...this.actionContext(), noCeiling: true }
     const record = (folder: string, action: MailAction | undefined): void => {
       if (!action) return
       report.actionIds.push(action.id)
@@ -366,7 +365,7 @@ export class MailWorkbench<D = unknown> {
     }
     for (const b of batches) {
       try {
-        record(b.folder, await applyChange(this.actionContext(), { type: 'move', folderId: b.folderId }, b.ids, { confirmed: true }))
+        record(b.folder, await applyChange(ctx, { type: 'move', folderId: b.folderId }, b.ids, { confirmed: true }))
       } catch (e) {
         if (e instanceof EmailActionError) record(b.folder, e.action)
         report.error = e instanceof Error ? e.message : String(e)
