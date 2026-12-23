@@ -69,9 +69,12 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
 
   async function answer(message: string, port: PlanChatPort, signal: AbortSignal): Promise<string> {
     const assistant = await services.assistant(port, conn.models.chat())
-    const result = await assistant.turn(message, { signal, sessionId: `plan:${port.planId()}` })
+    // This assistant can only search and read pages, so there is no action to approve, and this chat has no approve button:
+    // without this, a message judged risky (or not judged at all) would stop with a reason and never be answered.
+    const result = await assistant.turn(message, { signal, sessionId: `plan:${port.planId()}`, approved: true })
     if (result.status === 'cancelled') throw new Error('Stopped.')
     const shown = presentTurnResult(result)
+    if (shown.kind === 'clarification') return shown.questions.map((q) => q.question).join('\n')
     return 'text' in shown ? shown.text : 'reason' in shown ? String(shown.reason) : 'Aielia had no reply.'
   }
 
