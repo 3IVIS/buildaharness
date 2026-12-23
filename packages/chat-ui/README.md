@@ -268,6 +268,15 @@ npm run build:email --workspace=packages/chat-ui   # output: dist-email/
 - **Web page:** opens a sample mailbox with invented mail; connecting a real account there is not wired up yet.
 - **Deploy:** `.github/workflows/deploy-email.yml` publishes to `email.myaielia.com`. It runs only when started by hand.
 
+## Aielia Plan (in development)
+
+A further page: a plan of tasks with Aielia beside it. It has its own entry (`plan/index.html`) and build config (`vite.plan.config.ts`); the source is in `src/planner/`. It keeps its own connection, spending cap and IndexedDB storage, and starts from a copy of the chat page's connection when there is one. So far it has the frame: the plan list, the plan's title and settings. The task views and the plan chat are not built, and no deploy workflow publishes it.
+
+```bash
+npm run dev:plan --workspace=packages/chat-ui     # http://localhost:3013
+npm run build:plan --workspace=packages/chat-ui   # output: dist-plan/
+```
+
 ## Switching between Chat, Write and Email
 
 The page title has a small drop-down after "Aielia" (`src/components/AppSwitcher.tsx`) that lists Aielia Chat, Write and Email where there is a place to switch to.

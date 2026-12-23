@@ -1,0 +1,8 @@
+/* The Plan page's own pieces; the frame and its narrow layouts are write.css, through AppShell. */
+.plan-main { padding: 24px max(20px, calc((100% - 44rem) / 2)); overflow-y: auto; }
+.plan-empty { text-align: center; margin-top: 12dvh; }
+.plan-title { margin: 0 0 8px; }
+.plan-primary { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--accent-solid); color: #fff; cursor: pointer; }
+.plan-row { display: flex; align-items: center; gap: 8px; }
+.plan-row__name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.plan-row__name[aria-current='true'] { font-weight: 600; }

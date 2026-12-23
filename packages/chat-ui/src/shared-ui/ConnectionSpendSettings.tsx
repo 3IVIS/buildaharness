@@ -4,8 +4,9 @@ import { ConnectionSettings } from '../write/ConnectionSettings'
 import type { WriteConnection as Connection } from '../write/write-config'
 
 export interface ConnectionSpendSettingsProps {
-  connection: Connection
-  onSaveConnection: (c: Connection) => void
+  /** Left out where the host has its own connection (the desktop app): only the cap is shown. */
+  connection?: Connection
+  onSaveConnection?: (c: Connection) => void
   onForgetConnection?: () => void
   /** The most this app may spend, in US dollars; nothing is no limit. */
   capUsd: number | undefined
@@ -24,7 +25,7 @@ export function ConnectionSpendSettings(p: ConnectionSpendSettingsProps): React.
   }
   return (
     <>
-      <ConnectionSettings value={p.connection} onSave={p.onSaveConnection} onForget={p.onForgetConnection} showWeb={false} />
+      {p.connection && p.onSaveConnection && <ConnectionSettings value={p.connection} onSave={p.onSaveConnection} onForget={p.onForgetConnection} showWeb={false} />}
       <label className="write__form">Spending cap (US dollars)
         <input aria-label="Spending cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={save} />
       </label>
