@@ -50,6 +50,43 @@ export interface OperationBatch<S, Op> {
   undo(actionId: string): Promise<UndoOutcome>
 }
 
+export type AppliedOperations<S> =
+  | { ok: true; items: { id: string; state: S }[]; touched: string[]; changed: boolean }
+  | { ok: false; reasons: BatchReason[] }
+
+/** The same rules run on items in memory, all or none, with nothing written. `changed`: something set differs from what was there. */
+export function applyOperations<S, Op>(items: readonly { id: string; state: S }[], ops: readonly Op[], rules: OperationRules<S, Op>): AppliedOperations<S> {
+  const draft = new Map<string, S>(items.map((i) => [i.id, structuredClone(i.state)]))
+  const touched = new Set<string>()
+  let changed = false
+  const view: BatchDraft<S> = {
+    get: (id) => structuredClone(draft.get(id)),
+    set: (id, state) => {
+      if (JSON.stringify(draft.get(id)) !== JSON.stringify(state)) changed = true
+      touched.add(id)
+      draft.set(id, structuredClone(state))
+    },
+    delete: (id) => {
+      touched.add(id)
+      if (draft.delete(id)) changed = true
+    },
+    ids: () => [...draft.keys()],
+  }
+  // Every operation is tried, so all the reasons come back at once.
+  const reasons: BatchReason[] = []
+  ops.forEach((op, index) => {
+    try {
+      const reason = rules.apply(view, structuredClone(op))
+      if (typeof reason === 'string') reasons.push({ index, reason })
+    } catch (e) {
+      reasons.push({ index, reason: e instanceof Error ? e.message : String(e) })
+    }
+  })
+  if (reasons.length === 0) for (const reason of rules.validate?.(view) ?? []) reasons.push({ reason })
+  if (reasons.length > 0) return { ok: false, reasons }
+  return { ok: true, items: [...draft].map(([id, state]) => ({ id, state })), touched: [...touched], changed }
+}
+
 export function createOperationBatch<S, Op>(o: {
   /** Its subject must read and write the same items `read` returns. */
   log: ChangeLog<S>
@@ -58,7 +95,6 @@ export function createOperationBatch<S, Op>(o: {
 }): OperationBatch<S, Op> {
   const queue = createKeyedQueue()
   const serial = <T>(work: () => Promise<T>): Promise<T> => queue.run('', work)
-  const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
   async function snapshot(): Promise<{ revision: string; items: Map<string, S> }> {
     const read = await o.read()
@@ -74,28 +110,11 @@ export function createOperationBatch<S, Op>(o: {
       const { revision, items } = await snapshot()
       if (opts.baseRevision !== undefined && opts.baseRevision !== revision) return { status: 'stale', revision }
 
-      const draft = new Map<string, S>([...items].map(([id, s]) => [id, structuredClone(s)]))
-      const touched = new Set<string>()
-      const view: BatchDraft<S> = {
-        get: (id) => structuredClone(draft.get(id)),
-        set: (id, state) => { touched.add(id); draft.set(id, structuredClone(state)) },
-        delete: (id) => { touched.add(id); draft.delete(id) },
-        ids: () => [...draft.keys()],
-      }
-      // Every operation is tried, so all the reasons come back at once.
-      const reasons: BatchReason[] = []
-      ops.forEach((op, index) => {
-        try {
-          const reason = o.rules.apply(view, structuredClone(op))
-          if (typeof reason === 'string') reasons.push({ index, reason })
-        } catch (e) {
-          reasons.push({ index, reason: message(e) })
-        }
-      })
-      if (reasons.length === 0) for (const reason of o.rules.validate?.(view) ?? []) reasons.push({ reason })
-      if (reasons.length > 0) return { status: 'rejected', revision, reasons }
+      const result = applyOperations([...items].map(([id, state]) => ({ id, state })), ops, o.rules)
+      if (!result.ok) return { status: 'rejected', revision, reasons: result.reasons }
+      const draft = new Map(result.items.map((i) => [i.id, i.state]))
 
-      const changes = await o.log.preview([...touched].map((id) => ({ id, next: () => draft.get(id) ?? null })))
+      const changes = await o.log.preview(result.touched.map((id) => ({ id, next: () => draft.get(id) ?? null })))
       // An item created and removed again within the batch is no change.
       changes.missing = []
       return { status: 'ready', revision, changes }

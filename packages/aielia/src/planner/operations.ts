@@ -3,7 +3,7 @@
 // 6.4). The rules plug into the shared operation_batch part, and applyWorkplanOperations runs the same rules in memory.
 // Reasons are sent back to a model on its one retry, so they are plain English sentences. Pure: no node:* and no DOM imports.
 import { z } from 'zod'
-import { addTreeItem, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems } from '@buildaharness/runtime'
+import { addTreeItem, applyOperations, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems } from '@buildaharness/runtime'
 import type { BatchDraft, OperationRules, ScheduleResult } from '@buildaharness/runtime'
 import { DaySchema, DurationSchema, LagSchema, WORKPLAN_DEPENDENCY, WorkplanStatusSchema } from './model.js'
 import type { Workplan, WorkplanLink, WorkplanStatus, WorkplanTask } from './model.js'
@@ -207,29 +207,11 @@ export function applyWorkplanOperations(plan: Workplan, ops: readonly unknown[],
   if (options.baseRevision !== undefined && options.baseRevision !== plan.revision) {
     return { ok: false, stale: true, reasons: [{ reason: `the plan is at revision ${plan.revision}, not ${options.baseRevision}` }] }
   }
-  const items = new Map(workplanItems(plan).map((i) => [i.id, i.state]))
-  let changed = false
-  const draft: BatchDraft<WorkplanItem> = {
-    get: (key) => structuredClone(items.get(key)),
-    set: (key, state) => {
-      if (JSON.stringify(items.get(key)) !== JSON.stringify(state)) changed = true
-      items.set(key, structuredClone(state))
-    },
-    delete: (key) => {
-      if (items.delete(key)) changed = true
-    },
-    ids: () => [...items.keys()],
-  }
-  const rules = workplanRules(options.by)
-  const reasons: { index?: number; reason: string }[] = []
-  ops.forEach((op, index) => {
-    const reason = rules.apply(draft, op as WorkplanOperation)
-    if (typeof reason === 'string') reasons.push({ index, reason })
-  })
-  if (reasons.length === 0) for (const reason of rules.validate!(draft)) reasons.push({ reason })
-  if (reasons.length > 0) return { ok: false, stale: false, reasons }
+  const result = applyOperations<WorkplanItem, WorkplanOperation>(workplanItems(plan), ops as WorkplanOperation[], workplanRules(options.by))
+  if (!result.ok) return { ok: false, stale: false, reasons: result.reasons }
+  const { changed } = result
   if (!changed) return { ok: true, plan, changed }
-  const next = workplanFromItems([...items].map(([key, state]) => ({ id: key, state })), plan.revision + 1)
+  const next = workplanFromItems(result.items, plan.revision + 1)
   return { ok: true, plan: next, changed }
 }
 

@@ -32671,9 +32671,11 @@
       "implementation": {
         "import": "@buildaharness/runtime",
         "exports": [
-          "createOperationBatch"
+          "createOperationBatch",
+          "applyOperations"
         ],
         "types": [
+          "AppliedOperations",
           "BatchSnapshot",
           "BatchReader",
           "BatchDraft",
@@ -32685,6 +32687,90 @@
         ]
       },
       "operations": [
+        {
+          "export": "applyOperations",
+          "description": "Run the same rules on items in memory, all or none, writing nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "state": {}
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "ops": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "items",
+              "ops"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "Applies one operation to a draft and checks the result.",
+              "required": true,
+              "type": "OperationRules"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {}
+                }
+              },
+              "touched": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "changed": {
+                "type": "boolean"
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "number"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          }
+        },
         {
           "export": "createOperationBatch",
           "description": "The batches of one collection.",
@@ -44775,6 +44861,117 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Steering notes"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.step_refs",
+      "description": "Checks the references between the steps of an ordered list: each must point at an earlier step that gives a wanted kind of output.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "stepRefProblems"
+        ],
+        "types": [
+          "StepRef",
+          "StepRefRules",
+          "StepRefCode",
+          "StepRefProblem"
+        ]
+      },
+      "operations": [
+        {
+          "export": "stepRefProblems",
+          "description": "Every broken reference, in step order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "steps"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "What a step refers to and what kind of output it gives.",
+              "required": true,
+              "type": "StepRefRules"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stepId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "unset",
+                    "missing",
+                    "not_earlier",
+                    "wrong_kind"
+                  ]
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "stepId",
+                "name",
+                "code"
+              ]
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Broken references are returned, not thrown.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It checks only; ordering, running and the wording of a problem stay with the caller.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Step references"
       }
     },
     {

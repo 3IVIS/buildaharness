@@ -234,6 +234,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.source_weighing`](#partssource_weighing) | code / helper | Which tool results of a turn count as sources and how each is quoted (a rule per group of tools: the key, a bounded excerpt), and the once-per-turn weighing of those sources against the finished answer: the judgment is recorded in the stores that carry it and an answer that did not weigh the sources comes back as the note to answer again with. |
 | [`parts.startup_checks`](#partsstartup_checks) | code / wiring | The checks a terminal app makes before it starts anything: a configuration problem is turned into one message with advice on where to fix it, and a required terminal that is not there is refused with the way out; the first problem found is returned (configuration first). Also a prompt that opens on first use and is closed once, shared by the first-run questions. |
 | [`parts.steering_notes`](#partssteering_notes) | code / wiring | The notes a run leaves for its proposer: a hint looked up by a strategy's name (with a fallback), and a revision note for a reviewer's verdict only when it is worth a second answer (the top severity always, the middle one only from one lens). The table, the prefix and the sentences are the app's. |
+| [`parts.step_refs`](#partsstep_refs) | code / step | Checks the references between the steps of an ordered list: each must point at an earlier step that gives a wanted kind of output. |
 | [`parts.store_capture_port`](#partsstore_capture_port) | code / wiring | The capture port backed by a record store: each text's comments and corrections live in its own record, the active text and held changes in the settings; loading gathers every record; saving writes only the texts the message changed, each in its own turn. |
 | [`parts.streaming_json`](#partsstreaming_json) | code / wiring | Reading a JSON object while it is still being written: the text of a string value as far as it has arrived, escapes decoded and an escape cut in half left out, nothing until the value's opening quote is written. Used to show a draft as a model types it. |
 | [`parts.style_profile`](#partsstyle_profile) | code / step | How the owner writes, drawn from a capped sample of their own sent mail, separately for a colleague, a customer and a stranger: one model call describes the sample, fills only empty fields, and the profile is visible, editable and labelled as an observation when given to a model. Mail reaches the model only through the privacy gate. |
@@ -4883,8 +4884,8 @@ The Node side of self-update: a streamed download that refuses to write through 
 
 Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo.
 
-- **Import:** `@buildaharness/runtime`: `createOperationBatch`
-- **Types:** `BatchSnapshot`, `BatchReader`, `BatchDraft`, `OperationRules`, `BatchReason`, `BatchPreview`, `BatchResult`, `OperationBatch`
+- **Import:** `@buildaharness/runtime`: `createOperationBatch`, `applyOperations`
+- **Types:** `AppliedOperations`, `BatchSnapshot`, `BatchReader`, `BatchDraft`, `OperationRules`, `BatchReason`, `BatchPreview`, `BatchResult`, `OperationBatch`
 - **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the collection; the log, which holds their prior content
 - **Ports it needs:** `log` (ChangeLog, required): The log of this kind of item (parts.change_log).; `read` (BatchReader, required): The whole collection.; `rules` (OperationRules, required): What the operations mean.
 - **Failure:** reports. Refusals are results. A failed write is rolled back; what cannot be is listed with its log id. Statuses: `rejected`, `stale`, `nothing`, `needs_confirmation`, `over_ceiling`, `failed`.
@@ -4893,6 +4894,7 @@ Several typed operations on a collection, previewed and then applied all or none
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
+| `applyOperations` | Run the same rules on items in memory, all or none, writing nothing. | items: array<object>, ops: array | ok: boolean, items?: array<object>, touched?: array<string>, changed?: boolean, reasons?: array<object> |
 | `createOperationBatch` | The batches of one collection. |  | OperationBatch |
 | `createOperationBatch` | The revision of the collection now. |  | string |
 | `createOperationBatch` | Check every operation and show what would change. | ops: array, baseRevision?: string | status: "ready" \| "stale" \| "rejected", revision: string, changes?: object, reasons?: array<object> |
@@ -4913,6 +4915,8 @@ await batch.undo(result.record.actionId)                     // the whole batch,
 
 A change made to any item between preview and apply makes the batch `stale`. If a write fails, what was written is undone. This is
 not a storage transaction: a process that ends mid write leaves a log record to undo by hand.
+
+`applyOperations(items, ops, rules)` runs the same rules on items in memory, all or none, for code that stores the result itself.
 
 ## parts.outline_edit
 
@@ -6706,6 +6710,25 @@ The notes a run leaves for its proposer: a hint looked up by a strategy's name (
 ### Usage note
 
 `strategyHintFor(hints, fallback, strategy)` and `revisionNoteFor(verdict, prefix, rule)` (`steering-notes.ts`) are the notes a run leaves for its proposer: a hint looked up by a strategy's name, and a revision note for a reviewer's verdict only when it is worth a second answer (the top severity always, the middle one only from one lens). The table, the prefix and the sentences are the app's.
+
+## parts.step_refs
+
+Checks the references between the steps of an ordered list: each must point at an earlier step that gives a wanted kind of output.
+
+- **Import:** `@buildaharness/runtime`: `stepRefProblems`
+- **Types:** `StepRef`, `StepRefRules`, `StepRefCode`, `StepRefProblem`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Broken references are returned, not thrown.
+- **Limits:** It checks only; ordering, running and the wording of a problem stay with the caller.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `stepRefProblems` | Every broken reference, in step order. | steps: array<object> | array |
+
+### Usage note
+
+`step-refs.ts`: references between the steps of an ordered list. `stepRefProblems(steps, { refs, gives })` returns every reference that is unset, points at a step that does not exist or does not come earlier, or at one that does not give a wanted kind of output. It checks only; running and wording stay with the caller.
 
 ## parts.store_capture_port
 

@@ -192,6 +192,8 @@ await batch.undo(result.record.actionId)                     // the whole batch,
 A change made to any item between preview and apply makes the batch `stale`. If a write fails, what was written is undone. This is
 not a storage transaction: a process that ends mid write leaves a log record to undo by hand.
 
+`applyOperations(items, ops, rules)` runs the same rules on items in memory, all or none, for code that stores the result itself.
+
 ## Chat modes
 
 `routeChatMode({ mode, read, outcomeOf })` says where one message goes under the modes Auto, Just answer, Suggest and Change: `apply`,
@@ -1948,3 +1950,7 @@ The app draws, handles the pointer and words the dates.
 - `dueRun(rule, { since, now, missed?, graceMs? })`: `run`, `miss` or `wait`, the time concerned, `through` (store it and pass it as `since` next time) and `next`. However long the gap, at most one run. When a rule is switched on or edited, set `since` to that moment, so an earlier time today is not treated as missed.
 
 A time the clock jumps over runs at the next minute that exists; a time that happens twice runs at the first only. A monthly day past the end of a month means its last day. After a change of zone, the new zone's wall clock applies, so a day already run in the old zone can run again. The app words the rule and keeps `since`.
+
+## Step references
+
+`step-refs.ts`: references between the steps of an ordered list. `stepRefProblems(steps, { refs, gives })` returns every reference that is unset, points at a step that does not exist or does not come earlier, or at one that does not give a wanted kind of output. It checks only; running and wording stay with the caller.

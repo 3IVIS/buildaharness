@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { InMemoryAdapter } from '../memory/in-memory'
 import { adapterLogStore, createChangeLog, type Subject } from './change-log'
-import { createOperationBatch } from './operation-batch'
+import { createOperationBatch, applyOperations } from './operation-batch'
 
 interface Jar { label: string; grams: number }
 type Op = { type: 'add'; id: string; label: string; grams: number } | { type: 'take'; id: string; grams: number } | { type: 'throw'; id: string }
@@ -126,5 +126,26 @@ describe('operation batch', () => {
       for (const id of done.reverse()) expect((await s.batch.undo(id)).conflicts).toEqual([])
       expect(s.contents()).toEqual(start)
     }
+  })
+})
+
+describe('applyOperations', () => {
+  const rules = {
+    apply(draft: { get(id: string): number | undefined; set(id: string, n: number): void }, op: { id: string; add: number }) {
+      const next = (draft.get(op.id) ?? 0) + op.add
+      if (next < 0) return `${op.id} would be negative`
+      draft.set(op.id, next)
+    },
+  }
+  const stock = [{ id: 'apples', state: 2 }]
+
+  it('gives the new items, and says when nothing changed', () => {
+    expect(applyOperations(stock, [{ id: 'apples', add: 1 }], rules)).toMatchObject({ ok: true, changed: true, items: [{ id: 'apples', state: 3 }] })
+    expect(applyOperations(stock, [{ id: 'apples', add: 0 }], rules)).toMatchObject({ ok: true, changed: false })
+    expect(stock[0]!.state).toBe(2)
+  })
+
+  it('gives every reason and no items when one is refused', () => {
+    expect(applyOperations(stock, [{ id: 'apples', add: 1 }, { id: 'apples', add: -9 }], rules)).toEqual({ ok: false, reasons: [{ index: 1, reason: 'apples would be negative' }] })
   })
 })

@@ -25,6 +25,21 @@ export const runningParts = [
     docs: note('Recurrence'),
   }),
   part({
+    id: 'parts.step_refs',
+    description: 'Checks the references between the steps of an ordered list: each must point at an earlier step that gives a wanted kind of output.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['stepRefProblems'], types: ['StepRef', 'StepRefRules', 'StepRefCode', 'StepRefProblem'] },
+    operations: [
+      { export: 'stepRefProblems', description: 'Every broken reference, in step order.', input: obj({ steps: list(obj({ id: str }, ['id'])) }, ['steps']), code: [code('rules', 'What a step refers to and what kind of output it gives.', 'StepRefRules')], output: list(obj({ stepId: str, name: str, code: oneOf('unset', 'missing', 'not_earlier', 'wrong_kind'), to: str }, ['stepId', 'name', 'code'])) },
+    ],
+    effects: effects('none', []),
+    approval: 'none',
+    failure: never('Broken references are returned, not thrown.'),
+    limits: 'It checks only; ordering, running and the wording of a problem stay with the caller.',
+    docs: note('Step references'),
+  }),
+  part({
     id: 'parts.job',
     description: 'Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended.',
     kind: 'code',

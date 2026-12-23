@@ -136,8 +136,9 @@ export const changeParts = [
     description: 'Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['createOperationBatch'], types: ['BatchSnapshot', 'BatchReader', 'BatchDraft', 'OperationRules', 'BatchReason', 'BatchPreview', 'BatchResult', 'OperationBatch'] },
+    implementation: { import: RUNTIME, exports: ['createOperationBatch', 'applyOperations'], types: ['AppliedOperations', 'BatchSnapshot', 'BatchReader', 'BatchDraft', 'OperationRules', 'BatchReason', 'BatchPreview', 'BatchResult', 'OperationBatch'] },
     operations: [
+      { export: 'applyOperations', description: 'Run the same rules on items in memory, all or none, writing nothing.', input: obj({ items: list(obj({ id: str, state: anything }, ['id'])), ops: list(anything) }, ['items', 'ops']), code: [code('rules', 'Applies one operation to a draft and checks the result.', 'OperationRules')], output: obj({ ok: bool, items: list(obj()), touched: list(str), changed: bool, reasons: list(obj({ index: num, reason: str }, ['reason'])) }, ['ok']) },
       { export: 'createOperationBatch', description: 'The batches of one collection.', input: obj(), code: [code('log', 'Writes, logs and undoes.', 'ChangeLog'), code('read', 'All items, with a revision if the app keeps one.'), code('rules', 'Applies one operation to a draft and checks the result.', 'OperationRules')], returns: 'OperationBatch' },
       { export: 'createOperationBatch', method: 'revision', description: 'The revision of the collection now.', input: obj(), code: [], output: str },
       { export: 'createOperationBatch', method: 'preview', description: 'Check every operation and show what would change.', input: obj({ ops: list(anything), baseRevision: str }, ['ops']), code: [], output: obj({ status: oneOf('ready', 'stale', 'rejected'), revision: str, changes: obj(), reasons: list(obj({ index: num, reason: str }, ['reason'])) }, ['status', 'revision']), returns: 'BatchPreview' },
