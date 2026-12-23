@@ -355,3 +355,28 @@
 /* What Aielia may change on a signed-in account (AccountSwitches). */
 .email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .write-host__working { margin-left: 0.75rem; color: var(--muted); font-size: 0.85rem; }
+
+/* Acting on mail: the row under an open message, the selection bar, the bar that offers Undo, and the chat's "About" line. */
+.mail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mail-actions__icons { display: inline-flex; align-items: center; gap: 4px; }
+.mail-actions__more { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; }
+.mail-actions__more:focus-within { outline: 2px solid var(--accent); }
+.mail-actions__more select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.mlist__count { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mail-done { flex: none; padding: 6px 12px; border-top: 1px solid var(--border); }
+.mail-done .phone-confirm { position: static; }
+.mail-done p, .mail-done__sent { margin: 4px 0; font-size: 0.86rem; }
+.mail-done__sent { padding: 0 18px; color: var(--muted); }
+.mail-done__problem { color: var(--red); }
+.reply__note { margin: 0; color: var(--muted); font-size: 0.84rem; }
+.reply__field span { min-width: 3.6rem; }
+.email__reader > .reply { flex: none; }
+.email-reason { flex: none; margin: 10px 18px 0; }
+.achat__about { display: flex; align-items: center; gap: 6px; margin: 0 12px 6px; font-size: 0.82rem; color: var(--muted); }
+.achat__about span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The phone's swipe row sits where the plain row would. */
+.mlist .phone-swipe { position: absolute; }
+.email--tablet .mailpane__head h2 { font-size: 1.15rem; }
+.mailpane__body { overflow: hidden; }
+.write .phone-confirm button { flex: none; background: transparent; color: var(--bg); border: 1px solid currentColor; }
+.phone-swipe__row { user-select: none; -webkit-user-select: none; }

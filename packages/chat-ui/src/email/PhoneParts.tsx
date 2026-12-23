@@ -30,19 +30,25 @@ export function FloatingAielia({ onOpen, hidden }: { onOpen: () => void; hidden?
 }
 
 /** A row that can be swiped: right archives, left sets aside for later. Buttons give the same two actions without a gesture. */
-export function SwipeRow({ onAction, children }: { onAction: (a: SwipeAction) => void; children: React.ReactNode }): React.JSX.Element {
+export function SwipeRow({ onAction, children, labels = { archive: 'Archive', later: 'Later' }, style }: {
+  onAction: (a: SwipeAction) => void
+  children: React.ReactNode
+  /** What a swipe to the right ("archive") and to the left ("later") do here. A side with no label does nothing. */
+  labels?: { archive?: string; later?: string }
+  style?: React.CSSProperties
+}): React.JSX.Element {
   const start = useRef<{ x: number; y: number } | null>(null)
   const moved = useRef(false)
   const [dx, setDx] = useState(0)
   const cancel = (): void => { start.current = null; setDx(0) }
   return (
     <div
-      className="phone-swipe" data-swipe={dx > 0 ? 'archive' : dx < 0 ? 'later' : undefined}
-      style={{ ['--swipe-progress' as string]: Math.min(1, Math.abs(dx) / SWIPE_THRESHOLD) }}
+      className="phone-swipe" data-swipe={dx > 0 && labels.archive ? 'archive' : dx < 0 && labels.later ? 'later' : undefined}
+      style={{ ...style, ['--swipe-progress' as string]: Math.min(1, Math.abs(dx) / SWIPE_THRESHOLD) }}
       // A drag that moved is not a tap: the click the browser sends after it must not open the row.
       onClickCapture={(e) => { if (moved.current) { e.stopPropagation(); e.preventDefault(); moved.current = false } }}
     >
-      <span className="phone-swipe__hint" aria-hidden="true" data-label={dx > 0 ? 'Archive' : dx < 0 ? 'Later' : ''} />
+      <span className="phone-swipe__hint" aria-hidden="true" data-label={(dx > 0 ? labels.archive : dx < 0 ? labels.later : '') ?? ''} />
       <div
         className="phone-swipe__row" style={{ transform: dx ? `translateX(${dx}px)` : undefined }}
         onPointerDown={(e) => {
@@ -66,15 +72,15 @@ export function SwipeRow({ onAction, children }: { onAction: (a: SwipeAction) =>
           const x = e.clientX - s.x
           // A mostly vertical movement is a scroll, not a swipe.
           const a = Math.abs(e.clientY - s.y) > Math.abs(x) * 0.6 ? null : swipeOutcome(x)
-          if (a) onAction(a)
+          if (a && labels[a]) onAction(a)
         }}
         onPointerCancel={cancel}
       >
         {children}
       </div>
       <span className="phone-swipe__buttons">
-        <button type="button" aria-label="Archive" onClick={() => onAction('archive')}>Archive</button>
-        <button type="button" aria-label="Later" onClick={() => onAction('later')}>Later</button>
+        {labels.archive && <button type="button" aria-label={labels.archive} onClick={() => onAction('archive')}>{labels.archive}</button>}
+        {labels.later && <button type="button" aria-label={labels.later} onClick={() => onAction('later')}>{labels.later}</button>}
       </span>
     </div>
   )

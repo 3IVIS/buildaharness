@@ -20,6 +20,12 @@ export const MAIL_ICONS = {
   send: 'M5 12h14M13 6l6 6-6 6',
   attach: 'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7',
   back: 'M15 5l-7 7 7 7',
+  threads: 'M8 6h12M8 12h12M8 18h12M4 6v12',
+  reply: 'M10 8L4 13l6 5v-3c5 0 8 1 10 4 0-6-4-9-10-9z',
+  write: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  more: 'M5 12h.5M12 12h.5M19 12h.5',
+  unread: 'M3 6h13M3 6v12h18v-7M3 7l9 7 4-3M19 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  stop: 'M7 7h10v10H7z',
 } as const
 
 export function MailIcon({ name, size = 18 }: { name: keyof typeof MAIL_ICONS; size?: number }): React.JSX.Element {

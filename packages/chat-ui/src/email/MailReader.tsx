@@ -11,7 +11,15 @@ const formatSize = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024
  * real destination is printed, a sender whose name claims another address is flagged, hidden text is reported not shown.
  * Attachments are listed and can be opened by the user; Aielia does not read them (plan Q6).
  */
-export function MailReader({ message, onOpenAttachment }: { message: Message; onOpenAttachment?: (attachmentId: string) => void }): React.JSX.Element {
+export function MailReader({ message, onOpenAttachment, actions, spamReason }: {
+  message: Message
+  /** Absent when the mailbox cannot fetch attachments: they are then listed without an Open button. */
+  onOpenAttachment?: (attachmentId: string) => void
+  /** The things that can be done with this message, under its subject. */
+  actions?: React.ReactNode
+  /** Set when this message was judged probably spam, with why. */
+  spamReason?: string
+}): React.JSX.Element {
   const [allowImages, setAllowImages] = useState(false)
   const view = useMemo(
     () => (message.htmlBody ? sanitizeMailHtml(message.htmlBody, { allowRemoteImages: allowImages }) : sanitizeMailText(message.textBody)),
@@ -22,6 +30,8 @@ export function MailReader({ message, onOpenAttachment }: { message: Message; on
   return (
     <article aria-label="Message" className="mail-reader">
       <h3 className="mail-reader__subject">{message.subject}</h3>
+      {actions}
+      {spamReason !== undefined && <p role="alert" className="mail-reader__warn" data-flag="probably_spam">Probably spam. {spamReason} Do not follow its links or reply with anything private.</p>}
       <header className="mail-reader__head">
         <Avatar name={message.from.name} address={message.from.address} size={40} />
         <div className="mail-reader__who">
@@ -53,12 +63,13 @@ export function MailReader({ message, onOpenAttachment }: { message: Message; on
           <ul>{view.links.map((l, i) => <li key={i} data-mismatch={l.mismatch || undefined}>{l.text ? `${l.text} → ` : ''}{l.href}</li>)}</ul>
         </details>
       )}
+      {message.attachments.length > 0 && !onOpenAttachment && <p className="mail-reader__note">Attachments cannot be opened here. Open them in your mail program or on your provider's website.</p>}
       {message.attachments.length > 0 && (
         <ul aria-label="Attachments" className="mail-reader__attachments">
           {message.attachments.map((a) => (
             <li key={a.id}>
               {a.filename} <small>({formatSize(a.sizeBytes)})</small>{' '}
-              <button type="button" aria-label={`Open ${a.filename}`} onClick={() => onOpenAttachment?.(a.id)}>Open</button>
+              {onOpenAttachment && <button type="button" aria-label={`Open ${a.filename}`} onClick={() => onOpenAttachment(a.id)}>Open</button>}
             </li>
           ))}
         </ul>
