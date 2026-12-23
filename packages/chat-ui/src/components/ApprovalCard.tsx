@@ -48,7 +48,7 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
       {illustrative ? (
         <div className="approval-card__resolution">
           This is a sample. Send your own message (if you have not yet, add a model in Settings ⚙ first) — a real
-          high-risk request pauses here before Aielia makes any model call.
+          high-risk request waits here until you approve it.
         </div>
       ) : resolution ? (
         <div className="approval-card__resolution">{resolution === 'approved' ? 'Approved.' : 'Denied.'}</div>

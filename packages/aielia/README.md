@@ -921,7 +921,7 @@ ends the session.
 | `/help` | Show this list |
 | `/exit` (aliases `/quit`, `exit`, `quit`) | End the session |
 | `/config` | View or change persisted settings (`/config set <key> <value>`; see "Configuration" above) |
-| `/clear` (alias `/new`) | Start a fresh conversation — deletes this session's transcript, extracted facts, and active plan. Leaves learned reminders/experience untouched (those are durable, cross-conversation learning, not conversation-scoped state) |
+| `/clear` (alias `/new`) | Start a fresh conversation — deletes this session's transcript (and its search entries), extracted facts, and active plan. Leaves learned reminders/experience untouched (those are durable, cross-conversation learning, not conversation-scoped state) |
 | `/status` | Show the resolved config (model, backend, workspace, enabled capabilities — same as the startup banner) plus this session's transcript length and whether a plan is active |
 | `/export [file]` | Save this session's transcript to a markdown file (default: `assistant-transcript-<timestamp>.md` in the current directory) |
 | `/undo` | Remove the last exchange from conversation history — a completed turn drops both the user message and the reply; a turn still awaiting approval drops just the pending message. Only affects what the model remembers: a real `write_file`/`run_shell_command` effect from that turn is **not** reversed |

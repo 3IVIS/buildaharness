@@ -3,7 +3,7 @@
  *
  * A visitor lands with no API key configured. Alongside the "add your key" notice (KeyNotice),
  * show the single most distinctive thing Aielia does: a consequential request
- * pauses for approval *before* any model call is made. This is a static
+ * waits for approval before anything is done. This is a static
  * illustration — `ApprovalCard illustrative` renders an explanatory line rather
  * than live Approve/Deny buttons, since there's nothing configured to resolve
  * it against yet. It's cleared the moment the visitor sends their own first
@@ -15,9 +15,8 @@
 export const DEMO_USER_MESSAGE = 'Delete everything you remember about me.'
 
 export const DEMO_APPROVAL_REASON =
-  'High-risk "delete" request. Aielia stopped here before making any model call — ' +
-  'a keyword risk pass runs first, and anything that deletes, sends, pays, or posts needs ' +
-  'your approval to proceed.'
+  'High-risk "delete" request. Aielia asks your model how risky each request is, and one judged ' +
+  'high-risk (such as deleting, sending, paying or posting) waits here. Nothing is done unless you approve.'
 
 export const DEMO_NOTE =
   "Example — here is how Aielia handles a risky request. It clears when you send your own message."

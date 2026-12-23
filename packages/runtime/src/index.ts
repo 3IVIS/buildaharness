@@ -363,7 +363,7 @@ export { followQuotedRecords, dropLinksTo, dropStaleProposedLinks, nearestOccurr
 export type { QuotedRule, LinkEnd, FollowResult } from './parts/quoted-records'
 export { validateFields, fieldsFormatSchema } from './parts/record-fields'
 export type { FieldSchema, FieldType, FieldKind, FieldIssue, FieldsResult, RecordKind, UnknownFields } from './parts/record-fields'
-export { TRANSCRIPT_MESSAGE_PREFIX, TRANSCRIPT_PREFIX, MESSAGE_INDEX_BACKFILL_VERSION, MESSAGE_INDEX_BACKFILL_VERSION_KEY, transcriptKey, transcriptMessageKey, transcriptCountKey, appendIndexedMessage, searchIndexedMessages, backfillMessageIndex, indexMessage } from './parts/transcript-index'
+export { TRANSCRIPT_MESSAGE_PREFIX, TRANSCRIPT_PREFIX, MESSAGE_INDEX_BACKFILL_VERSION, MESSAGE_INDEX_BACKFILL_VERSION_KEY, transcriptKey, transcriptMessageKey, transcriptCountKey, appendIndexedMessage, searchIndexedMessages, backfillMessageIndex, indexMessage, removeIndexedMessages } from './parts/transcript-index'
 export type { IndexedMessage, TranscriptHit, TranscriptIndexOptions } from './parts/transcript-index'
 export { SUMMARY_SCHEMA, SUMMARY_SYSTEM_PROMPT, shortenMiddle, summarizeOlderMessages, createSemanticSummarizer } from './parts/transcript-summary'
 export type { Summarizer, SummarizerOptions } from './parts/transcript-summary'

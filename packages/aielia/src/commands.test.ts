@@ -1,7 +1,22 @@
+import { unhandledCommandNote } from './commands.js'
 import { describe, it, expect } from 'vitest'
 import { COMMAND_REGISTRY, CLI_COMMANDS, CLI_ONLY_FEATURES, commandKey, dispatchKeysFor } from './commands.js'
 import { EXPLAIN_COMMANDS } from './run-explain.js'
 import { formatCommandHelp } from '@buildaharness/app-node'
+
+describe('unhandledCommandNote', () => {
+  it('says where a terminal command is in the apps', () => {
+    expect(unhandledCommandNote('/memory')).toContain('Review what Aielia remembers')
+    expect(unhandledCommandNote('/memory confirm 2')).toContain('Review what Aielia remembers')
+    expect(unhandledCommandNote('/layers on semantic_hypotheses')).toContain('Settings')
+    expect(unhandledCommandNote('/why now')).toContain('Nothing was sent')
+    expect(unhandledCommandNote('/nope')).toContain('not a command')
+  })
+
+  it('leaves ordinary messages, paths and unknown names with words after them to the model', () => {
+    for (const m of ['hello', 'what does /memory do?', '/etc/hosts looks odd', '/tmp is full']) expect(unhandledCommandNote(m)).toBeUndefined()
+  })
+})
 
 describe('COMMAND_REGISTRY', () => {
   it('has a reason for every command that is not on both surfaces', () => {

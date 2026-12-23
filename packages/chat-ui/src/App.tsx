@@ -4,6 +4,8 @@ import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import { SiteNav } from './components/SiteNav'
+import { DialogProvider, useDialogs } from './shared-ui/dialogs'
+import './write/write.css'
 import {
   PersonalAssistant,
   nodeDisplayName,
@@ -15,6 +17,7 @@ import {
   checkProxyHealth,
   buildAssistantOptions,
   EXPLAIN_COMMANDS,
+  unhandledCommandNote,
   presentTurnResult,
   DEFAULT_ESCALATION_REASON,
   parseProjectCommand,
@@ -313,6 +316,12 @@ function spendLimitProblem(config: AssistantConfig): string | undefined {
 }
 
 export function App(): React.JSX.Element {
+  // The in-page questions (the desktop webview's window.confirm cannot be relied on), styled as on the other screens.
+  return <DialogProvider><ChatApp /></DialogProvider>
+}
+
+function ChatApp(): React.JSX.Element {
+  const dialogs = useDialogs()
   const [entries, setEntries] = useState<ChatEntry[]>([])
   // First-load risk-gate illustration for the hosted browser trial — shown only in a plain
   // browser tab (never the desktop build) and only until the visitor sends their own first
@@ -425,32 +434,6 @@ export function App(): React.JSX.Element {
   const sessionIdRef = useRef(rememberedSessionId())
   const bottomRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
-  const headerMoreRef = useRef<HTMLDivElement>(null)
-  const [headerMenuOpen, setHeaderMenuOpen] = useState(false)
-
-  // 'system' (or unset) leaves data-theme off so index.css follows prefers-color-scheme.
-  useEffect(() => {
-    const root = document.documentElement
-    if (config.theme === 'dark' || config.theme === 'light') root.setAttribute('data-theme', config.theme)
-    else root.removeAttribute('data-theme')
-  }, [config.theme])
-
-  // Narrow-window "⋯" menu: close on Escape or a click outside it.
-  useEffect(() => {
-    if (!headerMenuOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setHeaderMenuOpen(false)
-    }
-    const onPointerDown = (event: MouseEvent) => {
-      if (headerMoreRef.current && !headerMoreRef.current.contains(event.target as Node)) setHeaderMenuOpen(false)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    document.addEventListener('mousedown', onPointerDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.removeEventListener('mousedown', onPointerDown)
-    }
-  }, [headerMenuOpen])
   // R1 (mid-task steering) — one channel per session (the CLI keeps its own in cli.ts: each surface owns its
   // channel, the logic that drains it is in assistant.turn()). A ref, not state: enqueue()/poll() mutate it directly and nothing here needs
   // a re-render when its contents change (submitMessage already re-renders via setEntries).
@@ -579,8 +562,10 @@ export function App(): React.JSX.Element {
     })
 
   /** GUI equivalent of /clear — ends the conversation and resets every piece of derived UI state alongside it, so nothing shows stale data for the fresh session. */
-  const handleClearConversation = (): Promise<void> =>
-    clearConversationFlow({
+  const handleClearConversation = async (): Promise<void> => {
+    // Only one conversation is kept, so this deletes it: ask first (nothing to ask when nothing is there).
+    if (entries.length > 0 && !(await dialogs.confirm('Start a new chat? This conversation will be deleted: you will not be able to reopen or search it. What Aielia remembers about you is kept.', { yes: 'Delete and start new' }))) return
+    await clearConversationFlow({
       ...session,
       reset: () => {
         setShowDemo(false)
@@ -596,6 +581,7 @@ export function App(): React.JSX.Element {
         setLivePlanTasks([])
       },
     })
+  }
 
   /** GUI equivalent of /export — downloads the transcript as a markdown file via a throwaway Blob URL (works the same in a plain browser tab and inside the Tauri webview, so desktop doesn't need a separate native-save-dialog path). */
   const handleExportTranscript = (): Promise<void> =>
@@ -796,7 +782,15 @@ export function App(): React.JSX.Element {
     }
     submitChatMessage(
       {
-        answerCommand,
+        // A slash line the screen does not run is answered with a note, never sent to the model.
+        answerCommand: (message) => {
+          if (answerCommand(message)) return true
+          const note = unhandledCommandNote(message)
+          if (note === undefined) return false
+          clearComposer()
+          setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.split(/\s+/)[0]!, lines: [note] }])
+          return true
+        },
         keyMissing: () => keyMissing,
         busy: () => busy,
         steeringEnabled: () => goalGraphModeEnabled,
@@ -988,26 +982,10 @@ export function App(): React.JSX.Element {
         <div className="app__header-actions">
           <button type="button" aria-label="New chat" title="New chat" disabled={busy} onClick={() => void handleClearConversation()}>New chat</button>
           <button type="button" aria-label="Search" title="Search past messages" onClick={() => setView('search')}>Search</button>
-          <div className="app__header-more" ref={headerMoreRef}>
-            <button
-              type="button"
-              className="app__more-button"
-              aria-label="More actions"
-              title="More actions"
-              aria-haspopup="true"
-              aria-expanded={headerMenuOpen}
-              onClick={() => setHeaderMenuOpen((open) => !open)}
-            >
-              ⋯
-            </button>
-            {/* Wide windows show these inline; below 640px CSS folds them into the "⋯" menu. The real buttons stay in the DOM either way. */}
-            <div className={`app__header-secondary${headerMenuOpen ? ' app__header-secondary--open' : ''}`} onClick={() => setHeaderMenuOpen(false)}>
-              <button type="button" aria-label="Undo last exchange" title="Undo last exchange" disabled={busy || entries.length === 0} onClick={() => void handleUndoLastTurn()}>Undo</button>
-              {planGraphModeEnabled && (planGraphSource || activePlanStatus || planState) && (
-                <button type="button" className="app__plan-graph-link" onClick={() => setPlanVizOpenPersisted(!planVizOpen)}>Plan graph</button>
-              )}
-            </div>
-          </div>
+          <button type="button" aria-label="Undo last exchange" title="Undo last exchange" disabled={busy || entries.length === 0} onClick={() => void handleUndoLastTurn()}>Undo</button>
+          {planGraphModeEnabled && (planGraphSource || activePlanStatus || planState) && (
+            <button type="button" className="app__plan-graph-link" onClick={() => setPlanVizOpenPersisted(!planVizOpen)}>Plan graph</button>
+          )}
           <button type="button" className="app__settings-button" aria-label="Settings" onClick={() => void handleOpenSettings()}>⚙</button>
         </div>
         <SiteNav />
