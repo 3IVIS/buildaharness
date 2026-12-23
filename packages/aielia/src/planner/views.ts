@@ -103,22 +103,21 @@ export function comparePlans(plan: Workplan, version: Workplan, today: string): 
   const now = workplanView(plan, today).schedule
   const then = workplanView(version, today).schedule
   if (!now.ok || !then.ok) return undefined
-  // With a start both are placed by their dates; without one only the day numbers can be compared.
+  // The version's working day 1 in the present plan's numbering. Its dates are not read back: a date on a day off would move by one.
   const days = plan.projectStart === undefined || version.projectStart === undefined ? undefined : projectDays(plan.projectStart, plan.calendar)
-  const place = (date: string | undefined, day: number): number => (days && date ? days.numberOf(date) ?? day : day)
+  const shift = days ? (days.numberOf(version.projectStart!) ?? 1) - 1 : 0
   const tasks: PlanComparison['tasks'] = {}
   for (const [id, was] of Object.entries(then.tasks)) {
     const is = now.tasks[id]
     if (!is) continue
-    const startDay = place(was.start, was.startDay)
-    const finishDay = place(was.finish, was.finishDay)
-    tasks[id] = { startDay, finishDay, slipped: is.finishDay - finishDay }
+    const finishDay = was.finishDay + shift
+    tasks[id] = { startDay: was.startDay + shift, finishDay, slipped: is.finishDay - finishDay }
   }
   const ids = new Set(plan.tasks.map((t) => t.id))
   const before = new Set(version.tasks.map((t) => t.id))
   return {
     tasks,
-    endSlip: now.finishDay - place(then.finish, then.finishDay),
+    endSlip: now.finishDay - (then.finishDay + shift),
     added: plan.tasks.filter((t) => !before.has(t.id)).length,
     removed: version.tasks.filter((t) => !ids.has(t.id)).length,
   }

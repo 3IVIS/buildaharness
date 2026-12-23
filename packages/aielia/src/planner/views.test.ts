@@ -42,6 +42,11 @@ describe('the plan screen\'s views', () => {
     expect(planCalendarDates(plan, '2027-03-01').map((e) => [e.id, e.date])).toEqual([['p1-t5-milestone', '2027-03-17'], ['p1-t5-due', '2027-03-20'], ['p1-deadline', '2027-03-31']])
   })
 
+  it('finds nothing slipped in an unchanged plan whose work finished on a day off', () => {
+    const done = make([{ op: 'update_task', id: 't2', status: 'done', actualStart: '2027-03-01', actualFinish: '2027-03-06' }], plan)
+    expect(comparePlans(done, done, '2027-03-08')!.tasks.t2!.slipped).toBe(0)
+  })
+
   it('says what slipped since a saved version', () => {
     const later = make([{ op: 'update_task', id: 't3', duration: 14 }, { op: 'add_task', id: 't9', title: 'New', duration: 1 }], plan)
     const found = comparePlans(later, plan, '2027-03-01')!

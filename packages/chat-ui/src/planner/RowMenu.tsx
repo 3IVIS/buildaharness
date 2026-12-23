@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 /** A row's "⋯" menu. It closes on a choice, on Escape, on a press elsewhere and when the keyboard moves out of it. */
-export function RowMenu({ label, children }: { label: string; children: React.ReactNode }): React.JSX.Element {
+export function RowMenu({ label, children, summary = '⋯', keepOpen }: { label: string; children: React.ReactNode; /** What the button that opens it shows. */ summary?: string; /** For choices made in the menu, which must not close it. */ keepOpen?: boolean }): React.JSX.Element {
   const box = useRef<HTMLDetailsElement>(null)
   const close = (): void => box.current?.removeAttribute('open')
 
@@ -28,8 +28,8 @@ export function RowMenu({ label, children }: { label: string; children: React.Re
 
   return (
     <details ref={box} className="outline__menu">
-      <summary aria-label={label}>⋯</summary>
-      <div onClick={close}>{children}</div>
+      <summary aria-label={label}>{summary}</summary>
+      <div onClick={keepOpen ? undefined : close}>{children}</div>
     </details>
   )
 }

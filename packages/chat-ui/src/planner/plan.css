@@ -87,6 +87,15 @@
 .calendar fieldset { display: flex; flex-wrap: wrap; gap: 8px; }
 .calendar ul { list-style: none; padding: 0; }
 
+.plan-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.plan-filter input[type='search'] { flex: 1; min-width: 6rem; max-width: 18rem; }
+.plan-filter .outline__menu summary { padding: 4px 10px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; font-size: 0.85rem; }
+.plan-filter .outline__menu div { left: 0; right: auto; gap: 4px; padding: 8px; }
+.plan-filter .outline__menu label { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.plan-compare { margin: 0 0 8px; font-size: 0.9rem; }
+.timeline__was { position: absolute; height: 5px; border-radius: 2px; background: currentColor; opacity: 0.3; pointer-events: none; }
+.timeline__slip { position: absolute; font-size: 0.72rem; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.write__iconbtn[aria-pressed='true'] { border: 2px solid var(--accent-solid); }
 .plan-switch { display: flex; gap: 4px; margin-bottom: 8px; }
 .plan-switch__one { font: inherit; font-size: 0.85rem; padding: 4px 10px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; background: none; color: inherit; cursor: pointer; }
 .plan-switch__one[aria-pressed='true'] { border-color: var(--accent-solid); font-weight: 600; }
