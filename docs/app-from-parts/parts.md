@@ -161,6 +161,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.memory_panel_actions`](#partsmemory_panel_actions) | code / helper | The sequencing behind a memory panel and a diagnostics section: the reads that load together (status, summary, history, archive, proposals, digests, writers), what each panel action calls and the line it says (confirm, reject, forget, undo, restore, export, consolidate, switch saving or mode), and the diagnostics reads. Reached through a port, so any store with these methods works. |
 | [`parts.mode_flag`](#partsmode_flag) | code / helper | The readers of a mode-valued switch from one `mode` feature definition: the word a variable holds (unset or empty is the default; a word that is not one of the choices warns once on stderr and reads as the default), the value of an environment object, and whether the mode is `enabled`. An app's flag module is one line per switch. |
 | [`parts.model_client`](#partsmodel_client) | code / wiring | Builds the model client for a chosen backend, and puts hedging and a spending cap around it. |
+| [`parts.model_steps`](#partsmodel_steps) | model / step | The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step. |
 | [`parts.name_list`](#partsname_list) | code / helper | Finds an explicit list of lookup targets in a message with no model call, failing closed: lines that read as names (short, mostly capitalised once connector words are left out) after a numbered or bullet marker, the longest run of them, and only at the minimum length. The marker patterns, connector words and limits are the app's. |
 | [`parts.network_containment`](#partsnetwork_containment) | code / wiring | A loopback proxy that lets through only allowlisted hosts, for programs that honour the proxy variables. |
 | [`parts.node_fs`](#partsnode_fs) | code / wiring | A file backend over Node; files under private roots are owner-only. |
@@ -4848,6 +4849,26 @@ Builds the model client for a chosen backend, and puts hedging and a spending ca
 |---|---|---|---|
 | `createModelClient` | The client of one backend. | backend: "proxy" \| "claude-cli" \| "anthropic" \| "openai" \| "openrouter" \| "deepseek", apiKey?: string, proxyUrl: string, authToken: string | ILLMClient |
 | `createModelServices` | Hedging, then a spending cap, around a client. |  | ILLMClient |
+
+## parts.model_steps
+
+The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step.
+
+- **Import:** `@buildaharness/runtime`: `createModelSteps`, `DEFAULT_MODEL_STEP_PROMPTS`
+- **Types:** `ModelStepPorts`, `ModelSteps`, `ModelStepPrompts`, `ModelTask`
+- **Model calls:** 0. **Approval:** none. **Effects:** none; network: the instructions and the earlier outputs, to the model provider
+- **Failure:** closed. A missing instruction, a failed call and an unreadable or wrongly shaped answer throw; a yes/no step never reads them as yes. Throws: `ModelAnswerError`, `Error`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Limits:** Material is wrapped, which does not make a model immune to it: an answer drawn from outside text is itself outside text. No spending cap of its own.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createModelSteps` | The ask and write steps over the given model. | model?: string, maxInputChars?: number | none |
+
+### Usage note
+
+`model-steps.ts`: the steps of a stored run that a model does, as registered nodes. `createModelSteps({ client })` gives `askModel` (`config.task`: `summarise` gives `{ text }`; `extract` with `fields` gives `{ fields, text }`; `judge` gives `{ yes, text }`, which a later step's `onlyIf` can read) and `writeMessage` (`{ subject, body, text }`; it chooses no recipient). The model gets no tools, earlier outputs are wrapped as outside text, and a failed or wrongly shaped answer throws, so it never counts as yes. Pass a capped client. The default system prompts can be replaced.
 
 ## parts.name_list
 

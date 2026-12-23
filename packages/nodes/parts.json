@@ -32471,6 +32471,97 @@
       "modelCalls": "0",
       "effects": {
         "level": "none",
+        "network": [
+          "the instructions and the earlier outputs, to the model provider"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.model_steps",
+      "description": "The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step.",
+      "kind": "model",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createModelSteps",
+          "DEFAULT_MODEL_STEP_PROMPTS"
+        ],
+        "types": [
+          "ModelStepPorts",
+          "ModelSteps",
+          "ModelStepPrompts",
+          "ModelTask"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createModelSteps",
+          "description": "The ask and write steps over the given model.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "maxInputChars": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "client",
+              "description": "The model client, capped by the caller.",
+              "required": true
+            },
+            {
+              "name": "onUsage",
+              "description": "What a call used.",
+              "required": false
+            },
+            {
+              "name": "prompts",
+              "description": "Replaces system prompts.",
+              "required": false
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A missing instruction, a failed call and an unreadable or wrongly shaped answer throw; a yes/no step never reads them as yes.",
+        "statuses": [],
+        "throws": [
+          "ModelAnswerError",
+          "Error"
+        ]
+      },
+      "outsideText": [
+        {
+          "field": "(value)",
+          "wrapped": false
+        }
+      ],
+      "limits": "Material is wrapped, which does not make a model immune to it: an answer drawn from outside text is itself outside text. No spending cap of its own.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Model steps"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
         "network": [],
         "storage": []
       },

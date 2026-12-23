@@ -58,6 +58,22 @@ export const runningParts = [
     docs: note('Code steps'),
   }),
   part({
+    id: 'parts.model_steps',
+    description: 'The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step.',
+    kind: 'model',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['createModelSteps', 'DEFAULT_MODEL_STEP_PROMPTS'], types: ['ModelStepPorts', 'ModelSteps', 'ModelStepPrompts', 'ModelTask'] },
+    operations: [
+      { export: 'createModelSteps', description: 'The ask and write steps over the given model.', input: obj({ model: str, maxInputChars: num }), code: [code('client', 'The model client, capped by the caller.'), optional('onUsage', 'What a call used.'), optional('prompts', 'Replaces system prompts.')], output: anything },
+    ],
+    effects: effects('none', [], ['the instructions and the earlier outputs, to the model provider']),
+    approval: 'none',
+    failure: closed('A missing instruction, a failed call and an unreadable or wrongly shaped answer throw; a yes/no step never reads them as yes.', ['ModelAnswerError', 'Error']),
+    outsideText: [{ field: '(value)', wrapped: false }],
+    limits: 'Material is wrapped, which does not make a model immune to it: an answer drawn from outside text is itself outside text. No spending cap of its own.',
+    docs: note('Model steps'),
+  }),
+  part({
     id: 'parts.unattended_allowance',
     description: 'A standing yes for named targets that holds only at the revision it was given for.',
     kind: 'code',

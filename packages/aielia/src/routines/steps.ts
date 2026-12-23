@@ -1,12 +1,20 @@
-// The step types of a routine as registered nodes, `routine.<type>`: a thin mapping onto the shared code steps. A step
+// The step types of a routine as registered nodes, `routine.<type>`: a thin mapping onto the shared code and model steps. A step
 // type that is not here (or given in `more`) fails the run by name. No node:* and no DOM imports: the host gives the
-// ports (web, search, memory between runs, notifying, notes).
-import { createCodeSteps, createFunctionNodes } from '@buildaharness/runtime'
-import type { CodeStepPorts, FunctionNode, NodeHost } from '@buildaharness/runtime'
+// ports (web, search, memory between runs, notifying, notes, and a model client, which the host caps).
+import { createCodeSteps, createFunctionNodes, createModelSteps } from '@buildaharness/runtime'
+import type { CodeStepPorts, FunctionNode, ModelStepPorts, NodeHost } from '@buildaharness/runtime'
 import { routineNodeId } from './compile.js'
 import type { RoutineRun, RoutineStepType } from './model.js'
 
-export type RoutineStepPorts = Omit<CodeStepPorts, 'runId' | 'scope' | 'remember'>
+export type RoutineStepPorts = Omit<CodeStepPorts, 'runId' | 'scope' | 'remember'> & {
+  /** Absent where there is no model. */
+  model?: ModelStepPorts
+}
+
+function modelTypes(ports: ModelStepPorts): Partial<Record<RoutineStepType, FunctionNode>> {
+  const model = createModelSteps(ports)
+  return { ask_model: model.askModel, write_email: model.writeMessage }
+}
 
 export function createRoutineNodes(
   run: Pick<RoutineRun, 'id' | 'routineId' | 'trigger'>,
@@ -21,6 +29,7 @@ export function createRoutineNodes(
     web_search: code.webSearch,
     notify: code.notify,
     save_note: code.saveNote,
+    ...(ports.model && modelTypes(ports.model)),
     ...more,
   }
   return createFunctionNodes(Object.fromEntries(Object.entries(types).map(([type, node]) => [routineNodeId(type as RoutineStepType), node])))
