@@ -64,14 +64,15 @@ describe('explainWhy', () => {
     const lines = explainWhy({ trace: trace(), answerClaim: claim() })
     expect(lines[0]).toBe('High confidence')
     expect(lines).toContain(answerClaimLabel(claim()))
-    expect(lines).toContain('What I checked:')
-    const layerLines = lines.filter((l) => /^ {2}(Evidence & Reasoning|Verification|Recovery):/.test(l))
-    expect(layerLines).toEqual(['  Evidence & Reasoning: read 2 files', '  Verification: checked the answer'])
+    expect(lines).toContain('What I did:')
+    // Everyday words: none of the harness's names or reasons (CH-6).
+    expect(lines.filter((l) => l.startsWith('  '))).toEqual(['  Weighed what I found', '  Checked the result'])
+    expect(lines.join('\n')).not.toMatch(/Evidence & Reasoning|read 2 files/)
   })
 
   it('stays quiet about layers when none fired', () => {
     const lines = explainWhy({ trace: trace({ layerActivity: [{ layer: 'recovery', fired: false, reason: 'x' }] }) })
-    expect(lines).not.toContain('What I checked:')
+    expect(lines).not.toContain('What I did:')
   })
 })
 

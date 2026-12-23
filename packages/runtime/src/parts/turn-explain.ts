@@ -82,6 +82,21 @@ export const LAYER_SHORT_CODE: Record<LayerSlug, string> = {
   reviewer_pass: 'RV',
 }
 
+/** What a layer that fired did, as `/why` says it: everyday words, never the harness's own names or values (`/layers` shows those). */
+const PLAIN_LAYER: Record<LayerSlug, string> = {
+  world_model: 'Kept track of what I know so far',
+  evidence_reasoning: 'Weighed what I found',
+  hypothesis: 'Considered other explanations',
+  contradiction: 'Looked for things that contradict each other',
+  diagnostics: 'Watched how the work was going',
+  control_state: 'Decided how careful to be',
+  planning: 'Chose what to do next',
+  execution: 'Did the step',
+  verification: 'Checked the result',
+  recovery: 'Ran into a problem and tried another way',
+  reviewer_pass: 'Read the answer over a second time',
+}
+
 /**
  * Collapses the harness's ~25 individual node ids down to the 11 layers from the internal developer notes'
  * architecture table — `context_compression`, `check_caller_updates`, `update_task_state`, and
@@ -311,8 +326,8 @@ export function createTurnExplainer<C extends AnswerClaimLike = AnswerClaimLike>
     // Only the layers that actually fired, each once and in the order they first fired — quiet otherwise, matching the "don't badge LOW risk" convention. /layers shows all 11.
     const chain = buildWhyChain(trace.layerActivity).filter((item, i, all) => all.findIndex((other) => other.layer === item.layer) === i)
     if (chain.length > 0) {
-      lines.push('What I checked:')
-      for (const item of chain) lines.push(`  ${LAYER_DISPLAY_NAME[item.layer]}: ${item.reason}`)
+      lines.push('What I did:')
+      for (const item of chain) lines.push(`  ${PLAIN_LAYER[item.layer]}`)
       lines.push('(/layers shows every layer, /sources shows what was read.)')
     }
     if (trace.batchBudget) lines.push(batchBudgetSummaryLine(trace.batchBudget))
