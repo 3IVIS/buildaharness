@@ -341,13 +341,13 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice, s
     { id: 'previous', label: 'Previous message', key: 'k', run: () => step(-1) },
     ...(open && writes ? [
       { id: 'reply', label: 'Reply', key: 'r', run: () => reply(open) },
-      { id: 'reply-all', label: 'Reply all', key: 'a', run: () => replyAll(open) },
+      ...(everyone(open) ? [{ id: 'reply-all', label: 'Reply all', key: 'a', run: () => replyAll(open) }] : []),
       { id: 'forward', label: 'Forward', key: 'f', run: () => forward(open) },
     ] : []),
     ...(open && can.move ? [
       ...(has('archive') ? [{ id: 'archive', label: 'Archive', key: 'e', run: () => void act({ type: 'archive' }, openRow) }] : []),
       ...(has('archive') && folder?.kind !== 'trash' && folder?.kind !== 'junk'
-        ? snoozeChoices(new Date()).map((c, i) => ({ id: `snooze-${i}`, label: `Snooze: ${c.label.toLowerCase()}`, ...(i === 1 ? { key: 'h' } : {}), run: () => void act({ type: 'snooze', until: snoozeChoices(new Date())[i]!.until }, openRow) }))
+        ? snoozeChoices(new Date()).map((c, i) => ({ id: `snooze-${i}`, label: `Snooze: ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`, ...(i === 1 ? { key: 'h' } : {}), run: () => void act({ type: 'snooze', until: snoozeChoices(new Date())[i]!.until }, openRow) }))
         : []),
       ...(can.trash && has('trash') ? [{ id: 'delete', label: 'Delete (moves to Trash)', key: '#', run: () => void act({ type: 'trash' }, openRow) }] : []),
       { id: 'unread', label: 'Mark unread', key: 'u', run: () => void act({ type: 'read', read: false }, openRow) },

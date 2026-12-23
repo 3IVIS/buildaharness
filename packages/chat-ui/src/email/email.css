@@ -391,7 +391,7 @@
 .write .achat__cited button { min-height: 0; padding: 2px 0; border: 0; background: none; color: var(--accent); text-align: left; font-size: 0.85rem; text-decoration: underline; }
 .reply__approval { scroll-margin: 12px; }
 .write .reply__approval .reply__text { max-height: 24vh; }
-.email-summary { margin: 0 0 8px; font-size: 0.9rem; line-height: 1.45; }
+.email-summary { margin: 0; padding: 10px 18px 0; font-size: 0.9rem; line-height: 1.45; }
 .write .email-summary button { min-height: 0; padding: 2px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font-size: 0.85rem; }
 .achat__spend { display: flex; justify-content: flex-end; padding: 0 16px 8px; font-size: 0.8rem; color: var(--muted); }
 .achat__spend .write__spendpop { top: auto; bottom: calc(100% + 6px); }

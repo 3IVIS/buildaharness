@@ -13,7 +13,7 @@ function doneText(verb: MailboxVerb, n: number, folders: readonly Folder[]): str
     case 'junk': return `Moved ${messages(n)} to Junk.`
     case 'move': return `Moved ${messages(n)} to ${folders.find((f) => f.id === verb.folderId)?.name ?? 'the folder'}.`
     case 'read': return `Marked ${messages(n)} as ${verb.read ? 'read' : 'unread'}.`
-    case 'snooze': return `Snoozed ${messages(n)} until ${new Date(verb.until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}. ${n === 1 ? 'It comes' : 'They come'} back if Aielia is open then, or when you next open it.`
+    case 'snooze': return `Snoozed ${messages(n)} until ${new Date(verb.until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}. Back then, or when Aielia is next opened.`
   }
 }
 
