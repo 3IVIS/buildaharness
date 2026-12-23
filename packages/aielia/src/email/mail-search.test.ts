@@ -105,6 +105,15 @@ describe('scope routing', () => {
     const none = await searchMail({ text: s.t.subject }, 'both', { ...s.base, provider: undefined })
     expect(none.serverUnavailable).toBe(true)
   })
+  it('scope "server" still finds mail on this device when there is no server to ask, or it fails (EM-T16)', async () => {
+    const s = await setup()
+    const here = s.mb.messages.find((m) => m.date >= SINCE && m.folderIds.includes('fld-inbox'))!
+    const offline: Pick<EmailProvider, 'search'> = { search: async () => { throw new Error('network down') } }
+    for (const extra of [{ localOnly: true }, { provider: undefined }, { provider: offline }]) {
+      const r = await searchMail({ text: here.subject }, 'server', { ...s.base, ...extra })
+      expect(r.hits.map((h) => h.message.subject)).toContain(here.subject)
+    }
+  })
   it('excluded senders are withheld from server hits too, and counted', async () => {
     const s = await setup()
     const r = await searchMail({ text: s.t.subject }, 'server', { ...s.base, accept: (m) => m.from.address !== s.t.from.address })
