@@ -11,7 +11,7 @@ import { ProbablySpam } from './ProbablySpam'
 import { FilingReview } from './FilingReview'
 import { CatchUpResult, DraftResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
 import { FolderList, MailIcon } from './mail-ui'
-import { applyTodoCorrections, forwardDraft, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type StagedMessage } from '@buildaharness/runtime/mail'
+import { applyTodoCorrections, forwardDraft, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type StagedMessage } from '@buildaharness/runtime/mail'
 import { layoutNow } from './email-layout'
 import { buildItems } from './message-list'
 import { MailActionButtons, useMailActions } from './mail-actions'
@@ -98,7 +98,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
     return out
   })
   const [moved, setMoved] = useState(0) // counts moves and undos, so the open folder is read again
-  const mail = useMailActions(sample.actions, sample.folders, () => setMoved((n) => n + 1))
+  const mail = useMailActions(sample.actions, sample.folders, () => setMoved((n) => n + 1), !sample.sample)
   const todoItems = useMemo(
     () => applyTodoCorrections(liveTodo ?? sample.todo, corrections).filter((t) => !t.threadId || !mail.gone.has(t.threadId)),
     [liveTodo, sample.todo, corrections, mail.gone],
@@ -343,6 +343,9 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
     ] : []),
     ...(open && can.move ? [
       ...(has('archive') ? [{ id: 'archive', label: 'Archive', key: 'e', run: () => void act({ type: 'archive' }, openRow) }] : []),
+      ...(has('archive') && folder?.kind !== 'trash' && folder?.kind !== 'junk'
+        ? snoozeChoices(new Date()).map((c, i) => ({ id: `snooze-${i}`, label: `Snooze: ${c.label.toLowerCase()}`, ...(i === 1 ? { key: 'h' } : {}), run: () => void act({ type: 'snooze', until: snoozeChoices(new Date())[i]!.until }, openRow) }))
+        : []),
       ...(can.trash && has('trash') ? [{ id: 'delete', label: 'Delete (moves to Trash)', key: '#', run: () => void act({ type: 'trash' }, openRow) }] : []),
       { id: 'unread', label: 'Mark unread', key: 'u', run: () => void act({ type: 'read', read: false }, openRow) },
     ] : []),

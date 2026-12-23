@@ -603,7 +603,51 @@ export function screenActionsText(can: MailboxAbilities): string {
 }
 
 export type MailboxVerb = { type: 'archive' } | { type: 'trash' } | { type: 'junk' } | { type: 'move'; folderId: string } | { type: 'read'; read: boolean }
-export interface MailboxChangeResult { action?: MailAction; error?: string }
+  /** Out of the inbox until then: the message waits in Archive and is brought back by `wake`. */
+  | { type: 'snooze'; until: string }
+export interface MailboxChangeResult { action?: MailAction; error?: string; /** What a snooze left to bring back. The host keeps these (they outlive the session) and hands them to `wake`. */ snoozed?: MailSnooze[] }
+
+/** A message waiting to come back. */
+export interface MailSnooze {
+  accountId: string
+  messageId: string
+  threadId: string
+  until: string
+  /** The change that put it away: undoing that change forgets the snooze. */
+  actionId: string
+  holdFolderId: string
+  returnFolderId: string
+  locator?: MessageLocator
+}
+
+export interface MailWakeResult {
+  /** The conversations now back in the inbox. */
+  threadIds: string[]
+  /** The changes made to bring them back, for a screen that keeps its own counts. */
+  actions: MailAction[]
+  /** Still to be brought back: not due, another account's, or a try that failed. */
+  pending: MailSnooze[]
+}
+
+/** The times a person is offered for a snooze, in their own time zone. */
+export function snoozeChoices(now: Date): Array<{ label: string; until: string }> {
+  const at = (days: number, hour: number): Date => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour, 0, 0, 0)
+  const later = new Date(now.getTime() + 3 * 3_600_000)
+  const toMonday = ((8 - now.getDay()) % 7) || 7
+  return [
+    { label: 'Later today (in 3 hours)', until: later.toISOString() },
+    { label: 'Tomorrow at 8:00', until: at(1, 8).toISOString() },
+    { label: 'Next Monday at 8:00', until: at(toMonday, 8).toISOString() },
+  ]
+}
+
+/** Kept snoozes as read back from storage; anything of the wrong shape is dropped. */
+export function readMailSnoozes(raw: string | null | undefined): MailSnooze[] {
+  try {
+    const list: unknown = JSON.parse(raw ?? '[]')
+    return Array.isArray(list) ? list.filter((s): s is MailSnooze => !!s && ['accountId', 'messageId', 'threadId', 'until', 'actionId', 'holdFolderId', 'returnFolderId'].every((k) => typeof s[k] === 'string')) : []
+  } catch { return [] }
+}
 
 export interface MailboxActions {
   abilities(accountId: string): MailboxAbilities
@@ -611,6 +655,8 @@ export interface MailboxActions {
   /** A change the person asked for on messages of one account, logged so it can be undone. Their click is the confirmation. */
   apply(accountId: string, verb: MailboxVerb, messageIds: string[]): Promise<MailboxChangeResult>
   undo(actionId: string): Promise<UndoResult>
+  /** Bring back the snoozed messages that are due, as unread. One the person has moved or deleted meanwhile is left where they put it. */
+  wake(snoozes: readonly MailSnooze[]): Promise<MailWakeResult>
   /** Read a message the provider has just written (a sent one) into the cache, so its folder shows it. */
   remember(accountId: string, messageId: string): Promise<void>
 }
@@ -645,22 +691,61 @@ export function createMailboxActions(o: {
       if (verb.type === 'read') change = { type: 'read', read: verb.read }
       else if (verb.type === 'move') change = { type: 'move', folderId: verb.folderId }
       else {
-        const folder = (await p.cache.getFolders(accountId)).find((f: Folder) => f.kind === verb.type)
-        if (!folder) return { error: `This account has no ${verb.type === 'trash' ? 'Trash' : verb.type === 'junk' ? 'Junk' : 'Archive'} folder.` }
+        const kind = verb.type === 'snooze' ? 'archive' : verb.type
+        const folder = (await p.cache.getFolders(accountId)).find((f: Folder) => f.kind === kind)
+        if (!folder) return { error: `This account has no ${kind === 'trash' ? 'Trash' : kind === 'junk' ? 'Junk' : 'Archive'} folder.` }
         change = { type: 'move', folderId: folder.id }
       }
       const ctx = contextOf(p)
+      // Where each message was and which conversation it is, read before it moves.
+      const before = new Map<string, Message>()
+      if (verb.type === 'snooze') for (const id of messageIds) { const m = await load(ctx, id); if (m) before.set(id, m) }
+      const snoozesOf = (action: MailAction): { snoozed?: MailSnooze[] } => {
+        if (verb.type !== 'snooze' || change.type !== 'move') return {}
+        const snoozed = action.entries.flatMap((e): MailSnooze[] => {
+          const m = [...before.values()].find((x) => x.id === e.messageId || (!!e.locator?.messageIdHeader && x.headers['message-id'] === e.locator.messageIdHeader))
+          const back = e.before.folderIds[0]
+          return m && back ? [{ accountId, messageId: e.messageId, threadId: m.threadId, until: verb.until, actionId: action.id, holdFolderId: change.folderId, returnFolderId: back, ...(e.locator ? { locator: e.locator } : {}) }] : []
+        })
+        return { snoozed }
+      }
       try {
         const action = await applyChange(ctx, change, messageIds, { confirmed: true })
         if (!action) return {}
         owner.set(action.id, ctx)
         o.onChanged?.()
-        return { action }
+        return { action, ...snoozesOf(action) }
       } catch (e) {
         const action = e instanceof EmailActionError ? e.action : undefined
         if (action) { owner.set(action.id, ctx); o.onChanged?.() }
-        return { ...(action ? { action } : {}), error: reasonOf(e) }
+        return { ...(action ? { action, ...snoozesOf(action) } : {}), error: reasonOf(e) }
       }
+    },
+    async wake(snoozes) {
+      const now = (o.now ?? (() => new Date().toISOString()))()
+      const threadIds: string[] = []
+      const actions: MailAction[] = []
+      const pending: MailSnooze[] = []
+      for (const s of snoozes) {
+        const p = partOf(s.accountId)
+        if (!p || s.until > now || !abilities(s.accountId).move) { pending.push(s); continue }
+        const ctx = contextOf(p)
+        try {
+          let m = await load(ctx, s.messageId)
+          if (!m && s.locator && p.provider.locateMoved) {
+            const id = await p.provider.locateMoved(s.locator, s.holdFolderId)
+            if (id !== undefined) m = await load(ctx, id)
+          }
+          if (!m || !m.folderIds.includes(s.holdFolderId)) continue
+          const moved = await applyChange(ctx, { type: 'move', folderId: s.returnFolderId }, [m.id], { confirmed: true })
+          const id = moved?.entries[0]?.messageId ?? m.id
+          const unread = await applyChange(ctx, { type: 'read', read: false }, [id], { confirmed: true })
+          actions.push(...[moved, unread].filter((a): a is MailAction => !!a))
+          threadIds.push(s.threadId)
+          o.onChanged?.()
+        } catch { pending.push(s) }
+      }
+      return { threadIds: [...new Set(threadIds)], actions, pending }
     },
     async undo(actionId) {
       const ctx = owner.get(actionId)

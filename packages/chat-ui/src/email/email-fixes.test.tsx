@@ -169,3 +169,19 @@ describe('shortcuts and the command list', () => {
     expect(screen.getByRole('dialog', { name: 'Commands and shortcuts' })).toBeTruthy()
   })
 })
+
+describe('snooze', () => {
+  it('takes the message out of the inbox, and Undo brings it back', async () => {
+    const s = await open()
+    const id = s.inbox[0]!.id
+    const inbox = s.folders.find((f) => f.kind === 'inbox')!.id
+    const has = async (): Promise<boolean> => (await s.loadFolder!(inbox)).some((m) => m.id === id)
+    fireEvent.click(rows().find((r) => r.getAttribute('data-id') === id)!)
+    const choose = await screen.findByLabelText('Snooze') as HTMLSelectElement
+    fireEvent.change(choose, { target: { value: choose.options[2]!.value } })
+    expect(await screen.findByText(/Snoozed \d+ messages? until .*back if Aielia is open/)).toBeTruthy()
+    expect(await has()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await vi.waitFor(async () => expect(await has()).toBe(true))
+  })
+})
