@@ -391,6 +391,8 @@ export type { UndoActionCommand, UndoRequestPlan } from './parts/undo-requests'
 export { emptyDraft, orderedOptions, draftToAnswer, formatAnswerLine, formatAskQuestions, formatAskResponse } from './parts/ask-answers'
 export type { QuestionDraft, QuestionLike, QuestionOptionLike, AnswerLike } from './parts/ask-answers'
 export { createErrorClassifier, MAX_FALLBACK_DETAIL_CHARS } from './parts/error-classes'
+export { commandForKey, filterCommands, opensPalette } from './parts/key-commands'
+export type { KeyCommand, KeyPress } from './parts/key-commands'
 export type { ErrorClassification, ErrorClassifier, ErrorClassifierOptions } from './parts/error-classes'
 export {
   FRAGMENT_PHASES, FRAGMENT_SLOT_CAP, PROTECTED_BASE_PARAGRAPH, EMPTY_FRAGMENTS,

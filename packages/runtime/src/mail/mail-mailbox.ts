@@ -16,6 +16,9 @@ import type { MailPrivacy } from './privacy'
 import { createMailboxActions, type MailboxActions } from './mail-change'
 import type { MailChatContext } from './mail-workbench'
 
+/** A conversation an answer rests on, so the screen can link to it. */
+export interface MailCitation { threadId: string; subject: string }
+
 export interface MailboxPartOf<P extends EmailProvider = EmailProvider> { provider: P; cache: EmailCache; suffix: string }
 
 export interface AssembleMailboxOptions<L, E = unknown> {
@@ -50,7 +53,7 @@ export interface AssembledMailbox<App> {
   /** What the person does from the screen: archive, trash, mark read, undo. */
   actions: MailboxActions
   /** A chat message, with what it is about (the open message, the earlier turns) and a signal that stops it. */
-  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string }>
+  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string; cited?: MailCitation[] }>
 }
 
 export interface MailboxAssemblyPorts<L, E, WB extends { refresh(): Promise<unknown> }, App> {
@@ -60,7 +63,7 @@ export interface MailboxAssemblyPorts<L, E, WB extends { refresh(): Promise<unkn
   createWorkbench(a: { provider: EmailProvider; cache: EmailCache; model: ModelFn; llm: L; factsCheck?: () => boolean; window: ReviewWindow; onEvent?: (e: E) => void; now?: () => string }): WB
   createApp(a: { provider: EmailProvider; workbench?: WB }): App
   /** Asks the app's `ask` capability; the answer's reply and the subjects it cites. */
-  askApp(app: App, question: string, context?: MailChatContext): Promise<{ reply: string; cited: readonly { subject: string }[] }>
+  askApp(app: App, question: string, context?: MailChatContext): Promise<{ reply: string; cited: readonly MailCitation[] }>
   /** What the chat says when no model is connected. */
   notConnectedReply: string
 }
@@ -107,7 +110,7 @@ export async function assembleMailboxWith<L, E, WB extends { refresh(): Promise<
     ask: wb
       ? async (text: string, context?: MailChatContext) => {
           const a = await ports.askApp(app, text, context)
-          return { reply: a.cited.length ? `${a.reply}\n\nFrom: ${a.cited.map((c) => c.subject).join('; ')}` : a.reply, model: 'app' }
+          return { reply: a.reply, model: 'app', ...(a.cited.length ? { cited: [...a.cited] } : {}) }
         }
       : async () => ({ reply: ports.notConnectedReply, model: 'local' }),
   }

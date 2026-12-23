@@ -277,6 +277,7 @@
     "parts.undo_requests": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.ask_answers": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.error_classes": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.key_commands": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.instruction_fragments": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.user_urls": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.reminder_tools": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },

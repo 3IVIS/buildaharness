@@ -13277,6 +13277,9 @@
               "proxyRejected": {
                 "type": "string"
               },
+              "busy": {
+                "type": "string"
+              },
               "proxyUnavailable": {
                 "type": "string"
               },
@@ -25932,6 +25935,158 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Untrusted content"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.key_commands",
+      "description": "The commands of a screen in one table: which command a single key means (not while typing), Ctrl/Cmd+K for the command palette, and the commands left by a typed filter. The same table draws the \"?\" list and the palette.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "commandForKey",
+          "filterCommands",
+          "opensPalette"
+        ],
+        "types": [
+          "KeyCommand",
+          "KeyPress"
+        ]
+      },
+      "operations": [
+        {
+          "export": "commandForKey",
+          "description": "The command a key press asks for, if any.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "ctrlKey": {
+                "type": "boolean"
+              },
+              "metaKey": {
+                "type": "boolean"
+              },
+              "altKey": {
+                "type": "boolean"
+              },
+              "typing": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "commands",
+              "description": "The commands: id, label and an optional single key.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "filterCommands",
+          "description": "The commands whose name holds every typed word.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "code": [
+            {
+              "name": "commands",
+              "description": "The commands.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          }
+        },
+        {
+          "export": "opensPalette",
+          "description": "Whether a key press is Ctrl+K or Cmd+K.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "ctrlKey": {
+                "type": "boolean"
+              },
+              "metaKey": {
+                "type": "boolean"
+              },
+              "altKey": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Never throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The screen reads the event and says whether the person is typing; drawing the list is the screen's (chat-ui shared-ui/CommandPalette).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Key commands"
       }
     },
     {

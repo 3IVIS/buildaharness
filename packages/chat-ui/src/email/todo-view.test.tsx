@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { buildTodoList, type Message, type Thread, type Triage, type TodoCorrection } from '@buildaharness/aielia'
 import { TodoView, SmartFolders, ReasonStrip } from './TodoView'
-import { smartFolders, dropCorrection, reasonFor } from './todo-view'
+import { smartFolders, dropCorrection, reasonFor, plainTodoReason, readTodoCorrections } from './todo-view'
 
 afterEach(() => { cleanup() })
 const ME = 'me@example.com'
@@ -26,11 +26,24 @@ const items = buildTodoList({
   threads: [th('t1', 'a@x.com'), th('t2', 'b@x.com')], userAddresses: [ME], now: () => NOW,
 })
 
+describe('the wording of a reason', () => {
+  it('reads as a sentence, without the group or the scoring words', () => {
+    expect(plainTodoReason('Do now: triage says high priority; triage says urgent; a deadline within two days. Sample mailbox: deadline.')).toBe('Important, urgent, a deadline within two days.')
+    expect(plainTodoReason('Schedule: triage says normal priority; waiting 3 days. Pat asks for the report')).toBe('Pat asks for the report. Waiting 3 days.')
+    expect(plainTodoReason('You said this is not urgent.')).toBe('You said this is not urgent.')
+  })
+  it('kept corrections that cannot be read are dropped', () => {
+    expect(readTodoCorrections('not json')).toEqual([])
+    expect(readTodoCorrections('[{"threadId":"t","kind":"move"},{"threadId":"u","kind":"not_urgent","at":"x"}]')).toHaveLength(1)
+  })
+})
+
 describe('To do view', () => {
   it('shows the four groups with a reason on each item', () => {
     render(<TodoView items={items} />)
     for (const l of ['Do now', 'Schedule', 'Quick answers', 'Can wait']) expect(screen.getByRole('region', { name: l })).toBeTruthy()
-    for (const i of items) { expect(i.reason.length).toBeGreaterThan(0); expect(screen.getAllByText(i.reason).length).toBeGreaterThan(0) }
+    for (const i of items) { expect(plainTodoReason(i.reason).length).toBeGreaterThan(0); expect(screen.getAllByText(plainTodoReason(i.reason)).length).toBeGreaterThan(0) }
+    expect(document.body.textContent).not.toContain('triage says')
   })
   it('smart folders count the open items by kind', () => {
     const f = smartFolders(items)
@@ -46,7 +59,7 @@ describe('To do view', () => {
     const { container } = render(<ReasonStrip items={items} threadId="nope" />)
     expect(container.textContent).toBe('')
     render(<ReasonStrip items={items} threadId="t1" />)
-    expect(screen.getByRole('note').textContent).toContain(i.reason)
+    expect(screen.getByRole('note').textContent).toContain(plainTodoReason(i.reason))
   })
   it('a drag to another group is recorded as a move correction', () => {
     const onMove = vi.fn()

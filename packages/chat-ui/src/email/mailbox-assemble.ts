@@ -22,7 +22,7 @@ export const assembleMailbox = (parts: MailboxPartOf[], o: AssembleOptions): Pro
     createWorkbench: ({ model, llm, ...rest }) => new EmailWorkbench({ ...rest, model, claimsClient: llm }),
     createApp: createMailboxEmailApp,
     askApp: async (app, question, context) => {
-      const job = app.start('ask', { question, ...(context?.open ? { open: context.open } : {}), ...(context?.history ? { history: context.history } : {}) })
+      const job = app.start('ask', { question, ...(context?.open ? { open: context.open } : {}), ...(context?.history ? { history: context.history } : {}), ...(context?.abilities ? { abilities: context.abilities } : {}) })
       context?.signal?.addEventListener('abort', () => job.stop('soft'), { once: true })
       return resultOf(job)
     },

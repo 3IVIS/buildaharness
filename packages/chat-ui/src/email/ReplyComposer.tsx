@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EmailSendError, acceptDraftEdit, rejectDraftEdit, type EmailReplyDraft, type SendCoordinator, type StagedSend } from '@buildaharness/aielia'
 import type { StagedMessage } from '@buildaharness/runtime/mail'
 import { pendingSuggestions, stagedFromDraft } from './reply-compose'
@@ -11,6 +11,8 @@ export interface ComposerDraft {
   body: string
   meta?: EmailReplyDraft['meta']
   savedAs?: string
+  /** A message passed on: it is headed Forward rather than New message. */
+  forwarding?: boolean
   /** What the person typed in the fields that are not part of a reply's own draft. */
   toText?: string
   cc?: string
@@ -36,8 +38,11 @@ interface ComposerProps {
 export function SendApproval({ staged, note, onApprove, onCancel }: { staged: StagedSend; note?: string; onApprove: () => void; onCancel: () => void }): React.JSX.Element {
   const m = staged.message
   const list = (xs: { address: string }[]): string => xs.map((a) => a.address).join(', ')
+  // The panel opens under the text, often below the fold: bring it into view. Send is not focused, so Enter cannot send by accident.
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { box.current?.scrollIntoView?.({ block: 'nearest' }) }, [staged.id])
   return (
-    <div role="alertdialog" aria-label="Approve send" className="reply__approval">
+    <div ref={box} role="alertdialog" aria-label="Approve send" className="reply__approval">
       <h3>Send this message?</h3>
       {note && <p className="reply__note">{note}</p>}
       <dl>
@@ -96,8 +101,8 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
     <label className="reply__field"><span>{label}</span> <input value={draft[key] ?? ''} onChange={(e) => change({ ...draft, [key]: e.target.value })} /></label>
   )
   return (
-    <section aria-label={fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`}>
-      <header className="reply__head"><strong>{fresh ? 'New message' : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? 'Close message' : 'Close reply'} title="Close" onClick={onClose}>×</button>}</header>
+    <section aria-label={draft.forwarding ? 'Forward' : fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`}>
+      <header className="reply__head"><strong>{draft.forwarding ? 'Forward' : fresh ? 'New message' : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? 'Close message' : 'Close reply'} title="Close" onClick={onClose}>×</button>}</header>
       {fresh ? field('To', 'toText') : <p className="reply__to"><span>To</span> {draft.to.map((a) => a.address).join(', ')}</p>}
       {field('Cc', 'cc')}
       {field('Bcc', 'bcc')}

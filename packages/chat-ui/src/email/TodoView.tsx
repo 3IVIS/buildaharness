@@ -1,5 +1,5 @@
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
-import { folderGroups, reasonFor, smartFolders, type SmartFolderId } from './todo-view'
+import { folderGroups, plainTodoReason, reasonFor, smartFolders, type SmartFolderId } from './todo-view'
 
 interface ViewProps {
   items: readonly ScoredTodo[]
@@ -30,7 +30,7 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
             {g.items.map((i) => (
               <li key={i.id} draggable data-item={i.id} onDragStart={(e) => e.dataTransfer.setData('text/plain', i.id)}>
                 <button type="button" className="email-todo__title" onClick={() => i.threadId && onOpenThread?.(i.threadId)}>{i.title}</button>
-                <span className="email-todo__reason">{i.reason}</span>
+                <span className="email-todo__reason">{plainTodoReason(i.reason)}</span>
                 <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => onMove?.(i, e.target.value as TodoGroup)}>
                   {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
                 </select>
@@ -61,5 +61,5 @@ export function SmartFolders({ items, active, onSelect }: { items: readonly Scor
 export function ReasonStrip({ items, threadId }: { items: readonly ScoredTodo[]; threadId?: string }): React.JSX.Element | null {
   const r = threadId ? reasonFor(items, threadId) : undefined
   if (!r) return null
-  return <div className="email-reason" role="note" data-group={r.group}><strong>{TODO_GROUP_LABEL[r.group]}.</strong> {r.text}</div>
+  return <div className="email-reason" role="note" data-group={r.group}><strong>{TODO_GROUP_LABEL[r.group]}.</strong> {plainTodoReason(r.text)}</div>
 }

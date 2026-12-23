@@ -409,7 +409,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
           {busy && <span role="status"> Reading this account…</span>}
         </div>
       )}
-      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} onConnect={() => void openSetup()} appSwitch={appSwitch} />
+      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} appSwitch={appSwitch} />
     </div>
   )
 }

@@ -1,0 +1,10 @@
+/* The command palette and shortcut list, shared by any screen. Colours come from the screen's own variables. */
+.cmdk { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: rgba(0, 0, 0, 0.45); }
+.cmdk__box { width: min(520px, 100%); max-height: 70vh; display: flex; flex-direction: column; background: var(--surface, #fff); color: var(--text, #111); border: 1px solid var(--border, #ccc); border-radius: 12px; overflow: hidden; }
+.cmdk input.cmdk__input { border: 0; border-bottom: 1px solid var(--border, #ccc); border-radius: 0; padding: 14px 16px; background: transparent; color: inherit; font: inherit; outline: none; }
+.cmdk__list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+.cmdk .cmdk__list button { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cmdk .cmdk__list li[aria-selected='true'] button { background: var(--accent-a18, rgba(80, 100, 255, 0.18)); }
+.cmdk kbd { font: inherit; font-size: 0.8rem; padding: 1px 7px; border: 1px solid var(--border, #ccc); border-radius: 5px; }
+.cmdk__none, .cmdk__hint { margin: 0; padding: 8px 16px; color: var(--muted, #777); font-size: 0.82rem; }
+.cmdk__hint { border-top: 1px solid var(--border, #ccc); }

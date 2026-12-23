@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Folder, Message } from '@buildaharness/aielia'
-import type { MailAction, MailboxAbilities, MailboxActions, MailboxVerb } from '@buildaharness/runtime/mail'
+import { readMailSnoozes, snoozeChoices, type MailAction, type MailSnooze, type MailboxAbilities, type MailboxActions, type MailboxVerb } from '@buildaharness/runtime/mail'
 import { MailIcon } from './mail-ui'
 
 const messages = (n: number): string => `${n} message${n === 1 ? '' : 's'}`
@@ -13,6 +13,7 @@ function doneText(verb: MailboxVerb, n: number, folders: readonly Folder[]): str
     case 'junk': return `Moved ${messages(n)} to Junk.`
     case 'move': return `Moved ${messages(n)} to ${folders.find((f) => f.id === verb.folderId)?.name ?? 'the folder'}.`
     case 'read': return `Marked ${messages(n)} as ${verb.read ? 'read' : 'unread'}.`
+    case 'snooze': return `Snoozed ${messages(n)} until ${new Date(verb.until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}. Back then, or when Aielia is next opened.`
   }
 }
 
@@ -26,8 +27,19 @@ export function unreadDelta(into: Readonly<Record<string, number>>, action: Mail
   return out
 }
 
-/** The changes made from the screen: run them, keep the folder counts and the conversations that left the list right, and offer Undo for the last one. */
-export function useMailActions(actions: MailboxActions, folders: readonly Folder[], onChange: () => void) {
+const SNOOZE_KEY = 'aielia-email-snoozed'
+/** How often due snoozes are looked for while the screen is open. */
+const WAKE_EVERY_MS = 30_000
+
+/** The changes made from the screen: run them, keep the folder counts and the conversations that left the list right, offer Undo for the last one, and bring snoozed mail back. `keep` is false for the invented mailbox, which starts over each time. */
+export function useMailActions(actions: MailboxActions, folders: readonly Folder[], onChange: () => void, keep = true) {
+  const [snoozed, setSnoozedState] = useState<MailSnooze[]>(() => { try { return keep ? readMailSnoozes(localStorage.getItem(SNOOZE_KEY)) : [] } catch { return [] } })
+  const snoozes = useRef(snoozed)
+  const setSnoozed = (next: MailSnooze[]): void => {
+    snoozes.current = next
+    setSnoozedState(next)
+    if (keep) try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(next)) } catch { /* no storage: they stay until the app closes */ }
+  }
   const [undo, setUndo] = useState<{ action: MailAction; text: string; threads: string[] }>()
   const [problem, setProblem] = useState<string>()
   const [unread, setUnread] = useState<Record<string, number>>({})
@@ -41,6 +53,7 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
     if (r.error && !quiet) setProblem(r.error)
     if (!r.action) return false
     const action = r.action
+    if (r.snoozed?.length) setSnoozed([...snoozes.current, ...r.snoozed])
     setUnread((u) => unreadDelta(u, action))
     const threads = verb.type === 'read' ? [] : [...new Set(on.map((m) => m.threadId))]
     if (threads.length) setGone((g) => new Set([...g, ...threads]))
@@ -54,6 +67,8 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
     setUndo(undefined)
     try {
       const all = await actions.undo(last.action.id)
+      const stayed = new Set(all.conflicts.map((c) => c.messageId))
+      setSnoozed(snoozes.current.filter((s) => s.actionId !== last.action.id || stayed.has(s.messageId)))
       setGone((g) => new Set([...g].filter((t) => !last.threads.includes(t))))
       const left = new Set(all.conflicts.map((c) => c.messageId))
       setUnread((u) => unreadDelta(u, { ...last.action, entries: last.action.entries.filter((e) => !left.has(e.messageId)) }, -1))
@@ -61,7 +76,32 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
     } catch (e) { setProblem(`That could not be undone: ${e instanceof Error ? e.message : String(e)}`) }
     onChange()
   }
-  return { apply, undoLast, undo, problem, say: setProblem, unread, gone }
+  const waking = useRef(false)
+  const wake = async (): Promise<void> => {
+    const asked = snoozes.current
+    if (waking.current || !asked.some((s) => s.until <= new Date().toISOString())) return
+    waking.current = true
+    try {
+      const r = await actions.wake(asked)
+      // Snoozes made while this ran are kept beside what is still waiting.
+      setSnoozed([...r.pending, ...snoozes.current.filter((s) => !asked.includes(s))])
+      if (r.threadIds.length) {
+        setUnread((u) => r.actions.reduce((acc, a) => unreadDelta(acc, a), u))
+        setGone((g) => new Set([...g].filter((t) => !r.threadIds.includes(t))))
+        onChange()
+      }
+    } catch { /* tried again on the next round */ } finally { waking.current = false }
+  }
+  const latestWake = useRef(wake)
+  latestWake.current = wake
+  useEffect(() => {
+    void latestWake.current()
+    const timer = setInterval(() => void latestWake.current(), WAKE_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [actions])
+
+  const hidden = new Set([...gone, ...snoozed.map((s) => s.threadId)])
+  return { apply, undoLast, undo, problem, say: setProblem, unread, gone: hidden }
 }
 
 interface BarProps {
@@ -84,6 +124,15 @@ export function MailActionButtons({ can, folders, here, onDo }: BarProps): React
     <span className="mail-actions__icons">
       {has('archive') && button('archive', 'Archive', { type: 'archive' })}
       {can.trash && has('trash') && button('trash', 'Delete (moves to Trash)', { type: 'trash' })}
+      {has('archive') && here?.kind !== 'trash' && here?.kind !== 'junk' && (
+        <span className="mail-actions__more" title="Snooze">
+          <MailIcon name="snooze" />
+          <select aria-label="Snooze" value="" onChange={(e) => { if (e.target.value) onDo({ type: 'snooze', until: e.target.value }) }}>
+            <option value="">Snooze until…</option>
+            {snoozeChoices(new Date()).map((c) => <option key={c.label} value={c.until}>{c.label}</option>)}
+          </select>
+        </span>
+      )}
       {button('unread', 'Mark unread', { type: 'read', read: false })}
       {(has('junk') || targets.length > 0) && (
         <span className="mail-actions__more" title="More">
