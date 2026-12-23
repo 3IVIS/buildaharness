@@ -1,3 +1,5 @@
+// @vitest-environment node
+// (it resolves files from import.meta.url, which the repository-wide run's browser-like environment does not give a file address)
 import 'fake-indexeddb/auto'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'

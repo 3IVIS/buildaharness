@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createRoutine, createRoutineFiles, type AssistantConfig, type MailInvoke } from '@buildaharness/aielia'
@@ -51,7 +52,7 @@ describe('Routines in the desktop app', () => {
 
   it('is offered by the app, with access to that folder only', () => {
     expect(NEW_APP_SCREENS.routines).toBeDefined()
-    const capability = JSON.parse(readFileSync('../desktop/src-tauri/capabilities/routines.json', 'utf8')) as { permissions: Array<string | { allow: { path: string }[] }> }
+    const capability = JSON.parse(readFileSync(join(__dirname, '../../../desktop/src-tauri/capabilities/routines.json'), 'utf8')) as { permissions: Array<string | { allow: { path: string }[] }> }
     const allowed = capability.permissions.flatMap((p) => (typeof p === 'string' ? [] : p.allow.map((a) => a.path)))
     expect(allowed).toEqual([routinesDir('$HOME'), `${routinesDir('$HOME')}/**`])
   })

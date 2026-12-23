@@ -66,7 +66,7 @@ interface Script {
   /** The model's replies to the tool loop, in order. */
   loop: LoopReply[]
   /** What the classifier says about a message (risk and the facts it states), or that it fails. */
-  classify?: (message: string) => { risk?: 'LOW' | 'MEDIUM' | 'HIGH'; facts?: Fact[]; matchedPlan?: boolean; /** The classifier's other judgements, by Aielia's field names (both sides read the same names). */ fields?: Record<string, unknown> } | 'fail'
+  classify?: (message: string) => { risk?: 'LOW' | 'MEDIUM' | 'HIGH'; facts?: Fact[]; matchedPlan?: boolean; /** The classifier's other judgements, by Aielia's field names (both sides read the same names). */ fields?: Record<string, unknown> } | 'fail' | 'unusable'
   /** What the reply audit finds in a reply (the six keys). */
   audit?: (reply: string) => Partial<Record<string, boolean>>
   /** A clarifying question the request-ambiguity check answers with for a message (none: it is clear). */
@@ -106,6 +106,7 @@ function scriptedClient(script: Script, log: Request[], inner?: ILLMClient): ILL
       if (kind === 'classify') {
         const said = script.classify?.(userText) ?? {}
         if (said === 'fail') throw new Error('classifier unreachable')
+        if (said === 'unusable') return { content: 'not a classification' }
         const risk = said.risk ?? 'LOW'
         if (inner) {
           // Aielia's own classifier answers a different, larger JSON: what it needs is derived by its scripted client from these fields.
@@ -462,8 +463,8 @@ describe.skipIf(problem)('the generated turn next to Aielia\'s PersonalAssistant
     expect(resultsOf(g)[1]).toMatchObject({ status: 'ok', reply: 'Cancelled — nothing was written or run.' })
   })
 
-  it('a classification that fails is UNKNOWN risk and waits for a person; on a yes the loop is told the risk and runs', async () => {
-    const script: Script = { loop: ['ok'], classify: () => 'fail' }
+  it('a classification that cannot be used is UNKNOWN risk and waits for a person; on a yes the loop is told the risk and runs', async () => {
+    const script: Script = { loop: ['ok'], classify: () => 'unusable' }
     const turns: TurnArgs[] = [{ message: 'Summarise my notes please.' }, { message: 'Summarise my notes please.', options: { approved: true } }]
     const [a, g] = [await runAielia(script, turns), await runGenerated(script, turns)]
     expect(requestsOf(g)).toEqual(requestsOf(a))
@@ -475,6 +476,17 @@ describe.skipIf(problem)('the generated turn next to Aielia\'s PersonalAssistant
     expect(a.turns[0]!.result.reason).toMatch(/Risk could not be determined/)
     expect(asked(g, 'loop')).toHaveLength(1)
     expect(extraRequests(a)).toEqual([])
+  })
+
+  // A known difference (2026-12-23): when the classifying call itself fails, Aielia says the model could not be reached. A generated app still
+  // asks the person, which is safe (nothing runs either way) but less plain.
+  it('a classification call that fails: Aielia reports the error, the generated turn waits for a person, neither runs anything', async () => {
+    const script: Script = { loop: ['ok'], classify: () => 'fail' }
+    const turns: TurnArgs[] = [{ message: 'Summarise my notes please.' }]
+    await expect(runAielia(script, turns)).rejects.toThrow('classifier unreachable')
+    const g = await runGenerated(script, turns)
+    expect(resultsOf(g, ['status'])[0]).toMatchObject({ status: 'needs_approval' })
+    expect(asked(g, 'loop')).toHaveLength(0)
   })
 
   it('the reply audit: a flagged reply is corrected once with the same nudge, and the correction is audited again', async () => {
