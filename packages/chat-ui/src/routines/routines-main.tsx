@@ -1,10 +1,11 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { buildRoutineAssistantOptions, createLlmClient, PersonalAssistant, suggestedModels, WEB_FEATURES } from '@buildaharness/aielia'
+import { createLlmClient, WEB_FEATURES } from '@buildaharness/aielia'
 import { appSwitchHandler } from '../app-switch'
 import { envOverridesFromImportMetaEnv } from '../browser-config'
 import { applyBrowserLayerSettings } from '../layer-env'
 import { RoutinesApp } from './RoutinesApp'
+import { forgetChatModel, routinesChat } from './routines-chat'
 import { routinesConnection } from './routines-config'
 import { webRoutinesServices, type RoutinesHost, type RoutinesServices } from './routines-services'
 import { createSampleRoutinesServices } from './sample-routines'
@@ -24,21 +25,11 @@ const model: NonNullable<RoutinesHost['model']> = () => {
   }
   return connected.model
 }
-const CHAT_MODEL_KEY = 'aielia-routines.chat-model'
-
 const chat: NonNullable<RoutinesHost['chat']> = () => {
   const connection = routinesConnection.load()
   const llm = model()?.client
   if (!connection || !llm) return undefined
-  const config = toAssistantConfig(connection, envOverridesFromImportMetaEnv(import.meta.env))
-  const chosen = localStorage.getItem(CHAT_MODEL_KEY) || config.model || ''
-  return {
-    llm,
-    model: chosen,
-    suggestions: suggestedModels(config.llmBackend),
-    setModel: (next) => localStorage.setItem(CHAT_MODEL_KEY, next),
-    assistant: (port, memory) => PersonalAssistant.create(buildRoutineAssistantOptions({ ...config, model: chosen || config.model }, { llmClient: llm, memory, features: WEB_FEATURES }, port)),
-  }
+  return routinesChat(toAssistantConfig(connection, envOverridesFromImportMetaEnv(import.meta.env)), llm, WEB_FEATURES)
 }
 const own = webRoutinesServices({ model, chat })
 
@@ -83,7 +74,7 @@ function Root(): React.JSX.Element {
         onSave: (c) => { routinesConnection.save(c); setConnection(routinesConnection.load()) },
         onForget: connection ? () => { routinesConnection.forget(); setConnection(undefined) } : undefined,
       }}
-      onDeleted={() => { localStorage.removeItem(CHAT_MODEL_KEY); routinesConnection.forget(); setConnection(undefined) }}
+      onDeleted={() => { forgetChatModel(); routinesConnection.forget(); setConnection(undefined) }}
     />
   )
 }

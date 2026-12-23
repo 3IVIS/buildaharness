@@ -3,14 +3,14 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve as resolvePath } from 'node:path'
 import { nodeFsBackend, nodeProcessAlive, nodeResolver } from '@buildaharness/app-node'
-import { FileSystemAdapter, type ILLMClient, type LockFiles } from '@buildaharness/runtime'
+import type { ILLMClient, LockFiles } from '@buildaharness/runtime'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
 import { braveSearch } from '@buildaharness/runtime/web'
 import type { AssistantConfig } from '../config.js'
 import type { SendEmail } from '../email.js'
 import { routineRunLine, type RoutinesCommandPorts } from './command.js'
 import { createRoutineRunner } from './runner.js'
-import { createFileRoutineStore } from './store.js'
+import { createRoutineFiles } from './files.js'
 
 export interface CliRoutinesOptions {
   dataDir: string
@@ -28,14 +28,13 @@ export type CliRoutines = RoutinesCommandPorts
 export function createCliRoutines({ dataDir, config, client, sendEmail, log, now }: CliRoutinesOptions): CliRoutines {
   const dir = `${dataDir}/routines`
   const files = nodeFsBackend({ privateRoots: [dataDir] }) as LockFiles
-  const { store, lock } = createFileRoutineStore({ files, dir, owner: { pid: process.pid }, isAlive: nodeProcessAlive, ...(now && { now }) })
-  const kept = (namespace: string) => new FileSystemAdapter({ backend: files, baseDir: dir, namespace })
+  const { store, lock, flows, state, saveNote } = createRoutineFiles({ files, dir, owner: { pid: process.pid }, isAlive: nodeProcessAlive, ...(now && { now }) })
   const braveKey = config.braveApiKey
   const runner = createRoutineRunner({
     store,
     lock,
-    flows: kept('flows'),
-    state: kept('state'),
+    flows,
+    state,
     ...(now && { now }),
     ...(client && { model: { client, pricing: { backend: config.llmBackend, model: config.model } } }),
     switchedOff: (routine, reason) => log(`"${routine.name}" was ${reason}.`),
@@ -43,12 +42,7 @@ export function createCliRoutines({ dataDir, config, client, sendEmail, log, now
       web: { resolve: nodeResolver() },
       ...(config.enableWeb && braveKey && { search: (query: string) => braveSearch(query, braveKey) }),
       notify: async ({ message, text }) => log(text ? `[routine] ${message}\n${text}` : `[routine] ${message}`),
-      saveNote: async ({ id, title, text }) => {
-        await files.mkdir(`${dir}/notes`)
-        const path = `${dir}/notes/${id.replace(/[^\w.-]+/g, '_')}.md`
-        await files.writeTextFile(path, `# ${title}\n\n${text}\n`)
-        log(`[routine] note saved: ${path}`)
-      },
+      saveNote: async (note) => log(`[routine] note saved: ${await saveNote(note)}`),
       mailSend: {
         provider: createTransportProvider(async (message) => {
           if (!sendEmail) throw new Error('sending email is not set up')

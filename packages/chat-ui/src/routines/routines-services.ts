@@ -39,6 +39,8 @@ export interface RoutinesHost {
   steps?: RoutineRunnerPorts['steps']
   canSend?: boolean
   chat?: RoutinesServices['chat']
+  /** Where more than one process can run the same routines. */
+  lock?: RoutineRunnerPorts['lock']
 }
 
 // a browser tab cannot read other sites or send mail; a step that needs that fails and says so
@@ -49,15 +51,16 @@ const tabSteps = (state: MemoryAdapter): RoutineRunnerPorts['steps'] => ({
 })
 
 export function createRoutinesServices(
-  adapters: { routines: MemoryAdapter; runs: MemoryAdapter; flows?: MemoryAdapter; state?: MemoryAdapter; log?: MemoryAdapter; chat?: MemoryAdapter },
+  adapters: ({ store: RoutineStore } | { routines: MemoryAdapter; runs: MemoryAdapter }) & { flows?: MemoryAdapter; state?: MemoryAdapter; log?: MemoryAdapter; chat?: MemoryAdapter },
   host: RoutinesHost = {},
 ): RoutinesServices {
-  const { routines, runs, flows = new InMemoryAdapter(), state = new InMemoryAdapter(), log = new InMemoryAdapter(), chat: chatMemory = new InMemoryAdapter() } = adapters
-  const store = createRoutineStore({ routines, runs })
+  const { flows = new InMemoryAdapter(), state = new InMemoryAdapter(), log = new InMemoryAdapter(), chat: chatMemory = new InMemoryAdapter() } = adapters
+  const store = 'store' in adapters ? adapters.store : createRoutineStore(adapters)
+  const items = 'store' in adapters ? [] : [adapters.routines, adapters.runs]
   let made: { model: RoutineRunnerPorts['model']; runner: RoutineRunner } | undefined
   const runner = (): RoutineRunner => {
     const model = host.model?.()
-    if (!made || made.model !== model) made = { model, runner: createRoutineRunner({ store, flows, state, ...(model && { model }), steps: host.steps ?? tabSteps(state) }) }
+    if (!made || made.model !== model) made = { model, runner: createRoutineRunner({ store, flows, state, ...(host.lock && { lock: host.lock }), ...(model && { model }), steps: host.steps ?? tabSteps(state) }) }
     return made.runner
   }
   return {
@@ -79,10 +82,9 @@ export function createRoutinesServices(
       await runner().setOn(id, on)
     },
     async deleteAllData() {
-      for (const adapter of [routines, runs, flows, state, log, chatMemory]) {
-        if (adapter.clear) await adapter.clear()
-        else if (adapter === routines) for (const r of (await store.list()).items) await store.remove(r.id)
-      }
+      // through the store first: it knows where each routine and its run records are
+      if (items.every((adapter) => !adapter.clear)) for (const r of (await store.list()).items) await store.remove(r.id)
+      for (const adapter of [...items, flows, state, log, chatMemory]) await adapter.clear?.()
     },
   }
 }

@@ -31,6 +31,8 @@ export interface RoutinesAppProps {
   onDeleted?: () => void
   /** A standing note above the screen (the sample says what it is). */
   notice?: React.ReactNode
+  /** The screen is inside the desktop app, over the computer's own routines; otherwise it is the web page. */
+  desktop?: boolean
 }
 
 interface Loaded {
@@ -43,7 +45,7 @@ interface Loaded {
 const nameOf = (name: string): string => name.trim() || 'Untitled routine'
 
 /** The Routines screen's frame: the routine list, the open routine and settings. */
-export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice: standing }: RoutinesAppProps): React.JSX.Element {
+export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice: standing, desktop }: RoutinesAppProps): React.JSX.Element {
   const { store } = services
   const [loaded, setLoaded] = useState<Loaded | undefined>()
   const [openId, setOpenId] = useState<string | undefined>()
@@ -166,14 +168,16 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
         : <Settings connection={connection} onDeleteAll={deleteAll} />}
     >
       <div className="plan-main">
-        <p className="write__muted" role="note">This page does not run routines on a schedule, read other sites or send email. To do that, export a routine and import it on your computer with <code>aielia routines import</code>.</p>
+        <p className="write__muted" role="note">{desktop
+          ? <>These are the same routines as <code>aielia routines</code> on this computer. The app does not start them on their schedule yet; <code>aielia routines daemon</code> does.</>
+          : <>This page does not run routines on a schedule, read other sites or send email. To do that, export a routine and import it on your computer with <code>aielia routines import</code>.</>}</p>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!!loaded?.damaged && <p role="alert">{loaded.damaged} stored routine(s) cannot be read. They were left as they are.</p>}
         {!loaded ? <p className="write__muted">Opening your routines…</p> : !open || !routine ? (
           <div className="plan-empty">
             <h2>No routine yet</h2>
-            <p className="write__muted">A routine is a fixed list of steps with a schedule. It is kept in this browser.</p>
+            <p className="write__muted">A routine is a fixed list of steps with a schedule. It is kept {desktop ? 'on this computer' : 'in this browser'}.</p>
             {!phone && <button type="button" className="plan-primary" onClick={create}>New routine</button>}
           </div>
         ) : (
