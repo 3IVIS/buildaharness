@@ -2,6 +2,7 @@ export const ICON_PATHS = {
   view: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   compare: 'M7 7h11l-3-3M17 17H6l3 3',
   restore: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  redo: 'm15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
   published: 'M5 21V4M5 4h12l-2 4 2 4H5',
   saved: 'M6 3h12v18l-6-4-6 4z',
   save: 'M5 3h11l3 3v15H5zM8 3v6h7M8 21v-6h8',

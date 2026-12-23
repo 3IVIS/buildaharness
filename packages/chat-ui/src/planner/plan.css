@@ -9,10 +9,30 @@
 .plan-row__name[aria-current='true'] { font-weight: 600; }
 
 .outline__bar { display: flex; align-items: center; gap: 12px; }
-.outline__help { font-size: 0.8rem; }
 .outline__said:empty { margin: 0; }
+.outline { container-type: inline-size; }
 .outline__rows { list-style: none; margin: 0; padding: 0; }
-.outline__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px; margin-bottom: 4px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 8px; }
+/* One line per task: the title takes what the fixed columns leave, and columns give way as the outline gets narrower. */
+.outline__row { display: flex; align-items: center; gap: 6px; padding: 2px 8px; margin-bottom: 4px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 8px; }
+.outline__row--chain { box-shadow: inset 4px 0 0 var(--amber, #b7791f); }
+.outline__after { flex: none; width: 6.5rem; overflow: hidden; text-align: right; }
+.outline__after .outline__chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; box-sizing: border-box; }
+.outline__duration { flex: none; width: 3.6rem; text-align: right; }
+.outline__state { flex: none; width: 5.6rem; }
+.outline__dates { flex: none; width: 10.5rem; overflow: hidden; text-overflow: ellipsis; }
+.outline__marks { flex: none; display: flex; gap: 4px; justify-content: flex-end; }
+.outline__marks:empty { display: none; }
+.outline__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.outline__row input, .outline__row select { min-height: 30px; }
+.outline__row > .outline__menu, .outline__handle, .outline__twist, .outline__number { flex: none; }
+@container (max-width: 46rem) { .outline__after { display: none; } }
+@container (max-width: 38rem) { .outline__dates { display: none; } }
+@container (max-width: 28rem) {
+  .outline__state, .outline__handle, .outline__word { display: none; }
+  .outline__number { min-width: 1.6em; font-size: 0.85rem; }
+  .outline__twist { width: 1.2em; }
+  .outline__duration { width: 2.8rem; }
+}
 .outline__row--done .outline__title, .outline__row--dropped .outline__title { text-decoration: line-through; opacity: 0.7; }
 .outline__row--drop-before { box-shadow: 0 -3px 0 var(--accent-solid); }
 .outline__row--drop-after { box-shadow: 0 3px 0 var(--accent-solid); }
@@ -21,8 +41,8 @@
 .outline__twist { width: 1.5em; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .outline__number { min-width: 2em; opacity: 0.6; font-variant-numeric: tabular-nums; }
 .outline__title, .outline__days { border: 0; background: transparent; color: inherit; font: inherit; border-radius: 4px; }
-.outline__title { flex: 1; min-width: 10rem; }
-.outline__days { box-sizing: content-box; width: 4ch; padding: 4px 2px; text-align: right; }
+.outline__title { flex: 1; min-width: 4rem; text-overflow: ellipsis; }
+.outline__days { box-sizing: content-box; width: 3ch; padding: 4px 2px; text-align: right; }
 .outline__meta, .outline__chip, .outline__mark { font-size: 0.85rem; white-space: nowrap; }
 .outline__chip, .outline__mark { padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; opacity: 0.8; }
 .outline__mark--late { color: #c0392b; opacity: 1; font-weight: 600; }
@@ -126,9 +146,9 @@
 /* Phone: tighter edges and larger targets; the frame itself is write.css. */
 @media (max-width: 639px) {
   .plan-main { padding: 8px 0; }
-  .outline__help, .timeline__help { display: none; }
-  .outline__title { min-width: 6rem; }
-  .outline__twist, .outline__menu summary { min-width: 32px; min-height: 32px; }
+  .timeline__help { display: none; }
+  .outline__row { gap: 4px; padding: 2px 4px; }
+  .outline__twist, .outline__menu summary { min-width: 28px; min-height: 32px; }
   .plan-switch__one, .plan-toolbar button { min-height: 40px; }
   /* The name needs the room: no outline numbers, and only a small indent. */
   .timeline__names { width: 55%; }

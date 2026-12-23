@@ -93,7 +93,7 @@ describe('the Plan connection', () => {
     render(<PlanApp services={s} />)
     expect(await screen.findByText('2 tasks should have finished by today.')).toBeTruthy()
     expect(screen.getByText(/2 overdue/)).toBeTruthy()
-    expect(screen.getAllByText(/^overdue \d+d$/)).toHaveLength(2)
+    expect(screen.getAllByTitle('Its planned finish has passed').map((e) => e.textContent)).toEqual([expect.stringMatching(/^overdue \d+d$/), expect.stringMatching(/^overdue \d+d$/)])
     fireEvent.click(screen.getByRole('button', { name: 'Move unfinished work to today' }))
     const proposal = await screen.findByRole('region', { name: 'Proposed changes' })
     expect(within(proposal).getByRole('checkbox', { name: /^Soup: .*2020.*2020 → / })).toBeTruthy()

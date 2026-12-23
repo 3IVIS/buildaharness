@@ -31,6 +31,20 @@ export const treeParts = [
     docs: note('Schedule'),
   }),
   part({
+    id: 'parts.calendar_file',
+    description: 'Dates written as an iCalendar (.ics) file of all-day events, with escaped text, folded lines and stable ids.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['writeCalendar'], types: ['CalendarDate'] },
+    operations: [
+      { export: 'writeCalendar', description: 'The text of a calendar file for the dates given.', input: obj({ dates: list(obj({ id: str, date: str, title: str, note: str }, ['id', 'date', 'title'])), product: str, at: str }, ['dates', 'product', 'at']), code: [], output: str },
+    ],
+    approval: 'none',
+    failure: never('Pure: an entry without a real date is left out.'),
+    limits: 'All-day events only: no times, time zones, repeats or alarms. Written, not read.',
+    docs: note('Calendar file'),
+  }),
+  part({
     id: 'parts.tree_exchange',
     description: 'A tree of items in and out of text files: a nested Markdown list with key and value lines read and written (refused with the line), CSV written with formula cells made harmless, JSON read with the line of what is wrong, parents from depths, and ids for imported items that collide with none.',
     kind: 'code',
@@ -54,7 +68,7 @@ export const treeParts = [
     description: "An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves.",
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['treeChildren', 'treeAncestors', 'treeSubtree', 'flattenTree', 'numberTree', 'treeProblems', 'addTreeItem', 'moveTreeItem', 'indentTreeItem', 'outdentTreeItem', 'removeTreeItem', 'rollUpTree'], types: ['TreeItem', 'TreeRefusal', 'TreeResult', 'TreePlace', 'TreeProblem'] },
+    implementation: { import: RUNTIME, exports: ['treeChildren', 'treeAncestors', 'treeSubtree', 'flattenTree', 'numberTree', 'treeProblems', 'addTreeItem', 'moveTreeItem', 'indentTreeItem', 'outdentTreeItem', 'removeTreeItem', 'rollUpTree', 'keepWithAncestors'], types: ['TreeItem', 'TreeRefusal', 'TreeResult', 'TreePlace', 'TreeProblem'] },
     operations: [
       { export: 'treeChildren', description: 'The children of an item in order, or the top-level items.', input: obj({ parentId: str }), code: [items], output: list(anything) },
       { export: 'treeAncestors', description: 'The ids above an item, its parent first.', input: id, code: [items], output: list(str) },
@@ -115,7 +129,7 @@ export const treeParts = [
     role: 'wiring',
     implementation: { import: RUNTIME, exports: ['timelineLayout', 'timelineDrag', 'TIMELINE_DAY_WIDTH'], types: ['TimelineZoom', 'TimelineLink', 'TimelineInput', 'TimelineBar', 'TimelineArrow', 'TimelineTick', 'TimelineLayout'] },
     operations: [
-      { export: 'timelineLayout', description: 'Positions of bars, arrows, marks and lines for the rows that show.', input: obj({ rows: list(str), zoom: str, rowHeight: num, today: str, deadline: str, calendar: obj({ projectStart: str }, ['projectStart']) }, ['rows', 'zoom', 'rowHeight']), code: [items, links, code('tasks', "The schedule's tasks by id.")], output: anything, returns: 'TimelineLayout' },
+      { export: 'timelineLayout', description: 'Positions of bars, arrows, marks and lines for the rows that show.', input: obj({ rows: list(str), zoom: str, rowHeight: num, dayWidth: num, compare: obj(), today: str, deadline: str, calendar: obj({ projectStart: str }, ['projectStart']) }, ['rows', 'zoom', 'rowHeight']), code: [items, links, code('tasks', "The schedule's tasks by id.")], output: anything, returns: 'TimelineLayout' },
       { export: 'timelineDrag', description: 'The new start day or duration a drag asks for, or nothing.', input: obj({ task: obj({ startDay: num, duration: num }, ['startDay', 'duration']), mode: str, dx: num, dayWidth: num }, ['task', 'mode', 'dx', 'dayWidth']), code: [], output: anything },
     ],
     approval: 'none',

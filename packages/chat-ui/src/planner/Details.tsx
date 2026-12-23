@@ -20,8 +20,10 @@ export function headline(plan: Workplan, today = localDay()): string {
   if (plan.tasks.length === 0 || !view.schedule.ok) return ''
   const overdue = view.findings.filter((f) => f.check === 'overdue').length
   const late = view.findings.filter((f) => f.check === 'late').length
-  const { finish, finishDay, lateBy } = view.schedule
-  return [finish ? `ends ${shortDay(finish)}` : `ends day ${finishDay}`, lateBy !== undefined ? `${lateBy}d past the deadline` : '', overdue ? `${overdue} overdue` : '', late ? `${late} late` : '', `${view.ready.length} ready`].filter(Boolean).join(' · ')
+  const { finish, finishDay, lateBy, spare } = view.schedule
+  const the = plan.deadline ? `the ${shortDay(plan.deadline)} deadline` : ''
+  const room = lateBy !== undefined ? `${days(lateBy)} past ${the}` : spare === undefined ? '' : spare === 0 ? `on ${the}` : `${days(spare)} to spare before ${the}`
+  return [finish ? `ends ${shortDay(finish)}` : `ends day ${finishDay}`, room, overdue ? `${overdue} overdue` : '', late ? `${late} late` : '', `${view.ready.length} ready`].filter(Boolean).join(' · ')
 }
 
 /** Why `from` cannot be made a predecessor of `to`, or nothing when it can. */
