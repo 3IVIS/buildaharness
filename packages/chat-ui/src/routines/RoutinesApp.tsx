@@ -169,7 +169,7 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
     >
       <div className="plan-main">
         <p className="write__muted" role="note">{desktop
-          ? <>These are the same routines as <code>aielia routines</code> on this computer. The app does not start them on their schedule yet; <code>aielia routines daemon</code> does.</>
+          ? <>These are the same routines as <code>aielia routines</code> on this computer. The app starts them on their schedule while it runs; closing the window keeps it in the menu bar or tray while a routine is on.</>
           : <>This page does not run routines on a schedule, read other sites or send email. To do that, export a routine and import it on your computer with <code>aielia routines import</code>.</>}</p>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}

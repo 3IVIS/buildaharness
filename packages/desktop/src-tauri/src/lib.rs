@@ -8,6 +8,7 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 mod actions;
+mod background;
 use actions::{Action, ActionStore};
 mod host_settings;
 use host_settings::{HostState, WorkspaceInfo};
@@ -1119,6 +1120,10 @@ pub fn run() {
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_window_state::Builder::default().build())
+    .plugin(tauri_plugin_notification::init())
+    .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+    .manage(background::Background::default())
+    .on_window_event(background::on_window_event)
     .invoke_handler(tauri::generate_handler![
       run_claude_prompt,
       cancel_claude_prompt,
@@ -1132,6 +1137,10 @@ pub fn run() {
       set_shell_enabled,
       check_claude_available,
       get_env_llm_backend,
+      background::routines_set_active,
+      background::routines_notify,
+      background::routines_login_item,
+      background::routines_set_login_item,
       pick_workspace_directory,
       workspace_read_text_file,
       workspace_write_text_file,
@@ -1201,6 +1210,7 @@ pub fn run() {
       let host_dir = data_dir.with_file_name(format!("{}.host", app.config().identifier));
       app.manage(ActionStore::load(host_dir.clone()));
       app.manage(HostState::load(host_dir)?);
+      background::start(app.handle())?;
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()
@@ -1210,8 +1220,15 @@ pub fn run() {
       }
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while running tauri application")
+    .run(|_app, _event| {
+      // a click on the Dock icon brings back a window that was closed to the tray
+      #[cfg(target_os = "macos")]
+      if let tauri::RunEvent::Reopen { .. } = _event {
+        background::show_main(_app);
+      }
+    });
 }
 
 #[cfg(test)]

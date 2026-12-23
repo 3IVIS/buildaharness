@@ -345,6 +345,16 @@ export function App(): React.JSX.Element {
   const envOverridesRef = useRef<Partial<AssistantConfig>>(envOverrides)
   const initialResolved = resolveConfig(envDefaults, envOverrides)
   const [config, setConfig] = useState<AssistantConfig>(initialResolved.config)
+  useEffect(() => {
+    if (!isTauri()) return
+    let stop: (() => void) | undefined
+    let gone = false
+    import('./routines/background')
+      .then((m) => m.startDesktopRoutinesBackground(config))
+      .then((s) => { if (gone) s(); else stop = s })
+      .catch((error) => console.error('routines:', error))
+    return () => { gone = true; stop?.() }
+  }, [config])
   const [overriddenKeys, setOverriddenKeys] = useState<ReadonlySet<keyof AssistantConfig>>(initialResolved.overriddenKeys)
   // Phase 8 of plans/hierarchical_goal_tree_and_steering_plan.html — now derived from the same
   // resolved AssistantConfig every other flag reads (env override > persisted > default), so

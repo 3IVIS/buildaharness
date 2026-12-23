@@ -41,6 +41,8 @@ export interface RoutinesHost {
   chat?: RoutinesServices['chat']
   /** Where more than one process can run the same routines. */
   lock?: RoutineRunnerPorts['lock']
+  /** Told when the runner turns a routine off by itself. */
+  switchedOff?: RoutineRunnerPorts['switchedOff']
 }
 
 // a browser tab cannot read other sites or send mail; a step that needs that fails and says so
@@ -60,7 +62,7 @@ export function createRoutinesServices(
   let made: { model: RoutineRunnerPorts['model']; runner: RoutineRunner } | undefined
   const runner = (): RoutineRunner => {
     const model = host.model?.()
-    if (!made || made.model !== model) made = { model, runner: createRoutineRunner({ store, flows, state, ...(host.lock && { lock: host.lock }), ...(model && { model }), steps: host.steps ?? tabSteps(state) }) }
+    if (!made || made.model !== model) made = { model, runner: createRoutineRunner({ store, flows, state, ...(host.lock && { lock: host.lock }), ...(host.switchedOff && { switchedOff: host.switchedOff }), ...(model && { model }), steps: host.steps ?? tabSteps(state) }) }
     return made.runner
   }
   return {

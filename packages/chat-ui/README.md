@@ -297,11 +297,12 @@ npm run build:routines --workspace=packages/chat-ui   # output: dist-routines/
 | Where | Runs on schedule | Reads mail |
 |---|---|---|
 | `aielia routines daemon` (command line) | yes, while it is running | no |
-| Desktop app | not yet: it edits, tests and runs by hand | yes, over the IMAP account set up on the Email screen |
+| Desktop app | yes, while it is running (tried on no real desktop yet) | yes, over the IMAP account set up on the Email screen |
 | Web page | no: a closed tab cannot run anything | no |
 
-- Nothing runs while the computer is off or asleep, or while the daemon is stopped. There is no hosted runner.
-- When the daemon is next running, a routine that missed one or more times runs once (the latest only), or not at all if it is set to skip; a skipped time is recorded as missed. There is never a backlog.
+- Nothing runs while the computer is off or asleep, or while both the daemon and the desktop app are stopped. There is no hosted runner.
+- While a routine is on, closing the desktop window keeps the app running behind a tray (menu bar) icon; "Quit" in its menu stops it. Start at login is off unless ticked on the Routines screen. A system notification is shown for a notify step, a failed run and a run that waits for your yes.
+- When the daemon or the app is next running, a routine that missed one or more times runs once (the latest only), or not at all if it is set to skip; a skipped time is recorded as missed. There is never a backlog.
 - A run waiting for approval stays stored. The approval expires after 7 days. A run that falls due while one is waiting is recorded as skipped.
 - A run cut off while sending is marked as maybe sent and is never sent again by itself. Check before doing anything.
 - A routine that fails three runs in a row is switched off and says why.
