@@ -19,6 +19,7 @@ import { goalFiles } from './emit-goals.js'
 import { judgeFiles } from './emit-judges.js'
 import { recordChangeFiles } from './emit-record-changes.js'
 import { workPlanFiles } from './emit-work-plan.js'
+import { scheduledStepsFiles } from './emit-scheduled-steps.js'
 import { textsFiles } from './emit-write.js'
 import { writePartFiles } from './emit-write-parts.js'
 import { turnFiles } from './emit-turn.js'
@@ -198,6 +199,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   for (const f of recordChangeFiles(d, header)) add(f.path, f.content)
   at = 'work_plan'
   for (const f of workPlanFiles(d, header)) add(f.path, f.content)
+  for (const f of scheduledStepsFiles(d, header)) add(f.path, f.content)
   at = 'record_ops'
   for (const f of recordOpsFiles(d, header, catalogue)) {
     add(f.path, f.content)

@@ -3162,6 +3162,57 @@
           "additionalProperties": false,
           "description": "A tree of items with dependencies and a schedule, changed by checked, undoable batches, also proposed by a model (needs `model`)."
         },
+        "scheduled_steps": {
+          "type": "object",
+          "properties": {
+            "noun": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What one job is called (`greenhouse check`)."
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "fetch_page",
+                  "changed",
+                  "web_search",
+                  "notify",
+                  "save_note",
+                  "ask_model",
+                  "write_message"
+                ]
+              },
+              "minItems": 1,
+              "description": "The kinds of step a job may hold."
+            },
+            "max_failures": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "description": "Failed runs in a row after which a job is switched off; 3 when absent."
+            },
+            "keep_runs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Runs kept for each job; 50 when absent."
+            },
+            "max_run_minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120,
+              "description": "The longest one run may take; 10 when absent."
+            }
+          },
+          "required": [
+            "noun",
+            "steps"
+          ],
+          "additionalProperties": false,
+          "description": "Jobs of ordered steps that run on a schedule (needs `model`)."
+        },
         "judges": {
           "type": "object",
           "additionalProperties": {

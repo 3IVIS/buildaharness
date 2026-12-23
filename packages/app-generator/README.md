@@ -116,3 +116,17 @@ with `changes`, no action or chat tool calls the module yet, and exports refuse 
 Left in the library, with no design section: the outline's keys and drag places (`outline_edit`), the timeline and graph geometry
 (`timeline_layout`, `graph_layout`), which need screens a generated app does not have, and the text clipping and budget helpers of
 `turn_context` and `redoRecorded`, which an app calls from its own code.
+
+## Scheduled steps (`scheduled_steps`)
+
+A design with a `scheduled_steps` section (`noun`, `steps`, and optionally `max_failures`, `keep_runs`, `max_run_minutes`) also gets
+`src/scheduled-steps.ts`: `createJobs({ memory, client, steps, lock })` keeps the jobs a person makes and gives `save`, `setOn`, `tick`,
+`runNow`, `runs`, `pauseAll`, `exportJobs` and `importJobs`. The host calls `tick` as often as it likes, and supplies page reading,
+search, notifying and notes. Spending is capped by the `client` the host passes in; the module records no cost of its own, so it has no
+per-run or per-day limit. Its test is written only when `notify` is offered. No action or chat tool calls the module, and exports refuse
+the section.
+
+Left in the library, with no design section: sending mail with approval (`mail_steps`, `unattended_allowance`, `editWaitingStep`,
+`approvalCode`), which needs a mail connection that may send and a screen for the yes; `file_lock` and the Node liveness check, which are
+passed in as `lock`; the schedule form fields (`recurrenceFields`), `createStagedMemory` outside this module and `runTickLoop`, which an
+app calls from its own screens or process; and the mail send provider.

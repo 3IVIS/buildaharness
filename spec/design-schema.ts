@@ -1338,6 +1338,21 @@ const WorkPlan = z
   })
   .strict()
 
+/**
+ * Jobs a person makes in the app: an ordered list of steps with a schedule, run when due (`parts.recurrence`, `step_run`, `code_steps`,
+ * `model_steps`, `run_store`, `scheduled_runs`). The generator writes `src/scheduled-steps.ts`: `createJobs` with `save`, `setOn`,
+ * `tick`, `runNow`, import and export. No step sends anything to a named target.
+ */
+const ScheduledSteps = z
+  .object({
+    noun: z.string().min(1).describe('What one job is called (`greenhouse check`).'),
+    steps: z.array(z.enum(['fetch_page', 'changed', 'web_search', 'notify', 'save_note', 'ask_model', 'write_message'])).min(1).describe('The kinds of step a job may hold.'),
+    max_failures: z.number().int().min(1).max(20).optional().describe('Failed runs in a row after which a job is switched off; 3 when absent.'),
+    keep_runs: z.number().int().min(1).max(1000).optional().describe('Runs kept for each job; 50 when absent.'),
+    max_run_minutes: z.number().int().min(1).max(120).optional().describe('The longest one run may take; 10 when absent.'),
+  })
+  .strict()
+
 export const AppDesign = z
   .object({
     design_version: z.literal('0.1'),
@@ -1361,6 +1376,7 @@ export const AppDesign = z
     ask_and_apply: AskAndApply.optional().describe('A tool through which the model proposes an edit of a text that a yes applies (needs `texts` and `chat_app`).'),
     changes: Changes.optional().describe('Typed changes to records that a model proposes from a message, under chat modes, with preview and undo (needs `model`).'),
     work_plan: WorkPlan.optional().describe('A tree of items with dependencies and a schedule, changed by checked, undoable batches, also proposed by a model (needs `model`).'),
+    scheduled_steps: ScheduledSteps.optional().describe('Jobs of ordered steps that run on a schedule (needs `model`).'),
     judges: z.record(Ident, JudgeDef).optional().describe('Fixed questions put to a model (`parts.judge`): prompt, answer shape, fail-safe verdict and the turn stage that calls each.'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
