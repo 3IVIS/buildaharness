@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
 import { useDialogs } from '../shared-ui/dialogs'
 import { IconButton } from '../shared-ui/icons'
@@ -11,6 +11,8 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
   const [adding, setAdding] = useState(false)
   const [dragged, setDragged] = useState<string | undefined>()
   const cards = routineStepCards(routine)
+  // the choices open below the last step, often under the fold: bring them into view
+  const reveal = useCallback((list: HTMLUListElement | null) => list?.scrollIntoView?.({ block: 'nearest' }), [])
 
   const move = (id: string, index: number): void => {
     if (index >= 0 && index < cards.length) onChange([{ op: 'move_step', id, index }])
@@ -82,11 +84,11 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
         })}
       </ol>
       {cards.length === 0 && <p className="write__muted">No steps yet.</p>}
-      <button type="button" className="write__link" aria-expanded={adding} onClick={() => setAdding(!adding)}>+ Add step</button>
+      <button type="button" aria-expanded={adding} onClick={() => setAdding(!adding)}>+ Add step</button>
       {adding && (
-        <ul className="routine-add" aria-label="Kinds of step">
+        <ul className="routine-add" aria-label="Kinds of step" ref={reveal}>
           {(Object.keys(ROUTINE_STEP_LABELS) as RoutineStepType[]).map((type) => (
-            <li key={type}><button type="button" className="write__link" onClick={() => add(type)}>{ROUTINE_STEP_LABELS[type]}</button></li>
+            <li key={type}><button type="button" onClick={() => add(type)}>{ROUTINE_STEP_LABELS[type]}</button></li>
           ))}
         </ul>
       )}

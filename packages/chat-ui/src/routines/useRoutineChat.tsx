@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { acceptRoutineProposal, runRoutineChatTurn, undoRoutineChange, type Routine, type RoutineChatPort, type RoutineChatTurn, type RoutinePending, type RoutineProposal } from '@buildaharness/aielia'
+import { acceptRoutineProposal, redoRoutineChange, runRoutineChatTurn, undoRoutineChange, type Routine, type RoutineChatPort, type RoutineChatTurn, type RoutinePending, type RoutineProposal } from '@buildaharness/aielia'
 import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { answerText } from '../shared-ui/answer-text'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
@@ -26,6 +26,8 @@ interface Options {
   onOpen: (routineId: string) => void
   /** A chat change was made and can be undone. */
   onApplied: (routineId: string, actionId: string) => void
+  /** An undone change was made again. */
+  onRedone: (routineId: string, actionId: string) => void
 }
 
 const today = (): string => {
@@ -34,7 +36,7 @@ const today = (): string => {
 }
 
 /** The Routines chat column: messages, the change waiting to be accepted, and undo. Nothing here runs, sends or turns anything on. */
-export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }: Options) {
+export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, onRedone }: Options) {
   const [mode, setMode] = useState<ChatModeId>(() => chatModeOf(window.localStorage.getItem(MODE_KEY) ?? 'auto') ?? 'auto')
   const [proposal, setProposal] = useState<{ thread: string; value: RoutineProposal } | undefined>()
   // each routine has its own conversation, and what it left open stays with it
@@ -137,10 +139,18 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
     </div>
   ) : undefined
 
+  const redo = (routineId: string, actionId: string): void => void column.act(async () => {
+    const done = await redoRoutineChange(portFor(routineId), routineId, actionId)
+    await refresh()
+    if (done.ok) onRedone(routineId, done.actionId)
+    return { text: done.text, record: true }
+  })
+
   return {
     column,
     toolbar,
     undo,
+    redo,
     explain: (runId: string): Promise<void> => column.act(async (turn) => {
       const chat = services.chat?.()
       if (!chat) return { text: NO_MODEL }

@@ -300,6 +300,8 @@ npm run build:routines --workspace=packages/chat-ui   # output: dist-routines/
 | Desktop app | yes, while it is running (tried on no real desktop yet) | yes, over the IMAP account set up on the Email screen |
 | Web page | no: a closed tab cannot run anything | no |
 
+On the web page a routine whose steps read a page, search or read mail can still be tried: paste what each would have read, and the other steps run on it. Nothing is sent, and the test shows the whole email it would ask to send.
+
 - Nothing runs while the computer is off or asleep, or while both the daemon and the desktop app are stopped. There is no hosted runner.
 - While a routine is on, closing the desktop window keeps the app running behind a tray (menu bar) icon; "Quit" in its menu stops it. Start at login is off unless ticked on the Routines screen. A system notification is shown for a notify step, a failed run and a run that waits for your yes.
 - When the daemon or the app is next running, a routine that missed one or more times runs once (the latest only), or not at all if it is set to skip; a skipped time is recorded as missed. There is never a backlog.

@@ -29,6 +29,8 @@ export interface RoutinesServices {
   canSend: boolean
   /** A person's run now, or a test that never sends. Refuses a routine that does not pass the checks. */
   runNow(id: string, trigger: 'person' | 'test'): Promise<void>
+  /** A test on text the person pasted in place of what a step would read (keyed by address, query or `mail`). Sends nothing. */
+  tryOut(id: string, given: Record<string, string>): Promise<void>
   /** Turns a routine on or off; a host with a runner also starts or drops its schedule. */
   setOn(id: string, on: boolean): Promise<void>
   /** Removes every routine and run record this screen keeps. */
@@ -103,6 +105,10 @@ export function createRoutinesServices(
       const problems = routineProblems(found.value)
       if (problems.length) throw new Error(`It cannot run yet: ${problems.map((p) => p.message).join('; ')}`)
       const answer = await runner().runNow(id, trigger)
+      if (!answer.ok) throw new Error(answer.reason)
+    },
+    async tryOut(id, given) {
+      const answer = await runner().tryOut(id, given)
       if (!answer.ok) throw new Error(answer.reason)
     },
     async setOn(id, on) {

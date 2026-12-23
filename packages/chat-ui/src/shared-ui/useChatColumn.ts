@@ -43,6 +43,8 @@ export type ChatColumnProps = Omit<ChatPaneProps, 'shown' | 'onClose' | 'classNa
 export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
   /** A job started by a button rather than a message: the same one-at-a-time, Stop, progress and error lines. */
   act: (job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>) => Promise<void>
+  /** Sends a message written somewhere else on the screen, as if typed here. */
+  say: (message: string) => void
 } {
   const [threads, setThreads] = useState<Record<string, ChatLine[]>>({})
   const thread = o.thread ?? ''
@@ -88,10 +90,10 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     }
   }
 
-  async function send(): Promise<void> {
-    const message = input.trim()
+  async function send(said?: string): Promise<void> {
+    const message = (said ?? input).trim()
     if (!message || running.current) return
-    setInput('')
+    if (said === undefined) setInput('')
     add({ from: 'you', text: message }, current.current)
     await act((turn) => o.send(message, turn))
   }
@@ -104,6 +106,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     busy,
     progress,
     act,
+    say: (message) => void send(message),
     onSend: () => void send(),
     onStop: () => running.current?.abort(),
     mode: { value: mode, options: box.options, hints: box.hints, onChange: (value) => setMode(chatModeOf(value) ?? 'auto') },

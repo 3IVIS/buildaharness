@@ -23,7 +23,7 @@ async function build(page: Page): Promise<void> {
 test('a routine made by hand is tested and kept across a reload', async ({ page }) => {
   await build(page)
   await page.getByRole('button', { name: 'Test (sends nothing)' }).click()
-  await expect(runs(page)).toContainText('done (test)')
+  await expect(runs(page)).toContainText('Test, nothing sent')
   // a tab runs no schedule, so it offers no switch
   await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0)
 
