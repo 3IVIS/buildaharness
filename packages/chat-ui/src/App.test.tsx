@@ -404,6 +404,15 @@ describe('App', () => {
     expect(JSON.parse(localStorage.getItem('buildaharness.personal-assistant.config') ?? '{}')).toEqual({ llmBackend: 'proxy' })
   })
 
+  it('the browser build gives the assistant a reminder store that outlives the page, so reminders can be set with no other tool on', async () => {
+    render(<App />)
+    await screen.findByPlaceholderText('Message Aielia…')
+    await waitFor(() => expect(PersonalAssistant.create).toHaveBeenCalled())
+    const options = vi.mocked(PersonalAssistant.create).mock.calls.at(-1)![0]
+    expect(options.reminderStore).toBeDefined()
+    expect(options.offerReminderTools).toBe(true)
+  })
+
   it('a message sent while the old conversation is still being ended stays, and is answered', async () => {
     let finish: () => void = () => {}
     const user = userEvent.setup()

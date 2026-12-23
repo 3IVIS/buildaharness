@@ -391,6 +391,8 @@ export interface PersonalAssistantOptions {
   toolAllowList?: readonly string[]
   /** Stores reminders detected from "remind me"/"set a reminder"-shaped requests — defaults to an in-process store. See ReminderStore's `dueAt` doc: v1 stores raw text only, no time parsing, so `listDue()` won't return these yet. */
   reminderStore?: ReminderStore
+  /** Offer the reminder tools even when no other tool is configured (without the tool loop the model cannot set a reminder). */
+  offerReminderTools?: boolean
   /** Advisor-adopted instruction fragments, already loaded once at session start (see instruction-fragments.ts). Absent or empty: every prompt is unchanged. */
   instructionFragments?: InstructionFragments
   /** Validated reusable procedures (see procedure-library.ts). Absent or empty: planning prompts are unchanged. */
@@ -634,7 +636,7 @@ export class PersonalAssistant {
     this.dangerouslySkipPermissions = options.dangerouslySkipPermissions ?? false
     this.turnContext = joinContextSources([options.writerChat && writerContextSource(options.writerChat), options.appContext])
     const spendCap = options.spendCap
-    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools)
+    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools || options.offerReminderTools)
     this.oneLoopMode = options.oneLoopMode ?? DEFAULT_ONE_LOOP_MODE
     this.batchListReader = options.batchListReader
     this.askMode = options.askMode ?? DEFAULT_ASK_MODE

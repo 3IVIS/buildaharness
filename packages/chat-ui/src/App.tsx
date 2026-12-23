@@ -61,6 +61,8 @@ import {
 import {
   FileSystemAdapter,
   FileSystemExperienceStore,
+  IndexedDBAdapter,
+  InMemoryReminderStore,
   formatElapsed,
   isFirstRun as sharedIsFirstRun,
   newId,
@@ -282,6 +284,8 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
       experienceStore: await FileSystemExperienceStore.create({ backend, baseDir, namespace: 'experience' }),
       checkpointStore: new FileSystemAdapter({ backend, baseDir, namespace: 'checkpoints' }),
+      // The same folder name the terminal app uses, under this app's data folder.
+      reminderStore: new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir, namespace: 'reminders' })),
       fileTools: { backend: workspaceBackend, workspaceRoot },
       webTools: config.enableWeb ? await createWebTools(config, true) : undefined,
       shellTools: config.enableShell
@@ -297,16 +301,20 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
   // Test-only (phase B1): an injected in-memory FsBackend so the tool loop actually runs in a
   // plain-browser E2E turn. `getAssistantTestHooks()` is null in any production build.
   const testFsBackend = getAssistantTestHooks()?.makeFsBackend
-  return PersonalAssistant.create(
-    buildAssistantOptions(config, {
+  return PersonalAssistant.create({
+    // With web search off there is no other tool here, and reminders must still be settable.
+    offerReminderTools: true,
+    ...buildAssistantOptions(config, {
       llmClient: createLlmClient(config, { isDesktop: false }),
       features: WEB_FEATURES,
+      // Kept in this browser, so a reminder is still there after a reload.
+      reminderStore: new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' })),
       // No fileTools/shellTools in a plain browser build (no filesystem/process access at all); the test hook injects an in-memory backend.
       fileTools: testFsBackend ? { backend: testFsBackend(), workspaceRoot: '/workspace' } : undefined,
       webTools: config.enableWeb ? await createWebTools(config, false) : undefined,
       onDebugLog: debugLog,
     }),
-  )
+  })
 }
 
 /** The CLI refuses to start on a spend limit that is not a positive number (it would never be reached); the apps do the same. Returns the message, or undefined when the limits are usable. */
