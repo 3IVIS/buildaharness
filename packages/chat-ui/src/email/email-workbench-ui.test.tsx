@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox, type LocalMailActions } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
 
@@ -31,7 +31,7 @@ const llm: ILLMClient = {
   },
 }
 vi.mock('./desktop-platform', async (orig) => ({ ...(await orig<typeof import('./desktop-platform')>()), desktopEmailPlatform: async () => ({ llm }) }))
-afterEach(() => { cleanup(); seen.length = 0; chatCalls = 0; informative = false })
+afterEach(() => { cleanup(); seen.length = 0; chatCalls = 0; informative = false; localStorage.clear() })
 
 async function openLive(extra: { actions?: LocalMailActions; source?: FixtureLocalSource } = {}) {
   // jsdom has no matchMedia, which reads as a phone (the chat is a separate tab there): ask for the desktop layout.
@@ -42,6 +42,11 @@ async function openLive(extra: { actions?: LocalMailActions; source?: FixtureLoc
   fireEvent.click(await screen.findByRole('button', { name: 'Connect' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Use these accounts' }))
   await screen.findByText(/Apple Mail on this computer\./)
+  // Choosing the account is not consent for the AI: nothing has been sent, and reading is switched on with the button.
+  expect(seen).toEqual([])
+  fireEvent.click(await screen.findByRole('button', { name: 'Let Aielia read this mail' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Let Aielia read this mail' })).toBeNull())
+  await screen.findByRole('option', { name: /Catch up/ })
 }
 
 /** Choose the period in its own dropdown (when one is given), then the task, which runs with it. */

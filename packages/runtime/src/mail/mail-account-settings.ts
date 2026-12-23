@@ -2,7 +2,7 @@
 // accounts chosen from this computer's mail program, their privacy defaults and their review windows. One copy for every surface. No `node:*`, no DOM.
 import { DEFAULT_REVIEW_WINDOW, REVIEW_WINDOWS, reviewWindowKeys, type ReviewWindow } from './mail-review-window'
 import { loadMailPrivacy, type MailPrivacy } from './privacy'
-import { mailPrivacyKey, type RemovableSettings } from './mail-data'
+import type { RemovableSettings } from './mail-data'
 
 /** The accounts of this computer's mail program the user has chosen: remembered so their settings can be shown and removed. */
 export interface LocalAccountEntry { id: string; label: string }
@@ -16,11 +16,9 @@ export async function loadLocalAccounts(settings: RemovableSettings): Promise<Lo
 export const saveLocalAccounts = (settings: RemovableSettings, list: readonly LocalAccountEntry[]): Promise<void> => settings.setSetting(LOCAL_KEY, list)
 export const removeLocalAccountList = async (settings: RemovableSettings): Promise<void> => { await settings.removeSetting?.(LOCAL_KEY) }
 
-/** For a local account, choosing it on the setup screen is the consent to read it, so with nothing stored the read switch is on. */
+/** The privacy settings of a local account. Choosing it on the setup screen is not consent for the AI: with nothing stored, reading is off. */
 export async function loadLocalPrivacy(settings: RemovableSettings, id: string): Promise<MailPrivacy> {
-  const account = localAccountId(id)
-  if ((await settings.getSetting(mailPrivacyKey(account))) === undefined) return { aieliaMayRead: true, excludedFolders: [], excludedSenders: [] }
-  return loadMailPrivacy(settings, account)
+  return loadMailPrivacy(settings, localAccountId(id))
 }
 
 /** The stored review window of an account, else `fallback` (a signed-in account's choice at sign-in). */

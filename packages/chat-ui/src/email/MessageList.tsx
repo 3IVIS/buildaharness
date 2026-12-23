@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BulkPreview, Triage } from '@buildaharness/aielia'
 import {
   buildItems, describeChange, groupRows, highlightedItemIds, nextActive, rangeIds, triageLabel, windowRange, type ListRow, type NavKey,
@@ -9,6 +9,9 @@ import { Avatar, mailSnippet, mailTime } from './mail-ui'
 export const ROW_HEIGHT = 64
 /** The Today and Earlier lines are only a label, so they are half a row. */
 export const HEADER_HEIGHT = 32
+/** How long a finger rests on a row before it is selected, and how far it may drift meanwhile. */
+export const LONG_PRESS_MS = 500
+const LONG_PRESS_SLOP = 10
 
 /** Aielia's mark on a message (a label or a move she made), with the action that undo reverses. */
 export interface AielaMark { label: string; actionId: string }
@@ -55,6 +58,11 @@ export function MessageList(p: Props): React.JSX.Element {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const anchor = useRef<number | undefined>(undefined)
   const box = useRef<HTMLDivElement>(null)
+  // Touch has no Ctrl-click: a long press selects a row, and while anything is selected a tap adds or removes one.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>()
+  const pressed = useRef(false)
+  const endPress = (): void => { if (press.current) clearTimeout(press.current.timer); press.current = undefined }
+  useEffect(() => endPress, [])
   // Where each row starts. There are at most two headers, so the window worked out for equal rows is at most a row short at its end.
   const tops = useMemo(() => {
     const out = [0]
@@ -69,7 +77,10 @@ export function MessageList(p: Props): React.JSX.Element {
     const r = i === undefined ? undefined : rows[i]
     return r?.kind === 'item' ? r : undefined
   }
+  const toggle = (id: string): void => { const s = new Set(selected); if (s.has(id)) s.delete(id); else s.add(id); select(s) }
+  const touching = useRef(false)
   const reveal = (i: number): void => {
+    const height = box.current?.clientHeight || (p.height ?? 480)
     const top = tops[i]! < scrollTop ? tops[i]! : tops[i + 1]! > scrollTop + height ? tops[i + 1]! - height : scrollTop
     if (top !== scrollTop) { setScrollTop(top); if (box.current) box.current.scrollTop = top }
   }
@@ -93,7 +104,7 @@ export function MessageList(p: Props): React.JSX.Element {
     } else if (e.key === ' ') {
       e.preventDefault()
       const it = itemAt(active)
-      if (it) { const s = new Set(selected); if (s.has(it.item.id)) s.delete(it.item.id); else s.add(it.item.id); select(s) }
+      if (it) toggle(it.item.id)
     } else if (e.key === 'Escape') {
       select(new Set())
     } else if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey)) {
@@ -119,6 +130,7 @@ export function MessageList(p: Props): React.JSX.Element {
         <div className="mlist__count" aria-live="polite">
           <span>{selected.size} selected</span>
           {p.selectionActions?.(items.filter((i) => selected.has(i.id)).flatMap((i) => i.messageIds), () => select(new Set()))}
+          <button type="button" className="mlist__clear" aria-label="Clear selection" title="Clear selection" onClick={() => select(new Set())}>✕</button>
         </div>
       )}
       <div
@@ -150,10 +162,25 @@ export function MessageList(p: Props): React.JSX.Element {
                 aria-posinset={i + 1}
                 data-id={item.id}
                 style={p.wrapRow ? { height: ROW_HEIGHT } : style}
+                onPointerDown={(e) => {
+                  pressed.current = false
+                  touching.current = e.pointerType !== 'mouse'
+                  endPress()
+                  if (!touching.current) return
+                  press.current = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { pressed.current = true; press.current = undefined; setActive(i); anchor.current = i; toggle(item.id) }, LONG_PRESS_MS) }
+                }}
+                onPointerMove={(e) => { const s = press.current; if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > LONG_PRESS_SLOP) endPress() }}
+                onPointerUp={endPress}
+                onPointerCancel={endPress}
+                onPointerLeave={endPress}
+                // A long press on a phone would otherwise open the browser's own menu.
+                onContextMenu={(e) => { if (touching.current) e.preventDefault() }}
                 onClick={(e) => {
+                  // The click that ends a long press has already been dealt with.
+                  if (pressed.current) { pressed.current = false; return }
                   setActive(i)
                   anchor.current = i
-                  if (e.metaKey || e.ctrlKey) { const s = new Set(selected); if (s.has(item.id)) s.delete(item.id); else s.add(item.id); select(s) }
+                  if (e.metaKey || e.ctrlKey || (touching.current && selected.size > 0)) toggle(item.id)
                   else if (e.shiftKey && active !== undefined) select(new Set(rangeIds(rows, active, i)))
                   else { select(new Set()); p.onOpen?.(item.id) }
                 }}

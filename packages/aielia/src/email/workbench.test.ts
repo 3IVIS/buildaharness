@@ -115,3 +115,16 @@ describe('EmailWorkbench running counts', () => {
     expect(counts.every((c, i) => i === 0 || c.done >= counts[i - 1]!.done)).toBe(true)
   })
 })
+
+describe('ids in a chat answer', () => {
+  it('a thread or message id the model repeats is replaced by the subject', async () => {
+    let id = ''
+    const { wb, corpus } = await setup(async () => JSON.stringify({ answer: `Two wait: thread ${id}, and Lunch (${id}).` }))
+    const m = corpus.mailbox.messages.find((x) => x.threadId.length >= 6)!
+    id = m.threadId
+    const a = await wb.ask('how long have they been waiting?')
+    expect(a.reply).not.toContain(id)
+    expect(a.reply).toContain(`“${m.subject}”`)
+    expect(a.reply).toContain('and Lunch.')
+  })
+})

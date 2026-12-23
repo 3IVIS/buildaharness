@@ -61,8 +61,10 @@ export function plainTodoReason(reason: string): string {
   // "Important" and "urgent" say nothing twice; a label the sample writes for its own bookkeeping is not shown.
   const said = (m[3] ?? '').startsWith('Sample mailbox:') ? '' : (m[3] ?? '').trim()
   const facts = signals.join(', ')
-  const first = facts ? `${facts[0]!.toUpperCase()}${facts.slice(1)}.` : ''
-  return [said && !/[.!?]$/.test(said) ? `${said}.` : said, first].filter(Boolean).join(' ')
+  if (!said) return facts ? `${facts[0]!.toUpperCase()}${facts.slice(1)}.` : ''
+  // One sentence: the facts go inside the model's sentence, not after it.
+  const sentence = said.replace(/[.!?]+$/, '')
+  return facts ? `${sentence} (${facts}).` : `${sentence}.`
 }
 
 /** Corrections as kept between sessions; anything unreadable or of the wrong shape is dropped. */

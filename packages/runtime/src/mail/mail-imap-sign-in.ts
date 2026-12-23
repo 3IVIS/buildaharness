@@ -115,7 +115,7 @@ export async function signInImap(deps: ImapSignInDeps, input: ImapSignInInput): 
     await transport.setPassword(input.password)
     stored = true
     const record: AccountRecord = {
-      id, route: 'imap', address, displayName: preset ? `${preset.label}: ${address}` : address, server, aieliaMayRead: true,
+      id, route: 'imap', address, displayName: preset ? `${preset.label}: ${address}` : address, server, aieliaMayRead: false,
       permissions: normalisePermissions(input.permissions), excludedFolders: [], excludedSenders: [], windowDays: input.windowDays ?? 30,
       createdAt: (deps.now ?? (() => new Date()))().toISOString(),
     }

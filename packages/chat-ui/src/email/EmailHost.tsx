@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, createMailSpendMeter, resultOf, reviewWindowLabel, withMailSpendCap,
+  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, localAccountId, createMailSpendMeter, resultOf, reviewWindowLabel, withMailSpendCap,
   type DisconnectResult, type MailPermissions, type MailPrivacy, type RemovableSettings, type ReviewWindow, type SpendMeter,
 } from '@buildaharness/aielia'
 import {
@@ -268,6 +268,14 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     await reload(id)
   }
 
+  /** The button offered where the AI is refused: the same switch as "may read" in Email settings, for the account on screen. */
+  const allowReading = async (): Promise<void> => {
+    if (!chosen) return
+    const id = remote.current.has(chosen.active) ? chosen.active : localAccountId(chosen.active)
+    const privacy = (await run('accounts')).accounts.find((a) => a.id === id)?.privacy
+    if (privacy) await changePrivacy(id, { ...privacy, aieliaMayRead: true })
+  }
+
   const changeWindow = async (id: string, next: ReviewWindow): Promise<void> => {
     const token = ++workingToken.current
     const say = (text: string | undefined): void => { if (workingToken.current === token) setWorking(text) }
@@ -387,7 +395,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
         {working && <span role="status" className="write-host__working">{working}</span>}
       </div>
       {showSettings && (
-        <div className="email-settings-panel">
+        <div className="email-settings-anchor"><div className="email-settings-panel">
           <MailSettings
             accounts={settingsAccounts} permissions={permissions} offerFactsCheck {...(meter.current ? { spentUsd: meter.current.spentUsd() } : {})}
             onPrivacy={(id, next) => void changePrivacy(id, next).catch(saveFailed)}
@@ -397,7 +405,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
             onDeleteAll={deleteAll}
           />
           {signedIn && <AccountSwitches key={signedIn.id} address={signedIn.address} permissions={signedIn.permissions} onChange={(next) => setPermissions(signedIn, next)} />}
-        </div>
+        </div></div>
       )}
       {chosen && chosen.ids.length > 1 && (
         <div className="write-host__bar write-host__accounts">
@@ -409,7 +417,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
           {busy && <span role="status"> Reading this account…</span>}
         </div>
       )}
-      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} appSwitch={appSwitch} />
+      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} onAllowRead={() => void allowReading().catch(saveFailed)} appSwitch={appSwitch} />
     </div>
   )
 }

@@ -395,3 +395,42 @@
 .write .email-summary button { min-height: 0; padding: 2px 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font-size: 0.85rem; }
 .achat__spend { display: flex; justify-content: flex-end; padding: 0 16px 8px; font-size: 0.8rem; color: var(--muted); }
 .achat__spend .write__spendpop { top: auto; bottom: calc(100% + 6px); }
+
+/* The bar above the list takes its room from the list, which scrolls, rather than pushing the list off its pane. */
+.mailpane__body > .mlist { height: 100%; display: flex; flex-direction: column; }
+.mailpane__body > .mlist > .mlist__bar, .mailpane__body > .mlist > .mlist__count { flex: none; }
+.mailpane__body > .mlist > .mlist__scroll { flex: 0 1 auto; min-height: 0; }
+.mlist__count .mail-actions__icons { margin-left: auto; }
+.mlist__row { -webkit-touch-callout: none; }
+@media (pointer: coarse) { .mlist__row { user-select: none; -webkit-user-select: none; } }
+
+.email-todo__empty { margin: 0; padding: 32px 20px; text-align: center; color: var(--muted); }
+
+/* The settings open over the mailbox, rather than squeezing it. */
+.email-settings-anchor { position: relative; z-index: 30; }
+.email-settings-anchor > .email-settings-panel { position: absolute; top: 0; left: 0; right: 0; max-height: 80dvh; background: var(--bg); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35); }
+
+/* The desktop app's settings bar takes its height from the mailbox, so the bottom bar stays on the screen. */
+.write-host:has(> .email-sample) { height: 100dvh; min-height: 0; }
+.write-host > .write.email-sample { height: auto; flex: 1 1 0; min-height: 0; }
+
+/* Fingers need about 44px: everything that is pressed on the Email screen gets it where the pointer is coarse. */
+@media (pointer: coarse) {
+  .write .email__iconbtn, .write-host .email__iconbtn { min-width: 44px; min-height: 44px; }
+  .mail-actions__more { width: 44px; height: 44px; }
+  .write.email-sample button:not(.email__iconbtn), .write-host__bar button, .write-host .email-settings button, .write-host .local-setup button, .write-host .email-switches button { min-height: 44px; min-width: 44px; }
+  .write.email-sample .write__sample-add, .write .email-summary button { min-height: 44px; }
+  .write.email-sample select:not(.mail-actions__more select) { min-height: 44px; }
+  .email-folders button, .email__tree button, .email__drawer button { min-height: 44px; }
+  .write-host .email-settings input[type='checkbox'], .write-host .local-setup input[type='checkbox'] { width: 22px; height: 22px; }
+  .write-host .email-settings label:has(input[type='checkbox']), .write-host .local-setup label { min-height: 44px; }
+  .write-host .email-settings input:not([type='checkbox']), .write-host .email-settings select { min-height: 44px; }
+  /* A link in a line of chat text stays a link; its row is what grows. */
+  .write.email-sample .achat__cited button { min-height: 44px; min-width: 0; }
+}
+
+/* On a phone the notice has its own line, with its buttons under it: two buttons beside it would squeeze it to one word a line. */
+@media (max-width: 639px) {
+  .write.email-sample .write__sample { flex-wrap: wrap; gap: 6px; }
+  .write.email-sample .write__sample-text { flex: 1 1 100%; }
+}

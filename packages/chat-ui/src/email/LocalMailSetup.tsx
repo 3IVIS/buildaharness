@@ -92,7 +92,7 @@ export function LocalMailSetup({ source, listAccountNames, openFullDiskAccessSet
           </ul>
           {listAccountNames && names.size === 0 && <p><button type="button" onClick={() => void showNames()}>Show account names</button> <span className="local-setup__note">This asks Mail for its account names, and macOS will ask you to allow it.</span></p>}
           {namesError && <p role="alert">Could not get the names: {namesError}</p>}
-          <p className="local-setup__note">Aielia never reads an account&apos;s text with the AI until you switch that on for the account in Settings. Moving, flagging and saving drafts go through Mail itself and ask for one more permission the first time. Sending is always done by you in Mail.</p>
+          <p className="local-setup__note">Aielia never reads an account&apos;s text with the AI until you switch that on for the account, with the &quot;Let Aielia read this mail&quot; button on the mailbox or in Email settings. Moving, flagging and saving drafts go through Mail itself and ask for one more permission the first time. Sending is always done by you in Mail.</p>
           <p>
             <button type="button" className="reply__primary" disabled={picked.size === 0} onClick={() => onUse([...picked], Object.fromEntries(phase.d.accounts.map((a, i) => [a.id, `${names.get(a.id) ?? (a.scheme === 'local' ? 'On this computer' : `Account ${i + 1}`)} · ${recent.get(a.id) ?? 0} recent`])))}>Use these accounts</button>
             {' '}<button type="button" onClick={onSignIn}>Sign in to an account instead</button>

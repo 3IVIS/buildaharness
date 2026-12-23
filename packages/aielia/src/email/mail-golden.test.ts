@@ -41,7 +41,7 @@ describe('send fingerprint and approval text', () => {
     expect(MAYBE_SENT_WARNING).toBe('An earlier attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.')
   })
   it('the outgoing text check keeps its codes and words', () => {
-    expect(checkOutgoingText('s', 'x [[GAP: when?]] y')).toEqual({ code: 'unfilled_gap', message: 'The message still has a gap to fill in: when?. Fill it in or remove it before sending.' })
+    expect(checkOutgoingText('s', 'x [[GAP: when?]] y')).toEqual({ code: 'unfilled_gap', message: 'The message still has a gap to fill in: when? Fill it in or remove it before sending.' })
     expect(checkOutgoingText('s', 'x [unverified: no]')?.code).toBe('unverified_text')
     expect(checkOutgoingText('s', 'fine')).toBeUndefined()
   })

@@ -23,6 +23,8 @@ export interface SampleMailbox {
   /** Set when this is a real mailbox read from the mail already on this computer, not the invented sample. */
   /** Live mailboxes: how many days of mail were downloaded (absent when everything was, or for the sample). A task asked for a longer period covers only this much. */
   windowDays?: number
+  /** Live mailboxes: a model is connected but this account's read switch is off, so the AI is not used. */
+  readOff?: true
   live?: { label: string; /** False for mail read from a local program: there is no server to ask. */ serverSearch: boolean }
   /** Live mailboxes only: the messages of one folder, newest first. */
   loadFolder?: (folderId: string) => Promise<Message[]>

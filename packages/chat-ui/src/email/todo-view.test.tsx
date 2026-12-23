@@ -29,7 +29,7 @@ const items = buildTodoList({
 describe('the wording of a reason', () => {
   it('reads as a sentence, without the group or the scoring words', () => {
     expect(plainTodoReason('Do now: triage says high priority; triage says urgent; a deadline within two days. Sample mailbox: deadline.')).toBe('Important, urgent, a deadline within two days.')
-    expect(plainTodoReason('Schedule: triage says normal priority; waiting 3 days. Pat asks for the report')).toBe('Pat asks for the report. Waiting 3 days.')
+    expect(plainTodoReason('Schedule: triage says normal priority; waiting 3 days. Pat asks for the report')).toBe('Pat asks for the report (waiting 3 days).')
     expect(plainTodoReason('You said this is not urgent.')).toBe('You said this is not urgent.')
   })
   it('kept corrections that cannot be read are dropped', () => {
@@ -76,5 +76,13 @@ describe('To do view', () => {
     expect(moved[0]!.group).toBe('can_wait')
     expect(moved[0]!.reason).toContain('You moved this')
     expect(dropCorrection([], item, item.group, NOW)).toEqual([])
+  })
+})
+
+describe('an empty to-do list', () => {
+  it('says how it fills, instead of four empty headings', () => {
+    render(<TodoView items={[]} />)
+    expect(screen.getByText(/Nothing on the list yet/)).toBeTruthy()
+    expect(screen.queryByRole('heading')).toBeNull()
   })
 })

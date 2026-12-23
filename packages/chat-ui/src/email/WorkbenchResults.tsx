@@ -1,3 +1,4 @@
+import './workbench.css'
 import type { CatchUpView, EmailReplyDraft, RuleProposal, SendersView, SpamView } from '@buildaharness/aielia'
 
 /**
@@ -40,7 +41,7 @@ export function SendersResult({ view }: { view: SendersView }): React.JSX.Elemen
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
   return (
     <div>
-      <p className="wb__lead">{view.total} senders in the last {view.windowDays} days, by kind.{view.unsorted > 0 ? ` ${view.unsorted} could not be placed yet.` : ''}</p>
+      <p className="wb__lead">{view.total} {view.total === 1 ? 'sender' : 'senders'} in the last {view.windowDays} {view.windowDays === 1 ? 'day' : 'days'}, by kind.{view.unsorted > 0 ? ` ${view.unsorted} could not be placed yet.` : ''}</p>
       {view.groups.map((g) => (
         <details key={g.kind} className="wb__group" open={g.kind === 'suspicious' || g.kind === 'cold_outreach'}>
           <summary>{g.label} ({g.senders.length})</summary>

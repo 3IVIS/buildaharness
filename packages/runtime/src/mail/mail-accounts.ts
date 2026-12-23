@@ -17,8 +17,10 @@ export interface AccountRecord {
   displayName: string
   /** IMAP routes only. */
   server?: ImapServerRecord
-  /** The per-account read switch. Choosing the account on the connect screen is the consent, so it starts true once the model is connected. */
+  /** The per-account read switch: may the text of this account's mail go to the AI. Off until the person turns it on. */
   aieliaMayRead: boolean
+  /** Set when the person has changed the read switch. A stored "on" without it was written by signing in, which was never a choice. */
+  readChosen?: true
   permissions: AccountPermissions
   excludedFolders: string[]
   excludedSenders: string[]
@@ -53,7 +55,8 @@ function clean(raw: unknown): AccountRecord | undefined {
   return {
     id: r.id, route: r.route, address: r.address, displayName: typeof r.displayName === 'string' ? r.displayName : r.address,
     ...(r.server ? { server: r.server } : {}),
-    aieliaMayRead: r.aieliaMayRead === true,
+    aieliaMayRead: r.aieliaMayRead === true && r.readChosen === true,
+    ...(r.readChosen === true ? { readChosen: true as const } : {}),
     permissions: normalisePermissions(r.permissions),
     excludedFolders: Array.isArray(r.excludedFolders) ? r.excludedFolders.filter((x) => typeof x === 'string') : [],
     excludedSenders: Array.isArray(r.excludedSenders) ? r.excludedSenders.filter((x) => typeof x === 'string') : [],
@@ -85,7 +88,7 @@ export class AccountStore {
     const all = await this.list()
     const i = all.findIndex((a) => a.id === id)
     if (i < 0) throw new AccountStoreError('not_found', 'No such account.')
-    const merged = clean({ ...all[i]!, ...patch, permissions: { ...all[i]!.permissions, ...(patch.permissions ?? {}) } })!
+    const merged = clean({ ...all[i]!, ...patch, ...(patch.aieliaMayRead === undefined ? {} : { readChosen: true as const }), permissions: { ...all[i]!.permissions, ...(patch.permissions ?? {}) } })!
     all[i] = merged
     await this.settings.setSetting(KEY, all)
     return merged
