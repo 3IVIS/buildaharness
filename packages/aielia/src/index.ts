@@ -336,6 +336,8 @@ export { planContextSource, recordPlanMessage, buildPlanAssistantOptions, runPla
 export type { PlanChatPort, PlanChatTurn } from './planner/chat.js'
 export { changePlanByMessage, acceptPlanProposal, describePlanChange } from './planner/changes.js'
 export type { PlanChangePort, PlanChangeOutcome, PlanProposal } from './planner/changes.js'
+export { draftPlanByMessage, PLAN_DRAFT_QUESTION_LIMIT } from './planner/drafting.js'
+export type { PlanDraftPending, PlanDraftOutcome } from './planner/drafting.js'
 export { readPlanIntent, PLAN_INTENTS } from './planner/intent.js'
 export type { PlanIntent, PlanIntentReading, PlanIntentInput } from './planner/intent.js'
 export { renderPlanContext, PLAN_CONTEXT_BUDGET_CHARS, PLAN_CONTEXT_MIN_CHARS } from './planner/context.js'

@@ -10,6 +10,8 @@ import { capturePlanEntries } from './capture.js'
 import { changePlanByMessage } from './changes.js'
 import type { PlanChangeOutcome, PlanChangePort } from './changes.js'
 import { renderPlanContext } from './context.js'
+import { draftPlanByMessage } from './drafting.js'
+import type { PlanDraftOutcome, PlanDraftPending } from './drafting.js'
 import { readPlanIntent } from './intent.js'
 import type { PlanIntent, PlanIntentReading } from './intent.js'
 import type { Workplan } from './model.js'
@@ -99,22 +101,24 @@ const OUTCOME_OF: Record<PlanIntent, ChatOutcome> = { change: 'apply', suggest: 
 
 export type PlanChatTurn =
   /**
-   * Nothing was changed here; the host goes on: `answer` runs the usual assistant turn (which records the message), `draft` and `check`
-   * are the drafting and review flows. `links` are the pages the message points to as material.
+   * Nothing was changed here; the host goes on: `answer` runs the usual assistant turn (which records the message), `check` is the
+   * review flow. `links` are the pages the message points to as material.
    */
-  | { kind: 'answer' | 'draft' | 'check'; links: string[] }
-  | (PlanChangeOutcome & { links: string[] })
+  | { kind: 'answer' | 'check'; links: string[] }
+  | ((PlanChangeOutcome | PlanDraftOutcome) & { links: string[] })
 
 const NOT_RECORDED = ' What you said could not be recorded in the plan; say it again if it matters.'
 
 /**
  * Where one chat message goes under the chosen mode (6.0, 6.1). Only Auto makes the reading call. A change or a suggestion records the
- * message first, then asks for operations; no other outcome can change the plan's tasks.
+ * message first, then asks for operations or a draft; no other outcome can change the plan's tasks. With `pendingDraft` (questions a draft
+ * asked), the message is the answer to them and is not read for intent; `answer` mode leaves them waiting.
  */
 export async function runPlanChatTurn(request: {
   message: string
   mode: ChatModeId
   lastReply?: string
+  pendingDraft?: PlanDraftPending
   port: PlanChatPort
   llmClient: ILLMClient
   model?: string
@@ -122,6 +126,14 @@ export async function runPlanChatTurn(request: {
   signal?: AbortSignal
 }): Promise<PlanChatTurn> {
   const { message, port, llmClient, model, onUsage, signal, lastReply } = request
+  const note = (status: CaptureTurnStatus | 'off', text: string) => (status === 'not_captured' ? text + NOT_RECORDED : text)
+  const draft = async (links: string[], pending?: PlanDraftPending): Promise<PlanChatTurn> => {
+    const recorded = await recordPlanMessage(message, port, llmClient, model, onUsage)
+    // No task is named: the message says which one. The toolbar's "Break down" calls draftPlanByMessage with the selected task.
+    const outcome = await draftPlanByMessage({ message, pending, lastReply, port, llmClient, model, onUsage, signal })
+    return { ...outcome, text: note(recorded.status, outcome.text), links }
+  }
+  if (request.pendingDraft?.planId === port.planId() && request.mode !== 'answer') return draft([], request.pendingDraft)
   const route = await routeChatMode<PlanIntentReading>({
     mode: request.mode,
     async read() {
@@ -133,10 +145,10 @@ export async function runPlanChatTurn(request: {
     outcomeOf: (reading) => OUTCOME_OF[reading.intent],
   })
   const links = route?.reading?.links ?? []
-  if (route?.outcome === 'draft') return { kind: 'draft', links }
+  if (route?.outcome === 'draft') return draft(links)
   if (route?.outcome === 'review') return { kind: 'check', links }
   if (route?.outcome !== 'apply' && route?.outcome !== 'propose') return { kind: 'answer', links }
   const recorded = await recordPlanMessage(message, port, llmClient, model, onUsage)
   const outcome = await changePlanByMessage({ message, lastReply, suggest: route.outcome === 'propose', port, llmClient, model, onUsage, signal })
-  return { ...outcome, ...(recorded.status === 'not_captured' && { text: outcome.text + NOT_RECORDED }), links }
+  return { ...outcome, text: note(recorded.status, outcome.text), links }
 }

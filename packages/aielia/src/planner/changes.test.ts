@@ -77,7 +77,8 @@ describe('How Auto decides', () => {
     ['what could we cut?', 'suggest', 'proposed'],
     ['the visits are done', 'suggest', 'proposed'],
     ['Sam says the permit takes three weeks', 'answer', 'answer'],
-    ['break down the works', 'draft', 'draft'],
+    // The scripted draft links two existing tasks, which a draft may not; drafting is in drafting.test.ts.
+    ['break down the works', 'draft', 'unchanged'],
     ['check the whole plan', 'check', 'check'],
     ['how long is it?', 'answer', 'answer'],
     ['hm', 'something else', 'answer'],

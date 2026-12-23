@@ -114,6 +114,8 @@ export interface PlanProposal {
   planId: string
   line: string
   preview: WorkplanPreview
+  /** The change's name in the history; a chat change when absent. */
+  label?: string
   change: ChangeProposal<WorkplanOperation, WorkplanItem>
   before: Workplan
   after: Workplan
@@ -140,7 +142,7 @@ function outcomeOf(result: AppliedChange<WorkplanOperation, WorkplanItem>): Plan
 /** Applies a proposed change, also later when the person accepts it. Refused if the plan was edited since it was proposed. */
 export async function acceptPlanProposal(service: PlanStoreService, proposal: PlanProposal, today: string): Promise<PlanChangeOutcome> {
   const line = describePlanChange(proposal.before, proposal.change.ops, proposal.after, today)
-  const result = await applyProposal(service.changeBatch(proposal.planId), proposal.change, { label: 'change from chat', describe: () => line, confirmed: true })
+  const result = await applyProposal(service.changeBatch(proposal.planId), proposal.change, { label: proposal.label ?? 'change from chat', describe: () => line, confirmed: true })
   const outcome = outcomeOf(result)
   return outcome.kind === 'applied' ? { ...outcome, revision: (await service.load(proposal.planId))!.revision } : outcome
 }
