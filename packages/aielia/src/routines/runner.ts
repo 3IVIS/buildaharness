@@ -1,7 +1,7 @@
 // The routine runner: the shared scheduled_runs part with this app's routines, steps and limits. The desktop app and
 // the command line give it the same file store and lock. No node:* and no DOM imports.
-import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, editWaitingStep, NotAppliedError } from '@buildaharness/runtime'
-import type { WaitingStep, FileLock, ILLMClient, MemoryAdapter, ModelPricing, ScheduledRuns, ScheduledRunsPorts, TickResult, RunAnswer } from '@buildaharness/runtime'
+import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, editWaitingStep, lastMomentRefusal, NotAppliedError } from '@buildaharness/runtime'
+import type { ActRefusal, WaitingStep, FileLock, ILLMClient, MemoryAdapter, ModelPricing, ScheduledRuns, ScheduledRunsPorts, TickResult, RunAnswer } from '@buildaharness/runtime'
 import { advanceRoutineRun, createRoutineRun, routinePlan } from './compile.js'
 import { unattendedRecipients } from './model.js'
 import type { Routine, RoutineRun } from './model.js'
@@ -41,6 +41,12 @@ export type RoutineRunAnswer = RunAnswer<RoutineRun>
 
 const ENDED: ReadonlySet<RoutineRun['state']> = new Set(['done', 'stopped', 'failed', 'skipped', 'missed'])
 
+const NOT_SENT: Record<ActRefusal, string> = {
+  taken_over: 'another process has taken over this run',
+  changed: 'the routine changed, so nothing was sent',
+  withdrawn: 'sending without asking is not allowed any more, so nothing was sent',
+}
+
 export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
   const { store, flows, state, lock, model, now = Date.now } = ports
   const seen = (runId: string) => createStagedMemory(state, runId)
@@ -68,11 +74,17 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
           // asked at the last moment: the lock, the routine as it is now and, without a yes, the allowance
           beforeSend: async () => {
             await mailSend.beforeSend?.()
-            if (!(await context.held())) throw new NotAppliedError('another process has taken over this run')
-            const current = await readLatest()
-            if (current.revision !== run.revision) throw new NotAppliedError('the routine changed, so nothing was sent')
-            const still = new Set(unattendedRecipients(current))
-            if (!approval && allowedAtStart.some((to) => !still.has(to))) throw new NotAppliedError('sending without asking is not allowed any more, so nothing was sent')
+            const refused = await lastMomentRefusal({
+              held: context.held,
+              current: async () => {
+                const current = await readLatest()
+                return { revision: current.revision, allowed: unattendedRecipients(current) }
+              },
+              revision: run.revision,
+              allowedAtStart,
+              approved: !!approval,
+            })
+            if (refused) throw new NotAppliedError(NOT_SENT[refused])
           },
         },
       }),

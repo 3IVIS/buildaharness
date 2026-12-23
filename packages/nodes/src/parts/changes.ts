@@ -136,7 +136,7 @@ export const changeParts = [
     description: 'Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['createOperationBatch', 'applyOperations'], types: ['AppliedOperations', 'BatchSnapshot', 'BatchReader', 'BatchDraft', 'OperationRules', 'BatchReason', 'BatchPreview', 'BatchResult', 'OperationBatch'] },
+    implementation: { import: RUNTIME, exports: ['createOperationBatch', 'applyOperations', 'onlyGivenValues'], types: ['AppliedOperations', 'BatchSnapshot', 'BatchReader', 'BatchDraft', 'OperationRules', 'BatchReason', 'BatchPreview', 'BatchResult', 'OperationBatch', 'GivenValue'] },
     operations: [
       { export: 'applyOperations', description: 'Run the same rules on items in memory, all or none, writing nothing.', input: obj({ items: list(obj({ id: str, state: anything }, ['id'])), ops: list(anything) }, ['items', 'ops']), code: [code('rules', 'Applies one operation to a draft and checks the result.', 'OperationRules')], output: obj({ ok: bool, items: list(obj()), touched: list(str), changed: bool, reasons: list(obj({ index: num, reason: str }, ['reason'])) }, ['ok']) },
       { export: 'createOperationBatch', description: 'The batches of one collection.', input: obj(), code: [code('log', 'Writes, logs and undoes.', 'ChangeLog'), code('read', 'All items, with a revision if the app keeps one.'), code('rules', 'Applies one operation to a draft and checks the result.', 'OperationRules')], returns: 'OperationBatch' },
@@ -144,6 +144,7 @@ export const changeParts = [
       { export: 'createOperationBatch', method: 'preview', description: 'Check every operation and show what would change.', input: obj({ ops: list(anything), baseRevision: str }, ['ops']), code: [], output: obj({ status: oneOf('ready', 'stale', 'rejected'), revision: str, changes: obj(), reasons: list(obj({ index: num, reason: str }, ['reason'])) }, ['status', 'revision']), returns: 'BatchPreview' },
       { export: 'createOperationBatch', method: 'apply', description: 'Make all the previewed changes, or none.', input: obj({ preview: obj(), label: str, confirmed: bool }, ['preview', 'label']), code: [], output: obj({ status: oneOf('applied', 'nothing', 'stale', 'needs_confirmation', 'over_ceiling', 'failed'), record: obj(), error: str, left: list(str), actionId: str }, ['status']), returns: 'BatchResult' },
       { export: 'createOperationBatch', method: 'undo', description: 'Restore the whole batch, or nothing if an item changed since.', input: actionArg, code: [], output: obj({ restored: list(str), conflicts, refused }), returns: 'UndoOutcome' },
+      { export: 'onlyGivenValues', description: 'Rules that refuse a value the person neither wrote nor already has, so a model cannot invent an address.', input: obj({ rules: anything, options: obj({ said: str, known: list(str) }) }, ['rules', 'options']), code: [code('values', 'The values an operation would write.')], output: anything, returns: 'OperationRules' },
     ],
     ports: [
       port('log', 'ChangeLog', 'The log of this kind of item (parts.change_log).'),

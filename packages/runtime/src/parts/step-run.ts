@@ -298,3 +298,6 @@ export async function editWaitingStep(
   await reviseFlowState(store, runId, { [`s${index}`]: change.value })
   return waitingAt(plan, (await loadFlowRun(store, runId))!)
 }
+
+/** A short code for what is waiting, for a person to type back: it changes when what would be done changes. */
+export const approvalCode = (waiting: Pick<WaitingStep, 'fingerprint'>): string => waiting.fingerprint.slice(0, 10)

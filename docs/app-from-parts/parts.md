@@ -4998,8 +4998,8 @@ The Node side of self-update: a streamed download that refuses to write through 
 
 Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo.
 
-- **Import:** `@buildaharness/runtime`: `createOperationBatch`, `applyOperations`
-- **Types:** `AppliedOperations`, `BatchSnapshot`, `BatchReader`, `BatchDraft`, `OperationRules`, `BatchReason`, `BatchPreview`, `BatchResult`, `OperationBatch`
+- **Import:** `@buildaharness/runtime`: `createOperationBatch`, `applyOperations`, `onlyGivenValues`
+- **Types:** `AppliedOperations`, `BatchSnapshot`, `BatchReader`, `BatchDraft`, `OperationRules`, `BatchReason`, `BatchPreview`, `BatchResult`, `OperationBatch`, `GivenValue`
 - **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the collection; the log, which holds their prior content
 - **Ports it needs:** `log` (ChangeLog, required): The log of this kind of item (parts.change_log).; `read` (BatchReader, required): The whole collection.; `rules` (OperationRules, required): What the operations mean.
 - **Failure:** reports. Refusals are results. A failed write is rolled back; what cannot be is listed with its log id. Statuses: `rejected`, `stale`, `nothing`, `needs_confirmation`, `over_ceiling`, `failed`.
@@ -5014,6 +5014,7 @@ Several typed operations on a collection, previewed and then applied all or none
 | `createOperationBatch` | Check every operation and show what would change. | ops: array, baseRevision?: string | status: "ready" \| "stale" \| "rejected", revision: string, changes?: object, reasons?: array<object> |
 | `createOperationBatch` | Make all the previewed changes, or none. | preview: object, label: string, confirmed?: boolean | status: "applied" \| "nothing" \| "stale" \| "needs_confirmation" \| "over_ceiling" \| "failed", record?: object, error?: string, left?: array<string>, actionId?: string |
 | `createOperationBatch` | Restore the whole batch, or nothing if an item changed since. | actionId: string | restored?: array<string>, conflicts?: array<object>, refused?: "not_found" \| "already_undone" \| "in_progress" \| "unsettled" |
+| `onlyGivenValues` | Rules that refuse a value the person neither wrote nor already has, so a model cannot invent an address. | rules: any, options: object | none |
 
 ### Usage note
 
@@ -5729,8 +5730,8 @@ const r = await judgeBatch(threads, {
 
 When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day.
 
-- **Import:** `@buildaharness/runtime`: `dueRun`, `nextOccurrence`, `recurrenceProblem`, `recurrenceWords`
-- **Types:** `RecurrenceRule`, `RecurrenceProblem`, `MissedPolicy`, `DueRunInput`, `DueRun`
+- **Import:** `@buildaharness/runtime`: `dueRun`, `nextOccurrence`, `recurrenceProblem`, `recurrenceWords`, `recurrenceFields`, `ruleFromFields`
+- **Types:** `RecurrenceRule`, `RecurrenceProblem`, `MissedPolicy`, `DueRunInput`, `DueRun`, `RecurrenceFields`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. recurrenceProblem names a bad rule; the other two expect a rule that passes it and may throw or answer wrongly for one that does not.
 - **Limits:** It computes; keeping `since`, waking up, running and locking stay with the caller. Zones are those the platform's Intl knows. No cron expressions and no holiday calendars.
@@ -5741,6 +5742,8 @@ When something that repeats is due: a rule (by hand, once, every N hours, or dai
 | `recurrenceProblem` | Why a rule cannot be used, or nothing. | rule: any | string |
 | `nextOccurrence` | The first time (epoch milliseconds) strictly after `after`, or null; every N hours counts from `anchor`. | rule: any, after: number, anchor?: number | none |
 | `dueRun` | Whether to run now; keep `through` and pass it as `since` next time. | rule: any, input: object | action: "run" \| "miss" \| "wait", at?: number, through: number, next?: any |
+| `recurrenceFields` | A rule as the text fields of a form. | rule: any, defaultZone: string | none |
+| `ruleFromFields` | The rule the fields describe, not yet checked. | kind: string, time?: string, zone?: string, date?: string, weekday?: string, day?: string, every?: string | none |
 
 ### Usage note
 
@@ -6176,8 +6179,8 @@ A schedule computed from a tree of tasks, their dependencies and a working calen
 
 The runner of a run store: what is due runs once however long nobody looked, one run per item, a daily cost cap, switching off after repeated failures, pause all, approve and discard; and writes held back until a run succeeds.
 
-- **Import:** `@buildaharness/runtime`: `createScheduledRuns`, `createStagedMemory`
-- **Types:** `ScheduledRuns`, `ScheduledRunsPorts`, `ScheduledItem`, `ScheduledRun`, `ScheduledTrigger`, `AdvanceContext`, `TickResult`, `RunAnswer`, `StagedMemory`
+- **Import:** `@buildaharness/runtime`: `createScheduledRuns`, `createStagedMemory`, `runTickLoop`
+- **Types:** `ScheduledRuns`, `ScheduledRunsPorts`, `ScheduledItem`, `ScheduledRun`, `ScheduledTrigger`, `AdvanceContext`, `TickResult`, `RunAnswer`, `StagedMemory`, `TickLoopOptions`
 - **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: run records and runner state; whatever a run does
 - **Failure:** reports. A run that throws is recorded as failed; an item that cannot be handled is listed in errors and the others go on. Statuses: `failed`, `skipped`, `missed`, `stopped`.
 - **Limits:** It does not wake up by itself: the host calls tick. Without a lock only one process is guarded. A day is the last 24 hours, and the cap can be passed by the call in flight. Times passed while paused are dropped.
@@ -6187,6 +6190,7 @@ The runner of a run store: what is due runs once however long nobody looked, one
 |---|---|---|---|
 | `createScheduledRuns` | The runner over the given ports. |  | none |
 | `createStagedMemory` | Memory whose writes count only when committed. | store: any, id: string | none |
+| `runTickLoop` | Calls a tick until aborted, never overlapping. |  | none |
 
 ### Usage note
 
@@ -6893,7 +6897,7 @@ Checks the references between the steps of an ordered list: each must point at a
 
 One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated.
 
-- **Import:** `@buildaharness/runtime`: `advanceStepRun`, `stepRunFlow`, `editWaitingStep`
+- **Import:** `@buildaharness/runtime`: `advanceStepRun`, `stepRunFlow`, `editWaitingStep`, `approvalCode`
 - **Types:** `RunStep`, `StepRunPlan`, `StepRecord`, `RunStepState`, `WaitingStep`, `StepRunOutcome`, `StepRunPorts`, `AdvanceOptions`
 - **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: the run record in the given store; whatever the steps do
 - **Failure:** never. A failed, stopped or interrupted run is returned with a reason; maybeSent says an action may have happened.
@@ -6905,6 +6909,7 @@ One stored run of an ordered list of registered nodes on FlowRuntime: a step may
 | `advanceStepRun` | Starts or carries on a run until it ends or waits; calling again is safe. | plan: any, runId: string, ports: any, options?: any | state: "waiting_for_approval" \| "done" \| "failed" \| "stopped", reason?: string, maybeSent?: any, waiting?: any, steps: array |
 | `editWaitingStep` | Replaces one input of the waiting step with a person's correction; the change needs its own yes. Undefined when what was shown is not what waits. | plan: any, runId: string, store: any, shown: any, change: any | WaitingStep |
 | `stepRunFlow` | The FlowSpec a plan runs as. | plan: any, approvalSeconds?: number | none |
+| `approvalCode` | A short code of a waiting step, for a typed yes. | waiting: any | string |
 
 ### Usage note
 
@@ -8245,8 +8250,8 @@ formatElapsed(65)                                        // '1:05'
 
 A standing yes for named targets that holds only at the revision it was given for.
 
-- **Import:** `@buildaharness/runtime`: `grantAllowance`, `allowedTargets`, `allAllowed`, `carryAllowance`
-- **Types:** `Allowance`
+- **Import:** `@buildaharness/runtime`: `grantAllowance`, `allowedTargets`, `allAllowed`, `carryAllowance`, `lastMomentRefusal`
+- **Types:** `Allowance`, `ActRefusal`, `LastCheck`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Anything not named, or a different revision, is not allowed.
 - **Limits:** Granting and withdrawing are the person's own actions and the host's to offer; storing it is the host's. Targets are compared exactly.
@@ -8258,6 +8263,7 @@ A standing yes for named targets that holds only at the revision it was given fo
 | `allowedTargets` | Who may be acted on without asking. | allowance?: any, revision: number | array |
 | `allAllowed` | True when there are targets and every one is named. | allowance?: any, revision: number, targets: array<string> | none |
 | `carryAllowance` | Moves a holding allowance to the next revision. | allowance?: any, from: number, to: number | none |
+| `lastMomentRefusal` | Why not to act now, asked just before an act that cannot be taken back. |  | none |
 
 ### Usage note
 

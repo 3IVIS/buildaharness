@@ -29,3 +29,27 @@ export function allAllowed(allowance: Allowance | undefined, revision: number, t
 export function carryAllowance(allowance: Allowance | undefined, from: number, to: number): Allowance | undefined {
   return allowance && allowance.revision === from ? { ...allowance, revision: to } : undefined
 }
+
+export type ActRefusal = 'taken_over' | 'changed' | 'withdrawn'
+
+export interface LastCheck {
+  /** False when another process has taken the run over. */
+  held(): Promise<boolean>
+  /** Read now: the revision, and who may be acted on without asking at it. */
+  current(): Promise<{ revision: number; allowed: readonly string[] }>
+  /** The revision the run was made from. */
+  revision: number
+  /** Who could be acted on without asking when the run was taken up. */
+  allowedAtStart: readonly string[]
+  /** True when the person said yes to this very action, so no standing yes is needed. */
+  approved: boolean
+}
+
+/** Asked at the last moment, before an act that cannot be taken back: why not to do it, or undefined. */
+export async function lastMomentRefusal(check: LastCheck): Promise<ActRefusal | undefined> {
+  if (!(await check.held())) return 'taken_over'
+  const now = await check.current()
+  if (now.revision !== check.revision) return 'changed'
+  const still = new Set(now.allowed)
+  return !check.approved && check.allowedAtStart.some((t) => !still.has(t)) ? 'withdrawn' : undefined
+}

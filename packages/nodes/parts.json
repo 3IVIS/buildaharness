@@ -33214,7 +33214,8 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "createOperationBatch",
-          "applyOperations"
+          "applyOperations",
+          "onlyGivenValues"
         ],
         "types": [
           "AppliedOperations",
@@ -33225,7 +33226,8 @@
           "BatchReason",
           "BatchPreview",
           "BatchResult",
-          "OperationBatch"
+          "OperationBatch",
+          "GivenValue"
         ]
       },
       "operations": [
@@ -33534,6 +33536,43 @@
             }
           },
           "returns": "UndoOutcome"
+        },
+        {
+          "export": "onlyGivenValues",
+          "description": "Rules that refuse a value the person neither wrote nor already has, so a model cannot invent an address.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rules": {},
+              "options": {
+                "type": "object",
+                "properties": {
+                  "said": {
+                    "type": "string"
+                  },
+                  "known": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "rules",
+              "options"
+            ]
+          },
+          "code": [
+            {
+              "name": "values",
+              "description": "The values an operation would write.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "OperationRules"
         }
       ],
       "failure": {
@@ -38215,14 +38254,17 @@
           "dueRun",
           "nextOccurrence",
           "recurrenceProblem",
-          "recurrenceWords"
+          "recurrenceWords",
+          "recurrenceFields",
+          "ruleFromFields"
         ],
         "types": [
           "RecurrenceRule",
           "RecurrenceProblem",
           "MissedPolicy",
           "DueRunInput",
-          "DueRun"
+          "DueRun",
+          "RecurrenceFields"
         ]
       },
       "operations": [
@@ -38329,6 +38371,60 @@
             ]
           },
           "returns": "DueRun"
+        },
+        {
+          "export": "recurrenceFields",
+          "description": "A rule as the text fields of a form.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rule": {},
+              "defaultZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "rule",
+              "defaultZone"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "ruleFromFields",
+          "description": "The rule the fields describe, not yet checked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "time": {
+                "type": "string"
+              },
+              "zone": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              },
+              "weekday": {
+                "type": "string"
+              },
+              "day": {
+                "type": "string"
+              },
+              "every": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "code": [],
+          "output": {}
         }
       ],
       "failure": {
@@ -41055,7 +41151,8 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "createScheduledRuns",
-          "createStagedMemory"
+          "createStagedMemory",
+          "runTickLoop"
         ],
         "types": [
           "ScheduledRuns",
@@ -41066,7 +41163,8 @@
           "AdvanceContext",
           "TickResult",
           "RunAnswer",
-          "StagedMemory"
+          "StagedMemory",
+          "TickLoopOptions"
         ]
       },
       "operations": [
@@ -41153,6 +41251,32 @@
             ]
           },
           "code": [],
+          "output": {}
+        },
+        {
+          "export": "runTickLoop",
+          "description": "Calls a tick until aborted, never overlapping.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "tick",
+              "description": "One tick.",
+              "required": true
+            },
+            {
+              "name": "onResult",
+              "description": "Reports it.",
+              "required": true
+            },
+            {
+              "name": "onError",
+              "description": "A tick that threw.",
+              "required": true
+            }
+          ],
           "output": {}
         }
       ],
@@ -45883,7 +46007,8 @@
         "exports": [
           "advanceStepRun",
           "stepRunFlow",
-          "editWaitingStep"
+          "editWaitingStep",
+          "approvalCode"
         ],
         "types": [
           "RunStep",
@@ -45988,6 +46113,23 @@
           },
           "code": [],
           "output": {}
+        },
+        {
+          "export": "approvalCode",
+          "description": "A short code of a waiting step, for a typed yes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "waiting": {}
+            },
+            "required": [
+              "waiting"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
         }
       ],
       "failure": {
@@ -54418,10 +54560,13 @@
           "grantAllowance",
           "allowedTargets",
           "allAllowed",
-          "carryAllowance"
+          "carryAllowance",
+          "lastMomentRefusal"
         ],
         "types": [
-          "Allowance"
+          "Allowance",
+          "ActRefusal",
+          "LastCheck"
         ]
       },
       "operations": [
@@ -54517,6 +54662,27 @@
             ]
           },
           "code": [],
+          "output": {}
+        },
+        {
+          "export": "lastMomentRefusal",
+          "description": "Why not to act now, asked just before an act that cannot be taken back.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "held",
+              "description": "Whether the run is still ours.",
+              "required": true
+            },
+            {
+              "name": "current",
+              "description": "The revision and who is allowed, read now.",
+              "required": true
+            }
+          ],
           "output": {}
         }
       ],

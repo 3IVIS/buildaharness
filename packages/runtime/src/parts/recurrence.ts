@@ -189,3 +189,40 @@ export function recurrenceWords(rule: RecurrenceRule): string {
     default: return `${rule.kind} at ${rule.time} ${rule.zone}`
   }
 }
+
+/** A rule as the text fields of a form. Fields a rule's kind does not use keep a starting value. */
+export interface RecurrenceFields {
+  kind: RecurrenceRule['kind']
+  time: string
+  zone: string
+  date: string
+  weekday: string
+  day: string
+  every: string
+}
+
+export function recurrenceFields(rule: RecurrenceRule, defaultZone: string): RecurrenceFields {
+  const given = rule as Partial<Record<Exclude<keyof RecurrenceFields, 'kind'>, string | number>>
+  return {
+    kind: rule.kind,
+    time: String(given.time ?? '09:00'),
+    zone: String(given.zone ?? defaultZone),
+    date: String(given.date ?? ''),
+    weekday: String(given.weekday ?? 1),
+    day: String(given.day ?? 1),
+    every: String(given.every ?? 1),
+  }
+}
+
+/** The rule the fields describe. It is not checked: ask `recurrenceProblem`. */
+export function ruleFromFields(f: RecurrenceFields): RecurrenceRule {
+  const zoned = { zone: f.zone.trim(), time: f.time }
+  switch (f.kind) {
+    case 'manual': return { kind: 'manual' }
+    case 'hours': return { kind: 'hours', every: Number(f.every) }
+    case 'once': return { kind: 'once', date: f.date, ...zoned }
+    case 'weekly': return { kind: 'weekly', weekday: Number(f.weekday), ...zoned }
+    case 'monthly': return { kind: 'monthly', day: Number(f.day), ...zoned }
+    default: return { kind: f.kind, ...zoned }
+  }
+}

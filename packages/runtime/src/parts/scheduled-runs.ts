@@ -319,3 +319,28 @@ export function createStagedMemory(store: Pick<MemoryAdapter, 'get' | 'set' | 'd
     drop: () => store.delete(key),
   }
 }
+
+export interface TickLoopOptions<T> {
+  signal: AbortSignal
+  onResult: (result: T) => void | Promise<void>
+  /** A tick (or its report) that threw; the next one is still tried. */
+  onError: (error: unknown) => void
+  everyMs?: number
+}
+
+/** Calls `tick` now and then every `everyMs` after the last one ended, until `signal` is aborted. Ticks never overlap. */
+export async function runTickLoop<T>(tick: () => Promise<T>, { signal, onResult, onError, everyMs = 30_000 }: TickLoopOptions<T>): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      await onResult(await tick())
+    } catch (error) {
+      onError(error)
+    }
+    if (signal.aborted) return
+    await new Promise<void>((done) => {
+      const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); done() }
+      const timer = setTimeout(finish, everyMs)
+      signal.addEventListener('abort', finish, { once: true })
+    })
+  }
+}

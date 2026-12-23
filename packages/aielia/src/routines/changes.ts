@@ -3,7 +3,7 @@
 // The model is given the person's message and the routine's definition only, never a run or an earlier reply, and an address it writes
 // must be one the person wrote or one the routine already has. The line saying what happened is written here. Pure.
 import {
-  adapterLogStore, askForChanges, canonicalJson, createChangeLog, createOperationBatch, recurrenceWords, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted,
+  adapterLogStore, askForChanges, canonicalJson, createChangeLog, createOperationBatch, onlyGivenValues, recurrenceWords, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted,
 } from '@buildaharness/runtime'
 import type { ChangeProposal, ILLMClient, MemoryAdapter, OperationBatch, OperationRules, TokenUsage } from '@buildaharness/runtime'
 import { routineProblems } from './checks.js'
@@ -90,24 +90,19 @@ const hostOf = (url: string): string => {
 
 /** The routine rules, plus: no page address or recipient that neither the person wrote nor the routine already has. */
 function chatRules(said: string, before: Routine): OperationRules<RoutineItem, RoutineOperation> {
-  const written = said.toLowerCase()
-  const hosts = new Set(before.steps.flatMap((s) => (s.type === 'fetch_page' ? [hostOf(s.url)] : [])))
-  const addresses = new Set(before.steps.flatMap((s) => (s.type === 'send_email' ? s.to.map((t) => t.toLowerCase()) : [])))
-  return {
-    apply(draft, op) {
+  return onlyGivenValues(routineRules, {
+    said,
+    known: before.steps.flatMap((s) => (s.type === 'fetch_page' ? [hostOf(s.url)] : s.type === 'send_email' ? s.to : [])),
+    values: (op) => {
       const raw = op as { op?: unknown; step?: Record<string, unknown>; set?: Record<string, unknown> }
-      const values = raw?.op === 'add_step' ? raw.step : raw?.op === 'update_step' ? raw.set : undefined
-      const url = values?.url
-      if (typeof url === 'string' && url.trim() && !hosts.has(hostOf(url)) && !written.includes(hostOf(url))) {
-        return `the person did not give the address ${url}: ask for it instead of guessing`
-      }
-      for (const to of Array.isArray(values?.to) ? values.to : []) {
-        const address = String(to).toLowerCase()
-        if (!addresses.has(address) && !written.includes(address)) return `the person did not give the recipient ${String(to)}: ask for it instead of guessing`
-      }
-      return routineRules.apply(draft, op)
+      const written = raw?.op === 'add_step' ? raw.step : raw?.op === 'update_step' ? raw.set : undefined
+      const url = written?.url
+      return [
+        ...(typeof url === 'string' && url.trim() ? [{ what: 'address', value: url, compare: hostOf(url) }] : []),
+        ...(Array.isArray(written?.to) ? written.to.map((to) => ({ what: 'recipient', value: String(to) })) : []),
+      ]
     },
-  }
+  })
 }
 
 const OPERATION_SCHEMA = {

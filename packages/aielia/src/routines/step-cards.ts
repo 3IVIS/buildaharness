@@ -1,5 +1,6 @@
 // What a screen says about each step of a routine, and which earlier steps a step can be pointed at. Pure, so every surface
 // says the same about what asks first and what leaves the device (plans/aielia_routines_plan.html, section 7).
+import { allAllowed, grantAllowance } from '@buildaharness/runtime'
 import { gives } from './checks.js'
 import { unattendedRecipients } from './model.js'
 import type { Routine, RoutineStep, RoutineStepType } from './model.js'
@@ -69,7 +70,7 @@ function leaves(step: RoutineStep): string | undefined {
 
 export function routineStepCards(routine: Routine): StepCard[] {
   const steps = sorted(routine)
-  const allowed = new Set(unattendedRecipients(routine))
+  const allowed = grantAllowance(unattendedRecipients(routine), routine.revision)
   return steps.map((step, i) => {
     const earlier = steps.slice(0, i).map((s, n) => ({ kind: gives(s), id: s.id, label: `${n + 1}. ${titleOf(s)}` }))
     const of = (...kinds: string[]): StepRefChoice[] => earlier.filter((e) => e.kind && kinds.includes(e.kind)).map(({ id, label }) => ({ id, label }))
@@ -82,7 +83,7 @@ export function routineStepCards(routine: Routine): StepCard[] {
       title: titleOf(step),
       detail: detail(step) ?? '',
       ...(step.onlyIf !== undefined && { condition: at < 0 ? 'only if a step that is gone says yes' : `only if step ${at + 1} says yes` }),
-      asksFirst: step.type === 'send_email' && (step.to.length === 0 || !step.to.every((to) => allowed.has(to))),
+      asksFirst: step.type === 'send_email' && !allAllowed(allowed, routine.revision, step.to),
       ...(out && { leaves: out }),
       choices: { yesNo: of('yes_no'), text: of('text'), draft: of('draft'), output: of('text', 'yes_no', 'draft') },
     }

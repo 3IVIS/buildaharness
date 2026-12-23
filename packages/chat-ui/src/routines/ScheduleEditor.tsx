@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { recurrenceWords, type RecurrenceRule } from '@buildaharness/runtime'
+import { recurrenceFields, recurrenceWords, ruleFromFields, type RecurrenceFields, type RecurrenceRule } from '@buildaharness/runtime'
 import type { Routine, RoutineOperation } from '@buildaharness/aielia'
 
 type Kind = RecurrenceRule['kind']
@@ -7,14 +7,7 @@ const KINDS: [Kind, string][] = [['manual', 'By hand only'], ['once', 'Once'], [
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const ZONED: ReadonlySet<Kind> = new Set(['once', 'daily', 'weekdays', 'weekly', 'monthly'])
 
-interface Form {
-  kind: Kind
-  time: string
-  zone: string
-  date: string
-  weekday: string
-  day: string
-  every: string
+interface Form extends RecurrenceFields {
   missed: 'run_once' | 'skip'
   perRun: string
   perDay: string
@@ -22,31 +15,12 @@ interface Form {
 }
 
 function formOf({ schedule, limits }: Routine): Form {
-  const rule = schedule.rule as Partial<Record<'time' | 'zone' | 'date' | 'weekday' | 'day' | 'every', string | number>> & { kind: Kind }
   return {
-    kind: rule.kind,
-    time: String(rule.time ?? '09:00'),
-    zone: String(rule.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone),
-    date: String(rule.date ?? ''),
-    weekday: String(rule.weekday ?? 1),
-    day: String(rule.day ?? 1),
-    every: String(rule.every ?? 1),
+    ...recurrenceFields(schedule.rule, Intl.DateTimeFormat().resolvedOptions().timeZone),
     missed: schedule.missed,
     perRun: String(limits.perRunUsd ?? ''),
     perDay: String(limits.perDayUsd ?? ''),
     minutes: String(limits.runMinutes),
-  }
-}
-
-function ruleOf(f: Form): RecurrenceRule {
-  const zoned = { zone: f.zone.trim(), time: f.time }
-  switch (f.kind) {
-    case 'manual': return { kind: 'manual' }
-    case 'hours': return { kind: 'hours', every: Number(f.every) }
-    case 'once': return { kind: 'once', date: f.date, ...zoned }
-    case 'weekly': return { kind: 'weekly', weekday: Number(f.weekday), ...zoned }
-    case 'monthly': return { kind: 'monthly', day: Number(f.day), ...zoned }
-    default: return { kind: f.kind, ...zoned }
   }
 }
 
@@ -73,7 +47,7 @@ export function ScheduleEditor({ routine, onChange }: { routine: Routine; onChan
     event.preventDefault()
     const f = form!
     onChange([
-      { op: 'set_schedule', schedule: { rule: ruleOf(f), missed: f.missed } },
+      { op: 'set_schedule', schedule: { rule: ruleFromFields(f), missed: f.missed } },
       { op: 'set_limits', perRunUsd: cap(f.perRun), perDayUsd: cap(f.perDay), runMinutes: Number(f.minutes) },
     ])
     setForm(undefined)

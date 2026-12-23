@@ -1,7 +1,7 @@
 // A routine as a run of the shared step_run part (FlowRuntime): each step is the registered node `routine.<type>`,
 // given its typed parameters and the outputs of the steps it names; only a send has targets, so only a send waits.
 // A yes/no step's output is `{ yes: boolean }`. No field of a plan comes from a model or a page. Pure.
-import { advanceStepRun } from '@buildaharness/runtime'
+import { advanceStepRun, allAllowed, grantAllowance } from '@buildaharness/runtime'
 import type { RunStep, StepRunPlan, StepRunPorts, WaitingStep } from '@buildaharness/runtime'
 import { ROUTINE_VERSION, unattendedRecipients } from './model.js'
 import type { Routine, RoutineRun, RoutineStep } from './model.js'
@@ -65,8 +65,8 @@ export async function advanceRoutineRun(
   }
   const allowed = (step: RunStep) => {
     const latest = ports.current?.() ?? routine
-    const named = new Set(unattendedRecipients(latest))
-    return latest.revision === run.revision && !!step.targets?.every((to) => named.has(to))
+    const named = grantAllowance(unattendedRecipients(latest), latest.revision)
+    return allAllowed(named, run.revision, step.targets ?? [])
   }
   const outcome = await advanceStepRun(routinePlan(routine, run.trigger), run.id, { ...ports, allowed }, { ...options, previous: run.steps })
   const { state, reason, maybeSent, waiting, steps } = outcome

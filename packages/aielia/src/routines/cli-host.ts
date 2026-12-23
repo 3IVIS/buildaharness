@@ -3,6 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve as resolvePath } from 'node:path'
 import { nodeFsBackend, nodeProcessAlive, nodeResolver } from '@buildaharness/app-node'
+import { runTickLoop } from '@buildaharness/runtime'
 import type { ILLMClient, LockFiles } from '@buildaharness/runtime'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
 import { braveSearch } from '@buildaharness/runtime/web'
@@ -65,24 +66,18 @@ export async function runRoutinesDaemon(
   { runner, store }: Pick<CliRoutines, 'runner' | 'store'>,
   options: { signal: AbortSignal; log: (line: string) => void; everyMs?: number },
 ): Promise<void> {
-  const { signal, log, everyMs = 30_000 } = options
+  const { signal, log, everyMs } = options
   log('Running routines. Press Ctrl+C to stop.')
-  while (!signal.aborted) {
-    try {
-      const result = await runner.tick()
+  await runTickLoop(() => runner.tick(), {
+    signal,
+    everyMs,
+    onResult: async (result) => {
       for (const run of result.runs) {
         const routine = await store.get(run.routineId)
         log(routineRunLine(run, routine.status === 'ok' ? routine.value.name : run.routineId))
       }
       for (const error of result.errors) log(`routine ${error.itemId}: ${error.reason}`)
-    } catch (error) {
-      log(`routines: ${error instanceof Error ? error.message : String(error)}`)
-    }
-    if (signal.aborted) break
-    await new Promise<void>((done) => {
-      const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); done() }
-      const timer = setTimeout(finish, everyMs)
-      signal.addEventListener('abort', finish, { once: true })
-    })
-  }
+    },
+    onError: (error) => log(`routines: ${error instanceof Error ? error.message : String(error)}`),
+  })
 }

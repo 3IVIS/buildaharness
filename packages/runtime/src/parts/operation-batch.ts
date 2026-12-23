@@ -146,3 +146,35 @@ export function createOperationBatch<S, Op>(o: {
     },
   }
 }
+
+/** A value an operation would write that only the person may supply, such as an address. */
+export interface GivenValue {
+  /** What to call it in the reason. */
+  what: string
+  value: string
+  /** The form compared, without regard to case; the value itself when absent. */
+  compare?: string
+}
+
+/**
+ * The same rules, refusing an operation that writes a value which is neither in the person's own words nor already
+ * there. `said` must hold only what the person wrote, never outside text or an earlier reply. A plain substring
+ * comparison of values, not a reading of meaning.
+ */
+export function onlyGivenValues<S, Op>(
+  rules: OperationRules<S, Op>,
+  options: { said: string; known: readonly string[]; values: (op: Op) => readonly GivenValue[] },
+): OperationRules<S, Op> {
+  const said = options.said.toLowerCase()
+  const known = new Set(options.known.map((k) => k.toLowerCase()))
+  return {
+    ...rules,
+    apply(draft, op) {
+      for (const { what, value, compare = value } of options.values(op)) {
+        const wanted = compare.toLowerCase()
+        if (!known.has(wanted) && !said.includes(wanted)) return `the person did not give the ${what} ${value}: ask for it instead of guessing`
+      }
+      return rules.apply(draft, op)
+    },
+  }
+}

@@ -1,7 +1,7 @@
 // `aielia routines` and `/routines`: the argument handling and what is said, for any surface that types commands. Turning
 // on and approving are the person's own typed commands. The runner and store come in as ports. No node:* and no DOM imports.
 import { mailStepPreview } from '@buildaharness/runtime/mail'
-import { recurrenceWords } from '@buildaharness/runtime'
+import { approvalCode, recurrenceWords } from '@buildaharness/runtime'
 import { routineProblems } from './checks.js'
 import type { Routine, RoutineRun } from './model.js'
 import type { RoutineRunner } from './runner.js'
@@ -68,7 +68,6 @@ export interface RoutinesCommandPorts {
 
 export interface RoutinesReply { ok: boolean; text: string }
 
-const CODE_LENGTH = 10
 const yes = (text: string): RoutinesReply => ({ ok: true, text })
 const no = (text: string): RoutinesReply => ({ ok: false, text })
 const when = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
@@ -140,7 +139,7 @@ async function approve(command: { run?: string; code?: string }, { runner, store
   if (typeof found === 'string') return no(found)
   const waiting = await runner.waiting(found.run.id)
   if (!waiting) return no('that run is not waiting for approval')
-  const code = waiting.fingerprint.slice(0, CODE_LENGTH)
+  const code = approvalCode(waiting)
   if (!command.code) {
     const what = mailStepPreview(waiting) ?? JSON.stringify(waiting.content, null, 2)
     return yes(`${found.routine.name} waits to send:\n\n${what}\n\nTo send exactly this: routines approve ${found.run.id} ${code}\nTo drop it: routines discard ${found.run.id}`)
