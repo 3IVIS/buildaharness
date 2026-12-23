@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { lookupNote, claimsInRange, commentsInRange, effectiveSourceStatus, matchFolderFiles, sourcesForClaim, textUnitAt, type ArticleMeta } from '@buildaharness/aielia'
 import { ICON_PATHS, Icon, IconButton } from './icons'
 import { Splitter } from './Splitter'
-import { NOTE_STATUS_LABEL, commentsToText, commentChanges, type CommentChanges } from '@buildaharness/runtime'
+import { NOTE_STATUS_LABEL, commentsToText, commentChanges, claimWhy, passageExcerpt, type CommentChanges } from '@buildaharness/runtime'
 
 const STATUS_LABEL = NOTE_STATUS_LABEL
 
@@ -199,6 +199,7 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
                     <span className="write__rowicon" title="Claim"><Icon d={ICON_PATHS.source} size={16} /></span>
                     <div className="write__rowmain">
                       {c.quote.trim() !== unit?.quote.trim() && <><span>{clip(c.quote, 120)}</span>{' '}</>}<span className={`write__badge write__badge--${status}`}>{STATUS_LABEL[status] ?? status}</span>
+                      {claimWhy(c, status) && <div className="write__reason write__why">Why: {claimWhy(c, status)}</div>}
                       {srcs.length === 0 && <div className="write__reason">{lookupNote(c, false) ?? 'No source yet.'}</div>}
                       {candidates[c.id] && (
                         <div className="write__found" role="group" aria-label="Pages that may back this claim">
@@ -222,12 +223,12 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
                             <span className="write__badge">{proposed ? `suggested${link?.confidence !== undefined ? ` ${Math.round(link.confidence * 100)}%` : ''}` : s.freshness}</span>
                             <span className="write__rowacts">
                               {proposed && <IconButton label="Use this source" icon="check" onClick={() => onConfirm(c.id, s.id)} />}
-                              {(s.kind === 'web' || s.kind === 'code') && s.address && /^https?:/.test(s.address) && <IconButton label={s.passage ? 'Read the page again' : 'Read the page'} icon="restore" onClick={() => onRead(s.id)} disabled={busy} />}
+                              {(s.kind === 'web' || s.kind === 'code') && s.address && /^https?:/.test(s.address) && <IconButton label={s.passage ? 'Read the page again' : 'Read the page'} icon="refresh" onClick={() => onRead(s.id)} disabled={busy} />}
                               {s.kind !== 'say_so' && s.passage !== undefined && <IconButton label={s.lines ? 'Change which lines are kept' : 'Keep only some lines'} icon="lines" onClick={() => onLines(s.id)} disabled={busy} />}
                               {s.fetchedPassage && <IconButton label="Use the new text of this page" icon="check2" onClick={() => onAcceptNew(s.id)} />}
                               <IconButton label={proposed ? 'Dismiss this suggestion' : 'Remove this source from the text'} icon="close" onClick={() => onDetach(c.id, s.id)} />
                             </span>
-                            <div className="write__reason">{link?.reason ? `${link.reason} · ` : ''}{s.note ?? (s.passage ? clip(s.passage, 140) : 'A link only: paste the passage to check against it.')}{s.fetchedPassage ? (s.kind === 'code' ? ' · The file has changed since you read it.' : ' · The page has changed since you read it.') : ''}</div>
+                            <div className="write__reason">{link?.reason ? `${link.reason} · ` : ''}{s.note ?? (s.passage ? `“${passageExcerpt(s.passage, c.quote, c.check?.quote)}”` : 'A link only: paste the passage to check against it.')}{s.fetchedPassage ? (s.kind === 'code' ? ' · The file has changed since you read it.' : ' · The page has changed since you read it.') : ''}</div>
                           </div>
                         )
                       })}

@@ -3,7 +3,8 @@
 // error (for a reply that says why nothing came back) and the wiping of all of it. The article service, the chat and the assistant are the app's;
 // this is the state under them. Shared part (parts.write_connection).
 import type { ILLMClient } from '../llm-client'
-import { createSpendMeter, withSpendCap, type SpendMeter, type SpendSnapshot, type SpendStore } from '../spend'
+import { createSpendMeter, withSpendCap, type SpendMeter, type SpendSnapshot, type SpendStore, type SpendStoreKeys } from '../spend'
+import { createCappedClient, type CappedClientOptions } from './capped-client'
 import { rememberErrors, savedText } from './call-support'
 
 export interface WriteConnectionOptions<P extends { spendCapUsd?: number }> {
@@ -16,7 +17,10 @@ export interface WriteConnectionOptions<P extends { spendCapUsd?: number }> {
   defaults: { chat: string; auto: string }
   /** The models offered in the pickers; any id can be typed. */
   suggestions: string[]
-  keys: { chat: string; auto: string; githubToken: string }
+  /** The setting keys. `githubToken` is needed only with `keepGithubToken`; `spend` names the two keys of the spend totals, so two apps over one store can each keep their own (the meter's defaults without it). */
+  keys: { chat: string; auto: string; githubToken?: string; spend?: SpendStoreKeys }
+  /** Given: a call named with `withCallType` (or by `classify`) is counted under its type, and the types in `cachedTypes` ask for prompt caching. Without it calls count in the total only. */
+  callTypes?: Pick<CappedClientOptions, 'classify' | 'cachedTypes'>
   /** The token the host gives; the one the writer saved in Write's own settings wins when `keepGithubToken`. */
   githubToken?: string
   keepGithubToken?: boolean
@@ -53,18 +57,21 @@ export async function createWriteConnection<P extends { spendCapUsd?: number }>(
   let chatModel = await savedText(o.store, o.keys.chat, o.defaults.chat)
   let autoModel = await savedText(o.store, o.keys.auto, o.defaults.auto)
   let githubToken = o.githubToken
-  if (o.keepGithubToken) {
-    const kept = await o.store.getSetting(o.keys.githubToken)
+  const tokenKey = o.keepGithubToken ? o.keys.githubToken : undefined
+  if (tokenKey) {
+    const kept = await o.store.getSetting(tokenKey)
     if (typeof kept === 'string' && kept.trim()) githubToken = kept.trim()
   }
-  const meter = await createSpendMeter(o.store, { backend: o.backend, model: chatModel })
+  const meter = await createSpendMeter(o.store, { backend: o.backend, model: chatModel }, o.keys.spend)
   if (o.onUsage) {
     const record = meter.record.bind(meter)
     meter.record = async (usage, callType, model) => { o.onUsage!({ backend: o.backend, callType, model, ...usage }); return record(usage, callType, model) }
   }
   let cap = (await o.loadPermissions()).spendCapUsd
   let lastModelError: string | undefined
-  const llm = rememberErrors(withSpendCap(o.llm, meter, () => cap), (m) => { lastModelError = m })
+  const getCap = (): number | undefined => cap
+  const capped = o.callTypes ? createCappedClient(o.llm, meter, { getCapUsd: getCap, ...o.callTypes }) : withSpendCap(o.llm, meter, getCap)
+  const llm = rememberErrors(capped, (m) => { lastModelError = m })
   return {
     llm,
     meter,
@@ -94,10 +101,10 @@ export async function createWriteConnection<P extends { spendCapUsd?: number }>(
       },
     },
     githubToken: () => githubToken,
-    setGithubToken: o.keepGithubToken
+    setGithubToken: tokenKey
       ? async (token) => {
           githubToken = token?.trim() || undefined
-          await o.store.setSetting(o.keys.githubToken, githubToken ?? '')
+          await o.store.setSetting(tokenKey, githubToken ?? '')
         }
       : undefined,
     modelError: () => lastModelError,
@@ -146,7 +153,15 @@ export async function writeChatTurn<R extends { status: string; reply?: string |
   if (activeArticleId) await ports.setActive(activeArticleId)
   const used = ports.chatModel()
   ports.clearModelError()
-  const result = await ports.turn(message, { ...(live?.signal ? { signal: live.signal } : {}), ...(live?.onToken ? { onToken: live.onToken } : {}) })
+  let result: R
+  try {
+    result = await ports.turn(message, { ...(live?.signal ? { signal: live.signal } : {}), ...(live?.onToken ? { onToken: live.onToken } : {}) })
+  } catch (err) {
+    // The assistant throws when the model cannot be reached at all. The writer is told why; anything that is not a failed call stays an error.
+    const modelError = ports.modelError()
+    if (!modelError || live?.signal?.aborted) throw err
+    return { reply: unansweredReply({ modelError, hint: ports.hint }), model: used }
+  }
   if (result.status === 'cancelled') return { reply: 'Stopped.', model: used, stopped: true }
   return { reply: result.reply ?? unansweredReply({ modelError: ports.modelError(), reason: result.reason, hint: ports.hint }), model: used }
 }

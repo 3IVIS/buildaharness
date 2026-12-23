@@ -10,7 +10,7 @@ import { addTurnToSpend, EMPTY_SPEND_STATE, type SpendCapCheck, type SpendCapCon
 import type { TokenUsage } from '../llm-client'
 import { applyConstraintJudgements, mergeStandingConstraints } from './intent-classifier'
 import { RESUME_ATTEMPT_CAP, resumeAttemptsKey } from './harness-turn'
-import { backfillMessageIndex, indexMessage, searchIndexedMessages, TRANSCRIPT_PREFIX, type TranscriptHit } from './transcript-index'
+import { backfillMessageIndex, indexMessage, searchIndexedMessages, TRANSCRIPT_PREFIX, type TranscriptHit, removeIndexedMessages } from './transcript-index'
 
 /** Plan drafting as the session's exclusive mode. `draftId` is a fresh token per entry so a stale one is never taken for the current one. */
 export interface PlanModeState {
@@ -260,10 +260,11 @@ export class SessionStore {
   }
 
   // -- ending a conversation, and the leftovers of a turn that died --------------------------------------------------------------------------
-  /** The first half of ending a conversation: forget the held steering and the transcript. The app deletes its own per-session records, then calls `clearBookkeeping`. */
+  /** The first half of ending a conversation: forget the held steering, the transcript and its search entries (a deleted conversation is not found). The app deletes its own per-session records, then calls `clearBookkeeping`. */
   async clearTranscript(sessionId: string): Promise<void> {
     this.absorbedSteering.delete(sessionId)
     await this.memory.delete(`${TRANSCRIPT_PREFIX}${sessionId}`)
+    await removeIndexedMessages(this.memory, sessionId)
   }
 
   /** The second half: plan mode, the leftover checkpoint and its failure count, the notices already shown and the standing rules. */

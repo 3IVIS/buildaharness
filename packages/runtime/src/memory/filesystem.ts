@@ -1,5 +1,6 @@
 import type { MemoryAdapter, MemoryResult } from './adapter'
 import type { FsBackend } from './fs-backend'
+import { atomicWriteText } from '../parts/keyed-record'
 import { applyMode, scoreEntries } from './scoring'
 
 function sanitize(key: string): string {
@@ -101,7 +102,7 @@ export class FileSystemAdapter implements MemoryAdapter {
       await this.ensureDir()
       const { path, entry: existing } = await this.locate(key)
       const entry: FileEntry = { key, value: applyMode(existing?.value, value, mode) }
-      await this.backend.writeTextFile(path, JSON.stringify(entry))
+      await atomicWriteText(this.backend, path, JSON.stringify(entry))
     })
     this.writeQueue = run.catch(() => {})
     return run

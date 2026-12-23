@@ -55,6 +55,8 @@ export const ClaimSchema = z.object({
       ranAt: z.string(),
       model: z.string(),
       reason: z.string(),
+      /** The sentence of a source the verdict rests on, word for word. */
+      quote: z.string().optional(),
       /** The claim text and the source fingerprints the check ran against. */
       claimText: z.string(),
       sourceFingerprints: z.record(z.string(), z.string()),

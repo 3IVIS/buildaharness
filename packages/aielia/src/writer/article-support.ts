@@ -22,6 +22,7 @@ const SCHEMA = {
     computation: { type: 'string' },
     verdict: { type: 'string', enum: ['supported', 'partly_supported', 'not_supported', 'contradicted'] },
     reason: { type: 'string' },
+    quote: { type: 'string' },
   },
   required: ['verdict', 'reason'],
 }
@@ -29,7 +30,7 @@ const SCHEMA = {
 const SYSTEM_PROMPT =
   'You check whether a claim from an article is backed by the source passages attached to it. You are given JSON with "claim" (the sentence), "context" (the paragraph around it, for meaning only) and "sources" (passages, each wrapped as untrusted data). ' +
   'Judge ONLY the claim, by meaning. Recompute any arithmetic yourself (differences, ratios, percentages) instead of trusting a number a passage states about itself. ' +
-  'Respond with JSON only: {"computation": short scratch work, "verdict": ..., "reason": one short sentence}. Verdicts: ' +
+  'Respond with JSON only: {"computation": short scratch work, "verdict": ..., "reason": one short sentence, "quote": the one sentence or phrase of a passage that the verdict rests on, copied word for word (leave it empty when no passage speaks to the claim)}. Verdicts: ' +
   '"supported": every specific fact in the claim matches the passages; ' +
   '"partly_supported": some of it matches, or it matches only roughly (a rounded or overstated figure, a stronger word than the passages justify); ' +
   '"not_supported": the passages do not say it (silence is not contradiction); ' +
@@ -77,8 +78,8 @@ export async function checkClaimSupport(
   )
   if (result.status === 'not_checked') return { status: 'not_checked', meta, reason: result.reason }
   if (result.status === 'no_sources') return { status: 'no_sources', meta }
-  const { verdict, reason, fingerprints } = result
+  const { verdict, reason, quote, fingerprints } = result
 
-  const updated: Claim = { ...claim, sourceStatus: verdict, needsRecheck: undefined, check: { ranAt: input.now, model: input.modelName, reason, claimText: claim.quote, sourceFingerprints: fingerprints } }
+  const updated: Claim = { ...claim, sourceStatus: verdict, needsRecheck: undefined, check: { ranAt: input.now, model: input.modelName, reason, ...(quote ? { quote } : {}), claimText: claim.quote, sourceFingerprints: fingerprints } }
   return { status: 'checked', verdict, reason, meta: { ...meta, claims: meta.claims.map((c) => (c.id === claim.id ? updated : c)) } }
 }

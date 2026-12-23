@@ -40,6 +40,15 @@ export function nodeFsBackend(options: { privateRoots?: string[] } = {}): FsBack
       await writeFile(path, contents, { encoding: 'utf-8', mode: 0o600 })
       await restrict(path, 0o600)
     },
+    async createTextFile(path, contents) {
+      try {
+        await writeFile(path, contents, { encoding: 'utf-8', flag: 'wx', ...(isPrivate(path) && { mode: 0o600 }) })
+        return true
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') return false
+        throw err
+      }
+    },
     async removeFile(path) {
       try {
         await unlink(path)
@@ -92,5 +101,16 @@ export async function nodeFileFingerprint(path: string): Promise<string | undefi
   } catch (err) {
     if (isEnoent(err)) return undefined
     throw err
+  }
+}
+
+/** Whether the process that holds a lock is still there. For `createFileLock`'s `isAlive`, on one computer. */
+export function nodeProcessAlive(owner: { pid?: number }): boolean {
+  if (owner.pid === undefined) return true
+  try {
+    process.kill(owner.pid, 0)
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== 'ESRCH'
   }
 }

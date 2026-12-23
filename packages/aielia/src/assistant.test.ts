@@ -666,7 +666,7 @@ describe('PersonalAssistant', () => {
     it('logs why a turn is asking for approval when the risk classification failed or timed out (T1)', async () => {
       class BrokenClassifier extends FakeLLMClient {
         async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions): Promise<LLMStructuredResponse> {
-          if (isTurnIntentRequest(messages)) throw new Error('LLM request timed out after 90s waiting for the model to respond')
+          if (isTurnIntentRequest(messages)) return { content: 'not json' }
           return super.callChatStructured(messages, tools, options)
         }
       }
@@ -676,6 +676,19 @@ describe('PersonalAssistant', () => {
       expect(result.status).toBe('needs_approval')
       const note = logs.find((e) => e.kind === 'note' && e.content.includes('risk classification'))
       expect(note?.content).toMatch(/failed or timed out/)
+    })
+
+    it('fails the turn, with nothing run or recorded, when the model cannot be reached for the risk classification', async () => {
+      let other = 0
+      class Unreachable extends FakeLLMClient {
+        async callChatStructured(): Promise<LLMStructuredResponse> { throw new TypeError('fetch failed') }
+        async callChatSync(): Promise<string> { other++; return '' }
+        async *callChat(): AsyncIterable<string> { other++; yield '' }
+      }
+      const assistant = new PersonalAssistant({ llmClient: new Unreachable() })
+      await expect(assistant.turn('summarise what you can do', { sessionId: 'unreachable' })).rejects.toThrow('fetch failed')
+      expect(other).toBe(0)
+      expect(await assistant.getTranscript('unreachable')).toEqual([])
     })
 
     it('asks a risk classification that timed out once more, so a one-off stall neither delays the turn for minutes nor forces an approval, and logs it (T1)', async () => {

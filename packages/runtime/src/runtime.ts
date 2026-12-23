@@ -18,6 +18,7 @@ import {
   Recorder,
   FlowResumeError,
   FlowInterruptedError,
+  FlowPausedError,
   canonical,
   framesInProgress,
   type FlowCheckpointing,
@@ -26,7 +27,9 @@ import {
   type InterruptedDecision,
   type InterruptedNode,
   type NodePhase,
+  type PausedBreakpoint,
 } from './checkpoint'
+import { validateResumePayload } from './executors/hitl-breakpoint'
 
 // As the exports: a step of a loop that never leaves is stopped.
 export const MAX_RUNS_OF_A_STEP = 25
@@ -82,7 +85,8 @@ export class FlowRuntime {
     // Inside a subgraph node: this run is part of the one that holds the node.
     if (context.run) return this._executeNested(flowSpec, triggerData, context, context.run)
 
-    const release = context.checkpoint ? claim(context.checkpoint) : undefined
+    if (context.breakpoints === 'suspend' && !context.checkpoint) throw new FlowResumeError('Suspending at breakpoints needs a context with a checkpoint')
+    const release = context.checkpoint ? await claim(context.checkpoint) : undefined
     try {
       if (context.checkpoint) this._checkDurable(flowSpec, context)
       const { spec, graph } = this._prepare(flowSpec, context)
@@ -103,23 +107,24 @@ export class FlowRuntime {
         : undefined
       return await this._drive({ spec, graph, context, recorder, prefix: '', runs: (root.runs ??= {}) }, root)
     } finally {
-      release?.()
+      await release?.()
     }
   }
 
   /**
    * Carries on the run stored under `context.checkpoint`, with the same flow and node versions it started with. Pending
    * approvals and breakpoints are asked again. A node that was interrupted while it may have been having its effects is
-   * not run again unless `interrupted` says so.
+   * not run again unless `interrupted` says so. `answers` answers breakpoints by path; one left unanswered is asked
+   * again. Which state the answer was given for is the caller's to check.
    */
   async resumeRun(
     flowSpec: unknown,
     context: ExecutionContext,
-    options: { interrupted?: Record<string, InterruptedDecision> } = {},
+    options: { interrupted?: Record<string, InterruptedDecision>; answers?: Record<string, unknown> } = {},
   ): Promise<FlowState> {
     const checkpoint = context.checkpoint
     if (!checkpoint) throw new FlowResumeError('resumeRun needs a context with a checkpoint')
-    const release = claim(checkpoint)
+    const release = await claim(checkpoint)
     try {
       this._checkDurable(flowSpec, context)
       const { spec, graph } = this._prepare(flowSpec, context)
@@ -133,13 +138,14 @@ export class FlowRuntime {
       }
       if (record.status === 'completed') return this._result(spec, root)
       if (record.budget) context.budget?.restore(record.budget)
-      this._decide(spec, root, context, options.interrupted ?? {})
+      this._decide(spec, root, context, options.interrupted ?? {}, options.answers ?? {})
       ;(context.harnessMeta as { process_concept_id: string | null }).process_concept_id = record.processConceptId
       record.status = 'running'
       delete record.error
+      delete record.paused
       return await this._drive({ spec, graph, context, recorder, prefix: '', runs: (root.runs ??= {}) }, root)
     } finally {
-      release()
+      await release()
     }
   }
 
@@ -264,7 +270,7 @@ export class FlowRuntime {
   }
 
   /** Throws unless the caller has decided about every interrupted node that is not safe to run again. */
-  private _decide(spec: RuntimeFlowSpec, root: Frame, context: ExecutionContext, decisions: Record<string, InterruptedDecision>): void {
+  private _decide(spec: RuntimeFlowSpec, root: Frame, context: ExecutionContext, decisions: Record<string, InterruptedDecision>, answers: Record<string, unknown>): void {
     const specAt = (prefix: string): unknown => {
       let current: unknown = spec
       for (const id of prefix.split('/').filter(Boolean)) {
@@ -274,8 +280,15 @@ export class FlowRuntime {
     }
     const undecided: InterruptedNode[] = []
     const used = new Set<string>()
+    const answered = new Set<string>()
     for (const { path, prefix, frame } of framesInProgress(root)) {
       const node = nodesOf(specAt(prefix)).find((n) => n.id === frame.next)
+      if (node?.type === 'hitl_breakpoint' && Object.prototype.hasOwnProperty.call(answers, path)) {
+        // refused here, before anything runs or is stored
+        validateResumePayload(answers[path], (node.resume_schema ?? {}) as object, path)
+        frame.answer = { payload: answers[path] }
+        answered.add(path)
+      }
       if (!node || !frame.at!.ran || this._rerunSafe(node, context)) continue
       const decision = decisions[path]
       if (!decision) undecided.push({ path, phase: frame.at!.phase, since: frame.at!.since })
@@ -286,6 +299,8 @@ export class FlowRuntime {
     }
     const stray = Object.keys(decisions).filter((path) => !used.has(path))
     if (stray.length) throw new FlowResumeError(`No node is waiting for a decision at "${stray.join('", "')}"`, stray[0])
+    const unasked = Object.keys(answers).filter((path) => !answered.has(path))
+    if (unasked.length) throw new FlowResumeError(`No breakpoint is waiting for an answer at "${unasked.join('", "')}"`, unasked[0])
     if (undecided.length) throw new FlowInterruptedError(undecided)
   }
 
@@ -305,6 +320,13 @@ export class FlowRuntime {
       return this._result(spec, root)
     } catch (error) {
       if (recorder) {
+        if (error instanceof FlowPausedError) {
+          recorder.record.status = 'paused'
+          recorder.record.paused = error.paused
+          // a resume must find the pause stored, so a failure to store it is the run's failure
+          await this._save(walk)
+          throw error
+        }
         recorder.record.status = 'failed'
         recorder.record.error = describeError(error)
         // the node stays marked as it was; a failure to store this must not hide the failure itself
@@ -500,6 +522,7 @@ export class FlowRuntime {
           continue
         }
         // Not retrying — emit error event and re-throw (wrapping if not already FlowExecutionError)
+        if (err instanceof FlowPausedError) throw err
         if (err instanceof FlowExecutionError) {
           context.eventBus.emit({ type: 'node:error', nodeId: node.id, error: err })
           throw err
@@ -539,6 +562,8 @@ export class FlowRuntime {
     if (context.signal.aborted) abortAll()
     context.signal.addEventListener?.('abort', abortAll)
 
+    // a branch that pauses leaves the others to go on to the join or to a pause of their own
+    const paused: PausedBreakpoint[] = []
     try {
       await Promise.all(
         branches.map(async (branch, idx) => {
@@ -554,6 +579,7 @@ export class FlowRuntime {
               })
             }
           } catch (err) {
+            if (err instanceof FlowPausedError) return void paused.push(...err.paused)
             // Abort all other branches when one fails
             for (let i = 0; i < branchControllers.length; i++) {
               if (i !== idx) branchControllers[i]!.abort()
@@ -565,6 +591,8 @@ export class FlowRuntime {
     } finally {
       context.signal.removeEventListener?.('abort', abortAll)
     }
+
+    if (paused.length) throw new FlowPausedError(paused)
 
     // All branches converge at the same join node
     return branches[0]!.next!
@@ -611,13 +639,26 @@ function changes(before: FlowFingerprint, now: FlowFingerprint): string[] {
   return out
 }
 
-// Two overlapping runs of one stored run in this process would both run the same nodes. Across processes the caller has
-// to see to it.
+// Two overlapping runs of one stored run would both run the same nodes. This process is guarded here; others by the
+// caller's `claim` port.
 const active = new WeakMap<object, Set<string>>()
-function claim({ store, runId }: FlowCheckpointing): () => void {
+async function claim({ store, runId, claim: port }: FlowCheckpointing): Promise<() => Promise<void>> {
   const runs = active.get(store) ?? new Set<string>()
   active.set(store, runs)
   if (runs.has(runId)) throw new FlowResumeError(`Run "${runId}" is already being run here`)
   runs.add(runId)
-  return () => runs.delete(runId)
+  try {
+    const release = port ? await port(runId) : undefined
+    if (release === null) throw new FlowResumeError(`Run "${runId}" is being run elsewhere`)
+    return async () => {
+      try {
+        await release?.()
+      } finally {
+        runs.delete(runId)
+      }
+    }
+  } catch (error) {
+    runs.delete(runId)
+    throw error
+  }
 }

@@ -218,7 +218,7 @@ export const modelParts = [
     description: 'Builds the model client for a chosen backend, and puts hedging and a spending cap around it.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['createModelClient', 'createModelServices'], types: ['ModelBackend', 'ModelBackendConfig', 'ModelClientPlatform', 'ModelServiceOptions'] },
+    implementation: { import: RUNTIME, exports: ['createModelClient', 'createModelServices', 'NO_KEY_MESSAGE'], types: ['ModelBackend', 'ModelBackendConfig', 'ModelClientPlatform', 'ModelServiceOptions'] },
     operations: [
       {
         export: 'createModelClient',
@@ -247,7 +247,7 @@ export const modelParts = [
     role: 'wiring',
     implementation: {
       import: RUNTIME,
-      exports: ['createCapMeter', 'createCappedClient', 'textModelOf', 'withCallType', 'callTypeByOpening', 'UnpricedModelError', 'SpendCapReachedError', 'createSpendMeter', 'withSpendCap', 'estimateInputTokens', 'withEstimatedInput'],
+      exports: ['createCapMeter', 'createCappedClient', 'textModelOf', 'withCallType', 'callTypeByOpening', 'UnpricedModelError', 'SpendCapReachedError', 'createSpendMeter', 'withSpendCap', 'estimateInputTokens', 'withEstimatedInput', 'readSpendCap'],
       types: ['CapMeter', 'CallType', 'UnpricedPolicy', 'SpendMeter', 'TextModelOptions'],
     },
     operations: [
@@ -266,6 +266,7 @@ export const modelParts = [
         returns: 'ILLMClient',
       },
       { export: 'textModelOf', description: 'A client as (system, user, options?) => text. `defaults` and each call\'s options may carry maxTokens, temperature and signal; only what is given is passed on.', input: obj(), code: [code('client', 'The client.', 'ILLMClient'), optional('defaults', 'Options for every call: maxTokens, temperature, signal.', 'TextModelOptions')], returns: 'TextModel' },
+      { export: 'readSpendCap', description: 'A cap as typed: empty is no limit, a positive amount is the cap, anything else is refused (`ok` false).', input: obj({ text: str }, ['text']), code: [], output: obj({ ok: bool, capUsd: num }, ['ok']) },
       { export: 'withCallType', description: 'Name every call made through the client.', input: obj({ callType: str }, ['callType']), code: [code('client', 'The client.', 'ILLMClient')], returns: 'ILLMClient' },
     ],
     ports: [

@@ -27,3 +27,12 @@ describe('SettingsPane: how Write has been used', () => {
     expect(screen.queryByLabelText('Your use of Write')).toBeNull()
   })
 })
+
+describe('SettingsPane publish settings', () => {
+  it('shows the reread-before-publishing switch only where there is a Publish button', () => {
+    const { rerender } = render(<SettingsPane {...base} />)
+    expect(screen.queryByRole('checkbox', { name: /Reread web sources before publishing/ })).toBeNull()
+    rerender(<SettingsPane {...base} showPublish />)
+    expect(screen.getByRole('checkbox', { name: /Reread web sources before publishing/ })).toBeInTheDocument()
+  })
+})

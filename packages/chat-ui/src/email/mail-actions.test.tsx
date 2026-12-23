@@ -1,0 +1,157 @@
+// The screen's actions against the invented mailbox (the fake provider): replying and writing behind the send approval, Archive, Delete and Undo,
+// reading, and the other controls that used to do nothing. Nothing here reaches a mail server.
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { createSampleMailbox, type SampleMailbox } from './sample-mode'
+import { SampleMailboxView } from './SampleMailboxView'
+
+afterEach(cleanup)
+
+async function open(change: (s: SampleMailbox) => void = () => undefined): Promise<SampleMailbox> {
+  window.matchMedia = ((q: string) => ({ matches: Number(/min-width: (\d+)px/.exec(q)?.[1] ?? Infinity) <= 1400, media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
+  const s = await createSampleMailbox()
+  change(s)
+  render(<SampleMailboxView sample={s} onConnect={() => undefined} />)
+  return s
+}
+
+const rows = (): HTMLElement[] => screen.getAllByRole('option').filter((o) => o.classList.contains('mlist__row'))
+const openRow = (i = 0): string => { const id = rows()[i]!.getAttribute('data-id')!; fireEvent.click(rows()[i]!); return id }
+const inFolder = async (s: SampleMailbox, kind: string): Promise<string[]> => (await s.loadFolder!(s.folders.find((f) => f.kind === kind)!.id)).map((m) => m.id)
+
+describe('acting on an open message', () => {
+  it('Delete moves it to Trash, never removes it, and Undo puts it back', async () => {
+    const s = await open()
+    const remove = vi.spyOn(s.provider, 'delete')
+    const id = openRow()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete (moves to Trash)' }))
+    expect(await screen.findByText(/Moved \d+ messages? to Trash\./)).toBeTruthy()
+    expect(await inFolder(s, 'trash')).toContain(id)
+    expect(remove).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(async () => expect(await inFolder(s, 'inbox')).toContain(id))
+    expect(await inFolder(s, 'trash')).not.toContain(id)
+  })
+
+  it('opening marks it read, and Mark unread takes that back', async () => {
+    const s = await open()
+    const unread = s.inbox.findIndex((m) => !m.flags.read)
+    expect(unread).toBeGreaterThanOrEqual(0)
+    const id = s.inbox[unread]!.id
+    fireEvent.click(rows().find((r) => r.getAttribute('data-id') === id)!)
+    await waitFor(async () => expect((await s.provider.getMessage(id)).flags.read).toBe(true))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark unread' }))
+    await waitFor(async () => expect((await s.provider.getMessage(id)).flags.read).toBe(false))
+  })
+
+  it('offers nothing an account cannot do', async () => {
+    await open((s) => { s.actions.abilities = () => ({ move: false, trash: false, saveDraft: false, send: false }) })
+    openRow()
+    expect(screen.queryByRole('toolbar', { name: 'Message actions' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Write a message' })).toBeNull()
+  })
+
+  it('an account that does not send saves to Drafts instead', async () => {
+    const s = await open((x) => { x.actions.abilities = () => ({ move: true, trash: true, saveDraft: true, send: false }) })
+    const send = vi.spyOn(s.provider, 'send')
+    openRow()
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+    fireEvent.change(screen.getByLabelText('Reply text'), { target: { value: 'Noted.' } })
+    expect(screen.queryByRole('button', { name: 'Review and send' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Drafts' }))
+    expect(await screen.findAllByText('Saved to Drafts.')).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('writing', () => {
+  it('a reply is sent only after the approval that shows recipients, subject and text, and the sample says nothing really went', async () => {
+    const s = await open()
+    const send = vi.spyOn(s.provider, 'send')
+    const id = openRow()
+    const from = (await s.provider.getMessage(id)).from.address
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+    fireEvent.change(screen.getByLabelText('Reply text'), { target: { value: 'I will send it on Thursday.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Review and send' }))
+    const approval = await screen.findByRole('alertdialog', { name: 'Approve send' })
+    for (const shown of [from, 'Re: ', 'I will send it on Thursday.', 'nothing is really sent']) expect(approval.textContent).toContain(shown)
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(within(approval).getByRole('button', { name: 'Send' }))
+    expect(await screen.findAllByText('Sample mailbox: nothing was really sent.')).toBeTruthy()
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('a new message takes To and Subject, and a change after review closes the approval', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Write a message' }))
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'sam@example.org' } })
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Lunch' } })
+    fireEvent.change(screen.getByLabelText('Message text'), { target: { value: 'Friday?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Review and send' }))
+    const approval = await screen.findByRole('alertdialog', { name: 'Approve send' })
+    expect(approval.textContent).toContain('sam@example.org')
+    expect(approval.textContent).toContain('Lunch')
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Dinner' } })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+})
+
+describe('controls that did nothing', () => {
+  it('searching from To do shows the results', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /^To do/ }))
+    expect(screen.getByRole('region', { name: 'To do' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Search mail'), { target: { value: 'a' } })
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'To do' })).toBeNull())
+  })
+
+  it('Not urgent and the group dropdown move the item', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /^To do/ }))
+    const first = screen.getAllByRole('button', { name: /^Not urgent: / })[0]!
+    const item = first.closest('li')!.getAttribute('data-item')!
+    const groupOf = (): string | null => document.querySelector(`[data-item="${item}"]`)!.closest('section')!.getAttribute('data-group')
+    fireEvent.click(first)
+    expect(groupOf()).toBe('can_wait')
+    fireEvent.change(document.querySelector(`[data-item="${item}"] select`)!, { target: { value: 'schedule' } })
+    expect(groupOf()).toBe('schedule')
+  })
+
+  it('a message judged probably spam opens with a warning', async () => {
+    const s = await open()
+    const spam = s.spam.find((x) => s.inbox.some((m) => m.threadId === x.threadId))!
+    const m = s.inbox.find((x) => x.threadId === spam.threadId)!
+    fireEvent.change(screen.getByLabelText('Search mail'), { target: { value: m.subject } })
+    openRow()
+    expect(screen.getByLabelText('Message').textContent).toContain('Probably spam.')
+  })
+
+  it('selected rows can be archived', async () => {
+    const s = await open()
+    const id = rows()[0]!.getAttribute('data-id')!
+    fireEvent.click(rows()[0]!, { ctrlKey: true })
+    const bar = screen.getByText('1 selected').parentElement!
+    fireEvent.click(within(bar).getByRole('button', { name: 'Archive' }))
+    await waitFor(async () => expect(await inFolder(s, 'archive')).toContain(id))
+  })
+})
+
+describe('the chat', () => {
+  it('is told which message is open and what was said before, and Stop ends the question', async () => {
+    const asked: Array<Parameters<SampleMailbox['ask']>> = []
+    let finish: () => void = () => undefined
+    await open((s) => { s.ask = (...a) => { asked.push(a); return new Promise((r) => { finish = () => r({ reply: 'late answer', model: 'x' }) }) } })
+    const id = openRow()
+    expect(screen.getByText(/^About: /)).toBeTruthy()
+    const say = (text: string): void => { fireEvent.change(screen.getByLabelText('Ask Aielia'), { target: { value: text } }); fireEvent.click(screen.getByRole('button', { name: 'Send' })) }
+    say('summarise this')
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+    expect(asked[0]![1]!.signal!.aborted).toBe(true)
+    finish()
+    expect(await screen.findByText('Stopped.')).toBeTruthy()
+    say('and the one before?')
+    expect(asked[1]![1]!.open!.messageId).toBe(id)
+    expect(asked[1]![1]!.history!.map((h) => h.text)).toEqual(['summarise this', 'Stopped.'])
+    finish()
+  })
+})

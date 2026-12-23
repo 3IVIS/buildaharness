@@ -28,8 +28,9 @@ describe('first-run steps', () => {
 
   it('says plainly that sign-in is unavailable when the build has none, instead of a dead button', () => {
     render(<FirstRun state={{ account: false, connection: false }} onSaveConnection={vi.fn()} onSample={vi.fn()} />)
-    expect((screen.getByText('Connect Gmail') as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByRole('note').textContent).toMatch(/not available in this build/)
+    expect(screen.queryByText('Connect Gmail')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Your own mail needs the desktop app' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Get the desktop app' }).getAttribute('href')).toContain('/releases')
   })
 
   it('shows the AI step (OpenRouter first) once the mail account is connected', () => {

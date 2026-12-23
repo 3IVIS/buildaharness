@@ -29,6 +29,20 @@ overrides — `memoryAdapters`, `functions`, `retryConfig`, `agents`, etc. — f
 anything a flow needs. Subscribe to `context.eventBus` for `node:start`,
 `node:complete`, `node:error`, and token-stream events to drive a live UI.
 
+### Durable runs and breakpoints
+
+With `checkpoint: { store, runId }` a run is stored as it goes, and `resumeRun` carries it on in another process. A step
+that may have been having its effects when the process died is not run again unless the caller says so.
+
+- `breakpoints: 'suspend'`: a `hitl_breakpoint` stores the run as `paused` (with what is asked, under `paused`) and
+  `execute` throws `FlowPausedError`. Carry on with `resumeRun(spec, context, { answers: { [path]: payload } })`.
+  A breakpoint's `timeout_seconds` counts from when it was first reached. The default, `'wait'`, waits in the process
+  for `runtime.resume`.
+- `checkpoint.claim(runId)`: an optional port that takes the run across processes (a lock file, a database row) and
+  returns its release, or `null` when another holds it. Without it only one process is guarded.
+- Stop (`context.abortController.abort()`) takes effect between steps and in steps that honour the signal; a run time
+  limit is a `budget` with `timeMs`. A `trace` sink gets one record per node run.
+
 `@buildaharness/react`'s `useHarness()` hook wraps this class for React apps;
 use `FlowRuntime` directly for anything else (a CLI, a worker, a test harness).
 

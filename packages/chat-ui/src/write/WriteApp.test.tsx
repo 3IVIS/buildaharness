@@ -204,15 +204,16 @@ describe('header and article menu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open site menu' }))
     expect(screen.getAllByRole('link', { name: 'Privacy' }).every((a) => a.getAttribute('href') === 'https://myaielia.com/privacy.html')).toBe(true)
   })
-  it('has only Publish in the header; New, Rename, Export and Import are in the article menu', async () => {
+  it('has Export and Publish in the header; New, Rename and Import are in the article menu', async () => {
     const s = await services({}, MD)
     render(<WriteApp services={s} showPublish />)
     await waitForText()
     expect(screen.getByRole('button', { name: 'Publish' })).toBeInTheDocument()
-    for (const gone of ['New', 'Export', 'Import', 'Check article']) expect(screen.queryByRole('button', { name: gone })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument()
+    for (const gone of ['New', 'Import', 'Check article']) expect(screen.queryByRole('button', { name: gone })).toBeNull()
     await openMenu()
     const menu = screen.getByRole('listbox', { name: 'Articles' })
-    for (const item of [/New article/, /Rename this article/, /Export this article/, /Open or import a file/]) expect(within(menu).getByRole('button', { name: item })).toBeInTheDocument()
+    for (const item of [/New article/, /Rename this article/, /Open or import a file/]) expect(within(menu).getByRole('button', { name: item })).toBeInTheDocument()
   })
 
   it('does not read "0 unsourced" before any claims have been found, and counts them once they have', async () => {
@@ -253,15 +254,26 @@ describe('header and article menu', () => {
   })
 
   it('exports through the host\'s own save action when it has one, instead of a download link', async () => {
-    const saved: { name: string; text: string }[] = []
+    const saved: { name: string; data: string | Uint8Array }[] = []
     const base = await services({}, MD)
-    render(<WriteApp services={{ ...base, saveFile: async (name, text) => { saved.push({ name, text }) } }} />)
+    render(<WriteApp services={{ ...base, saveFile: async (name, data) => { saved.push({ name, data }) } }} />)
     await waitForText()
-    await openMenu()
-    await userEvent.click(screen.getByRole('button', { name: /Export this article/ }))
-    await waitFor(() => expect(saved).toHaveLength(1))
-    expect(saved[0].name).toMatch(/\.aielia-article\.json$/)
-    expect(JSON.parse(saved[0].text)).toBeTypeOf('object')
+    const save = async (format: RegExp): Promise<void> => {
+      const before = saved.length
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled())
+      await userEvent.click(screen.getByRole('button', { name: 'Export' }))
+      await userEvent.click(screen.getByRole('menuitem', { name: format }))
+      await waitFor(() => expect(saved).toHaveLength(before + 1))
+    }
+    await save(/Aielia backup/)
+    await save(/Markdown/)
+    await save(/Word/)
+    await save(/Web page/)
+    expect(saved.map((x) => x.name.split('.').slice(1).join('.'))).toEqual(['aielia-article.json', 'md', 'docx', 'html'])
+    expect(JSON.parse(saved[0].data as string)).toBeTypeOf('object')
+    expect(saved[1].data).toContain('# Post')
+    expect((saved[2].data as Uint8Array)[0]).toBe(0x50)
+    expect(saved[3].data).toContain('<h1>Post</h1>')
   })
 
   it('switches between articles from the menu', async () => {

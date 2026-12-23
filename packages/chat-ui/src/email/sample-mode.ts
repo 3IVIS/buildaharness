@@ -1,5 +1,6 @@
 import { createSampleMode, type ILLMClient } from '@buildaharness/runtime'
-import { FakeEmailProvider, OfflineEmailSession, createMailboxEmailApp, type MailboxEmailApp, type EmailProvider, generateSyntheticMailbox, type Folder, type Message, type ScoredTodo } from '@buildaharness/aielia'
+import { createMailboxActions, type MailboxActions, type MailChatContext } from '@buildaharness/runtime/mail'
+import { FakeEmailProvider, InMemoryEmailCache, OfflineEmailSession, createMailboxEmailApp, type MailboxEmailApp, type EmailProvider, generateSyntheticMailbox, type Folder, type Message, type ScoredTodo } from '@buildaharness/aielia'
 
 /** The backend name of the sample: what a failed step reads to say "this is a sample" rather than "check your key". */
 export const SAMPLE_BACKEND = 'sample'
@@ -34,10 +35,14 @@ export interface SampleMailbox {
    * confirmed filing moves only on a live mailbox with a model (`describe()` says which). Nothing here sends mail.
    */
   app: MailboxEmailApp
+  /** What the person does from the screen (archive, trash, mark read, undo), and what each account allows. */
+  actions: MailboxActions
+  /** Set only for the invented mailbox: nothing is ever really sent from it, and the screen says so. */
+  sample?: boolean
   /** Whether confirmed moves may be made now (the account's move switch, and a way to carry them out). */
   canMove?: () => boolean
   /** A chat message is answered at once with the sample message; nothing is recorded. */
-  ask: (text: string) => Promise<{ reply: string; model: string }>
+  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string }>
 }
 
 /**
@@ -60,5 +65,11 @@ export async function createSampleMailbox(): Promise<SampleMailbox> {
   const inboxFolder = folders.find((f) => f.kind === 'inbox')
   const page = inboxFolder ? await provider.listMessages(inboxFolder.id, { limit: 200 }) : { items: [] as Message[] }
   const inbox = [...page.items].sort((a, b) => b.date.localeCompare(a.date))
-  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, app: createMailboxEmailApp({ provider }), ask: async () => mode.answer() }
+  // The screen reads folders from a cache, as a connected mailbox does, so what is archived or deleted here shows where it went.
+  const cache = new InMemoryEmailCache()
+  await cache.upsertFolders(folders)
+  for (const f of folders) await cache.upsertMessages((await provider.listMessages(f.id, { limit: 500 })).items)
+  const loadFolder = async (folderId: string): Promise<Message[]> => (await cache.queryMessages({ folderId }, { offset: 0, limit: 500 })).items
+  const actions = createMailboxActions({ parts: [{ provider, cache }], switches: () => ({ move: true, send: true }) })
+  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, loadFolder, actions, sample: true, app: createMailboxEmailApp({ provider }), ask: async () => mode.answer() }
 }

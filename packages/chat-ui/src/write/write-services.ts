@@ -81,7 +81,7 @@ export interface WriteServices {
   /** Saves the GitHub token. Present only where Write keeps the token itself (a host with no connection screen of its own for it). */
   setGithubToken?: (token: string | undefined) => Promise<void>
   /** Saves a file the writer asked for (an export). Absent where a download link does the job (a browser tab). */
-  saveFile?: (name: string, text: string) => Promise<void>
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
   /** How Write has been used here: one small record per background job, kept only in this browser or app. */
   activity: ActivityLog
   /** Dollars and calls so far for each kind of call, biggest first. */
@@ -112,7 +112,7 @@ export async function assembleWriteServices(parts: {
   keepGithubToken?: boolean
   hostName?: 'browser' | 'app'
   githubFetch?: typeof fetch
-  saveFile?: (name: string, text: string) => Promise<void>
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
 }): Promise<WriteServices> {
   const { store } = parts
   const backend = parts.backend ?? 'anthropic'
@@ -221,7 +221,7 @@ export interface WritePlatform {
   /** The host's own way to make a network call to GitHub. Absent: the page's own fetch. */
   githubFetch?: typeof fetch
   /** Saves a file the writer asked for. Absent where a download link does the job. */
-  saveFile?: (name: string, text: string) => Promise<void>
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
 }
 
 /** Write on any host: the connection (model and key) and what the host can do. */

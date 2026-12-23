@@ -1,0 +1,92 @@
+name: Deploy Aielia Plan to /plan
+
+# Builds the Aielia Plan page (packages/chat-ui, vite.plan.config.ts) and publishes it to the myaielia repo under
+# /plan/, which GitHub Pages serves at https://myaielia.com/plan. Bring-your-own-key, like /chat: the visitor's key stays in
+# their browser, and with no key the page opens a sample plan. MANUAL ONLY (workflow_dispatch): merging code never
+# publishes the page by itself. Run it from the Actions tab when the page is ready to be public.
+#
+# Needs secrets.MYAIELIA_DEPLOY_KEY, the same write-enabled deploy key deploy-chat-ui.yml uses.
+# To offer "Plan" in the drop-down of the other pages, set the repository variable PLAN_APP_URL to /plan/ after the first
+# run here, then run their deploys again (deploy-email.yml needs the full URL, PLAN_APP_FULL_URL).
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-plan
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    name: Build and publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout buildaharness
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Build workspace deps
+        run: |
+          npm run build --workspace=packages/harness
+          npm run build --workspace=packages/runtime
+          npm run build --workspace=packages/aielia
+
+      - name: Build the Plan page
+        env:
+          CHAT_UI_BASE: /plan/
+          # Same default as deploy-chat-ui.yml: pages are read through the deployed proxy Worker without the visitor setting
+          # anything up (a visitor can still give their own address). No search key is baked in; each visitor brings theirs.
+          VITE_ASSISTANT_PROXY_URL: https://buildaharness-proxy.buildaharness.workers.dev
+          VITE_ASSISTANT_ENABLE_WEB: 'true'
+          VITE_ASSISTANT_WEB_BACKEND: proxy
+          # The drop-down in the page title goes to the other pages on the same site.
+          VITE_APP_URL_CHAT: /chat/
+          VITE_APP_URL_WRITE: /write/
+          VITE_APP_URL_EMAIL: /email/
+        run: npm run build:plan --workspace=packages/chat-ui
+
+      - name: Check deploy key is present
+        run: |
+          if [ -z "${{ secrets.MYAIELIA_DEPLOY_KEY }}" ]; then
+            echo "❌  secrets.MYAIELIA_DEPLOY_KEY is not set — cannot push to 3IVIS/myaielia."
+            exit 1
+          fi
+
+      - name: Checkout myaielia
+        uses: actions/checkout@v4
+        with:
+          repository: 3IVIS/myaielia
+          ssh-key: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
+          path: pages
+
+      - name: Sync build into pages/plan
+        run: |
+          rm -rf pages/plan
+          mkdir -p pages/plan
+          cp -R packages/chat-ui/dist-plan/. pages/plan/
+
+      - name: Commit and push if changed
+        working-directory: pages
+        run: |
+          git config user.name  "buildaharness-ci"
+          git config user.email "ci@buildaharness.com"
+          git add plan
+          if git diff --cached --quiet; then
+            echo "No changes to /plan — nothing to deploy."
+            exit 0
+          fi
+          git commit -m "deploy: Aielia Plan build from ${GITHUB_SHA::7}"
+          for attempt in 1 2 3; do
+            if git push; then exit 0; fi
+            echo "push failed (attempt $attempt) — rebasing onto origin and retrying"
+            git pull --rebase origin main
+          done
+          echo "❌  Could not push after 3 attempts"
+          exit 1

@@ -39,3 +39,12 @@ describe('claim check', () => {
     expect(checkCurrency({ quote: 'c' }, check, [{ ...web, freshness: 'changed' }])).toBe('stale')
   })
 })
+
+describe('checkSupport quote', () => {
+  const input = { claim: 'c', context: 'c', sources: [{ id: 's', kind: 'web', passage: 'The limit is  40 items.' }] }
+  const run = (quote: string) => checkSupport(input, async () => ({ verdict: 'supported', reason: 'r', quote }))
+  it('keeps a quote that is in a passage word for word and drops any other', async () => {
+    expect(await run('The limit is 40 items.')).toMatchObject({ quote: 'The limit is 40 items.' })
+    expect(await run('The limit is 41 items.')).not.toHaveProperty('quote')
+  })
+})

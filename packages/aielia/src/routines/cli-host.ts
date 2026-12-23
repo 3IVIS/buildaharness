@@ -1,0 +1,83 @@
+// Node only: the routine runner of the command line, over files in `<dataDir>/routines`. The desktop app must use the same
+// folders, so that both see the same routines and only one runs them at a time.
+import { readFile, writeFile } from 'node:fs/promises'
+import { resolve as resolvePath } from 'node:path'
+import { nodeFsBackend, nodeProcessAlive, nodeResolver } from '@buildaharness/app-node'
+import { runTickLoop } from '@buildaharness/runtime'
+import type { ILLMClient, LockFiles } from '@buildaharness/runtime'
+import { createTransportProvider } from '@buildaharness/runtime/mail'
+import { braveSearch } from '@buildaharness/runtime/web'
+import type { AssistantConfig } from '../config.js'
+import type { SendEmail } from '../email.js'
+import { routineRunLine, type RoutinesCommandPorts } from './command.js'
+import { createRoutineRunner } from './runner.js'
+import { createRoutineFiles } from './files.js'
+
+export interface CliRoutinesOptions {
+  dataDir: string
+  config: AssistantConfig
+  /** Absent where no model can be reached. Given no tools. */
+  client?: ILLMClient
+  /** Absent where email is not set up. */
+  sendEmail?: SendEmail
+  log: (line: string) => void
+  now?: () => number
+}
+
+export type CliRoutines = RoutinesCommandPorts
+
+export function createCliRoutines({ dataDir, config, client, sendEmail, log, now }: CliRoutinesOptions): CliRoutines {
+  const dir = `${dataDir}/routines`
+  const files = nodeFsBackend({ privateRoots: [dataDir] }) as LockFiles
+  const { store, lock, flows, state, saveNote } = createRoutineFiles({ files, dir, owner: { pid: process.pid }, isAlive: nodeProcessAlive, ...(now && { now }) })
+  const braveKey = config.braveApiKey
+  const runner = createRoutineRunner({
+    store,
+    lock,
+    flows,
+    state,
+    ...(now && { now }),
+    ...(client && { model: { client, pricing: { backend: config.llmBackend, model: config.model } } }),
+    switchedOff: (routine, reason) => log(`"${routine.name}" was ${reason}.`),
+    steps: {
+      web: { resolve: nodeResolver() },
+      ...(config.enableWeb && braveKey && { search: (query: string) => braveSearch(query, braveKey) }),
+      notify: async ({ message, text }) => log(text ? `[routine] ${message}\n${text}` : `[routine] ${message}`),
+      saveNote: async (note) => log(`[routine] note saved: ${await saveNote(note)}`),
+      mailSend: {
+        provider: createTransportProvider(async (message) => {
+          if (!sendEmail) throw new Error('sending email is not set up')
+          return sendEmail(message)
+        }),
+      },
+    },
+  })
+  return {
+    runner,
+    store,
+    canSend: sendEmail !== undefined,
+    readFile: (path) => readFile(resolvePath(path), 'utf8'),
+    writeFile: (path, text) => writeFile(resolvePath(path), text, 'utf8'),
+  }
+}
+
+/** Ticks until `signal` is aborted. A tick that fails is reported and tried again at the next one. */
+export async function runRoutinesDaemon(
+  { runner, store }: Pick<CliRoutines, 'runner' | 'store'>,
+  options: { signal: AbortSignal; log: (line: string) => void; everyMs?: number },
+): Promise<void> {
+  const { signal, log, everyMs } = options
+  log('Running routines. Press Ctrl+C to stop.')
+  await runTickLoop(() => runner.tick(), {
+    signal,
+    everyMs,
+    onResult: async (result) => {
+      for (const run of result.runs) {
+        const routine = await store.get(run.routineId)
+        log(routineRunLine(run, routine.status === 'ok' ? routine.value.name : run.routineId))
+      }
+      for (const error of result.errors) log(`routine ${error.itemId}: ${error.reason}`)
+    },
+    onError: (error) => log(`routines: ${error instanceof Error ? error.message : String(error)}`),
+  })
+}

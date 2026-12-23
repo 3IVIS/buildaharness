@@ -18,24 +18,30 @@ export interface SampleMode {
   answer(): { reply: string; model: string }
 }
 
+/**
+ * A model client for where there is no model (sample mode, no key yet): every call fails with `message`, which a chat shows as it is.
+ * `callChat` is a generator like a real client's, so a caller that streams gets the message too and not a type error.
+ */
+export function createRefusingClient(message: string): ILLMClient {
+  const refuse = (): never => {
+    throw new Error(message)
+  }
+  return {
+    async *callChat() {
+      refuse()
+    },
+    callChatSync: async () => refuse(),
+    callChatStructured: async () => refuse(),
+  }
+}
+
 export function createSampleMode(options: { backend: string; message: string }): SampleMode {
   const { backend, message } = options
   return {
     backend,
     message,
     isSample: (name) => name === backend,
-    llm() {
-      const refuse = (): never => {
-        throw new Error(message)
-      }
-      return {
-        async *callChat() {
-          refuse()
-        },
-        callChatSync: async () => refuse(),
-        callChatStructured: async () => refuse(),
-      }
-    },
+    llm: () => createRefusingClient(message),
     answer: () => ({ reply: `${message}.`, model: backend }),
   }
 }

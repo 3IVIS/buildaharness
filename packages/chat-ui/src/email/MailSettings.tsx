@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { REVIEW_WINDOWS, reviewWindowLabel, type DisconnectResult, type MailPermissions, type MailPrivacy, type ReviewWindow } from '@buildaharness/aielia'
 
-export interface SettingsAccount { id: string; address: string; provider: string; privacy: MailPrivacy; /** How far back Aielia syncs and reviews; absent when the host does not offer the choice. */ reviewWindow?: ReviewWindow }
+export interface SettingsAccount { id: string; address: string; provider: string; privacy: MailPrivacy; /** How far back Aielia syncs and reviews; absent when the host does not offer the choice. */ reviewWindow?: ReviewWindow; /** A short line next to the window choice: that the mailbox is reloading, or that it is done. Cleared by the host. */ windowStatus?: string }
 
 interface Props {
   accounts: SettingsAccount[]
@@ -39,6 +39,7 @@ export function MailSettings(p: Props): React.JSX.Element {
               <select aria-label={`Review window for ${a.address}`} value={String(a.reviewWindow)} onChange={(e) => p.onReviewWindow?.(a.id, e.target.value === 'all' ? 'all' : (Number(e.target.value) as ReviewWindow))}>
                 {REVIEW_WINDOWS.map((w) => <option key={String(w)} value={String(w)}>{reviewWindowLabel(w)}</option>)}
               </select>
+              {a.windowStatus && <span className="email-settings__status" role="status"> {a.windowStatus}</span>}
             </label>
           )}
           {(a.reviewWindow === 365 || a.reviewWindow === 'all') && <p className="email-settings__note">A long window means more mail to download and review. Aielia shows an estimate before each catch-up.</p>}

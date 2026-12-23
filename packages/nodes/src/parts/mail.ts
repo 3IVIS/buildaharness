@@ -65,13 +65,13 @@ export const mailParts = [
   }),
   part({
     id: 'parts.mail_change',
-    description: 'Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session.',
+    description: 'Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. For a screen, one object per open mailbox does what a person asks (archive, move to Trash, junk, mark read, undo) and says what each account allows: from a local mail program nothing is sent or deleted, and delete is always a move to Trash.',
     kind: 'code',
     role: 'step',
     implementation: {
       import: MAIL,
-      exports: ['previewChange', 'applyChange', 'undoAction', 'createMailDecisions', 'EmailActionLog', 'describeChange', 'pendingChangeKind', 'organiseApprovalKind', 'junkMoveApprovalKind', 'undoChangeKind', 'BULK_CEILING_PER_TURN'],
-      types: ['EmailChange', 'MessageState', 'MailAction', 'PreviewRow', 'BulkPreview', 'UndoResult', 'ActionContext', 'MailCachePort', 'MailDecisions'],
+      exports: ['previewChange', 'applyChange', 'undoAction', 'createMailDecisions', 'EmailActionLog', 'describeChange', 'pendingChangeKind', 'organiseApprovalKind', 'junkMoveApprovalKind', 'undoChangeKind', 'BULK_CEILING_PER_TURN', 'createMailboxActions', 'mailboxAbilities'],
+      types: ['EmailChange', 'MessageState', 'MailAction', 'PreviewRow', 'BulkPreview', 'UndoResult', 'ActionContext', 'MailCachePort', 'MailDecisions', 'MailboxActions', 'MailboxAbilities', 'MailboxVerb', 'MailboxChangeResult'],
     },
     operations: [
       {
@@ -83,7 +83,7 @@ export const mailParts = [
       },
       {
         export: 'applyChange',
-        description: 'Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused.',
+        description: 'Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused, unless the context says noCeiling (only a change the owner confirmed on a review screen).',
         input: obj({ change: obj({ type: str, folderId: str, add: bool, starred: bool, read: bool }, ['type']), messageIds: list(str), confirmed: bool }, ['change', 'messageIds']),
         code: [code('provider', 'As above.', 'EmailProvider')],
         returns: 'MailAction',
@@ -115,7 +115,7 @@ export const mailParts = [
     role: 'step',
     implementation: {
       import: MAIL,
-      exports: ['createSendCoordinator', 'SendCoordinator', 'sendKind', 'fingerprintMessage', 'parseAddressList', 'offThreadRecipients', 'checkOutgoingText', 'findGaps', 'createProviderSender', 'EmailSendError', 'formatSendApproval', 'MAYBE_SENT_WARNING'],
+      exports: ['createSendCoordinator', 'SendCoordinator', 'sendKind', 'fingerprintMessage', 'parseAddressList', 'offThreadRecipients', 'checkOutgoingText', 'findGaps', 'createProviderSender', 'createTransportProvider', 'EmailSendError', 'formatSendApproval', 'MAYBE_SENT_WARNING'],
       types: ['StagedMessage', 'StagedSend', 'SendOptions', 'SendStatus', 'OutgoingTextProblem'],
     },
     operations: [
@@ -257,7 +257,7 @@ export const mailParts = [
     description: 'The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or "not urgent" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model.',
     kind: 'code',
     role: 'step',
-    implementation: { import: MAIL, exports: ['buildTodoList', 'scoreTriage', 'groupFor', 'recordCorrection', 'sortTodo', 'groupTodo', 'TODO_GROUPS', 'TODO_GROUP_LABEL', 'replyItemId', 'waitingItemId'], types: ['TodoInputs', 'ScoredTodo', 'TodoCorrection', 'TodoGroup', 'Scores'] },
+    implementation: { import: MAIL, exports: ['buildTodoList', 'scoreTriage', 'groupFor', 'recordCorrection', 'applyTodoCorrections', 'sortTodo', 'groupTodo', 'TODO_GROUPS', 'TODO_GROUP_LABEL', 'replyItemId', 'waitingItemId'], types: ['TodoInputs', 'ScoredTodo', 'TodoCorrection', 'TodoGroup', 'Scores'] },
     operations: [{ export: 'buildTodoList', description: 'Build the list; deterministic for the same inputs.', input: obj({}), code: [code('inp', 'Triage records, threads, the owner\'s addresses, corrections, earlier items and the clock.', 'TodoInputs')], returns: 'ScoredTodo' }],
     ports: [],
     effects: effects('none', [], []),
@@ -470,7 +470,7 @@ export const mailParts = [
     ports: [port('o', 'WorkbenchOptions', 'The provider, an already-synced cache, the model function (text in, text out), and the two ports: the read-only tool runner and the reply drafter.', { required: true })],
     effects: effects('reversible', ['mail moves, only through a confirmed filing move, which is logged and can be undone'], ['the model behind the model function', 'the mail provider given']),
     approval: 'none',
-    failure: reports('A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; more than the ceiling is refused before anything moves.', [], []),
+    failure: reports('A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; a filing move the owner confirmed on the review screen is not held to the per-turn ceiling (a tool, rule or model change is).', [], []),
     limits: 'Counts cover the mail synced to the cache. The two moves are only for a caller that holds a person\'s approval: it is not a model tool.',
     docs: note('Mail contract'),
   }),

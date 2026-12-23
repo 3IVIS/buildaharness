@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { readSpendCap } from '@buildaharness/runtime'
 import { editedSecret, selectStored } from '../stored-secret'
 import { CLI_DEFAULT_LABEL, activityReport, summarizeActivity, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
 import { ModelPicker } from './ModelPicker'
@@ -27,9 +28,11 @@ interface Props {
   activity?: ActivityLog
   /** Changes when a job has ended, so the shown figures follow. */
   activityTick?: number
+  /** Whether the page has a Publish button; without one, the publish settings have nothing to act on and are not shown. */
+  showPublish?: boolean
 }
 
-export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoModel, onSave, connection, github, hostName = 'browser', onDeleteAll, busy, activity, activityTick }: Props): React.JSX.Element {
+export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoModel, onSave, connection, github, hostName = 'browser', onDeleteAll, busy, activity, activityTick, showPublish = false }: Props): React.JSX.Element {
   const [cap, setCap] = useState<string>('')
   const [ghToken, setGhToken] = useState<string>(github?.token ?? '')
   useEffect(() => setCap(perms?.spendCapUsd !== undefined ? String(perms.spendCapUsd) : ''), [perms])
@@ -51,7 +54,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
         </label>
       )}
       <label><input type="checkbox" checked={perms.captureChat} onChange={(e) => void save({ captureChat: e.target.checked })} /> Remember what I say in chat<Hint text="Reviewer comments, decisions and corrections you mention are kept with the article." /></label>
-      <label><input type="checkbox" checked={perms.recheckBeforePublish} onChange={(e) => void save({ recheckBeforePublish: e.target.checked })} /> Reread web sources before publishing<Hint text="Reads your web sources again before you publish and tells you which changed." /></label>
+      {showPublish && <label><input type="checkbox" checked={perms.recheckBeforePublish} onChange={(e) => void save({ recheckBeforePublish: e.target.checked })} /> Reread web sources before publishing<Hint text="Reads your web sources again before you publish and tells you which changed." /></label>}
       <label><input type="checkbox" checked={perms.autoCheck} onChange={(e) => void save({ autoCheck: e.target.checked })} /> Check by itself when I stop typing<Hint text="Looks for claims and checks what an edit affects after each pause. Uses your key." /></label>
       <label>Model for automatic checks
         <ModelPicker label="Model for the automatic checks" value={autoModel} suggestions={suggestions} onChange={onAutoModel} placeholder={CLI_DEFAULT_LABEL} />
@@ -65,7 +68,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       )}
       {autoModel === chatModel && <p className="write__warn">Same model as the chat<Hint text="A different, smaller model gives you a second opinion and costs less." /></p>}
       <label>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." />
-        <input aria-label="Spending cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={() => { const n = Number(cap); void save({ spendCapUsd: cap.trim() !== '' && Number.isFinite(n) && n > 0 ? n : undefined }) }} />
+        <input aria-label="Spending cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={() => { const read = readSpendCap(cap); void save({ spendCapUsd: read.ok ? read.capUsd : undefined }) }} />
       </label>
       <ProxyNotice bare />
       {onDeleteAll && (

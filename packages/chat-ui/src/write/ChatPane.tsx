@@ -1,3 +1,4 @@
+import { chatModeBox } from '@buildaharness/runtime'
 import { AdjustBar, type ChatAction } from './AdjustBar'
 import { ChatPane as SharedChatPane, type ChatLine as SharedChatLine } from '../shared-ui/ChatPane'
 
@@ -42,15 +43,13 @@ export function ChatPane({ mode, onMode, editLabel, canAct, onAdjust, onAction, 
       {...rest}
       emptyText="Talk to Aielia about the article, paste reviewer comments, or drop a file here to use it as a source."
       mode={{
+        ...chatModeBox(
+          { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest edits', change: editLabel },
+          { auto: MODE_HINT.auto, answer: MODE_HINT.answer, suggest: MODE_HINT.suggest, change: MODE_HINT.edit },
+          { change: 'edit' },
+        ),
         value: mode,
-        hints: MODE_HINT,
         onChange: (v) => onMode(v as ChatMode),
-        options: [
-          { value: 'auto', label: 'Auto (from your message)' },
-          { value: 'answer', label: 'Just answer' },
-          { value: 'suggest', label: 'Suggest edits' },
-          { value: 'edit', label: editLabel },
-        ],
       }}
       toolbar={<AdjustBar disabled={rest.busy || !canAct} checkLabel="Find the factual claims and check them against their sources" verifyLabel="Search the web for sources and verify the claims" repos={repos} onRepoVerify={onRepoVerify} onPickRepoFolder={onPickRepoFolder} onRemoveRepo={onRemoveRepo} onSend={onAdjust} onAction={onAction} />}
     />

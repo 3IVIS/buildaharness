@@ -45,6 +45,18 @@ describe('parts.mail_app', () => {
     expect(many.decision).toBeDefined()
     expect((await provider.listMessages('fld-projects', { limit: 100 })).items).toEqual([])
   })
+  it('a task whose every model call fails ends in an error that says so, not in an empty result', async () => {
+    const { provider, cache } = await open()
+    const wb = new MailWorkbench({ provider, cache, model: async () => { throw new Error('Failed to authenticate: login expired') }, now: NOW, ports: { readTools: { definitions: [], isTool: () => false, run: async () => ({ ok: true, text: '', citations: [] }) }, draft: async () => ({ ok: false, reason: 'none' }) } })
+    await wb.refresh()
+    const app = createMailboxEmailAppWith({ provider, workbench: wb }, runOrganise)
+    for (const [name, input] of [['filing', { days: 30 }], ['spam', { days: 30 }], ['catchUp', { window: 30 }]] as const) {
+      const out = await app.start(name as 'filing', input as never).done
+      expect(out.status, name).toBe('failed')
+      expect(JSON.stringify(out)).toMatch(/The AI did not answer/)
+      expect(JSON.stringify(out)).toMatch(/login expired/)
+    }
+  })
 })
 
 describe('parts.mail_rules_apply', () => {

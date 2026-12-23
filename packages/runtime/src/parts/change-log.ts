@@ -452,3 +452,39 @@ export function undoKind<S>(log: ChangeLog<S>): ActionKind<{ actionId: string },
     },
   }
 }
+
+export type WholeStepResult<S> =
+  | { status: 'done'; record: LogRecord<S> }
+  /** There is no action to undo or redo. */
+  | { status: 'nothing' }
+  /** An item changed since, so nothing was written. */
+  | { status: 'changed' }
+  | { status: 'failed'; reason?: string }
+
+/** Undoes the newest action, all of it or none: `undo` alone restores the items it can and leaves the rest. */
+export async function undoLatestWhole<S>(log: ChangeLog<S>): Promise<WholeStepResult<S>> {
+  const last = await log.latestUndoable()
+  if (!last) return { status: 'nothing' }
+  const check = await log.previewUndo(last.actionId)
+  if (check.refused || check.conflicts.length > 0) return { status: 'changed' }
+  const outcome = await log.undo(last.actionId)
+  if (outcome.refused || outcome.conflicts.length > 0) return { status: 'failed' }
+  return { status: 'done', record: last }
+}
+
+/**
+ * Makes an undone action again, as a new logged action with the same label. Only when every item is still as that action found it,
+ * compared as canonical JSON; otherwise nothing is written. Which actions can be redone, and in what order, is the caller's to keep.
+ */
+export async function redoRecorded<S>(log: ChangeLog<S>, record: LogRecord<S> | undefined): Promise<WholeStepResult<S>> {
+  if (!record) return { status: 'nothing' }
+  const preview = await log.preview(record.entries.map((e) => ({ id: e.id, next: () => e.after, ...(e.locator !== undefined && { locator: e.locator }) })))
+  const now = new Map(preview.rows.map((r) => [r.id, r.before]))
+  const same = (e: ChangeEntry<S>) => now.has(e.id) && canonicalJson(now.get(e.id) ?? null) === canonicalJson(e.before)
+  if (!record.entries.every(same)) return { status: 'changed' }
+  const result = await log.apply(preview, { label: record.label, confirmed: true })
+  if (result.status === 'applied') return { status: 'done', record: result.record }
+  if (result.status === 'failed') return { status: 'failed', reason: result.error }
+  if (result.status === 'partial') return { status: 'failed', reason: result.failed.map((f) => `${f.id}: ${f.reason}`).join('; ') }
+  return { status: 'failed' }
+}

@@ -8,6 +8,15 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+### Added — the app design file
+
+- `changes` (`noun`, `fields`, `operations`, `system`, `reading`): typed changes to records that a model proposes from a message, under chat
+  modes, applied all or none with preview and undo. Exports refuse it. FlowSpec is unchanged.
+- `scheduled_steps` (`noun`, `steps`, `max_failures?`, `keep_runs?`, `max_run_minutes?`): jobs of ordered steps made in the app and run on
+  a schedule. No step sends to a named target. Exports refuse it. FlowSpec is unchanged.
+- `work_plan` (`noun`, `system`, `reading`, `working_days?`, `holidays?`): a tree of items with dependencies and a schedule, with checked
+  undoable changes (also proposed by a model), Markdown import and export, and CSV export. Exports refuse it. FlowSpec is unchanged.
+
 ---
 
 ## [1.3.0] — 2026-12-10

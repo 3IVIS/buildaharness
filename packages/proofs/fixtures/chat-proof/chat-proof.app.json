@@ -603,7 +603,7 @@
       {
         "name": "/clear",
         "usage": "/clear (/new)",
-        "description": "Start a fresh conversation",
+        "description": "Delete this conversation and start a fresh one",
         "surfaces": "cli-only",
         "reason": "the apps use a UI control instead of a composer command (New chat)",
         "aliases": [

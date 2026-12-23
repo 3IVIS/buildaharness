@@ -47,6 +47,13 @@ const result = await askAndApply({
 - **`askChecked`:** the first two steps alone, `{ ok: true, answer } | { ok: false, reason }`, for a step that asks several times and applies once.
 - **Not covered:** what is written; that stays the app's `apply`, since it is bound to the app's own types.
 
+`askForChanges` is the form for a change made of typed operations. The answer's operations are checked by an operation batch
+(below); if it refuses them, or the answer has the wrong shape, the model is asked once more with the reasons. `mode: 'propose'`
+stops at the preview (apply it later with `applyProposal`); `mode: 'apply'` makes all the changes or none and returns a line made
+by `describe` from the applied operations, never from what the model said. When the answer holds questions, nothing is changed and
+they come back for `createAskClarification(...).stageAndRespond`. The revision is taken before the call, so an edit made while the
+model works gives `stale`. An aborted `signal` throws `TurnAbortedError`, as `askModel` does. A failed call is not repeated.
+
 ## Claim reconciliation
 
 `reconcileModelClaims({ markdown, sections, claims, modelClaims }, { editText, create, makeId? })` matches the claims a model found in a text with the stored ones: a sure match keeps its id (changed wording goes through `editText`, which resets what depended on the old wording); an unsure match keeps the claim and sets `needsRecheck`; a confirmed claim the model no longer finds is kept with `needsRecheck`; an unconfirmed one that is gone is dropped and reported in `removed`; the model never changes a confirmed claim's kind; a quote that is not in the text goes to `unanchored`; a quote overlapping one already taken is ignored; the section is the deepest one that holds the position. Result `{ claims, added, matched, flagged, removed, unanchored }`, claims in text order. Generic over the claim and section types (`StoredClaim`). `readModelClaims(raw, kinds, fallback)` reads the model's `{ claims: [{ quote, kind, matchesId, sure }] }` (undefined when it is not a list). `batchSections(sections, markdown, maxChars)` groups sections so one call stays within a size. `dropLinksToMissing(meta, type, liveIds)` takes out links that end at a record of that type that no longer exists. Pure; the question to the model is `askChecked`.
@@ -118,6 +125,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 - **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. Until then, and under `'allow'`, its calls are counted at the highest price in the table (never $0), so the cap still trips, early at worst; show `unpricedModels()`. The claude CLI is exempt.
 - **Not counted:** a client that reports no usage at all.
 - **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
+- **A typed cap:** `readSpendCap(text)` gives `{ ok: true, capUsd }` (empty: no limit) or `{ ok: false }` for anything that is not a positive amount.
 
 ## Settings store
 
@@ -166,6 +174,39 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **As an approved action:** `undoKind(log)`, payload `{actionId}`.
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
+
+`undoLatestWhole(log)` undoes the newest action only if every item of it can be restored. `redoRecorded(log, record)` makes an undone action again, as a new one with the same label, only if every item is still as that action found it. Both answer `done`, `nothing`, `changed` or `failed`. The order of redos, and dropping them after a new change, are the caller's.
+
+## Operation batch
+
+`createOperationBatch({ log, read, rules })` applies several typed operations to a collection **all or none**. `log` is a change log
+(above) over the same items, `read` returns all of them (with a revision, or one is hashed from them), and `rules.apply(draft, op)`
+returns the reason an operation cannot be applied; `rules.validate(draft)` checks the result.
+
+```ts
+const preview = await batch.preview(ops, { baseRevision })   // ready | stale | rejected (all reasons at once)
+const result = await batch.apply(preview, { label: 'Move two jars', confirmed: true })
+await batch.undo(result.record.actionId)                     // the whole batch, or nothing if an item changed since
+```
+
+A change made to any item between preview and apply makes the batch `stale`. If a write fails, what was written is undone. This is
+not a storage transaction: a process that ends mid write leaves a log record to undo by hand.
+
+`applyOperations(items, ops, rules)` runs the same rules on items in memory, all or none, for code that stores the result itself.
+
+## Chat modes
+
+`routeChatMode({ mode, read, outcomeOf })` says where one message goes under the modes Auto, Just answer, Suggest and Change: `apply`,
+`propose`, `draft`, `review` or `answer`. `read` (the app's model call, with its own prompt and intent values) runs in Auto only.
+
+```ts
+const route = await routeChatMode({ mode, read: () => readWish(message), outcomeOf: (r) => OUTCOME[r.wish] })   // null = stopped
+const box = chatModeBox({ auto: 'Decide for me', answer: 'Only talk', change: 'Change the bed' }, hints)
+```
+
+A forced mode makes no reading call, Just answer changes nothing, and a failed or unclear reading is `answer`. A `read` that returns
+`null` (the person stopped) routes nowhere, and a thrown stop passes through. `chatModeBox` gives a mode box its options from the
+app's wording; an app with its own stored value for a mode passes it (`{ change: 'edit' }`) and reads it back with `chatModeOf`.
 
 ## Documents of a folder
 
@@ -568,11 +609,15 @@ Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drop
 
 ## Source passages
 
-`fingerprintPassage` (white space does not count; the algorithm is part of stored data and must not change), `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink` (github.com blob links and raw.githubusercontent.com, with an `#L10-L20` fragment), `documentFormatForFile`, `sourceKindForFile`. `withPassage(source, text, now)` stores a newly read text (cut to the lines the source keeps) as current; `recheckPassage(source, result, now)` marks it current, changed (the stored passage stays) or unreachable; `acceptNewPassage` replaces the stored passage. `renderSources(sources, budget, ownKinds)` is the text for a model: each source cut to its share of the budget, every passage wrapped as untrusted except the `ownKinds` (default `say_so`), an address defanged. The app fetches and stores.
+`fingerprintPassage` (white space does not count; the algorithm is part of stored data and must not change), `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink` (github.com blob links and raw.githubusercontent.com, with an `#L10-L20` fragment), `documentFormatForFile`, `sourceKindForFile`. `withPassage(source, text, now)` stores a newly read text (cut to the lines the source keeps) as current; `recheckPassage(source, result, now)` marks it current, changed (the stored passage stays) or unreachable; `acceptNewPassage` replaces the stored passage. `passageExcerpt(passage, claim, quote)` is the part of a passage to show beside a claim (the check's quote if the passage holds it, `passageHasQuote`, else the piece sharing most of the claim's rarer words; it judges nothing). `renderSources(sources, budget, ownKinds)` is the text for a model: each source cut to its share of the budget, every passage wrapped as untrusted except the `ownKinds` (default `say_so`), an address defanged. The app fetches and stores.
+
+## Document export
+
+`exportDocument(format, markdown, { name, title, generator, aiGenerated })` gives `{ name, mime, data }` for `markdown`, `html` or `word` (.docx, zipped here without a library). `markdownToHtml`, `markdownToDocx` and `parseMarkdown` are the steps. HTML in the text is escaped; only web, mail and relative links are kept. Saving the file is the surface's.
 
 ## Claim check
 
-`checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
+`checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, plus a `quote` when the answer's quote is in a passage word for word; `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
 
 
 `effectiveClaimStatus(claim, sources)` is what a claim's source status may be shown as (a stored verdict counts only while `checkCurrency` says `current`). `claimReadiness(claims, sources)` is `{ unsourced, doubtful }`: factual claims with no source, and factual claims whose shown status is stale, not supported, contradicted, partly supported or never checked.
@@ -853,6 +898,9 @@ layoutFor(window.innerWidth)                  // 'phone' < 640 <= 'tablet' < 960
 layoutFromMedia((q) => window.matchMedia(q).matches)
 clampSide(dragPx, roomPx)                     // 260..640 by default
 readerPlacement('desktop', width, sideWidth, railPinned)   // 'beside' | 'below' | 'replace'
+sideRoom({ area, taken: [railPx, otherPx], keep: mainPx }) // what a dragged column may take
+pickSideTab({ tab, open }, id, { wide, fixed })            // the rail after a click
+sideTabOn({ tab, open }, id, fixed)                        // whether its button shows as on
 ```
 
 - **Numbers:** `DEFAULT_LAYOUT_METRICS`; every function takes a `LayoutMetrics` to change them. No media test reads as a phone.
@@ -1126,7 +1174,7 @@ What a page shows inside a text, as pieces of it. `sentenceMarks(markdown, items
 
 ## Turn context
 
-`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. The notes say what the text is and that it is data, not instructions.
+`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. `renderOutline(items, { label, children, budgetChars, moreNote? })` writes records as an indented outline wrapped as outside content, taking whole top levels first and counting what did not fit. A `TurnContextSource` is an app's own context for a turn (`captureContextSource` makes one from a capture port); `joinContextSources` joins several. `clipLine(text, max)` flattens typed text to one line, and `createTextBudget(budgetChars)` builds text in order of importance: `hold` keeps room for what must get in, `take(line, { release, heading })` accepts a line only when it fits beside that. The notes say what the text is and that it is data, not instructions.
 
 ## Undo requests
 
@@ -1458,6 +1506,8 @@ What the Write chat starts, over ports (the screen's setters and the article ser
 
 `createWriteConnection(options)` is the state under a writing page's model calls: `models` (`chat()`, `auto()`, `setChat`, `setAuto`, `suggestions`; a saved choice wins over the default and an empty one is ignored), `githubToken()` and `setGithubToken` (only when `keepGithubToken`: the writer's saved token wins over the host's), `permissions` (the cap in `spendCapUsd` applies at once), `llm` (every call through the cap, remembering the last error: `modelError()`, `clearModelError()`), `spend`, `spendByType()` and `reset()` (nothing spent, no cap, default models, the host's token). `onUsage` hears each counted call; `onChatModel` hears the chat model change. `unansweredReply({ modelError, reason, hint })` is the sentence for a turn that did not finish. `writeChatTurn(ports, message, articleId, live)` is one chat turn about the open article (Stopped for a cancelled turn, else the reply or why there was none) and `writeRecordTurn(ports, ...)` only the recording half, which a stop ends at once.
 
+Despite the name it serves any app with a chat model and a cheaper automatic one. `keys.githubToken` is needed only with `keepGithubToken`. Two apps over one settings store each give their own `keys.spend` (`{ total, byType }`), else they share one spend total. `spendByType()` stays empty unless `callTypes` is given (`{}` is enough for calls named with `withCallType`; `classify` and `cachedTypes` as in `createCappedClient`). With `parts.own_connection` (the app's own key in storage, turned into config keys) this is a whole second app's model connection; the neutral example is `write-connection.neutral.test.ts`.
+
 ## Terminal turn
 
 `echoChatTurn(log, line)` puts blank margins on both sides of an echoed chat line and begins the turn; a resolved approval or clarification answer does not go through it. `refreshStatusAndPlan(ports)` reads the status indicators again and, when the plan graph is open and has nodes, updates it.
@@ -1686,6 +1736,8 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 
 `drawLink`, `proposedLink`, `wouldCycle`, `nextLinkId`, `clampConfidence` (`link-graph.ts`) are typed links between the items of a record, generic over the app's link type. A link the person draws is origin `drawn` and a model can never change it; drawing one a model only proposed confirms it; an already existing one and, for the kind named `acyclic`, a circle are refused with the app's words. A link a model proposes gets its id, a confidence clamped to 0..1 and origin `proposed` in one place. The app builds its own link from the base with `make`.
 
+The same links can be the dependencies between the items of a tree (`work_tree`): the scope `{ kind, type }` says which links they are, and `from` comes before `to`. A link on a parent means all of its leaves (`leafDependencies` gives the pairs, each with its link id, where the app keeps a lag or a note). `checkDependency` refuses a new link on itself, to an unknown item, between an item and one above it, or closing a circle among the leaves, and returns the leaf ids of the circle and the links that make it; call it before `drawLink`, without `acyclic`, which only sees the links as written. `dependencyProblem` checks a whole tree with its links, so ask it about the items after a move, indent, outdent or import. `dependencyPredecessors` and `dependencySuccessors` give the direct neighbours as leaves, and `readyItems(items, links, scope, { finished, eligible? })` the leaves that can be started now; whether a dropped item still holds others back, or a start date is reached, is the app's rule.
+
 ## Impact resolution
 
 `applyImpact(meta, answer, changed, ports)`, `applySourceImpacts`, `linkedItemIds`, `openingOf` (`impact-resolution.ts`) are everything around the judgement of what else a change touches. The model's `affected` list flags items for review (ids it made up are skipped and reported, a changed item is never flagged itself, an item is flagged once, and a refusal of the app's rule is reported); its `newLinks` are added only when both ends exist and the link is new. A changed source's per-claim judgement marks a claim for a re-check and, when likely wrong, flags its section. The prompt and the record are the app's.
@@ -1697,6 +1749,8 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 ## Issue batches
 
 `issueCount`, `renderIssueLines`, `spanTouches`, `clipItemLabel`, `pickCheckTargets` (`issue-batches.ts`) work on what needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, and pick the next claims to check (factual ones no check backs yet, in text order, up to a limit, named ones even when backed). Which item is in which batch is the app's.
+
+A finding adds to an item of a batch: the item it is about, a kind, a severity, a reason, and optionally the operations that would fix it. Findings come from the app's code checks and from a model review: `readFindings` is the `read` of a [judge](#judge) for the latter (unknown items, kinds and severities are left out; one unreadable operation drops all of that finding's operations), and `gatherFindings` puts both together, most severe first, saying when the review failed. `createFindingDismissals(store)` remembers dismissals by item, kind, `about` and `basis`, not by the reason's wording; give `basis` a fingerprint of the item so a dismissal lapses when the item changes. `findingBatches` turns findings into batches for the functions above. Nothing here applies an operation: pass a finding's `ops` to an [operation batch](#operation-batch). A reason may hold text taken from the items; an app that says it to a model wraps it as outside content.
 
 ## Text source attach
 
@@ -1849,3 +1903,97 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 ## Tool server support
 
 `isLikelyEmailAddress(text)` and `switchFromEnv(env, names, whenUnset)` (first variable set wins; `1`, `true`, `on`, `yes` are on, any other value is off) are the small checks a stdio tool server needs without importing the rest of the runtime. `warnedText(text, detection)` puts the injection warning in front of flagged text; `wrapUntrusted` wraps it.
+
+## Work tree
+
+An ordered tree kept as a flat list (`work-tree.ts`), generic over the app's item type: each item has an `id`, an optional `parentId` (absent at the top) and an `order` among its siblings. `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem` and `removeTreeItem` return a new list with the affected siblings numbered 0, 1, 2 again, or a refusal code (`under_itself` for a move below itself); the input is never changed and an item that does not change is returned as is. Indent makes an item the last child of the sibling before it; outdent makes it the next sibling of its parent and leaves the later siblings where they are. Removing takes everything below and names the removed ids. `flattenTree`, `numberTree` ("1.2.3"), `treeChildren`, `treeAncestors` and `treeSubtree` read it. `rollUpTree(items, leaf, combine)` works a value out from the leaves up, so a parent's value is derived and never typed. The operations assume a tree; check a stored or imported list with `treeProblems` (repeated id, missing parent, circle) first.
+
+## Outline edit
+
+Editing a tree of items (`work_tree`) as an outline, with no screen (`outline-edit.ts`). `outlineRows(items, closed)` gives the rows that show, `outlineCommand(press, field)` what a key press in a row's title asks for (Enter add, Tab and Shift-Tab level, Alt-arrows move, arrows focus, Ctrl/Cmd-period open or close, Backspace on an empty title remove, undo and redo when the field has no unsaved typing). `outlineStep`, `outlineAfter` and `dropPlace` (with `dropZone` for the pointer) give the `TreePlace` for `moveTreeItem` or `addTreeItem`, or nothing when there is nothing to do. The screen, the focus and how to leave the field with Tab are the app's.
+
+## Tree exchange
+
+A tree of items in and out of text files (`tree-exchange.ts`). `readMarkdownList(text, { header, item, text })` reads a nested Markdown list: an optional `# heading` and `key: value` lines above it, items (with an optional `[ ]` box), and `key: value` lines indented under each item; any other indented line is kept under the `text` key. A line it cannot place is refused with its line number (`unreadable_line`, `bad_indent`), never skipped. `writeMarkdownList` writes what reads back (line breaks and backslashes in titles and values are escaped). `treeFromDepths` turns the depths into `work_tree` parents and orders, `freshIds` maps imported ids to ids nothing else uses, `writeCsv` writes RFC 4180 and puts an apostrophe before a text a spreadsheet would run as a formula, and `readJsonText` gives the line where a text stops being JSON. The keys, columns and words are the app's. It does not use `markdown_outline`, which is about headings and the section text under them.
+
+## Schedule
+
+`scheduleTree(items, links, scope, options)` (`schedule.ts`) works a timeline out from a tree of tasks (`work_tree`), its dependencies (`link_graph`) and a working calendar. It is computed each time, never stored. `options.task(item)` reads `duration` (working days, 0 is a milestone), `notBefore`, `due`, `actualStart`, `actualFinish`, `finished` and `dropped`; `options.lag(link)` gives the working days to wait (negative overlaps). Dates are `YYYY-MM-DD` strings with no time zone, and `today` is a parameter.
+
+- **Forward:** a task starts at the latest of the project start, each predecessor's finish plus lag, and its `notBefore` (a parent's holds for everything below). Actual dates win.
+- **Backward:** from the deadline, or the computed end without one, to latest dates and slack. Unfinished tasks with no slack are `critical`. A deadline later than the computed end leaves nothing critical.
+- A due date or deadline never moves a task; it only gives `lateBy` in working days. A finished task with no actual finish is not called late.
+- A leaf without a duration counts as 1 and is flagged `noEstimate`. A parent's dates, duration and flags come from its leaves; its own duration and actual dates are not read.
+- A dropped task (or one below a dropped parent) has no dates, but what came before it still comes before what came after.
+- A milestone is shown on the day the work before it ends, or on its own day when a date or the project start holds it.
+- Without `projectStart` only day numbers are given (the first working day is 1); dates and the deadline are not applied, except `notBefore` in `ready`, and `datesIgnored` says so.
+- `ready` lists the leaves that can be started today. A refusal is a code (`circle`, `ancestor`, `not_a_tree`, `bad_date`, `bad_duration`, `bad_lag`, `no_working_days`); the words are the app's.
+
+## Timeline layout
+
+`timeline-layout.ts`: where the bars, arrows, date marks and today and deadline lines of a timeline go, and what dragging a bar asks for. The x axis counts working days, numbered as `schedule` numbers them (`projectDays`), so days off take no room.
+
+- `timelineLayout({ rows, items, tasks, links, zoom, rowHeight, calendar?, today?, deadline? })`: `rows` are the ids that show, top to bottom; a link into a closed branch is drawn to the row standing for it. Without `calendar` there are day numbers only.
+- `timelineDrag(task, 'move' | 'resize', dx, dayWidth)`: a new start day, a new duration of at least one day, or nothing.
+
+The app draws, handles the pointer and words the dates.
+
+## Graph layout
+
+`graph-layout.ts`: where the boxes, summary frames and arrows of a dependency graph go, earlier work to the left. Each frame is laid out on its own, inner frames first, so boxes never overlap. The layered engine (dagre) is passed in, as for `plan_viewer`.
+
+- `graphLayout(engine, { items, links, closed?, sizes? })`: boxes in reading order (a frame before its children), one arrow per pair of shown boxes carrying the links it stands for, and the size of the picture. A closed parent is one box.
+- `graphBoxAt(boxes, x, y)`: the innermost box at a point.
+
+## Recurrence
+
+`recurrence.ts`: when something that repeats is due (not `schedule.ts`, which lays out a project timeline). A rule is by hand, once, every N hours, or daily / weekdays / weekly / monthly at a time in an IANA zone. Times are epoch milliseconds and the clock is a parameter.
+
+- `recurrenceWords(rule)`: the rule in English words, for showing to a person.
+- `recurrenceProblem(rule)`: why a rule cannot be used, or nothing. Check before using a stored or typed rule.
+- `nextOccurrence(rule, after, anchor?)`: the first time after `after`; `every N hours` counts from `anchor`.
+- `dueRun(rule, { since, now, missed?, graceMs? })`: `run`, `miss` or `wait`, the time concerned, `through` (store it and pass it as `since` next time) and `next`. However long the gap, at most one run. When a rule is switched on or edited, set `since` to that moment, so an earlier time today is not treated as missed.
+
+A time the clock jumps over runs at the next minute that exists; a time that happens twice runs at the first only. A monthly day past the end of a month means its last day. After a change of zone, the new zone's wall clock applies, so a day already run in the old zone can run again. The app words the rule and keeps `since`.
+
+## Scheduled runs
+
+`scheduled-runs.ts`: `createScheduledRuns(ports)` is the runner of a run store. `tick()` carries on unfinished runs and runs what is due (`dueRun`), once however many times passed; the time is written down before the run starts. One run per item, under a lock between processes; `runNow`, `approve`, `discard`, `setOn` (counts from now) and `pauseAll` (nothing is caught up afterwards). A run over the last 24 hours' cap is recorded as skipped, `capUsd` and `signal` are given to `advance` for the host to hold, and after three failed runs in a row the item is switched off, and `switchedOffReason` says so until a person switches it. It does not wake up by itself. `createStagedMemory(store, id)` holds writes until `commit`, so what a run records can count only if it succeeds.
+
+## Step run
+
+`step-run.ts`: one run of an ordered list of registered nodes, on `FlowRuntime` (not a second engine). `advanceStepRun(plan, runId, ports, options)` starts it or carries it on until it ends or waits, and returns the state and clipped per-step records. A step with `onlyIf` runs only when that earlier step answered `{ yes: true }`; a step with `targets` waits for `options.approve`, with the fingerprint of what was shown, unless `ports.allowed` says otherwise when the run reaches it. `editWaitingStep(plan, runId, store, shown, change)` replaces one input of the waiting step with a person's own correction and returns what now waits, under a new fingerprint. A change of revision stops the run. Whether a step may run again after a crash is its node's `rerunSafe`; one that acted on targets and was not confirmed is reported `maybeSent` and not repeated. Keep the ended record: the stored run may be deleted, and a deleted run id would start afresh.
+
+## Unattended allowance
+
+`unattended-allowance.ts`: a standing yes beside `approval`, for named targets at one revision. `grantAllowance`, `allowedTargets`, `allAllowed`, `carryAllowance` (a change that did not touch what was allowed). Pure.
+
+## Step references
+
+`step-refs.ts`: references between the steps of an ordered list. `stepRefProblems(steps, { refs, gives })` returns every reference that is unset, points at a step that does not exist or does not come earlier, or at one that does not give a wanted kind of output. It checks only; running and wording stay with the caller.
+
+## File lock
+
+`file-lock.ts`: `createFileLock({ files, dir, owner, isAlive })` gives a named lock between processes sharing a local folder, over a backend with `createTextFile` (exclusive creation; `nodeFsBackend` has it). It is refreshed while held and taken over when the holder is dead (`nodeProcessAlive`) or quiet for `staleMs`. `claim` is the port of a stored flow run. A holder that slept may have lost it: ask `held()` before an act that must not repeat.
+
+## Run store
+
+`run-store.ts`: `createRunStore` keeps definitions and the records of their runs over keyed record stores: files (`createKeyedRecordStore`) or a `MemoryAdapter` (`createAdapterRecordStore`, for IndexedDB and memory). `update` changes one item at a time; `saveRun` applies retention to ended runs; `exportItems`/`importItems` move items as one file, overwriting nothing, with `onImport` taking away what must not travel.
+
+## Code steps
+
+`code-steps.ts`: the steps of a stored run that code does, and `createFunctionNodes(map)`, which turns plain functions into the registered nodes (`NodeHost`) that `advanceStepRun` runs. `createCodeSteps(ports)` gives `fetchPage` (`fetchTextSafely`, one more try, an HTTP 4xx fails), `changedSince` (`{ yes }` against the last run's text; the first run says no; a fingerprint is kept in `ports.seen`, not the text), `webSearch`, `notify` and `saveNote`. Addresses, queries, messages and titles are read from the step's `config` only; an earlier step's output is only data. What was fetched or found is raw outside text. `changedSince` records what it saw when it runs, so a later step that fails does not make the next run report the same change again. `remember: false` compares without recording; `assumeChanged: true` (for a trial run) answers yes and says `assumed`, so the steps after the question can be seen.
+
+## Mail steps
+
+`../mail/mail-steps.ts` (import from `@buildaharness/runtime/mail`): the mail steps of a stored run, as registered nodes. `createReadMailStep({ source, privacy })` gives `{ text, count }` for a folder, sender and time window, behind the account's privacy settings (read switched off or an excluded folder fails the step; excluded senders are left out). `createSendMailStep({ provider })` sends the earlier draft (subject and body only) to `config.to` through `mail_send`; `config.dryRun` or `dryRun` sends nothing; a failure before anything left is a `NotAppliedError`, an unsure one `maybe_sent`. It does not ask: give the step `targets` in `step_run`, and show `mailStepPreview(waiting)`.
+
+## Model steps
+
+`model-steps.ts`: the steps of a stored run that a model does, as registered nodes. `createModelSteps({ client })` gives `askModel` (`config.task`: `summarise` gives `{ text }`; `extract` with `fields` gives `{ fields, text }`; `judge` gives `{ yes, text }`, which a later step's `onlyIf` can read) and `writeMessage` (`{ subject, body, text }`; it chooses no recipient). The model gets no tools, earlier outputs are wrapped as outside text, and a failed or wrongly shaped answer throws, so it never counts as yes. Pass a capped client. The default system prompts can be replaced.
+
+`createTransportProvider(deliver)` (in `mail/mail-send.ts`) is a sending provider over a plain transport (SMTP, a send API) with no mailbox: it holds drafts in memory, so the same send coordinator and send step work there. A failure of `deliver` counts as "may have been sent".
+
+## Guards and helpers for unattended runs
+
+`lastMomentRefusal` (`unattended-allowance.ts`) is asked just before an act that cannot be taken back: `taken_over`, `changed` (the revision moved) or `withdrawn` (a standing yes was taken back; not asked after the person's own yes). `runTickLoop` (`scheduled-runs.ts`) calls a runner's `tick` until aborted, never overlapping. `approvalCode` (`step-run.ts`) is the short code of a waiting step for a typed yes. `onlyGivenValues` (`operation-batch.ts`) wraps operation rules so a model cannot write an address or other value the person did not give. `recurrenceFields` and `ruleFromFields` (`recurrence.ts`) turn a rule into form text and back.

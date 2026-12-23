@@ -494,6 +494,7 @@ export async function classifyTurnIntent(
   context: TurnIntentContext,
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
+  onCallFailed?: (error: unknown) => void,
 ): Promise<TurnIntentClassification> {
   return classifyIntent<TurnIntentClassification>({
     client: llmClient,
@@ -502,6 +503,7 @@ export async function classifyTurnIntent(
     schema: turnIntentSchema,
     read: (parsed) => readTurnIntent(parsed, context),
     failSafe: failSafeClassification,
+    onCallFailed,
     model,
     onUsage,
   })

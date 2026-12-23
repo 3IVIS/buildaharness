@@ -22,7 +22,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.article_flow_ports`](#partsarticle_flow_ports) | code / wiring | The ports objects of the verification flows of an article service, built over its accessors: the repositories attached per article and the index kept per reader (one reader gives itself, several are searched as one), and the ports of the repository search, of recording one search result and of verifying one claim on the web, with the article id bound once. |
 | [`parts.article_judges`](#partsarticle_judges) | code / helper | The model-judged steps over an article record and the issue batches: proposing dependencies between sections (each checked for existence, self reference, duplicates and circles), proposing which claims a stored source bears on, judging which sections a change affects, judging whether a changed source matters to the claims that cite it, suggesting new ideas, and grouping everything that needs the writer into batches. Each model step builds the question from the record, asks once, checks the shape and applies every item with the record's own rules; the prompts and the record rules come in as parameters. |
 | [`parts.article_ops`](#partsarticle_ops) | code / helper | Operations that load a record by id, compute a change from it and (usually) save it, declared as a table and turned into methods: the loading, the saving and the order (load, compute, save only when the operation says so, give the result) are written once, and each entry says only what it computes. |
-| [`parts.ask_and_apply`](#partsask_and_apply) | model / step | Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. |
+| [`parts.ask_and_apply`](#partsask_and_apply) | model / step | Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. askForChanges asks for typed operations instead: an operation batch checks them, a refusal is sent back to the model once, then they are previewed or applied all or none, with a result line made from the applied operations; questions the model has are returned first, for the caller to stage. |
 | [`parts.ask_answers`](#partsask_answers) | code / helper | Answering structured questions (the ask-question mechanism): the in-progress answer of one question, the order of its options (recommended first, stable otherwise), how a draft becomes the answer that is sent (selected, selected with a note, or free text; nothing while unanswered), and how questions and answers read as text. Generic over the app's question and answer types. |
 | [`parts.ask_clarification`](#partsask_clarification) | code / wiring | Staged structured questions, resolved by id. The questions and what is needed to carry on are stored under one id; the answer must validate against exactly the staged questions (none or a bad one leaves the turn waiting, never coerced), is folded into the paused run through a one-shot channel, and the run resumes; a follow-up question raised while resuming is staged the same way. Only the session that staged a batch can resolve it. The answer can instead be handed to the ordinary turn and the paused run dropped. |
 | [`parts.ask_model`](#partsask_model) | model / step | Asks a model one structured question, reads the JSON tolerantly, checks its shape and returns a value. The caller says what happens with no usable answer. |
@@ -38,6 +38,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.chat_app_state`](#partschat_app_state) | code / helper | The state decisions of a chat screen: the live turn as a reducer (start, progress, token, tool step, end), which entries an undo removes, how an approval or plan card is marked resolved, what a typed message does (ignore, ask for setup, steer a running turn, send), whether a saved setting waits for the running turn, what a declined request does, what to release when a turn ends, the entry a finished turn leaves (reply, stop marker, cards, escalation), the usage total and the order of the health checks. |
 | [`parts.chat_edit_flow`](#partschat_edit_flow) | model / wiring | The skeleton of a chat edit: the present text is saved as a version first, the model is asked (the listener hears asking), the answer is dropped when the person stopped the run, a failed answer ends with the app's failed result, else it is applied (applying, with a short note). |
 | [`parts.chat_history`](#partschat_history) | code / wiring | The conversation so far as the earlier messages of a model call that changes a document, so an instruction like "add the rest of those" can be followed: the newest turns, each clipped, runs by one side joined, the oldest dropped to fit, starting with the person and ending with the assistant. Put before the document so what stays the same from one request to the next stays at the start. |
+| [`parts.chat_mode`](#partschat_mode) | code / step | The chat modes Auto, Just answer, Suggest and Change, and where a message goes under each: apply, propose, draft, review or answer. In Auto the app's own reading of the message decides; a forced mode makes no reading call, and anything failed or unclear is an answer, which changes nothing. Also the options of a mode box, from the app's wording. |
 | [`parts.chat_session_actions`](#partschat_session_actions) | code / helper | The header and panel actions of a chat screen around the assistant, over ports: undo the last exchange (the notice clears itself after five seconds; the lines that go are the screen's), clear the conversation and reset what was derived from it, export the transcript when it has something in it, delete everything the browser keeps after a yes, open a panel as loading and then with data, and run one memory-panel action with a busy flag and a reload; what Send does with the composer's text (a command the screen answers, the setup prompt, a steering message while a turn runs, or a turn); and what a declined approval does (resume a staged action, or record the decline now or when the running turn ends). None does anything while the assistant is still starting. |
 | [`parts.chat_staged_actions`](#partschat_staged_actions) | code / helper | Actions a model proposes (write a file, run a command, send an email, undo) kept as files in Chat's record format until the person says yes in the conversation, then applied by id through the shared approve: stage, load, discard, sweep the abandoned (older than 24 hours), and apply, which leaves the record in place when the work throws and refuses an unknown id, another kind, an overlapping apply or a payload edited since staging. New records are version 1 bytes or the version 2 superset while the app's switch says so; both are always read. |
 | [`parts.chat_staged_apply`](#partschat_staged_apply) | code / helper | Carries out one staged action after a yes: a write (path checked again, what was there recorded for undo, then written), a command (cwd checked, workspace snapshots before and after, an undo entry from the difference), an undo (restore and remove; never itself logged) and an email (the outgoing-text check repeated, then the injected transport). A failure to record the undo entry after the action landed is logged and never fails the action, so a second approval cannot repeat it. |
@@ -60,6 +61,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.cli_prompter`](#partscli_prompter) | code / wiring | Yes/no, free-text and choice prompts over a readline interface that fail closed: no answer means no. |
 | [`parts.cli_render`](#partscli_render) | code / wiring | Shows a runtime job and a staged approval in a terminal, and applies an approval only on a yes to the preview just shown. |
 | [`parts.cli_terminal`](#partscli_terminal) | code / helper | Makes untrusted text safe to show in a terminal or a page: control sequences removed, one line, indented block. |
+| [`parts.code_steps`](#partscode_steps) | code / step | The steps of a stored run that code does, as registered nodes: read a page, say whether a text changed since the last run, search the web, notify, keep a note; and plain functions as a node host. |
 | [`parts.command_handlers`](#partscommand_handlers) | code / wiring | The slash commands that change settings, decided as view data: `/config` (list, set with a pin and a check, reset after a confirmation that cannot leave settings which will not start), `/layers` (list, switch, reset, pin and cautions), and the typed request for `/memory`, `/model`, `/project` and the program's own arguments. A surface reads the line and draws the returned blocks. |
 | [`parts.command_outcome`](#partscommand_outcome) | code / helper | What a chat screen does with a typed slash command and with its first mount, over ports: /why and its siblings, /project, /email and /undo-action are answered on the screen from shared text and never sent to the model (each says whether the message was one, the first that takes it ends it; /plan asks for the goal graph only when no plan is drafted; /project shows its answer, then saves the choice; /undo-action lists or stages a revert for the ordinary approval card), and the mount sequence loads the saved settings, reads the host environment, shows a configuration problem or builds the assistant, brings the stored conversation and a saved plan back, stopping when the screen has gone. |
 | [`parts.command_table`](#partscommand_table) | code / wiring | The commands of an app in one table: name, usage, description, aliases, and whether each is on every surface (`both`) or on one (`<surface>-only`, with a reason). A surface's command list, its dispatch keys and the command a typed line runs come from the table, and a check finds repeated names, colliding aliases and missing reasons. |
@@ -68,6 +70,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.consent_gate`](#partsconsent_gate) | code / wiring | A gate that shows a notice until the user has accepted this version of it, records the accepted version through a store, and asks again for a new version. A session that cannot be asked (piped input, a browser tab) is never shown it. |
 | [`parts.design_menus`](#partsdesign_menus) | code / wiring | Menus of adjustments a person can ask for in a chat: categories holding aspects with options, offered as "Aspect: option" suggestions, a typed suggestion keeping its aspect (or its aspect with a value of the person's own) and any other words taken as the request, each turned into an ordinary chat message. The menu data and the wording of the message are the app's. |
 | [`parts.doctor`](#partsdoctor) | code / wiring | The doctor: a list of checks run in order over ports, each giving pass, warn or fail with a label and a reason, and the plain-text report. Ready checks: an HTTP health endpoint, a command that must run, a folder that must exist, a folder that must be writable. A check that throws becomes a failure. |
+| [`parts.document_export`](#partsdocument_export) | code / helper | A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it. |
 | [`parts.documents`](#partsdocuments) | code / step | The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read. |
 | [`parts.env_flags`](#partsenv_flags) | code / helper | Reads an on/off setting from an environment variable the way every AUDIT_* switch does: on unless switched off (0, false, off, no, disabled), or off unless switched on (1, true, on, yes, enabled). A typo keeps the default. |
 | [`parts.error_classes`](#partserror_classes) | code / helper | What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters. |
@@ -80,6 +83,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.file_app_stores`](#partsfile_app_stores) | code / wiring | The four on-disk stores a file-backed assistant keeps under one data folder, one sub-folder each (transcripts, experience, checkpoints, reminders). The folder names are the stored layout that existing installs read, so they are fixed in one place. The file backend is a port. |
 | [`parts.file_changes`](#partsfile_changes) | code / wiring | Text files as a change-log subject, and snapshots of a workspace to see what a command changed, what undoing it needs (nothing when the walk was truncated; otherwise what to restore and remove, with the paths it could not capture listed), and the revert plan of a flat undo-log entry. |
 | [`parts.file_consent_store`](#partsfile_consent_store) | code / wiring | A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, garbled or versionless file reads as none; the folder is made when missing. |
+| [`parts.file_lock`](#partsfile_lock) | code / wiring | A named lock between processes that share a folder: a lock file made exclusively, refreshed while held, and taken over when its holder is dead or has gone quiet. |
 | [`parts.file_move`](#partsfile_move) | code / step | Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it. |
 | [`parts.file_settings_store`](#partsfile_settings_store) | code / wiring | A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other. |
 | [`parts.fill_empty`](#partsfill_empty) | code / wiring | Drawing a first version of a sheet of settings from what a model read in a text: only the fields the person has not set are filled, the names filled are returned so they can be shown as drawn, and a sheet is drawn only when nothing is set yet and the text is long enough to describe. |
@@ -88,6 +92,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.git_exclude`](#partsgit_exclude) | code / wiring | Keeps an app's own folders out of a workspace's git repository. |
 | [`parts.goal_thread_record`](#partsgoal_thread_record) | code / helper | The record of a new goal thread for the goal tree to mint: the goal text as success criteria and rationale, no tasks, not executing, in the stored key order. An app whose thread has more required fields spreads it and adds them. |
 | [`parts.goal_tree`](#partsgoal_tree) | code / helper | Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; a classifier judges a message's scope and urgency in one model call (an unusable answer queues the message instead of switching tasks, and a correction to the task in flight is always immediate), and its answer is what the steering function takes; when a goal is done, or a turn ends, one model call proposes up to three next steps, each with a confidence that decides whether it is kept, asked about or only shown, built from a bounded summary of the earlier conversation, the steps taken and every other goal. Whether suggestions are on is the app's flag. |
+| [`parts.graph_layout`](#partsgraph_layout) | code / wiring | Where the boxes, parent frames and arrows of a dependency graph go, earlier work to the left, with closed parents as one box and no boxes overlapping. |
 | [`parts.grounded_sketch`](#partsgrounded_sketch) | code / step | One lightweight plan sketch for a request, as advice and never a commitment: an optional bounded read-only investigation becomes a grounding text, one model call makes the sketch, the listener hears that one was made, and the result (or the lack of one) becomes the app's reply. It stores no plan and stages nothing for approval. |
 | [`parts.harness_checks`](#partsharness_checks) | code / wiring | The semantic checks of one harness run, by name: a contradiction check, a change reviewer, a failure matcher, a criterion-coverage check, a constraint judge, a task-completion check, competing hypotheses with their judge, a reviewer revision, standing constraints and a token budget. Each check is one port, typed from the harness's own options, with one gate; a check whose gate is off is never read and leaves its key present with undefined, a group of keys exists only while its gate holds. Returns the entries by name for the options builder, so the app keeps the order of the keys. |
 | [`parts.harness_options`](#partsharness_options) | code / wiring | Puts the options of one harness run together. The harness takes one object with dozens of hooks and switches that an app wires from its own flags; the part holds how the object is built: a switch that is off leaves its key present with undefined (the harness reads that as not wired), a hook is built only when its condition holds, a group of keys exists only while its condition holds, entries apply in order, and the harness's layer reports and the supervisor's lines are forwarded as layer-activity events to the app's one event channel (a line cut to 200 characters). Typed over the options type the caller gives, so each key must be given what the harness expects. |
@@ -104,7 +109,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.input_editor`](#partsinput_editor) | code / helper | The state and key handling of a multi-line input box with history: one state value (draft, cursor, sent lines, recall position, the draft kept while recalling), and `applyKey` giving the next state and, when Enter sent the draft, the line to send. Enter after a backslash makes a newline; Up and Down move between wrapped rows first and recall earlier lines only at the first or last row; while a question is asked there is no recall and the answer is not kept. Typing, paste (line ends normalised) and dropping the draft when a question appears or goes away. |
 | [`parts.instruction_fragments`](#partsinstruction_fragments) | code / helper | Four size-capped slots of instruction text, one per phase (plan step, verification, failure recovery, tool use), loaded once at session start through the app's loader. A protected base paragraph follows every non-empty block and no fragment can remove it. With every slot empty the prompt is returned untouched, the same string. Judge and classifier prompts get no slot. |
 | [`parts.intent_classifier`](#partsintent_classifier) | code / step | Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. A design can also declare the other judgements of the answer as data (flags, choices, string lists, index lists, a name from a list, a task list, each with the conditions under which it counts) and the notes that tell the classifier what the session already holds (a plan is active, constraints in force, keys of stored facts); the part builds the schema, reads the answer by one set of rules and gives the careful answer on failure. |
-| [`parts.issue_batches`](#partsissue_batches) | code / wiring | What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). |
+| [`parts.issue_batches`](#partsissue_batches) | code / wiring | What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). Findings: what code checks and a model review say about an item, with a severity, a reason, optional operations that would fix it and a remembered dismissal. |
 | [`parts.job`](#partsjob) | code / wiring | Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended. |
 | [`parts.json_config_store`](#partsjson_config_store) | code / wiring | Settings kept in one JSON file: merged on save, written whole and owner-only. |
 | [`parts.jsonl_log`](#partsjsonl_log) | code / helper | An append-only log of events, one JSON object per line (`at`, `sessionId`, `kind`, `content`), in a file only its owner can read. The content is not scrubbed, so a caller turns it on deliberately. The folder is made and a file left by an older version is restricted on the first write. A logging problem is given to the app's error hook and never reaches what is being logged. |
@@ -117,14 +122,14 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.layer_policy`](#partslayer_policy) | code / wiring | Routes the harness's optional layers through its layer policy: the five semantic escalations, the opt-in layers and the model's injection check. An explicit environment value for a layer always wins, then the policy's decision (adaptive mode only), then the default (on). A plan only restricts: it never switches a layer on, and the injection check can be skipped only on a proof that no untrusted content or no tool-capable next step exists. Any error gives the static behaviour. |
 | [`parts.layer_switches`](#partslayer_switches) | code / helper | The user-facing on/off surface for a set of reasoning layers (or checks), over rows of data with one environment flag each: the saved choices are written into the environment the layers already read, an operator's own value wins and shows as pinned, a layer without a flag is locked, a follower is on exactly when its leader is, and a layer whose requirement is off is reported, not changed. Also the change of one choice (refusing an unknown, locked or following id), the cleaning of a saved value and the grouped listing. |
 | [`parts.layer_telemetry`](#partslayer_telemetry) | code / helper | Writes the outcome row of a reasoning layer (enums, counts, ids and costs only, built by the harness) to the local experience store under a key. Observational: no row, an unavailable store or a store that throws changes nothing. |
-| [`parts.link_graph`](#partslink_graph) | code / wiring | Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. |
+| [`parts.link_graph`](#partslink_graph) | code / wiring | Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now. |
 | [`parts.list_view`](#partslist_view) | code / helper | A list a screen draws, over any item type: rows with group headers, the window of rows to draw for a scroll position, the scroll that keeps a row in view, keyboard movement that skips headers, and the keys of a shift-selected range. |
 | [`parts.log_redaction`](#partslog_redaction) | code / helper | Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group). |
 | [`parts.loop_notes`](#partsloop_notes) | code / helper | The wording of the notes put in front of the model during a tool turn (a pre-check conflict, a failed attempt, a message the user sent mid-turn, investigation findings) as a table of headers, and the one rule that lays the items under a header. |
 | [`parts.loop_pause`](#partsloop_pause) | code / wiring | What a tool loop that stopped becomes, and how a loop resumed after an approval hands a further pause back: a staged action waits for approval, or is applied at once under the skip switch or for the running step of a trust-approved plan (never for a batch confirmation), or the loop gave up and the turn escalates; a pause reached while resuming is read under a high-risk classification and its user message was already recorded. |
 | [`parts.mail_accounts`](#partsmail_accounts) | code / step | The list of connected mail accounts kept in a settings store (one record per account: route, address, privacy switches, permissions, review window), with a refusal to store anything secret, and the one sign-in state machine every route shares. Also what the Email screens keep about accounts (the accounts chosen from the computer's own mail program, their privacy defaults, the review window of each) and the connect-and-settings app over it (`createMailAccountsApp`: accounts, sign in, reopen, privacy, window, switches, disconnect, delete everything, as one list of named actions); the surface gives the settings store and the platform that reaches an IMAP account and keeps its password, and a sign-in never puts the password in a result. |
 | [`parts.mail_app`](#partsmail_app) | code / wiring | Email behind the shared app-to-screen interface: one list of action names and inputs (catch up, senders, filing, spam, rules, to-do, ask, draft, reply, locate, search, move filed mail, undo moves, organise, undo change) for screens, the command line and the offline sample. Moving and organising are approval kinds: an action only puts them up, and only the surface's resolve, called for a person, runs them; no action and no model tool holds resolve. Prompts and model answers are never events here. Without a workbench (no model) only search is there. |
-| [`parts.mail_change`](#partsmail_change) | code / step | Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. |
+| [`parts.mail_change`](#partsmail_change) | code / step | Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. For a screen, one object per open mailbox does what a person asks (archive, move to Trash, junk, mark read, undo) and says what each account allows: from a local mail program nothing is sent or deleted, and delete is always a move to Trash. |
 | [`parts.mail_command`](#partsmail_command) | code / step | The `/email <subcommand>` line for every surface: review, catchup, spam, todo, reply, file, rules, undo. It parses the line against the fixed subcommand list only (never against mail text), words the usage and the one-line summary of each, and says that no account is connected when none is. The surface runs the action through the shared mail code and shows what comes back. |
 | [`parts.mail_credentials`](#partsmail_credentials) | code / step | Sign-in for mail accounts: the OAuth authorisation-code flow with PKCE (consent address, state check, code exchange through a network port), token sources that keep a refresh or short-lived token in a secret store and renew it, single sign-on through an operating-system broker, and secret stores (in memory, session-only fallback, encrypted browser storage). Tokens and codes never appear in an error message. |
 | [`parts.mail_data`](#partsmail_data) | code / step | Data controls for mail: what may be done on its own, the spending cap, disconnecting one account (token, cache, settings, host extras; with the steps to revoke the grant at the provider) and deleting all mail data. |
@@ -143,6 +148,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.mail_rules_apply`](#partsmail_rules_apply) | code / step | Filing rules meeting mail. New mail meets the active rules through the organising path, so the policy gate, the per-turn ceiling and the action log all apply: one message is filed at once and logged (and recorded as filed by the rule, for the correction path), several become a preview a person confirms. A rule on mail already in the mailbox is only ever a preview. After filing, every message a rule filed is checked against the rule gate again; mail that no longer passes is a leak: the filing is undone when it still can be, the leak recorded and the rule paused. The organising call (and so the tool policy in front of it) is a port. |
 | [`parts.mail_send`](#partsmail_send) | code / step | Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's. |
 | [`parts.mail_source`](#partsmail_source) | code / wiring | The threads of a mailbox as items a judgement can read, behind the privacy gate: nothing is listed or returned while the account is not switched on for a model to read, or for a folder, sender or domain that is excluded. The read side of a mail provider carries nothing that changes mail. |
+| [`parts.mail_steps`](#partsmail_steps) | code / step | The mail steps of a stored run, as registered nodes: read a folder's messages behind the privacy settings, and send one drafted message to the recipients the step was written with, through the staged send. |
 | [`parts.mail_sync`](#partsmail_sync) | code / step | Incremental sync from a mail provider into a cache, resumable after an interruption, with a per-account review window (how far back to sync, with backfill when the window widens). The sync token doubles as the resume marker. |
 | [`parts.mail_testkit`](#partsmail_testkit) | code / step | Test and demo material for mail code, not part of a shipped app: a seeded synthetic mailbox, an in-memory provider over it, a local-mail fixture source, fixture servers that speak the Gmail and Graph APIs (over a network port) and IMAP (over a transport), the conformance suites a provider or a mailbox cache must pass, and the labelled, hostile and question corpora with their baselines. |
 | [`parts.mail_todo`](#partsmail_todo) | code / step | The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or "not urgent" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model. |
@@ -157,11 +163,15 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.memory_panel_actions`](#partsmemory_panel_actions) | code / helper | The sequencing behind a memory panel and a diagnostics section: the reads that load together (status, summary, history, archive, proposals, digests, writers), what each panel action calls and the line it says (confirm, reject, forget, undo, restore, export, consolidate, switch saving or mode), and the diagnostics reads. Reached through a port, so any store with these methods works. |
 | [`parts.mode_flag`](#partsmode_flag) | code / helper | The readers of a mode-valued switch from one `mode` feature definition: the word a variable holds (unset or empty is the default; a word that is not one of the choices warns once on stderr and reads as the default), the value of an environment object, and whether the mode is `enabled`. An app's flag module is one line per switch. |
 | [`parts.model_client`](#partsmodel_client) | code / wiring | Builds the model client for a chosen backend, and puts hedging and a spending cap around it. |
+| [`parts.model_steps`](#partsmodel_steps) | model / step | The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step. |
 | [`parts.name_list`](#partsname_list) | code / helper | Finds an explicit list of lookup targets in a message with no model call, failing closed: lines that read as names (short, mostly capitalised once connector words are left out) after a numbered or bullet marker, the longest run of them, and only at the minimum length. The marker patterns, connector words and limits are the app's. |
 | [`parts.network_containment`](#partsnetwork_containment) | code / wiring | A loopback proxy that lets through only allowlisted hosts, for programs that honour the proxy variables. |
 | [`parts.node_fs`](#partsnode_fs) | code / wiring | A file backend over Node; files under private roots are owner-only. |
+| [`parts.node_process_alive`](#partsnode_process_alive) | code / helper | Whether the process that holds a lock is still running on this computer: the liveness check of the file lock. |
 | [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
 | [`parts.node_self_update`](#partsnode_self_update) | code / wiring | The Node side of self-update: a streamed download that refuses to write through anything already at the path and hashes exactly the bytes written, the hash of the file on disk, an atomic replace of the running binary (rename on Unix; on Windows rename aside to `.old` and roll back if the second rename fails), the throttle cache file, and the clean-up of leftovers from an earlier update. |
+| [`parts.operation_batch`](#partsoperation_batch) | code / step | Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo. |
+| [`parts.outline_edit`](#partsoutline_edit) | code / wiring | Editing a tree of items as an outline, with no screen: the rows that show with branches closed, what a key press asks for, and where a move, a new item or a drag and drop puts an item. |
 | [`parts.own_connection`](#partsown_connection) | code / wiring | An app's own connection to a model and the web, kept apart from every other screen's settings: a provider and key (or a self-hosted proxy's address), an optional page-reading proxy, a search key and a repository token; cleaned on the way in, stored under the app's own key (a storage that fails is reported, never thrown), turned into the config keys the assistant reads, and the web proxy found from it or the build defaults. |
 | [`parts.page_to_article`](#partspage_to_article) | code / wiring | The text of a fetched page or opened file made ready to edit: HTML turned into Markdown, line endings normalised, blank-line runs cut to one, trailing spaces dropped; the title is the first top-level heading, or the HTML title, or the first short line, or the address's host. |
 | [`parts.panel_views`](#partspanel_views) | code / helper | The view models of the small full-screen panels: the memory panel (write-mode options, the saving button label, pending-fact notes, proposal and history rows with whether each can be undone, digest lines, which archived facts can be restored), the goals panel (visibility label, task summary, status badge, sibling label, loading or empty), search hits (role label, accessible name, no-results line) and the plan graph export (goal, time stamp, the viewer handshake); and what a panel still decided for itself: the 1-based number a list button passes, the memory lists with their defaults, how one search hit reads (plain text, who, when, accessible name, clipped snippet), what a submitted search does (blank clears, a failure is reported and passed on) and the labels of one goal thread row. |
@@ -187,6 +197,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.record_list_ops`](#partsrecord_list_ops) | code / wiring | Edits of a record's keyed lists, generic over the app's types: change one item by id; edit an item with one required and one optional text field (an empty required one is refused, an empty optional one is dropped); remove an item and every reference to it; confirm a claim; add and remove a support link with the claim's status following (none, attached); and drop the sources a run added with the links to them, resetting a claim left with no backing. |
 | [`parts.record_rules`](#partsrecord_rules) | code / wiring | The rules that keep a person's work safe when a model proposes changes to the records around a text: a confirmed or hand-drawn link is removed or changed only by the person, only the person confirms, a model may flag a section for review but never clear the flag, and a reference to a record that does not exist is reported and never silently deleted. Each returns a new value or a refusal with a reason. |
 | [`parts.record_store`](#partsrecord_store) | code / wiring | Record stores for batch judgement: in memory, or over a memory adapter. |
+| [`parts.recurrence`](#partsrecurrence) | code / step | When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day. |
 | [`parts.reminder_tools`](#partsreminder_tools) | code / helper | The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store. |
 | [`parts.reply_audit`](#partsreply_audit) | code / step | Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it. |
 | [`parts.reply_audit_stage`](#partsreply_audit_stage) | code / step | The reply-audit-and-retry step of a turn, over ports. It audits the delivered reply, appends the audit notice to the result, and when the finding earns it runs one automatic correction turn under a bounded retry budget: a first reply may be corrected for any finding, the reply to a correction only when it is itself an announcement or a non-answer, nothing once the budget is used. A model that wrote a forged action record into a turn that recorded no action counts as claiming unrecorded work. The flagged turn and its audit are billed before the retry runs. A correction that throws or comes back unfinished never replaces the delivered reply: the notice is added and the flagged reply stands. It answers retried, kept or continue. |
@@ -198,9 +209,12 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.report_file`](#partsreport_file) | code / step | One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename. |
 | [`parts.resend_transport`](#partsresend_transport) | code / helper | Delivers one message through the Resend HTTP API: a single authenticated POST in Node or the browser. A network failure or a non-success answer becomes the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and sender come from the app's settings, never from the model. |
 | [`parts.resolve_flow`](#partsresolve_flow) | code / wiring | Resolving the issues of a text one category at a time: the wanted categories in a fixed order, a stop honoured between categories (the ones already worked on keep what they did), the acceptance of prepared suggestions last when asked, and the wording each action reports (suggested changes added and where to accept them, accepted and no longer fitting, checked of total, dismissed or confirmed). |
-| [`parts.responsive_layout`](#partsresponsive_layout) | code / helper | Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it. |
+| [`parts.responsive_layout`](#partsresponsive_layout) | code / helper | Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, whether a reader sits beside the list, below it or replaces it, and what a click on a rail of side panels opens or closes. |
+| [`parts.run_store`](#partsrun_store) | code / wiring | Definitions a person keeps and the records of their runs, over keyed record stores (files, IndexedDB or memory): changes one at a time, old runs dropped, export and import that overwrites nothing. |
 | [`parts.sample_mode`](#partssample_mode) | code / wiring | Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data. |
 | [`parts.sample_plan`](#partssample_plan) | code / wiring | A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer's tests. The viewer snapshot is made from it by the app. |
+| [`parts.schedule`](#partsschedule) | code / wiring | A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today. |
+| [`parts.scheduled_runs`](#partsscheduled_runs) | code / step | The runner of a run store: what is due runs once however long nobody looked, one run per item, a daily cost cap, switching off after repeated failures, pause all, approve and discard; and writes held back until a run succeeds. |
 | [`parts.scripted_client`](#partsscripted_client) | code / helper | A deterministic model client for tests and demos, with no network, key or model: structured calls are answered by an intercept the app gives, then by the first side call whose marker the system prompt contains (an inert default), else by the next scripted response in order; running out throws; plain chat streams fixed chunks. |
 | [`parts.scripted_search_fixture`](#partsscripted_search_fixture) | code / helper | Scripted-client fixtures for a batch of list items: the request message (one item per line), the ordered model script (one web_search call per scripted yield, then the final answer unless the last three yields were dead ends), and a stateful search mock that plays the yields back in the same order (an empty result for a dead end). Generic over the item; the items are the app's data. |
 | [`parts.search_panel_state`](#partssearch_panel_state) | code / helper | The state of a search panel as a reducer: the typed query, the hits of the last search (none until one ran), whether a search is running and which hit is expanded. A blank query clears the results instead of searching; a failed search keeps the old results. Generic over the hit type. |
@@ -228,6 +242,8 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.source_weighing`](#partssource_weighing) | code / helper | Which tool results of a turn count as sources and how each is quoted (a rule per group of tools: the key, a bounded excerpt), and the once-per-turn weighing of those sources against the finished answer: the judgment is recorded in the stores that carry it and an answer that did not weigh the sources comes back as the note to answer again with. |
 | [`parts.startup_checks`](#partsstartup_checks) | code / wiring | The checks a terminal app makes before it starts anything: a configuration problem is turned into one message with advice on where to fix it, and a required terminal that is not there is refused with the way out; the first problem found is returned (configuration first). Also a prompt that opens on first use and is closed once, shared by the first-run questions. |
 | [`parts.steering_notes`](#partssteering_notes) | code / wiring | The notes a run leaves for its proposer: a hint looked up by a strategy's name (with a fallback), and a revision note for a reviewer's verdict only when it is worth a second answer (the top severity always, the middle one only from one lens). The table, the prefix and the sentences are the app's. |
+| [`parts.step_refs`](#partsstep_refs) | code / step | Checks the references between the steps of an ordered list: each must point at an earlier step that gives a wanted kind of output. |
+| [`parts.step_run`](#partsstep_run) | code / step | One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated. |
 | [`parts.store_capture_port`](#partsstore_capture_port) | code / wiring | The capture port backed by a record store: each text's comments and corrections live in its own record, the active text and held changes in the settings; loading gathers every record; saving writes only the texts the message changed, each in its own turn. |
 | [`parts.streaming_json`](#partsstreaming_json) | code / wiring | Reading a JSON object while it is still being written: the text of a string value as far as it has arrived, escapes decoded and an escape cut in half left out, nothing until the value's opening quote is written. Used to show a draft as a model types it. |
 | [`parts.style_profile`](#partsstyle_profile) | code / step | How the owner writes, drawn from a capped sample of their own sent mail, separately for a colleague, a customer and a stranger: one model call describes the sample, fills only empty fields, and the profile is visible, editable and labelled as an observation when given to a model. Mail reaches the model only through the privacy gate. |
@@ -247,6 +263,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.text_tool_calls`](#partstext_tool_calls) | code / wiring | Tool use for a model backend that cannot take tool definitions itself: the tools are described in the system text, the conversation so far is written out as one prompt, and a reply that asks for lookups (a JSON object, or the XML call form some models write instead) is turned back into the tool calls an API backend returns, so the caller's own loop runs them as for any backend. |
 | [`parts.text_update_flow`](#partstext_update_flow) | code / wiring | What happens after a writer's text changed, as a flow over ports: one line per changed section (heading, how it read before or that it is new, how it reads now) for the model that judges the effect of the edit, and the pass that extracts claims, checks each added or matched claim that needs it and then checks the whole text for consistency. A failed extraction leaves the metadata as it was and skips the consistency check. |
 | [`parts.text_update_order`](#partstext_update_order) | code / wiring | The order of what happens when a writer's text changed, over ports: reconcile the sections, refresh the structure (title, suggestions, comments, links gone stale), follow the claims to their sentences (a claim whose sentence is gone is dropped only when no extraction follows), keep a checkpoint of a large rewrite and save; then, unless analysis is off or no section changed, extract and check, resolve what the edit means for the other sections, and save again. |
+| [`parts.timeline_layout`](#partstimeline_layout) | code / wiring | Where the bars, dependency arrows, date marks and today and deadline lines of a timeline go, on an axis of working days, and what dragging a bar asks for. |
 | [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
 | [`parts.tool_control_plane`](#partstool_control_plane) | code / helper | Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts. |
 | [`parts.tool_effect_classes`](#partstool_effect_classes) | code / helper | The harness's view of an app's tools: each tool's effect class read from the one tool table, for the derivation of which tools are consequential. A tool missing from the table counts as consequential. |
@@ -264,7 +281,8 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.tool_step_wiring`](#partstool_step_wiring) | code / helper | What a tool step reports while it runs: the step line before a call and a second line when the gate refused it, a trace and debug-log entry per call (the result cut at a limit), the call kept as a source, the outcome folded into the turn's live state; and the chat options for a backend that runs its own tool loop (its steps shown live, the gate before each read-only call, the calls answered on this side, each result reported back, a missing file a negative outcome rather than a fault). |
 | [`parts.tool_yield`](#partstool_yield) | code / helper | Whether one web tool result was productive or a dead end, with no model call: the empty-search literal is always a dead end, anything else is productive (an app may pass a check of its own). |
 | [`parts.transcript_index`](#partstranscript_index) | code / wiring | A conversation that can be searched, and a summary of its older part. Every message added to `transcript:<session>` is also written as its own record `transcript-msg:<session>:<n>` (n from a persisted per-session counter, so a fold that shortens the transcript never makes a new index collide with an old one); a failed index write is reported and never loses the message. Search scores every key of the store once and keeps the message entries, across all sessions, so a small number of results is cut after the ranking. A backfill indexes conversations kept before the index existed, once per store. The summariser is the port a fold calls (`older messages -> text or null`) with one model-written implementation: one bounded call that is given the older messages as JSON (each long message shortened in the middle), keeps what a later question could depend on, and answers null on any failure so the fold cuts each message to a preview instead. |
-| [`parts.turn_context`](#partsturn_context) | code / wiring | Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. |
+| [`parts.tree_exchange`](#partstree_exchange) | code / wiring | A tree of items in and out of text files: a nested Markdown list with key and value lines read and written (refused with the line), CSV written with formula cells made harmless, JSON read with the line of what is wrong, parents from depths, and ids for imported items that collide with none. |
+| [`parts.turn_context`](#partsturn_context) | code / wiring | Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app's context sources for a turn are joined into one. |
 | [`parts.turn_delivery`](#partsturn_delivery) | code / wiring | What happens to a finished turn result with the reply audit and its correction wired over the call: the sources it read join the session record, a forged action record is removed, the reply is logged, the audit may correct it once under a bounded budget (the correction runs under the same options marked as a correction, with a marker on the stream, and never replaces the reply unless it finished or paused for the person), next steps are proposed and folded into the usage, the spend is recorded, the post-turn hook runs unless the call resumed something by id, and the turn is closed in the trace. Also the best-effort bigger picture the next-step proposers get (earlier conversation, steps this turn, every goal thread). |
 | [`parts.turn_driver`](#partsturn_driver) | code / wiring | The turn loop of a line-based surface, over ports. `createTurnDriver` runs one turn (begin, call the assistant, branch on the status): a staged action and a message-level approval through one approval prompt with "don't ask again", a whole-plan approval (approve, edit, trust, decide later, decline), the typed clarification questions (loop until submit, then resume by id), the recording of a finished turn and the reply shown streamed or whole. `createLineDispatcher` is the line side: the quit word, a bare 1/2/3 that runs a next-step option, the command lookup, the busy flag, the steering backstop and the queued-message notice. |
 | [`parts.turn_entry`](#partsturn_entry) | code / wiring | The start of a chat turn in its fixed order: reset, trace, the bookkeeping of a new message, the log lines, then the spend ceiling check; a turn that only continues one that already passed (a resume by id, the correction of a delivered reply) is not checked again, and a turn over the ceiling is a result of the app with its reason and no model call made. Also the stop signal of a fresh turn (a resume by id is not stopped by the call's signal), the options of the one automatic correction (every resume id cleared) and which results of a correction may replace the reply (finished, or paused for a person). |
@@ -281,6 +299,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.turn_sequencer`](#partsturn_sequencer) | code / wiring | The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn, and puts together the system text of a turn from the app's instructions and short blocks that depend on the moment (a heading with one line per item, a block that follows a state, nothing when a block has nothing to say), and folds a long conversation (the oldest messages into one summary, the latest few kept whole, by the app's own summarizer or by a free preview of each). |
 | [`parts.turn_stages`](#partsturn_stages) | code / wiring | The stage bodies of a chat turn that need only ports. Classify: a plan cancel or a clarifying question is recorded as an ordinary exchange, an approval waits, each way traces its execution mode. Trivial fast path. Draft: a batch list or a flat tool loop, run to completion or handed to the harness as a proposer (not for a trivial turn), or one streamed answer after optional competing explanations; a loop that stopped becomes the result. Tasks: goal thread, decomposition or the active plan, step descriptions, shared answer. Harness: one run and the result for paused, finished, escalated with questions, escalated, or the tool loop stopping for approval (the cleanup runs last). Notes the harness hands back are collected and drained by a proposer; unconsumed steering goes back to the caller's channel. A tool loop that stopped is approved at once under the skip switch or for the running step of a trust-approved plan, never for a batch confirmation. Resume stages for a staged action, clarification and plan approval. Delivery: sources recorded and stripped, a forged action record removed, the reply logged, an audit that may correct it once, next steps, spend and the closing trace. |
 | [`parts.ui_prefs`](#partsui_prefs) | code / helper | Small helpers every screen of an app needs: a remembered on/off preference, an id remembered for the device (made and kept the first time), a fresh id, whether the person has ever chosen how to reach a model (nothing persisted, nothing pinned by a build value), and whole seconds as m:ss. The store is a key-value port that may throw; none of these throw. |
+| [`parts.unattended_allowance`](#partsunattended_allowance) | code / step | A standing yes for named targets that holds only at the revision it was given for. |
 | [`parts.undo_requests`](#partsundo_requests) | code / helper | Reads what an undo asks before anything is undone. `/undo-action` with no id lists the revertible effects, with an id stages a revert of that one through the ordinary approval. Before undoing the last turn, an empty transcript has nothing to undo, and a transcript whose last message is not the assistant's is a turn still waiting for approval. |
 | [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
 | [`parts.user_urls`](#partsuser_urls) | code / helper | The web addresses a person typed themselves, kept so that only these (and the ones a search returned) may be turned into a fetch capability through a signing proxy: the model cannot fetch an address it invented or lifted from untrusted page text. Remembers http and https addresses in a message without the sentence punctuation that trails them; keeps the newest 500. |
@@ -293,12 +312,13 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.web_html`](#partsweb_html) | code / helper | HTML as markdown, and the title of a page. |
 | [`parts.web_tools`](#partsweb_tools) | code / step | Web search and page fetch as two tools, with the address check on every redirect and size and type limits. |
 | [`parts.work_progress`](#partswork_progress) | code / helper | What to show while a job runs: a checklist, the running time and the newest results. |
+| [`parts.work_tree`](#partswork_tree) | code / wiring | An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves. |
 | [`parts.workspace_path`](#partsworkspace_path) | code / helper | Keeps a path inside a workspace folder, as text and after following links. |
 | [`parts.wrap_untrusted`](#partswrap_untrusted) | code / helper | Marks outside text as data for a model: tags around it, tags inside it neutralised, and a warning in front of flagged text. |
 | [`parts.write_article_actions`](#partswrite_article_actions) | code / helper | The small actions of the Write screen that are a sequence over ports: make an article with a heading of its own name and open it, rename it with the current name offered, choose a folder and say how many files it holds, add one of its files as a source and place it, detach a repository, add a comment or a source (a link, or the passage itself) to the selected text, add a source (reading a web page) and place it (tied to the selected text, else the claims it may bear on are proposed), open a saved version to view or compare, read the style from the text and say what was filled, and grow, shrink and double-click the selection by text units (pure steps over the stack of earlier selections). |
 | [`parts.write_article_jobs`](#partswrite_article_jobs) | code / helper | The article jobs the Write chat starts, over ports for the screen's setters and the article service: verify the claims (web or only the attached repositories) with the chat's model, check the claims against their sources, fill in the style sheet and links from the text, publish a frozen snapshot (reading sources and the folder again when the writer allows it) and export the article (the host's save, else a download). Each says what came of it in the chat, tells a stop from a failure, and asks for an open article first. |
 | [`parts.write_chat_turn`](#partswrite_chat_turn) | code / helper | The effect sequencing behind the Write screen's chat and file actions, over ports for setters, refs and services: a job's life (announce, start, progress, held lines, usage line, end), one chat message (read what it asks for, read pages it points to, then edit, draft, suggest or answer, each with its undo), resending the last message (undoing its change first), checking claims against a repository or a folder, dropped files (an article is made first when none is open) and importing an article or a web page. |
-| [`parts.write_connection`](#partswrite_connection) | code / wiring | What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model's last error and the wiping of all of it. Also the sentence a chat turn says when it did not finish: the model's own error, else the turn's reason, else that none was given, then the hint for the backend. |
+| [`parts.write_connection`](#partswrite_connection) | code / wiring | What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model's last error and the wiping of all of it. Any app with such a connection can use it: its spend totals can have keys of their own, and calls can be counted by type. Also the sentence a chat turn says when it did not finish: the model's own error, else the turn's reason, else that none was given, then the hint for the backend. |
 | [`parts.write_job_wording`](#partswrite_job_wording) | code / helper | What the Write chat says and decides around a job: the lines after a job ends (done, stopped, failed), what a request used, the conversation handed to the model, the kind of work a message becomes, and the wording of a draft, an edit, a suggestion, a style and link summary, a verification, a check, a publish, a dropped file, a folder file and a read page. |
 | [`parts.write_preview`](#partswrite_preview) | code / helper | What a person is shown before a file write is approved: the lines that change, numbered and signed, with three lines of context, or the first lines of a new file. |
 | [`parts.write_view`](#partswrite_view) | code / helper | The Write screens' view logic: a fingerprint of a text, the usage line, the tool-step line, the failure line, the saved section under the cursor, claim status wording, sources grouped by file with the claims they back, the lines of a code source, how a version change reads, and comments written as free text. |
@@ -777,20 +797,22 @@ Operations that load a record by id, compute a change from it and (usually) save
 
 ## parts.ask_and_apply
 
-Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call.
+Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. askForChanges asks for typed operations instead: an operation batch checks them, a refusal is sent back to the model once, then they are previewed or applied all or none, with a result line made from the applied operations; questions the model has are returned first, for the caller to stage.
 
-- **Import:** `@buildaharness/runtime`: `askAndApply`, `askChecked`, `ANSWER_UNREADABLE`
-- **Types:** `AskAndApply`, `AskAndApplyQuestion`, `AskChecked`
-- **Model calls:** 1. **Approval:** none. **Effects:** none
+- **Import:** `@buildaharness/runtime`: `askAndApply`, `askChecked`, `askForChanges`, `applyProposal`, `ANSWER_UNREADABLE`, `DEFAULT_RETRY_INSTRUCTION`
+- **Types:** `AskAndApply`, `AskAndApplyQuestion`, `AskChecked`, `AskForChanges`, `ChangeProposal`, `AppliedChange`, `ChangeAnswer`, `AskForChangesResult`
+- **Model calls:** 1 (askForChanges: up to 2). **Approval:** none. **Effects:** none
 - **Ports it needs:** `client` (ILLMClient, required): The model.
 - **Failure:** reports. A failed call, a reply with no JSON or an answer of the wrong shape is the app's failed result with a reason; the call never throws. Statuses: `failed`.
-- **Limits:** What is written stays the app's `apply`: it is bound to the app's own types. The prompt and the shape check are the app's.
+- **Limits:** What is written stays the app's `apply`: it is bound to the app's own types. The prompt and the shape check are the app's. askForChanges writes only through the batch; the reasons and the previous answer it sends back to the model may hold outside text from the items.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `askAndApply` | Ask once, then apply a checked answer or give the failed result. | callType: string, system: string, input: any, schema: object, model?: string, history?: object | none |
 | `askChecked` | The first two steps alone: the checked answer or the reason, for a step that asks several times and applies once. | callType: string, system: string, input: any, schema: object | none |
+| `askForChanges` | Ask for operations, check them with the batch, send the reasons back once, then propose or apply them. | callType: string, system: string, input: any, schema: object, mode: "apply" \| "propose", label: string, confirmed?: boolean, retryInstruction?: string | status: "questions" \| "proposed" \| "applied" \| "needs_confirmation" \| "nothing" \| "stale" \| "over_ceiling" \| "rejected" \| "failed" |
+| `applyProposal` | Apply a proposed change the person accepted. | label: string, confirmed?: boolean | status: string |
 
 ### Usage note
 
@@ -808,6 +830,13 @@ const result = await askAndApply({
 - **Failure:** a failed call, a reply with no JSON and an answer of the wrong shape all call `failed(reason)`: the error's message, or `ANSWER_UNREADABLE`. Nothing is thrown by the call. An error thrown inside `apply` is not caught.
 - **`askChecked`:** the first two steps alone, `{ ok: true, answer } | { ok: false, reason }`, for a step that asks several times and applies once.
 - **Not covered:** what is written; that stays the app's `apply`, since it is bound to the app's own types.
+
+`askForChanges` is the form for a change made of typed operations. The answer's operations are checked by an operation batch
+(below); if it refuses them, or the answer has the wrong shape, the model is asked once more with the reasons. `mode: 'propose'`
+stops at the preview (apply it later with `applyProposal`); `mode: 'apply'` makes all the changes or none and returns a line made
+by `describe` from the applied operations, never from what the model said. When the answer holds questions, nothing is changed and
+they come back for `createAskClarification(...).stageAndRespond`. The revision is taken before the call, so an edit made while the
+model works gives `stale`. An aborted `signal` throws `TurnAbortedError`, as `askModel` does. A failed call is not repeated.
 
 ## parts.ask_answers
 
@@ -1027,7 +1056,7 @@ Small mechanics around the model calls and page reads of a service: a model clie
 
 A model client with a spending cap in dollars and a record of what each type of call cost.
 
-- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`
+- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`, `readSpendCap`
 - **Types:** `CapMeter`, `CallType`, `UnpricedPolicy`, `SpendMeter`, `TextModelOptions`
 - **Model calls:** 0 itself; it counts and refuses the calls made through it. **Approval:** none. **Effects:** reversible; stores: spend total and totals by type, under two settings keys
 - **Ports it needs:** `store` (SettingsStore, required): Totals survive a restart only with a persistent one.; `inner` (ILLMClient, required): The model client being capped.
@@ -1039,6 +1068,7 @@ A model client with a spending cap in dollars and a record of what each type of 
 | `createCapMeter` | The running total, kept in the settings store. | keys?: object, unpriced?: "refuse" \| "allow" | CapMeter |
 | `createCappedClient` | Count every call and start none once the cap is reached. | cachedTypes?: array<string> | ILLMClient |
 | `textModelOf` | A client as (system, user, options?) => text. `defaults` and each call's options may carry maxTokens, temperature and signal; only what is given is passed on. |  | TextModel |
+| `readSpendCap` | A cap as typed: empty is no limit, a positive amount is the cap, anything else is refused (`ok` false). | text: string | ok: boolean, capUsd?: number |
 | `withCallType` | Name every call made through the client. | callType: string | ILLMClient |
 
 ### Usage note
@@ -1058,12 +1088,13 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 - **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. Until then, and under `'allow'`, its calls are counted at the highest price in the table (never $0), so the cap still trips, early at worst; show `unpricedModels()`. The claude CLI is exempt.
 - **Not counted:** a client that reports no usage at all.
 - **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
+- **A typed cap:** `readSpendCap(text)` gives `{ ok: true, capUsd }` (empty: no limit) or `{ ok: false }` for anything that is not a positive amount.
 
 ## parts.capture_turn
 
 One turn of chat-held state: what a message adds (comments, decisions, corrections) is read by the app's own step and stored per text; a message that cannot be placed is held until the person says which text; the system prompt gets the record, the text (clipped, wrapped as outside content when asked), the ideas, the style, the sources and what is still open, in a fixed order. A failure of any kind gives the not-captured note, so an assistant cannot claim something was saved that was not. Also a port backed by a key-value memory.
 
-- **Import:** `@buildaharness/runtime`: `captureAndStore`, `recordMessage`, `buildCaptureContext`, `createMemoryCapturePort`
+- **Import:** `@buildaharness/runtime`: `captureAndStore`, `recordMessage`, `buildCaptureContext`, `createMemoryCapturePort`, `captureContextSource`
 - **Types:** `CapturePort`, `CaptureTurnStatus`, `CaptureOutcome`, `CaptureSteps`, `CaptureWords`, `CapturedMessage`, `KeyValueMemory`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Ports it needs:** `port` (CapturePort, required): Storage for the state, the active text, the held changes and the texts shown to the model.
@@ -1073,6 +1104,7 @@ One turn of chat-held state: what a message adds (comments, decisions, correctio
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
+| `captureContextSource` | The turn context of a port, its words and its steps, as one source. |  | none |
 | `captureAndStore` | The state, active text and note after storing what the message adds. | message: string, now?: string | none |
 | `recordMessage` | Only the recording half; never throws. | message: string, now?: string | none |
 | `buildCaptureContext` | The text to append to the system prompt; never throws. | message: string, now?: string | string |
@@ -1086,8 +1118,8 @@ One turn of chat-held state: what a message adds (comments, decisions, correctio
 
 Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since.
 
-- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `fileLogStore`, `chatUndoCodec`, `undoKind`
-- **Types:** `Subject`, `ChangeEntry`, `LogRecord`, `ChangeLogStore`, `ChangeLog`, `ChangePreview`, `ChangeResult`, `UndoPreview`, `UndoOutcome`, `UndoRefusal`, `FileLogOptions`, `ChatUndoCodecOptions`
+- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `fileLogStore`, `chatUndoCodec`, `undoKind`, `canonicalJson`, `undoLatestWhole`, `redoRecorded`
+- **Types:** `WholeStepResult`, `Subject`, `ChangeEntry`, `LogRecord`, `ChangeLogStore`, `ChangeLog`, `ChangePreview`, `ChangeResult`, `UndoPreview`, `UndoOutcome`, `UndoRefusal`, `FileLogOptions`, `ChatUndoCodecOptions`
 - **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the subject; the log, which holds their prior content
 - **Ports it needs:** `subject` (Subject, required): What an item is; parts.file_changes has one for text files.; `store` (ChangeLogStore, required): Keeps the log.; `adapter` (MemoryAdapter, optional): For adapterLogStore.; `fs` (FsBackend, optional): For fileLogStore.
 - **Failure:** reports. Refusals and conflicts are results. Nothing is written if the change cannot be logged. record throws if it cannot store. Statuses: `partial`, `nothing`, `needs_confirmation`, `over_ceiling`, `failed`, `changed_since`, `not_found`, `already_undone`, `in_progress`, `unsettled`.
@@ -1104,6 +1136,9 @@ Makes a change, logs it first, and undoes it. Undo never overwrites an item that
 | `createChangeLog` | Restore. | actionId: string | restored?: array<string>, conflicts?: array<object>, refused?: "not_found" \| "already_undone" \| "in_progress" \| "unsettled" |
 | `createChangeLog` | Records, newest first. |  | array |
 | `createChangeLog` | The newest record that can be undone. |  | actionId?: string, kind?: string, label?: string, at?: string, status?: string, entries?: array<object>, notUndoable?: array<object> |
+| `undoLatestWhole` | Undo the newest action, all of it or none. |  | none |
+| `redoRecorded` | Make an undone action again, only when its items are as it found them. |  | none |
+| `canonicalJson` | Sorted-key JSON, so equal values give equal text, for example to compare two states of an item. Throws on a value JSON would change. | value: any |  |
 | `adapterLogStore` | The log over a memory adapter. | prefix: string, retain: number | ChangeLogStore |
 | `fileLogStore` | The log as one JSON file per record, newest kept; encode and decode give it another shape. | dir: string, retain: number | ChangeLogStore |
 | `chatUndoCodec` | The decode and encode pair for Chat's `.undo-log` entries, byte for byte. Not yet used by an app. | formatVersion?: number |  |
@@ -1129,6 +1164,8 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **As an approved action:** `undoKind(log)`, payload `{actionId}`.
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
+
+`undoLatestWhole(log)` undoes the newest action only if every item of it can be restored. `redoRecorded(log, record)` makes an undone action again, as a new one with the same label, only if every item is still as that action found it. Both answer `done`, `nothing`, `changed` or `failed`. The order of redos, and dropping them after a new change, are the caller's.
 
 ## parts.chat_action_tools
 
@@ -1219,6 +1256,37 @@ The conversation so far as the earlier messages of a model call that changes a d
 ### Usage note
 
 `chatHistoryMessages(turns)` makes the earlier messages of a model call from `ChatTurn { from: 'you' | 'aielia', text }`: the newest 12 turns, each cut to 2,000 characters, runs by one side joined, ending with the assistant (the person's newest message is the instruction, which the caller adds), the oldest dropped to stay within 8,000 characters and to start with the person. `CHAT_HISTORY_NOTE` is the sentence to add to the instructions of such a call.
+
+## parts.chat_mode
+
+The chat modes Auto, Just answer, Suggest and Change, and where a message goes under each: apply, propose, draft, review or answer. In Auto the app's own reading of the message decides; a forced mode makes no reading call, and anything failed or unclear is an answer, which changes nothing. Also the options of a mode box, from the app's wording.
+
+- **Import:** `@buildaharness/runtime`: `CHAT_MODES`, `chatModeOf`, `chatModeBox`, `routeChatMode`
+- **Types:** `ChatModeId`, `ChatOutcome`, `ChatModeValues`, `ChatModeBox`, `ChatRoute`, `ChatRouteRequest`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. A reading that fails or cannot be used is an answer; a stop passes through.
+- **Limits:** It does not read the message or make the change: the prompt, the intent values and what each outcome does are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `routeChatMode` | Where one message goes. | mode: "auto" \| "answer" \| "suggest" \| "change" | outcome: "apply" \| "propose" \| "draft" \| "review" \| "answer", reading?: any |
+| `chatModeBox` | The options and hints of a mode box. | labels: object, hints?: object, values?: object | options?: array<object>, hints?: object |
+| `chatModeOf` | The mode a stored value stands for. | value: string, values?: object | string |
+
+### Usage note
+
+`routeChatMode({ mode, read, outcomeOf })` says where one message goes under the modes Auto, Just answer, Suggest and Change: `apply`,
+`propose`, `draft`, `review` or `answer`. `read` (the app's model call, with its own prompt and intent values) runs in Auto only.
+
+```ts
+const route = await routeChatMode({ mode, read: () => readWish(message), outcomeOf: (r) => OUTCOME[r.wish] })   // null = stopped
+const box = chatModeBox({ auto: 'Decide for me', answer: 'Only talk', change: 'Change the bed' }, hints)
+```
+
+A forced mode makes no reading call, Just answer changes nothing, and a failed or unclear reading is `answer`. A `read` that returns
+`null` (the person stopped) routes nowhere, and a thrown stop passes through. `chatModeBox` gives a mode box its options from the
+app's wording; an app with its own stored value for a mode passes it (`{ change: 'edit' }`) and reads it back with `chatModeOf`.
 
 ## parts.chat_session_actions
 
@@ -1327,7 +1395,7 @@ Checking a claim against the passages stored for it: one bounded model question,
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
-| `checkSupport` | Ask the model whether the passages back the claim, and read its answer without trusting it: an unusable one is not checked. | claim: string, context: string | status: "checked" \| "not_checked" \| "no_sources", verdict?: "supported" \| "partly_supported" \| "not_supported" \| "contradicted", reason?: string, fingerprints?: any |
+| `checkSupport` | Ask the model whether the passages back the claim, and read its answer without trusting it: an unusable one is not checked. | claim: string, context: string | status: "checked" \| "not_checked" \| "no_sources", verdict?: "supported" \| "partly_supported" \| "not_supported" \| "contradicted", reason?: string, quote?: string, fingerprints?: any |
 | `claimCheckInput` | What the model is shown: the claim, its context and each source with the passage wrapped as untrusted. | claim: string, context: string | none |
 | `checkCurrency` | Whether a stored check still applies: current, not checked (no record or the claim changed) or stale (a source changed or went). | claim: object | string |
 | `effectiveClaimStatus` | What a claim's source status may be shown as: a stored verdict counts only while its check is current; otherwise it reads as not checked or stale. | claim: object | string |
@@ -1335,7 +1403,7 @@ Checking a claim against the passages stored for it: one bounded model question,
 
 ### Usage note
 
-`checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
+`checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, plus a `quote` when the answer's quote is in a passage word for word; `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
 
 
 `effectiveClaimStatus(claim, sources)` is what a claim's source status may be shown as (a stored verdict counts only while `checkCurrency` says `current`). `claimReadiness(claims, sources)` is `{ unsourced, doubtful }`: factual claims with no source, and factual claims whose shown status is stale, not supported, contradicted, partly supported or never checked.
@@ -1848,6 +1916,27 @@ session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerpr
 - **Kept:** approvals use their store; questions and decisions survive a restart only with persistent stores. Jobs do not.
 - **Not covered:** state queries (make them actions), change subscriptions, a transport.
 
+## parts.code_steps
+
+The steps of a stored run that code does, as registered nodes: read a page, say whether a text changed since the last run, search the web, notify, keep a note; and plain functions as a node host.
+
+- **Import:** `@buildaharness/runtime`: `createCodeSteps`, `createFunctionNodes`
+- **Types:** `CodeStepPorts`, `CodeSteps`, `FunctionNode`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: what was seen; notes and notifications; network: the typed page address; the search service
+- **Failure:** closed. A missing setting or port, an HTTP 4xx or 5xx, a refused address and a failed search throw; fetch and search are tried once more. Throws: `Error`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Limits:** Page and search text is raw outside text: wrap it before a model reads it. A changed text is reported once, also when a later step of that run fails.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createCodeSteps` | The five steps over the given ports. | runId: string, scope: string, remember?: any | none |
+| `createFunctionNodes` | Functions by node id as a NodeHost. |  | none |
+
+### Usage note
+
+`code-steps.ts`: the steps of a stored run that code does, and `createFunctionNodes(map)`, which turns plain functions into the registered nodes (`NodeHost`) that `advanceStepRun` runs. `createCodeSteps(ports)` gives `fetchPage` (`fetchTextSafely`, one more try, an HTTP 4xx fails), `changedSince` (`{ yes }` against the last run's text; the first run says no; a fingerprint is kept in `ports.seen`, not the text), `webSearch`, `notify` and `saveNote`. Addresses, queries, messages and titles are read from the step's `config` only; an earlier step's output is only data. What was fetched or found is raw outside text. `changedSince` records what it saw when it runs, so a later step that fails does not make the next run report the same change again. `remember: false` compares without recording; `assumeChanged: true` (for a trial run) answers yes and says `assumed`, so the steps after the question can be seen.
+
 ## parts.command_handlers
 
 The slash commands that change settings, decided as view data: `/config` (list, set with a pin and a check, reset after a confirmation that cannot leave settings which will not start), `/layers` (list, switch, reset, pin and cautions), and the typed request for `/memory`, `/model`, `/project` and the program's own arguments. A surface reads the line and draws the returned blocks.
@@ -2081,6 +2170,28 @@ summarizeDoctor(checks)                   // { pass, warn, fail, ok }
 
 - **Effects:** the GET of `checkHttpHealth` and the probe file of `checkDirectoryWritable`; the spawn and the stat are the platform's, passed as probes.
 - **Failure:** failures are results (`ok: false` with a reason). A throwing item becomes a failure named by its label.
+
+## parts.document_export
+
+A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it.
+
+- **Import:** `@buildaharness/runtime`: `exportDocument`, `markdownToHtml`, `markdownToDocx`, `parseMarkdown`, `DOCUMENT_FORMATS`
+- **Types:** `DocumentFormat`, `DocumentMeta`, `ExportedDocument`, `Block`, `Inline`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Total on typed input: markup it does not know stays as written text.
+- **Limits:** No images in the file (an image becomes a link), no footnotes and no citation styles. Saving or downloading the file is the surface's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `exportDocument` | The text as a file of the asked format: its name, type and content. | format: "markdown" \| "word" \| "html", markdown: string | name: string, mime: string, data: any |
+| `markdownToHtml` | A whole HTML page with its own small stylesheet. | markdown: string | string |
+| `markdownToDocx` | The bytes of a Word document. | markdown: string | none |
+| `parseMarkdown` | The text as blocks and styled runs. | markdown: string | array |
+
+### Usage note
+
+`exportDocument(format, markdown, { name, title, generator, aiGenerated })` gives `{ name, mime, data }` for `markdown`, `html` or `word` (.docx, zipped here without a library). `markdownToHtml`, `markdownToDocx` and `parseMarkdown` are the steps. HTML in the text is escaped; only web, mail and relative links are kept. Saving the file is the surface's.
 
 ## parts.documents
 
@@ -2388,6 +2499,8 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
 
+`undoLatestWhole(log)` undoes the newest action only if every item of it can be restored. `redoRecorded(log, record)` makes an undone action again, as a new one with the same label, only if every item is still as that action found it. Both answer `done`, `nothing`, `changed` or `failed`. The order of redos, and dropping them after a new change, are the caller's.
+
 ## parts.file_consent_store
 
 A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, garbled or versionless file reads as none; the folder is made when missing.
@@ -2400,6 +2513,28 @@ A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, gar
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `fileConsentStore` | The store: read, write. | path: string | ConsentStore |
+
+## parts.file_lock
+
+A named lock between processes that share a folder: a lock file made exclusively, refreshed while held, and taken over when its holder is dead or has gone quiet.
+
+- **Import:** `@buildaharness/runtime`: `createFileLock`
+- **Types:** `FileLock`, `FileLockOptions`, `HeldLock`, `LockFiles`, `LockOwner`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: lock files in the folder
+- **Ports it needs:** `files` (LockFiles, required): The files.
+- **Failure:** reports. A held lock gives nothing; a failing backend throws. Throws: `Error`.
+- **Limits:** For one computer and a local folder. Not re-entrant. A holder that slept past staleMs can lose the lock, so ask held() before an act that must not happen twice.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createFileLock` | The locks of one folder. | dir: string, staleMs?: number, heartbeatMs?: number | FileLock |
+| `createFileLock` | The held lock, or nothing when another has it. | name: string | none |
+| `createFileLock` | The release function, or nothing: the claim port of a stored flow run. | name: string | none |
+
+### Usage note
+
+`file-lock.ts`: `createFileLock({ files, dir, owner, isAlive })` gives a named lock between processes sharing a local folder, over a backend with `createTextFile` (exclusive creation; `nodeFsBackend` has it). It is refreshed while held and taken over when the holder is dead (`nodeProcessAlive`) or quiet for `staleMs`. `claim` is the port of a stored flow run. A holder that slept may have lost it: ask `held()` before an act that must not repeat.
 
 ## parts.file_move
 
@@ -2630,6 +2765,29 @@ const view = goalGraphView(record)                    // read-only: visibility b
 - **Store:** `createGoalTreeStore` keeps the record in memory and optionally as a file (the file wins on load; a corrupt file is logged and ignored); `migrateLegacy` builds a record from older state once.
 - **Effects:** the store writes memory and the file; everything else returns a new record and writes nothing. Time and ids come from `Date` and `crypto.randomUUID`.
 - **Not covered:** the plan record, the flag that switches suggestions on, and any screen.
+
+## parts.graph_layout
+
+Where the boxes, parent frames and arrows of a dependency graph go, earlier work to the left, with closed parents as one box and no boxes overlapping.
+
+- **Import:** `@buildaharness/runtime`: `graphLayout`, `graphBoxAt`, `GRAPH_SIZES`
+- **Types:** `GraphLayoutLink`, `GraphInput`, `GraphSizes`, `GraphBox`, `GraphArrow`, `GraphLayout`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a link to an item that is not there is not drawn.
+- **Limits:** Arrows run from box to box and may cross other boxes. The layered engine, drawing, pointer handling and the words are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `graphLayout` | Positions of boxes, frames and arrows for the items that show. |  | none |
+| `graphBoxAt` | The innermost box at a point. | x: number, y: number | none |
+
+### Usage note
+
+`graph-layout.ts`: where the boxes, summary frames and arrows of a dependency graph go, earlier work to the left. Each frame is laid out on its own, inner frames first, so boxes never overlap. The layered engine (dagre) is passed in, as for `plan_viewer`.
+
+- `graphLayout(engine, { items, links, closed?, sizes? })`: boxes in reading order (a frame before its children), one arrow per pair of shown boxes carrying the links it stands for, and the size of the picture. A closed parent is one box.
+- `graphBoxAt(boxes, x, y)`: the innermost box at a point.
 
 ## parts.grounded_sketch
 
@@ -3050,13 +3208,14 @@ Reads what a user message asks for with one model call whose answer has many fie
 
 ## parts.issue_batches
 
-What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed).
+What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). Findings: what code checks and a model review say about an item, with a severity, a reason, optional operations that would fix it and a remembered dismissal.
 
-- **Import:** `@buildaharness/runtime`: `clipItemLabel`, `issueCount`, `spanTouches`, `renderIssueLines`, `pickCheckTargets`
-- **Types:** `IssueItemLike`, `IssueBatchLike`
-- **Model calls:** 0. **Approval:** none. **Effects:** none
-- **Failure:** never. Pure: a refusal is a result.
-- **Limits:** Which item belongs to which batch is the app's.
+- **Import:** `@buildaharness/runtime`: `clipItemLabel`, `issueCount`, `spanTouches`, `renderIssueLines`, `pickCheckTargets`, `findingKey`, `sortFindings`, `readFindings`, `gatherFindings`, `createFindingDismissals`, `findingBatches`
+- **Types:** `IssueItemLike`, `IssueBatchLike`, `Finding`, `FindingReadRules`, `DismissalStore`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the dismissed finding keys
+- **Ports it needs:** `store` (DismissalStore, required): Where dismissed keys are kept.
+- **Failure:** reports. A failed review and an unreadable dismissal store are results; a dismissal that cannot be saved throws. Throws: `Error`.
+- **Limits:** Which item belongs to which batch, what the checks and severities are and what an operation is are the app's. Dismissed keys are never pruned.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
@@ -3066,10 +3225,18 @@ What needs the person's attention in batches: count them, say them as plain line
 | `spanTouches` | Whether the span touches the range. |  | boolean |
 | `renderIssueLines` | The batches as plain lines. | choiceLabel: string, perGroup?: number | string |
 | `pickCheckTargets` | The ids to check and how many were left over. | limit: number | none |
+| `findingKey` | What a dismissal of a finding remembers. | itemId: string, kind: string, about?: string, basis?: string | string |
+| `sortFindings` | Findings, most severe first. |  | array |
+| `readFindings` | A model review's parsed reply as findings, or nothing when it is not usable. |  | array |
+| `gatherFindings` | The code checks' and the review's findings together, saying whether the review failed. |  | findings: array, reviewFailed: boolean |
+| `createFindingDismissals` | Dismiss, restore, and split findings into open and dismissed. |  | none |
+| `findingBatches` | Findings as issue batches, one per severity. |  | array |
 
 ### Usage note
 
 `issueCount`, `renderIssueLines`, `spanTouches`, `clipItemLabel`, `pickCheckTargets` (`issue-batches.ts`) work on what needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, and pick the next claims to check (factual ones no check backs yet, in text order, up to a limit, named ones even when backed). Which item is in which batch is the app's.
+
+A finding adds to an item of a batch: the item it is about, a kind, a severity, a reason, and optionally the operations that would fix it. Findings come from the app's code checks and from a model review: `readFindings` is the `read` of a [judge](#judge) for the latter (unknown items, kinds and severities are left out; one unreadable operation drops all of that finding's operations), and `gatherFindings` puts both together, most severe first, saying when the review failed. `createFindingDismissals(store)` remembers dismissals by item, kind, `about` and `basis`, not by the reason's wording; give `basis` a fingerprint of the item so a dismissal lapses when the item changes. `findingBatches` turns findings into batches for the functions above. Nothing here applies an operation: pass a finding's `ops` to an [operation batch](#operation-batch). A reason may hold text taken from the items; an app that says it to a model wraps it as outside content.
 
 ## parts.job
 
@@ -3407,10 +3574,10 @@ Writes the outcome row of a reasoning layer (enums, counts, ids and costs only, 
 
 ## parts.link_graph
 
-Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built.
+Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now.
 
-- **Import:** `@buildaharness/runtime`: `clampConfidence`, `nextLinkId`, `wouldCycle`, `drawLink`, `proposedLink`
-- **Types:** `GraphLinkEnd`, `GraphLink`, `DrawMessages`, `DrawResult`
+- **Import:** `@buildaharness/runtime`: `clampConfidence`, `nextLinkId`, `wouldCycle`, `drawLink`, `proposedLink`, `leafDependencies`, `checkDependency`, `dependencyProblem`, `dependencyPredecessors`, `dependencySuccessors`, `readyItems`
+- **Types:** `GraphLinkEnd`, `GraphLink`, `DrawMessages`, `DrawResult`, `DependencyScope`, `LeafDependency`, `DependencyRefusal`, `DependencyCheck`, `ReadyRules`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure: a refusal is a result.
 - **Limits:** What a link is and its wording are the app's.
@@ -3423,10 +3590,18 @@ Typed links between the items of a record, generic over the app's link type: dra
 | `wouldCycle` | Whether the link would close a circle. | kind: string, type: string, from: string, to: string | boolean |
 | `drawLink` | The links with the drawn link, or the reason it was refused. | from: string, to: string, kind: string, type: string, now: string | none |
 | `proposedLink` | A link a model proposed. |  | none |
+| `leafDependencies` | The dependencies between leaves, each with its link. | scope: object | none |
+| `checkDependency` | Whether one item may be made to come before another, or why not. | scope: object, from: string, to: string | none |
+| `dependencyProblem` | The first link to an item above or below, or circle, in a tree and its links; nothing when there is none. | scope: object | none |
+| `dependencyPredecessors` | The leaves directly before an item. | scope: object, id: string | none |
+| `dependencySuccessors` | The leaves directly after an item. | scope: object, id: string | none |
+| `readyItems` | The leaves that can be started now. | scope: object | none |
 
 ### Usage note
 
 `drawLink`, `proposedLink`, `wouldCycle`, `nextLinkId`, `clampConfidence` (`link-graph.ts`) are typed links between the items of a record, generic over the app's link type. A link the person draws is origin `drawn` and a model can never change it; drawing one a model only proposed confirms it; an already existing one and, for the kind named `acyclic`, a circle are refused with the app's words. A link a model proposes gets its id, a confidence clamped to 0..1 and origin `proposed` in one place. The app builds its own link from the base with `make`.
+
+The same links can be the dependencies between the items of a tree (`work_tree`): the scope `{ kind, type }` says which links they are, and `from` comes before `to`. A link on a parent means all of its leaves (`leafDependencies` gives the pairs, each with its link id, where the app keeps a lag or a note). `checkDependency` refuses a new link on itself, to an unknown item, between an item and one above it, or closing a circle among the leaves, and returns the leaf ids of the circle and the links that make it; call it before `drawLink`, without `acyclic`, which only sees the links as written. `dependencyProblem` checks a whole tree with its links, so ask it about the items after a move, indent, outdent or import. `dependencyPredecessors` and `dependencySuccessors` give the direct neighbours as leaves, and `readyItems(items, links, scope, { finished, eligible? })` the leaves that can be started now; whether a dropped item still holds others back, or a start date is reached, is the app's rule.
 
 ## parts.list_view
 
@@ -3601,10 +3776,10 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 
 ## parts.mail_change
 
-Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session.
+Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. For a screen, one object per open mailbox does what a person asks (archive, move to Trash, junk, mark read, undo) and says what each account allows: from a local mail program nothing is sent or deleted, and delete is always a move to Trash.
 
-- **Import:** `@buildaharness/runtime/mail`: `previewChange`, `applyChange`, `undoAction`, `createMailDecisions`, `EmailActionLog`, `describeChange`, `pendingChangeKind`, `organiseApprovalKind`, `junkMoveApprovalKind`, `undoChangeKind`, `BULK_CEILING_PER_TURN`
-- **Types:** `EmailChange`, `MessageState`, `MailAction`, `PreviewRow`, `BulkPreview`, `UndoResult`, `ActionContext`, `MailCachePort`, `MailDecisions`
+- **Import:** `@buildaharness/runtime/mail`: `previewChange`, `applyChange`, `undoAction`, `createMailDecisions`, `EmailActionLog`, `describeChange`, `pendingChangeKind`, `organiseApprovalKind`, `junkMoveApprovalKind`, `undoChangeKind`, `BULK_CEILING_PER_TURN`, `createMailboxActions`, `mailboxAbilities`
+- **Types:** `EmailChange`, `MessageState`, `MailAction`, `PreviewRow`, `BulkPreview`, `UndoResult`, `ActionContext`, `MailCachePort`, `MailDecisions`, `MailboxActions`, `MailboxAbilities`, `MailboxVerb`, `MailboxChangeResult`
 - **Model calls:** 0. **Approval:** built_in. **Effects:** reversible; stores: the mailbox: folders, read and star marks; network: the mail server the provider talks to
 - **Ports it needs:** `provider` (EmailProvider, required): The mail backend, written by the host.
 - **Failure:** reports. Refused with an EmailActionError: ceiling, needs_confirmation, not_found, already_undone; partial carries the changes that did happen so they can be undone. A provider failure is an EmailProviderError. Throws: `EmailActionError`, `EmailProviderError`.
@@ -3615,7 +3790,7 @@ Organising mail as a decision: a change (move, label, archive, read, star) is pr
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `previewChange` | What a change would touch, row by row. Changes nothing. | change: object, messageIds: array<string> | BulkPreview |
-| `applyChange` | Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused. | change: object, messageIds: array<string>, confirmed?: boolean | MailAction |
+| `applyChange` | Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused, unless the context says noCeiling (only a change the owner confirmed on a review screen). | change: object, messageIds: array<string>, confirmed?: boolean | MailAction |
 | `undoAction` | Puts each message back as it was, unless it changed since the action or is gone: those are reported. | actionId: string | UndoResult |
 
 ### Usage note
@@ -4215,7 +4390,7 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 
 Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's.
 
-- **Import:** `@buildaharness/runtime/mail`: `createSendCoordinator`, `SendCoordinator`, `sendKind`, `fingerprintMessage`, `parseAddressList`, `offThreadRecipients`, `checkOutgoingText`, `findGaps`, `createProviderSender`, `EmailSendError`, `formatSendApproval`, `MAYBE_SENT_WARNING`
+- **Import:** `@buildaharness/runtime/mail`: `createSendCoordinator`, `SendCoordinator`, `sendKind`, `fingerprintMessage`, `parseAddressList`, `offThreadRecipients`, `checkOutgoingText`, `findGaps`, `createProviderSender`, `createTransportProvider`, `EmailSendError`, `formatSendApproval`, `MAYBE_SENT_WARNING`
 - **Types:** `StagedMessage`, `StagedSend`, `SendOptions`, `SendStatus`, `OutgoingTextProblem`
 - **Model calls:** 0. **Approval:** built_in. **Effects:** irreversible; stores: the Sent folder and the recipients' mail; a draft while it is held; network: the mail server the provider talks to
 - **Ports it needs:** `provider` (EmailProvider, required): The mail backend, written by the host.
@@ -4294,6 +4469,28 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 
 **IMAP sign-in.** `signInImap({ platform, store, newId?, now? }, input)` resolves the typed server (`resolveImapServer`: a preset, or plain host names), registers the hosts and hands the password to `platform.transportFor(id, server)`, tests the login by listing folders, then saves the record; a failure after the password was stored calls `platform.clearPassword(id)` and throws an `ImapSignInError` (`describeImapFailure` words it per provider). `buildImapProvider`, `reopenImapAccount`, `removeImapAccount` and `suggestImapSettings` (form values from an Apple Mail account) go with it. The `ImapPlatform` is the host's: the desktop app's transport talks to Rust, which keeps the password.
 
+## parts.mail_steps
+
+The mail steps of a stored run, as registered nodes: read a folder's messages behind the privacy settings, and send one drafted message to the recipients the step was written with, through the staged send.
+
+- **Import:** `@buildaharness/runtime/mail`: `createReadMailStep`, `createSendMailStep`, `mailStepPreview`
+- **Types:** `ReadMailStepPorts`, `SendMailStepPorts`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: the recipients' mail; network: the mail server the provider talks to
+- **Failure:** closed. Reading switched off, an excluded folder, a bad address or draft and a failed send throw; a send that may have gone is maybe_sent and is not repeated. Throws: `NotAppliedError`, `EmailSendError`, `Error`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Limits:** The send step does not ask: the caller holds it until a person approves or has allowed the recipients. Mail text is raw outside text.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createReadMailStep` | The read step over the given mailbox. | maxMessages?: number, maxBodyChars?: number | none |
+| `createSendMailStep` | The send step over the given provider. |  | none |
+| `mailStepPreview` | The exact email a waiting send would send. |  | none |
+
+### Usage note
+
+`../mail/mail-steps.ts` (import from `@buildaharness/runtime/mail`): the mail steps of a stored run, as registered nodes. `createReadMailStep({ source, privacy })` gives `{ text, count }` for a folder, sender and time window, behind the account's privacy settings (read switched off or an excluded folder fails the step; excluded senders are left out). `createSendMailStep({ provider })` sends the earlier draft (subject and body only) to `config.to` through `mail_send`; `config.dryRun` or `dryRun` sends nothing; a failure before anything left is a `NotAppliedError`, an unsure one `maybe_sent`. It does not ask: give the step `targets` in `step_run`, and show `mailStepPreview(waiting)`.
+
 ## parts.mail_sync
 
 Incremental sync from a mail provider into a cache, resumable after an interruption, with a per-account review window (how far back to sync, with backfill when the window widens). The sync token doubles as the resume marker.
@@ -4366,7 +4563,7 @@ for (const check of PROVIDER_CONFORMANCE_CHECKS) await check.run(makeProvider)  
 
 The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or "not urgent" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model.
 
-- **Import:** `@buildaharness/runtime/mail`: `buildTodoList`, `scoreTriage`, `groupFor`, `recordCorrection`, `sortTodo`, `groupTodo`, `TODO_GROUPS`, `TODO_GROUP_LABEL`, `replyItemId`, `waitingItemId`
+- **Import:** `@buildaharness/runtime/mail`: `buildTodoList`, `scoreTriage`, `groupFor`, `recordCorrection`, `applyTodoCorrections`, `sortTodo`, `groupTodo`, `TODO_GROUPS`, `TODO_GROUP_LABEL`, `replyItemId`, `waitingItemId`
 - **Types:** `TodoInputs`, `ScoredTodo`, `TodoCorrection`, `TodoGroup`, `Scores`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. Does not fail; a record whose thread is missing is left out.
@@ -4478,7 +4675,7 @@ The mail capabilities as one object a screen can drive, read-only by constructio
 - **Types:** `WorkbenchOptions`, `WorkbenchPorts`, `WorkbenchReadTools`, `WorkbenchToolDeps`, `WorkbenchDraftInput`, `WorkbenchOrganiseDeps`, `WorkbenchEvent`, `ModelFn`, `SpamRow`, `RuleProposal`, `CatchUpView`, `SenderRow`, `SenderGroup`, `SendersView`, `SpamView`, `AskResult`, `FilingMoveReport`, `FilingUndoReport`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: mail moves, only through a confirmed filing move, which is logged and can be undone; network: the model behind the model function; the mail provider given
 - **Ports it needs:** `o` (WorkbenchOptions, required): The provider, an already-synced cache, the model function (text in, text out), and the two ports: the read-only tool runner and the reply drafter.
-- **Failure:** reports. A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; more than the ceiling is refused before anything moves.
+- **Failure:** reports. A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; a filing move the owner confirmed on the review screen is not held to the per-turn ceiling (a tool, rule or model change is).
 - **Limits:** Counts cover the mail synced to the cache. The two moves are only for a caller that holds a person's approval: it is not a model tool.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
@@ -4688,7 +4885,7 @@ The readers of a mode-valued switch from one `mode` feature definition: the word
 
 Builds the model client for a chosen backend, and puts hedging and a spending cap around it.
 
-- **Import:** `@buildaharness/runtime`: `createModelClient`, `createModelServices`
+- **Import:** `@buildaharness/runtime`: `createModelClient`, `createModelServices`, `NO_KEY_MESSAGE`
 - **Types:** `ModelBackend`, `ModelBackendConfig`, `ModelClientPlatform`, `ModelServiceOptions`
 - **Model calls:** 0 itself; a hedged call may send a second request. **Approval:** none. **Effects:** none; network: the configured model backend or proxy
 - **Ports it needs:** `fetchImpl` (fetch, optional): Transport.
@@ -4699,6 +4896,28 @@ Builds the model client for a chosen backend, and puts hedging and a spending ca
 |---|---|---|---|
 | `createModelClient` | The client of one backend. | backend: "proxy" \| "claude-cli" \| "anthropic" \| "openai" \| "openrouter" \| "deepseek", apiKey?: string, proxyUrl: string, authToken: string | ILLMClient |
 | `createModelServices` | Hedging, then a spending cap, around a client. |  | ILLMClient |
+
+## parts.model_steps
+
+The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step.
+
+- **Import:** `@buildaharness/runtime`: `createModelSteps`, `DEFAULT_MODEL_STEP_PROMPTS`
+- **Types:** `ModelStepPorts`, `ModelSteps`, `ModelStepPrompts`, `ModelTask`
+- **Model calls:** 0. **Approval:** none. **Effects:** none; network: the instructions and the earlier outputs, to the model provider
+- **Failure:** closed. A missing instruction, a failed call and an unreadable or wrongly shaped answer throw; a yes/no step never reads them as yes. Throws: `ModelAnswerError`, `Error`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Limits:** Material is wrapped, which does not make a model immune to it: an answer drawn from outside text is itself outside text. No spending cap of its own.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createModelSteps` | The ask and write steps over the given model. | model?: string, maxInputChars?: number | none |
+
+### Usage note
+
+`model-steps.ts`: the steps of a stored run that a model does, as registered nodes. `createModelSteps({ client })` gives `askModel` (`config.task`: `summarise` gives `{ text }`; `extract` with `fields` gives `{ fields, text }`; `judge` gives `{ yes, text }`, which a later step's `onlyIf` can read) and `writeMessage` (`{ subject, body, text }`; it chooses no recipient). The model gets no tools, earlier outputs are wrapped as outside text, and a failed or wrongly shaped answer throws, so it never counts as yes. Pass a capped client. The default system prompts can be replaced.
+
+`createTransportProvider(deliver)` (in `mail/mail-send.ts`) is a sending provider over a plain transport (SMTP, a send API) with no mailbox: it holds drafts in memory, so the same send coordinator and send step work there. A failure of `deliver` counts as "may have been sent".
 
 ## parts.name_list
 
@@ -4750,6 +4969,24 @@ A file backend over Node; files under private roots are owner-only.
 |---|---|---|---|
 | `nodeFsBackend` | The files backend. FsBackend is { readTextFile(path): Promise<string \| undefined>, writeTextFile(path, contents): Promise<void> (the way to write a file; not atomic), removeFile(path), mkdir(path), readDir(path): Promise<string[]> (names), realpath?(path), stat?(path): Promise<{ isDirectory, size } \| undefined> }. | privateRoots?: array<string> | FsBackend |
 
+## parts.node_process_alive
+
+Whether the process that holds a lock is still running on this computer: the liveness check of the file lock.
+
+- **Import:** `@buildaharness/app-node`: `nodeProcessAlive`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. An owner without a process id counts as alive.
+- **Limits:** One computer only; a reused process id reads as alive, so the lock also goes by age.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `nodeProcessAlive` | False only when there is certainly no such process. | owner: object | none |
+
+### Usage note
+
+`file-lock.ts`: `createFileLock({ files, dir, owner, isAlive })` gives a named lock between processes sharing a local folder, over a backend with `createTextFile` (exclusive creation; `nodeFsBackend` has it). It is refreshed while held and taken over when the holder is dead (`nodeProcessAlive`) or quiet for `staleMs`. `claim` is the port of a stored flow run. A holder that slept may have lost it: ask `held()` before an act that must not repeat.
+
 ## parts.node_resolver
 
 Resolves host names with the operating system's resolver.
@@ -4779,6 +5016,69 @@ The Node side of self-update: a streamed download that refuses to write through 
 | `createFileUpdateCache` | The throttle cache as `<dataDir>/update-check.json`; an unreadable file is no cache, an unwritable directory is ignored. | dataDir: string, fileName?: string | none |
 | `replaceBinary` | Install the verified file over the binary; rolls back on Windows when the second rename fails. | execPath: string, newFile: string, platform?: string |  |
 | `cleanupStaleUpdateFiles` | Remove a previous update's leftovers; never throws. | execPath?: string |  |
+
+## parts.operation_batch
+
+Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo.
+
+- **Import:** `@buildaharness/runtime`: `createOperationBatch`, `applyOperations`, `onlyGivenValues`
+- **Types:** `AppliedOperations`, `BatchSnapshot`, `BatchReader`, `BatchDraft`, `OperationRules`, `BatchReason`, `BatchPreview`, `BatchResult`, `OperationBatch`, `GivenValue`
+- **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the collection; the log, which holds their prior content
+- **Ports it needs:** `log` (ChangeLog, required): The log of this kind of item (parts.change_log).; `read` (BatchReader, required): The whole collection.; `rules` (OperationRules, required): What the operations mean.
+- **Failure:** reports. Refusals are results. A failed write is rolled back; what cannot be is listed with its log id. Statuses: `rejected`, `stale`, `nothing`, `needs_confirmation`, `over_ceiling`, `failed`.
+- **Limits:** One process. All or none is by undoing after a failed write, not a storage transaction: a crash mid write leaves a record to undo by hand.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `applyOperations` | Run the same rules on items in memory, all or none, writing nothing. | items: array<object>, ops: array | ok: boolean, items?: array<object>, touched?: array<string>, changed?: boolean, reasons?: array<object> |
+| `createOperationBatch` | The batches of one collection. |  | OperationBatch |
+| `createOperationBatch` | The revision of the collection now. |  | string |
+| `createOperationBatch` | Check every operation and show what would change. | ops: array, baseRevision?: string | status: "ready" \| "stale" \| "rejected", revision: string, changes?: object, reasons?: array<object> |
+| `createOperationBatch` | Make all the previewed changes, or none. | preview: object, label: string, confirmed?: boolean | status: "applied" \| "nothing" \| "stale" \| "needs_confirmation" \| "over_ceiling" \| "failed", record?: object, error?: string, left?: array<string>, actionId?: string |
+| `createOperationBatch` | Restore the whole batch, or nothing if an item changed since. | actionId: string | restored?: array<string>, conflicts?: array<object>, refused?: "not_found" \| "already_undone" \| "in_progress" \| "unsettled" |
+| `onlyGivenValues` | Rules that refuse a value the person neither wrote nor already has, so a model cannot invent an address. | rules: any, options: object | none |
+
+### Usage note
+
+`createOperationBatch({ log, read, rules })` applies several typed operations to a collection **all or none**. `log` is a change log
+(above) over the same items, `read` returns all of them (with a revision, or one is hashed from them), and `rules.apply(draft, op)`
+returns the reason an operation cannot be applied; `rules.validate(draft)` checks the result.
+
+```ts
+const preview = await batch.preview(ops, { baseRevision })   // ready | stale | rejected (all reasons at once)
+const result = await batch.apply(preview, { label: 'Move two jars', confirmed: true })
+await batch.undo(result.record.actionId)                     // the whole batch, or nothing if an item changed since
+```
+
+A change made to any item between preview and apply makes the batch `stale`. If a write fails, what was written is undone. This is
+not a storage transaction: a process that ends mid write leaves a log record to undo by hand.
+
+`applyOperations(items, ops, rules)` runs the same rules on items in memory, all or none, for code that stores the result itself.
+
+## parts.outline_edit
+
+Editing a tree of items as an outline, with no screen: the rows that show with branches closed, what a key press asks for, and where a move, a new item or a drag and drop puts an item.
+
+- **Import:** `@buildaharness/runtime`: `outlineRows`, `outlineCommand`, `outlineStep`, `outlineAfter`, `dropZone`, `dropPlace`
+- **Types:** `OutlineRow`, `OutlineKey`, `OutlineCommand`, `DropZone`, `TreePlace`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: nothing to do is a result.
+- **Limits:** One item is moved at a time. The screen, the focus and the way out of a field with Tab are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `outlineRows` | The rows to show, in reading order, with depth and whether each is closed. |  | array |
+| `outlineCommand` | What a key pressed in a title asks for, or nothing. | press: object | none |
+| `outlineStep` | The place one up or down among siblings, or nothing. | id: string, by: number | none |
+| `outlineAfter` | The place for a new item asked for at a row. | id: string | none |
+| `dropZone` | Before, inside or after, from the pointer's height on a row. | offset: number, height: number | string |
+| `dropPlace` | The place a dropped item goes, or nothing when it cannot or would not move. | dragged: string, target: string, zone: string | none |
+
+### Usage note
+
+Editing a tree of items (`work_tree`) as an outline, with no screen (`outline-edit.ts`). `outlineRows(items, closed)` gives the rows that show, `outlineCommand(press, field)` what a key press in a row's title asks for (Enter add, Tab and Shift-Tab level, Alt-arrows move, arrows focus, Ctrl/Cmd-period open or close, Backspace on an empty title remove, undo and redo when the field has no unsaved typing). `outlineStep`, `outlineAfter` and `dropPlace` (with `dropZone` for the pointer) give the `TreePlace` for `moveTreeItem` or `addTreeItem`, or nothing when there is nothing to do. The screen, the focus and how to leave the field with Tab are the app's.
 
 ## parts.own_connection
 
@@ -5449,6 +5749,36 @@ const r = await judgeBatch(threads, {
 - **`ask`** is a `TextModel`: the run's `signal` arrives as `options.signal`.
 - **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
 
+## parts.recurrence
+
+When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day.
+
+- **Import:** `@buildaharness/runtime`: `dueRun`, `nextOccurrence`, `recurrenceProblem`, `recurrenceWords`, `recurrenceFields`, `ruleFromFields`
+- **Types:** `RecurrenceRule`, `RecurrenceProblem`, `MissedPolicy`, `DueRunInput`, `DueRun`, `RecurrenceFields`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. recurrenceProblem names a bad rule; the other two expect a rule that passes it and may throw or answer wrongly for one that does not.
+- **Limits:** It computes; keeping `since`, waking up, running and locking stay with the caller. Zones are those the platform's Intl knows. No cron expressions and no holiday calendars.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `recurrenceProblem` | Why a rule cannot be used, or nothing. | rule: any | string |
+| `nextOccurrence` | The first time (epoch milliseconds) strictly after `after`, or null; every N hours counts from `anchor`. | rule: any, after: number, anchor?: number | none |
+| `dueRun` | Whether to run now; keep `through` and pass it as `since` next time. | rule: any, input: object | action: "run" \| "miss" \| "wait", at?: number, through: number, next?: any |
+| `recurrenceFields` | A rule as the text fields of a form. | rule: any, defaultZone: string | none |
+| `ruleFromFields` | The rule the fields describe, not yet checked. | kind: string, time?: string, zone?: string, date?: string, weekday?: string, day?: string, every?: string | none |
+
+### Usage note
+
+`recurrence.ts`: when something that repeats is due (not `schedule.ts`, which lays out a project timeline). A rule is by hand, once, every N hours, or daily / weekdays / weekly / monthly at a time in an IANA zone. Times are epoch milliseconds and the clock is a parameter.
+
+- `recurrenceWords(rule)`: the rule in English words, for showing to a person.
+- `recurrenceProblem(rule)`: why a rule cannot be used, or nothing. Check before using a stored or typed rule.
+- `nextOccurrence(rule, after, anchor?)`: the first time after `after`; `every N hours` counts from `anchor`.
+- `dueRun(rule, { since, now, missed?, graceMs? })`: `run`, `miss` or `wait`, the time concerned, `through` (store it and pass it as `since` next time) and `next`. However long the gap, at most one run. When a rule is switched on or edited, set `since` to that moment, so an earlier time today is not treated as missed.
+
+A time the clock jumps over runs at the next minute that exists; a time that happens twice runs at the first only. A monthly day past the end of a month means its last day. After a change of zone, the new zone's wall clock applies, so a day already run in the old zone can run again. The app words the rule and keeps `since`.
+
 ## parts.reminder_tools
 
 The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store.
@@ -5733,10 +6063,10 @@ suggestionReport(category, added, none, model); acceptedReport(category, accepte
 
 ## parts.responsive_layout
 
-Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it.
+Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, whether a reader sits beside the list, below it or replaces it, and what a click on a rail of side panels opens or closes.
 
-- **Import:** `@buildaharness/runtime`: `layoutFor`, `layoutFromMedia`, `clampSide`, `readerPlacement`, `DEFAULT_LAYOUT_METRICS`
-- **Types:** `LayoutMode`, `LayoutMetrics`
+- **Import:** `@buildaharness/runtime`: `layoutFor`, `layoutFromMedia`, `clampSide`, `readerPlacement`, `sideRoom`, `pickSideTab`, `sideTabOn`, `DEFAULT_LAYOUT_METRICS`
+- **Types:** `LayoutMode`, `LayoutMetrics`, `SideTabState`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Cannot fail on typed input.
 - **Limits:** Reading the real window width or media query is the screen's (it supplies `matches`).
@@ -5748,6 +6078,9 @@ Which layout a width gets (phone, tablet, desktop) from breakpoints the app can 
 | `layoutFromMedia` | The layout from a media-query test; no test reads as a phone. |  | string |
 | `clampSide` | The side column width within its minimum, its maximum and the room there is. | px: number, room?: number | number |
 | `readerPlacement` | Beside, below or replacing the list. | mode: "phone" \| "tablet" \| "desktop", viewportWidth: number, sideWidth: number, railPinned: boolean | string |
+| `sideRoom` | The room a side column may take beside the widths already taken and the width kept for the main pane. | area: number, taken?: array<number>, keep: number | number |
+| `pickSideTab` | The rail after a click: the tab opens its panel, or closes it on a second click where panes sit side by side. | s: object, id: string, o: object | tab: string, open: boolean |
+| `sideTabOn` | Whether a rail button shows as on. | s: object, id: string, fixed?: array<string> | boolean |
 
 ### Usage note
 
@@ -5756,15 +6089,42 @@ layoutFor(window.innerWidth)                  // 'phone' < 640 <= 'tablet' < 960
 layoutFromMedia((q) => window.matchMedia(q).matches)
 clampSide(dragPx, roomPx)                     // 260..640 by default
 readerPlacement('desktop', width, sideWidth, railPinned)   // 'beside' | 'below' | 'replace'
+sideRoom({ area, taken: [railPx, otherPx], keep: mainPx }) // what a dragged column may take
+pickSideTab({ tab, open }, id, { wide, fixed })            // the rail after a click
+sideTabOn({ tab, open }, id, fixed)                        // whether its button shows as on
 ```
 
 - **Numbers:** `DEFAULT_LAYOUT_METRICS`; every function takes a `LayoutMetrics` to change them. No media test reads as a phone.
+
+## parts.run_store
+
+Definitions a person keeps and the records of their runs, over keyed record stores (files, IndexedDB or memory): changes one at a time, old runs dropped, export and import that overwrites nothing.
+
+- **Import:** `@buildaharness/runtime`: `createRunStore`, `createAdapterRecordStore`, `RUN_EXPORT_VERSION`
+- **Types:** `RunStore`, `RunStoreOptions`, `RunRetention`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: records in the given stores; old runs and removed items are deleted
+- **Failure:** reports. A damaged record is reported and left as it is; update of one throws, as does a lock held too long. Statuses: `corrupt`. Throws: `Error`.
+- **Limits:** Every run record is read to find one item's runs, so keep retention set. Export holds items only, never runs.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createRunStore` | The store. | retention?: object | RunStore |
+| `createRunStore` | Read, change and write one item with nobody else in between. | id: string | none |
+| `createRunStore` | Write a run record and apply retention. | run: any |  |
+| `createRunStore` | An item's runs, newest first. | itemId: string | array |
+| `createRunStore` | Add the items of an export; a taken id gets a new one. | text: string | added: array, refused: array<string> |
+| `createAdapterRecordStore` | A keyed record store over a MemoryAdapter. |  | KeyedRecordStore |
+
+### Usage note
+
+`run-store.ts`: `createRunStore` keeps definitions and the records of their runs over keyed record stores: files (`createKeyedRecordStore`) or a `MemoryAdapter` (`createAdapterRecordStore`, for IndexedDB and memory). `update` changes one item at a time; `saveRun` applies retention to ended runs; `exportItems`/`importItems` move items as one file, overwriting nothing, with `onImport` taking away what must not travel.
 
 ## parts.sample_mode
 
 Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data.
 
-- **Import:** `@buildaharness/runtime`: `createSampleMode`, `chooseDataSource`
+- **Import:** `@buildaharness/runtime`: `createSampleMode`, `chooseDataSource`, `createRefusingClient`
 - **Types:** `SampleMode`, `DataSource`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. The client's calls throw an Error with the sample message by design. Throws: `Error`.
@@ -5808,6 +6168,56 @@ A nine-task plan with every task status (complete, running, pending, waiting for
 ### Usage note
 
 `sampleNineTaskPlan()` (`sample-plan.ts`) returns a nine-task plan with every task status (complete, running, pending, human required, blocked, failed, cancelled) as plain data, for demos and the plan viewer's tests. The app turns it into its viewer snapshot.
+
+## parts.schedule
+
+A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.
+
+- **Import:** `@buildaharness/runtime`: `scheduleTree`, `unfinishedToToday`, `projectDays`, `DEFAULT_CALENDAR`
+- **Types:** `WorkingCalendar`, `ScheduleTask`, `ScheduleOptions`, `ScheduledTask`, `ScheduleRefusal`, `ScheduleResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a refusal is a result.
+- **Limits:** Finish-to-start dependencies only. Whole working days. No resource levelling. The words for a refusal or a flag are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `scheduleTree` | Computed dates, slack and ready tasks by id, or why there is no schedule. | scope: object, today: string, projectStart?: string, deadline?: string, calendar?: object | none |
+| `projectDays` | The project's working days by number and by date, or nothing. | projectStart: string, calendar?: object | none |
+
+### Usage note
+
+`scheduleTree(items, links, scope, options)` (`schedule.ts`) works a timeline out from a tree of tasks (`work_tree`), its dependencies (`link_graph`) and a working calendar. It is computed each time, never stored. `options.task(item)` reads `duration` (working days, 0 is a milestone), `notBefore`, `due`, `actualStart`, `actualFinish`, `finished` and `dropped`; `options.lag(link)` gives the working days to wait (negative overlaps). Dates are `YYYY-MM-DD` strings with no time zone, and `today` is a parameter.
+
+- **Forward:** a task starts at the latest of the project start, each predecessor's finish plus lag, and its `notBefore` (a parent's holds for everything below). Actual dates win.
+- **Backward:** from the deadline, or the computed end without one, to latest dates and slack. Unfinished tasks with no slack are `critical`. A deadline later than the computed end leaves nothing critical.
+- A due date or deadline never moves a task; it only gives `lateBy` in working days. A finished task with no actual finish is not called late.
+- A leaf without a duration counts as 1 and is flagged `noEstimate`. A parent's dates, duration and flags come from its leaves; its own duration and actual dates are not read.
+- A dropped task (or one below a dropped parent) has no dates, but what came before it still comes before what came after.
+- A milestone is shown on the day the work before it ends, or on its own day when a date or the project start holds it.
+- Without `projectStart` only day numbers are given (the first working day is 1); dates and the deadline are not applied, except `notBefore` in `ready`, and `datesIgnored` says so.
+- `ready` lists the leaves that can be started today. A refusal is a code (`circle`, `ancestor`, `not_a_tree`, `bad_date`, `bad_duration`, `bad_lag`, `no_working_days`); the words are the app's.
+
+## parts.scheduled_runs
+
+The runner of a run store: what is due runs once however long nobody looked, one run per item, a daily cost cap, switching off after repeated failures, pause all, approve and discard; and writes held back until a run succeeds.
+
+- **Import:** `@buildaharness/runtime`: `createScheduledRuns`, `createStagedMemory`, `runTickLoop`
+- **Types:** `ScheduledRuns`, `ScheduledRunsPorts`, `ScheduledItem`, `ScheduledRun`, `ScheduledTrigger`, `AdvanceContext`, `TickResult`, `RunAnswer`, `StagedMemory`, `TickLoopOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: run records and runner state; whatever a run does
+- **Failure:** reports. A run that throws is recorded as failed; an item that cannot be handled is listed in errors and the others go on. Statuses: `failed`, `skipped`, `missed`, `stopped`.
+- **Limits:** It does not wake up by itself: the host calls tick. Without a lock only one process is guarded. A day is the last 24 hours, and the cap can be passed by the call in flight. Times passed while paused are dropped.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createScheduledRuns` | The runner over the given ports. |  | none |
+| `createStagedMemory` | Memory whose writes count only when committed. | store: any, id: string | none |
+| `runTickLoop` | Calls a tick until aborted, never overlapping. |  | none |
+
+### Usage note
+
+`scheduled-runs.ts`: `createScheduledRuns(ports)` is the runner of a run store. `tick()` carries on unfinished runs and runs what is due (`dueRun`), once however many times passed; the time is written down before the run starts. One run per item, under a lock between processes; `runNow`, `approve`, `discard`, `setOn` (counts from now) and `pauseAll` (nothing is caught up afterwards). A run over the last 24 hours' cap is recorded as skipped, `capUsd` and `signal` are given to `advance` for the host to hold, and after three failed runs in a row the item is switched off, and `switchedOffReason` says so until a person switches it. It does not wake up by itself. `createStagedMemory(store, id)` holds writes until `commit`, so what a run records can count only if it succeeds.
 
 ## parts.scripted_client
 
@@ -6086,7 +6496,7 @@ A per-session limit on cost and turns, checked before a turn starts.
 
 The bookkeeping of a conversation besides its model calls, kept in the memory store under keys by session id (Aielia's layout): the transcript (every message also gets its search entry; a steering note the person sent mid-turn is held and written just before the next assistant message; a message the app names, such as an automatic retry nudge, is not stored; a refused request is written as a settled pair), a fold before a turn (the older messages are told to a flush first; a failing flush never blocks), the rules the person set for the rest of the session (record, lift by position, apply the classifier's judgement), notices already shown (once per session, kept across a restart; a content-free generic notice is held back once any was shown), the session spend against a ceiling (always recorded, serialised so two writers do not drop each other's cost, checked only when a ceiling is set), plan drafting as the exclusive mode of a session or thread, the last-exchange undo, and the leftovers of a run that died (the checkpoint, how many resumes failed, whether any session is still worth resuming). Ending a conversation is two halves around the app's own records.
 
-- **Import:** `@buildaharness/runtime`: `SessionStore`, `createSessionStore`, `planModeKey`, `standingConstraintsKey`, `notifiedNoticesKey`, `spendKey`, `indexMessage`
+- **Import:** `@buildaharness/runtime`: `SessionStore`, `createSessionStore`, `planModeKey`, `standingConstraintsKey`, `notifiedNoticesKey`, `spendKey`, `indexMessage`, `removeIndexedMessages`
 - **Types:** `PlanModeState`, `CheckpointLookup`, `SessionStoreOptions`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: `transcript:<session>`, `transcript-msg:<session>:<n>`, `standing-constraints:<session>`, `notified-contradictions:<session>`, `spend:<session>`, `plan-mode:<session>`, `resume-attempts:<session>`, through the store
 - **Ports it needs:** `memory` (MemoryAdapter, required): Where all of it is kept.
@@ -6372,7 +6782,7 @@ Bringing a source's text in. `fetchSourceText` decides whether a source can be r
 
 Stored source passages: a passage as read with its address, date and a change fingerprint (white space does not count), the lines of a file a source keeps, a repository file link, reading a source again (current, changed, unreachable) without moving a stored passage until accepted, and the sources as text for a model with every outside passage wrapped as untrusted.
 
-- **Import:** `@buildaharness/runtime`: `fingerprintPassage`, `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink`, `withPassage`, `recheckPassage`, `acceptNewPassage`, `renderSources`, `documentFormatForFile`, `sourceKindForFile`, `DEFAULT_SOURCES_BUDGET_CHARS`
+- **Import:** `@buildaharness/runtime`: `fingerprintPassage`, `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink`, `withPassage`, `recheckPassage`, `acceptNewPassage`, `renderSources`, `documentFormatForFile`, `sourceKindForFile`, `passageExcerpt`, `passageHasQuote`, `DEFAULT_SOURCES_BUDGET_CHARS`
 - **Types:** `LineRange`, `PassageSource`, `Freshness`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure: a range or link that does not read is a result of nothing.
@@ -6388,11 +6798,13 @@ Stored source passages: a passage as read with its address, date and a change fi
 | `withPassage` | The source with a newly read text stored (cut to the lines it keeps), fingerprinted and current. | text: string, now: string | none |
 | `recheckPassage` | The result of reading again: same fingerprint is current, different is changed (the stored passage stays), unreadable is unreachable. | now: string | none |
 | `acceptNewPassage` | The person accepts the newly read text: it replaces the stored passage and the fingerprint. | passage: string, now: string | none |
+| `passageExcerpt` | The part of a stored passage to show beside a claim: the check's quote when the passage holds it, else the piece sharing most of the claim's rarer words. It chooses what to show and judges nothing. | passage: string, claim: string, quote?: string, max?: number | string |
+| `passageHasQuote` | Whether a quote is in a passage word for word (runs of white space aside). | passage: string, quote: string | boolean |
 | `renderSources` | The sources as text for a model, each cut to its share of a budget, every passage wrapped as untrusted except the kinds that are the person's own words; empty when none has text. | budget?: number | string |
 
 ### Usage note
 
-`fingerprintPassage` (white space does not count; the algorithm is part of stored data and must not change), `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink` (github.com blob links and raw.githubusercontent.com, with an `#L10-L20` fragment), `documentFormatForFile`, `sourceKindForFile`. `withPassage(source, text, now)` stores a newly read text (cut to the lines the source keeps) as current; `recheckPassage(source, result, now)` marks it current, changed (the stored passage stays) or unreachable; `acceptNewPassage` replaces the stored passage. `renderSources(sources, budget, ownKinds)` is the text for a model: each source cut to its share of the budget, every passage wrapped as untrusted except the `ownKinds` (default `say_so`), an address defanged. The app fetches and stores.
+`fingerprintPassage` (white space does not count; the algorithm is part of stored data and must not change), `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink` (github.com blob links and raw.githubusercontent.com, with an `#L10-L20` fragment), `documentFormatForFile`, `sourceKindForFile`. `withPassage(source, text, now)` stores a newly read text (cut to the lines the source keeps) as current; `recheckPassage(source, result, now)` marks it current, changed (the stored passage stays) or unreachable; `acceptNewPassage` replaces the stored passage. `passageExcerpt(passage, claim, quote)` is the part of a passage to show beside a claim (the check's quote if the passage holds it, `passageHasQuote`, else the piece sharing most of the claim's rarer words; it judges nothing). `renderSources(sources, budget, ownKinds)` is the text for a model: each source cut to its share of the budget, every passage wrapped as untrusted except the `ownKinds` (default `say_so`), an address defanged. The app fetches and stores.
 
 ## parts.source_upkeep
 
@@ -6486,6 +6898,47 @@ The notes a run leaves for its proposer: a hint looked up by a strategy's name (
 ### Usage note
 
 `strategyHintFor(hints, fallback, strategy)` and `revisionNoteFor(verdict, prefix, rule)` (`steering-notes.ts`) are the notes a run leaves for its proposer: a hint looked up by a strategy's name, and a revision note for a reviewer's verdict only when it is worth a second answer (the top severity always, the middle one only from one lens). The table, the prefix and the sentences are the app's.
+
+## parts.step_refs
+
+Checks the references between the steps of an ordered list: each must point at an earlier step that gives a wanted kind of output.
+
+- **Import:** `@buildaharness/runtime`: `stepRefProblems`
+- **Types:** `StepRef`, `StepRefRules`, `StepRefCode`, `StepRefProblem`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Broken references are returned, not thrown.
+- **Limits:** It checks only; ordering, running and the wording of a problem stay with the caller.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `stepRefProblems` | Every broken reference, in step order. | steps: array<object> | array |
+
+### Usage note
+
+`step-refs.ts`: references between the steps of an ordered list. `stepRefProblems(steps, { refs, gives })` returns every reference that is unset, points at a step that does not exist or does not come earlier, or at one that does not give a wanted kind of output. It checks only; running and wording stay with the caller.
+
+## parts.step_run
+
+One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated.
+
+- **Import:** `@buildaharness/runtime`: `advanceStepRun`, `stepRunFlow`, `editWaitingStep`, `approvalCode`
+- **Types:** `RunStep`, `StepRunPlan`, `StepRecord`, `RunStepState`, `WaitingStep`, `StepRunOutcome`, `StepRunPorts`, `AdvanceOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: the run record in the given store; whatever the steps do
+- **Failure:** never. A failed, stopped or interrupted run is returned with a reason; maybeSent says an action may have happened.
+- **Limits:** The yes it asks for covers the revision, targets, parameters and content shown. A crash between processes needs the claim port for a lock. The store holds whole step outputs until the caller deletes them; a deleted run id starts again, so keep ended records.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `advanceStepRun` | Starts or carries on a run until it ends or waits; calling again is safe. | plan: any, runId: string, ports: any, options?: any | state: "waiting_for_approval" \| "done" \| "failed" \| "stopped", reason?: string, maybeSent?: any, waiting?: any, steps: array |
+| `editWaitingStep` | Replaces one input of the waiting step with a person's correction; the change needs its own yes. Undefined when what was shown is not what waits. | plan: any, runId: string, store: any, shown: any, change: any | WaitingStep |
+| `stepRunFlow` | The FlowSpec a plan runs as. | plan: any, approvalSeconds?: number | none |
+| `approvalCode` | A short code of a waiting step, for a typed yes. | waiting: any | string |
+
+### Usage note
+
+`step-run.ts`: one run of an ordered list of registered nodes, on `FlowRuntime` (not a second engine). `advanceStepRun(plan, runId, ports, options)` starts it or carries it on until it ends or waits, and returns the state and clipped per-step records. A step with `onlyIf` runs only when that earlier step answered `{ yes: true }`; a step with `targets` waits for `options.approve`, with the fingerprint of what was shown, unless `ports.allowed` says otherwise when the run reaches it. `editWaitingStep(plan, runId, store, shown, change)` replaces one input of the waiting step with a person's own correction and returns what now waits, under a new fingerprint. A change of revision stops the run. Whether a step may run again after a crash is its node's `rerunSafe`; one that acted on targets and was not confirmed is reported `maybeSent` and not repeated. Keep the ended record: the stored run may be deleted, and a deleted run id would start afresh.
 
 ## parts.store_capture_port
 
@@ -6923,6 +7376,31 @@ The order of what happens when a writer's text changed, over ports: reconcile th
 const outcome = await runTextUpdate(before, markdown, { analyze: true }, { reconcile, refreshStructure, followClaims, snapshotsFor, build, save, startOutcome, extractAndCheck, resolve, finishOutcome })
 ```
 
+## parts.timeline_layout
+
+Where the bars, dependency arrows, date marks and today and deadline lines of a timeline go, on an axis of working days, and what dragging a bar asks for.
+
+- **Import:** `@buildaharness/runtime`: `timelineLayout`, `timelineDrag`, `TIMELINE_DAY_WIDTH`
+- **Types:** `TimelineZoom`, `TimelineLink`, `TimelineInput`, `TimelineBar`, `TimelineArrow`, `TimelineTick`, `TimelineLayout`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a row without dates has no bar.
+- **Limits:** The axis counts working days, so days off are not drawn. Drawing, pointer handling and the words are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `timelineLayout` | Positions of bars, arrows, marks and lines for the rows that show. | rows: array<string>, zoom: string, rowHeight: number, today?: string, deadline?: string, calendar?: object | none |
+| `timelineDrag` | The new start day or duration a drag asks for, or nothing. | task: object, mode: string, dx: number, dayWidth: number | none |
+
+### Usage note
+
+`timeline-layout.ts`: where the bars, arrows, date marks and today and deadline lines of a timeline go, and what dragging a bar asks for. The x axis counts working days, numbered as `schedule` numbers them (`projectDays`), so days off take no room.
+
+- `timelineLayout({ rows, items, tasks, links, zoom, rowHeight, calendar?, today?, deadline? })`: `rows` are the ids that show, top to bottom; a link into a closed branch is drawn to the row standing for it. Without `calendar` there are day numbers only.
+- `timelineDrag(task, 'move' | 'resize', dx, dayWidth)`: a new start day, a new duration of at least one day, or nothing.
+
+The app draws, handles the pointer and words the dates.
+
 ## parts.tool_args
 
 Reads a string argument of a model's tool call.
@@ -7341,11 +7819,36 @@ const folded = await compactTranscriptSemantic(stored, summarize)            // 
 - **Summariser:** one bounded call with the older messages as JSON (long ones shortened in the middle), `{ summary }` back, cut to 8000 characters; null on an error, an empty answer or an input over 80000 characters.
 - **Not here:** which messages are older and when to fold (`compactTranscript*`), whether a message is stored at all, the flag that turns the summary on. Support in the four frameworks: missing.
 
+## parts.tree_exchange
+
+A tree of items in and out of text files: a nested Markdown list with key and value lines read and written (refused with the line), CSV written with formula cells made harmless, JSON read with the line of what is wrong, parents from depths, and ids for imported items that collide with none.
+
+- **Import:** `@buildaharness/runtime`: `readMarkdownList`, `writeMarkdownList`, `treeFromDepths`, `freshIds`, `writeCsv`, `readJsonText`
+- **Types:** `ListField`, `ListEntry`, `MarkdownList`, `MarkdownListKeys`, `MarkdownListRefusal`, `MarkdownListRead`, `JsonTextRead`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a refusal is a result.
+- **Limits:** Reads lists, not headings (see markdown_outline). The text read is outside data, returned only as strings; the app checks the values. CSV is written, not read.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `readMarkdownList` | The heading, header lines and items of a nested list, or the line that cannot be read. | text: string | none |
+| `writeMarkdownList` | The list as Markdown that reads back to the same list. |  | string |
+| `treeFromDepths` | The parent and order of each item from the depths of a list. | depths: array<number>, ids: array<string> | array |
+| `freshIds` | An id for every imported id: itself when free, else a new one. | wanted: array<string>, taken: array<string> | none |
+| `writeCsv` | Columns and rows as CSV, safe to open in a spreadsheet. | columns: array<string>, rows: array<array> | string |
+| `readJsonText` | The value of a JSON text, or the line where it stops being JSON. | text: string | none |
+
+### Usage note
+
+A tree of items in and out of text files (`tree-exchange.ts`). `readMarkdownList(text, { header, item, text })` reads a nested Markdown list: an optional `# heading` and `key: value` lines above it, items (with an optional `[ ]` box), and `key: value` lines indented under each item; any other indented line is kept under the `text` key. A line it cannot place is refused with its line number (`unreadable_line`, `bad_indent`), never skipped. `writeMarkdownList` writes what reads back (line breaks and backslashes in titles and values are escaped). `treeFromDepths` turns the depths into `work_tree` parents and orders, `freshIds` maps imported ids to ids nothing else uses, `writeCsv` writes RFC 4180 and puts an apostrophe before a text a spreadsheet would run as a formula, and `readJsonText` gives the line where a text stops being JSON. The keys, columns and words are the app's. It does not use `markdown_outline`, which is about headings and the section text under them.
+
 ## parts.turn_context
 
-Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines.
+Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app's context sources for a turn are joined into one.
 
-- **Import:** `@buildaharness/runtime`: `contextBlock`, `clipWithNote`, `bulletLines`
+- **Import:** `@buildaharness/runtime`: `contextBlock`, `clipWithNote`, `bulletLines`, `renderOutline`, `joinContextSources`, `clipLine`, `createTextBudget`
+- **Types:** `OutlineRules`, `TextBudget`, `TurnContextSource`, `TurnContextRequest`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure.
 - **Limits:** Which blocks a turn has and what the notes say are the app's.
@@ -7356,10 +7859,14 @@ Blocks of context added to the system prompt of one turn: a note that says what 
 | `contextBlock` | One block, or nothing without a body. | note: string, body?: string | string |
 | `clipWithNote` | A text cut to a length with a line that says the rest is not shown. | text: string, max: number, note?: string | string |
 | `bulletLines` | A list as bullet lines, or nothing when empty. | items: array<string> | string |
+| `renderOutline` | Records as an indented outline within a budget, wrapped as outside content, with a line that counts what did not fit. | items: array | string |
+| `clipLine` | Typed text as one line of at most a length. | text: string, max: number | string |
+| `createTextBudget` | A character budget for text taken in order of importance, with room held for what must get in. | budgetChars: number | none |
+| `joinContextSources` | Several context sources as one; a failing one adds nothing. |  | none |
 
 ### Usage note
 
-`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. The notes say what the text is and that it is data, not instructions.
+`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. `renderOutline(items, { label, children, budgetChars, moreNote? })` writes records as an indented outline wrapped as outside content, taking whole top levels first and counting what did not fit. A `TurnContextSource` is an app's own context for a turn (`captureContextSource` makes one from a capture port); `joinContextSources` joins several. `clipLine(text, max)` flattens typed text to one line, and `createTextBudget(budgetChars)` builds text in order of importance: `hold` keeps room for what must get in, `take(line, { release, heading })` accepts a line only when it fits beside that. The notes say what the text is and that it is data, not instructions.
 
 ## parts.turn_delivery
 
@@ -7764,6 +8271,29 @@ formatElapsed(65)                                        // '1:05'
 - **Effects:** reads and writes the key-value store the app gives it.
 - **Failure:** none reaches the caller; a failing store reads as off, or gives a fresh id each time.
 
+## parts.unattended_allowance
+
+A standing yes for named targets that holds only at the revision it was given for.
+
+- **Import:** `@buildaharness/runtime`: `grantAllowance`, `allowedTargets`, `allAllowed`, `carryAllowance`, `lastMomentRefusal`
+- **Types:** `Allowance`, `ActRefusal`, `LastCheck`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Anything not named, or a different revision, is not allowed.
+- **Limits:** Granting and withdrawing are the person's own actions and the host's to offer; storing it is the host's. Targets are compared exactly.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `grantAllowance` | An allowance for these targets at this revision. | targets: array<string>, revision: number | none |
+| `allowedTargets` | Who may be acted on without asking. | allowance?: any, revision: number | array |
+| `allAllowed` | True when there are targets and every one is named. | allowance?: any, revision: number, targets: array<string> | none |
+| `carryAllowance` | Moves a holding allowance to the next revision. | allowance?: any, from: number, to: number | none |
+| `lastMomentRefusal` | Why not to act now, asked just before an act that cannot be taken back. |  | none |
+
+### Usage note
+
+`unattended-allowance.ts`: a standing yes beside `approval`, for named targets at one revision. `grantAllowance`, `allowedTargets`, `allAllowed`, `carryAllowance` (a change that did not touch what was allowed). Pure.
+
 ## parts.undo_requests
 
 Reads what an undo asks before anything is undone. `/undo-action` with no id lists the revertible effects, with an id stages a revert of that one through the ordinary approval. Before undoing the last turn, an empty transcript has nothing to undo, and a transcript whose last message is not the assistant's is a turn still waiting for approval.
@@ -8054,6 +8584,36 @@ const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, us
 - **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
 - **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.
 
+## parts.work_tree
+
+An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves.
+
+- **Import:** `@buildaharness/runtime`: `treeChildren`, `treeAncestors`, `treeSubtree`, `flattenTree`, `numberTree`, `treeProblems`, `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem`, `removeTreeItem`, `rollUpTree`
+- **Types:** `TreeItem`, `TreeRefusal`, `TreeResult`, `TreePlace`, `TreeProblem`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a refusal is a result.
+- **Limits:** The words for a refusal are the app's. The operations assume a tree; treeProblems checks a stored or imported list.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `treeChildren` | The children of an item in order, or the top-level items. | parentId?: string | array |
+| `treeAncestors` | The ids above an item, its parent first. | id: string | array |
+| `treeSubtree` | An item and everything below it, in reading order. | id: string | array |
+| `flattenTree` | Every item in reading order with its depth. |  | array |
+| `numberTree` | The outline number of every item. |  | none |
+| `treeProblems` | Repeated ids, missing parents and circles; empty for a tree. |  | array |
+| `addTreeItem` | The list with a new item at a place, or a refusal. | place?: object | none |
+| `moveTreeItem` | The list with an item and its subtree moved, or a refusal. | id: string, place: object | none |
+| `indentTreeItem` | The item under its previous sibling, or a refusal. | id: string | none |
+| `outdentTreeItem` | The item after its parent, or a refusal. | id: string | none |
+| `removeTreeItem` | The list without an item and its subtree, with the removed ids. | id: string | none |
+| `rollUpTree` | A value for every item: a leaf's own, a parent's combined from its children's. |  | none |
+
+### Usage note
+
+An ordered tree kept as a flat list (`work-tree.ts`), generic over the app's item type: each item has an `id`, an optional `parentId` (absent at the top) and an `order` among its siblings. `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem` and `removeTreeItem` return a new list with the affected siblings numbered 0, 1, 2 again, or a refusal code (`under_itself` for a move below itself); the input is never changed and an item that does not change is returned as is. Indent makes an item the last child of the sibling before it; outdent makes it the next sibling of its parent and leaves the later siblings where they are. Removing takes everything below and names the removed ids. `flattenTree`, `numberTree` ("1.2.3"), `treeChildren`, `treeAncestors` and `treeSubtree` read it. `rollUpTree(items, leaf, combine)` works a value out from the leaves up, so a parent's value is derived and never typed. The operations assume a tree; check a stored or imported list with `treeProblems` (repeated id, missing parent, circle) first.
+
 ## parts.workspace_path
 
 Keeps a path inside a workspace folder, as text and after following links.
@@ -8171,7 +8731,7 @@ verifyInRepoFlow(repoPorts, 'github.com/owner/repo')
 
 ## parts.write_connection
 
-What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model's last error and the wiping of all of it. Also the sentence a chat turn says when it did not finish: the model's own error, else the turn's reason, else that none was given, then the hint for the backend.
+What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model's last error and the wiping of all of it. Any app with such a connection can use it: its spend totals can have keys of their own, and calls can be counted by type. Also the sentence a chat turn says when it did not finish: the model's own error, else the turn's reason, else that none was given, then the hint for the backend.
 
 - **Import:** `@buildaharness/runtime`: `createWriteConnection`, `unansweredReply`, `writeChatTurn`, `writeRecordTurn`
 - **Types:** `WriteConnection`, `WriteConnectionOptions`, `WriteTurnPorts`
@@ -8190,6 +8750,8 @@ What a writing page holds about its connection to a model: the model for the cha
 ### Usage note
 
 `createWriteConnection(options)` is the state under a writing page's model calls: `models` (`chat()`, `auto()`, `setChat`, `setAuto`, `suggestions`; a saved choice wins over the default and an empty one is ignored), `githubToken()` and `setGithubToken` (only when `keepGithubToken`: the writer's saved token wins over the host's), `permissions` (the cap in `spendCapUsd` applies at once), `llm` (every call through the cap, remembering the last error: `modelError()`, `clearModelError()`), `spend`, `spendByType()` and `reset()` (nothing spent, no cap, default models, the host's token). `onUsage` hears each counted call; `onChatModel` hears the chat model change. `unansweredReply({ modelError, reason, hint })` is the sentence for a turn that did not finish. `writeChatTurn(ports, message, articleId, live)` is one chat turn about the open article (Stopped for a cancelled turn, else the reply or why there was none) and `writeRecordTurn(ports, ...)` only the recording half, which a stop ends at once.
+
+Despite the name it serves any app with a chat model and a cheaper automatic one. `keys.githubToken` is needed only with `keepGithubToken`. Two apps over one settings store each give their own `keys.spend` (`{ total, byType }`), else they share one spend total. `spendByType()` stays empty unless `callTypes` is given (`{}` is enough for calls named with `withCallType`; `classify` and `cachedTypes` as in `createCappedClient`). With `parts.own_connection` (the app's own key in storage, turned into config keys) this is a whole second app's model connection; the neutral example is `write-connection.neutral.test.ts`.
 
 ## parts.write_job_wording
 
@@ -8234,7 +8796,7 @@ What a person is shown before a file write is approved: the lines that change, n
 
 The Write screens' view logic: a fingerprint of a text, the usage line, the tool-step line, the failure line, the saved section under the cursor, claim status wording, sources grouped by file with the claims they back, the lines of a code source, how a version change reads, and comments written as free text.
 
-- **Import:** `@buildaharness/runtime`: `textFingerprint`, `usageText`, `stepText`, `failureTextWith`, `CLAIM_STATUS_LABEL`, `NOTE_STATUS_LABEL`, `sectionUnderCursor`, `describeVersionChange`, `clipWithEllipsis`, `SOURCE_KIND_LABEL`, `SOURCE_FRESHNESS_LABEL`, `sourceName`, `splitAddress`, `groupSources`, `codeLinesOf`, `commentsToText`, `commentChanges`
+- **Import:** `@buildaharness/runtime`: `textFingerprint`, `usageText`, `stepText`, `failureTextWith`, `CLAIM_STATUS_LABEL`, `NOTE_STATUS_LABEL`, `sectionUnderCursor`, `describeVersionChange`, `clipWithEllipsis`, `SOURCE_KIND_LABEL`, `SOURCE_FRESHNESS_LABEL`, `sourceName`, `splitAddress`, `groupSources`, `codeLinesOf`, `commentsToText`, `commentChanges`, `claimWhy`
 - **Types:** `CommentChanges`, `SourceView`, `ClaimView`, `LinkView`, `SourceMapping`, `SourceGroup`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Total on typed input.
@@ -8246,6 +8808,7 @@ The Write screens' view logic: a fingerprint of a text, the usage line, the tool
 | `describeVersionChange` | The one-line wording of a Write change: first version, or how many lines were added and removed. | change?: object | string |
 | `textFingerprint` | A short value to tell later whether a text changed (not for security). | text: string | string |
 | `splitAddress` | An address split into its name and the path before it. | address: string | name: string, dir: string |
+| `claimWhy` | The checker's reason, when the claim's shown status is a verdict that still applies. | shownStatus: string | string |
 | `commentChanges` | What changed between the open comments and the text the writer left: reworded, new, taken out. | value: string | none |
 
 ### Usage note

@@ -1,9 +1,25 @@
 // One turn of a chat app: reading what the message asks for, the order of the stages, and checking the finished reply.
-import { bool, code, effects, list, num, obj, oneOf, optional, part, port, reports, RUNTIME, str, note } from './schema'
+import { bool, code, effects, list, num, obj, oneOf, optional, part, port, reports, RUNTIME, str, note, anything, never } from './schema'
 
 const usage = obj({ inputTokens: num, outputTokens: num, costUsd: num, cachedInputTokens: num }, ['inputTokens', 'outputTokens'])
 
 export const turnParts = [
+  part({
+    id: 'parts.chat_mode',
+    description: 'The chat modes Auto, Just answer, Suggest and Change, and where a message goes under each: apply, propose, draft, review or answer. In Auto the app\'s own reading of the message decides; a forced mode makes no reading call, and anything failed or unclear is an answer, which changes nothing. Also the options of a mode box, from the app\'s wording.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['CHAT_MODES', 'chatModeOf', 'chatModeBox', 'routeChatMode'], types: ['ChatModeId', 'ChatOutcome', 'ChatModeValues', 'ChatModeBox', 'ChatRoute', 'ChatRouteRequest'] },
+    operations: [
+      { export: 'routeChatMode', description: 'Where one message goes.', input: obj({ mode: oneOf('auto', 'answer', 'suggest', 'change') }, ['mode']), code: [code('read', 'Reads the message; called in Auto only. null means stopped.'), code('outcomeOf', 'What a reading leads to.')], output: obj({ outcome: oneOf('apply', 'propose', 'draft', 'review', 'answer'), reading: anything }, ['outcome']) },
+      { export: 'chatModeBox', description: 'The options and hints of a mode box.', input: obj({ labels: obj(), hints: obj(), values: obj() }, ['labels']), code: [], output: obj({ options: list(obj({ value: str, label: str })), hints: obj() }) },
+      { export: 'chatModeOf', description: 'The mode a stored value stands for.', input: obj({ value: str, values: obj() }, ['value']), code: [], output: oneOf('auto', 'answer', 'suggest', 'change') },
+    ],
+    effects: effects('none'),
+    failure: never('A reading that fails or cannot be used is an answer; a stop passes through.'),
+    limits: 'It does not read the message or make the change: the prompt, the intent values and what each outcome does are the app\'s.',
+    docs: note('Chat modes'),
+  }),
   part({
     id: 'parts.intent_classifier',
     description: 'Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. A design can also declare the other judgements of the answer as data (flags, choices, string lists, index lists, a name from a list, a task list, each with the conditions under which it counts) and the notes that tell the classifier what the session already holds (a plan is active, constraints in force, keys of stored facts); the part builds the schema, reads the answer by one set of rules and gives the careful answer on failure.',
@@ -183,7 +199,7 @@ export const turnParts = [
     description: 'The bookkeeping of a conversation besides its model calls, kept in the memory store under keys by session id (Aielia\'s layout): the transcript (every message also gets its search entry; a steering note the person sent mid-turn is held and written just before the next assistant message; a message the app names, such as an automatic retry nudge, is not stored; a refused request is written as a settled pair), a fold before a turn (the older messages are told to a flush first; a failing flush never blocks), the rules the person set for the rest of the session (record, lift by position, apply the classifier\'s judgement), notices already shown (once per session, kept across a restart; a content-free generic notice is held back once any was shown), the session spend against a ceiling (always recorded, serialised so two writers do not drop each other\'s cost, checked only when a ceiling is set), plan drafting as the exclusive mode of a session or thread, the last-exchange undo, and the leftovers of a run that died (the checkpoint, how many resumes failed, whether any session is still worth resuming). Ending a conversation is two halves around the app\'s own records.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['SessionStore', 'createSessionStore', 'planModeKey', 'standingConstraintsKey', 'notifiedNoticesKey', 'spendKey', 'indexMessage'], types: ['PlanModeState', 'CheckpointLookup', 'SessionStoreOptions'] },
+    implementation: { import: RUNTIME, exports: ['SessionStore', 'createSessionStore', 'planModeKey', 'standingConstraintsKey', 'notifiedNoticesKey', 'spendKey', 'indexMessage', 'removeIndexedMessages'], types: ['PlanModeState', 'CheckpointLookup', 'SessionStoreOptions'] },
     operations: [
       { export: 'createSessionStore', description: 'The store of one app\'s sessions, built over the memory store with the app\'s hooks; its methods append a message (appendMessage), read and fold the transcript (loadAndFoldTranscript), record and lift standing rules, show a notice once (firstUnseenNotice), record and check spend (recordSpend, checkSpendForTurn), enter and exit plan mode, undo the last exchange and report or clear a left-behind checkpoint (getCheckpointStatus, clearCheckpoint).', input: obj(), code: [code('memory', 'The store.'), optional('options', 'The app\'s hooks: model, spend ceiling and its wording, which user messages are not stored, how an assistant message is stored, the fold, the error report, the checkpoint lookup.', 'SessionStoreOptions')], returns: 'SessionStore' },
       { export: 'planModeKey', description: 'The key of the plan-mode record of a session or a thread.', input: obj({ sessionId: str, threadId: str }, ['sessionId']), code: [], output: str },

@@ -55,6 +55,18 @@ describe('parts.mail_workbench', () => {
     expect(systems[0]!.startsWith(MAIL_ASK_SYSTEM_PROMPT)).toBe(true)
     expect(systems[0]).toContain('- mail_count: Count.')
   })
+  it('ask is told which message is open and what was said before, and starts no model call once stopped', async () => {
+    const users: string[] = []
+    const { wb } = await setup(async (_s, user) => { users.push(user); return '{"answer":"ok"}' })
+    await wb.ask('and the one before?', { open: { messageId: 'm1', threadId: 'thr-7' }, history: [{ from: 'you', text: 'what did Priya send?' }, { from: 'aielia', text: 'An invoice.' }] })
+    expect(users[0]).toContain('thr-7')
+    expect(users[0]).toContain('User: what did Priya send?')
+    expect(users[0]).toContain('You: An invoice.')
+    const release = wb.stopWhen(() => true)
+    await expect(wb.ask('x')).rejects.toThrow('Stopped.')
+    release()
+    expect(users).toHaveLength(1)
+  })
   it('ask refuses a tool the port does not know and stops after the step limit', async () => {
     const { wb, ran } = await setup(async () => '{"tool":"mail_move","args":{}}')
     expect((await wb.ask('x')).reply).toMatch(/could not settle/)

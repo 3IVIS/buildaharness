@@ -42,6 +42,8 @@ export interface IntentRequest<C> {
   read: (parsed: unknown) => C | null | undefined
   /** The classification when no usable answer came back, with the error when there was one. It must name the risk as unknown. */
   failSafe: (cause?: unknown) => C
+  /** The call itself failed (no network, a rejected key, a stall), as opposed to a reply that cannot be used. `failSafe` still gives the classification. */
+  onCallFailed?: (error: unknown) => void
   model?: string
   onUsage?: (usage: TokenUsage) => void
   /** Aborting ends the call and throws TurnAbortedError: a stop is not an answer. */
@@ -53,7 +55,7 @@ export interface IntentRequest<C> {
  * stalled call is the caller's client policy, not done here, so waits do not multiply.
  */
 export async function classifyIntent<C>(request: IntentRequest<C>): Promise<C> {
-  const { client, message, system, schema, read, failSafe, model, onUsage, signal } = request
+  const { client, message, system, schema, read, failSafe, onCallFailed, model, onUsage, signal } = request
   try {
     return await askModel<C>({
       client,
@@ -64,7 +66,12 @@ export async function classifyIntent<C>(request: IntentRequest<C>): Promise<C> {
       onUsage,
       signal,
       read: (parsed) => read(parsed) ?? undefined,
-      onUnusable: { failClosed: (failure) => failSafe(failure.error) },
+      onUnusable: {
+        failClosed: (failure) => {
+          if (failure.kind === 'call_failed') onCallFailed?.(failure.error)
+          return failSafe(failure.error)
+        },
+      },
     })
   } catch (err) {
     if (err instanceof TurnAbortedError) throw err

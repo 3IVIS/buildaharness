@@ -46,10 +46,12 @@ export class TurnInterpreter {
 
   interpretIntent(params: InterpretParams<ChatMessage, TurnIntentClassification>): Promise<TurnInterpretation> {
     const ps = this.planService
+    // Set when the model could not be called at all, so there is no judgment to ask the person about.
+    let callFailure: { error: unknown } | undefined
     return interpretIntentWithPorts<AssistantTurnResult, TurnIntentClassification, PlanRecord, ChatMessage>(params, {
       loadActivePlan: (sessionId) => ps.loadActivePlan(sessionId),
       // The single consolidated classification call (turn-intent-classifier.ts).
-      classify: (input) => classifyTurnIntent(input.userMessage, this.llmClient, { hasActivePlan: input.hasActivePlan, standingConstraints: input.standingConstraints, knownFactKeys: input.knownFactKeys }, this.model(), input.onUsage),
+      classify: (input) => classifyTurnIntent(input.userMessage, this.llmClient, { hasActivePlan: input.hasActivePlan, standingConstraints: input.standingConstraints, knownFactKeys: input.knownFactKeys }, this.model(), input.onUsage, (error) => { callFailure = { error } }),
       inherit: classificationForAuditRetry,
       // Phase D3: recomputed from the classification's own signals via turn-policy.ts, not trusted off classification.requiresApproval.
       approvalDecision: (c) => evaluateTurnPolicy({ riskHint: c.riskLevel, isBulkReminderRequest: c.isBulkReminderRequest }).decision,
@@ -59,7 +61,12 @@ export class TurnInterpreter {
       ambiguityGuardEnabled: this.ambiguityGuardMode === 'enabled',
       questionResult: (c, question) => ({ status: 'ok', reply: question, riskLevel: c.riskLevel, stepsUsed: 0, harnessSkipped: true }),
       // Deliberately not persisted to the transcript: the outcome is not known yet (see the sequencer).
-      approvalResult: (c) => ({ status: 'needs_approval', reply: null, reason: c.riskReason, riskLevel: c.riskLevel }),
+      // A model that cannot be reached is an error to say, not an action to approve: the turn fails here, before anything is run or staged.
+      // A model that answered unusably is still the fail-safe UNKNOWN approval.
+      approvalResult: (c) => {
+        if (callFailure) throw callFailure.error
+        return { status: 'needs_approval', reply: null, reason: c.riskReason, riskLevel: c.riskLevel }
+      },
     })
   }
 

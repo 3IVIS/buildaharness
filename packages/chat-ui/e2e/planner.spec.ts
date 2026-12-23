@@ -1,0 +1,114 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/**
+ * Aielia Plan in a real browser: a three-level plan made by hand, dependencies added and removed in the outline and in the graph, dates that move,
+ * undo, storage across a reload, and one plan drafted by chat. The page is the real PlanApp over scripted model calls (e2e/plan-scripted, served on
+ * :4175 by vite.plan-scripted.config.ts). Like the other specs here it cannot run in the dev container (no Chromium); it runs on a dev machine or in CI.
+ */
+const PAGE = 'http://127.0.0.1:4175/'
+
+const title = (page: Page, number: string) => page.getByRole('textbox', { name: `Title of task ${number}`, exact: true })
+const row = (page: Page, number: string) => page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').filter({ has: title(page, number) })
+const view = (page: Page, name: 'Outline' | 'Timeline' | 'Graph') => page.getByRole('group', { name: 'View' }).getByRole('button', { name }).click()
+const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: true }).click()
+
+async function newPlan(page: Page): Promise<void> {
+  await page.goto(PAGE)
+  await page.getByRole('button', { name: 'New plan' }).first().click()
+  await expect(page.getByRole('button', { name: 'Add task' })).toBeVisible()
+}
+async function name(page: Page, number: string, text: string): Promise<void> {
+  await title(page, number).fill(text)
+  await title(page, number).blur()
+}
+async function addSubtask(page: Page, of: string, number: string, text: string): Promise<void> {
+  await row(page, of).locator('summary').click()
+  await row(page, of).getByRole('button', { name: 'Add subtask' }).click()
+  await name(page, number, text)
+}
+async function days(page: Page, task: string, value: string): Promise<void> {
+  const field = page.getByRole('textbox', { name: `Working days for ${task}`, exact: true })
+  await field.fill(value)
+  await field.blur()
+}
+/** 1 Prepare › 1.1 Pack › 1.1.1 Boxes (2 days), and 2 Drive (1 day). */
+async function build(page: Page): Promise<void> {
+  await newPlan(page)
+  await page.getByRole('button', { name: 'Add task' }).click()
+  await name(page, '1', 'Prepare')
+  await addSubtask(page, '1', '1.1', 'Pack')
+  await addSubtask(page, '1.1', '1.1.1', 'Boxes')
+  await page.getByRole('button', { name: 'Add task' }).click()
+  await name(page, '2', 'Drive')
+  await days(page, '1.1.1 Boxes', '2')
+  await days(page, '2 Drive', '1')
+}
+
+test('a plan built by hand: dependencies in outline and graph move the dates, and undo takes them back', async ({ page }) => {
+  await build(page)
+  await expect(row(page, '2')).toContainText('day 1–1')
+
+  // Add in the outline, through the task's details.
+  await title(page, '2').click()
+  await page.getByRole('button', { name: 'Add to Depends on' }).click()
+  await page.getByRole('button', { name: '1.1.1 Boxes', exact: true }).click()
+  await expect(row(page, '2')).toContainText('day 3–3')
+
+  await undo(page)
+  await expect(row(page, '2')).toContainText('day 1–1')
+  await page.getByRole('button', { name: 'Redo' }).click()
+  await expect(row(page, '2')).toContainText('day 3–3')
+
+  // Remove it in the graph.
+  await view(page, 'Graph')
+  const graph = page.getByRole('region', { name: 'Dependency graph' })
+  const arrow = graph.getByRole('button', { name: /^2 Drive depends on 1\.1\.1 Boxes/ })
+  await arrow.press('Enter')
+  await page.getByRole('region', { name: 'Dependency', exact: true }).getByRole('button', { name: /^Remove the link with 1\.1\.1 Boxes/ }).click()
+  await expect(arrow).toHaveCount(0)
+
+  // Add it again by dragging from one box to the other.
+  const from = await graph.getByRole('button', { name: /^1\.1\.1 Boxes/ }).boundingBox()
+  const to = await graph.getByRole('button', { name: /^2 Drive/ }).boundingBox()
+  expect(from && to).toBeTruthy()
+  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await expect(arrow).toHaveCount(1)
+
+  await view(page, 'Outline')
+  await expect(row(page, '2')).toContainText('day 3–3')
+
+  // Kept on this device.
+  await page.reload()
+  await expect(title(page, '1.1.1')).toHaveValue('Boxes')
+  await expect(row(page, '2')).toContainText('day 3–3')
+})
+
+test('a plan drafted by chat is previewed, applied and undone', async ({ page }) => {
+  await newPlan(page)
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await box.fill('I am moving the office.')
+  await box.press('Enter')
+  await expect(page.getByText('When do you move?')).toBeVisible()
+  await box.fill('In May.')
+  await box.press('Enter')
+  const proposal = page.getByRole('region', { name: 'Proposed changes' })
+  await expect(proposal).toBeVisible()
+  await expect(title(page, '1')).toHaveCount(0)
+  await proposal.getByRole('button', { name: 'Accept' }).click()
+  await expect(title(page, '1')).toHaveValue('Pack')
+  await expect(row(page, '2')).toContainText('day 4–4')
+  await undo(page)
+  await expect(title(page, '1')).toHaveCount(0)
+})
+
+test('on a phone width nothing overflows sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await build(page)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await view(page, 'Graph')
+  await expect(page.getByRole('region', { name: 'Dependency graph' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+})

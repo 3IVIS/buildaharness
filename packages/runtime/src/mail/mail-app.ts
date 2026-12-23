@@ -40,7 +40,11 @@ export const EMAIL_ACTION_INPUTS = {
   spam: period,
   rules: nothing,
   todo: nothing,
-  ask: z.object({ question: z.string() }),
+  ask: z.object({
+    question: z.string(),
+    open: z.object({ messageId: z.string(), threadId: z.string() }).optional(),
+    history: z.array(z.object({ from: z.enum(['you', 'aielia']), text: z.string() })).optional(),
+  }),
   draft: z.object({ threadId: z.string(), told: z.string().optional() }),
   reply: z.object({ threadId: z.string().optional() }),
   locate: z.object({ threadId: z.string() }),
@@ -78,22 +82,34 @@ function moveKind(wb: MailWorkbench<unknown>): ActionKind<MovePlan, FilingMoveRe
 
 /** Passes the counts and steps of the workbench to the job while one action runs. Actions running together see each other's. */
 async function watched<T>(wb: MailWorkbench<unknown>, ctx: AppActionContext, work: () => Promise<T>): Promise<T> {
+  let answered = 0
+  let failed = 0
+  let lastError = ''
+  const release = wb.stopWhen(ctx.shouldStop)
   const stop = wb.listen((e) => {
     if (e.kind === 'count') ctx.progress({ kind: 'count', label: e.label, done: e.done, total: e.total })
     else if (e.kind === 'step') ctx.note(e.text)
+    else if (e.kind === 'model_end') answered++
+    else if (e.kind === 'model_error') { failed++; lastError = e.error }
   })
-  try { return await work() } finally { stop() }
+  try {
+    const result = await work()
+    // Every task swallows a failed model call and carries on with what it has, so with no answer at all its result would read as "nothing found".
+    // Say that the model did not answer instead of returning that result.
+    if (failed > 0 && answered === 0) throw new Error(`The AI did not answer (${failed} call${failed === 1 ? '' : 's'} failed), so nothing was reviewed. This is not an empty result. ${lastError}`.trim())
+    return result
+  } finally { stop(); release() }
 }
 
 export function workbenchActions<D>(wb: MailWorkbench<D>) {
   return {
     catchUp: action('catchUp', 'soft', ({ window: w }, ctx) => watched(wb, ctx, () => wb.catchUp(w === 'all' ? 'all' : (w ?? 7), ctx.shouldStop))),
-    senders: action('senders', 'none', (i, ctx) => watched(wb, ctx, () => wb.senders(i.days))),
-    filing: action('filing', 'none', (i, ctx) => watched(wb, ctx, () => wb.filing(i.days))),
-    spam: action('spam', 'none', (i, ctx) => watched(wb, ctx, () => wb.spam(i.days))),
-    rules: action('rules', 'none', (_i, ctx) => watched(wb, ctx, () => wb.ruleProposals())),
+    senders: action('senders', 'soft', (i, ctx) => watched(wb, ctx, () => wb.senders(i.days))),
+    filing: action('filing', 'soft', (i, ctx) => watched(wb, ctx, () => wb.filing(i.days))),
+    spam: action('spam', 'soft', (i, ctx) => watched(wb, ctx, () => wb.spam(i.days))),
+    rules: action('rules', 'soft', (_i, ctx) => watched(wb, ctx, () => wb.ruleProposals())),
     todo: action('todo', 'none', async () => ({ items: await wb.todo() })),
-    ask: action('ask', 'hard', (i, ctx) => watched(wb, ctx, () => wb.ask(i.question)), (i) => i.question),
+    ask: action('ask', 'hard', (i, ctx) => watched(wb, ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}) })), (i) => i.question),
     draft: action('draft', 'hard', (i, ctx) => watched(wb, ctx, () => wb.draft(i.threadId, i.told)), (i) => i.told),
     locate: action('locate', 'none', async (i) => wb.locate(i.threadId) ?? null),
     moveFiled: action('moveFiled', 'none', (plan, ctx) => ctx.stage(MOVE_KIND, plan)),

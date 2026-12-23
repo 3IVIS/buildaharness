@@ -2,7 +2,8 @@ import { InMemoryAdapter } from '../memory/in-memory'
 import type { MemoryAdapter } from '../memory/adapter'
 import type { ActionKind } from '../parts/approval'
 import { adapterLogStore, createChangeLog, type ChangeEntry, type LogRecord, type Subject } from '../parts/change-log'
-import type { Message } from './model'
+import type { EmailCache } from './mail-cache'
+import type { Account, Folder, Message } from './model'
 import { EmailProviderError, type EmailProvider, type MessageLocator } from './provider'
 
 /**
@@ -194,6 +195,8 @@ export interface ActionContext {
   /** Injected so tests are deterministic. */
   now?: () => string
   turn?: TurnCeiling
+  /** Set only for a change the owner confirmed on a review screen (filing suggestions): it is not held to the per-turn ceiling. Anything triggered by a tool, a rule or the model keeps the ceiling. */
+  noCeiling?: boolean
   /** How often, and how long apart, to look for a moved message the mail program has not written yet. */
   settle?: { attempts: number; sleep: (ms: number) => Promise<void>; delayMs: number }
 }
@@ -231,7 +234,7 @@ async function load(ctx: ActionContext, id: string): Promise<Message | undefined
 const sameOrGone = (a: MessageState | null, b: MessageState | null): boolean => (a === null || b === null ? a === b : sameState(a, b))
 const clock = (ctx: ActionContext): string => (ctx.now ?? (() => new Date().toISOString()))()
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-const ceilingOf = (ctx: ActionContext): number => Math.min(BULK_CEILING_PER_TURN, (ctx.turn ?? new TurnCeiling()).remaining())
+const ceilingOf = (ctx: ActionContext): number => ctx.noCeiling ? Number.POSITIVE_INFINITY : Math.min(BULK_CEILING_PER_TURN, (ctx.turn ?? new TurnCeiling()).remaining())
 
 function changeLog(ctx: ActionContext, subject: Subject<MessageState>, ceiling?: number) {
   return createChangeLog<MessageState>({
@@ -370,7 +373,7 @@ export async function applyChange(
     throw new EmailActionError('needs_confirmation', `${preview.rows.length} messages: preview and confirm first`)
   }
   const ids = preview.rows.map((r) => r.messageId)
-  if (ctx.turn && !ctx.turn.take(ids.length)) throw new EmailActionError('ceiling', 'turn ceiling reached')
+  if (!ctx.noCeiling && ctx.turn && !ctx.turn.take(ids.length)) throw new EmailActionError('ceiling', 'turn ceiling reached')
 
   const failed: { error?: unknown } = {}
   const rows = preview.rows.map((r) => ({
@@ -567,5 +570,100 @@ export function undoChangeKind(ctx: ActionContext): ActionKind<{ actionId?: stri
       }
     },
     apply: async ({ actionId }, { basis }) => undoAction(ctx, actionId ?? (basis as { actionId: string }).actionId),
+  }
+}
+
+// ---------- what a person does from the screen ----------
+
+/** What one account can do from the screen: its kind of backend and its switches. A control for a `false` is not offered at all. */
+export interface MailboxAbilities {
+  /** Archive, move, mark read or unread. */
+  move: boolean
+  /** Move to Trash. Never a permanent removal. */
+  trash: boolean
+  /** Save a message to the Drafts folder. */
+  saveDraft: boolean
+  /** Send (always behind the send approval). */
+  send: boolean
+}
+
+/** Mail read from a program on this computer is never sent or deleted by Aielia; a signed-in account follows its switches (sending needs a draft, so it needs both). */
+export function mailboxAbilities(backend: Account['provider'], switches: { move: boolean; send: boolean }): MailboxAbilities {
+  const local = backend === 'apple_mail'
+  return { move: switches.move, trash: switches.move && !local, saveDraft: switches.move, send: switches.move && switches.send && !local }
+}
+
+export type MailboxVerb = { type: 'archive' } | { type: 'trash' } | { type: 'junk' } | { type: 'move'; folderId: string } | { type: 'read'; read: boolean }
+export interface MailboxChangeResult { action?: MailAction; error?: string }
+
+export interface MailboxActions {
+  abilities(accountId: string): MailboxAbilities
+  providerFor(accountId: string): EmailProvider | undefined
+  /** A change the person asked for on messages of one account, logged so it can be undone. Their click is the confirmation. */
+  apply(accountId: string, verb: MailboxVerb, messageIds: string[]): Promise<MailboxChangeResult>
+  undo(actionId: string): Promise<UndoResult>
+  /** Read a message the provider has just written (a sent one) into the cache, so its folder shows it. */
+  remember(accountId: string, messageId: string): Promise<void>
+}
+
+export function createMailboxActions(o: {
+  parts: ReadonlyArray<{ provider: EmailProvider; cache: EmailCache }>
+  /** Read at each call: switches can change while the mailbox is open. */
+  switches: () => { move: boolean; send: boolean }
+  /** Called after every change and undo. */
+  onChanged?: () => void
+  now?: () => string
+  settle?: ActionContext['settle']
+}): MailboxActions {
+  const log = new EmailActionLog()
+  const owner = new Map<string, ActionContext>()
+  const partOf = (accountId: string) => o.parts.find((p) => p.provider.account.id === accountId)
+  const contextOf = (p: { provider: EmailProvider; cache: EmailCache }): ActionContext =>
+    ({ cache: p.cache, provider: p.provider, log, noCeiling: true, ...(o.now ? { now: o.now } : {}), ...(o.settle ? { settle: o.settle } : {}) })
+  const abilities = (accountId: string): MailboxAbilities => {
+    const p = partOf(accountId)
+    return p ? mailboxAbilities(p.provider.account.provider, o.switches()) : { move: false, trash: false, saveDraft: false, send: false }
+  }
+  return {
+    abilities,
+    providerFor: (accountId) => partOf(accountId)?.provider,
+    async apply(accountId, verb, messageIds) {
+      const p = partOf(accountId)
+      if (!p) return { error: 'That account is not open.' }
+      const can = abilities(accountId)
+      if (!(verb.type === 'trash' ? can.trash : can.move)) return { error: 'This account does not allow that.' }
+      let change: EmailChange
+      if (verb.type === 'read') change = { type: 'read', read: verb.read }
+      else if (verb.type === 'move') change = { type: 'move', folderId: verb.folderId }
+      else {
+        const folder = (await p.cache.getFolders(accountId)).find((f: Folder) => f.kind === verb.type)
+        if (!folder) return { error: `This account has no ${verb.type === 'trash' ? 'Trash' : verb.type === 'junk' ? 'Junk' : 'Archive'} folder.` }
+        change = { type: 'move', folderId: folder.id }
+      }
+      const ctx = contextOf(p)
+      try {
+        const action = await applyChange(ctx, change, messageIds, { confirmed: true })
+        if (!action) return {}
+        owner.set(action.id, ctx)
+        o.onChanged?.()
+        return { action }
+      } catch (e) {
+        const action = e instanceof EmailActionError ? e.action : undefined
+        if (action) { owner.set(action.id, ctx); o.onChanged?.() }
+        return { ...(action ? { action } : {}), error: reasonOf(e) }
+      }
+    },
+    async undo(actionId) {
+      const ctx = owner.get(actionId)
+      if (!ctx) throw new EmailActionError('not_found', `no action ${actionId}`)
+      const result = await undoAction(ctx, actionId)
+      o.onChanged?.()
+      return result
+    },
+    async remember(accountId, messageId) {
+      const p = partOf(accountId)
+      if (!p) return
+      try { await p.cache.upsertMessages([await p.provider.getMessage(messageId)]) } catch { /* the next sync brings it in */ }
+    },
   }
 }

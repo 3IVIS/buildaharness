@@ -43,7 +43,7 @@ describe('Email opened from the desktop app', () => {
 
 describe('the switcher paths', () => {
   it('names Email on the desktop and, on hosted pages, only the pages the build names (same-site paths)', () => {
-    expect(availableApps('chat', { desktopApp: true })).toEqual(['chat', 'write', 'email'])
+    expect(availableApps('chat', { desktopApp: true })).toEqual(['chat', 'write', 'email', 'plan', 'routines'])
     expect(availableApps('chat', { desktopApp: false, env: {} })).toEqual(['chat'])
     expect(availableApps('write', { desktopApp: false, env: { VITE_APP_URL_EMAIL: '/email/' } })).toEqual(['write', 'email'])
     expect(availableApps('write', { desktopApp: false, env: { VITE_APP_URL_EMAIL: 'https://evil.example/' } })).toEqual(['write'])

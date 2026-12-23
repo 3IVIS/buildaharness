@@ -7,9 +7,9 @@ vi.mock('./desktop-platform', async (orig) => ({ ...(await orig<typeof import('.
 afterEach(() => { cleanup() })
 
 /** The Rust side, faked: a keychain, a host allow-list and an IMAP server behind mail_imap_run. */
-function fakeRemote(good = 'right-app-password') {
+function fakeRemote(good = 'right-app-password', now?: string) {
   const keychain = new Map<string, string>(); const hosts = new Map<string, Set<string>>(); const raw = new Map<string, unknown>(); const calls: string[] = []
-  const server = new ImapFixtureServer(generateSyntheticMailbox({ seed: 5 }), {})
+  const server = new ImapFixtureServer(generateSyntheticMailbox({ seed: 5, ...(now ? { now } : {}) }), {})
   const invoke: MailInvoke = async <T,>(cmd: string, a: Record<string, unknown> = {}) => {
     calls.push(cmd); const id = a.accountId as string
     if (cmd === 'mail_register_host') { (hosts.get(id) ?? hosts.set(id, new Set()).get(id)!).add(a.host as string); return undefined as T }
@@ -65,6 +65,26 @@ describe('Email host: sign in with an app password (IMAP)', () => {
     expect(JSON.stringify([...r.raw.values()])).not.toContain('right-app-password')
     const rec = (r.raw.get('email.accounts.v1') as Array<{ permissions: unknown }>)[0]!
     expect(rec.permissions).toEqual({ move: true, send: false, delete: false })
+  })
+
+  it('a signed-in account with send off can delete to Trash and undo, and offers Save to Drafts rather than Send', async () => {
+    const r = fakeRemote('right-app-password', new Date().toISOString())
+    const form = await openForm(r)
+    fireEvent.change(within(form).getByLabelText(/Email address/), { target: { value: 'me@example.org' } })
+    fireEvent.change(within(form).getByLabelText(/App password/), { target: { value: 'right-app-password' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Test and connect' }))
+    await waitFor(() => expect(screen.getAllByText(/Fastmail: me@example\.org/).length).toBeGreaterThan(0))
+    const row = (): HTMLElement => screen.getAllByRole('option').find((o) => o.classList.contains('mlist__row'))!
+    await waitFor(() => expect(row()).toBeTruthy())
+    fireEvent.click(row())
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+    expect(screen.getByRole('button', { name: 'Save to Drafts' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Review and send' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete (moves to Trash)' }))
+    expect(await screen.findByText(/Moved \d+ messages? to Trash\./)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull())
+    expect(screen.queryByText(/could not be undone/)).toBeNull()
   })
 
   it('a wrong password shows a plain sentence, clears the field and stores nothing', async () => {

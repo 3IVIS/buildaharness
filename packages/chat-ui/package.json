@@ -1,7 +1,7 @@
 {
   "name": "@buildaharness/chat-ui",
   "version": "0.1.0",
-  "description": "Aielia Chat, Write and Email: the browser app that the desktop app wraps",
+  "description": "Aielia Chat, Write, Email, Plan and Routines: the browser app that the desktop app wraps",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,6 +15,10 @@
     "test:e2e": "playwright test",
     "dev:write": "vite --config vite.write.config.ts",
     "build:write": "tsc --noEmit && vite build --config vite.write.config.ts",
+    "dev:plan": "vite --config vite.plan.config.ts",
+    "build:plan": "tsc --noEmit && vite build --config vite.plan.config.ts",
+    "dev:routines": "vite --config vite.routines.config.ts",
+    "build:routines": "tsc --noEmit && vite build --config vite.routines.config.ts",
     "dev:email": "vite --config vite.email.config.ts",
     "build:email": "tsc --noEmit && vite build --config vite.email.config.ts",
     "build:write:e2e": "VITE_E2E=1 vite build --config vite.write.config.ts --outDir dist-write-e2e"

@@ -15,6 +15,7 @@ exports[`command table pins > dispatch keys per surface 1`] = `
     "/memory",
     "/search",
     "/model",
+    "/routines",
     "/email",
     "/project",
     "/cost",
@@ -44,7 +45,7 @@ exports[`command table pins > dispatch keys per surface 1`] = `
 exports[`command table pins > help text 1`] = `
 "  /help                                                     Show this list
   /exit (/quit, exit, quit)                                 End the session
-  /clear (/new)                                             Start a fresh conversation
+  /clear (/new)                                             Delete this conversation and start a fresh one
   /status                                                   Show current model, backend, workspace, and enabled capabilities
   /export [file]                                            Save this session's transcript to a markdown file
   /undo                                                     Remove the last exchange from conversation history — never reverses a real write_file/run_shell_command effect (see /undo-action)
@@ -63,6 +64,7 @@ exports[`command table pins > help text 1`] = `
   /memory off | on                                          Stop (or resume) all memory writes for this install; existing facts stay readable and removable
   /search <query>                                           Search past messages by content — ranked, not just exact-match
   /model [name]                                             Show or switch the active model
+  /routines [list|run|approve|help …]                       Your routines (also as \`aielia routines\`, where \`routines daemon\` runs the schedules)
   /email <review|catchup|spam|todo|reply|file|rules|undo>   Work with your mail: review new mail, show the to-do list, draft a reply, propose filing, show rules, undo a change
   /project [name]                                           Show or switch which project new project-scoped facts are tagged with (/project clear reverts to the workspace default)
   /cost                                                     Show token usage for the last turn and this session
@@ -234,6 +236,13 @@ exports[`command table pins > registry rows and keys 1`] = `
     null,
   ],
   [
+    "/routines",
+    "/routines",
+    "cli-only",
+    "planned: U1 — the apps get a Routines screen",
+    null,
+  ],
+  [
     "/email",
     "/email",
     "both",
@@ -251,7 +260,7 @@ exports[`command table pins > registry rows and keys 1`] = `
     "/cost",
     "/cost",
     "cli-only",
-    "the apps use a UI control instead of a composer command (cost line under each reply)",
+    "the apps use a UI control instead of a composer command (Settings → Usage)",
     null,
   ],
   [

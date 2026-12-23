@@ -63,6 +63,11 @@ export interface ExecutionContext {
   readonly nodes?: NodeHost
   /** Makes the run durable: `FlowRuntime.resumeRun` can carry it on, also in another process. */
   readonly checkpoint?: FlowCheckpointing
+  /**
+   * What a breakpoint does: 'wait' (default) keeps the run in this process until `FlowRuntime.resume`; 'suspend' stores
+   * it as paused and throws FlowPausedError, and needs a checkpoint.
+   */
+  readonly breakpoints?: 'wait' | 'suspend'
   /** Asked before a flow's tool calls; the surface's, and nothing in a flow changes it. */
   readonly toolPolicy?: ToolPolicy
   /** Set by FlowRuntime on the context it gives an executor; not for callers. */
@@ -100,6 +105,7 @@ export function createExecutionContext(opts: {
   harnessInputKey?: string
   nodes?: NodeHost
   checkpoint?: FlowCheckpointing
+  breakpoints?: 'wait' | 'suspend'
   toolPolicy?: ToolPolicy
   budget?: BudgetMeter
   nodeLimits?: Record<string, BudgetLimits>
@@ -136,6 +142,7 @@ export function createExecutionContext(opts: {
     harnessInputKey: opts.harnessInputKey,
     nodes: opts.nodes,
     checkpoint: opts.checkpoint,
+    breakpoints: opts.breakpoints,
     toolPolicy: opts.toolPolicy,
     budget: opts.budget,
     nodeLimits: opts.nodeLimits,

@@ -232,3 +232,14 @@ export function addTurnToSpend(state: SpendState, usage: TokenUsage | undefined,
     cumulativeOutputTokens: state.cumulativeOutputTokens + (usage?.outputTokens ?? 0),
   }
 }
+
+/**
+ * A spending cap as typed in a box: empty is no limit, a positive amount is the cap, anything else is not a cap (`ok` false), so a screen
+ * can keep the cap it had rather than lift it on a typo.
+ */
+export function readSpendCap(text: string): { ok: true; capUsd: number | undefined } | { ok: false } {
+  const trimmed = text.trim()
+  if (trimmed === '') return { ok: true, capUsd: undefined }
+  const n = Number(trimmed)
+  return Number.isFinite(n) && n > 0 ? { ok: true, capUsd: n } : { ok: false }
+}

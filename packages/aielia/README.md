@@ -921,7 +921,7 @@ ends the session.
 | `/help` | Show this list |
 | `/exit` (aliases `/quit`, `exit`, `quit`) | End the session |
 | `/config` | View or change persisted settings (`/config set <key> <value>`; see "Configuration" above) |
-| `/clear` (alias `/new`) | Start a fresh conversation — deletes this session's transcript, extracted facts, and active plan. Leaves learned reminders/experience untouched (those are durable, cross-conversation learning, not conversation-scoped state) |
+| `/clear` (alias `/new`) | Start a fresh conversation — deletes this session's transcript (and its search entries), extracted facts, and active plan. Leaves learned reminders/experience untouched (those are durable, cross-conversation learning, not conversation-scoped state) |
 | `/status` | Show the resolved config (model, backend, workspace, enabled capabilities — same as the startup banner) plus this session's transcript length and whether a plan is active |
 | `/export [file]` | Save this session's transcript to a markdown file (default: `assistant-transcript-<timestamp>.md` in the current directory) |
 | `/undo` | Remove the last exchange from conversation history — a completed turn drops both the user message and the reply; a turn still awaiting approval drops just the pending message. Only affects what the model remembers: a real `write_file`/`run_shell_command` effect from that turn is **not** reversed |
@@ -964,6 +964,10 @@ them is not always the same kind of number:
   static, hand-maintained pricing table (`model-pricing.ts`, Sonnet/Opus/Haiku
   list prices) to show an *approximate* estimate, clearly labeled as such,
   not real billing data.
+
+## Routines
+
+`aielia routines` manages tasks that run on a schedule (`aielia routines help` lists the commands; `/routines` does the same inside the chat). Schedules run only while `aielia routines daemon` or the desktop app is running: nothing runs while both are stopped or the computer is off or asleep, and a missed time is caught up at most once. The command line does not read mail. Email waits for `aielia routines approve` unless the routine was allowed to send to named recipients, and `aielia routines pause` stops every schedule. What is stored and sent is described in `packages/chat-ui/README.md`, section "Aielia Routines".
 
 ## Commands
 
