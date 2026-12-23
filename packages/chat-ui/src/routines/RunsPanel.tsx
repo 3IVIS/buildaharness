@@ -1,7 +1,7 @@
-import { ROUTINE_STEP_LABELS, type Routine, type RoutineRun } from '@buildaharness/aielia'
+import { ROUTINE_STEP_LABELS, stepOutputText, type Routine, type RoutineRun } from '@buildaharness/aielia'
 
 export const runState = (run: RoutineRun): string => `${run.state.replace(/_/g, ' ')}${run.trigger === 'test' ? ' (test)' : ''}`
-export const runWhen = (run: RoutineRun): string => new Date(run.startedAt).toLocaleString()
+export const runWhen = (run: RoutineRun): string => new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const money = (usd: number | undefined): string => (usd ? ` · $${usd.toFixed(2)}` : '')
 
 /** A routine's past runs, newest first; each opens to its steps. Run outputs can hold page text, so they are shown as text only. */
@@ -25,7 +25,7 @@ export function RunsPanel({ routine, runs, onExplain }: { routine: Routine; runs
                 <li key={s.stepId}>
                   <strong>{nameOf(s.stepId)}</strong> · {s.state.replace(/_/g, ' ')}{s.ms === undefined ? '' : ` · ${Math.round(s.ms)} ms`}{money(s.costUsd)}
                   {s.input && <details><summary>Given</summary><pre className="routine-text">{s.input}</pre></details>}
-                  {s.output && <pre className="routine-text">{s.output}</pre>}
+                  {s.output && <pre className="routine-text">{stepOutputText(s.output)}</pre>}
                 </li>
               ))}
             </ol>

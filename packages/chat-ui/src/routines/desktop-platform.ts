@@ -42,7 +42,7 @@ export function desktopRoutinesServices(config: AssistantConfig, kit: RoutinesKi
     {
       lock,
       model: () => model,
-      chat: () => routinesChat(config, kit.llm, DESKTOP_FEATURES),
+      chat: (counted) => routinesChat(config, counted(kit.llm), DESKTOP_FEATURES),
       canSend: mail.canSend,
       steps: {
         ...(web.dns && { web: { resolve: web.dns, ...(web.fetchImpl && { fetch: web.fetchImpl }) } }),

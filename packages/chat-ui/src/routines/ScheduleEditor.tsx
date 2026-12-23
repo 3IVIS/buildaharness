@@ -28,7 +28,7 @@ function formOf({ schedule, limits }: Routine): Form {
 export function ScheduleEditor({ routine, onChange }: { routine: Routine; onChange: (ops: RoutineOperation[]) => void }): React.JSX.Element {
   const [form, setForm] = useState<Form | undefined>()
   const { limits, schedule } = routine
-  const caps = `${limits.perRunUsd === undefined ? 'no cap' : `$${limits.perRunUsd}`} a run, ${limits.perDayUsd === undefined ? 'no cap' : `$${limits.perDayUsd}`} a day`
+  const caps = `${limits.perRunUsd === undefined ? 'no cap' : `$${limits.perRunUsd.toFixed(2)}`} a run, ${limits.perDayUsd === undefined ? 'no cap' : `$${limits.perDayUsd.toFixed(2)}`} a day`
 
   if (!form) {
     return (

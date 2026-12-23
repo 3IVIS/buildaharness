@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ROUTINE_STEP_LABELS, routineStepCards, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
+import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
 import { useDialogs } from '../shared-ui/dialogs'
 import { IconButton } from '../shared-ui/icons'
 import { StepEditor } from './StepEditor'
@@ -22,7 +22,11 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
     onChange([{ op: 'add_step', id, step: { type } }])
   }
   async function remove(id: string, title: string): Promise<void> {
-    if (await dialogs.confirm(`Remove the step "${title}"? This cannot be undone.`, { yes: 'Remove' })) onChange([{ op: 'remove_step', id }])
+    // undo brings a step back, so only a step that others depend on is asked about
+    const users = stepsUsing(routine, id)
+    const which = users.length === 1 ? `Step ${users[0]} uses` : `Steps ${users.join(' and ')} use`
+    if (users.length && !(await dialogs.confirm(`${which} "${title}" and will need another step chosen. You can undo this.`, { yes: 'Remove' }))) return
+    onChange([{ op: 'remove_step', id }])
   }
 
   return (
