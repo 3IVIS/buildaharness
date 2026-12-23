@@ -15674,6 +15674,136 @@
       "version": 1,
       "ports": [
         {
+          "name": "files",
+          "type": "LockFiles",
+          "description": "The files.",
+          "required": true,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "lock files in the folder"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.file_lock",
+      "description": "A named lock between processes that share a folder: a lock file made exclusively, refreshed while held, and taken over when its holder is dead or has gone quiet.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createFileLock"
+        ],
+        "types": [
+          "FileLock",
+          "FileLockOptions",
+          "HeldLock",
+          "LockFiles",
+          "LockOwner"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createFileLock",
+          "description": "The locks of one folder.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dir": {
+                "type": "string"
+              },
+              "staleMs": {
+                "type": "number"
+              },
+              "heartbeatMs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "dir"
+            ]
+          },
+          "code": [
+            {
+              "name": "files",
+              "description": "The files, with exclusive creation (createTextFile).",
+              "required": true,
+              "type": "LockFiles"
+            },
+            {
+              "name": "isAlive",
+              "description": "False when a holder is certainly gone.",
+              "required": false
+            }
+          ],
+          "returns": "FileLock"
+        },
+        {
+          "export": "createFileLock",
+          "method": "tryLock",
+          "description": "The held lock, or nothing when another has it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "createFileLock",
+          "method": "claim",
+          "description": "The release function, or nothing: the claim port of a stored flow run.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A held lock gives nothing; a failing backend throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "For one computer and a local folder. Not re-entrant. A holder that slept past staleMs can lose the lock, so ask held() before an act that must not happen twice.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "File lock"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "fs",
           "type": "FsBackend",
           "description": "The folder's files.",
@@ -32456,6 +32586,68 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.node_process_alive",
+      "description": "Whether the process that holds a lock is still running on this computer: the liveness check of the file lock.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/app-node",
+        "exports": [
+          "nodeProcessAlive"
+        ]
+      },
+      "operations": [
+        {
+          "export": "nodeProcessAlive",
+          "description": "False only when there is certainly no such process.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "owner": {
+                "type": "object",
+                "properties": {
+                  "pid": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "required": [
+              "owner"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "An owner without a process id counts as alive.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "One computer only; a reused process id reads as alive, so the lock also goes by age.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "File lock"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "read",
         "network": [
           "DNS"
@@ -39916,6 +40108,201 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Responsive layout"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "records in the given stores; old runs and removed items are deleted"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.run_store",
+      "description": "Definitions a person keeps and the records of their runs, over keyed record stores (files, IndexedDB or memory): changes one at a time, old runs dropped, export and import that overwrites nothing.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createRunStore",
+          "createAdapterRecordStore",
+          "RUN_EXPORT_VERSION"
+        ],
+        "types": [
+          "RunStore",
+          "RunStoreOptions",
+          "RunRetention"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createRunStore",
+          "description": "The store.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "retention": {
+                "type": "object",
+                "properties": {
+                  "maxRuns": {
+                    "type": "number"
+                  },
+                  "maxAgeMs": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "The two record stores, ids, run facts, the lock and what an import takes away.",
+              "required": true,
+              "type": "RunStoreOptions"
+            }
+          ],
+          "returns": "RunStore"
+        },
+        {
+          "export": "createRunStore",
+          "method": "update",
+          "description": "Read, change and write one item with nobody else in between.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "change",
+              "description": "The new item from the current one.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createRunStore",
+          "method": "saveRun",
+          "description": "Write a run record and apply retention.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "run": {}
+            },
+            "required": [
+              "run"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "createRunStore",
+          "method": "runsOf",
+          "description": "An item's runs, newest first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "itemId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "itemId"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "createRunStore",
+          "method": "importItems",
+          "description": "Add the items of an export; a taken id gets a new one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "items": {}
+              },
+              "refused": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "added",
+              "refused"
+            ]
+          }
+        },
+        {
+          "export": "createAdapterRecordStore",
+          "description": "A keyed record store over a MemoryAdapter.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "adapter",
+              "description": "The storage.",
+              "required": true,
+              "type": "MemoryAdapter"
+            }
+          ],
+          "returns": "KeyedRecordStore"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A damaged record is reported and left as it is; update of one throws, as does a lock held too long.",
+        "statuses": [
+          "corrupt"
+        ],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Every run record is read to find one item's runs, so keep retention set. Export holds items only, never runs.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Run store"
       }
     },
     {

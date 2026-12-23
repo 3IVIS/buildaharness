@@ -81,6 +81,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.file_app_stores`](#partsfile_app_stores) | code / wiring | The four on-disk stores a file-backed assistant keeps under one data folder, one sub-folder each (transcripts, experience, checkpoints, reminders). The folder names are the stored layout that existing installs read, so they are fixed in one place. The file backend is a port. |
 | [`parts.file_changes`](#partsfile_changes) | code / wiring | Text files as a change-log subject, and snapshots of a workspace to see what a command changed, what undoing it needs (nothing when the walk was truncated; otherwise what to restore and remove, with the paths it could not capture listed), and the revert plan of a flat undo-log entry. |
 | [`parts.file_consent_store`](#partsfile_consent_store) | code / wiring | A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, garbled or versionless file reads as none; the folder is made when missing. |
+| [`parts.file_lock`](#partsfile_lock) | code / wiring | A named lock between processes that share a folder: a lock file made exclusively, refreshed while held, and taken over when its holder is dead or has gone quiet. |
 | [`parts.file_move`](#partsfile_move) | code / step | Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it. |
 | [`parts.file_settings_store`](#partsfile_settings_store) | code / wiring | A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other. |
 | [`parts.fill_empty`](#partsfill_empty) | code / wiring | Drawing a first version of a sheet of settings from what a model read in a text: only the fields the person has not set are filled, the names filled are returned so they can be shown as drawn, and a sheet is drawn only when nothing is set yet and the text is long enough to describe. |
@@ -162,6 +163,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.name_list`](#partsname_list) | code / helper | Finds an explicit list of lookup targets in a message with no model call, failing closed: lines that read as names (short, mostly capitalised once connector words are left out) after a numbered or bullet marker, the longest run of them, and only at the minimum length. The marker patterns, connector words and limits are the app's. |
 | [`parts.network_containment`](#partsnetwork_containment) | code / wiring | A loopback proxy that lets through only allowlisted hosts, for programs that honour the proxy variables. |
 | [`parts.node_fs`](#partsnode_fs) | code / wiring | A file backend over Node; files under private roots are owner-only. |
+| [`parts.node_process_alive`](#partsnode_process_alive) | code / helper | Whether the process that holds a lock is still running on this computer: the liveness check of the file lock. |
 | [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
 | [`parts.node_self_update`](#partsnode_self_update) | code / wiring | The Node side of self-update: a streamed download that refuses to write through anything already at the path and hashes exactly the bytes written, the hash of the file on disk, an atomic replace of the running binary (rename on Unix; on Windows rename aside to `.old` and roll back if the second rename fails), the throttle cache file, and the clean-up of leftovers from an earlier update. |
 | [`parts.operation_batch`](#partsoperation_batch) | code / step | Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo. |
@@ -204,6 +206,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.resend_transport`](#partsresend_transport) | code / helper | Delivers one message through the Resend HTTP API: a single authenticated POST in Node or the browser. A network failure or a non-success answer becomes the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and sender come from the app's settings, never from the model. |
 | [`parts.resolve_flow`](#partsresolve_flow) | code / wiring | Resolving the issues of a text one category at a time: the wanted categories in a fixed order, a stop honoured between categories (the ones already worked on keep what they did), the acceptance of prepared suggestions last when asked, and the wording each action reports (suggested changes added and where to accept them, accepted and no longer fitting, checked of total, dismissed or confirmed). |
 | [`parts.responsive_layout`](#partsresponsive_layout) | code / helper | Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, whether a reader sits beside the list, below it or replaces it, and what a click on a rail of side panels opens or closes. |
+| [`parts.run_store`](#partsrun_store) | code / wiring | Definitions a person keeps and the records of their runs, over keyed record stores (files, IndexedDB or memory): changes one at a time, old runs dropped, export and import that overwrites nothing. |
 | [`parts.sample_mode`](#partssample_mode) | code / wiring | Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data. |
 | [`parts.sample_plan`](#partssample_plan) | code / wiring | A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer's tests. The viewer snapshot is made from it by the app. |
 | [`parts.schedule`](#partsschedule) | code / wiring | A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today. |
@@ -2462,6 +2465,28 @@ A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, gar
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `fileConsentStore` | The store: read, write. | path: string | ConsentStore |
+
+## parts.file_lock
+
+A named lock between processes that share a folder: a lock file made exclusively, refreshed while held, and taken over when its holder is dead or has gone quiet.
+
+- **Import:** `@buildaharness/runtime`: `createFileLock`
+- **Types:** `FileLock`, `FileLockOptions`, `HeldLock`, `LockFiles`, `LockOwner`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: lock files in the folder
+- **Ports it needs:** `files` (LockFiles, required): The files.
+- **Failure:** reports. A held lock gives nothing; a failing backend throws. Throws: `Error`.
+- **Limits:** For one computer and a local folder. Not re-entrant. A holder that slept past staleMs can lose the lock, so ask held() before an act that must not happen twice.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createFileLock` | The locks of one folder. | dir: string, staleMs?: number, heartbeatMs?: number | FileLock |
+| `createFileLock` | The held lock, or nothing when another has it. | name: string | none |
+| `createFileLock` | The release function, or nothing: the claim port of a stored flow run. | name: string | none |
+
+### Usage note
+
+`file-lock.ts`: `createFileLock({ files, dir, owner, isAlive })` gives a named lock between processes sharing a local folder, over a backend with `createTextFile` (exclusive creation; `nodeFsBackend` has it). It is refreshed while held and taken over when the holder is dead (`nodeProcessAlive`) or quiet for `staleMs`. `claim` is the port of a stored flow run. A holder that slept may have lost it: ask `held()` before an act that must not repeat.
 
 ## parts.file_move
 
@@ -4852,6 +4877,24 @@ A file backend over Node; files under private roots are owner-only.
 |---|---|---|---|
 | `nodeFsBackend` | The files backend. FsBackend is { readTextFile(path): Promise<string \| undefined>, writeTextFile(path, contents): Promise<void> (the way to write a file; not atomic), removeFile(path), mkdir(path), readDir(path): Promise<string[]> (names), realpath?(path), stat?(path): Promise<{ isDirectory, size } \| undefined> }. | privateRoots?: array<string> | FsBackend |
 
+## parts.node_process_alive
+
+Whether the process that holds a lock is still running on this computer: the liveness check of the file lock.
+
+- **Import:** `@buildaharness/app-node`: `nodeProcessAlive`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. An owner without a process id counts as alive.
+- **Limits:** One computer only; a reused process id reads as alive, so the lock also goes by age.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `nodeProcessAlive` | False only when there is certainly no such process. | owner: object | none |
+
+### Usage note
+
+`file-lock.ts`: `createFileLock({ files, dir, owner, isAlive })` gives a named lock between processes sharing a local folder, over a backend with `createTextFile` (exclusive creation; `nodeFsBackend` has it). It is refreshed while held and taken over when the holder is dead (`nodeProcessAlive`) or quiet for `staleMs`. `claim` is the port of a stored flow run. A holder that slept may have lost it: ask `held()` before an act that must not repeat.
+
 ## parts.node_resolver
 
 Resolves host names with the operating system's resolver.
@@ -5956,6 +5999,30 @@ sideTabOn({ tab, open }, id, fixed)                        // whether its button
 ```
 
 - **Numbers:** `DEFAULT_LAYOUT_METRICS`; every function takes a `LayoutMetrics` to change them. No media test reads as a phone.
+
+## parts.run_store
+
+Definitions a person keeps and the records of their runs, over keyed record stores (files, IndexedDB or memory): changes one at a time, old runs dropped, export and import that overwrites nothing.
+
+- **Import:** `@buildaharness/runtime`: `createRunStore`, `createAdapterRecordStore`, `RUN_EXPORT_VERSION`
+- **Types:** `RunStore`, `RunStoreOptions`, `RunRetention`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: records in the given stores; old runs and removed items are deleted
+- **Failure:** reports. A damaged record is reported and left as it is; update of one throws, as does a lock held too long. Statuses: `corrupt`. Throws: `Error`.
+- **Limits:** Every run record is read to find one item's runs, so keep retention set. Export holds items only, never runs.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createRunStore` | The store. | retention?: object | RunStore |
+| `createRunStore` | Read, change and write one item with nobody else in between. | id: string | none |
+| `createRunStore` | Write a run record and apply retention. | run: any |  |
+| `createRunStore` | An item's runs, newest first. | itemId: string | array |
+| `createRunStore` | Add the items of an export; a taken id gets a new one. | text: string | added: array, refused: array<string> |
+| `createAdapterRecordStore` | A keyed record store over a MemoryAdapter. |  | KeyedRecordStore |
+
+### Usage note
+
+`run-store.ts`: `createRunStore` keeps definitions and the records of their runs over keyed record stores: files (`createKeyedRecordStore`) or a `MemoryAdapter` (`createAdapterRecordStore`, for IndexedDB and memory). `update` changes one item at a time; `saveRun` applies retention to ended runs; `exportItems`/`importItems` move items as one file, overwriting nothing, with `onImport` taking away what must not travel.
 
 ## parts.sample_mode
 

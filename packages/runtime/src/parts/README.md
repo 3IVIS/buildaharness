@@ -1962,3 +1962,11 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 ## Step references
 
 `step-refs.ts`: references between the steps of an ordered list. `stepRefProblems(steps, { refs, gives })` returns every reference that is unset, points at a step that does not exist or does not come earlier, or at one that does not give a wanted kind of output. It checks only; running and wording stay with the caller.
+
+## File lock
+
+`file-lock.ts`: `createFileLock({ files, dir, owner, isAlive })` gives a named lock between processes sharing a local folder, over a backend with `createTextFile` (exclusive creation; `nodeFsBackend` has it). It is refreshed while held and taken over when the holder is dead (`nodeProcessAlive`) or quiet for `staleMs`. `claim` is the port of a stored flow run. A holder that slept may have lost it: ask `held()` before an act that must not repeat.
+
+## Run store
+
+`run-store.ts`: `createRunStore` keeps definitions and the records of their runs over keyed record stores: files (`createKeyedRecordStore`) or a `MemoryAdapter` (`createAdapterRecordStore`, for IndexedDB and memory). `update` changes one item at a time; `saveRun` applies retention to ended runs; `exportItems`/`importItems` move items as one file, overwriting nothing, with `onImport` taking away what must not travel.

@@ -1,5 +1,5 @@
 // Records kept as JSON files by key.
-import { anything, code, effects, list, obj, oneOf, optional, part, port, reports, RUNTIME, str, note, num } from './schema'
+import { anything, code, effects, list, obj, oneOf, optional, part, port, reports, RUNTIME, str, note, num, APP_NODE, never } from './schema'
 
 const read = obj({ status: oneOf('ok', 'missing', 'corrupt'), value: anything, reason: oneOf('invalid', 'unreadable') }, ['status'])
 const keyArg = obj({ key: str }, ['key'])
@@ -27,5 +27,57 @@ export const keyedParts = [
     failure: reports('get reports a corrupt record instead of throwing; put and remove throw when the files cannot be written. A failed write leaves the old file whole.', ['corrupt'], ['Error']),
     limits: 'One writer at a time per key: there is no lock, so two writers racing on one key keep the later rename. The key is the file name, so a list returns the name stems, not the original ids.',
     docs: note('Keyed record store'),
+  }),
+  part({
+    id: 'parts.file_lock',
+    description: 'A named lock between processes that share a folder: a lock file made exclusively, refreshed while held, and taken over when its holder is dead or has gone quiet.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['createFileLock'], types: ['FileLock', 'FileLockOptions', 'HeldLock', 'LockFiles', 'LockOwner'] },
+    operations: [
+      { export: 'createFileLock', description: 'The locks of one folder.', input: obj({ dir: str, staleMs: num, heartbeatMs: num }, ['dir']), code: [code('files', 'The files, with exclusive creation (createTextFile).', 'LockFiles'), optional('isAlive', 'False when a holder is certainly gone.')], returns: 'FileLock' },
+      { export: 'createFileLock', method: 'tryLock', description: 'The held lock, or nothing when another has it.', input: obj({ name: str }, ['name']), code: [], output: anything },
+      { export: 'createFileLock', method: 'claim', description: 'The release function, or nothing: the claim port of a stored flow run.', input: obj({ name: str }, ['name']), code: [], output: anything },
+    ],
+    ports: [port('files', 'LockFiles', 'The files.', { nodePort: 'files' })],
+    effects: effects('reversible', ['lock files in the folder']),
+    approval: 'none',
+    failure: reports('A held lock gives nothing; a failing backend throws.', [], ['Error']),
+    limits: 'For one computer and a local folder. Not re-entrant. A holder that slept past staleMs can lose the lock, so ask held() before an act that must not happen twice.',
+    docs: note('File lock'),
+  }),
+  part({
+    id: 'parts.run_store',
+    description: 'Definitions a person keeps and the records of their runs, over keyed record stores (files, IndexedDB or memory): changes one at a time, old runs dropped, export and import that overwrites nothing.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['createRunStore', 'createAdapterRecordStore', 'RUN_EXPORT_VERSION'], types: ['RunStore', 'RunStoreOptions', 'RunRetention'] },
+    operations: [
+      { export: 'createRunStore', description: 'The store.', input: obj({ retention: obj({ maxRuns: num, maxAgeMs: num }) }), code: [code('options', 'The two record stores, ids, run facts, the lock and what an import takes away.', 'RunStoreOptions')], returns: 'RunStore' },
+      { export: 'createRunStore', method: 'update', description: 'Read, change and write one item with nobody else in between.', input: obj({ id: str }, ['id']), code: [code('change', 'The new item from the current one.')], output: anything },
+      { export: 'createRunStore', method: 'saveRun', description: 'Write a run record and apply retention.', input: obj({ run: anything }, ['run']), code: [] },
+      { export: 'createRunStore', method: 'runsOf', description: 'An item\'s runs, newest first.', input: obj({ itemId: str }, ['itemId']), code: [], output: list(anything) },
+      { export: 'createRunStore', method: 'importItems', description: 'Add the items of an export; a taken id gets a new one.', input: obj({ text: str }, ['text']), code: [], output: obj({ added: list(anything), refused: list(str) }, ['added', 'refused']) },
+      { export: 'createAdapterRecordStore', description: 'A keyed record store over a MemoryAdapter.', input: obj(), code: [code('adapter', 'The storage.', 'MemoryAdapter')], returns: 'KeyedRecordStore' },
+    ],
+    effects: effects('irreversible', ['records in the given stores; old runs and removed items are deleted']),
+    approval: 'none',
+    failure: reports('A damaged record is reported and left as it is; update of one throws, as does a lock held too long.', ['corrupt'], ['Error']),
+    limits: 'Every run record is read to find one item\'s runs, so keep retention set. Export holds items only, never runs.',
+    docs: note('Run store'),
+  }),
+  part({
+    id: 'parts.node_process_alive',
+    description: 'Whether the process that holds a lock is still running on this computer: the liveness check of the file lock.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: APP_NODE, exports: ['nodeProcessAlive'] },
+    operations: [{ export: 'nodeProcessAlive', description: 'False only when there is certainly no such process.', input: obj({ owner: obj({ pid: num }) }, ['owner']), code: [], output: anything }],
+    ports: [],
+    effects: effects('none', []),
+    approval: 'none',
+    failure: never('An owner without a process id counts as alive.'),
+    limits: 'One computer only; a reused process id reads as alive, so the lock also goes by age.',
+    docs: note('File lock'),
   }),
 ]
