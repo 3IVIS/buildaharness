@@ -1,0 +1,128 @@
+// The routine runner: the shared scheduled_runs part with this app's routines, steps and limits. The desktop app and
+// the command line give it the same file store and lock. No node:* and no DOM imports.
+import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, NotAppliedError } from '@buildaharness/runtime'
+import type { WaitingStep, FileLock, ILLMClient, MemoryAdapter, ModelPricing, ScheduledRuns, ScheduledRunsPorts, TickResult, RunAnswer } from '@buildaharness/runtime'
+import { advanceRoutineRun, createRoutineRun } from './compile.js'
+import { unattendedRecipients } from './model.js'
+import type { Routine, RoutineRun } from './model.js'
+import { createRoutineNodes } from './steps.js'
+import type { RoutineStepPorts } from './steps.js'
+import type { RoutineStore } from './store.js'
+
+export interface RoutineApproval {
+  stepId: string
+  /** Of what was shown as waiting. */
+  fingerprint: string
+}
+
+export interface RoutineRunnerPorts {
+  store: RoutineStore
+  /** The stored flow runs. */
+  flows: MemoryAdapter
+  /** What the runner remembers: schedule times, costs, what each routine last saw. */
+  state: MemoryAdapter
+  lock?: FileLock
+  steps: Omit<RoutineStepPorts, 'model' | 'seen'>
+  /** Absent where there is no model. The client is capped here, per run. */
+  model?: { client: ILLMClient; pricing: ModelPricing }
+  now?: () => number
+  newId?: () => string
+  switchedOff?: (routine: Routine, reason: string) => void | Promise<void>
+}
+
+export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, RoutineApproval> {
+  /** What a run waits for, to be shown before `approve`. Undefined when it does not wait (any more). Changes nothing. */
+  waiting(runId: string): Promise<WaitingStep | undefined>
+}
+export type RoutineTickResult = TickResult<RoutineRun>
+export type RoutineRunAnswer = RunAnswer<RoutineRun>
+
+const ENDED: ReadonlySet<RoutineRun['state']> = new Set(['done', 'stopped', 'failed', 'skipped', 'missed'])
+
+export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
+  const { store, flows, state, lock, model, now = Date.now } = ports
+  const seen = (runId: string) => createStagedMemory(state, runId)
+
+  const advance: ScheduledRunsPorts<Routine, RoutineRun, RoutineApproval>['advance'] = async (routine, run, context, approval) => {
+    const settings = { getSetting: (key: string) => state.get(key), setSetting: (key: string, value: unknown) => state.set(key, value) }
+    // the meter is stored under the run, so its cost and cap hold across a wait or a crash
+    const meter = model && (await createCapMeter(settings, model.pricing, { keys: { total: `spent:${run.id}`, byType: `spent-types:${run.id}` } }))
+    let latest = routine
+    const readLatest = async () => {
+      const found = await store.get(routine.id)
+      // a removed or unreadable routine allows nothing
+      latest = found.status === 'ok' ? found.value : { ...routine, allowance: undefined, revision: routine.revision + 1 }
+      return latest
+    }
+    const allowedAtStart = unattendedRecipients(await readLatest())
+    const { mailSend } = ports.steps
+    const nodes = createRoutineNodes(run, {
+      ...ports.steps,
+      seen: seen(run.id),
+      ...(meter && { model: { client: createCappedClient(model.client, meter, { getCapUsd: () => context.capUsd }) } }),
+      ...(mailSend && {
+        mailSend: {
+          ...mailSend,
+          // asked at the last moment: the lock, the routine as it is now and, without a yes, the allowance
+          beforeSend: async () => {
+            await mailSend.beforeSend?.()
+            if (!(await context.held())) throw new NotAppliedError('another process has taken over this run')
+            const current = await readLatest()
+            if (current.revision !== run.revision) throw new NotAppliedError('the routine changed, so nothing was sent')
+            const still = new Set(unattendedRecipients(current))
+            if (!approval && allowedAtStart.some((to) => !still.has(to))) throw new NotAppliedError('sending without asking is not allowed any more, so nothing was sent')
+          },
+        },
+      }),
+    })
+    const result = await advanceRoutineRun(
+      routine,
+      run,
+      { nodes, store: flows, ...(lock && { claim: lock.claim }), signal: context.signal, now, current: () => latest },
+      { ...(approval && { approve: approval }) },
+    )
+    return { ...result.run, ...(meter && { costUsd: meter.spentUsd() }) }
+  }
+
+  const waiting: RoutineRunner['waiting'] = async (runId) => {
+    const run = await store.getRun(runId)
+    if (run.status !== 'ok' || run.value.state !== 'waiting_for_approval') return undefined
+    const routine = await store.get(run.value.routineId)
+    if (routine.status !== 'ok') return undefined
+    const nodes = createRoutineNodes(run.value, { ...ports.steps })
+    return (await advanceRoutineRun(routine.value, run.value, { nodes, store: flows, now }, {})).waiting
+  }
+
+  const runner = createScheduledRuns<Routine, RoutineRun, RoutineApproval>({
+    store,
+    state,
+    ...(lock && { lock }),
+    now,
+    ...(ports.newId && { newId: ports.newId }),
+    ...(ports.switchedOff && { switchedOff: ports.switchedOff }),
+    item: ({ id, on, schedule, limits }) => ({
+      id,
+      on,
+      rule: schedule.rule,
+      missed: schedule.missed,
+      perRunUsd: limits.perRunUsd,
+      perDayUsd: limits.perDayUsd,
+      maxRunMs: limits.runMinutes * 60_000,
+    }),
+    run: (run) => ({
+      id: run.id,
+      itemId: run.routineId,
+      startedAt: run.startedAt,
+      ended: ENDED.has(run.state),
+      ...(run.trigger !== 'test' && (run.state === 'done' || run.state === 'failed') && { outcome: run.state }),
+      costUsd: run.costUsd ?? 0,
+    }),
+    switched: (routine, on) => ({ ...routine, on }),
+    create: createRoutineRun,
+    end: (run, { state: ended, reason, now: at }) => ({ ...run, state: ended, reason, endedAt: at }),
+    advance,
+    // what a step saw counts once the run succeeded, or the person said no: otherwise the next run reports it again
+    ended: (_routine, run, { discarded }) => (run.state === 'done' || discarded ? seen(run.id).commit() : seen(run.id).drop()),
+  })
+  return { ...runner, waiting }
+}

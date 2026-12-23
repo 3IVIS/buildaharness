@@ -109,6 +109,8 @@ export const RoutineRunSchema = z.object({
   reason: z.string().optional(),
   /** Set when a send may have happened and was not confirmed; it is never repeated. */
   maybeSent: z.boolean().optional(),
+  /** What the run's model calls have cost. */
+  costUsd: z.number().optional(),
   steps: z.array(z.object({
     stepId: id,
     state: z.enum(['pending', 'running', 'waiting_for_approval', 'done', 'failed', 'skipped']),

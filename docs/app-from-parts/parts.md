@@ -213,6 +213,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.sample_mode`](#partssample_mode) | code / wiring | Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data. |
 | [`parts.sample_plan`](#partssample_plan) | code / wiring | A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer's tests. The viewer snapshot is made from it by the app. |
 | [`parts.schedule`](#partsschedule) | code / wiring | A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today. |
+| [`parts.scheduled_runs`](#partsscheduled_runs) | code / step | The runner of a run store: what is due runs once however long nobody looked, one run per item, a daily cost cap, switching off after repeated failures, pause all, approve and discard; and writes held back until a run succeeds. |
 | [`parts.scripted_client`](#partsscripted_client) | code / helper | A deterministic model client for tests and demos, with no network, key or model: structured calls are answered by an intercept the app gives, then by the first side call whose marker the system prompt contains (an inert default), else by the next scripted response in order; running out throws; plain chat streams fixed chunks. |
 | [`parts.scripted_search_fixture`](#partsscripted_search_fixture) | code / helper | Scripted-client fixtures for a batch of list items: the request message (one item per line), the ordered model script (one web_search call per scripted yield, then the final answer unless the last three yields were dead ends), and a stateful search mock that plays the yields back in the same order (an empty result for a dead end). Generic over the item; the items are the app's data. |
 | [`parts.search_panel_state`](#partssearch_panel_state) | code / helper | The state of a search panel as a reducer: the typed query, the hits of the last search (none until one ran), whether a search is running and which hit is expanded. A blank query clears the results instead of searching; a failed search keeps the old results. Generic over the hit type. |
@@ -6167,6 +6168,26 @@ A schedule computed from a tree of tasks, their dependencies and a working calen
 - A milestone is shown on the day the work before it ends, or on its own day when a date or the project start holds it.
 - Without `projectStart` only day numbers are given (the first working day is 1); dates and the deadline are not applied, except `notBefore` in `ready`, and `datesIgnored` says so.
 - `ready` lists the leaves that can be started today. A refusal is a code (`circle`, `ancestor`, `not_a_tree`, `bad_date`, `bad_duration`, `bad_lag`, `no_working_days`); the words are the app's.
+
+## parts.scheduled_runs
+
+The runner of a run store: what is due runs once however long nobody looked, one run per item, a daily cost cap, switching off after repeated failures, pause all, approve and discard; and writes held back until a run succeeds.
+
+- **Import:** `@buildaharness/runtime`: `createScheduledRuns`, `createStagedMemory`
+- **Types:** `ScheduledRuns`, `ScheduledRunsPorts`, `ScheduledItem`, `ScheduledRun`, `ScheduledTrigger`, `AdvanceContext`, `TickResult`, `RunAnswer`, `StagedMemory`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: run records and runner state; whatever a run does
+- **Failure:** reports. A run that throws is recorded as failed; an item that cannot be handled is listed in errors and the others go on. Statuses: `failed`, `skipped`, `missed`, `stopped`.
+- **Limits:** It does not wake up by itself: the host calls tick. Without a lock only one process is guarded. A day is the last 24 hours, and the cap can be passed by the call in flight. Times passed while paused are dropped.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createScheduledRuns` | The runner over the given ports. |  | none |
+| `createStagedMemory` | Memory whose writes count only when committed. | store: any, id: string | none |
+
+### Usage note
+
+`scheduled-runs.ts`: `createScheduledRuns(ports)` is the runner of a run store. `tick()` carries on unfinished runs and runs what is due (`dueRun`), once however many times passed; the time is written down before the run starts. One run per item, under a lock between processes; `runNow`, `approve`, `discard`, `setOn` (counts from now) and `pauseAll` (nothing is caught up afterwards). A run over the last 24 hours' cap is recorded as skipped, `capUsd` and `signal` are given to `advance` for the host to hold, and after three failed runs in a row the item is switched off. It does not wake up by itself. `createStagedMemory(store, id)` holds writes until `commit`, so what a run records can count only if it succeeds.
 
 ## parts.scripted_client
 

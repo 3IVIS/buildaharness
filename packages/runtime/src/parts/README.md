@@ -1951,6 +1951,10 @@ The app draws, handles the pointer and words the dates.
 
 A time the clock jumps over runs at the next minute that exists; a time that happens twice runs at the first only. A monthly day past the end of a month means its last day. After a change of zone, the new zone's wall clock applies, so a day already run in the old zone can run again. The app words the rule and keeps `since`.
 
+## Scheduled runs
+
+`scheduled-runs.ts`: `createScheduledRuns(ports)` is the runner of a run store. `tick()` carries on unfinished runs and runs what is due (`dueRun`), once however many times passed; the time is written down before the run starts. One run per item, under a lock between processes; `runNow`, `approve`, `discard`, `setOn` (counts from now) and `pauseAll` (nothing is caught up afterwards). A run over the last 24 hours' cap is recorded as skipped, `capUsd` and `signal` are given to `advance` for the host to hold, and after three failed runs in a row the item is switched off. It does not wake up by itself. `createStagedMemory(store, id)` holds writes until `commit`, so what a run records can count only if it succeeds.
+
 ## Step run
 
 `step-run.ts`: one run of an ordered list of registered nodes, on `FlowRuntime` (not a second engine). `advanceStepRun(plan, runId, ports, options)` starts it or carries it on until it ends or waits, and returns the state and clipped per-step records. A step with `onlyIf` runs only when that earlier step answered `{ yes: true }`; a step with `targets` waits for `options.approve`, with the fingerprint of what was shown, unless `ports.allowed` says otherwise when the run reaches it. A change of revision stops the run. Whether a step may run again after a crash is its node's `rerunSafe`; one that acted on targets and was not confirmed is reported `maybeSent` and not repeated. Keep the ended record: the stored run may be deleted, and a deleted run id would start afresh.

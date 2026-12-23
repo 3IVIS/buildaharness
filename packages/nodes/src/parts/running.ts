@@ -41,6 +41,22 @@ export const runningParts = [
     docs: note('Step run'),
   }),
   part({
+    id: 'parts.scheduled_runs',
+    description: 'The runner of a run store: what is due runs once however long nobody looked, one run per item, a daily cost cap, switching off after repeated failures, pause all, approve and discard; and writes held back until a run succeeds.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['createScheduledRuns', 'createStagedMemory'], types: ['ScheduledRuns', 'ScheduledRunsPorts', 'ScheduledItem', 'ScheduledRun', 'ScheduledTrigger', 'AdvanceContext', 'TickResult', 'RunAnswer', 'StagedMemory'] },
+    operations: [
+      { export: 'createScheduledRuns', description: 'The runner over the given ports.', input: obj(), code: [code('store', 'Items and runs.'), code('state', 'What the runner remembers.'), code('item', 'What the runner reads of an item.'), code('run', 'What it reads of a run.'), code('switched', 'An item on or off.'), code('create', 'A new run.'), code('end', 'A run given up.'), code('advance', 'Does the run.'), optional('lock', 'Between processes.'), optional('ended', 'A run is over.'), optional('switchedOff', 'An item was switched off.')], output: anything },
+      { export: 'createStagedMemory', description: 'Memory whose writes count only when committed.', input: obj({ store: anything, id: str }, ['store', 'id']), code: [], output: anything },
+    ],
+    effects: effects('irreversible', ['run records and runner state; whatever a run does']),
+    approval: 'none',
+    failure: reports('A run that throws is recorded as failed; an item that cannot be handled is listed in errors and the others go on.', ['failed', 'skipped', 'missed', 'stopped']),
+    limits: 'It does not wake up by itself: the host calls tick. Without a lock only one process is guarded. A day is the last 24 hours, and the cap can be passed by the call in flight. Times passed while paused are dropped.',
+    docs: note('Scheduled runs'),
+  }),
+  part({
     id: 'parts.code_steps',
     description: 'The steps of a stored run that code does, as registered nodes: read a page, say whether a text changed since the last run, search the web, notify, keep a note; and plain functions as a node host.',
     kind: 'code',

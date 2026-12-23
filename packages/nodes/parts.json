@@ -41029,6 +41029,150 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "run records and runner state; whatever a run does"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.scheduled_runs",
+      "description": "The runner of a run store: what is due runs once however long nobody looked, one run per item, a daily cost cap, switching off after repeated failures, pause all, approve and discard; and writes held back until a run succeeds.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createScheduledRuns",
+          "createStagedMemory"
+        ],
+        "types": [
+          "ScheduledRuns",
+          "ScheduledRunsPorts",
+          "ScheduledItem",
+          "ScheduledRun",
+          "ScheduledTrigger",
+          "AdvanceContext",
+          "TickResult",
+          "RunAnswer",
+          "StagedMemory"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createScheduledRuns",
+          "description": "The runner over the given ports.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "Items and runs.",
+              "required": true
+            },
+            {
+              "name": "state",
+              "description": "What the runner remembers.",
+              "required": true
+            },
+            {
+              "name": "item",
+              "description": "What the runner reads of an item.",
+              "required": true
+            },
+            {
+              "name": "run",
+              "description": "What it reads of a run.",
+              "required": true
+            },
+            {
+              "name": "switched",
+              "description": "An item on or off.",
+              "required": true
+            },
+            {
+              "name": "create",
+              "description": "A new run.",
+              "required": true
+            },
+            {
+              "name": "end",
+              "description": "A run given up.",
+              "required": true
+            },
+            {
+              "name": "advance",
+              "description": "Does the run.",
+              "required": true
+            },
+            {
+              "name": "lock",
+              "description": "Between processes.",
+              "required": false
+            },
+            {
+              "name": "ended",
+              "description": "A run is over.",
+              "required": false
+            },
+            {
+              "name": "switchedOff",
+              "description": "An item was switched off.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createStagedMemory",
+          "description": "Memory whose writes count only when committed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "store": {},
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "store",
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A run that throws is recorded as failed; an item that cannot be handled is listed in errors and the others go on.",
+        "statuses": [
+          "failed",
+          "skipped",
+          "missed",
+          "stopped"
+        ],
+        "throws": []
+      },
+      "limits": "It does not wake up by itself: the host calls tick. Without a lock only one process is guarded. A day is the last 24 hours, and the cap can be passed by the call in flight. Times passed while paused are dropped.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Scheduled runs"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",
