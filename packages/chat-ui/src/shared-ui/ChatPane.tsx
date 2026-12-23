@@ -29,13 +29,16 @@ export interface WorkProgress {
 }
 
 /** The text of one chat line: a paragraph for each line of text, section names (marked by the page) in a colour, and a bold label on the summary lines ("• Outline: …"). */
-function LineText({ text }: { text: string }): React.JSX.Element {
-  const names = (t: string): (string | React.JSX.Element)[] =>
+function LineText({ text, answer }: { text: string; answer?: boolean }): React.JSX.Element {
+  const marked = (t: string): (string | React.JSX.Element)[] =>
     t.split(NAME_OPEN).flatMap((piece, i) => {
       if (i === 0) return [piece]
       const end = piece.indexOf(NAME_CLOSE)
       return end < 0 ? [piece] : [<span key={i} className="write__name">{piece.slice(0, end)}</span>, piece.slice(end + 1)]
     })
+  // A model's answer often marks words bold or starts a line with a heading mark: shown as such, not as the marks themselves.
+  const names = (t: string): React.ReactNode =>
+    !answer ? marked(t) : t.replace(/^#{1,6} +(.*)$/, '**$1**').split(/\*\*(?=\S)([^*]*?\S)\*\*/).map((piece, i) => (i % 2 ? <strong key={i}>{marked(piece)}</strong> : <span key={i}>{marked(piece)}</span>))
   return (
     <div className="write__lines">
       {text.split('\n').map((line, i) => {
@@ -140,7 +143,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
       <ul className="write__chat" aria-live="polite" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {p.lines.map((l) => (
           <li key={l.id} className={`write__line write__line--${l.from}${l.record ? ' write__line--record' : ''}`} title={l.record ? RECORD_HINT : undefined}>
-            <LineText text={l.text} />
+            <LineText text={l.text} answer={l.from === 'aielia'} />
             {l.id === lastYours && p.onResend && !p.busy && !working && (
               <IconButton label="Send again: this message and the replies after it leave the chat (if the reply changed the article, it is put back as it was before; the present text is kept in History)" icon="restore" className="write__resend" onClick={p.onResend} />
             )}
