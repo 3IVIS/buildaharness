@@ -177,7 +177,7 @@ describe('exportArticleFlow', () => {
   const make = (over: Record<string, unknown> = {}) => {
     const said: string[] = []
     const downloads: string[][] = []
-    const p = { activeId: 'a1', sayInChat: (t: string) => said.push(t), run: async (_l: string, w: () => Promise<void>) => { await w() }, service: { exportArticle: async () => ({ a: 1 }) }, meta: () => ({ name: 'Post' }), download: (n: string, t: string) => downloads.push([n, t]), ...over }
+    const p = { activeId: 'a1', sayInChat: (t: string) => said.push(t), run: async (_l: string, w: () => Promise<void>) => { await w() }, service: { exportArticle: async () => ({ a: 1 }), get: async () => ({ markdown: '# Hi' }) }, meta: () => ({ name: 'Post' }), download: (n: string, t: string) => downloads.push([n, t]), ...over }
     return { p: p as never, said, downloads }
   }
 
@@ -195,5 +195,17 @@ describe('exportArticleFlow', () => {
     expect(saved).toEqual(['Post.aielia-article.json'])
     expect(downloads).toEqual([])
     expect(said).toEqual(['The article was saved as Post.aielia-article.json.'])
+  })
+
+  it('gives the text in the asked format, after storing what is being typed', async () => {
+    const order: string[] = []
+    const got: [string, string | Uint8Array, string][] = []
+    const { p, said } = make({ format: 'html', flushDraft: async () => { order.push('flush') }, service: { exportArticle: async () => ({}), get: async () => { order.push('get'); return { markdown: '# Hi' } } }, download: (n: string, d: string | Uint8Array, m: string) => got.push([n, d, m]) })
+    await exportArticleFlow(p)
+    expect(order).toEqual(['flush', 'get'])
+    expect(got[0][0]).toBe('Post.html')
+    expect(got[0][1]).toContain('<h1>Hi</h1>')
+    expect(got[0][2]).toContain('text/html')
+    expect(said[0]).toContain('Post.html')
   })
 })

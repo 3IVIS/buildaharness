@@ -73,6 +73,11 @@ export const CLAIM_STATUS_LABEL: Record<string, string> = {
   not_checked: 'not checked',
 }
 
+/** The checker's one line of why, when the claim's shown status is a verdict that still applies; a stale or unchecked claim has none. */
+export function claimWhy(claim: { check?: { reason?: string } }, shownStatus: string): string | undefined {
+  return ['supported', 'partly_supported', 'not_supported', 'contradicted'].includes(shownStatus) ? claim.check?.reason?.trim() || undefined : undefined
+}
+
 export const NOTE_STATUS_LABEL: Record<string, string> = {
   none: 'no source',
   attached: 'attached, not checked',
@@ -107,7 +112,10 @@ export const sourceName = (s: SourceView): string => (s.kind === 'say_so' ? 'You
 /** An address split into its last segment (the name) and what comes before it (the path, shown only as far as there is room). */
 export function splitAddress(address: string): { name: string; dir: string } {
   const bare = address.replace(/[?#].*$/, '').replace(/\/+$/, '')
+  const scheme = bare.indexOf('://')
   const i = bare.lastIndexOf('/')
+  // A bare domain: the slashes belong to the scheme, not to a path, so the domain alone is the name.
+  if (scheme !== -1 && i === scheme + 2) return { name: bare.slice(i + 1) || address, dir: '' }
   const name = i === -1 || i === bare.length - 1 ? bare : bare.slice(i + 1)
   return { name: name || address, dir: i > 0 ? bare.slice(0, i + 1) : '' }
 }

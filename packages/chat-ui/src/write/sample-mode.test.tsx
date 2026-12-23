@@ -87,3 +87,10 @@ describe('the keyless sample', () => {
     expect(screen.queryByText('Sample.')).toBeNull()
   })
 })
+
+describe('the sample\'s models', () => {
+  it('are the ones its replies are labelled with, and differ from each other', async () => {
+    const s = await createSampleServices()
+    expect([s.models.chat(), s.models.auto()]).toEqual(['sonnet', 'haiku'])
+  })
+})

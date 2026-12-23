@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceptNewPassage, excerptFor, fingerprintPassage, parseLineRange, parseRepoFileLink, recheckPassage, renderSources, sliceLines, sourceKindForFile, withPassage, type PassageSource } from './source-passages'
+import { acceptNewPassage, excerptFor, fingerprintPassage, parseLineRange, parseRepoFileLink, recheckPassage, renderSources, sliceLines, sourceKindForFile, withPassage, type PassageSource , passageExcerpt } from './source-passages'
 
 const src = (over: Partial<PassageSource> = {}): PassageSource => ({ kind: 'web', address: 'https://a.example', freshness: 'unchecked', ...over })
 
@@ -46,5 +46,23 @@ describe('source passages', () => {
     expect(sourceKindForFile({ name: 'a.PDF' })).toBe('upload')
     expect(sourceKindForFile({ name: 'a.ts' })).toBe('code')
     expect(sourceKindForFile({ name: 'a.bin' })).toBeUndefined()
+  })
+})
+
+describe('passageExcerpt', () => {
+  const page = `Acme Pricing Teams About Blog Log In Start writing Sign up Pricing Teams About Blog Log In Start writing Meet your assistant Acme is a workspace where people read and write every day with many tools and pages and menus and links all around it. Acme offers citation styles and a literature database for academic papers. Contact us.`
+  const claim = 'Acme is aimed at academic papers, with citation styles and a literature database.'
+  it('gives the matching part, not the menu at the top of the page', () => {
+    const got = passageExcerpt(page, claim)
+    expect(got).toContain('citation styles and a literature database')
+    expect(got).not.toContain('Sign up')
+  })
+  it('uses the check\'s quote only when the passage holds it', () => {
+    expect(passageExcerpt(page, claim, 'Contact   us.')).toBe('Contact us.')
+    expect(passageExcerpt(page, claim, 'Never said.')).toContain('citation styles')
+  })
+  it('opens at the start when nothing is shared', () => {
+    expect(passageExcerpt('One two three.', 'zebra')).toBe('One two three.')
+    expect(passageExcerpt('', 'x')).toBe('')
   })
 })

@@ -7969,6 +7969,9 @@
               "reason": {
                 "type": "string"
               },
+              "quote": {
+                "type": "string"
+              },
               "fingerprints": {}
             },
             "required": [
@@ -12416,6 +12419,174 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Doctor"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.document_export",
+      "description": "A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "exportDocument",
+          "markdownToHtml",
+          "markdownToDocx",
+          "parseMarkdown",
+          "DOCUMENT_FORMATS"
+        ],
+        "types": [
+          "DocumentFormat",
+          "DocumentMeta",
+          "ExportedDocument",
+          "Block",
+          "Inline"
+        ]
+      },
+      "operations": [
+        {
+          "export": "exportDocument",
+          "description": "The text as a file of the asked format: its name, type and content.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown",
+                  "word",
+                  "html"
+                ]
+              },
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "format",
+              "markdown"
+            ]
+          },
+          "code": [
+            {
+              "name": "meta",
+              "description": "The file name, title, generator and whether a model wrote part of it.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "mime": {
+                "type": "string"
+              },
+              "data": {}
+            },
+            "required": [
+              "name",
+              "mime",
+              "data"
+            ]
+          },
+          "returns": "ExportedDocument"
+        },
+        {
+          "export": "markdownToHtml",
+          "description": "A whole HTML page with its own small stylesheet.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [
+            {
+              "name": "meta",
+              "description": "Title, generator, the AI mark.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "markdownToDocx",
+          "description": "The bytes of a Word document.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [
+            {
+              "name": "meta",
+              "description": "Title, generator, the AI mark.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "parseMarkdown",
+          "description": "The text as blocks and styled runs.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Total on typed input: markup it does not know stays as written text.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "No images in the file (an image becomes a link), no footnotes and no citation styles. Saving or downloading the file is the surface's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Document export"
       }
     },
     {
@@ -45109,6 +45280,8 @@
           "renderSources",
           "documentFormatForFile",
           "sourceKindForFile",
+          "passageExcerpt",
+          "passageHasQuote",
           "DEFAULT_SOURCES_BUDGET_CHARS"
         ],
         "types": [
@@ -45331,6 +45504,58 @@
             }
           ],
           "output": {}
+        },
+        {
+          "export": "passageExcerpt",
+          "description": "The part of a stored passage to show beside a claim: the check's quote when the passage holds it, else the piece sharing most of the claim's rarer words. It chooses what to show and judges nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "passage": {
+                "type": "string"
+              },
+              "claim": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "passage",
+              "claim"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "passageHasQuote",
+          "description": "Whether a quote is in a passage word for word (runs of white space aside).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "passage": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "passage",
+              "quote"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
         },
         {
           "export": "renderSources",
@@ -58210,7 +58435,8 @@
           "groupSources",
           "codeLinesOf",
           "commentsToText",
-          "commentChanges"
+          "commentChanges",
+          "claimWhy"
         ],
         "types": [
           "CommentChanges",
@@ -58301,6 +58527,31 @@
               "name",
               "dir"
             ]
+          }
+        },
+        {
+          "export": "claimWhy",
+          "description": "The checker's reason, when the claim's shown status is a verdict that still applies.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "shownStatus": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "shownStatus"
+            ]
+          },
+          "code": [
+            {
+              "name": "claim",
+              "description": "The claim with its stored check.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
           }
         },
         {

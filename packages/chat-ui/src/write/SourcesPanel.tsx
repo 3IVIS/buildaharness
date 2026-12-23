@@ -79,7 +79,7 @@ export function SourcesPanel({ meta, busy, onJump, onRead, onAcceptNew }: Props)
               )}
             </div>
             <span className="write__rowacts">
-              {readable.length > 0 && <IconButton label={readable.some((s) => s.passage) ? 'Read the page again' : 'Read the page'} icon="restore" onClick={() => readable.forEach((s) => onRead(s.id))} disabled={busy} />}
+              {readable.length > 0 && <IconButton label={readable.some((s) => s.passage) ? 'Read the page again' : 'Read the page'} icon="refresh" onClick={() => readable.forEach((s) => onRead(s.id))} disabled={busy} />}
               {changed.length > 0 && <IconButton label="Use the new text of this source" icon="check2" onClick={() => changed.forEach((s) => onAcceptNew(s.id))} />}
             </span>
           </li>

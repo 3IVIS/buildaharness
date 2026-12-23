@@ -1,6 +1,7 @@
 // The article jobs the Write chat starts, over ports: verify the claims, check the claims, fill in the style and links from the text, publish and
 // export. The screen holds the state and the JSX and passes its setters and the article service as ports; the order of the calls, what is said
 // when and what a stop or a failure does are decided here. Shared part (parts.write_article_jobs).
+import { exportDocument, type DocumentFormat } from './document-export'
 import type { ResultLine } from './work-progress'
 import { checkResultText, exportFileName, prepareSummary, publishNotice, stoppedEarlyNote } from './write-job-wording'
 
@@ -220,26 +221,32 @@ export async function publishFlow<B>(p: PublishPorts<B>): Promise<void> {
 
 export interface ExportPorts {
   activeId: string | undefined
+  /** `backup` (the default) is the whole article folder, to open in Write again; the others are the text alone, for someone else. */
+  format?: 'backup' | DocumentFormat
   sayInChat(text: string): void
   run(label: string, work: () => Promise<void>): Promise<void>
-  service: { exportArticle(id: string): Promise<unknown> }
+  /** Stores what is being typed, so the file holds the text as it is on screen. */
+  flushDraft?(): Promise<void>
+  service: { exportArticle(id: string): Promise<unknown>; get(id: string): Promise<{ markdown: string }> }
   /** The open article's name and title. */
   meta(): { name?: string; title?: string } | undefined
   /** A host's own way to save a file (a save dialog); absent: the page offers a download. */
-  saveFile?: (name: string, text: string) => Promise<void>
-  download(name: string, text: string): void
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
+  download(name: string, data: string | Uint8Array, mime: string): void
 }
 
 /** Exports the article as a file: through the host's save when it has one, else as a download. */
 export async function exportArticleFlow(p: ExportPorts): Promise<void> {
   const id = p.activeId
   if (!id) { p.sayInChat(OPEN_FIRST); return }
+  const format = p.format ?? 'backup'
   await p.run('Exporting the article', async () => {
-    const folder = await p.service.exportArticle(id)
-    const fileName = exportFileName(p.meta())
-    const text = JSON.stringify(folder, null, 2)
-    if (p.saveFile) { await p.saveFile(fileName, text); p.sayInChat(`The article was saved as ${fileName}.`); return }
-    p.download(fileName, text)
-    p.sayInChat(`The article was exported as ${fileName}. Your browser has put it in your downloads.`)
+    await p.flushDraft?.()
+    const file = format === 'backup'
+      ? { name: exportFileName(p.meta()), mime: 'application/json', data: JSON.stringify(await p.service.exportArticle(id), null, 2) }
+      : exportDocument(format, (await p.service.get(id)).markdown, { name: p.meta()?.name, title: p.meta()?.title, generator: 'Aielia Write', aiGenerated: true })
+    if (p.saveFile) { await p.saveFile(file.name, file.data); p.sayInChat(`The article was saved as ${file.name}.`); return }
+    p.download(file.name, file.data, file.mime)
+    p.sayInChat(`The article was exported as ${file.name}. Your browser has put it in your downloads.`)
   })
 }

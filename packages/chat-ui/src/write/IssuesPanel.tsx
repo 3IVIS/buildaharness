@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { IssueCategory } from '@buildaharness/aielia'
-import { collectIssues, issueCount, type ArticleMeta } from '@buildaharness/aielia'
+import { collectIssues, effectiveSourceStatus, issueCount, type ArticleMeta } from '@buildaharness/aielia'
+import { claimWhy } from '@buildaharness/runtime'
 import { EditableText } from './EditableText'
 import { IconButton } from './icons'
 
@@ -63,13 +64,17 @@ export function IssuesPanel(p: Props): React.JSX.Element {
   const claimStart = (id: string): number => meta.claims.find((c) => c.id === id)?.position ?? 0
 
   const isScope = (quote: string | undefined): boolean => Boolean(p.scope && quote && quote.trim() === p.scope.trim())
+  const why = (id: string): string | undefined => {
+    const claim = meta.claims.find((c) => c.id === id)
+    return claim && claimWhy(claim, effectiveSourceStatus(claim, meta.sources))
+  }
   const claimItem = (i: { id: string; label: string; detail?: string }): React.JSX.Element => (
     <li key={i.id}>
       <div className="write__rowmain write__rowmain--line">{(() => {
         const quote = meta.claims.find((c) => c.id === i.id)?.quote
         const text = isScope(quote) ? 'This text' : (quote ?? i.label).replace(/\s+/g, ' ')
         return <button type="button" className="write__link write__linkline" title={text} onClick={() => p.onJump(claimStart(i.id))}>{text}</button>
-      })()}</div>
+      })()}{why(i.id) && <div className="write__reason write__why" title={why(i.id)}>Why: {why(i.id)}</div>}</div>
     </li>
   )
 

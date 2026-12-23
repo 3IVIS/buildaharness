@@ -245,7 +245,9 @@ export { classifyIntent, failSafeRisk, buildIntentPrompt, toTaskRiskLevel, readI
 export type { IntentRequest, IntentRiskLevel, TaskRiskLevel, JudgementSpec, JudgementWhen, JudgementContext, RecordField, IntentContextNote, IntentContextState } from './parts/intent-classifier'
 export { auditReply, replyAuditNotice, auditRetryNudge, createActionRecordFormat, ReplyAuditError, CLEAN_AUDIT, NON_ANSWER_CHECK_MAX_CHARS, AUDIT_NUDGE_PREFIX, sourceTarget, describeSourcesRead } from './parts/reply-audit'
 export type { ReplyAudit, ReplyAuditInput, ReplyAuditPrompts, ActionRecordFormat } from './parts/reply-audit'
-export { fingerprintPassage, parseLineRange, sliceLines, excerptFor, parseRepoFileLink, withPassage, recheckPassage, acceptNewPassage, renderSources, documentFormatForFile, sourceKindForFile, DEFAULT_SOURCES_BUDGET_CHARS } from './parts/source-passages'
+export { fingerprintPassage, parseLineRange, sliceLines, excerptFor, parseRepoFileLink, withPassage, recheckPassage, acceptNewPassage, renderSources, documentFormatForFile, sourceKindForFile, passageExcerpt, passageHasQuote, DEFAULT_SOURCES_BUDGET_CHARS } from './parts/source-passages'
+export { exportDocument, markdownToHtml, markdownToDocx, parseMarkdown, DOCUMENT_FORMATS } from './parts/document-export'
+export type { DocumentFormat, DocumentMeta, ExportedDocument, Block, Inline } from './parts/document-export'
 export type { LineRange, PassageSource, Freshness } from './parts/source-passages'
 export { pageToArticle } from './parts/page-to-article'
 export { fetchSourceText, receiveSourceText, acceptHeldText } from './parts/source-intake'
@@ -489,6 +491,7 @@ export type { LlmBackendId, UsageTableRow, UsageTableView, HealthRowView } from 
 export {
   textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, NOTE_STATUS_LABEL, sectionUnderCursor, describeVersionChange, clipWithEllipsis, SOURCE_KIND_LABEL, SOURCE_FRESHNESS_LABEL,
   sourceName, splitAddress, groupSources, codeLinesOf, commentsToText, commentChanges,
+  claimWhy,
 } from './parts/write-view'
 export type { CommentChanges, SourceView, ClaimView, LinkView, SourceMapping, SourceGroup } from './parts/write-view'
 
