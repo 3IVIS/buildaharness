@@ -66,6 +66,10 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     expect(seen.length).toBe(before + 1)
     expect(document.body.textContent).not.toContain('Ignore this second line')
   })
+  it('shows what has been spent under the message box on a live mailbox', async () => {
+    await openLive()
+    expect(document.querySelector('.achat__spend')?.textContent).toMatch(/tokens/)
+  })
   it('choosing a period runs nothing; the task then uses it, and one day is worded as a day', async () => {
     await openLive()
     const before = seen.length

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type Folder, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
+import type { SpendMeter } from '@buildaharness/runtime'
 import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
 import { MailReader } from './MailReader'
@@ -50,7 +51,7 @@ const matches = (m: Message, q: string): boolean => {
  * The sample mailbox: the Inbox of the invented mailbox, and a chat box whose every answer says this is a sample. It uses the same page shell as Write
  * (a title bar with the app switcher, the sample notice) around the three-column mail layout. No model is ever called.
  */
-export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }: { sample: SampleMailbox; onConnect: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined }): React.JSX.Element {
+export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice, spend }: { sample: SampleMailbox; onConnect: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined; /** The meter of the AI calls this screen makes. */ spend?: SpendMeter }): React.JSX.Element {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [period, setPeriod] = useState<TaskDays>(7)
@@ -463,7 +464,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
             </>
           ) : writing ?? <ReaderEmpty unread={unread} />
         }
-        aielia={<AielaChat onOpenCited={openThread} lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} onStop={stop} stopping={stopping} {...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {})} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
+        aielia={<AielaChat {...(spend && sample.live ? { spend } : {})} onOpenCited={openThread} lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} onStop={stop} stopping={stopping} {...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {})} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
       />
       {palette}
     </div>

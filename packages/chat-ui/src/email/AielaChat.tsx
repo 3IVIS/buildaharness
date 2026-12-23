@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { MailIcon } from './mail-ui'
+import { SpendBadge } from '../shared-ui/SpendBadge'
+import type { SpendMeter } from '@buildaharness/runtime'
 
 export interface AielaChatLine {
   id: number
@@ -51,6 +53,8 @@ interface Props {
   stopping?: boolean
   /** The open message the next question is about, with a way to leave it out. */
   about?: { label: string; onRemove: () => void }
+  /** What has been spent on the AI, shown under the message box. Absent where nothing is spent (the sample). */
+  spend?: SpendMeter
   /** Opens a conversation an answer cites. */
   onOpenCited?: (threadId: string) => void
   busy?: boolean
@@ -66,6 +70,14 @@ interface Props {
   working?: string
   /** How far the running task is ("Reviewing mail", 120 of 266), shown in the working line and updated as it goes; gone when the task ends. */
   progress?: { label: string; done: number; total: number }
+}
+
+function Spent({ meter }: { meter: SpendMeter }): React.JSX.Element {
+  const [, draw] = useState(0)
+  useEffect(() => meter.subscribe(() => draw((n) => n + 1)), [meter])
+  const s = meter.snapshot()
+  const byType = Object.entries(meter.byType()).map(([id, v]) => ({ id, ...v })).sort((a, b) => b.usd - a.usd)
+  return <div className="achat__spend"><SpendBadge usd={meter.spentUsd()} tokens={s.inputTokens + s.outputTokens} byType={byType} hostName="app" /></div>
 }
 
 /** The Aielia column of the Email page, drawn with the same chat look as Write: a header, the lines, the empty state with things to ask, and the composer. */
@@ -170,6 +182,7 @@ export function AielaChat(p: Props): React.JSX.Element {
           ? <button type="button" className="achat__send" aria-label="Stop" title="Stop" onClick={p.onStop} disabled={p.stopping}><MailIcon name="stop" /></button>
           : <button type="button" className="achat__send" aria-label="Send" title="Send" onClick={() => p.onSend()} disabled={p.busy || !p.input.trim()}><MailIcon name="send" /></button>}
       </div>
+      {p.spend && <Spent meter={p.spend} />}
     </section>
   )
 }
