@@ -417,6 +417,8 @@
 /* Fingers need about 44px: everything that is pressed on the Email screen gets it where the pointer is coarse. */
 @media (pointer: coarse) {
   .write .email__iconbtn, .write-host .email__iconbtn { min-width: 44px; min-height: 44px; }
+  /* `#root` outweighs write.css, which is loaded after this file. */
+  #root .write-host__bar button, #root .write .achat__compose textarea, #root .write.email-sample input[type='search'] { min-height: 44px; }
   .mail-actions__more { width: 44px; height: 44px; }
   .write.email-sample button:not(.email__iconbtn), .write-host__bar button, .write-host .email-settings button, .write-host .local-setup button, .write-host .email-switches button { min-height: 44px; min-width: 44px; }
   .write.email-sample .write__sample-add, .write .email-summary button { min-height: 44px; }

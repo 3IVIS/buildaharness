@@ -208,6 +208,7 @@
   .write--shell .write__iconbtn, .outline__menu summary, .outline__twist:is(button), .write__spend > summary { min-width: 40px; min-height: 40px; box-sizing: border-box; }
   .write__spend > summary { display: flex; align-items: center; justify-content: center; }
   .outline__row input { min-height: 40px; }
+  .outline__row input.outline__days { box-sizing: border-box; min-width: 40px; }
   .write--shell .write__link, .write--shell .plan-switch__one, .write--shell summary, .write--shell select, .write--shell input:not([type='checkbox']):not([type='radio']), .plan-main button:not(.timeline__item, .timeline__title, .outline__twist) { min-height: 40px; }
   .outline__menu summary { display: flex; align-items: center; justify-content: center; }
   .write--shell .write__link { display: inline-flex; align-items: center; }
