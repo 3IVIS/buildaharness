@@ -12,7 +12,7 @@ export const runningParts = [
     description: 'When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['dueRun', 'nextOccurrence', 'recurrenceProblem'], types: ['RecurrenceRule', 'RecurrenceProblem', 'MissedPolicy', 'DueRunInput', 'DueRun'] },
+    implementation: { import: RUNTIME, exports: ['dueRun', 'nextOccurrence', 'recurrenceProblem', 'recurrenceWords'], types: ['RecurrenceRule', 'RecurrenceProblem', 'MissedPolicy', 'DueRunInput', 'DueRun'] },
     operations: [
       { export: 'recurrenceProblem', description: 'Why a rule cannot be used, or nothing.', input: obj({ rule: anything }, ['rule']), code: [], output: str },
       { export: 'nextOccurrence', description: 'The first time (epoch milliseconds) strictly after `after`, or null; every N hours counts from `anchor`.', input: obj({ rule: anything, after: num, anchor: num }, ['rule', 'after']), code: [], output: anything },

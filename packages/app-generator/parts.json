@@ -30202,6 +30202,7 @@
           "checkOutgoingText",
           "findGaps",
           "createProviderSender",
+          "createTransportProvider",
           "EmailSendError",
           "formatSendApproval",
           "MAYBE_SENT_WARNING"
@@ -38213,7 +38214,8 @@
         "exports": [
           "dueRun",
           "nextOccurrence",
-          "recurrenceProblem"
+          "recurrenceProblem",
+          "recurrenceWords"
         ],
         "types": [
           "RecurrenceRule",

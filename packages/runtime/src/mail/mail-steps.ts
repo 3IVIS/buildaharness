@@ -6,10 +6,9 @@ import { NotAppliedError } from '../parts/approval'
 import type { FunctionNode } from '../parts/code-steps'
 import { clipWithNote } from '../parts/turn-context'
 import type { Folder, Message } from './model'
-import type { EmailProvider } from './provider'
 import type { MailSource } from './mail-source'
 import { applyMailPrivacy, folderExcluded, mayReadMessage, type MailPrivacy } from './privacy'
-import { EmailSendError, formatSendApproval, parseAddressList, SendCoordinator } from './mail-send'
+import { EmailSendError, formatSendApproval, parseAddressList, SendCoordinator, type SendingProvider } from './mail-send'
 
 export interface ReadMailStepPorts {
   source: MailSource
@@ -23,7 +22,7 @@ export interface ReadMailStepPorts {
 }
 
 export interface SendMailStepPorts {
-  provider: EmailProvider
+  provider: SendingProvider
   /** Never sends, whatever the step says (a test run). */
   dryRun?: boolean
   /** Asked last, before anything leaves; throwing stops the send (a lost lock). */

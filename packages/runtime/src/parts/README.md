@@ -1945,6 +1945,7 @@ The app draws, handles the pointer and words the dates.
 
 `recurrence.ts`: when something that repeats is due (not `schedule.ts`, which lays out a project timeline). A rule is by hand, once, every N hours, or daily / weekdays / weekly / monthly at a time in an IANA zone. Times are epoch milliseconds and the clock is a parameter.
 
+- `recurrenceWords(rule)`: the rule in English words, for showing to a person.
 - `recurrenceProblem(rule)`: why a rule cannot be used, or nothing. Check before using a stored or typed rule.
 - `nextOccurrence(rule, after, anchor?)`: the first time after `after`; `every N hours` counts from `anchor`.
 - `dueRun(rule, { since, now, missed?, graceMs? })`: `run`, `miss` or `wait`, the time concerned, `through` (store it and pass it as `since` next time) and `next`. However long the gap, at most one run. When a rule is switched on or edited, set `since` to that moment, so an earlier time today is not treated as missed.
@@ -1986,3 +1987,5 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 ## Model steps
 
 `model-steps.ts`: the steps of a stored run that a model does, as registered nodes. `createModelSteps({ client })` gives `askModel` (`config.task`: `summarise` gives `{ text }`; `extract` with `fields` gives `{ fields, text }`; `judge` gives `{ yes, text }`, which a later step's `onlyIf` can read) and `writeMessage` (`{ subject, body, text }`; it chooses no recipient). The model gets no tools, earlier outputs are wrapped as outside text, and a failed or wrongly shaped answer throws, so it never counts as yes. Pass a capped client. The default system prompts can be replaced.
+
+`createTransportProvider(deliver)` (in `mail/mail-send.ts`) is a sending provider over a plain transport (SMTP, a send API) with no mailbox: it holds drafts in memory, so the same send coordinator and send step work there. A failure of `deliver` counts as "may have been sent".

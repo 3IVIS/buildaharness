@@ -356,6 +356,8 @@ export { routinePlan, routineNodeId, createRoutineRun, advanceRoutineRun } from 
 export type { RoutineRunPorts } from './routines/compile.js'
 export { createRoutineNodes } from './routines/steps.js'
 export type { RoutineStepPorts } from './routines/steps.js'
+export { ROUTINES_USAGE, parseRoutinesCommand, runRoutinesCommand, routineRunLine } from './routines/command.js'
+export type { RoutinesCommand, RoutinesCommandPorts, RoutinesReply } from './routines/command.js'
 export { createFileRoutineStore, createRoutineStore, ROUTINE_RUN_RETENTION } from './routines/store.js'
 export type { RoutineStore, FileRoutineStore } from './routines/store.js'
 export { createRoutineRunner } from './routines/runner.js'

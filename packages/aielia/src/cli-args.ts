@@ -10,6 +10,7 @@ export function cliHelpText(version: string): string {
     '',
     'Usage:',
     '  aielia                 start the interactive assistant',
+    '  aielia routines help   list, run and schedule routines (routines daemon runs the schedules)',
     '  aielia update          update to the latest release (standalone binary installs)',
     '  aielia update --dry-run  check for an update without installing it',
     '  aielia --version       print the version',

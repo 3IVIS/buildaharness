@@ -4367,7 +4367,7 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 
 Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's.
 
-- **Import:** `@buildaharness/runtime/mail`: `createSendCoordinator`, `SendCoordinator`, `sendKind`, `fingerprintMessage`, `parseAddressList`, `offThreadRecipients`, `checkOutgoingText`, `findGaps`, `createProviderSender`, `EmailSendError`, `formatSendApproval`, `MAYBE_SENT_WARNING`
+- **Import:** `@buildaharness/runtime/mail`: `createSendCoordinator`, `SendCoordinator`, `sendKind`, `fingerprintMessage`, `parseAddressList`, `offThreadRecipients`, `checkOutgoingText`, `findGaps`, `createProviderSender`, `createTransportProvider`, `EmailSendError`, `formatSendApproval`, `MAYBE_SENT_WARNING`
 - **Types:** `StagedMessage`, `StagedSend`, `SendOptions`, `SendStatus`, `OutgoingTextProblem`
 - **Model calls:** 0. **Approval:** built_in. **Effects:** irreversible; stores: the Sent folder and the recipients' mail; a draft while it is held; network: the mail server the provider talks to
 - **Ports it needs:** `provider` (EmailProvider, required): The mail backend, written by the host.
@@ -4893,6 +4893,8 @@ The steps of a stored run that a model does, as registered nodes: summarise, ext
 ### Usage note
 
 `model-steps.ts`: the steps of a stored run that a model does, as registered nodes. `createModelSteps({ client })` gives `askModel` (`config.task`: `summarise` gives `{ text }`; `extract` with `fields` gives `{ fields, text }`; `judge` gives `{ yes, text }`, which a later step's `onlyIf` can read) and `writeMessage` (`{ subject, body, text }`; it chooses no recipient). The model gets no tools, earlier outputs are wrapped as outside text, and a failed or wrongly shaped answer throws, so it never counts as yes. Pass a capped client. The default system prompts can be replaced.
+
+`createTransportProvider(deliver)` (in `mail/mail-send.ts`) is a sending provider over a plain transport (SMTP, a send API) with no mailbox: it holds drafts in memory, so the same send coordinator and send step work there. A failure of `deliver` counts as "may have been sent".
 
 ## parts.name_list
 
@@ -5727,7 +5729,7 @@ const r = await judgeBatch(threads, {
 
 When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day.
 
-- **Import:** `@buildaharness/runtime`: `dueRun`, `nextOccurrence`, `recurrenceProblem`
+- **Import:** `@buildaharness/runtime`: `dueRun`, `nextOccurrence`, `recurrenceProblem`, `recurrenceWords`
 - **Types:** `RecurrenceRule`, `RecurrenceProblem`, `MissedPolicy`, `DueRunInput`, `DueRun`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. recurrenceProblem names a bad rule; the other two expect a rule that passes it and may throw or answer wrongly for one that does not.
@@ -5744,6 +5746,7 @@ When something that repeats is due: a rule (by hand, once, every N hours, or dai
 
 `recurrence.ts`: when something that repeats is due (not `schedule.ts`, which lays out a project timeline). A rule is by hand, once, every N hours, or daily / weekdays / weekly / monthly at a time in an IANA zone. Times are epoch milliseconds and the clock is a parameter.
 
+- `recurrenceWords(rule)`: the rule in English words, for showing to a person.
 - `recurrenceProblem(rule)`: why a rule cannot be used, or nothing. Check before using a stored or typed rule.
 - `nextOccurrence(rule, after, anchor?)`: the first time after `after`; `every N hours` counts from `anchor`.
 - `dueRun(rule, { since, now, missed?, graceMs? })`: `run`, `miss` or `wait`, the time concerned, `through` (store it and pass it as `since` next time) and `next`. However long the gap, at most one run. When a rule is switched on or edited, set `since` to that moment, so an earlier time today is not treated as missed.

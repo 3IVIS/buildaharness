@@ -175,3 +175,17 @@ export function dueRun(rule: RecurrenceRule, input: DueRunInput): DueRun {
   const late = now - at > graceMs
   return { action: late && missed === 'skip' ? 'miss' : 'run', at, late, through: at, next: nextOccurrence(rule, now, at) }
 }
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** A rule in English words, for showing to a person. */
+export function recurrenceWords(rule: RecurrenceRule): string {
+  switch (rule.kind) {
+    case 'manual': return 'by hand only'
+    case 'hours': return rule.every === 1 ? 'every hour' : `every ${rule.every} hours`
+    case 'once': return `once on ${rule.date} at ${rule.time} ${rule.zone}`
+    case 'weekly': return `every ${DAY_NAMES[rule.weekday] ?? `weekday ${rule.weekday}`} at ${rule.time} ${rule.zone}`
+    case 'monthly': return `monthly on day ${rule.day} at ${rule.time} ${rule.zone}`
+    default: return `${rule.kind} at ${rule.time} ${rule.zone}`
+  }
+}
