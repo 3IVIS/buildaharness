@@ -2175,8 +2175,8 @@ summarizeDoctor(checks)                   // { pass, warn, fail, ok }
 
 A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it.
 
-- **Import:** `@buildaharness/runtime`: `exportDocument`, `markdownToHtml`, `markdownToDocx`, `parseMarkdown`, `DOCUMENT_FORMATS`
-- **Types:** `DocumentFormat`, `DocumentMeta`, `ExportedDocument`, `Block`, `Inline`
+- **Import:** `@buildaharness/runtime`: `exportDocument`, `markdownToHtml`, `markdownToDocx`, `markdownBlocks`, `parseMarkdown`, `DOCUMENT_FORMATS`
+- **Types:** `DocumentFormat`, `DocumentMeta`, `ExportedDocument`, `PreviewBlock`, `Block`, `Inline`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Total on typed input: markup it does not know stays as written text.
 - **Limits:** No images in the file (an image becomes a link), no footnotes and no citation styles. Saving or downloading the file is the surface's.
@@ -2188,6 +2188,7 @@ A Markdown text as a file to hand to someone: Markdown, a standalone HTML page o
 | `markdownToHtml` | A whole HTML page with its own small stylesheet. | markdown: string | string |
 | `markdownToDocx` | The bytes of a Word document. | markdown: string | none |
 | `parseMarkdown` | The text as blocks and styled runs. | markdown: string | array |
+| `markdownBlocks` | The text as top-level blocks, each with where it starts and its escaped HTML, for a preview. | markdown: string | array |
 
 ### Usage note
 

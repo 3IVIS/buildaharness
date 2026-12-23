@@ -28,6 +28,7 @@ import { DialogProvider, useDialogs } from './dialogs'
 import type { WriteServices } from './write-services'
 import { SiteNav } from '../components/SiteNav'
 import { SampleNotice } from './SampleNotice'
+import { PreviewView } from './PreviewView'
 import { StatusCounts } from './StatusCounts'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
@@ -43,8 +44,8 @@ const BANNER_MS = 10_000
 
 type Tab = 'text' | 'style' | 'ideas' | 'issues' | 'sources' | 'history' | 'chat' | 'settings'
 
-/** What the text pane shows: the article, or its outline. */
-type TextView = 'text' | 'outline'
+/** What the text pane shows: the article, a formatted preview of it, or its outline. */
+type TextView = 'text' | 'preview' | 'outline'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'text', label: 'Text' },
@@ -709,7 +710,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       showCurrent: () => { setViewing(null); setShowHistory(false); setVersionsTick((t) => t + 1) },
       streamInto, typeInto, describeChange: describeSectionChange, summarizeChange: summarizeSectionChange,
       failureText: (what, e) => failureText(what, e, services.backend),
-    }, { draft: draftShown, chatInput, chat, mode: mode ?? effectiveMode, view, activeId }, { override, mode, base, textNow, nameOpen: NAME_OPEN, nameClose: NAME_CLOSE })
+    }, { draft: draftShown, chatInput, chat, mode: mode ?? effectiveMode, view: view === 'outline' ? 'outline' : 'text', activeId }, { override, mode, base, textNow, nameOpen: NAME_OPEN, nameClose: NAME_CLOSE })
   }
 
   const effectiveMode: ChatMode = chatMode
@@ -820,6 +821,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
             )}
             <div className="write__seg write__viewtoggle" role="group" aria-label="Show">
               <button type="button" aria-label="Article view" aria-pressed={view === 'text'} className={view === 'text' ? 'is-on' : ''} onClick={() => setView('text')}>Article</button>
+              <button type="button" aria-label="Preview view" aria-pressed={view === 'preview'} className={view === 'preview' ? 'is-on' : ''} onClick={() => setView('preview')}>Preview</button>
               <button type="button" aria-label="Outline view" aria-pressed={view === 'outline'} className={view === 'outline' ? 'is-on' : ''} onClick={() => setView('outline')}>Outline</button>
             </div>
             </div>
@@ -829,7 +831,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
                 <OutlinePanel markdown={draft} onOpen={jumpTo} onChange={onType} onSelect={(start) => { setSelection({ start, end: start }); growth.current = []; grownTo.current = undefined; setGrownUnit(undefined) }} />
               </div>
             )}
-            <div className={`write__textview ${view === 'outline' || (viewing && showHistory) ? 'is-hidden' : ''}`}>
+            {view === 'preview' && !(viewing && showHistory) && <PreviewView markdown={draft} onEdit={jumpTo} />}
+            <div className={`write__textview ${view !== 'text' || (viewing && showHistory) ? 'is-hidden' : ''}`}>
             <MarkedText flash={flash} textRef={textRef} value={draft} pieces={textPieces(meta, draft)} onChange={onType} onSelection={(r) => { setSelection(r); const g = grownTo.current; if (!g || g.start !== r.start || g.end !== r.end) { growth.current = []; grownTo.current = undefined; setGrownUnit(undefined) } }} onGrow={growSelection} onShrink={shrinkSelection} onPress={pressText} onDoubleClick={doubleClickText} selection={selection} />
             </div>
             {!dockOn && <button type="button" className="write__dockchev write__dockchev--show" aria-label="Show the box under the text" title="Show the box under the text" onClick={toggleDock}>⌃</button>}

@@ -12447,6 +12447,7 @@
           "exportDocument",
           "markdownToHtml",
           "markdownToDocx",
+          "markdownBlocks",
           "parseMarkdown",
           "DOCUMENT_FORMATS"
         ],
@@ -12454,6 +12455,7 @@
           "DocumentFormat",
           "DocumentMeta",
           "ExportedDocument",
+          "PreviewBlock",
           "Block",
           "Inline"
         ]
@@ -12575,6 +12577,27 @@
             "type": "array",
             "items": {}
           }
+        },
+        {
+          "export": "markdownBlocks",
+          "description": "The text as top-level blocks, each with where it starts and its escaped HTML, for a preview.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "PreviewBlock[]"
         }
       ],
       "failure": {
