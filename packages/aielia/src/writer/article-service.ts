@@ -1,6 +1,6 @@
 import { recordOpsTable } from './_article-ops-generated.js'
 import { summarizeSectionChange, type SectionChange } from './article-change-summary.js'
-import type { ILLMClient, TokenUsage, type WordComment } from '@buildaharness/runtime'
+import type { ILLMClient, TokenUsage, WordComment } from '@buildaharness/runtime'
 import { TurnAbortedError, stoppableLlmClient } from '../turn-abort.js'
 import { AI_PROVENANCE_FILE } from '../terms-text.js'
 import { CLI_VERSION } from '../version.js'
