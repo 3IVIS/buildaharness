@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
 import { planChain, workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
 import { graphBoxAt, graphLayout, type GraphArrow, type SpendStore } from '@buildaharness/runtime'
@@ -42,6 +42,8 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const [picked, setPicked] = useState<string | undefined>()
   const [connect, setConnect] = useState<Connect | undefined>()
   const [said, setSaid] = useState('')
+  // True when the graph opened too wide to shrink readably: it says where the rest is.
+  const [more, setMore] = useState(false)
   const { closed, toggle } = useClosed(plan, settings, selected)
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
@@ -133,13 +135,20 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
     }, () => {})
   }
 
+  const some = plan.tasks.length > 0
   const fit = (): void => {
     const el = scroller.current
     if (el?.clientWidth && el.clientHeight) setScale(clamp(Math.min(1, el.clientWidth / layout.width, el.clientHeight / layout.height)))
   }
 
+  // A graph that shrinks to its pane and stays readable opens shrunk to fit it, so no box is cut off at the edge; a much wider one stays readable and scrolls.
+  useLayoutEffect(() => {
+    const room = scroller.current?.clientWidth
+    if (room && layout.width > room && room / layout.width >= 0.6) setScale(clamp(room / layout.width))
+    else setMore(Boolean(room && layout.width > room))
+  }, [some])
+
   // Ctrl or Cmd with the wheel zooms; it has to be able to stop the page zooming, so it cannot be a passive listener.
-  const some = plan.tasks.length > 0
   useEffect(() => {
     const el = scroller.current
     if (!el) return
@@ -169,6 +178,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
           <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
           <button type="button" className="plan-switch__one" onClick={fit}>Fit</button>
         </div>
+        {more && <p className="write__muted graph__more">More to the right: drag the background or scroll, or press Fit.</p>}
         {!readOnly && <p className="write__muted graph__help">Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it.</p>}
       </div>
       {!view.schedule.ok && <p className="write__muted">The dates cannot be worked out, so the critical path is not marked.</p>}

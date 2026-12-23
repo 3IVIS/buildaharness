@@ -45,8 +45,17 @@
 .outline__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .outline__row input { min-height: 30px; }
 .outline__row > .outline__menu, .outline__handle, .outline__twist, .outline__number { flex: none; }
-@container (max-width: 56rem) { .outline__after { display: none; } }
-@container (max-width: 40rem) { .outline__dates { display: none; } }
+@container (min-width: 40rem) and (max-width: 56rem) { .outline__after { display: none; } }
+/* A narrow outline gives each task two lines, so its title is not cut and its dates and status stay. */
+@container (max-width: 40rem) {
+  .outline__row { flex-wrap: wrap; justify-content: flex-end; }
+  .outline__row > .outline__title { flex: 1 1 0; }
+  .outline__row::after { content: ''; order: 1; flex: 0 0 100%; margin-top: -6px; }
+  .outline__row > .outline__after, .outline__row > .outline__duration, .outline__row > .outline__state, .outline__row > .outline__dates, .outline__row > .outline__marks { order: 2; }
+  .outline__row > .outline__after { display: block; width: auto; }
+  .outline__after:empty { display: none; }
+  .outline__dates { width: auto; }
+}
 @container (max-width: 28rem) {
   .outline__handle, .outline__word { display: none; }
   .outline__row { gap: 3px; padding-inline: 4px; }
@@ -144,7 +153,7 @@
 .timeline__grip { position: absolute; width: 8px; height: 16px; cursor: ew-resize; touch-action: none; }
 .graph__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .graph__bar > [role='group'] { display: flex; gap: 4px; }
-.graph__help { font-size: 0.8rem; }
+.graph__help, .graph__more { font-size: 0.8rem; }
 .graph__said { min-height: 1.2em; margin: 4px 0; font-size: 0.85rem; }
 .graph__scroll { overflow: auto; max-height: 65vh; cursor: grab; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 6px; }
 .graph__canvas { position: relative; transform-origin: 0 0; }

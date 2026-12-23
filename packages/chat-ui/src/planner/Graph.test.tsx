@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import dagre from '@dagrejs/dagre'
@@ -111,6 +111,16 @@ function dragOnto(from: string, to: string) {
 }
 
 describe('Graph', () => {
+  it('opens shrunk to its pane when it is only a little too wide, so no box is cut off (PL-T15)', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      const canvas = this.querySelector<HTMLElement>('.graph__canvas')
+      return this.classList.contains('graph__scroll') && canvas ? Math.round(parseFloat(canvas.style.width) * 0.9) : 0
+    })
+    await setUp()
+    expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('90%')
+    width.mockRestore()
+  })
+
   it('links two tasks by dragging, edits the arrow and removes it', async () => {
     const { links } = await setUp()
     dragOnto('1.1', '2')
