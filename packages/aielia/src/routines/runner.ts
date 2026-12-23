@@ -44,6 +44,8 @@ export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, Routin
    * Nothing is sent, and the text is forgotten afterwards.
    */
   tryOut(itemId: string, given: Record<string, string>): Promise<RoutineRunAnswer>
+  /** Removes a routine with its run records and the page text kept to compare with. */
+  remove(itemId: string): Promise<void>
 }
 export type RoutineTickResult = TickResult<RoutineRun>
 export type RoutineRunAnswer = RunAnswer<RoutineRun>
@@ -191,5 +193,10 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
       await state.delete(givenKey(id))
     }
   }
-  return { ...runner, runNow, waiting, editDraft, missingHere, tryOut }
+  const remove: RoutineRunner['remove'] = async (id) => {
+    const found = await store.get(id)
+    if (found.status === 'ok') for (const step of found.value.steps) if (step.type === 'changed_since_last') await state.delete(`seen:${id}/${step.id}`)
+    await store.remove(id)
+  }
+  return { ...runner, runNow, waiting, editDraft, missingHere, tryOut, remove }
 }

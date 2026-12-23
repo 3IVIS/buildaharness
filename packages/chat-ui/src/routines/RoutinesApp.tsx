@@ -138,7 +138,7 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
     await refresh()
   })
   const remove = (id: string): void => run(async () => {
-    await store.remove(id)
+    await services.runner().remove(id)
     await refresh()
   })
   /** Every edit is the same typed operations a chat change uses, logged so that it can be undone. */

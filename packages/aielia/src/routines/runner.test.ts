@@ -186,3 +186,16 @@ describe('try-out with pasted text', () => {
     expect(await state.get('given:r1')).toBeFalsy()
   })
 })
+
+describe('removing a routine', () => {
+  it('forgets the page text it kept to compare with', async () => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const state = new InMemoryAdapter()
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state, steps: {} })
+    await store.update('r1', () => ({ ...createRoutine({ id: 'r1', name: 'W' }), steps: [{ id: 'c', order: 0, title: '', type: 'changed_since_last', input: 'p' }] }))
+    await state.set('seen:r1/c', { text: 'a page' })
+    await runner.remove('r1')
+    expect(await state.get('seen:r1/c')).toBeFalsy()
+    expect((await store.list()).items).toEqual([])
+  })
+})
