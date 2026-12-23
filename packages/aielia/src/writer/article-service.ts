@@ -16,7 +16,7 @@ import { suggestIdeas } from './article-ideas.js'
 import { proposeSourceLinks, textUnitAt, type TextRange } from './article-source-links.js'
 import { proposeDependencies, type DependencyProposal } from './article-dependencies.js'
 import { type ChatTurn } from './writer-chat-history.js'
-import { acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, restoreApproved, restoreVersion } from '@buildaharness/runtime'
+import { textFingerprint, acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, restoreApproved, restoreVersion } from '@buildaharness/runtime'
 import { addSnapshot, writeRetention, AUTOSAVE_LABEL, isLargeChange } from './article-history.js'
 import { checkIntegrity, computeReadiness, createSnapshot, restoreSnapshot, type Problem, type Readiness, type Snapshot } from './article-rules.js'
 import { applyOutlineText, outlineToText } from './article-outline.js'
@@ -268,7 +268,7 @@ export class ArticleService {
     outcome.extraction = done.extraction
     outcome.autoChecks.push(...(done.autoChecks as UpdateOutcome['autoChecks']))
     if (done.consistency) outcome.consistency = done.consistency
-    return done.meta
+    return done.extraction && done.extraction.status !== 'not_extracted' ? { ...done.meta, claimsCheckedText: textFingerprint(markdown) } : done.meta
   }
 
   /**
@@ -287,7 +287,7 @@ export class ArticleService {
       // A web page comes back as its HTML; the passage is the readable text of it, not the markup (a code file is kept exactly as it is).
       toReadable: (raw, s) => (s.kind === 'web' && looksLikeHtml(raw) ? pageToArticle(raw.slice(0, MAX_PAGE_HTML_CHARS), s.address as string).markdown : raw),
       maxChars: MAX_SOURCE_CHARS,
-      messages: { notReadable: 'Only a web link or a link to a repository file can be read.', unavailable: 'This browser cannot read web pages. Paste the passage instead.', noText: 'The page had no text.' },
+      messages: { notReadable: 'Only a web link or a link to a repository file can be read.', unavailable: 'This browser cannot read web pages on its own. Set a page proxy in Settings, or paste the passage instead.', noText: 'The page had no text.' },
     })
     if (got.status === 'unreachable') await this.saveSource(id, b, applyRecheck(src, { unreachable: true }, this.now()))
     if (got.status !== 'text') return { status: got.status, impacts: [], reason: got.reason }
@@ -338,7 +338,7 @@ export class ArticleService {
       maxPassageChars: MAX_SOURCE_CHARS,
       create: (title, markdown) => this.create(title, markdown),
       addSource: (id, source) => this.addSource(id, { kind: 'web', ...source, note: 'The page this article was imported from.' }),
-      words: { badAddress: 'Type a web address that starts with http:// or https://.', noReader: 'This browser cannot read web pages. Paste the text into a new article instead.', couldNotRead: (m) => `The page could not be read: ${m}`, noText: 'The page had no text.' },
+      words: { badAddress: 'Type a web address that starts with http:// or https://.', noReader: 'This browser cannot read web pages on its own. Set a page proxy in Settings, or paste the text into a new article.', couldNotRead: (m) => `The page could not be read: ${m}`, noText: 'The page had no text.' },
     })
   }
 
@@ -399,7 +399,7 @@ export class ArticleService {
       maxChars: MAX_SOURCE_CHARS,
       slice: sliceLines,
       take: (next, passage) => this.saveSource(id, b, acceptNewPassage(next, passage, this.now())),
-      words: { wrongKind: 'Lines can be kept only from a file or a page.', noReader: 'This browser cannot read web pages, so the lines cannot be taken again.', dropAgain: 'Drop the file again to change which lines are kept.', notInText: 'Those lines are not in the text.' },
+      words: { wrongKind: 'Lines can be kept only from a file or a page.', noReader: 'This browser cannot read web pages on its own, so the lines cannot be taken again. A page proxy in Settings makes it work.', dropAgain: 'Drop the file again to change which lines are kept.', notInText: 'Those lines are not in the text.' },
     })
   }
 

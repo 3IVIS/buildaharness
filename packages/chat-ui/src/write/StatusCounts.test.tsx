@@ -37,3 +37,10 @@ describe('the status line counts', () => {
     expect(screen.getByText('Too long')).toBeTruthy()
   })
 })
+
+it('says an article that was checked and has no factual claims has none, not that they are still to be found (WR-T4)', () => {
+  const none = { unsourcedFactualClaims: 0, staleOrUnsupportedClaims: 0, openComments: 0, sectionsNeedingReview: 0 } as Parameters<typeof StatusCounts>[0]['readiness']
+  render(<StatusCounts readiness={none} hasClaims={false} hasText checked onOpen={() => undefined} />)
+  expect(screen.getByText('no factual claims')).toBeTruthy()
+  expect(screen.queryByText('claims not found yet')).toBeNull()
+})

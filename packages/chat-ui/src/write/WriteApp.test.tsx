@@ -542,6 +542,9 @@ describe('a failing model call is said in the chat', () => {
     await userEvent.type(screen.getByLabelText('Message'), 'Tighten the intro')
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText(/The model call failed: 401 invalid x-api-key\. Check your key and the model in Settings/)).toBeInTheDocument()
+    // WR-T3: a refused call is not "no model call".
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByText(/no model call/)).toBeNull()
   })
 })
 

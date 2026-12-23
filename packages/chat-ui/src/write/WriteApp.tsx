@@ -29,6 +29,7 @@ import { DialogProvider, useDialogs } from './dialogs'
 import type { WriteServices } from './write-services'
 import { SiteNav } from '../components/SiteNav'
 import { SampleNotice } from './SampleNotice'
+import { SAMPLE_ARTICLE_ID, buildSampleChat } from './sample-article'
 import { PreviewView } from './PreviewView'
 import { StatusCounts } from './StatusCounts'
 import { AppSwitcher } from '../components/AppSwitcher'
@@ -123,6 +124,7 @@ function loadLayout(): Layout {
 /** The room the text keeps for itself when a side pane is dragged wider. */
 const MIN_TEXT = 300
 const RAIL_WIDTH = 76
+const SAMPLE_CHAT_TEXTS = new Set(buildSampleChat().map((l) => l.text))
 
 /** What the page keeps in the browser's own storage besides the articles. */
 const LOCAL_KEYS = ['aielia-write.dock', LAYOUT_KEY]
@@ -323,7 +325,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
    * Every action is a short conversation in the chat: the writer's action as a line, the progress as the last line while it runs, then
    * what came of it, or what went wrong. `announce` is false when the writer's own words already opened the exchange (a typed message).
    */
+  const callFailed = useRef(false)
   async function run(label: string, work: (step: Step) => Promise<void>, announce = true, doneNote = '', kind: WorkKind = 'other', saysDone = true): Promise<void> {
+    callFailed.current = false
     await runWriteJob<WorkKind, Step, ChatLine>({
       jobs, spend: services.spend, lastLineId: () => lineId,
       traceHolder: { get: () => jobTrace.current, set: (v) => { jobTrace.current = v } },
@@ -344,7 +348,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       end: () => setBusy(null),
       finishProgress: () => setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p)),
       clearProgress: (started) => setProgress((p) => (started === null ? null : p && p.startedAt === started ? null : p)),
-    }, label, work, { announce, doneNote, kind, saysDone })
+    }, label, work, { announce, doneNote, kind, saysDone, callFailed: () => callFailed.current })
   }
   /** Stop was pressed: the work ends at its next step boundary, and the chat turn itself is cancelled. */
   const stopWork = (): void => jobRef.current?.stop('hard')
@@ -729,7 +733,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   async function sendChat(override?: string, mode?: ChatMode, base?: ChatLine[], textNow?: string): Promise<void> {
     await sendChatTurn({
-      service, services, addLine, sayInChat, setChatInput, chatRun: (label, work, kind, saysDone) => chatRun(label, work, kind as WorkKind, saysDone),
+      service, services, addLine, sayInChat, setChatInput, noteCallFailed: () => { callFailed.current = true }, chatRun: (label, work, kind, saysDone) => chatRun(label, work, kind as WorkKind, saysDone),
       flushDraft, checkFromChat, verifyFromChat, refreshList, select, reload, setBundle: (b) => setBundle(b as ArticleBundle),
       showCurrent: () => { setViewing(null); setShowHistory(false); setVersionsTick((t) => t + 1) },
       streamInto, typeInto, describeChange: describeSectionChange, summarizeChange: summarizeSectionChange,
@@ -740,6 +744,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const effectiveMode: ChatMode = chatMode
   const meta = bundle?.meta
   const readiness = meta ? computeReadiness(meta) : undefined
+  // With no key, a file the visitor brought is theirs: it is not called the sample, and the sample's recorded talk is not shown beside it.
+  const ownInSample = Boolean(sample && activeId && activeId !== SAMPLE_ARTICLE_ID)
+  const chatShown = ownInSample ? chat.filter((l) => !SAMPLE_CHAT_TEXTS.has(l.text)) : chat
   const issues = meta ? issueCount(collectIssues(meta)) : 0
   const ready = Boolean(activeId && bundle && meta)
   // The box under the text lists the issues of the selected text only; the side panel lists the whole article.
@@ -789,11 +796,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>Publish</button>}
         <SiteNav />
       </header>
-      {sample && <SampleNotice onAddKey={sample.onAddKey} />}
+      {sample && <SampleNotice onAddKey={sample.onAddKey} own={ownInSample} />}
       {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
 
       <div className="write__status" role="group" aria-label="How close the article is to publishable, and what has been spent">
-        {readiness && meta ? <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} onOpen={showIssues} /> : <span />}
+        {readiness && meta ? <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} checked={Boolean(bundle && meta.claimsCheckedText === textFingerprint(bundle.markdown))} onOpen={showIssues} /> : <span />}
         <SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />
       </div>
 
@@ -919,7 +926,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         )}
         <ChatPane
           onClose={() => setTab('text')}
-          lines={chat}
+          lines={chatShown}
           model={chatModel}
           suggestions={services.models.suggestions}
           onModel={(m) => void run(`Switching the chat model to ${m}`, async () => { await services.models.setChat(m); setModelTick((t) => t + 1); sayInChat(`The chat now uses ${m}.`) })}

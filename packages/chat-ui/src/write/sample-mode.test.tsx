@@ -94,3 +94,16 @@ describe('the sample\'s models', () => {
     expect([s.models.chat(), s.models.auto()]).toEqual(['sonnet', 'haiku'])
   })
 })
+
+describe('a file of the visitor\'s own, opened without a key', () => {
+  it('is not labelled as the sample and does not show the sample\'s recorded chat (WR-T5)', async () => {
+    const services = await createSampleServices()
+    render(<WriteApp services={services} sample={{ onAddKey: () => undefined }} />)
+    await screen.findByText(buildSampleChat()[1]!.text.split('\n')[0]!, { exact: false })
+    const input = screen.getByLabelText<HTMLInputElement>('Choose an exported article')
+    fireEvent.change(input, { target: { files: [new File(['# My own notes\n\nSome words.'], 'notes.md', { type: 'text/markdown' })] } })
+    await screen.findByText('Not saved.')
+    expect(screen.queryByText('Sample.')).toBeNull()
+    expect(screen.queryByText(buildSampleChat()[0]!.text, { exact: false })).toBeNull()
+  })
+})

@@ -24,12 +24,13 @@ export function openItems(r: Readiness, unchecked = 0): OpenItem[] {
 }
 
 /** The status line: each count opens the Issues list at its group. With nothing left and claims found, it says Ready. */
-export function StatusCounts({ readiness, unchecked = 0, hasClaims, hasText, onOpen }: { readiness: Readiness; unchecked?: number; hasClaims: boolean; hasText: boolean; onOpen: (categories: IssueCategory[]) => void }): React.JSX.Element {
+export function StatusCounts({ readiness, unchecked = 0, hasClaims, hasText, checked, onOpen }: { readiness: Readiness; unchecked?: number; hasClaims: boolean; hasText: boolean; /** The text on screen has been checked for claims. */ checked?: boolean; onOpen: (categories: IssueCategory[]) => void }): React.JSX.Element {
   const items = openItems(readiness, unchecked)
-  const unknown = !hasClaims && hasText
+  const unknown = !hasClaims && hasText && !checked
   return (
     <span className="write__counts">
       {unknown && <span>claims not found yet</span>}
+      {checked && !hasClaims && hasText && <span>no factual claims</span>}
       {items.map((i) => (
         <button key={i.id} type="button" className="write__count" aria-label={`${i.text}: show in Issues`} onClick={() => onOpen(i.categories)}>
           <span className="write__count-long">{i.text}</span><span className="write__count-short" aria-hidden="true">{i.short}</span>

@@ -60,7 +60,11 @@ export const stepText = (step: { tool: string; input: Record<string, unknown> })
   return what
 }
 /** What the chat says when a model call fails: the reason, and what to try (`hint`, the app's own advice for its backend). Never an empty answer. */
-export const failureTextWith = (hint: (backend: string | undefined) => string, what: string, err: unknown, backend?: string): string => backend === 'sample' ? `${what}: ${err instanceof Error ? err.message : String(err)}.` : `${what}: ${err instanceof Error ? err.message : String(err)}. ${hint(backend)}`
+export const failureTextWith = (hint: (backend: string | undefined) => string, what: string, err: unknown, backend?: string): string => {
+  const said = err instanceof Error ? err.message : String(err)
+  // The hint says where to look, so a refusal's own "Check it in Settings" is not said a second time.
+  return backend === 'sample' ? `${what}: ${said}.` : `${what}: ${said.replace(' Check it in Settings.', '')}${/[.!?]$/.test(said) ? '' : '.'} ${hint(backend)}`
+}
 
 export const CLAIM_STATUS_LABEL: Record<string, string> = {
   none: 'no source',

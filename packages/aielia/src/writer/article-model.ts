@@ -185,6 +185,8 @@ export const ArticleMetaSchema = z.object({
   /** The brief and the writing profile the assistant follows when it proposes text. */
   brief: BriefSchema.optional(),
   style: StyleProfileSchema.optional(),
+  /** A fingerprint of the text the last completed claim check read, so "none found" differs from "not looked yet". */
+  claimsCheckedText: z.string().optional(),
 })
 export type ArticleMeta = z.infer<typeof ArticleMetaSchema>
 

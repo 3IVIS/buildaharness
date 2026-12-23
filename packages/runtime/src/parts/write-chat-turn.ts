@@ -58,7 +58,7 @@ export async function runWriteJob<K extends string, S, L>(
   p: RunJobPorts<K, S, L>,
   label: string,
   work: (step: S) => Promise<void>,
-  o: { announce?: boolean; doneNote?: string; kind?: K; saysDone?: boolean } = {},
+  o: { announce?: boolean; doneNote?: string; kind?: K; saysDone?: boolean; /** True when a model call was tried and failed: with nothing to count, no usage line is written. */ callFailed?: () => boolean } = {},
 ): Promise<void> {
   const announce = o.announce ?? true
   const kind = (o.kind ?? 'other') as K
@@ -87,7 +87,9 @@ export async function runWriteJob<K extends string, S, L>(
     const job = p.traceHolder.get()
     p.traceHolder.set(null)
     if (job && shouldShowHeldLines(job.mode, before.calls, after.calls)) p.showHeld(job.held)
-    p.attachUsage(mark, usageText(now() - started, spendDelta(before, after)))
+    const used = spendDelta(before, after)
+    // A refused call is not counted, and "no model call" under its error would be wrong.
+    if (!(used.calls === 0 && o.callFailed?.())) p.attachUsage(mark, usageText(now() - started, used))
     if (p.running() === running) p.setRunning(null)
     p.end()
     if (result.status === 'done') {
@@ -138,6 +140,8 @@ export interface ChatTurnPorts<B extends TurnBundle, D extends ChatDraftOutcome<
   addLine(line: TurnLine): void
   sayInChat(text: string): void
   setChatInput(text: string): void
+  /** Told that the turn's model call failed, so no "no model call" line is put under the error. */
+  noteCallFailed?(): void
   chatRun(label: string, work: (step: TurnStep) => Promise<void>, kind: string, saysDone?: boolean): Promise<void>
   flushDraft(): Promise<void>
   checkFromChat(announce: boolean): void
@@ -313,6 +317,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
       }
     } catch (e) {
       if (isStopped(e)) throw e
+      p.noteCallFailed?.()
       p.addLine({ from: 'aielia', text: p.failureText('The model call failed', e) })
     }
   }, kind)
