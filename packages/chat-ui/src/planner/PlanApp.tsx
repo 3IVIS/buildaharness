@@ -11,6 +11,7 @@ import { useChatColumn } from '../shared-ui/useChatColumn'
 import type { WriteConnection } from '../write/write-config'
 import { CalendarSettings, headline, IssuesPanel, ReadyPanel, TaskDetails, type Edit } from './Details'
 import { Outline } from './Outline'
+import { Timeline } from './Timeline'
 import type { PlanServices } from './plan-services'
 import './plan.css'
 
@@ -30,7 +31,7 @@ export interface PlanAppProps {
   connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
 }
 
-/** The Plan screen's frame: the plan list, the open plan's title, settings and the chat column. The tasks show as an outline with a details box under it; other views come later. */
+/** The Plan screen's frame: the plan list, the open plan's title, settings and the chat column. The tasks show as an outline or a timeline, with a details box under either. */
 export function PlanApp({ services, appSwitch, connection }: PlanAppProps): React.JSX.Element {
   const { plans, settings } = services
   const conn = services.connection
@@ -43,6 +44,8 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
   // Task ids repeat between plans, so the chosen one is kept with its plan.
   const [chosen, setChosen] = useState<{ plan: string; id: string } | undefined>()
   const [reveal, setReveal] = useState<{ id: string } | undefined>()
+
+  const [view, setView] = useState<'outline' | 'timeline'>('outline')
 
   const run = useCallback((task: () => Promise<void>): void => {
     setError(undefined)
@@ -153,7 +156,14 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
           <>
             <h2 className="plan-title"><EditableText key={plan.id} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
             <p className="write__muted plan-headline">{headline(plan)}</p>
-            <Outline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} />
+            <div className="plan-switch" role="group" aria-label="View">
+              {(['outline', 'timeline'] as const).map((v) => <button key={v} type="button" className="plan-switch__one" aria-pressed={view === v} onClick={() => { setReveal(undefined); setView(v) }}>{v === 'outline' ? 'Outline' : 'Timeline'}</button>)}
+            </div>
+            {view === 'outline' ? (
+              <Outline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} />
+            ) : (
+              <Timeline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
+            )}
             {selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} />}
           </>
         )}

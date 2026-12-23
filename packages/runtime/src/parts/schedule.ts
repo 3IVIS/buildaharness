@@ -148,6 +148,24 @@ function workingDays(calendar: WorkingCalendar, origin: number) {
   }
 }
 
+/**
+ * The project's working days by number, as a schedule counts them: day 1 is the first working day on or after the start, earlier
+ * days are 0 and below. Nothing when the start is not a calendar day or no day of the week is worked.
+ */
+export function projectDays(projectStart: string, calendar: WorkingCalendar = DEFAULT_CALENDAR): { numberOf(date: string): number | undefined; dateOf(day: number): string } | undefined {
+  const origin = dayNumber(projectStart)
+  if (origin === undefined || !calendar.workingDays.some((d) => d >= 0 && d <= 6 && Number.isInteger(d))) return undefined
+  const cal = workingDays(calendar, origin)
+  return {
+    /** The number of the first working day on or after the date. */
+    numberOf(date) {
+      const n = dayNumber(date)
+      return n === undefined || Math.abs(n - origin) > MAX_SPAN_DAYS ? undefined : cal.indexOf(n) + 1
+    },
+    dateOf: (day) => dayText(cal.dayAt(day - 1)),
+  }
+}
+
 interface Node {
   duration: number
   noEstimate: boolean

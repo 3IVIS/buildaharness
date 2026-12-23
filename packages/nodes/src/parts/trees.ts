@@ -13,7 +13,7 @@ export const treeParts = [
     description: 'A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['scheduleTree', 'DEFAULT_CALENDAR'], types: ['WorkingCalendar', 'ScheduleTask', 'ScheduleOptions', 'ScheduledTask', 'ScheduleRefusal', 'ScheduleResult'] },
+    implementation: { import: RUNTIME, exports: ['scheduleTree', 'projectDays', 'DEFAULT_CALENDAR'], types: ['WorkingCalendar', 'ScheduleTask', 'ScheduleOptions', 'ScheduledTask', 'ScheduleRefusal', 'ScheduleResult'] },
     operations: [
       {
         export: 'scheduleTree',
@@ -23,6 +23,7 @@ export const treeParts = [
         output: anything,
         returns: 'ScheduleResult',
       },
+      { export: 'projectDays', description: "The project's working days by number and by date, or nothing.", input: obj({ projectStart: str, calendar: obj({ workingDays: list(num), holidays: list(str) }, ['workingDays']) }, ['projectStart']), code: [], output: anything },
     ],
     approval: 'none',
     failure: never('Pure: a refusal is a result.'),
@@ -91,5 +92,20 @@ export const treeParts = [
     failure: never('Pure: nothing to do is a result.'),
     limits: 'One item is moved at a time. The screen, the focus and the way out of a field with Tab are the app\'s.',
     docs: note('Outline edit'),
+  }),
+  part({
+    id: 'parts.timeline_layout',
+    description: 'Where the bars, dependency arrows, date marks and today and deadline lines of a timeline go, on an axis of working days, and what dragging a bar asks for.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['timelineLayout', 'timelineDrag', 'TIMELINE_DAY_WIDTH'], types: ['TimelineZoom', 'TimelineLink', 'TimelineInput', 'TimelineBar', 'TimelineArrow', 'TimelineTick', 'TimelineLayout'] },
+    operations: [
+      { export: 'timelineLayout', description: 'Positions of bars, arrows, marks and lines for the rows that show.', input: obj({ rows: list(str), zoom: str, rowHeight: num, today: str, deadline: str, calendar: obj({ projectStart: str }, ['projectStart']) }, ['rows', 'zoom', 'rowHeight']), code: [items, links, code('tasks', "The schedule's tasks by id.")], output: anything, returns: 'TimelineLayout' },
+      { export: 'timelineDrag', description: 'The new start day or duration a drag asks for, or nothing.', input: obj({ task: obj({ startDay: num, duration: num }, ['startDay', 'duration']), mode: str, dx: num, dayWidth: num }, ['task', 'mode', 'dx', 'dayWidth']), code: [], output: anything },
+    ],
+    approval: 'none',
+    failure: never('Pure: a row without dates has no bar.'),
+    limits: 'The axis counts working days, so days off are not drawn. Drawing, pointer handling and the words are the app\'s.',
+    docs: note('Timeline layout'),
   }),
 ]

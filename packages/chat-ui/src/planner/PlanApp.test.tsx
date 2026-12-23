@@ -27,6 +27,17 @@ describe('PlanApp', () => {
     expect(await screen.findByText('Office move')).toBeTruthy()
   })
 
+  it('switches between the outline and the timeline', async () => {
+    const s = await services()
+    const made = await s.plans.create('Alpha')
+    await s.plans.apply(made.id, [{ op: 'add_task', id: 't1', title: 'Soup' }], { by: 'person', label: 'seed' })
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Timeline' }))
+    expect(screen.getByRole('button', { name: /^1 Soup: / })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Outline' }))
+    expect(screen.getByLabelText('Title of task 1')).toBeTruthy()
+  })
+
   it('lists plans and deletes one only after a yes', async () => {
     const s = await services()
     await s.plans.create('Alpha')

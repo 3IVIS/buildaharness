@@ -1920,3 +1920,12 @@ A tree of items in and out of text files (`tree-exchange.ts`). `readMarkdownList
 - A milestone is shown on the day the work before it ends, or on its own day when a date or the project start holds it.
 - Without `projectStart` only day numbers are given (the first working day is 1); dates and the deadline are not applied, except `notBefore` in `ready`, and `datesIgnored` says so.
 - `ready` lists the leaves that can be started today. A refusal is a code (`circle`, `ancestor`, `not_a_tree`, `bad_date`, `bad_duration`, `bad_lag`, `no_working_days`); the words are the app's.
+
+## Timeline layout
+
+`timeline-layout.ts`: where the bars, arrows, date marks and today and deadline lines of a timeline go, and what dragging a bar asks for. The x axis counts working days, numbered as `schedule` numbers them (`projectDays`), so days off take no room.
+
+- `timelineLayout({ rows, items, tasks, links, zoom, rowHeight, calendar?, today?, deadline? })`: `rows` are the ids that show, top to bottom; a link into a closed branch is drawn to the row standing for it. Without `calendar` there are day numbers only.
+- `timelineDrag(task, 'move' | 'resize', dx, dayWidth)`: a new start day, a new duration of at least one day, or nothing.
+
+The app draws, handles the pointer and words the dates.

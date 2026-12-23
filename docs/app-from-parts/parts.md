@@ -251,6 +251,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.text_tool_calls`](#partstext_tool_calls) | code / wiring | Tool use for a model backend that cannot take tool definitions itself: the tools are described in the system text, the conversation so far is written out as one prompt, and a reply that asks for lookups (a JSON object, or the XML call form some models write instead) is turned back into the tool calls an API backend returns, so the caller's own loop runs them as for any backend. |
 | [`parts.text_update_flow`](#partstext_update_flow) | code / wiring | What happens after a writer's text changed, as a flow over ports: one line per changed section (heading, how it read before or that it is new, how it reads now) for the model that judges the effect of the edit, and the pass that extracts claims, checks each added or matched claim that needs it and then checks the whole text for consistency. A failed extraction leaves the metadata as it was and skips the consistency check. |
 | [`parts.text_update_order`](#partstext_update_order) | code / wiring | The order of what happens when a writer's text changed, over ports: reconcile the sections, refresh the structure (title, suggestions, comments, links gone stale), follow the claims to their sentences (a claim whose sentence is gone is dropped only when no extraction follows), keep a checkpoint of a large rewrite and save; then, unless analysis is off or no section changed, extract and check, resolve what the edit means for the other sections, and save again. |
+| [`parts.timeline_layout`](#partstimeline_layout) | code / wiring | Where the bars, dependency arrows, date marks and today and deadline lines of a timeline go, on an axis of working days, and what dragging a bar asks for. |
 | [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
 | [`parts.tool_control_plane`](#partstool_control_plane) | code / helper | Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts. |
 | [`parts.tool_effect_classes`](#partstool_effect_classes) | code / helper | The harness's view of an app's tools: each tool's effect class read from the one tool table, for the derivation of which tools are consequential. A tool missing from the table counts as consequential. |
@@ -5945,7 +5946,7 @@ A nine-task plan with every task status (complete, running, pending, waiting for
 
 A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.
 
-- **Import:** `@buildaharness/runtime`: `scheduleTree`, `DEFAULT_CALENDAR`
+- **Import:** `@buildaharness/runtime`: `scheduleTree`, `projectDays`, `DEFAULT_CALENDAR`
 - **Types:** `WorkingCalendar`, `ScheduleTask`, `ScheduleOptions`, `ScheduledTask`, `ScheduleRefusal`, `ScheduleResult`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure: a refusal is a result.
@@ -5955,6 +5956,7 @@ A schedule computed from a tree of tasks, their dependencies and a working calen
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `scheduleTree` | Computed dates, slack and ready tasks by id, or why there is no schedule. | scope: object, today: string, projectStart?: string, deadline?: string, calendar?: object | none |
+| `projectDays` | The project's working days by number and by date, or nothing. | projectStart: string, calendar?: object | none |
 
 ### Usage note
 
@@ -7082,6 +7084,31 @@ The order of what happens when a writer's text changed, over ports: reconcile th
 ```ts
 const outcome = await runTextUpdate(before, markdown, { analyze: true }, { reconcile, refreshStructure, followClaims, snapshotsFor, build, save, startOutcome, extractAndCheck, resolve, finishOutcome })
 ```
+
+## parts.timeline_layout
+
+Where the bars, dependency arrows, date marks and today and deadline lines of a timeline go, on an axis of working days, and what dragging a bar asks for.
+
+- **Import:** `@buildaharness/runtime`: `timelineLayout`, `timelineDrag`, `TIMELINE_DAY_WIDTH`
+- **Types:** `TimelineZoom`, `TimelineLink`, `TimelineInput`, `TimelineBar`, `TimelineArrow`, `TimelineTick`, `TimelineLayout`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a row without dates has no bar.
+- **Limits:** The axis counts working days, so days off are not drawn. Drawing, pointer handling and the words are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `timelineLayout` | Positions of bars, arrows, marks and lines for the rows that show. | rows: array<string>, zoom: string, rowHeight: number, today?: string, deadline?: string, calendar?: object | none |
+| `timelineDrag` | The new start day or duration a drag asks for, or nothing. | task: object, mode: string, dx: number, dayWidth: number | none |
+
+### Usage note
+
+`timeline-layout.ts`: where the bars, arrows, date marks and today and deadline lines of a timeline go, and what dragging a bar asks for. The x axis counts working days, numbered as `schedule` numbers them (`projectDays`), so days off take no room.
+
+- `timelineLayout({ rows, items, tasks, links, zoom, rowHeight, calendar?, today?, deadline? })`: `rows` are the ids that show, top to bottom; a link into a closed branch is drawn to the row standing for it. Without `calendar` there are day numbers only.
+- `timelineDrag(task, 'move' | 'resize', dx, dayWidth)`: a new start day, a new duration of at least one day, or nothing.
+
+The app draws, handles the pointer and words the dates.
 
 ## parts.tool_args
 

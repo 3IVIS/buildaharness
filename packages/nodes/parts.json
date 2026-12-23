@@ -39753,6 +39753,7 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "scheduleTree",
+          "projectDays",
           "DEFAULT_CALENDAR"
         ],
         "types": [
@@ -39845,6 +39846,43 @@
           ],
           "output": {},
           "returns": "ScheduleResult"
+        },
+        {
+          "export": "projectDays",
+          "description": "The project's working days by number and by date, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "projectStart": {
+                "type": "string"
+              },
+              "calendar": {
+                "type": "object",
+                "properties": {
+                  "workingDays": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "holidays": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "workingDays"
+                ]
+              }
+            },
+            "required": [
+              "projectStart"
+            ]
+          },
+          "code": [],
+          "output": {}
         }
       ],
       "failure": {
@@ -47166,6 +47204,160 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Text update order"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.timeline_layout",
+      "description": "Where the bars, dependency arrows, date marks and today and deadline lines of a timeline go, on an axis of working days, and what dragging a bar asks for.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "timelineLayout",
+          "timelineDrag",
+          "TIMELINE_DAY_WIDTH"
+        ],
+        "types": [
+          "TimelineZoom",
+          "TimelineLink",
+          "TimelineInput",
+          "TimelineBar",
+          "TimelineArrow",
+          "TimelineTick",
+          "TimelineLayout"
+        ]
+      },
+      "operations": [
+        {
+          "export": "timelineLayout",
+          "description": "Positions of bars, arrows, marks and lines for the rows that show.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "zoom": {
+                "type": "string"
+              },
+              "rowHeight": {
+                "type": "number"
+              },
+              "today": {
+                "type": "string"
+              },
+              "deadline": {
+                "type": "string"
+              },
+              "calendar": {
+                "type": "object",
+                "properties": {
+                  "projectStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "projectStart"
+                ]
+              }
+            },
+            "required": [
+              "rows",
+              "zoom",
+              "rowHeight"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links (id, kind, from, to, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "tasks",
+              "description": "The schedule's tasks by id.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TimelineLayout"
+        },
+        {
+          "export": "timelineDrag",
+          "description": "The new start day or duration a drag asks for, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "object",
+                "properties": {
+                  "startDay": {
+                    "type": "number"
+                  },
+                  "duration": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "startDay",
+                  "duration"
+                ]
+              },
+              "mode": {
+                "type": "string"
+              },
+              "dx": {
+                "type": "number"
+              },
+              "dayWidth": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "task",
+              "mode",
+              "dx",
+              "dayWidth"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a row without dates has no bar.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The axis counts working days, so days off are not drawn. Drawing, pointer handling and the words are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Timeline layout"
       }
     },
     {
