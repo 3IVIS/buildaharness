@@ -123,7 +123,7 @@ export const writeParts = [
       { export: 'markdownToHtml', description: 'A whole HTML page with its own small stylesheet.', input: obj({ markdown: str }, ['markdown']), code: [optional('meta', 'Title, generator, the AI mark.')], output: str },
       { export: 'markdownToDocx', description: 'The bytes of a Word document.', input: obj({ markdown: str }, ['markdown']), code: [optional('meta', 'Title, generator, the AI mark.')], output: anything },
       { export: 'parseMarkdown', description: 'The text as blocks and styled runs.', input: obj({ markdown: str }, ['markdown']), code: [], output: list(anything) },
-      { export: 'markdownBlocks', description: 'The text as top-level blocks, each with where it starts and its escaped HTML, for a preview.', input: obj({ markdown: str }, ['markdown']), code: [], output: list(anything), returns: 'PreviewBlock[]' },
+      { export: 'markdownBlocks', description: 'The text as top-level blocks, each with where it starts and its escaped HTML, for a preview.', input: obj({ markdown: str }, ['markdown']), code: [], output: list(anything), returns: 'PreviewBlock' },
     ],
     approval: 'none',
     failure: never('Total on typed input: markup it does not know stays as written text.'),

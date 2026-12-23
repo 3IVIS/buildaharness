@@ -89,8 +89,8 @@ export function IssuesPanel(p: Props): React.JSX.Element {
         <span className="write__muted">{total === 0 ? 'Nothing needs your attention.' : `${total} to deal with, in ${batches.length} group${batches.length === 1 ? '' : 's'}.`}</span>
         {total > 0 && (
           <span className="write__costly">
-            {p.estimate?.('all') && <span className="write__muted write__estimate">{p.estimate('all')}</span>}
             <button type="button" className="write__primary" onClick={p.onResolveAll} disabled={p.busy} title={`Does each group's action in turn. Text changes arrive as suggestions. Uses ${p.model}.`}>Resolve all</button>
+            {p.estimate?.('all') && <span className="write__muted write__estimate">{p.estimate('all')}</span>}
           </span>
         )}
       </div>
@@ -116,9 +116,11 @@ export function IssuesPanel(p: Props): React.JSX.Element {
         <section key={b.category} className="write__batch" aria-label={b.title}>
           <div className="write__batchhead">
             <span className="write__batchtitle">{b.title}</span>
-            {b.items.length > 0 && ACTION[b.category].asks && p.estimate?.(b.category) && <span className="write__muted write__estimate">{p.estimate(b.category)}</span>}
             {b.items.length > 0 && (
-              <button type="button" className="write__batchbtn" disabled={p.busy} title={ACTION[b.category].asks ? `${ACTION[b.category].label} with ${p.model}` : ACTION[b.category].label} onClick={() => p.onResolve(b.category)}>{ACTION[b.category].label}</button>
+              <span className="write__costly">
+                <button type="button" className="write__batchbtn" disabled={p.busy} title={ACTION[b.category].asks ? `${ACTION[b.category].label} with ${p.model}` : ACTION[b.category].label} onClick={() => p.onResolve(b.category)}>{ACTION[b.category].label}</button>
+                {ACTION[b.category].asks && p.estimate?.(b.category) && <span className="write__muted write__estimate">{p.estimate(b.category)}</span>}
+              </span>
             )}
           </div>
           <ul className="write__rows">

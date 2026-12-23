@@ -46,7 +46,7 @@
 .write .write__count:hover { color: var(--text); }
 .write__count-short { display: none; }
 .write__cite label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 36px; font-size: 0.9rem; cursor: pointer; }
-.write__costly { display: inline-flex; align-items: center; gap: 8px; }
+.write__costly { display: inline-flex; flex-direction: column; flex: none; align-items: flex-end; gap: 2px; }
 .write__estimate { font-size: 0.8rem; white-space: nowrap; }
 .write__preview { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 8px max(8px, calc((100% - 44rem) / 2)); font-family: var(--write-serif); font-size: 1.0625rem; line-height: 1.75; overflow-wrap: anywhere; }
 .write__previewblock { cursor: text; border-radius: 6px; }

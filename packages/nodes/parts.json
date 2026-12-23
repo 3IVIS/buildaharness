@@ -5545,7 +5545,9 @@
           "withSpendCap",
           "estimateInputTokens",
           "withEstimatedInput",
-          "readSpendCap"
+          "readSpendCap",
+          "estimateRun",
+          "describeEstimate"
         ],
         "types": [
           "CapMeter",
@@ -12597,7 +12599,7 @@
             "type": "array",
             "items": {}
           },
-          "returns": "PreviewBlock[]"
+          "returns": "PreviewBlock"
         }
       ],
       "failure": {
