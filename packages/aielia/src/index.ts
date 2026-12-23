@@ -175,6 +175,7 @@ export type { ReconcileResult, ParsedHeading } from './writer/article-sections.j
 export { effectiveSourceStatus, editClaimText, setSectionReview, removeLink, confirmLink, checkIntegrity, computeReadiness, createSnapshot, restoreSnapshot } from './writer/article-rules.js'
 export type { Actor, Problem, Readiness, Snapshot } from './writer/article-rules.js'
 export { openWork } from './writer/article-open-work.js'
+export { citedSourceCount, markdownWithSources } from './writer/article-cite.js'
 export { estimateResolve } from './writer/write-estimate.js'
 export { serializeArticle, loadArticleFolder } from './writer/article-folder.js'
 export type { ArticleFolder, ArticleBundle, FolderLoad } from './writer/article-folder.js'

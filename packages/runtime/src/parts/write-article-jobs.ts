@@ -223,6 +223,8 @@ export interface ExportPorts {
   activeId: string | undefined
   /** `backup` (the default) is the whole article folder, to open in Write again; the others are the text alone, for someone else. */
   format?: 'backup' | DocumentFormat
+  /** Changes the text before it is put in a document (adding its sources, say). Not used for the backup. */
+  prepare?(markdown: string, format: DocumentFormat): string
   sayInChat(text: string): void
   run(label: string, work: () => Promise<void>): Promise<void>
   /** Stores what is being typed, so the file holds the text as it is on screen. */
@@ -244,7 +246,7 @@ export async function exportArticleFlow(p: ExportPorts): Promise<void> {
     await p.flushDraft?.()
     const file = format === 'backup'
       ? { name: exportFileName(p.meta()), mime: 'application/json', data: JSON.stringify(await p.service.exportArticle(id), null, 2) }
-      : exportDocument(format, (await p.service.get(id)).markdown, { name: p.meta()?.name, title: p.meta()?.title, generator: 'Aielia Write', aiGenerated: true })
+      : exportDocument(format, await p.service.get(id).then((a) => (p.prepare ? p.prepare(a.markdown, format) : a.markdown)), { name: p.meta()?.name, title: p.meta()?.title, generator: 'Aielia Write', aiGenerated: true })
     if (p.saveFile) { await p.saveFile(file.name, file.data); p.sayInChat(`The article was saved as ${file.name}.`); return }
     p.download(file.name, file.data, file.mime)
     p.sayInChat(`The article was exported as ${file.name}. Your browser has put it in your downloads.`)

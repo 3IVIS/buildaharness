@@ -9,16 +9,19 @@ const CHOICES: { id: ExportFormat; label: string; hint: string }[] = [
 ]
 
 /** The one way to get an article out: a header button that opens the list of file formats. */
-export function ExportMenu({ disabled, open: openItems = [], claimsUnknown = false, onReview, onExport }: {
+export function ExportMenu({ disabled, open: openItems = [], claimsUnknown = false, onReview, sources = 0, onExport }: {
   disabled: boolean
   /** What is still open in the article, in words; shown above the formats, with a way to go through it. */
   open?: string[]
   /** The article has text and no claims have been looked for yet, so nothing has been checked. */
   claimsUnknown?: boolean
   onReview?: () => void
-  onExport: (format: ExportFormat) => void
+  /** How many sources an export "with sources" would list; with none the choice is not offered. */
+  sources?: number
+  onExport: (format: ExportFormat, withSources: boolean) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const [cite, setCite] = useState(false)
   const box = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (!open) return
@@ -40,8 +43,13 @@ export function ExportMenu({ disabled, open: openItems = [], claimsUnknown = fal
               <p className="write__muted">Or export anyway:</p>
             </li>
           )}
+          {sources > 0 && (
+            <li role="presentation" className="write__cite">
+              <label><input type="checkbox" role="menuitemcheckbox" aria-checked={cite} checked={cite} onChange={(e) => setCite(e.target.checked)} /> With sources ({sources}) as footnotes</label>
+            </li>
+          )}
           {CHOICES.map((c) => (
-            <li key={c.id} role="presentation"><button type="button" role="menuitem" title={c.hint} onClick={() => { setOpen(false); onExport(c.id) }}>{c.label}</button></li>
+            <li key={c.id} role="presentation"><button type="button" role="menuitem" title={c.hint} onClick={() => { setOpen(false); onExport(c.id, cite && sources > 0 && c.id !== 'backup') }}>{c.label}</button></li>
           ))}
         </ul>
       )}
