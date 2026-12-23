@@ -12,6 +12,8 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 - `changes` (`noun`, `fields`, `operations`, `system`, `reading`): typed changes to records that a model proposes from a message, under chat
   modes, applied all or none with preview and undo. Exports refuse it. FlowSpec is unchanged.
+- `work_plan` (`noun`, `system`, `reading`, `working_days?`, `holidays?`): a tree of items with dependencies and a schedule, with checked
+  undoable changes (also proposed by a model), Markdown import and export, and CSV export. Exports refuse it. FlowSpec is unchanged.
 
 ---
 

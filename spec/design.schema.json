@@ -3117,6 +3117,51 @@
           "additionalProperties": false,
           "description": "Typed changes to records that a model proposes from a message, under chat modes, with preview and undo (needs `model`)."
         },
+        "work_plan": {
+          "type": "object",
+          "properties": {
+            "noun": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What one item is called (`step`)."
+            },
+            "system": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The instructions for proposing operations: the answer is `{ operations: [{ op, id, ... }] }`, `op` one of `add`, `edit`, `move`, `remove`, `depend`, `undepend`."
+            },
+            "reading": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The instructions for reading a message in Auto mode: the answer is `{ intent }`, one of `change`, `suggest`, `question`."
+            },
+            "working_days": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 6
+              },
+              "minItems": 1,
+              "description": "Days of the week that are worked, 0 being Sunday; Monday to Friday when absent."
+            },
+            "holidays": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "description": "Single days off (`2027-12-24`)."
+            }
+          },
+          "required": [
+            "noun",
+            "system",
+            "reading"
+          ],
+          "additionalProperties": false,
+          "description": "A tree of items with dependencies and a schedule, changed by checked, undoable batches, also proposed by a model (needs `model`)."
+        },
         "judges": {
           "type": "object",
           "additionalProperties": {

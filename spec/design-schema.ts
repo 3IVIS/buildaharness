@@ -1321,6 +1321,23 @@ const Changes = z
   })
   .strict()
 
+/**
+ * A tree of items with dependencies and a schedule (`parts.work_tree`, `link_graph`, `schedule`, `tree_exchange`, `operation_batch`,
+ * `change_log`). The generator writes `src/work-plan.ts`: `change`, `plan`, `ask(message, mode)`, `accept`, `undo`, import and export.
+ */
+const WorkPlan = z
+  .object({
+    noun: z.string().min(1).describe('What one item is called (`step`).'),
+    system: z
+      .string()
+      .min(1)
+      .describe('The instructions for proposing operations: the answer is `{ operations: [{ op, id, ... }] }`, `op` one of `add`, `edit`, `move`, `remove`, `depend`, `undepend`.'),
+    reading: z.string().min(1).describe('The instructions for reading a message in Auto mode: the answer is `{ intent }`, one of `change`, `suggest`, `question`.'),
+    working_days: z.array(z.number().int().min(0).max(6)).min(1).optional().describe('Days of the week that are worked, 0 being Sunday; Monday to Friday when absent.'),
+    holidays: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional().describe('Single days off (`2027-12-24`).'),
+  })
+  .strict()
+
 export const AppDesign = z
   .object({
     design_version: z.literal('0.1'),
@@ -1343,6 +1360,7 @@ export const AppDesign = z
     claims: Claims.optional().describe('Claims of a text with the passage each cites, checked by a judge (needs `texts` and `judges`).'),
     ask_and_apply: AskAndApply.optional().describe('A tool through which the model proposes an edit of a text that a yes applies (needs `texts` and `chat_app`).'),
     changes: Changes.optional().describe('Typed changes to records that a model proposes from a message, under chat modes, with preview and undo (needs `model`).'),
+    work_plan: WorkPlan.optional().describe('A tree of items with dependencies and a schedule, changed by checked, undoable batches, also proposed by a model (needs `model`).'),
     judges: z.record(Ident, JudgeDef).optional().describe('Fixed questions put to a model (`parts.judge`): prompt, answer shape, fail-safe verdict and the turn stage that calls each.'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),

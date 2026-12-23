@@ -111,6 +111,7 @@ const EXPORT_REFUSAL: Record<string, string> = {
   transcript: 'a searchable conversation (parts.transcript_index) is not supported in any framework yet (support: missing)',
   judges: 'a fixed question to a model (parts.judge) is not exported: the exports have no turn stage to call it from (support: missing)',
   claims: 'claims checked by a judge (parts.judge) are not exported: the exports have no turn stage to call it from (support: missing)',
+  work_plan: 'a plan tree with a schedule (parts.work_tree, schedule) is not supported in any framework yet (support: missing)',
   changes: 'typed changes proposed by a model (parts.chat_mode, operation_batch) are not supported in any framework yet (support: missing)',
   ask_and_apply: 'an edit proposed by a model and applied on a yes (parts.ask_and_apply, anchored_proposals) is not supported in any framework yet (support: missing)',
   texts: 'a store of texts (parts.versioned_format, text_anchor, anchored_proposals, versions, keyed_queue) is not supported in any framework yet (support: missing)',
@@ -294,6 +295,7 @@ class Checker {
     this.claims()
     this.askAndApply()
     this.changes()
+    this.workPlan()
     this.readTools()
     for (const [name, action] of Object.entries(this.d.actions)) this.action(name, action)
     this.exportRules()
@@ -1707,6 +1709,10 @@ class Checker {
     }
   }
 
+  private workPlan(): void {
+    if (this.d.work_plan && !this.d.model) this.bad('work_plan', 'a model is called: the design needs `model` with a spending cap')
+  }
+
   private changes(): void {
     const c = this.d.changes
     if (!c) return
@@ -2076,7 +2082,7 @@ class Checker {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
     if (this.d.tools) this.bad('tools', 'exports do not carry a tool manifest: the tool gate belongs to the generated project. Remove `tools` to export, or use the generated project')
-    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['chat_app', this.d.chat_app], ['transcript', this.d.transcript], ['texts', this.d.texts], ['claims', this.d.claims], ['ask_and_apply', this.d.ask_and_apply], ['judges', this.d.judges], ['changes', this.d.changes]]
+    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['chat_app', this.d.chat_app], ['transcript', this.d.transcript], ['texts', this.d.texts], ['claims', this.d.claims], ['ask_and_apply', this.d.ask_and_apply], ['judges', this.d.judges], ['changes', this.d.changes], ['work_plan', this.d.work_plan]]
     for (const [name, value] of sections) {
       if (value !== undefined) this.bad(name, `exports do not carry \`${name}\`: ${EXPORT_REFUSAL[name]}. Remove \`${name}\` to export, or use the generated project`)
     }

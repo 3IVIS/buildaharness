@@ -104,3 +104,15 @@ A design with a `changes` section (one kind of record: `noun`, `fields`, `operat
 `src/record-changes.ts` with its tests. `createRecordChanges({ memory, client })` holds the records and gives `ask(message, mode)` (modes
 `auto`, `answer`, `suggest`, `change`), `accept(proposal)` and `undo(actionId)`. A batch is applied all or none. It is a module of the
 generated project: no action or chat tool calls it yet, and exports refuse the section.
+
+## Work plans (`work_plan`)
+
+A design with a `work_plan` section (`noun`, two prompts `system` and `reading`, and optionally `working_days` and `holidays`) also gets
+`src/work-plan.ts`: `createWorkPlan({ memory, client })` holds a tree of items with dependencies and gives `change(ops)`, `plan(today,
+projectStart)` (numbers, dates, critical path, what can be started), `ask(message, mode)`, `accept`, `undo`, `exportMarkdown`,
+`importMarkdown` and `exportCsv`. A batch that would make a circle is refused whole. Its test is written only for the default calendar. As
+with `changes`, no action or chat tool calls the module yet, and exports refuse the section.
+
+Left in the library, with no design section: the outline's keys and drag places (`outline_edit`), the timeline and graph geometry
+(`timeline_layout`, `graph_layout`), which need screens a generated app does not have, and the text clipping and budget helpers of
+`turn_context` and `redoRecorded`, which an app calls from its own code.
