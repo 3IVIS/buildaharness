@@ -20,6 +20,8 @@ export interface PlanServices {
   readPage?: (url: string) => Promise<string>
   /** Set when there is no model to call: what the chat says instead. */
   noModel?: string
+  /** Which backend the model calls, to say what a refused key or token is. */
+  backend?: AssistantConfig['llmBackend']
 }
 
 export interface PlanPlatform {
@@ -65,7 +67,7 @@ export async function createPlanServices(config: AssistantConfig, platform: Plan
     else for (const p of await plans.list()) await plans.remove(p.id)
     connection.reset()
   }
-  return { plans, deleteAllData, connection, settings, activity: createActivityLog(settings, PLAN_ACTIVITY_KEY), hostName: platform.hostName, assistant, readPage: platform.readPage, noModel: platform.noModel ?? (platform.llm ? undefined : NO_KEY_MESSAGE) }
+  return { backend: config.llmBackend, plans, deleteAllData, connection, settings, activity: createActivityLog(settings, PLAN_ACTIVITY_KEY), hostName: platform.hostName, assistant, readPage: platform.readPage, noModel: platform.noModel ?? (platform.llm ? undefined : NO_KEY_MESSAGE) }
 }
 
 export const planMemory = (): MemoryAdapter => new IndexedDBAdapter({ namespace: 'aielia-plan' })

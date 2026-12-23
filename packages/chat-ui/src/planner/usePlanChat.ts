@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, planWorkPlan, proposeMoveToToday, recordPlanMessage, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
+import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, namePlanTasks, unreadMessage, planWorkPlan, proposeMoveToToday, recordPlanMessage, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
 import type { ChatLine } from '../shared-ui/ChatPane'
@@ -14,7 +14,8 @@ const WAITING_KEY = 'planner:chat-waiting'
 /** What a reload must not lose besides the lines: the proposal to accept, the questions a draft asked and the last reply. */
 interface Waiting { proposal?: PlanProposal; pending?: PlanDraftPending; lastReply?: string }
 
-const UNREAD = 'Aielia could not read your message: the model did not answer (it may be busy or unreachable). Nothing was changed. Send it again, or choose "Just answer" or "Change the plan" in the box below to skip the reading. If it keeps happening, check your key in Settings.'
+const SKIP_READING = ' Send it again, or choose "Just answer" or "Change the plan" in the box below to skip the reading.'
+export const NEEDS_KEY = 'Aielia needs your model key to do this.'
 
 const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the plan' }
 const OFF = 'Automatic detection is off until you choose Auto again: '
@@ -35,10 +36,12 @@ export interface PlanChatOptions {
   createPlan: () => Promise<string>
   /** The stored plan may have changed. */
   refresh: (planId: string) => Promise<void>
+  /** The screen has a Settings box for the key, so a reply that needs one can offer the way there. */
+  canAddKey?: boolean
 }
 
 /** The Plan screen's chat: messages, the toolbar's jobs, and the proposal waiting to be accepted. */
-export function usePlanChat({ services, plan, selected, model, onModel, createPlan, refresh }: PlanChatOptions) {
+export function usePlanChat({ services, plan, selected, model, onModel, createPlan, refresh, canAddKey }: PlanChatOptions) {
   const { plans, settings, connection: conn, activity } = services
   const [mode, setMode] = useState<ChatModeId>('auto')
   const [proposal, setProposalState] = useState<PlanProposal | undefined>()
@@ -78,13 +81,17 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
   }
 
   async function job(kind: PlanWorkKind, turn: ChatTurn, run: (planId: string, port: PlanChatPort) => Promise<string>): Promise<ChatReply> {
+    // With no model at all nothing is started: the reply says what is missing and how to add it.
+    if (services.noModel) return canAddKey ? { text: NEEDS_KEY, action: { id: 'add-key', label: 'Add key' } } : { text: services.noModel }
     const started = Date.now()
     const spent = conn.spentUsd()
     let outcome: 'done' | 'stopped' | 'failed' = 'failed'
     turn.progress('Working on the plan', planWorkPlan(kind))
     const planId = current.current.plan ?? (await createPlan())
     try {
-      const text = await run(planId, await portFor(planId))
+      const before = await plans.load(planId)
+      const said = await run(planId, await portFor(planId))
+      const text = namePlanTasks(said, before, await plans.load(planId), offered.current?.planId === planId ? offered.current.after : undefined)
       outcome = 'done'
       lastReply.current = text
       return { text, model: conn.models.chat() }
@@ -123,8 +130,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
         const done = await runPlanChatTurn({ message, mode: turn.mode, lastReply: lastReply.current, pendingDraft: pending.current, port, llmClient: conn.llm, model: conn.models.chat(), signal: turn.signal })
         // Only the two hand-back outcomes carry no words of their own.
         if ('text' in done) return take(done)
-        // With no model at all the refusal says what to do; otherwise the person is told the reading failed.
-        if (done.kind === 'unread') return services.noModel ?? UNREAD
+        if (done.kind === 'unread') return `${unreadMessage(done.error, services.backend)}${SKIP_READING}`
         return done.kind === 'answer' ? answer(message, done.port, turn.signal) : review(port, turn.signal)
       })
     },

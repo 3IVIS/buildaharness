@@ -70,6 +70,7 @@ describe('building a plan by hand, through the screen only', () => {
     expect(await screen.findByText('day 7–8')).toBeTruthy()
 
     // A date set before the plan has a start says that it does not count yet.
+    fireEvent.click(screen.getByRole('button', { name: '+ add date / owner / note' }))
     leave(field('Not before'), '2027-03-15')
     await vi.waitFor(async () => expect((await task('Paint')).notBefore).toBe('2027-03-15'))
     expect(screen.getByText(/count only once the plan has a project start/)).toBeTruthy()

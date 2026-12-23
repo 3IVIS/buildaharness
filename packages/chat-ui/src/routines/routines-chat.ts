@@ -10,6 +10,7 @@ export function routinesChat(config: AssistantConfig, llm: ILLMClient, features:
   return {
     llm,
     model: chosen,
+    backend: config.llmBackend,
     suggestions: suggestedModels(config.llmBackend),
     setModel: (next) => localStorage.setItem(CHAT_MODEL_KEY, next),
     assistant: (port, memory) => PersonalAssistant.create(buildRoutineAssistantOptions({ ...config, model: chosen || config.model }, { llmClient: llm, memory, features }, port)),

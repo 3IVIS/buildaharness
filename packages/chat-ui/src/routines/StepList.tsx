@@ -1,12 +1,11 @@
 import { useCallback, useState } from 'react'
 import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
-import { useDialogs } from '../shared-ui/dialogs'
 import { IconButton } from '../shared-ui/icons'
 import { StepEditor } from './StepEditor'
 
 /** The routine's steps as cards. Click a card to edit it; drag it, or press Alt with an arrow key on it, to move it. */
 export function StepList({ routine, onChange }: { routine: Routine; onChange: (ops: RoutineOperation[]) => void }): React.JSX.Element {
-  const dialogs = useDialogs()
+  const [removed, setRemoved] = useState<{ id: string; title: string; users: string[] } | undefined>()
   const [editing, setEditing] = useState<string | undefined>()
   const [adding, setAdding] = useState(false)
   const [dragged, setDragged] = useState<string | undefined>()
@@ -23,16 +22,23 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
     setEditing(id)
     onChange([{ op: 'add_step', id, step: { type } }])
   }
-  async function remove(id: string, title: string): Promise<void> {
-    // undo brings a step back, so only a step that others depend on is asked about
-    const users = stepsUsing(routine, id)
-    const which = users.length === 1 ? `Step ${users[0]} uses` : `Steps ${users.join(' and ')} use`
-    if (users.length && !(await dialogs.confirm(`${which} "${title}" and will need another step chosen. You can undo this.`, { yes: 'Remove' }))) return
+  /** Removing never asks: undo brings the step back. What depended on it is said afterwards, with a way to point it elsewhere. */
+  function remove(id: string, title: string): void {
+    const users = stepsUsing(routine, id).map((n) => cards[n - 1]!.id)
+    setRemoved(users.length ? { id, title, users } : undefined)
     onChange([{ op: 'remove_step', id }])
   }
+  const gone = removed && !routine.steps.some((s) => s.id === removed.id) ? removed : undefined
+  const left = cards.filter((c) => gone?.users.includes(c.id))
 
   return (
     <>
+      {gone && left.length > 0 && (
+        <p role="status" className="routine-removed">
+          Removed "{gone.title}". {left.length === 1 ? `Step ${left[0]!.number} used it.` : `Steps ${left.map((c) => c.number).join(' and ')} used it.`}{' '}
+          {left.map((c) => <button key={c.id} type="button" className="write__link" onClick={() => setEditing(c.id)}>Reconnect step {c.number}</button>)}
+        </p>
+      )}
       <ol aria-label="Steps" className="routine-steps">
         {cards.map((card, index) => {
           const step = routine.steps.find((s) => s.id === card.id)!
@@ -62,7 +68,7 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
                   <strong>{card.number}. {card.title}</strong>
                   {card.detail && <span>{card.detail}</span>}
                 </button>
-                <IconButton label={`Remove step ${card.number}`} icon="close" onClick={() => void remove(card.id, card.title)} />
+                <IconButton label={`Remove step ${card.number}`} icon="close" onClick={() => remove(card.id, card.title)} />
               </div>
               <div className="write__muted routine-card__notes">
                 {card.condition && <span>{card.condition}</span>}

@@ -1,11 +1,15 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { acceptRoutineProposal, redoRoutineChange, runRoutineChatTurn, undoRoutineChange, type Routine, type RoutineChatPort, type RoutineChatTurn, type RoutinePending, type RoutineProposal } from '@buildaharness/aielia'
 import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { answerText } from '../shared-ui/answer-text'
+import type { ChatLine } from '../shared-ui/ChatPane'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
 import type { RoutinesChat, RoutinesServices } from './routines-services'
 
 const MODE_KEY = 'aielia-routines.chat-mode'
+const LINES_KEY = 'routines:chat-lines'
+const WAITING_KEY = 'routines:chat-waiting'
+type Offered = { thread: string; value: RoutineProposal }
 export const NO_MODEL = 'Add your AI key in Settings to chat about your routines.'
 
 const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the routine' }
@@ -38,11 +42,31 @@ const today = (): string => {
 /** The Routines chat column: messages, the change waiting to be accepted, and undo. Nothing here runs, sends or turns anything on. */
 export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, onRedone }: Options) {
   const [mode, setMode] = useState<ChatModeId>(() => chatModeOf(window.localStorage.getItem(MODE_KEY) ?? 'auto') ?? 'auto')
-  const [proposal, setProposal] = useState<{ thread: string; value: RoutineProposal } | undefined>()
+  const [proposal, setProposalState] = useState<Offered | undefined>()
+  const offered = useRef<Offered | undefined>(undefined)
+  // a paid-for draft and what it left open survive a reload, like the lines
+  const keepWaiting = (): void => void services.chatMemory.set(WAITING_KEY, { proposal: offered.current ?? null, pending: pending.current ?? null })
+  const setProposal = (next: Offered | undefined): void => {
+    offered.current = next
+    setProposalState(next)
+    keepWaiting()
+  }
   // each routine has its own conversation, and what it left open stays with it
   const pending = useRef<{ thread: string; value: RoutinePending } | undefined>(undefined)
   const openId = useRef<string | undefined>(undefined)
   openId.current = routine?.id
+
+  useEffect(() => {
+    void services.chatMemory.get(WAITING_KEY).then((kept) => {
+      const waiting = (kept ?? {}) as { proposal?: Offered | null; pending?: typeof pending.current | null }
+      // what this visit already produced is newer than what was kept
+      pending.current ??= waiting.pending ?? undefined
+      if (waiting.proposal && !offered.current) {
+        offered.current = waiting.proposal
+        setProposalState(waiting.proposal)
+      }
+    })
+  }, [services])
 
   // The port keeps the routine the turn started on, so opening another one meanwhile does not move the change.
   const portFor = (routineId: string | undefined): RoutineChatPort => ({
@@ -65,6 +89,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
   async function take(done: Exclude<RoutineChatTurn, { kind: 'answer' }>, thread: string, record = false): Promise<ChatReply & { record?: boolean }> {
     pending.current = done.kind === 'question' ? { thread, value: done.pending } : undefined
     if (done.kind === 'proposed') setProposal({ thread, value: done.proposal })
+    else keepWaiting()
     if (done.kind === 'applied') {
       onApplied(done.routineId, done.actionId)
       await refresh()
@@ -78,7 +103,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     const routineId = openId.current
     turn.progress('Working on it', { steps: ['Reading your message', 'Writing the reply'] })
     setProposal(undefined)
-    const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: pending.current?.thread === (routineId ?? '') ? pending.current.value : undefined, port: portFor(routineId), llmClient: chat.llm, model: chat.model, signal: turn.signal })
+    const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: pending.current?.thread === (routineId ?? '') ? pending.current.value : undefined, port: portFor(routineId), llmClient: chat.llm, model: chat.model, backend: chat.backend, signal: turn.signal })
     if (turn.signal.aborted) throw new Error('Stopped.')
     if (done.kind === 'answer') return answer(chat, message, routineId, turn.signal)
     return { ...(await take(done, routineId ?? '')), model: chat.model }
@@ -90,6 +115,10 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
   const column = useChatColumn({
     send,
     thread: routine?.id ?? '',
+    keptThreads: {
+      load: async () => (await services.chatMemory.get(LINES_KEY)) as Record<string, ChatLine[]> | undefined,
+      save: (threads) => void services.chatMemory.set(LINES_KEY, threads),
+    },
     mode,
     onMode: (m) => {
       setMode(m)

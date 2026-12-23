@@ -143,6 +143,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     services,
     plan,
     selected,
+    canAddKey: !!connection,
     model,
     onModel: (m) => run(async () => {
       await conn.models.setChat(m)
@@ -224,7 +225,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       chatLabel="Aielia"
       phoneBar={['task']}
       goTo={goTo}
-      chat={{ ...chat, toolbar }}
+      chat={{ ...chat, toolbar, onLineAction: () => setGoTo({ tab: 'settings' }) }}
       status={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
       panel={(tab) => tab === 'task'
         ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)

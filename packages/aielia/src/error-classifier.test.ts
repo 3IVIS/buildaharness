@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyError } from './error-classifier.js'
+import { classifyError, unreadMessage } from './error-classifier.js'
 
 describe('classifyError', () => {
   it('does not call a filesystem ENOENT a missing Claude CLI', () => {
@@ -63,5 +63,16 @@ describe('classifyError', () => {
     const result = classifyError('a plain string throw')
     expect(result.message).toBe('Something went wrong. Try again in a moment.')
     expect(result.retryable).toBe(true)
+  })
+})
+
+describe('unreadMessage', () => {
+  it('names a refused key instead of calling the model busy, and ends with one period', () => {
+    const refused = Object.assign(new Error('401'), { name: 'FlowExecutionError', cause: { status: 401 } })
+    const said = unreadMessage(refused, 'openrouter')
+    expect(said).toMatch(/did not accept your key\. Check it in Settings\.$/)
+    expect(said).not.toMatch(/busy|\.\./)
+    expect(unreadMessage(undefined)).toMatch(/did not answer/)
+    expect(unreadMessage(new SyntaxError('Unexpected token'))).not.toMatch(/Unexpected token/)
   })
 })

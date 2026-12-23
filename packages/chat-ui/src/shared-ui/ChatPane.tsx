@@ -63,6 +63,8 @@ export interface ChatLine<U = unknown> {
   record?: boolean
   /** The reply came from the conversation with the assistant, which remembers it. */
   session?: boolean
+  /** A button under the line, for the one thing that gets the person further (such as adding a key). The host's `onAction` gets the id. */
+  action?: { id: string; label: string }
   /** What the host needs to take the reply back (Write: the version saved before an edit, and a fingerprint of the text after). */
   undo?: U
 }
@@ -81,6 +83,8 @@ export interface ChatPaneProps {
   model: string
   suggestions: string[]
   onModel: (model: string) => void
+  /** A line's button was pressed. */
+  onLineAction?: (id: string) => void
   input: string
   onInput: (value: string) => void
   /** The box that says what a request for a change does; a host with no such choice leaves it out. */
@@ -140,6 +144,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
             {l.id === lastYours && p.onResend && !p.busy && !working && (
               <IconButton label="Send again: this message and the replies after it leave the chat (if the reply changed the article, it is put back as it was before; the present text is kept in History)" icon="restore" className="write__resend" onClick={p.onResend} />
             )}
+            {l.action && p.onLineAction && <button type="button" className="write__link" onClick={() => p.onLineAction?.(l.action!.id)}>{l.action.label}</button>}
             {l.usage && <div className="write__lineusage" title="Tokens, time and cost of this request">{l.usage}</div>}
             {l.from === 'aielia' && l.model !== undefined && (
               <div className="write__linemeta">

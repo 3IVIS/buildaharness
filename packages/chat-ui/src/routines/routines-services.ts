@@ -1,4 +1,4 @@
-import { createRoutineRunner, createRoutineStore, routineProblems, type PersonalAssistant, type RoutineContextPort, type RoutineRunner, type RoutineRunnerPorts, type RoutineStore } from '@buildaharness/aielia'
+import { createRoutineRunner, createRoutineStore, routineProblems, type AssistantConfig, type PersonalAssistant, type RoutineContextPort, type RoutineRunner, type RoutineRunnerPorts, type RoutineStore } from '@buildaharness/aielia'
 import { createCappedClient, createSpendMeter, IndexedDBAdapter, InMemoryAdapter, type ILLMClient, type MemoryAdapter, type ModelPricing } from '@buildaharness/runtime'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
 
@@ -6,6 +6,8 @@ import { createTransportProvider } from '@buildaharness/runtime/mail'
 export interface RoutinesChat {
   llm: ILLMClient
   model: string
+  /** Which backend it calls. */
+  backend?: AssistantConfig['llmBackend']
   suggestions: string[]
   setModel(model: string): void
   /** The usual assistant over the open routine, with no tools, for a message that is only answered. */

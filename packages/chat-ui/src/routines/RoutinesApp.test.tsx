@@ -51,7 +51,7 @@ describe('RoutinesApp', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'No' }))
     expect((await services.store.list()).items).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Delete all routines' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
     await screen.findByText('No routine yet')
     expect((await services.store.list()).items).toEqual([])
   })

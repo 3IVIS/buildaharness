@@ -5,7 +5,8 @@ import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
 import { useLayout } from '../shared-ui/useLayout'
 import { useRoutineChat } from './useRoutineChat'
-import { useDialogs } from '../shared-ui/dialogs'
+import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
+import { RowMenu } from '../planner/RowMenu'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
@@ -54,8 +55,14 @@ interface Loaded {
 const nameOf = (name: string): string => name.trim() || 'Untitled routine'
 
 /** The Routines screen's frame: the routine list, the open routine and settings. */
-export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice: standing, desktop }: RoutinesAppProps): React.JSX.Element {
+export function RoutinesApp(props: RoutinesAppProps): React.JSX.Element {
+  // the frame provides the dialogs, so the screen that asks them sits inside its own provider
+  return <DialogProvider><RoutinesScreen {...props} /></DialogProvider>
+}
+
+function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: standing, desktop }: RoutinesAppProps): React.JSX.Element {
   const { store } = services
+  const dialogs = useDialogs()
   const [loaded, setLoaded] = useState<Loaded | undefined>()
   const [openId, setOpenId] = useState<string | undefined>()
   const [error, setError] = useState<string | undefined>()
@@ -194,10 +201,29 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
   const setAllowance = (id: string, allow: boolean): void => act(async () => {
     await store.update(id, (current) => current && allowSending(current, allow))
   })
+  /** Whether the routine sends without asking. Allowing it is this click and its dialog, nothing else. */
+  async function askToAllow(r: Routine): Promise<void> {
+    const reads = r.steps.some((s) => s.type === 'read_mail') ? ' This routine reads your mail, so what is in that mail could reach these addresses.' : ''
+    const text = `Let "${nameOf(r.name)}" send to ${routineRecipients(r).join(', ')} without asking?${reads} Changing its steps or recipients withdraws this.`
+    if (await dialogs.confirm(text, { yes: 'Send without asking' })) setAllowance(r.id, true)
+  }
+  async function removeAsked(id: string, name: string): Promise<void> {
+    if (await dialogs.confirm(`Delete "${name}" with its run records? This cannot be undone.`, { yes: 'Delete' })) remove(id)
+  }
+  const exportRoutines = (ids: string[] | undefined, file: string): void => run(async () => {
+    downloadBlob(new Blob([await store.exportItems(ids)], { type: 'application/json' }), file)
+  })
+  /** This page runs no schedules: the routine goes to the computer as a file, with the command that reads it in. */
+  const moveToComputer = (id: string): void => run(async () => {
+    downloadBlob(new Blob([await store.exportItems([id])], { type: 'application/json' }), 'aielia-routine.json')
+    setNotice('Downloaded aielia-routine.json. On your computer, run "aielia routines import aielia-routine.json", or use Import routines in the Aielia app. It arrives switched off.')
+  })
   // the steps a test here cannot do but a pasted text can stand in for; offered when nothing else is in the way
   const readers = routine?.steps.filter((s) => (s.type === 'fetch_page' || s.type === 'web_search' || s.type === 'read_mail')
     && services.runner().missingHere({ ...routine, steps: [s] }, 'test').length > 0) ?? []
   const tryable = readers.length > 0 && !!routine && services.runner().missingHere({ ...routine, steps: routine.steps.filter((s) => !readers.includes(s)) }, 'test').length === 0
+  const canTest = notHere.test.length === 0
+  const tested = !!routine && !!loaded?.runs.some((r) => r.routineId === routine.id && r.revision === routine.revision && r.trigger === 'test' && r.state === 'done')
   const statusOf = (r: Routine): string =>
     routineStatusLine(r, loaded!.runs, { now: Date.now(), scheduled: !!desktop, paused: loaded!.paused, next: loaded!.next[r.id] })
   const waitingRuns = (loaded?.runs ?? [])
@@ -209,9 +235,7 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
     await refresh()
     setNotice(`Imported ${added.length}, switched off.${refused.length ? ` Refused: ${refused.join('; ')}` : ''}`)
   })
-  const exportAll = (): void => run(async () => {
-    downloadBlob(new Blob([await store.exportItems()], { type: 'application/json' }), 'aielia-routines.json')
-  })
+  const exportAll = (): void => exportRoutines(undefined, 'aielia-routines.json')
   const deleteAll = (): void => run(async () => {
     await services.deleteAllData()
     setOpenId(undefined)
@@ -234,7 +258,7 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
         <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />
       </>}
       panel={(tab) => tab === 'routines'
-        ? <RoutineList statusOf={desktop && loaded ? (id) => statusOf(loaded.routines.find((r) => r.id === id)!) : undefined} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
+        ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
         : <Settings desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} paused={!!loaded?.paused} onPause={pause} />}
@@ -242,7 +266,7 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
       <div className="plan-main">
         <p className="write__muted" role="note">{desktop
           ? <>These are the same routines as <code>aielia routines</code> on this computer. The app starts them on their schedule while it runs; closing the window keeps it in the menu bar or tray while a routine is on.</>
-          : <>This page does not run routines on a schedule, read other sites or send email. Aielia on your computer does{phone ? '.' : <>: use Export all in the routine list, then <code>aielia routines import</code>.</>}</>}</p>
+          : <>This page does not run routines on a schedule, read other sites or send email. Aielia on your computer does{phone ? '.' : <>: use Move to my computer (or Export all in the routine list), then <code>aielia routines import</code>.</>}</>}</p>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!!loaded?.damaged && <p role="alert">{loaded.damaged} stored routine(s) cannot be read. They were left as they are.</p>}
@@ -261,17 +285,29 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
             </p>
             </>}
             <p className="routine-status">{statusOf(routine)}</p>
-            <p className="routine-actions">
-              {/* only a host with a runner has schedules to turn on */}
-              {desktop && (!phone || open.on) && (
-                <button type="button" className={open.on ? undefined : 'plan-primary'} disabled={!open.on && open.problems.length > 0} onClick={() => switchOn(routine.id, !open.on)}>{open.on ? 'Turn off' : 'Turn on'}</button>
-              )}
-              {!phone && <>
-              <button type="button" className={desktop || tryable ? undefined : 'plan-primary'} disabled={running || open.problems.length > 0 || notHere.test.length > 0} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>
-              <button type="button" disabled={running || open.problems.length > 0 || notHere.run.length > 0} onClick={() => runNow(routine.id, 'person')}>Run now</button>
+            <div className="routine-actions">
+              {phone ? (desktop && open.on && <button type="button" onClick={() => switchOn(routine.id, false)}>Turn off</button>) : <>
+                {/* one button for the next step; the rest is in the menu */}
+                {desktop && open.on
+                  ? <button type="button" onClick={() => switchOn(routine.id, false)}>Turn off</button>
+                  : !tested && canTest
+                    ? <button type="button" className="plan-primary" disabled={running || open.problems.length > 0} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>
+                    : desktop
+                      ? <button type="button" className="plan-primary" disabled={open.problems.length > 0} onClick={() => switchOn(routine.id, true)}>Turn on</button>
+                      : <button type="button" className="plan-primary" onClick={() => moveToComputer(routine.id)}>Move to my computer</button>}
+                <RowMenu label={`Actions for ${nameOf(open.name)}`}>
+                  {((desktop && open.on) || tested || !canTest) && <button type="button" disabled={running || open.problems.length > 0 || !canTest} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>}
+                  <button type="button" disabled={running || open.problems.length > 0 || notHere.run.length > 0} onClick={() => runNow(routine.id, 'person')}>Run now</button>
+                  {desktop && !open.on && !tested && canTest && <button type="button" disabled={open.problems.length > 0} onClick={() => switchOn(routine.id, true)}>Turn on</button>}
+                  {desktop && routineRecipients(routine).length > 0 && (unattendedRecipients(routine).length
+                    ? <button type="button" onClick={() => setAllowance(routine.id, false)}>Ask before sending</button>
+                    : <button type="button" onClick={() => void askToAllow(routine)}>Allow sending without asking</button>)}
+                  <button type="button" onClick={() => exportRoutines([routine.id], 'aielia-routine.json')}>Export</button>
+                  <button type="button" onClick={() => void removeAsked(routine.id, nameOf(open.name))}>Delete</button>
+                </RowMenu>
               </>}
               {running && <span role="status"> Running…</span>}
-            </p>
+            </div>
             {!phone && notHere.run.length > 0 && (
               <p className="write__muted">{notHere.test.length > 0 ? `It cannot be run or tested here: ${notHere.test.join('; ')}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}</p>
             )}
@@ -280,11 +316,11 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
             {open.problems.length > 0 && (
               <>
                 <h3>Missing before it can {desktop ? 'be turned on' : 'run'}</h3>
-                <ul>{open.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
+                <ul>{[...new Set(open.problems)].map((p) => <li key={p}>{p}</li>)}</ul>
               </>
             )}
             {phone ? <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} /> : <>
-            {desktop && <Allowance routine={routine} onSet={(allow) => setAllowance(routine.id, allow)} />}
+            {desktop && routineRecipients(routine).length > 0 && <p>{unattendedRecipients(routine).length ? `Sends to ${unattendedRecipients(routine).join(', ')} without asking.` : 'Asks before it sends.'}</p>}
             <div role="group" aria-label="Show" className="routine-tabs">
               <button type="button" className="routine-tab" aria-pressed={section === 'steps'} onClick={() => setSection('steps')}>Steps</button>
               <button type="button" className="routine-tab" aria-pressed={section === 'runs'} onClick={() => setSection('runs')}>Runs</button>
@@ -315,24 +351,9 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
   )
 }
 
-/** Whether the routine sends without asking. Allowing it is this click and its dialog, nothing else. */
-function Allowance({ routine, onSet }: { routine: Routine; onSet: (allow: boolean) => void }): React.JSX.Element | null {
-  const dialogs = useDialogs()
-  const recipients = routineRecipients(routine)
-  const allowed = unattendedRecipients(routine)
-  if (!recipients.length) return null
-  if (allowed.length) return <p>Sends to {allowed.join(', ')} without asking. <button type="button" className="write__link" onClick={() => onSet(false)}>Ask before sending</button></p>
-  async function ask(): Promise<void> {
-    const reads = routine.steps.some((s) => s.type === 'read_mail') ? ' This routine reads your mail, so what is in that mail could reach these addresses.' : ''
-    const text = `Let "${nameOf(routine.name)}" send to ${recipients.join(', ')} without asking?${reads} Changing its steps or recipients withdraws this.`
-    if (await dialogs.confirm(text, { yes: 'Send without asking' })) onSet(true)
-  }
-  return <p>Asks before it sends. <button type="button" className="write__link" onClick={() => void ask()}>Allow sending without asking</button></p>
-}
-
 interface ListProps {
-  /** The status line of a routine, where the host runs schedules; otherwise the schedule is shown. */
-  statusOf?: (id: string) => string
+  /** The same status line the open routine shows. */
+  statusOf: (id: string) => string
   phone: boolean
   rows: RoutineOverview['rows']
   openId?: string
@@ -357,7 +378,7 @@ function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onDelete, o
           <li key={r.id} className="plan-row">
             <div className="write__rowmain">
               <button type="button" className="write__link plan-row__name" aria-current={r.id === openId ? 'true' : undefined} onClick={() => onOpen(r.id)}>{nameOf(r.name)}</button>
-              <div className="write__reason">{statusOf ? statusOf(r.id) : r.schedule}{r.waiting > 0 ? ` · ${r.waiting} waiting` : ''}</div>
+              <div className="write__reason">{statusOf(r.id)}{r.waiting > 0 ? ` · ${r.waiting} waiting` : ''}</div>
             </div>
             {!phone && <IconButton label={`Delete ${nameOf(r.name)}`} icon="close" onClick={() => void remove(r.id, nameOf(r.name))} />}
           </li>

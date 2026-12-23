@@ -7,6 +7,11 @@ import { RowMenu } from './RowMenu'
 import { useUndoKeys } from './useUndoKeys'
 
 export const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
+const STATUS_MARKS: Record<WorkplanStatus, string> = { todo: '○', doing: '◐', blocked: '⊘', done: '●', dropped: '✕' }
+
+function StatusMark({ status, title }: { status: WorkplanStatus; title: string }): React.JSX.Element {
+  return <span className={`outline__dot outline__dot--${status}`} title={title}>{STATUS_MARKS[status]}<span className="outline__sr">{title}</span></span>
+}
 
 export interface OutlineProps {
   plan: Workplan
@@ -321,14 +326,15 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                       </>
                     )}
                   </span>
-                  {hasChildren ? <span className="outline__meta outline__state">{STATUS_WORDS[status]}</span> : (
-                    <select aria-label={`Status of ${name}`} className="outline__status outline__state" value={task.status} onChange={(e) => {
-                      const next = e.target.value as WorkplanStatus
-                      change('set status', () => [{ op: 'update_task', id: task.id, status: next }])
-                    }}>
-                      {Object.entries(STATUS_WORDS).map(([value, word]) => <option key={value} value={value}>{word}</option>)}
-                    </select>
-                  )}
+                  <span className="outline__state">
+                    {hasChildren ? <StatusMark status={status} title={`${STATUS_WORDS[status]}, from its subtasks`} /> : (
+                      <RowMenu className="outline__status" label={`Status of ${name}: ${STATUS_WORDS[task.status]}`} summary={<StatusMark status={task.status} title={STATUS_WORDS[task.status]} />}>
+                        {(Object.keys(STATUS_WORDS) as WorkplanStatus[]).map((value) => (
+                          <button key={value} type="button" aria-pressed={value === task.status} onClick={() => change('set status', () => [{ op: 'update_task', id: task.id, status: value }])}>{STATUS_MARKS[value]} {STATUS_WORDS[value]}</button>
+                        ))}
+                      </RowMenu>
+                    )}
+                  </span>
                   <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? dayRange(computed.start, computed.finish) : `day ${computed.startDay}–${computed.finishDay}`}</span>
                   <span className="outline__marks">
                     {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed"><span className="outline__word">overdue </span>{computed.overdueBy}d</span>}

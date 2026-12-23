@@ -9,6 +9,7 @@ import type { ILLMClient, OperationBatch, TokenUsage } from '@buildaharness/runt
 import { describePlanChange, refusedText } from './changes.js'
 import type { PlanChangePort, PlanProposal } from './changes.js'
 import { renderPlanContext } from './context.js'
+import { NAME_TASKS_RULE } from './names.js'
 import type { Workplan } from './model.js'
 import { applyWorkplanOperations, previewWorkplanChange } from './operations.js'
 import type { WorkplanItem, WorkplanOperation } from './operations.js'
@@ -70,6 +71,8 @@ const SYSTEM_PROMPT =
   'add_task {id, title, parentId?, index?, notes?, doneWhen?, status?, duration?, notBefore?, due?, owner?} with a new id such as "t12" that no task has, a parent added before its subtasks; ' +
   'add_link {from, to, lag?, reason?} ("to" depends on "from"); ' +
   'set_calendar {projectStart?, deadline?} and update_plan {title?, goal?, doneMeans?}, only to fill what the plan leaves empty with what the person said. ' +
+  'When the plan has no title and you return tasks, give it one of a few words with update_plan. ' +
+  NAME_TASKS_RULE +
   'When the person says both when the work starts and when it must be finished ("from 5 January to 19 February"), one set_calendar carries both: "projectStart" is the start and "deadline" the finish. Never give only the finish, and never put the project\'s start on a task as "notBefore". ' +
   'Every operation is an object whose "op" field names it, with its other fields beside it. ' +
   'Give every task without subtasks a rough duration in whole working days (0 for a milestone) and a task with subtasks none; status "done" only for work the person says is finished. ' +

@@ -34,3 +34,17 @@ export function classifyError(err: unknown, backend?: AssistantConfig['llmBacken
   }
   return classifiers[surface](err, backend)
 }
+
+/**
+ * What a chat says when its reading of the message failed, so nothing was done. A refused key or token, or a service that cannot be
+ * reached, is named as such; otherwise it says the model did not answer, with the error's own words where they could help.
+ */
+export function unreadMessage(error: unknown, backend?: AssistantConfig['llmBackend']): string {
+  const named = error instanceof Error && (error.name === 'FlowExecutionError' || needsConnection(error))
+  // an answer that could not be parsed says nothing to a person; any other error's own words may
+  const own = error instanceof Error && error.name !== 'SyntaxError' ? error.message.slice(0, 300).replace(/[\s.]+$/, '') : ''
+  const why = named
+    ? classifyError(error, backend).message
+    : own ? `The model did not answer: ${own}.` : 'The model did not answer (it may be busy or unreachable). If it keeps happening, check your key in Settings.'
+  return `Aielia could not read your message, so nothing was changed. ${why}`
+}

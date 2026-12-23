@@ -78,7 +78,7 @@ describe('Outline', () => {
   it('shows dependencies, dates and computed summaries, and remembers a closed branch', async () => {
     const { services, id } = await setUp([...soup, { op: 'set_calendar', projectStart: '2026-03-02' }, { op: 'update_task', id: 't3', due: '2026-03-03' }])
     expect(screen.getByText('after 1.1')).toBeTruthy()
-    expect(screen.queryByLabelText('Status of 1 Soup')).toBeNull()
+    expect(screen.queryByLabelText(/^Status of 1 Soup/)).toBeNull()
     expect(screen.getByText(/\dd late/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Close 1 Soup' }))
     expect(screen.queryByDisplayValue('Stock')).toBeNull()
@@ -87,7 +87,8 @@ describe('Outline', () => {
 
   it('sets status and duration', async () => {
     const { stored } = await setUp(soup)
-    fireEvent.change(screen.getByLabelText('Status of 2 Bread'), { target: { value: 'done' } })
+    expect(screen.queryByRole('combobox')).toBeNull()
+    fireEvent.click(within(screen.getByLabelText('Status of 2 Bread: To do').parentElement as HTMLElement).getByRole('button', { name: /Done/ }))
     const days = screen.getByLabelText('Working days for 2 Bread')
     fireEvent.change(days, { target: { value: '4' } })
     fireEvent.blur(days)

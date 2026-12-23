@@ -1,4 +1,5 @@
 import { callTypeLabel } from '@buildaharness/aielia'
+import { useDismiss } from './useDismiss'
 
 interface Props {
   usd: number
@@ -11,8 +12,9 @@ interface Props {
 
 /** What has been spent, always in the status line; opening it says where it went. */
 export function SpendBadge({ usd, tokens, byType, hostName = 'browser' }: Props): React.JSX.Element {
+  const box = useDismiss()
   return (
-    <details className="write__spend">
+    <details ref={box} className="write__spend">
       <summary title={`Spent so far in this ${hostName}`} aria-label={`Spent so far in this ${hostName}: $${usd.toFixed(2)}${tokens === undefined ? '' : `, ${tokens.toLocaleString('en-US')} tokens`}`}>{tokens !== undefined && `${tokens.toLocaleString('en-US')} tokens · `}${usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}</summary>
       <div className="write__spendpop">
         <div className="write__muted">Spent so far in this {hostName}: ${usd.toFixed(2)}</div>

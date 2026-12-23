@@ -33,6 +33,16 @@ describe('the chat column', () => {
     expect((await services.store.get('sample-price-watch') as { value: { steps: unknown[] } }).value.steps).toHaveLength(4)
   })
 
+  it('keeps what was said across a reload', async () => {
+    const services = await createSampleRoutinesServices()
+    await show(services)
+    say('add a step')
+    await screen.findByText(NO_MODEL)
+    cleanup()
+    await show(services)
+    expect(await screen.findByText('add a step')).toBeTruthy()
+  })
+
   it('sends the chosen run to the answer turn', async () => {
     const asked: [string, string | undefined][] = []
     const sample = await createSampleRoutinesServices()

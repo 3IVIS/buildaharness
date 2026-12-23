@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { planToday, WORKPLAN_DEPENDENCY, workplanView, type PlanToday, type Workplan, type WorkplanFinding, type WorkplanLink, type WorkplanOperation, type WorkplanStatus, type WorkplanTask, type WorkplanView } from '@buildaharness/aielia'
 import { checkDependency, outlineRows } from '@buildaharness/runtime'
 import { IconButton } from '../shared-ui/icons'
@@ -52,11 +52,12 @@ function Box({ value, label, onSave, type = 'text', lines }: BoxProps): React.JS
     onSave(el.value)
     setTries((n) => n + 1) // a refused value goes back to the stored one
   }
-  const common = { key: `${value}\n${tries}`, defaultValue: value, 'aria-label': label, onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => leave(e.currentTarget) }
+  const key = `${value}\n${tries}`
+  const common = { defaultValue: value, 'aria-label': label, onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => leave(e.currentTarget) }
   return (
     <label className="details__field">
       <span>{label}</span>
-      {lines ? <textarea rows={lines} {...common} /> : <input type={type} {...common} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />}
+      {lines ? <textarea key={key} rows={lines} {...common} /> : <input key={key} type={type} {...common} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />}
     </label>
   )
 }
@@ -64,18 +65,26 @@ function Box({ value, label, onSave, type = 'text', lines }: BoxProps): React.JS
 /** Every field of one task, with what it depends on and what it blocks. */
 export function TaskDetails({ plan, taskId, edit, onClose, today = localDay() }: { plan: Workplan; taskId: string; edit: Edit; onClose: () => void; today?: string }): React.JSX.Element | null {
   const task = plan.tasks.find((t) => t.id === taskId)
+  // Empty optional fields wait behind one line until they are asked for.
+  const [all, setAll] = useState(false)
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (all) Array.from(section.current?.querySelectorAll<HTMLInputElement>('[data-optional] input, [data-optional] textarea') ?? []).find((el) => !el.value)?.focus()
+  }, [all])
   if (!task) return null
   const view = workplanView(plan, today)
   const parent = plan.tasks.some((t) => t.parentId === task.id)
   const set = (label: string, fields: Omit<Extract<WorkplanOperation, { op: 'update_task' }>, 'op' | 'id'>): void => void edit(label, [{ op: 'update_task', id: task.id, ...fields }])
-  const day = (key: 'notBefore' | 'due' | 'actualStart' | 'actualFinish', label: string) => <Box type="date" label={label} value={task[key] ?? ''} onSave={(v) => set(`set ${label.toLowerCase()}`, { [key]: v || null })} />
+  const optional = (value: string | undefined, box: React.JSX.Element) => (all || value ? <div data-optional>{box}</div> : null)
+  const day = (key: 'notBefore' | 'due' | 'actualStart' | 'actualFinish', label: string) => optional(task[key], <Box type="date" label={label} value={task[key] ?? ''} onSave={(v) => set(`set ${label.toLowerCase()}`, { [key]: v || null })} />)
+  const hidden = !all && [task.notBefore, task.due, task.owner, task.doneWhen, task.notes, ...(parent ? [] : [task.actualStart, task.actualFinish])].some((v) => !v)
 
   // Links written on a task above this one hold it too.
   const above: WorkplanLink[] = []
   for (let at = task.parentId; at !== undefined; at = plan.tasks.find((t) => t.id === at)?.parentId) above.push(...plan.links.filter((l) => l.to.id === at))
 
   return (
-    <section className="details" aria-label={`Task ${view.numbers[task.id]}`}>
+    <section ref={section} className="details" aria-label={`Task ${view.numbers[task.id]}`}>
       <div className="details__head">
         <h3>Task {nameOf(plan, view, task.id)}</h3>
         <IconButton label="Close details" icon="close" onClick={onClose} />
@@ -98,11 +107,12 @@ export function TaskDetails({ plan, taskId, edit, onClose, today = localDay() }:
         )}
         {day('notBefore', 'Not before')}
         {day('due', 'Due')}
-        <Box label="Owner" value={task.owner ?? ''} onSave={(v) => set('set owner', { owner: v.trim() || null })} />
+        {optional(task.owner, <Box label="Owner" value={task.owner ?? ''} onSave={(v) => set('set owner', { owner: v.trim() || null })} />)}
       </div>
       {!plan.projectStart && (task.notBefore || task.due) && <p className="write__muted">Dates count only once the plan has a project start (Settings).</p>}
-      <Box label="Done when" lines={2} value={task.doneWhen} onSave={(doneWhen) => set('set done when', { doneWhen })} />
-      <Box label="Notes" lines={3} value={task.notes} onSave={(notes) => set('set notes', { notes })} />
+      {optional(task.doneWhen, <Box label="Done when" lines={2} value={task.doneWhen} onSave={(doneWhen) => set('set done when', { doneWhen })} />)}
+      {optional(task.notes, <Box label="Notes" lines={3} value={task.notes} onSave={(notes) => set('set notes', { notes })} />)}
+      {hidden && <button type="button" className="write__link details__add" onClick={() => setAll(true)}>+ add date / owner / note</button>}
       {task.origin === 'model' && <p className="write__muted">Added by Aielia.</p>}
       <Links plan={plan} view={view} task={task} edit={edit} way="before" />
       {above.map((l) => <p key={l.id} className="write__muted">Through a task above it, also depends on {nameOf(plan, view, l.from.id)}.</p>)}

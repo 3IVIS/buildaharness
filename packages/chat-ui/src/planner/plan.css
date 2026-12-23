@@ -32,20 +32,29 @@
 .outline__after { flex: none; width: 6.5rem; overflow: hidden; text-align: right; }
 .outline__after .outline__chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; box-sizing: border-box; }
 .outline__duration { flex: none; width: 3.6rem; text-align: right; }
-.outline__state { flex: none; width: 5.6rem; }
+.outline__state { flex: none; width: 2rem; display: flex; justify-content: center; }
+.outline__dot { line-height: 1; font-size: 1rem; }
+.outline__dot--doing { color: var(--accent-solid); }
+.outline__dot--blocked { color: #c0392b; }
+.outline__dot--dropped, .outline__dot--todo { opacity: 0.6; }
+.outline__status summary { display: flex; align-items: center; justify-content: center; min-width: 30px; min-height: 30px; }
+.outline__status div button[aria-pressed='true'] { font-weight: 600; }
 .outline__dates { flex: none; width: 10.5rem; overflow: hidden; text-overflow: ellipsis; }
-.outline__marks { flex: none; display: flex; gap: 4px; justify-content: flex-end; }
+.outline__marks { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; display: flex; gap: 4px; justify-content: flex-end; }
 .outline__marks:empty { display: none; }
 .outline__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.outline__row input, .outline__row select { min-height: 30px; }
+.outline__row input { min-height: 30px; }
 .outline__row > .outline__menu, .outline__handle, .outline__twist, .outline__number { flex: none; }
-@container (max-width: 46rem) { .outline__after { display: none; } }
-@container (max-width: 34rem) { .outline__dates { display: none; } }
+@container (max-width: 56rem) { .outline__after { display: none; } }
+@container (max-width: 40rem) { .outline__dates { display: none; } }
 @container (max-width: 28rem) {
-  .outline__state, .outline__handle, .outline__word { display: none; }
+  .outline__handle, .outline__word { display: none; }
+  .outline__row { gap: 3px; padding-inline: 4px; }
+  span.outline__twist { width: 0.4em; }
   .outline__number { min-width: 1.6em; font-size: 0.85rem; }
   .outline__twist { width: 1.2em; }
   .outline__duration { width: 2.8rem; }
+  .outline__state { width: 1.6rem; }
 }
 .outline__row--done .outline__title, .outline__row--dropped .outline__title { text-decoration: line-through; opacity: 0.7; }
 .outline__row--drop-before { box-shadow: 0 -3px 0 var(--accent-solid); }
@@ -55,13 +64,12 @@
 .outline__twist { width: 1.5em; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .outline__number { min-width: 2em; opacity: 0.6; font-variant-numeric: tabular-nums; }
 .outline__title, .outline__days { border: 0; background: transparent; color: inherit; font: inherit; border-radius: 4px; }
-.outline__title { flex: 1; min-width: 4rem; text-overflow: ellipsis; }
+.outline__title { flex: 1 1 0; min-width: 3rem; text-overflow: ellipsis; }
 .outline__days { box-sizing: content-box; width: 3ch; padding: 4px 2px; text-align: right; }
 .outline__meta, .outline__chip, .outline__mark { font-size: 0.85rem; white-space: nowrap; }
 .outline__chip, .outline__mark { padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; opacity: 0.8; }
 .outline__mark--late { color: #c0392b; opacity: 1; font-weight: 600; }
 .plan-overdue { margin: 0 0 8px; color: #c0392b; }
-.outline__status { font: inherit; font-size: 0.85rem; background: transparent; color: inherit; border: 0; padding: 4px; }
 .outline__menu { position: relative; }
 .outline__menu summary { list-style: none; cursor: pointer; padding: 0 6px; }
 .outline__menu div { position: absolute; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; padding: 4px; background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; }
@@ -108,8 +116,13 @@
 .timeline__name--selected { background: color-mix(in srgb, var(--accent-solid) 15%, transparent); }
 .timeline__title { flex: 1; min-width: 0; min-height: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .timeline__scroll { flex: 1; min-width: 0; overflow-x: auto; }
-.timeline__axis { position: relative; height: 24px; overflow: hidden; font-size: 0.7rem; opacity: 0.7; }
-.timeline__axis span { position: absolute; white-space: nowrap; padding-left: 2px; }
+.timeline__axis { position: relative; overflow: clip; font-size: 0.7rem; opacity: 0.7; }
+.timeline__tick { position: absolute; bottom: 4px; white-space: nowrap; padding-left: 2px; }
+.timeline__month { position: absolute; top: 0; overflow: clip; white-space: nowrap; }
+.timeline__month b { position: sticky; left: 0; padding-left: 2px; }
+.timeline__over { list-style: none; margin: 0; padding: 0; }
+.timeline__over li { position: absolute; left: 0; right: 0; height: 22px; }
+.timeline__over .timeline__name { position: sticky; left: 0; z-index: 2; display: inline-flex; max-width: 75vw; height: 22px; font-size: 0.85rem; }
 .timeline__chart { position: relative; }
 .timeline__chart svg { position: absolute; inset: 0; pointer-events: none; }
 .timeline__grid { stroke: currentColor; opacity: 0.08; }
@@ -173,12 +186,10 @@
   .outline__row { gap: 4px; padding: 2px 4px; }
   .outline__twist, .outline__menu summary { min-width: 28px; min-height: 32px; }
   .plan-switch__one, .plan-toolbar button { min-height: 40px; }
-  /* The name needs the room: no outline numbers, and only a small indent. */
-  .timeline__names { width: 55%; }
-  .timeline__names .timeline__name { gap: 2px; padding-left: calc(var(--depth, 0) * 8px); font-size: 0.85rem; }
-  .timeline__name .outline__number { display: none; }
-  .timeline__name .outline__twist { width: 1.2em; min-width: 1.2em; min-height: 0; padding: 0; flex: none; }
-  .timeline__name .timeline__title { min-height: 30px; padding: 0 2px; }
+  .timeline__over .timeline__name { gap: 2px; padding-left: calc(var(--depth, 0) * 8px); }
+  .timeline__over .outline__number { display: none; }
+  .timeline__over .outline__twist { width: 1.2em; min-width: 1.2em; min-height: 0; padding: 0; flex: none; }
+  .timeline__over .timeline__title { flex: 0 1 auto; min-height: 22px; padding: 0 2px; }
 }
 
 /* Printing: the plan's title, its end date and the view that is open, over as many pages as it takes. */
@@ -189,6 +200,23 @@
   .write--shell .write__bar, .write--shell .write__sample, .write--shell .write__status, .write--shell .write__rail, .write--shell .write__panel, .write--shell .write__pane--chat, .write--shell [role='separator'],
   .plan-switch, .plan-filter, .plan-overdue, .plan-proposal, .plan-dock, .outline__bar, .outline__handle, .outline__menu, .timeline__bar, .timeline__help { display: none !important; }
   .timeline__scroll { overflow: visible; }
-  .outline__status { appearance: none; }
   .outline__row, .timeline__name { break-inside: avoid; }
 }
+
+/* A finger needs about 40px to hit; the drawn size stays where it can. */
+@media (pointer: coarse) {
+  .write--shell .write__iconbtn, .outline__menu summary, .outline__twist:is(button), .write__spend > summary { min-width: 40px; min-height: 40px; box-sizing: border-box; }
+  .write__spend > summary { display: flex; align-items: center; justify-content: center; }
+  .outline__row input { min-height: 40px; }
+  .write--shell .write__link, .write--shell .plan-switch__one, .write--shell summary, .write--shell select, .write--shell input:not([type='checkbox']):not([type='radio']), .plan-main button:not(.timeline__item, .timeline__title, .outline__twist) { min-height: 40px; }
+  .outline__menu summary { display: flex; align-items: center; justify-content: center; }
+  .write--shell .write__link { display: inline-flex; align-items: center; }
+  .write--shell .write__disclaimer a { display: inline-block; padding: 12px 4px; }
+  .timeline__item::after { content: ''; position: absolute; inset: -12px -4px; }
+  .timeline__item--summary::after { inset: -16px -4px; }
+  .timeline__names .timeline__title, .timeline__names .outline__twist:is(button) { min-height: 40px; }
+}
+
+/* The spend box opens into the page: a badge at the left edge would otherwise open off screen, or over the rail. */
+.write__status > .write__spend:first-child .write__spendpop { right: auto; left: 0; }
+@media (min-width: 640px) { .write__status > .write__spend:first-child .write__spendpop { left: 68px; } }

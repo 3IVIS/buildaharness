@@ -8,6 +8,8 @@ export interface ChatReply {
   usage?: string
   /** The thread the reply belongs to when the job moved the screen elsewhere (a new item was added). */
   thread?: string
+  /** A button under the reply. */
+  action?: ChatLine['action']
 }
 
 export interface ChatTurn {
@@ -35,6 +37,8 @@ export interface ChatColumnOptions {
   inputPlaceholder?: string
   /** Where the lines are kept between visits; left out, they last as long as the screen. */
   kept?: { load: () => Promise<ChatLine[] | undefined>; save: (lines: ChatLine[]) => void }
+  /** The same for a column with a conversation for each thread. */
+  keptThreads?: { load: () => Promise<Record<string, ChatLine[]> | undefined>; save: (threads: Record<string, ChatLine[]>) => void }
 }
 
 /** How many of the newest lines are kept between visits. */
@@ -73,10 +77,31 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
   }
 
   // Earlier lines go above anything said while they were being read; nothing is saved before that, so a reload never loses them.
-  const [read, setRead] = useState(!o.kept)
+  const [read, setRead] = useState(!o.kept && !o.keptThreads)
   const kept = useRef(o.kept)
   // What is kept is the thread the column opened with; a column that switches threads keeps only that one.
   const keptThread = useRef(thread)
+  const keptThreads = useRef(o.keptThreads)
+  useEffect(() => {
+    if (!keptThreads.current) return
+    let live = true
+    void keptThreads.current.load().catch(() => undefined).then((before) => {
+      if (!live) return
+      // Ids of this visit are moved above the kept ones.
+      const top = Math.max(0, ...Object.values(before ?? {}).flat().map((l) => l.id))
+      nextId.current += top
+      setThreads((all) => {
+        const merged: Record<string, ChatLine[]> = { ...before }
+        for (const [to, said] of Object.entries(all)) merged[to] = [...(merged[to] ?? []), ...said.map((line) => ({ ...line, id: line.id + top }))]
+        return merged
+      })
+      setRead(true)
+    })
+    return () => { live = false }
+  }, [])
+  useEffect(() => {
+    if (read && Object.keys(threads).length > 0) keptThreads.current?.save(Object.fromEntries(Object.entries(threads).map(([to, said]) => [to, said.slice(-KEPT_LINES)])))
+  }, [read, threads])
   useEffect(() => {
     if (!kept.current) return
     let live = true

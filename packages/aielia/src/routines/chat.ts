@@ -1,5 +1,7 @@
 // Where one Routines chat message goes (plans/aielia_routines_plan.html, section 8), over the shared chat modes. No outcome here runs,
 // sends, approves, allows or turns on anything: those have no operation and no intent. Pure: no node:* and no DOM imports.
+import { unreadMessage } from '../error-classifier.js'
+import type { AssistantConfig } from '../config.js'
 import { applyProposal, InMemoryAdapter, routeChatMode } from '@buildaharness/runtime'
 import type { ChangeProposal, ChatModeId, ChatOutcome, ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { askRoutineOperations, describeRoutineChange, missingLine, routineChangeBatch } from './changes.js'
@@ -49,6 +51,8 @@ export async function runRoutineChatTurn(request: {
   port: RoutineChatPort
   llmClient: ILLMClient
   model?: string
+  /** Which backend the client calls, to say what a refused key or token is. */
+  backend?: AssistantConfig['llmBackend']
   onUsage?: (usage: TokenUsage) => void
   signal?: AbortSignal
 }): Promise<RoutineChatTurn> {
@@ -104,8 +108,7 @@ export async function runRoutineChatTurn(request: {
     outcomeOf: (intent) => OUTCOME_OF[intent],
   })
   if (unread) {
-    const why = unread.error instanceof Error ? `: ${unread.error.message}` : ''
-    return { kind: 'unchanged', text: `Aielia could not read your message, so nothing was changed${why}. Check the model connection in Settings, then send it again.` }
+    return { kind: 'unchanged', text: `${unreadMessage(unread.error, request.backend)} Then send it again.` }
   }
   if (route?.outcome === 'draft') return draft()
   if (route?.outcome === 'apply') return change(false)

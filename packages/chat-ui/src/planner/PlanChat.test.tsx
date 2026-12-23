@@ -40,6 +40,18 @@ async function suggest() {
 }
 
 describe('Plan chat column', () => {
+  it('with no key says what is needed and takes the person to Settings', async () => {
+    const services = await createPlanServices(resolveConfig({}).config, { memory: new InMemoryAdapter({ scope: 'thread', namespace: `plan-nokey-${Math.random()}` }), hostName: 'browser' })
+    await services.plans.create('Move')
+    render(<PlanApp services={services} connection={{ value: { provider: 'openrouter', apiKey: '' }, onSave: () => {} }} />)
+    fireEvent.change(await screen.findByPlaceholderText('Message Aielia'), { target: { value: 'Venue is booked' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Aielia needs your model key to do this.')).toBeTruthy()
+    expect(document.querySelector('.write__linemodel')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add key' }))
+    expect(await screen.findByRole('region', { name: 'Your data' })).toBeTruthy()
+  })
+
   it('previews a batch, marks the changed row, applies only the ticked part and records the decision', async () => {
     const { load } = await open()
     const panel = await suggest()

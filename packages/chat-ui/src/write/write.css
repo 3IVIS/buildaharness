@@ -223,7 +223,7 @@
 }
 .write__line--aielia { background: var(--surface); border: 1px solid var(--border); }
 .write__toggle { display: block; margin-bottom: 8px; color: var(--muted); }
-.write__compose { display: grid; gap: 8px; }
+.write__compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 /* The same line the chat shows under its composer. */
 .write__disclaimer a { color: var(--accent); }
 .write--shell .write__panel a { color: var(--accent); }

@@ -45,6 +45,21 @@ function drag(el: Element, dx: number) {
 }
 
 describe('Timeline', () => {
+  it('names the month and year over the days, and on a phone puts each name in the chart above its bar', async () => {
+    await setUp()
+    expect(document.querySelector('.timeline__month')?.textContent).toMatch(/Mar 2027/)
+    expect(screen.getByRole('list', { name: 'Tasks' }).className).toBe('timeline__names')
+    cleanup()
+    const before = window.matchMedia
+    window.matchMedia = ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia
+    try {
+      await setUp()
+      expect(screen.getByRole('list', { name: 'Tasks' }).className).toBe('timeline__over')
+    } finally {
+      window.matchMedia = before
+    }
+  })
+
   it('shows a bar for each row, with the deadline and today', async () => {
     await setUp()
     expect(bar('1\\.1').getAttribute('aria-label')).toContain('2 working days')

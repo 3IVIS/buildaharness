@@ -1,6 +1,7 @@
 // What the answer turn of the Routines chat is given: the open routine, what stops it being turned on, and its recent runs. Everything a
 // step saw or produced is marked as outside content. The turn has no tools: a run can hold mail or page text, and nothing here may be sent
 // anywhere. Pure: no node:* and no DOM imports.
+import { stepOutputText } from './step-cards.js'
 import { recurrenceWords, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted } from '@buildaharness/runtime'
 import type { TurnContextSource } from '@buildaharness/runtime'
 import { buildAssistantOptions, type AssistantPlatform } from '../assistant-options.js'
@@ -27,7 +28,7 @@ const when = (at: number) => new Date(at).toISOString()
 
 function runText(routine: Routine, run: RoutineRun, maxChars: number): string {
   const number = (stepId: string) => routine.steps.findIndex((s) => s.id === stepId) + 1 || stepId
-  const lines = run.steps.map((s) => `  step ${number(s.stepId)}: ${s.state}${s.output ? `: ${clip(s.output, maxChars)}` : ''}`)
+  const lines = run.steps.map((s) => `  step ${number(s.stepId)}: ${s.state}${s.output ? `: ${clip(stepOutputText(s.output), maxChars)}` : ''}`)
   return [
     `Run started ${when(run.startedAt)} (${run.trigger}): ${run.state}${run.reason ? `, ${run.reason}` : ''}${run.maybeSent ? ', an email may have been sent' : ''}${run.costUsd !== undefined ? `, cost $${run.costUsd.toFixed(3)}` : ''}`,
     ...lines,
@@ -39,6 +40,7 @@ export async function renderRoutineContext(port: RoutineContextPort): Promise<st
   const found = id === undefined ? undefined : await port.store.get(id)
   const role = 'You help the person with their routines. This reply cannot change, run, send, approve or turn on anything: never say you did. The buttons on the page do those. ' +
     'It also cannot remember or record a setting or preference: never say something was noted or saved. Whether a routine sends email without asking is set only by the person, with the "Allow sending without asking" button on the routine in Aielia on the computer (the web page cannot send email). ' +
+    'Answer in plain words: never quote JSON, field names or ids from the data below, and name a step by its number and title. ' +
     'Explain a failed run from its recorded reason only: a refused token or key will fail again until it is fixed, so do not call it temporary.'
   if (found?.status !== 'ok') return `[${role} No routine is open.]`
   const routine = found.value

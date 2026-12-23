@@ -10,7 +10,11 @@
 .routine-add { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .routine-add button { width: auto; }
 .routine-status { color: var(--muted); margin: 4px 0; }
-.write p.routine-actions > button { width: auto; }
+.routine-actions .outline__menu summary { padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.routine-actions .outline__menu div { left: 0; right: auto; }
+.routine-removed { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.write div.routine-actions > button { width: auto; }
+.plan-main > div.routine-actions { margin: 8px 0; }
 .routine-actions { align-items: center; }
 .routine-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-bottom: 1px solid var(--border); margin: 12px 0; }
 .write .routine-tab { width: auto; margin: 0 0 -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
@@ -26,3 +30,7 @@
 
 .routine-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
 .routine-preview { padding: 8px 0; max-height: 14rem; overflow: auto; }
+@media (pointer: coarse) {
+  .routine-steps .write__iconbtn, .routine-actions .outline__menu summary { min-width: 40px; min-height: 40px; box-sizing: border-box; }
+  .plan-main summary { min-height: 40px; box-sizing: border-box; padding-block: 8px; }
+}

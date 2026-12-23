@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { applyWorkplanOperations, MOVE_TO_TODAY_LABEL, workplanView, type PlanProposal, type PlanRecordList, type PlanRecordOp, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
-import { localDay, shortDay } from './Outline'
+import { localDay, shortDay, STATUS_WORDS } from './Outline'
 
+const FIELD_WORDS: Record<string, string> = { title: 'title', notes: 'notes', doneWhen: 'done when', status: 'status', blockedReason: 'blocked because', duration: 'working days', notBefore: 'not before', due: 'due', actualStart: 'started', actualFinish: 'finished', owner: 'owner' }
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 /** One operation in words. Names come from the plan before and after, so an added task can be named too. */
 function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): string {
   const name = (id: string): string => `"${(after.tasks.find((t) => t.id === id) ?? before.tasks.find((t) => t.id === id))?.title ?? id}"`
-  const fields = (skip: string[]): string => Object.entries(op).filter(([k]) => !skip.includes(k)).map(([k, v]) => `${k}: ${v === null ? 'cleared' : Array.isArray(v) ? v.join(', ') : String(v)}`).join('; ')
+  const value = (k: string, v: unknown): string => (v === null ? 'cleared' : k === 'status' ? STATUS_WORDS[v as keyof typeof STATUS_WORDS] ?? String(v) : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? shortDay(v) : Array.isArray(v) ? v.join(', ') : String(v))
+  const fields = (skip: string[]): string => Object.entries(op).filter(([k]) => !skip.includes(k)).map(([k, v]) => `${FIELD_WORDS[k] ?? k}: ${value(k, v)}`).join('; ')
   switch (op.op) {
     case 'add_task': return `Add task "${op.title}"${op.parentId ? ` under ${name(op.parentId)}` : ''}`
     case 'update_task': return `Change ${name(op.id)} (${fields(['op', 'id'])})`

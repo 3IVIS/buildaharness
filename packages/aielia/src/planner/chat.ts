@@ -11,6 +11,7 @@ import { capturePlanEntries } from './capture.js'
 import { changePlanByMessage } from './changes.js'
 import type { PlanChangeOutcome, PlanChangePort } from './changes.js'
 import { renderPlanContext } from './context.js'
+import { NAME_TASKS_RULE } from './names.js'
 import { draftPlanByMessage } from './drafting.js'
 import type { PlanDraftOutcome, PlanDraftPending } from './drafting.js'
 import { readPlanIntent } from './intent.js'
@@ -44,7 +45,7 @@ const WORDS: CaptureWords = {
   clipNote: '',
   // No title here: everything typed stays inside the marked block.
   articleNote: () =>
-    `The person's project plan as it is stored now, with its record of decisions, constraints, assumptions and open questions. Answer from it. This reply cannot change the plan: never say you changed it; when the person reports something that would alter it, or passes on what someone else said, ask whether to change the plan. ${UNTRUSTED_CONTENT_PROMPT}`,
+    `The person's project plan as it is stored now, with its record of decisions, constraints, assumptions and open questions. Answer from it. ${NAME_TASKS_RULE}This reply cannot change the plan: never say you changed it; when the person reports something that would alter it, or passes on what someone else said, ask whether to change the plan. ${UNTRUSTED_CONTENT_PROMPT}`,
   ideasNote: '',
   styleNote: '',
   sourcesNote: '',
@@ -56,7 +57,7 @@ const WORDS: CaptureWords = {
 const ANSWER_ONLY_WORDS: CaptureWords = {
   ...WORDS,
   articleNote: () =>
-    `The person's project plan as it is stored now, with its record of decisions, constraints, assumptions and open questions. Answer from it. The person chose "Just answer": this message changes and saves nothing in the plan or its record. Never say or imply that anything was changed, added, noted or recorded. If they ask for a change or report something that would alter the plan, say it has not been made and that they can choose "Change the plan" or "Auto" in the box below the message. ${UNTRUSTED_CONTENT_PROMPT}`,
+    `The person's project plan as it is stored now, with its record of decisions, constraints, assumptions and open questions. Answer from it. ${NAME_TASKS_RULE}The person chose "Just answer": this message changes and saves nothing in the plan or its record. Never say or imply that anything was changed, added, noted or recorded. If they ask for a change or report something that would alter the plan, say it has not been made and that they can choose "Change the plan" or "Auto" in the box below the message. ${UNTRUSTED_CONTENT_PROMPT}`,
 }
 
 /** The shared capture port over the plan service, so what is recorded is one undo step of the plan. A plan takes the place of an article. */

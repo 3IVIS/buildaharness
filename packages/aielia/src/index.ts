@@ -35,7 +35,7 @@ export { COMMAND_REGISTRY, CLI_ONLY_FEATURES, commandKey, dispatchKeysFor, type 
 export { explainWhy, explainLayers, explainSources, explainSteps, explainPlan, explainCommand, verificationHealthLabel, answerClaimLabel, batchBudgetSummaryLine, EXPLAIN_COMMANDS, NO_PLAN_TEXT, NO_DRAFTED_PLAN_BUT_GOAL_TASKS_TEXT, type TurnExplainInput, type ExplainCommand } from './run-explain.js'
 export { nodeDisplayName, nodeToLayer, buildWhyChain, LAYER_ORDER, LAYER_DISPLAY_NAME, LAYER_SHORT_CODE } from './node-display-names.js'
 export type { LayerSlug, WhyChainItem } from './node-display-names.js'
-export { classifyError } from './error-classifier.js'
+export { classifyError, unreadMessage } from './error-classifier.js'
 export type { ErrorClassification } from './error-classifier.js'
 export {
   FILE_TOOLS,
@@ -343,6 +343,7 @@ export { draftPlanByMessage, PLAN_DRAFT_QUESTION_LIMIT } from './planner/draftin
 export type { PlanDraftPending, PlanDraftOutcome } from './planner/drafting.js'
 export { reviewPlan, fixPlanIssue, PLAN_REVIEW_KINDS } from './planner/review.js'
 export type { PlanReviewOutcome, PlanReviewKind } from './planner/review.js'
+export { namePlanTasks } from './planner/names.js'
 export { readPlanIntent, PLAN_INTENTS } from './planner/intent.js'
 export type { PlanIntent, PlanIntentReading, PlanIntentInput } from './planner/intent.js'
 export { filterPlanTasks, planToday, planChain, planOwners, planCalendarDates, comparePlans, NO_PLAN_FILTER } from './planner/views.js'

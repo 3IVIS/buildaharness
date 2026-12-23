@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanTask } from '@buildaharness/aielia'
 import { outlineRows, projectDays, timelineDrag, timelineLayout, TIMELINE_DAY_WIDTH, type SpendStore, type TimelineBar, type TimelineZoom } from '@buildaharness/runtime'
 import { IconButton } from '../shared-ui/icons'
+import { useLayout } from '../shared-ui/useLayout'
 import type { Edit } from './Details'
 import { localDay, shortDay } from './Outline'
 import { useClosed } from './useClosed'
 import { useUndoKeys } from './useUndoKeys'
 
-const ROW = 30
 const ZOOMS: TimelineZoom[] = ['day', 'week', 'month']
 const ZOOM_WORDS: Record<TimelineZoom, string> = { day: 'Days', week: 'Weeks', month: 'Months' }
 
@@ -35,6 +35,11 @@ const days = (n: number): string => `${n} working day${n === 1 ? '' : 's'}`
 
 /** The plan as bars over working days, rows in the outline's order. Dragging sets "Not before" or the duration. No model is called. */
 export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay(), selected, onSelect, only, compare }: TimelineProps): React.JSX.Element {
+  // On a phone each name sits above its bar, so the bars have the whole width; a finger gets taller rows.
+  const phone = useLayout() === 'phone'
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches
+  const ROW = phone ? 46 : coarse ? 40 : 30
+  const BAR = phone ? 24 : (ROW - 16) / 2
   const [zoom, setZoom] = useState<TimelineZoom>('day')
   const [drag, setDrag] = useState<Drag | undefined>()
   const [said, setSaid] = useState('')
@@ -164,6 +169,19 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     else if (scroller.current && hasToday && x !== undefined) scroller.current.scrollLeft = Math.max(0, x - scroller.current.clientWidth / 3)
   }, [zoom, hasToday, fit])
 
+  // The months over the days, so a day number can be placed; only where the plan has dates.
+  const months = (layout?.ticks ?? []).filter((t, i, all) => t.date !== undefined && t.date.slice(0, 7) !== all[i - 1]?.date?.slice(0, 7))
+  const axis = months.length ? 40 : 24
+  const monthName = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+  const nameRow = ({ item, hasChildren, closed: shut }: (typeof rows)[number]): React.ReactNode => (
+    <>
+      {hasChildren ? <button type="button" className="outline__twist" aria-expanded={!shut} aria-label={`${shut ? 'Open' : 'Close'} ${nameOf(item)}`} onClick={() => toggle(item.id)}>{shut ? '▸' : '▾'}</button> : <span className="outline__twist" />}
+      <span className="outline__number">{view.numbers[item.id]}</span>
+      <button type="button" className="timeline__title" onClick={() => onSelect?.(item.id)}>{nameOf(item)}</button>
+    </>
+  )
+
   function describe(bar: TimelineBar): string {
     const s = schedule!.tasks[bar.id]!
     const when = s.start && s.finish
@@ -198,28 +216,36 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
       <p className="write__muted outline__said" role="status">{said}</p>
       {!layout ? <p role="alert">The timeline cannot be worked out. Check the dates in Settings and on the tasks.</p> : !rows.length ? <p className="write__muted">{only ? 'No task matches.' : 'No tasks yet. Add them in the outline.'}</p> : (
         <div className="timeline__body">
-          <ul className="timeline__names" aria-label="Tasks">
-            {rows.map(({ item, depth, hasChildren, closed: shut }) => (
-              <li key={item.id} className={`timeline__name${selected === item.id ? ' timeline__name--selected' : ''}`} style={{ height: ROW, '--depth': depth } as React.CSSProperties}>
-                {hasChildren ? <button type="button" className="outline__twist" aria-expanded={!shut} aria-label={`${shut ? 'Open' : 'Close'} ${nameOf(item)}`} onClick={() => toggle(item.id)}>{shut ? '▸' : '▾'}</button> : <span className="outline__twist" />}
-                <span className="outline__number">{view.numbers[item.id]}</span>
-                <button type="button" className="timeline__title" onClick={() => onSelect?.(item.id)}>{nameOf(item)}</button>
-              </li>
-            ))}
-          </ul>
+          {!phone && (
+            <ul className="timeline__names" aria-label="Tasks" style={{ paddingTop: axis }}>
+              {rows.map((row) => (
+                <li key={row.item.id} className={`timeline__name${selected === row.item.id ? ' timeline__name--selected' : ''}`} style={{ height: ROW, '--depth': row.depth } as React.CSSProperties}>{nameRow(row)}</li>
+              ))}
+            </ul>
+          )}
           <div className="timeline__scroll" ref={scroller}>
             <div style={{ width: layout.width }}>
-              <div className="timeline__axis" aria-hidden="true">
-                {layout.ticks.map((t) => <span key={t.day} style={{ left: t.x }}>{t.date === undefined ? t.day : shownZoom === 'day' ? Number(t.date.slice(8)) : shortDay(t.date)}</span>)}
+              <div className="timeline__axis" aria-hidden="true" style={{ height: axis }}>
+                {months.map((t, i) => <span key={`m${t.day}`} className="timeline__month" style={{ left: t.x, width: (months[i + 1]?.x ?? layout.width) - t.x }}><b>{monthName(t.date!)}</b></span>)}
+                {layout.ticks.map((t) => <span key={t.day} className="timeline__tick" style={{ left: t.x }}>{t.date === undefined ? t.day : shownZoom === 'day' ? Number(t.date.slice(8)) : shortDay(t.date)}</span>)}
               </div>
               <div className="timeline__chart" style={{ height: layout.height }}>
                 <svg width={layout.width} height={layout.height} aria-hidden="true">
                   <defs><marker id="timeline-head" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L6 3L0 6z" fill="currentColor" /></marker></defs>
                   {layout.ticks.map((t) => <line key={t.day} className="timeline__grid" x1={t.x} x2={t.x} y1={0} y2={layout.height} />)}
-                  {layout.arrows.map((a) => <polyline key={a.link.id} className={`timeline__arrow${a.link.proposed ? ' timeline__arrow--proposed' : ''}`} points={a.points.map((p) => p.join(',')).join(' ')} markerEnd="url(#timeline-head)" />)}
+                  {layout.arrows.map((a) => <polyline key={a.link.id} transform={`translate(0 ${BAR + 8 - ROW / 2})`} className={`timeline__arrow${a.link.proposed ? ' timeline__arrow--proposed' : ''}`} points={a.points.map((p) => p.join(',')).join(' ')} markerEnd="url(#timeline-head)" />)}
                   {layout.todayX !== undefined && <line className="timeline__today" data-testid="today-line" x1={layout.todayX} x2={layout.todayX} y1={0} y2={layout.height} />}
                   {layout.deadlineX !== undefined && <line className="timeline__deadline" data-testid="deadline-line" x1={layout.deadlineX} x2={layout.deadlineX} y1={0} y2={layout.height} />}
                 </svg>
+                {phone && (
+                  <ul className="timeline__over" aria-label="Tasks">
+                    {rows.map((row, i) => (
+                      <li key={row.item.id} style={{ top: i * ROW }}>
+                        <span className={`timeline__name${selected === row.item.id ? ' timeline__name--selected' : ''}`} style={{ '--depth': row.depth } as React.CSSProperties}>{nameRow(row)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {layout.bars.map((bar) => {
                   const s = schedule!.tasks[bar.id]!
                   const may = can(bar)
@@ -230,13 +256,13 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
                   const marks = [bar.kind, chain.has(bar.id) && !s.finished && 'critical', s.lateBy !== undefined && 'late', s.overdueBy !== undefined && 'overdue', s.noEstimate && 'rough', s.finished && 'done', may.move && 'movable', selected === bar.id && 'selected']
                   return (
                     <div key={bar.id}>
-                      {bar.was && <span className="timeline__was" data-testid={`was-${bar.id}`} style={{ left: bar.was.x - (milestone ? 4 : 0), width: milestone ? 8 : bar.was.width, top: bar.row * ROW + 22 }} />}
-                      {compare?.tasks[bar.id]?.slipped ? <span className="timeline__slip" style={{ left: bar.x + Math.max(bar.width, 10) + 6, top: bar.row * ROW + 7 }}>{compare.tasks[bar.id]!.slipped > 0 ? '+' : '−'}{Math.abs(compare.tasks[bar.id]!.slipped)}d</span> : null}
-                      {bar.slackWidth > 0 && <span className="timeline__slack" style={{ left: bar.x + bar.width, width: bar.slackWidth, top: bar.row * ROW + ROW / 2 }} />}
+                      {bar.was && <span className="timeline__was" data-testid={`was-${bar.id}`} style={{ left: bar.was.x - (milestone ? 4 : 0), width: milestone ? 8 : bar.was.width, top: bar.row * ROW + BAR + 15 }} />}
+                      {compare?.tasks[bar.id]?.slipped ? <span className="timeline__slip" style={{ left: bar.x + Math.max(bar.width, 10) + 6, top: bar.row * ROW + BAR }}>{compare.tasks[bar.id]!.slipped > 0 ? '+' : '−'}{Math.abs(compare.tasks[bar.id]!.slipped)}d</span> : null}
+                      {bar.slackWidth > 0 && <span className="timeline__slack" style={{ left: bar.x + bar.width, width: bar.slackWidth, top: bar.row * ROW + BAR + 8 }} />}
                       <button
                         type="button"
                         className={['timeline__item', ...marks.filter(Boolean).map((m) => `timeline__item--${m}`)].join(' ')}
-                        style={{ left, width, top: bar.row * ROW + 7 }}
+                        style={{ left, width, top: bar.row * ROW + BAR }}
                         aria-label={describe(bar)}
                         title={describe(bar)}
                         onPointerDown={(e) => (may.move ? start(e, bar.id, 'move') : onSelect?.(bar.id))}
@@ -249,7 +275,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
                           if (may[mode]) apply(bar.id, mode, by * layout.dayWidth, layout.dayWidth)
                         }}
                       />
-                      {may.resize && <span className="timeline__grip" data-testid={`grip-${bar.id}`} style={{ left: left + width - 4, top: bar.row * ROW + 7 }} onPointerDown={(e) => start(e, bar.id, 'resize')} />}
+                      {may.resize && <span className="timeline__grip" data-testid={`grip-${bar.id}`} style={{ left: left + width - 4, top: bar.row * ROW + BAR }} onPointerDown={(e) => start(e, bar.id, 'resize')} />}
                     </div>
                   )
                 })}
