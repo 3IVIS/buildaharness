@@ -360,5 +360,7 @@ export { ROUTINES_USAGE, parseRoutinesCommand, runRoutinesCommand, routineRunLin
 export type { RoutinesCommand, RoutinesCommandPorts, RoutinesReply } from './routines/command.js'
 export { createFileRoutineStore, createRoutineStore, ROUTINE_RUN_RETENTION } from './routines/store.js'
 export type { RoutineStore, FileRoutineStore } from './routines/store.js'
+export { routineOverview } from './routines/overview.js'
+export type { RoutineOverview, RoutineRow } from './routines/overview.js'
 export { createRoutineRunner } from './routines/runner.js'
 export type { RoutineRunner, RoutineRunnerPorts, RoutineApproval, RoutineTickResult, RoutineRunAnswer } from './routines/runner.js'

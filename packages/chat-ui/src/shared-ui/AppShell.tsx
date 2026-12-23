@@ -30,7 +30,7 @@ export interface AppShellProps {
   tabs: readonly RailTab[]
   panel: (tabId: string) => React.ReactNode
   mainTab: { label: string; icon: string }
-  chatIcon: string
+  chatIcon?: string
   /** The chat's name in the rail and the phone's bar. */
   chatLabel?: string
   /** The side tabs that keep a button in the phone's bar; the others are then listed under "More". Left out, all have a button. */
@@ -38,8 +38,8 @@ export interface AppShellProps {
   /** A tab to go to, such as from a list to the thing it points at; a new object asks again. */
   goTo?: { tab: string }
   children: React.ReactNode
-  /** The chat column; what the shell owns (shown, onClose) is left out. */
-  chat: Omit<ChatPaneProps, 'shown' | 'onClose' | 'className'>
+  /** The chat column; what the shell owns (shown, onClose) is left out. A screen with no chat leaves it all out. */
+  chat?: Omit<ChatPaneProps, 'shown' | 'onClose' | 'className'>
   /** Where dragged column widths are remembered; left out, they last for the visit. */
   store?: KeyValuePort
 }
@@ -95,7 +95,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   // A tab that this width does not have (the window was resized) falls back to the main pane.
   const current = FIXED_TABS.includes(tab) || paneTabs.some((t) => t.id === tab) ? tab : 'main'
   const open = panelOpen && !FIXED_TABS.includes(current)
-  const rail: RailTab[] = [{ id: 'text', ...p.mainTab }, ...barTabs, { id: 'chat', label: p.chatLabel ?? 'Chat', icon: p.chatIcon }, ...(more.length ? [MORE_TAB] : [])]
+  const rail: RailTab[] = [{ id: 'text', ...p.mainTab }, ...barTabs, ...(p.chat ? [{ id: 'chat', label: p.chatLabel ?? 'Chat', icon: p.chatIcon ?? '' }] : []), ...(more.length ? [MORE_TAB] : [])]
   // The rail calls the main pane 'text', as write.css does.
   const tabOf = (id: string): string => (id === 'text' ? 'main' : id)
   const on = (id: string): boolean => sideTabOn({ tab: current, open: panelOpen }, id, FIXED_TABS)
@@ -113,7 +113,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
         <header className="write__bar">
           <h1 className="write__title">
             <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}
-            {p.appSwitch ? <AppSwitcher current={p.app} onSelect={p.appSwitch} apps={availableApps(p.app)} disabled={p.chat.busy} /> : APP_LABEL[p.app]}
+            {p.appSwitch ? <AppSwitcher current={p.app} onSelect={p.appSwitch} apps={availableApps(p.app)} disabled={p.chat?.busy} /> : APP_LABEL[p.app]}
           </h1>
           {p.actions && <div className="write__actions">{p.actions}</div>}
         </header>
@@ -121,13 +121,14 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
         <main
           ref={main}
           className="write__main"
+          data-chat={p.chat ? undefined : 'none'}
           data-open={open ? 'true' : 'false'}
           data-tab={current === 'main' ? 'text' : current}
           style={{ ...(sizes.panel ? { '--panel-size': `${sizes.panel}px` } : {}), ...(sizes.chat ? { '--chat-size': `${sizes.chat}px` } : {}) } as React.CSSProperties}
         >
           <RailNav tabs={rail} isOn={isOn} onPick={pick} />
           {open && <Splitter label="Side panel width" axis="x" grow={1} className="write__split--panel" measure={() => width('.write__panel')} limits={limits('.write__pane--chat')} onSize={(px) => resize('panel', px)} onReset={() => resize('panel', undefined)} />}
-          <Splitter label="Chat width" axis="x" grow={-1} className="write__split--chat" measure={() => width('.write__pane--chat')} limits={limits(open ? '.write__panel' : undefined)} onSize={(px) => resize('chat', px)} onReset={() => resize('chat', undefined)} />
+          {p.chat && <Splitter label="Chat width" axis="x" grow={-1} className="write__split--chat" measure={() => width('.write__pane--chat')} limits={limits(open ? '.write__panel' : undefined)} onSize={(px) => resize('chat', px)} onReset={() => resize('chat', undefined)} />}
           <aside className="write__panel" aria-label="Side panel">
             {paneTabs.map((t) => (
               <section key={t.id} className={`write__pane write__panel-pane ${current === t.id ? 'is-shown' : ''}`} aria-label={t.label}>
@@ -140,7 +141,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
             ))}
           </aside>
           <section className={`write__pane write__pane--text ${current === 'main' || current === 'chat' ? 'is-shown' : ''}`} aria-label={p.mainTab.label}>{p.children}</section>
-          <ChatPane {...p.chat} shown={current === 'chat'} onClose={() => setTab('main')} />
+          {p.chat && <ChatPane {...p.chat} shown={current === 'chat'} onClose={() => setTab('main')} />}
         </main>
       </div>
     </DialogProvider>
