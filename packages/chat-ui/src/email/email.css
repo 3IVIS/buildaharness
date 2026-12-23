@@ -435,4 +435,9 @@
 @media (max-width: 639px) {
   .write.email-sample .write__sample { flex-wrap: wrap; gap: 6px; }
   .write.email-sample .write__sample-text { flex: 1 1 100%; }
+  /* Both buttons share one row, so the notice leaves the mail its room on a small window. */
+  .write.email-sample .write__sample:has(.email__allow) .write__sample-add { flex: 1 1 0; padding: 2px 6px; }
+  #root .write-host__bar { padding-block: 0; }
 }
+/* One main action in the notice: allowing the reading; the other way of connecting is the quiet one. */
+.write.email-sample .email__allow ~ .write__sample-add { background: transparent; color: var(--accent); border-color: transparent; }
