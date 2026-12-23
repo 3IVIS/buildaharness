@@ -103,13 +103,15 @@ describe('createLocalMailboxWith', () => {
     expect(r.address).toBe('this-computer@local')
   })
 
-  it('with a model the account may be read; the read switch off keeps the model out; actions allow moves', async () => {
-    const on = await run({ llm: { name: '{"folders": []}' }, actions: {} })
+  it('a model reads only an account switched on; off or untouched keeps it out; actions allow moves', async () => {
+    const on = await run({ llm: { name: '{"folders": []}' }, actions: {}, privacy: { aieliaMayRead: true, excludedFolders: [], excludedSenders: [] } })
     expect(on.mayRead).toBe(true)
     expect(on.o.llm).toEqual({ name: '{"folders": []}' })
     expect(on.o.canMove?.()).toBe(true)
     const off = await run({ llm: { name: 'x' }, privacy: { aieliaMayRead: false, excludedFolders: [], excludedSenders: [] } })
     expect('llm' in off.o).toBe(false)
     expect(off.mayRead).toBe(false)
+    const untouched = await run({ llm: { name: 'x' } })
+    expect('llm' in untouched.o).toBe(false)
   })
 })

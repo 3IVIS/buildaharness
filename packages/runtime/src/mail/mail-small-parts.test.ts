@@ -26,13 +26,13 @@ describe('mail first run', () => {
 })
 
 describe('account settings', () => {
-  it('keeps the local accounts, defaults a local account to readable and a window to the default', async () => {
+  it('keeps the local accounts, defaults a local account to not readable and a window to the default', async () => {
     const settings = createMemorySettingsStore() as never as Parameters<typeof loadLocalAccounts>[0]
     expect(await loadLocalAccounts(settings)).toEqual([])
     await saveLocalAccounts(settings, [{ id: 'a', label: 'A' }])
     expect(await loadLocalAccounts(settings)).toEqual([{ id: 'a', label: 'A' }])
     expect(localAccountId('a')).toBe('local:a')
-    expect(await loadLocalPrivacy(settings, 'a')).toEqual({ aieliaMayRead: true, excludedFolders: [], excludedSenders: [] })
+    expect(await loadLocalPrivacy(settings, 'a')).toEqual({ aieliaMayRead: false, excludedFolders: [], excludedSenders: [] })
     expect(await windowFor(settings, 'local:a')).toBe(DEFAULT_REVIEW_WINDOW)
     await removeLocalAccountList(settings)
   })
