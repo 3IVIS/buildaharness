@@ -13,7 +13,8 @@ import { usePlanChat } from './usePlanChat'
 import type { WriteConnection } from '../write/write-config'
 import { PlanFiles, YourData, type ImportTarget } from './Files'
 import { HistoryPanel } from './History'
-import { CalendarSettings, headline, IssuesPanel, ReadyPanel, TaskDetails, type Edit } from './Details'
+import { CalendarSettings, headline, IssuesPanel, TaskDetails, TodayPanel, type Edit } from './Details'
+import { StartPlan } from './StartPlan'
 import { Graph } from './Graph'
 import { localDay, Outline } from './Outline'
 import { Timeline } from './Timeline'
@@ -76,9 +77,11 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const show = useCallback(async (id: string | undefined): Promise<void> => {
     const all = await plans.list()
     const open = all.find((r) => r.id === id) ?? all[0]
+    const loaded = open ? await plans.load(open.id) : undefined
+    // Both at once, so the "no plan" screen never flashes while a plan is being read.
     setList(all)
     setReveal(undefined)
-    setPlan(open ? await plans.load(open.id) : undefined)
+    setPlan(loaded)
     await settings.setSetting(OPEN_KEY, open?.id)
   }, [plans, settings])
 
@@ -183,6 +186,16 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     </div>
   )
 
+  /** The starting screen's description goes to the chat, which a phone then shows: it may ask questions there. */
+  const describe = (text: string): void => {
+    if (phone) setGoTo({ tab: 'chat' })
+    void plannerChat.describe(text)
+  }
+  const addFirst = (): void => {
+    if (!plan) return
+    void edit('add task', [{ op: 'add_task', id: 't1', title: '' }]).then((done) => { if (done) setReveal({ id: 't1' }) })
+  }
+
   const usage = conn.spend.snapshot()
   const overdue = plan ? workplanView(plan, localDay()).findings.filter((f) => f.check === 'overdue').length : 0
 
@@ -194,7 +207,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       notice={notice}
       appSwitch={appSwitch}
       store={window.localStorage}
-      tabs={[...(phone ? [{ id: 'task', label: 'Task', icon: TASK_ICON }] : []), { id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Ready now', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
+      tabs={[...(phone ? [{ id: 'task', label: 'Task', icon: TASK_ICON }] : []), { id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Today', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Plan', icon: PLANS_ICON }}
       chatIcon={CHAT_ICON}
       chatLabel="Aielia"
@@ -206,7 +219,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)
         : tab === 'plans'
         ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
-        : tab === 'ready' ? (plan ? <ReadyPanel plan={plan} onShow={showTask} /> : <p className="write__muted">No plan is open.</p>)
+        : tab === 'ready' ? (plan ? <TodayPanel plan={plan} onShow={showTask} edit={edit} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'issues' ? (plan ? <><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">No plan is open.</p>)
         : tab === 'history' ? (plan ? <HistoryPanel key={plan.id} plan={plan} plans={plans} run={run} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} /> : <p className="write__muted">No plan is open.</p>)
@@ -218,18 +231,26 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
           </>
         )}
     >
+      <div className="plan-frame">
+        <div className="plan-cols">
       <div className="plan-main">
         {error && <p role="alert">{error}</p>}
         {!list ? <p className="write__muted">Opening your plans…</p> : !plan ? (
           <div className="plan-empty">
             <h2>No plan yet</h2>
             <p className="write__muted">A plan is a tree of tasks with the dependencies between them. It is kept on this device.</p>
-            <button type="button" className="plan-primary" onClick={create}>New plan</button>
+            <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={create}>New plan</button>} />
           </div>
         ) : (
           <>
             <h2 className="plan-title"><EditableText key={plan.id} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
             <p className="write__muted plan-headline">{headline(plan)}</p>
+            {plan.tasks.length === 0 && !proposal ? (
+              <div className="plan-empty">
+                <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={addFirst}>or add the first task</button>} />
+              </div>
+            ) : (
+              <>
             {!proposal && overdue > 0 && (
               <p className="plan-overdue">
                 {overdue === 1 ? '1 task should have finished by today.' : `${overdue} tasks should have finished by today.`}{' '}
@@ -247,9 +268,13 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             ) : (
               <Graph key={plan.id} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} readOnly={phone} plan={plan} plans={plans} settings={settings} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
             )}
-            {!phone && details}
+              </>
+            )}
           </>
         )}
+      </div>
+          {!phone && details && <aside className="plan-dock" aria-label="Task details">{details}</aside>}
+        </div>
       </div>
     </AppShell>
   )

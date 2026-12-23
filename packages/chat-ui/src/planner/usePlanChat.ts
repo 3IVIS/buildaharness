@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, planWorkPlan, proposeMoveToToday, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
+import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, planWorkPlan, proposeMoveToToday, recordPlanMessage, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
 import type { ChatLine } from '../shared-ui/ChatPane'
@@ -178,6 +178,12 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
       await refresh(chosen.planId)
       return { text: done.text, record: true }
     }),
+    /** A project described on the starting screen: recorded and drafted, as the same words in the chat would be. */
+    describe: (text: string) => chat.act((turn) => job('draft', turn, async (_id, port) => {
+      if (services.noModel) return services.noModel
+      await recordPlanMessage(text, port, conn.llm, conn.models.chat())
+      return take(await draftPlanByMessage({ message: text, port, llmClient: conn.llm, model: conn.models.chat(), signal: turn.signal }))
+    }), text),
     review: () => chat.act((turn) => job('check', turn, (_id, port) => review(port, turn.signal))),
     breakDown: (taskId: string) => chat.act((turn) => job('draft', turn, async (_id, port) => {
       const title = plan?.tasks.find((t) => t.id === taskId)?.title ?? ''

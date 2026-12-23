@@ -1,7 +1,21 @@
 /* The Plan page's own pieces; the frame and its narrow layouts are write.css, through AppShell. The frame gives every button, box and
    list the defaults of a form control; the small pieces below say where they want none (min-height, padding). */
-.plan-main { flex: 1; min-height: 0; padding: 24px max(20px, calc((100% - 70rem) / 2)); overflow-y: auto; }
-.plan-empty { text-align: center; margin-top: 12dvh; }
+.plan-frame { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.plan-cols { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.plan-main { flex: 1; min-width: 0; min-height: 0; padding: 24px max(20px, calc((100% - 70rem) / 2)); overflow-y: auto; }
+/* The chosen task stays in view: below the plan, or beside it where there is room. */
+.plan-dock { flex: none; max-height: 45%; overflow-y: auto; padding: 8px 16px 16px; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+.plan-dock .details { margin: 0; padding: 0; border: 0; }
+@container (min-width: 52rem) {
+  .plan-cols { flex-direction: row; }
+  .plan-dock { width: 20rem; max-height: none; border-top: 0; border-left: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+}
+.plan-start { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 34rem; margin: 16px auto 0; }
+.plan-start label { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.plan-start__title { font-size: 1.15rem; font-weight: 600; }
+.plan-start textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.plan-today__when { display: block; margin: 0; }
+.plan-empty { text-align: center; margin-top: 8dvh; }
 .plan-title { margin: 0 0 8px; }
 .plan-primary { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--accent-solid); color: #fff; cursor: pointer; }
 .plan-row { display: flex; align-items: center; gap: 8px; }

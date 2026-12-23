@@ -118,3 +118,23 @@ describe('the Plan connection', () => {
     expect((await s.plans.history(id)).filter((h) => h.undone)).toHaveLength(1)
   })
 })
+
+describe('an empty plan', () => {
+  it('offers to describe the project, and the description goes to the chat', async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-empty-${Math.random()}` }))
+    await s.plans.create('Alpha')
+    render(<PlanApp services={s} />)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Describe your project' }), { target: { value: 'A kitchen refit.' } })
+    fireEvent.click(within(document.querySelector('.plan-start') as HTMLElement).getByRole('button', { name: 'Draft a plan' }))
+    expect(await screen.findByText('A kitchen refit.')).toBeTruthy()
+    expect(await screen.findByText(/No AI key is set/)).toBeTruthy()
+  })
+
+  it('can also be started by hand', async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-empty-${Math.random()}` }))
+    await s.plans.create('Alpha')
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'or add the first task' }))
+    expect(await screen.findByLabelText('Title of task 1')).toBeTruthy()
+  })
+})

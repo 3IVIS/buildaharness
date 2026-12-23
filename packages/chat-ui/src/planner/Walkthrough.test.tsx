@@ -27,7 +27,7 @@ describe('building a plan by hand, through the screen only', () => {
 
     // Three levels: Kitchen > Units > Measure, Order; then Paint beside Kitchen.
     fireEvent.click(await screen.findByRole('button', { name: 'New plan' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Add task' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'or add the first task' }))
     await focused('1')
     fireEvent.change(title('1'), { target: { value: 'Kitchen' } })
     press(title('1'), 'Enter')
