@@ -146,6 +146,8 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
     const room = scroller.current?.clientWidth
     if (room && layout.width > room && room / layout.width >= 0.6) setScale(clamp(room / layout.width))
     else setMore(Boolean(room && layout.width > room))
+    // Once, when the graph first has tasks: later zooming is the person's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [some])
 
   // Ctrl or Cmd with the wheel zooms; it has to be able to stop the page zooming, so it cannot be a passive listener.
