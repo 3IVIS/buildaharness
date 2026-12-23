@@ -1966,3 +1966,14 @@ body {
 .app__reminder { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 14px; }
 .app__reminder span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .app__reminder.is-due { border-color: var(--amber); }
+
+/* On a touch screen every control is at least 40px to hit. `#root` outweighs the rules of the stylesheets loaded after this one. */
+@media (pointer: coarse) {
+  #root .brand-link, #root .app__composer-disclaimer a, #root .site-nav a { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
+  #root button.site-nav__toggle, #root button.chat-list__delete, #root button.write__chev, #root button.bubble__action, #root button.bubble__copy, #root button.write__link, #root .app__reminder button { display: inline-block; min-width: 40px; min-height: 40px; }
+  #root .write__model input, #root .memory-panel__field select, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: 40px; }
+  #root .write__spend summary, #root .settings__layer-group summary, #root .settings__layer-more summary { min-height: 40px; min-width: 40px; display: flex; align-items: center; }
+  #root label:has(> input[type='checkbox']) { display: flex; min-height: 40px; align-items: center; }
+  #root .bubble:has(.bubble__actions) .bubble__role { min-height: 34px; padding-right: 140px; }
+  #root .app__chat-title .write__editable { display: inline-block; min-width: 40px; min-height: 40px; }
+}
