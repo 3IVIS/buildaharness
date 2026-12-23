@@ -30,3 +30,23 @@
 .outline__menu summary { list-style: none; cursor: pointer; padding: 0 6px; }
 .outline__menu div { position: absolute; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; padding: 4px; background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; }
 .outline__menu button { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: 6px 8px; cursor: pointer; }
+
+.plan-headline:empty { margin: 0; }
+.outline__row--selected { border-color: var(--accent-solid); }
+.details { margin-top: 16px; padding: 12px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 8px; }
+.details__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.details__head h3, .details h4 { margin: 0 0 6px; }
+.details__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 8px; margin: 8px 0; }
+.details__field { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.details__field > span, .details__links .details__field > span { font-size: 0.8rem; opacity: 0.7; }
+.details__field input, .details__field textarea, .details__field select, .details__picker input { font: inherit; background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; padding: 4px 6px; }
+.details__links { margin-top: 12px; }
+.details__links ul { list-style: none; margin: 0; padding: 0; }
+.details__links li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.details__other { min-width: 10rem; }
+.details__picker { margin-top: 6px; }
+.details__picker ul { max-height: 14rem; overflow-y: auto; }
+.details__picker button { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 3px 0; }
+.details__picker button:disabled { opacity: 0.5; cursor: default; }
+.calendar fieldset { display: flex; flex-wrap: wrap; gap: 8px; }
+.calendar ul { list-style: none; padding: 0; }

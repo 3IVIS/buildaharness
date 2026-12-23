@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { workplanView, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
 
-const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
+export const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
 
 export interface OutlineProps {
   plan: Workplan
@@ -12,19 +12,24 @@ export interface OutlineProps {
   onPlan: (plan: Workplan) => void
   /** A calendar day; the device's own when left out. */
   today?: string
+  selected?: string
+  /** The row the person is on. */
+  onSelect?: (id: string) => void
+  /** A task to open the way to and put the focus on; a new object asks again. */
+  reveal?: { id: string }
 }
 
-const localDay = (): string => {
+export const localDay = (): string => {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
-const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set(tasks.map((t) => t.id)), (n) => `t${n}`)
 
 type Change = (plan: Workplan) => WorkplanOperation[] | undefined
 
 /** The plan as an outline: titles edited in place, the structure changed by keys, a row menu or dragging. No model is called. */
-export function Outline({ plan, plans, settings, onPlan, today = localDay() }: OutlineProps): React.JSX.Element {
+export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, onSelect, reveal }: OutlineProps): React.JSX.Element {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | undefined>()
   const [said, setSaid] = useState('')
@@ -61,6 +66,14 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay() }: O
     if (!next.delete(id)) next.add(id)
     keepClosed(next)
   }
+
+  useEffect(() => {
+    if (!reveal) return
+    const next = new Set(closedNow.current)
+    for (let at = latest.current.tasks.find((t) => t.id === reveal.id)?.parentId; at !== undefined; at = latest.current.tasks.find((t) => t.id === at)?.parentId) next.delete(at)
+    wanted.current = reveal.id
+    keepClosed(next)
+  }, [reveal, keepClosed])
 
   // After a change the row asked for gets the focus: it may be new, or its element may have been moved.
   useEffect(() => {
@@ -220,9 +233,12 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay() }: O
               return (
                 <li
                   key={task.id}
-                  className={`outline__row outline__row--${status}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
+                  className={`outline__row outline__row--${status}${selected === task.id ? ' outline__row--selected' : ''}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
                   style={{ marginLeft: `${depth * 24}px` }}
                   aria-level={depth + 1}
+                  aria-current={selected === task.id ? 'true' : undefined}
+                  onFocus={() => onSelect?.(task.id)}
+                  onClick={() => onSelect?.(task.id)}
                   onDragOver={(e) => {
                     const zone = zoneAt(e)
                     if (!placeAt(task.id, zone)) return setDrop(undefined)

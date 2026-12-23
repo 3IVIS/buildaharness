@@ -9,12 +9,15 @@ import { IconButton } from '../shared-ui/icons'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { useChatColumn } from '../shared-ui/useChatColumn'
 import type { WriteConnection } from '../write/write-config'
+import { CalendarSettings, headline, IssuesPanel, ReadyPanel, TaskDetails, type Edit } from './Details'
 import { Outline } from './Outline'
 import type { PlanServices } from './plan-services'
 import './plan.css'
 
 const OPEN_KEY = 'planner:open'
 const PLANS_ICON = 'M4 5h16M4 12h10M4 19h13'
+const READY_ICON = 'M5 12l5 5 9-10'
+const ISSUES_ICON = 'M12 4l9 16H3zM12 10v4M12 17v.5'
 const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 const CHAT_ICON = 'M4 5h16v11H9l-5 4V5z'
 
@@ -27,7 +30,7 @@ export interface PlanAppProps {
   connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
 }
 
-/** The Plan screen's frame: the plan list, the open plan's title, settings and the chat column. The tasks show as an outline; other views come later. */
+/** The Plan screen's frame: the plan list, the open plan's title, settings and the chat column. The tasks show as an outline with a details box under it; other views come later. */
 export function PlanApp({ services, appSwitch, connection }: PlanAppProps): React.JSX.Element {
   const { plans, settings } = services
   const conn = services.connection
@@ -37,6 +40,9 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
   const [cap, setCap] = useState<number | undefined>()
   const [model, setModel] = useState(conn.models.chat())
   const [, setSpendTick] = useState(0)
+  // Task ids repeat between plans, so the chosen one is kept with its plan.
+  const [chosen, setChosen] = useState<{ plan: string; id: string } | undefined>()
+  const [reveal, setReveal] = useState<{ id: string } | undefined>()
 
   const run = useCallback((task: () => Promise<void>): void => {
     setError(undefined)
@@ -47,6 +53,7 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
     const all = await plans.list()
     const open = all.find((r) => r.id === id) ?? all[0]
     setList(all)
+    setReveal(undefined)
     setPlan(open ? await plans.load(open.id) : undefined)
     await settings.setSetting(OPEN_KEY, open?.id)
   }, [plans, settings])
@@ -69,6 +76,26 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
       if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
       await show(plan.id)
     })
+  }
+
+  const edit: Edit = async (label, ops) => {
+    if (!plan) return false
+    setError(undefined)
+    try {
+      const done = await plans.apply(plan.id, ops, { by: 'person', label })
+      if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
+      setPlan((open) => (open?.id === done.plan.id ? done.plan : open))
+      return true
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      return false
+    }
+  }
+  const selected = plan && chosen?.plan === plan.id ? chosen.id : undefined
+  const showTask = (id: string): void => {
+    if (!plan) return
+    setChosen({ plan: plan.id, id })
+    setReveal({ id })
   }
 
   function saveCap(usd: number | undefined): void {
@@ -98,14 +125,21 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
       app="plan"
       appSwitch={appSwitch}
       store={window.localStorage}
-      tabs={[{ id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
+      tabs={[{ id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Ready now', icon: READY_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Plan', icon: PLANS_ICON }}
       chatIcon={CHAT_ICON}
       chat={chat}
       status={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
       panel={(tab) => tab === 'plans'
         ? <PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} />
-        : <ConnectionSpendSettings connection={connection?.value} onSaveConnection={connection?.onSave} onForgetConnection={connection?.onForget} capUsd={cap} onCap={saveCap} />}
+        : tab === 'ready' ? (plan ? <ReadyPanel plan={plan} onShow={showTask} /> : <p className="write__muted">No plan is open.</p>)
+        : tab === 'issues' ? (plan ? <IssuesPanel plan={plan} onShow={showTask} /> : <p className="write__muted">No plan is open.</p>)
+        : (
+          <>
+            {plan && <CalendarSettings key={plan.id} plan={plan} edit={edit} />}
+            <ConnectionSpendSettings connection={connection?.value} onSaveConnection={connection?.onSave} onForgetConnection={connection?.onForget} capUsd={cap} onCap={saveCap} />
+          </>
+        )}
     >
       <div className="plan-main">
         {error && <p role="alert">{error}</p>}
@@ -118,7 +152,9 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
         ) : (
           <>
             <h2 className="plan-title"><EditableText key={plan.id} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
-            <Outline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} />
+            <p className="write__muted plan-headline">{headline(plan)}</p>
+            <Outline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} />
+            {selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} />}
           </>
         )}
       </div>
