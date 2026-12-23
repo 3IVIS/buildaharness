@@ -10,6 +10,8 @@ import { SpendBadge } from '../shared-ui/SpendBadge'
 import { changedTasks, DecisionsPanel, ProposalPanel, ReviewIssues } from './ChatPanels'
 import { usePlanChat } from './usePlanChat'
 import type { WriteConnection } from '../write/write-config'
+import { PlanFiles, YourData, type ImportTarget } from './Files'
+import { HistoryPanel } from './History'
 import { CalendarSettings, headline, IssuesPanel, ReadyPanel, TaskDetails, type Edit } from './Details'
 import { Graph } from './Graph'
 import { Outline } from './Outline'
@@ -22,6 +24,7 @@ const PLANS_ICON = 'M4 5h16M4 12h10M4 19h13'
 const READY_ICON = 'M5 12l5 5 9-10'
 const DECISIONS_ICON = 'M6 4h12v16H6zM9 9h6M9 13h6'
 const ISSUES_ICON = 'M12 4l9 16H3zM12 10v4M12 17v.5'
+const HISTORY_ICON = 'M4 12a8 8 0 108-8 8 8 0 00-6 3M4 4v3h3M12 8v4l3 2'
 const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 const CHAT_ICON = 'M4 5h16v11H9l-5 4V5z'
 
@@ -32,10 +35,20 @@ export interface PlanAppProps {
   appSwitch?: (target: AppId) => void
   /** The page's own connection. A host with its own (the desktop app, later) leaves it out. */
   connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
+  /** All data was just deleted: the host forgets what it holds of its own (the connection) and builds the services again. */
+  onDeleted?: () => void
+  /** A standing note above the screen (the sample says what it is). */
+  notice?: React.ReactNode
 }
 
 /** The Plan screen's frame: the plan list, the open plan's title, settings and the chat column. The tasks show as an outline, a timeline or a dependency graph, with a details box under either. */
-export function PlanApp({ services, appSwitch, connection }: PlanAppProps): React.JSX.Element {
+export function PlanApp(props: PlanAppProps): React.JSX.Element {
+  // Deleting everything starts the screen over, so no plan or chat line stays in memory.
+  const [generation, setGeneration] = useState(0)
+  return <PlanScreen key={generation} {...props} onDeleted={() => { setGeneration((n) => n + 1); props.onDeleted?.() }} />
+}
+
+function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: PlanAppProps): React.JSX.Element {
   const { plans, settings } = services
   const conn = services.connection
   const [list, setList] = useState<PlanRef[] | undefined>()
@@ -139,6 +152,23 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
     if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
     setPlan((open) => (open?.id === done.plan.id ? done.plan : open))
   })
+  const importFile = (text: string, format: 'markdown' | 'json', target: ImportTarget): void => run(async () => {
+    if (target === 'open' && plan) {
+      const done = await plans.importInto(plan.id, text, format)
+      if (!done.ok) throw new Error(`Nothing was imported: ${done.reasons.map((r) => r.reason).join('; ')}`)
+      await show(plan.id)
+    } else {
+      const done = await plans.importNew(text, format)
+      if (!done.ok) throw new Error(`Nothing was imported: ${done.line === undefined ? done.reason : `line ${done.line}: ${done.reason}`}`)
+      await show(done.plan.id)
+    }
+  })
+  const deleteAll = (): void => run(async () => {
+    await services.deleteAllData()
+    window.localStorage.removeItem('aielia.plan.panelWidth')
+    window.localStorage.removeItem('aielia.plan.chatWidth')
+    onDeleted?.()
+  })
   const toolbar = (
     <div className="plan-toolbar" role="toolbar" aria-label="Plan with Aielia">
       <button type="button" className="write__link" disabled={chat.busy || !plan} onClick={() => void plannerChat.review()}>Review the plan</button>
@@ -152,22 +182,25 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
   return (
     <AppShell
       app="plan"
+      notice={notice}
       appSwitch={appSwitch}
       store={window.localStorage}
-      tabs={[{ id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Ready now', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
+      tabs={[{ id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Ready now', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Plan', icon: PLANS_ICON }}
       chatIcon={CHAT_ICON}
       chat={{ ...chat, toolbar }}
       status={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
       panel={(tab) => tab === 'plans'
-        ? <PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} />
+        ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
         : tab === 'ready' ? (plan ? <ReadyPanel plan={plan} onShow={showTask} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'issues' ? (plan ? <><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">No plan is open.</p>)
+        : tab === 'history' ? (plan ? <HistoryPanel key={plan.id} plan={plan} plans={plans} run={run} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} /> : <p className="write__muted">No plan is open.</p>)
         : (
           <>
             {plan && <CalendarSettings key={plan.id} plan={plan} edit={edit} />}
             <ConnectionSpendSettings connection={connection?.value} onSaveConnection={connection?.onSave} onForgetConnection={connection?.onForget} capUsd={cap} onCap={saveCap} />
+            <YourData busy={chat.busy} onDeleteAll={deleteAll} />
           </>
         )}
     >

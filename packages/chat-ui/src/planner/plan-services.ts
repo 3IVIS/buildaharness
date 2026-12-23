@@ -14,6 +14,8 @@ export interface PlanServices {
   hostName: 'browser' | 'app'
   /** The usual assistant over the plan, for a message that is answered and not turned into a change. */
   assistant(port: PlanChatPort, model: string): Promise<Pick<PersonalAssistant, 'turn'>>
+  /** Removes every plan with its versions and history, the chat, the settings and the spending record kept for Plan. */
+  deleteAllData(): Promise<void>
   /** Reads a page a message points to. Absent: this host cannot. */
   readPage?: (url: string) => Promise<string>
 }
@@ -56,7 +58,14 @@ export async function createPlanServices(config: AssistantConfig, platform: Plan
   })
   const assistant: PlanServices['assistant'] = async (port, model) =>
     PersonalAssistant.create(buildPlanAssistantOptions({ ...config, model }, { llmClient: connection.llm, memory, webTools: platform.webTools, features: WEB_FEATURES }, port))
-  return { plans: createPlanStoreService({ memory }), connection, settings, activity: createActivityLog(settings, PLAN_ACTIVITY_KEY), hostName: platform.hostName, assistant, readPage: platform.readPage }
+  const plans = createPlanStoreService({ memory })
+  // Plan's storage holds nothing but Plan's data, so all of it goes; a store that cannot be cleared loses at least the plans.
+  const deleteAllData = async (): Promise<void> => {
+    if (memory.clear) await memory.clear()
+    else for (const p of await plans.list()) await plans.remove(p.id)
+    connection.reset()
+  }
+  return { plans, deleteAllData, connection, settings, activity: createActivityLog(settings, PLAN_ACTIVITY_KEY), hostName: platform.hostName, assistant, readPage: platform.readPage }
 }
 
 export const planMemory = (): MemoryAdapter => new IndexedDBAdapter({ namespace: 'aielia-plan' })

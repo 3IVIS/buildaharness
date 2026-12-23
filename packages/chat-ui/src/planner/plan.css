@@ -116,3 +116,6 @@
 .plan-proposal { border: 1px dashed var(--accent-solid); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
 .plan-proposal ul { list-style: none; margin: 4px 0; padding: 0; }
 .plan-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.plan-files { margin-top: 12px; }
+.plan-files > button { display: block; }

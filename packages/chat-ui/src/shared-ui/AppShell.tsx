@@ -20,6 +20,8 @@ export interface AppShellProps {
   appSwitch?: (target: AppId) => void
   /** The header's own controls, on the right. */
   actions?: React.ReactNode
+  /** A standing note above the header, such as "this is a sample". */
+  notice?: React.ReactNode
   /** The line under the header: what the screen is doing, spend badge. */
   status?: React.ReactNode
   /** The side panel's tabs. The main and chat tabs of the phone layout are added by the shell. */
@@ -84,6 +86,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   return (
     <DialogProvider>
       <div className="write">
+        {p.notice}
         <header className="write__bar">
           <h1 className="write__title">
             <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}
