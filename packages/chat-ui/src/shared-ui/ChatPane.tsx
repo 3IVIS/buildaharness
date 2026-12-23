@@ -1,3 +1,4 @@
+import type { ChatModeBox as ModeOptions } from '@buildaharness/runtime'
 import { ModelPicker } from './ModelPicker'
 import { PRIVACY_URL, TERMS_URL } from '@buildaharness/aielia'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -7,6 +8,8 @@ import { ICON_PATHS, Icon, IconButton } from './icons'
 /** A background model call as the chat shows it: its kind (which checklist), the stage it is at, and a finer step inside the stage. */
 export interface WorkProgress {
   kind: WorkKind
+  /** The stages of a job whose app has its own checklists; used instead of the kind's. */
+  plan?: { steps: readonly string[] }
   label: string
   stage: number
   detail?: string
@@ -64,11 +67,12 @@ export interface ChatLine<U = unknown> {
   undo?: U
 }
 
+/** The mode box: its options and hints come from the chat mode part (`chatModeBox`); the choice is the host's. */
 export interface ChatModeBox {
   value: string
-  options: readonly { value: string; label: string }[]
+  options: ModeOptions['options']
   /** What hovering the box says, by mode. */
-  hints?: Readonly<Record<string, string>>
+  hints?: ModeOptions['hints']
   onChange: (value: string) => void
 }
 
@@ -187,7 +191,7 @@ function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () 
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
-  const plan = workPlan(progress.kind, progress.label)
+  const plan = progress.plan ?? workPlan(progress.kind, progress.label)
   const items = checklistAt(plan, progress.finishing ? plan.steps.length : progress.stage)
   const sentence = progress.finishing ? 'Done.' : progress.stopping ? 'Stopping after this step…' : stageSentence(plan, progress.stage) ?? `${progress.label}…`
   const elapsed = progress.finishing ? undefined : elapsedText(now - progress.startedAt)

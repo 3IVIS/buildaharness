@@ -5,7 +5,7 @@
  * and what is still open) is assembled in a fixed order. A failure of any kind gives the not-captured note, so an assistant cannot claim
  * something was saved that was not. The host supplies a port for storage and for the article list; the words are the app's.
  */
-import { bulletLines, clipWithNote, contextBlock } from './turn-context'
+import { bulletLines, clipWithNote, contextBlock, type TurnContextRequest, type TurnContextSource } from './turn-context'
 import { wrapUntrusted } from './untrusted'
 
 export interface CapturePort<S, O, A extends { id: string; title: string }> {
@@ -149,6 +149,15 @@ export async function buildCaptureContext<S, O, A extends { id: string; title: s
   } catch {
     return words.notCaptured
   }
+}
+
+/** `buildCaptureContext` as a turn's context source: the app gives its port, its words and its steps for the turn's model. */
+export function captureContextSource<S, O, A extends { id: string; title: string }>(rule: {
+  port: CapturePort<S, O, A>
+  words: CaptureWords
+  steps: (turn: TurnContextRequest) => CaptureSteps<S, O, A>
+}): TurnContextSource {
+  return (turn) => buildCaptureContext({ message: turn.message, port: rule.port }, rule.steps(turn), rule.words)
 }
 
 /** The minimal storage the memory-backed port needs. */

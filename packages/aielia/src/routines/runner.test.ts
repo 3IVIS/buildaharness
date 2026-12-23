@@ -1,0 +1,140 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { InMemoryAdapter, type ILLMClient, type LockFiles } from '@buildaharness/runtime'
+import { nodeFsBackend, nodeProcessAlive } from '@buildaharness/app-node'
+import { createMemoryMailbox } from '@buildaharness/runtime/mail'
+import { createRoutine, type Routine } from './model.js'
+import { createFileRoutineStore, createRoutineStore } from './store.js'
+import { createRoutineRunner, type RoutineRunnerPorts } from './runner.js'
+
+let dir: string | undefined
+afterEach(async () => { if (dir) await rm(dir, { recursive: true, force: true }); dir = undefined })
+
+const HOUR = 3_600_000
+const START = Date.parse('2026-03-02T00:00:00Z')
+
+const hourly = (steps: Routine['steps']): Routine => ({ ...createRoutine({ id: 'r1', name: 'Hourly' }), schedule: { rule: { kind: 'hours', every: 1 }, missed: 'run_once' }, steps })
+const note = hourly([{ id: 'tell', order: 0, title: 'Tell', type: 'notify', message: 'water the plants', inputs: [] }])
+
+async function files() {
+  dir = await mkdtemp(join(tmpdir(), 'runner-'))
+  return nodeFsBackend({ privateRoots: [dir] }) as LockFiles
+}
+
+describe('routine runner', () => {
+  it('runs a due routine once when two runners share the files', async () => {
+    const backend = await files()
+    let time = START
+    const told: string[] = []
+    const shared = { flows: new InMemoryAdapter(), state: new InMemoryAdapter() }
+    const runner = () => {
+      const { store, lock } = createFileRoutineStore({ files: backend, dir: dir!, owner: { pid: process.pid }, isAlive: nodeProcessAlive, now: () => time })
+      const made = createRoutineRunner({ ...shared, store, lock, now: () => time, steps: { notify: async (n) => void told.push(n.message) } })
+      return { made, store }
+    }
+    const a = runner()
+    const b = runner()
+    await a.store.update('r1', () => note)
+    await a.made.setOn('r1', true)
+    time += HOUR
+    const results = await Promise.all([a.made.tick(), b.made.tick()])
+    expect(results.filter((r) => r.active)).toHaveLength(1)
+    await b.made.tick()
+    expect(told).toEqual(['water the plants'])
+    expect((await b.store.runsOf('r1')).map((r) => r.state)).toEqual(['done'])
+  })
+
+  const page = hourly([
+    { id: 'page', order: 0, title: 'Page', type: 'fetch_page', url: 'https://seeds.example/list' },
+    { id: 'new', order: 1, title: 'Changed', type: 'changed_since_last', input: 'page' },
+    { id: 'draft', order: 2, title: 'Draft', type: 'write_email', instructions: 'Say what changed.', inputs: ['page'], onlyIf: 'new' },
+    { id: 'send', order: 3, title: 'Send', type: 'send_email', draft: 'draft', to: ['sam@example.org'], onlyIf: 'new' },
+  ])
+
+  async function mailing(o: { routine?: Routine; badDrafts?: number } = {}) {
+    let bad = o.badDrafts ?? 0
+    let time = START
+    let text = 'beans'
+    const box = createMemoryMailbox({
+      account: { id: 'a', provider: 'imap', address: 'me@example.org', displayName: 'Me', aieliaMayRead: false, excludedFolders: [], excludedSenders: [] },
+      folders: [{ id: 'out', accountId: 'a', providerId: 'Sent', name: 'Sent', kind: 'sent' }, { id: 'dr', accountId: 'a', providerId: 'Drafts', name: 'Drafts', kind: 'drafts' }] as never,
+      messages: [],
+    })
+    const client = { callChatStructured: async (_m: unknown, _t: unknown, options?: { onUsage?: (u: unknown) => void }) => {
+      options?.onUsage?.({ inputTokens: 1000, outputTokens: 100, costUsd: 0.15 })
+      return { content: bad-- > 0 ? 'no idea' : JSON.stringify({ subject: 'Seeds', body: 'New seeds.' }) }
+    } } as unknown as ILLMClient
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() }, { now: () => time })
+    const state = new InMemoryAdapter()
+    const steps: RoutineRunnerPorts['steps'] = {
+      web: { resolve: async () => ['93.184.216.34'], fetch: (async () => new Response(text, { headers: { 'content-type': 'text/plain' } })) as typeof fetch },
+      mailSend: { provider: box },
+    }
+    const runner = createRoutineRunner({ store, state, flows: new InMemoryAdapter(), now: () => time, steps, model: { client, pricing: { backend: 'proxy', model: 'm' } } })
+    await store.update('r1', () => o.routine ?? page)
+    await runner.setOn('r1', true)
+    const hour = async (change?: string) => { time += HOUR; if (change) text = change; return runner.tick() }
+    return { box, store, runner, hour }
+  }
+
+  it('sends a corrected draft only after a yes to the corrected text', async () => {
+    const { box, store, runner, hour } = await mailing()
+    await hour()
+    await hour('beans, peas')
+    const [run] = await store.runsOf('r1')
+    const before = (await runner.waiting(run!.id))!
+    const shown = { stepId: before.stepId, fingerprint: before.fingerprint }
+    expect(await runner.editDraft(run!.id, shown, { subject: 'Peas', body: 'Peas are in.' })).toEqual({ ok: true })
+    // the old yes covers the old text, and an old view cannot write over the new one
+    expect(await runner.approve(run!.id, shown)).toMatchObject({ run: { state: 'waiting_for_approval' } })
+    expect(await runner.editDraft(run!.id, shown, { subject: 'x', body: 'y' })).toMatchObject({ ok: false })
+    expect(box.sent).toEqual([])
+    const after = (await runner.waiting(run!.id))!
+    expect(await runner.approve(run!.id, { stepId: after.stepId, fingerprint: after.fingerprint })).toMatchObject({ ok: true, run: { state: 'done' } })
+    expect(box.sent).toHaveLength(1)
+    expect(JSON.stringify(box.sent[0])).toContain('Peas are in.')
+  })
+
+  it('does not report a discarded change again', async () => {
+    const { box, store, runner, hour } = await mailing()
+    await hour() // the first look is never a change
+    expect((await hour('beans, peas')).runs).toMatchObject([{ state: 'waiting_for_approval' }])
+    const [run] = await store.runsOf('r1')
+    expect(run).toMatchObject({ state: 'waiting_for_approval', costUsd: 0.15 })
+    expect(box.sent).toEqual([])
+    expect(await runner.discard(run!.id)).toMatchObject({ ok: true, run: { state: 'stopped' } })
+    expect((await hour()).runs.map((r) => r.state)).toEqual(['done'])
+    expect(box.sent).toEqual([])
+  })
+
+  it('reports a change again after a run that failed', async () => {
+    const { hour } = await mailing({ badDrafts: 1 })
+    await hour()
+    expect((await hour('beans, peas')).runs).toMatchObject([{ state: 'failed' }])
+    expect((await hour()).runs).toMatchObject([{ state: 'waiting_for_approval' }])
+  })
+
+  it('sends without asking to an allowed recipient and records the cost', async () => {
+    const { box, hour } = await mailing({ routine: { ...page, allowance: { recipients: ['sam@example.org'], revision: page.revision } } })
+    await hour()
+    expect((await hour('beans, peas')).runs).toMatchObject([{ state: 'done', costUsd: 0.15 }])
+    expect(box.sent).toHaveLength(1)
+  })
+
+  it('sends what was approved, and never in a test run', async () => {
+    const { box, store, runner, hour } = await mailing()
+    await hour()
+    await hour('beans, peas')
+    const [run] = await store.runsOf('r1')
+    expect(await runner.approve(run!.id, { stepId: 'send', fingerprint: 'not it' })).toMatchObject({ ok: true, run: { state: 'waiting_for_approval' } })
+    expect(box.sent).toEqual([])
+    const shown = (await runner.waiting(run!.id))!
+    expect(await runner.approve(run!.id, shown)).toMatchObject({ ok: true, run: { state: 'done' } })
+    expect(box.sent).toHaveLength(1)
+    expect(await runner.approve(run!.id, shown)).toMatchObject({ ok: false })
+    expect(await runner.runNow('r1', 'test')).toMatchObject({ ok: true, run: { state: 'done' } })
+    expect(box.sent).toHaveLength(1)
+  })
+})

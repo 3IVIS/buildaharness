@@ -33,5 +33,29 @@ export function connectionFromChat(chat: Partial<AssistantConfig> | Record<strin
 /** Write's first start: a copy of the chat page's connection, if there is one and Write has never been set up or cleared. */
 export const writeConnectionFromChat = (): WriteConnection | undefined => sharing.connectionFromChatOnce()
 
+export const PLAN_KEY = 'aielia-plan.connection'
+export const PLAN_SEEDED_KEY = 'aielia-plan.settings-shared'
+
+/** Each later page's copying has its own marker, so having seeded or cleared one does not stop another from being seeded. */
+const pageSharing = (otherKey: string, seededKey: string) => createConnectionSharing({
+  store: { getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
+  chatKey: CHAT_KEY,
+  otherKey,
+  seededKey,
+  providers: ['anthropic', 'openai', 'openrouter', 'deepseek'],
+})
+
+const planSharing = pageSharing(PLAN_KEY, PLAN_SEEDED_KEY)
+
+export const markPlanSettingsShared = (): void => planSharing.markShared()
+/** Plan's first start: a copy of the chat page's connection, on the same terms as Write's. */
+export const planConnectionFromChat = (): WriteConnection | undefined => planSharing.connectionFromChatOnce()
+
+export const ROUTINES_KEY = 'aielia-routines.connection'
+export const ROUTINES_SEEDED_KEY = 'aielia-routines.settings-shared'
+const routinesSharing = pageSharing(ROUTINES_KEY, ROUTINES_SEEDED_KEY)
+export const markRoutinesSettingsShared = (): void => routinesSharing.markShared()
+export const routinesConnectionFromChat = (): WriteConnection | undefined => routinesSharing.connectionFromChatOnce()
+
 /** The chat page's first start: a copy of Write's connection, if the chat page has no connection of its own. */
 export const seedChatFromWrite = (): void => sharing.seedChatFromOther()

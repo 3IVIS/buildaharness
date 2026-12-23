@@ -12,7 +12,7 @@ import {
   type ToolExecutorContext,
   type AskResponse,
 } from '@buildaharness/harness'
-import {
+import { joinContextSources, type TurnContextSource,
   InMemoryAdapter,
   IndexedDBAdapter,
   DexieExperienceStore,
@@ -79,7 +79,7 @@ import type { ShellToolsContext } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
 import type { SpendCapConfig, SpendState } from './spend-cap.js'
 import { SYSTEM_PROMPT } from './system-prompt.js'
-import { processWriterMessage, type WriterChatPort } from './writer/writer-chat-turn.js'
+import { writerContextSource, type WriterChatPort } from './writer/writer-chat-turn.js'
 import type { TraceEvent } from './trace-events.js'
 import type { AssistantToolStep } from './tool-step.js'
 
@@ -387,6 +387,8 @@ export interface PersonalAssistantOptions {
    * `fileTools`/`webTools`/`shellTools`. Absent by default — no `send_email` tool exists unless set.
    */
   actionTools?: ActionToolsContext
+  /** When set, the only tools (by name) the model is offered and may run, whatever contexts are configured. Unset: no restriction. */
+  toolAllowList?: readonly string[]
   /** Stores reminders detected from "remind me"/"set a reminder"-shaped requests — defaults to an in-process store. See ReminderStore's `dueAt` doc: v1 stores raw text only, no time parsing, so `listDue()` won't return these yet. */
   reminderStore?: ReminderStore
   /** Advisor-adopted instruction fragments, already loaded once at session start (see instruction-fragments.ts). Absent or empty: every prompt is unchanged. */
@@ -418,6 +420,11 @@ export interface PersonalAssistantOptions {
    * on every turn. Unset (every other caller) means none of this runs. See plans/aielia_write_article_model_plan.html, section 8.
    */
   writerChat?: WriterChatPort
+  /**
+   * Any app's own context for a turn: given the message, the text to append to the system prompt (see `captureContextSource` and
+   * `renderOutline` in the runtime). Unset means none of it runs. `writerChat` is Write's shorthand for one; with both, Write's text comes first.
+   */
+  appContext?: TurnContextSource
   /**
    * Opt-in session spend/turn-count ceilings — see spend-cap.ts. Undefined by default, same as
    * every other field here that changes behavior only when a caller sets it: no ceiling means
@@ -522,7 +529,7 @@ export class PersonalAssistant {
   private readonly onTrace?: (event: TraceEvent) => void
   private readonly onDebugLog?: (entry: DebugLogEntry) => void
   private readonly dangerouslySkipPermissions: boolean
-  private readonly writerChat: WriterChatPort | undefined
+  private readonly turnContext: TurnContextSource
   /** Whenever any of fileTools/webTools/shellTools is configured, `turn()` routes through AgentLoop instead of a single plain chat call — computed once here since it never changes for the lifetime of an instance. */
   private readonly toolLoopWillRun: boolean
   private readonly instructionFragments: InstructionFragments | undefined
@@ -625,7 +632,7 @@ export class PersonalAssistant {
     this.procedureLibrary = options.procedureLibrary
     this.onDebugLog = options.onDebugLog
     this.dangerouslySkipPermissions = options.dangerouslySkipPermissions ?? false
-    this.writerChat = options.writerChat
+    this.turnContext = joinContextSources([options.writerChat && writerContextSource(options.writerChat), options.appContext])
     const spendCap = options.spendCap
     this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools)
     this.oneLoopMode = options.oneLoopMode ?? DEFAULT_ONE_LOOP_MODE
@@ -660,6 +667,7 @@ export class PersonalAssistant {
       this.onDebugLog,
     )
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
+    this.agentLoop.toolAllowList = options.toolAllowList
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)
     // A write over an existing file is refused unless this session read it or wrote it itself (see AgentLoop.unreadExistingFile).
     this.agentLoop.sessionKnowsFile = (sessionId, relative) => sessionKnowsFile({
@@ -1338,8 +1346,8 @@ export class PersonalAssistant {
     prepare: async (ctx) => {
       const { sessionId, userMessage, accumulateUsage } = ctx
       const prepared = await runPrepareStage({
-        // Aielia Write: read this message for chat-held state (comments, decisions, corrections) before the prompt is built. Inert without a port.
-        writerBlock: async () => (this.writerChat ? await processWriterMessage({ message: userMessage, port: this.writerChat }, this.llmClient, this.model, accumulateUsage) : ''),
+        // The app's own context (Aielia Write reads the message for chat-held state here), before the prompt is built. Inert without a source.
+        writerBlock: () => this.turnContext({ message: userMessage, llmClient: this.llmClient, model: this.model, onUsage: accumulateUsage }),
         loadTranscript: () => this.session.loadAndCompactTranscript(
           sessionId,
           semanticCompactionEnabled() ? (older) => summarizeOlderMessages(older, this.llmClient, this.model, accumulateUsage) : undefined,

@@ -2,6 +2,7 @@
 // client that charges it, a signal that aborts when its time is up, and its trace. One scope covers all retries of
 // the node.
 import { BudgetMeter, meteredModel } from './budget'
+import { FlowPausedError } from './checkpoint'
 import type { ExecutionContext } from './context'
 import { EventBus, type RuntimeEvent } from './events'
 import type { FlowState } from './state'
@@ -93,7 +94,8 @@ export async function runNodeInScope<T extends Outcome>(
     trace?.finish(sink!, { route: result.routeToNodeId, attempts: (result.retryCount ?? 0) + 1 })
     return result
   } catch (error) {
-    trace?.finish(sink!, { error, aborted: context.signal.aborted })
+    // a pause is no outcome: the run that carries the node on records it
+    if (!(error instanceof FlowPausedError)) trace?.finish(sink!, { error, aborted: context.signal.aborted })
     throw error
   } finally {
     if (waiting) meter.resume()

@@ -43,6 +43,8 @@ jobs:
           # The app switcher: Chat and Write live on the main site, so they are full URLs (app-switch.ts accepts these origins only).
           VITE_APP_URL_CHAT: https://myaielia.com/chat/
           VITE_APP_URL_WRITE: https://myaielia.com/write/
+          # Plan is offered only once its page is published (deploy-plan.yml) and this repository variable is set.
+          VITE_APP_URL_PLAN: ${{ vars.PLAN_APP_FULL_URL }}
         run: npm run build:email --workspace=packages/chat-ui
 
       - name: Check deploy key is present

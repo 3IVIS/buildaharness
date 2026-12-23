@@ -115,7 +115,7 @@ export const mailParts = [
     role: 'step',
     implementation: {
       import: MAIL,
-      exports: ['createSendCoordinator', 'SendCoordinator', 'sendKind', 'fingerprintMessage', 'parseAddressList', 'offThreadRecipients', 'checkOutgoingText', 'findGaps', 'createProviderSender', 'EmailSendError', 'formatSendApproval', 'MAYBE_SENT_WARNING'],
+      exports: ['createSendCoordinator', 'SendCoordinator', 'sendKind', 'fingerprintMessage', 'parseAddressList', 'offThreadRecipients', 'checkOutgoingText', 'findGaps', 'createProviderSender', 'createTransportProvider', 'EmailSendError', 'formatSendApproval', 'MAYBE_SENT_WARNING'],
       types: ['StagedMessage', 'StagedSend', 'SendOptions', 'SendStatus', 'OutgoingTextProblem'],
     },
     operations: [

@@ -1,0 +1,81 @@
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
+import { InMemoryAdapter } from '@buildaharness/runtime'
+import { resolveConfig } from '@buildaharness/aielia'
+import { CHAT_KEY, PLAN_KEY, WRITE_KEY } from '../shared-settings'
+import { forgetPlanConnection, loadOrSeedPlanConnection } from './plan-config'
+import { PlanApp } from './PlanApp'
+import { createPlanServices, type PlanServices } from './plan-services'
+
+afterEach(cleanup)
+beforeEach(() => localStorage.clear())
+
+const services = (memory = new InMemoryAdapter()): Promise<PlanServices> => createPlanServices(resolveConfig({}).config, { memory, hostName: 'browser' })
+
+describe('PlanApp', () => {
+  it('starts empty, creates a plan, names it and keeps it for the next visit', async () => {
+    const memory = new InMemoryAdapter()
+    render(<PlanApp services={await services(memory)} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New plan' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Plan title/ }))
+    const box = screen.getByRole('textbox', { name: /Plan title/ })
+    fireEvent.change(box, { target: { value: 'Office move' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(await screen.findByText('Office move')).toBeTruthy()
+    cleanup()
+    render(<PlanApp services={await services(memory)} />)
+    expect(await screen.findByText('Office move')).toBeTruthy()
+  })
+
+  it('switches between the outline and the timeline', async () => {
+    const s = await services()
+    const made = await s.plans.create('Alpha')
+    await s.plans.apply(made.id, [{ op: 'add_task', id: 't1', title: 'Soup' }], { by: 'person', label: 'seed' })
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Timeline' }))
+    expect(screen.getByRole('button', { name: /^1 Soup: / })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Outline' }))
+    expect(screen.getByLabelText('Title of task 1')).toBeTruthy()
+  })
+
+  it('lists plans and deletes one only after a yes', async () => {
+    const s = await services()
+    await s.plans.create('Alpha')
+    render(<PlanApp services={s} />)
+    await screen.findByText('Alpha')
+    fireEvent.click(screen.getByRole('button', { name: 'Plans' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha' }))
+    expect((await s.plans.list()).length).toBe(1)
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('No plan yet')).toBeTruthy()
+    expect(await s.plans.list()).toEqual([])
+  })
+
+  it('keeps the spending cap, and asks for a key only where the page has its own connection', async () => {
+    const s = await services()
+    render(<PlanApp services={s} />)
+    await screen.findByText('No plan yet')
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.queryByLabelText('Provider')).toBeNull()
+    const cap = screen.getByLabelText('Spending cap')
+    fireEvent.change(cap, { target: { value: '2' } })
+    fireEvent.blur(cap)
+    await vi.waitFor(async () => expect((await s.connection.permissions.get()).spendCapUsd).toBe(2))
+  })
+
+  it('refuses a model call when no model is connected', async () => {
+    const s = await services()
+    await expect(s.connection.llm.callChatStructured([], [])).rejects.toThrow('No model is connected')
+  })
+})
+
+describe('the Plan connection', () => {
+  it('starts from a copy of the chat connection, apart from Write, and stays forgotten', () => {
+    localStorage.setItem(CHAT_KEY, JSON.stringify({ llmBackend: 'anthropic', apiKey: 'k-chat' }))
+    expect(loadOrSeedPlanConnection()?.apiKey).toBe('k-chat')
+    expect(localStorage.getItem(PLAN_KEY)).toContain('k-chat')
+    expect(localStorage.getItem(WRITE_KEY)).toBeNull()
+    forgetPlanConnection()
+    expect(loadOrSeedPlanConnection()).toBeUndefined()
+  })
+})

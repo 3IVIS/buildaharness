@@ -44,3 +44,26 @@ export function readerPlacement(mode: LayoutMode, viewportWidth: number, sideWid
   const rail = railPinned ? m.railOpen : m.railCollapsed
   return viewportWidth - side - (mode === 'desktop' ? rail : 0) >= m.readerBesideMin ? 'beside' : 'below'
 }
+
+/** The room a side column may take: the area less the widths already taken and the width kept for the main pane. Never negative. */
+export function sideRoom(o: { area: number; taken?: readonly number[]; keep: number }): number {
+  return Math.max(0, o.area - (o.taken ?? []).reduce((sum, w) => sum + w, 0) - o.keep)
+}
+
+/** A rail beside its panel: the tab picked last, and whether the panel is open. */
+export interface SideTabState { tab: string; open: boolean }
+
+/**
+ * The rail after a click. A tab opens its panel; where panes sit side by side (`wide`), clicking the open tab again closes it. A tab in
+ * `fixed` has a pane of its own (the main text, the chat), so picking it leaves the panel as it was.
+ */
+export function pickSideTab(s: SideTabState, id: string, o: { wide: boolean; fixed?: readonly string[] }): SideTabState {
+  if (o.fixed?.includes(id)) return { tab: id, open: s.open }
+  if (o.wide && s.tab === id && s.open) return { tab: s.tab, open: false }
+  return { tab: id, open: true }
+}
+
+/** Whether a rail button shows as on: its tab is picked and there is something of it to see. */
+export function sideTabOn(s: SideTabState, id: string, fixed: readonly string[] = []): boolean {
+  return s.tab === id && (s.open || fixed.includes(id))
+}

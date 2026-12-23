@@ -573,3 +573,5 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write__bar .write__title, .write--setup .write__title { margin: 0 8px 0 0; }
 .write .write__primary { white-space: nowrap; }
 .write .write__title, .write .write__title .app-switcher__button { line-height: normal; }
+/* A screen with no chat column (AppShell without `chat`): the column takes no room. */
+.write__main[data-chat='none'] { --chat-w: 0px; }

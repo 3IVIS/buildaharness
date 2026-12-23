@@ -1,0 +1,131 @@
+/* The Plan page's own pieces; the frame and its narrow layouts are write.css, through AppShell. */
+.plan-main { padding: 24px max(20px, calc((100% - 70rem) / 2)); overflow-y: auto; }
+.plan-empty { text-align: center; margin-top: 12dvh; }
+.plan-title { margin: 0 0 8px; }
+.plan-primary { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--accent-solid); color: #fff; cursor: pointer; }
+.plan-row { display: flex; align-items: center; gap: 8px; }
+.plan-row__name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.plan-row__name[aria-current='true'] { font-weight: 600; }
+
+.outline__bar { display: flex; align-items: center; gap: 12px; }
+.outline__help { font-size: 0.8rem; }
+.outline__said:empty { margin: 0; }
+.outline__rows { list-style: none; margin: 0; padding: 0; }
+.outline__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px; margin-bottom: 4px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 8px; }
+.outline__row--done .outline__title, .outline__row--dropped .outline__title { text-decoration: line-through; opacity: 0.7; }
+.outline__row--drop-before { box-shadow: 0 -3px 0 var(--accent-solid); }
+.outline__row--drop-after { box-shadow: 0 3px 0 var(--accent-solid); }
+.outline__row--drop-inside { outline: 2px solid var(--accent-solid); }
+.outline__handle { cursor: grab; opacity: 0.5; }
+.outline__twist { width: 1.5em; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.outline__number { min-width: 2em; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.outline__title, .outline__days { border: 0; background: transparent; color: inherit; font: inherit; border-radius: 4px; }
+.outline__title { flex: 1; min-width: 10rem; }
+.outline__days { width: 3ch; text-align: right; }
+.outline__meta, .outline__chip, .outline__mark { font-size: 0.85rem; white-space: nowrap; }
+.outline__chip, .outline__mark { padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; opacity: 0.8; }
+.outline__mark--late { color: #c0392b; opacity: 1; font-weight: 600; }
+.outline__status { font: inherit; font-size: 0.85rem; background: transparent; color: inherit; border: 0; }
+.outline__menu { position: relative; }
+.outline__menu summary { list-style: none; cursor: pointer; padding: 0 6px; }
+.outline__menu div { position: absolute; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; padding: 4px; background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; }
+.outline__menu button { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: 6px 8px; cursor: pointer; }
+
+.plan-headline:empty { margin: 0; }
+.outline__row--selected { border-color: var(--accent-solid); }
+.details { margin-top: 16px; padding: 12px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 8px; }
+.details__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.details__head h3, .details h4 { margin: 0 0 6px; }
+.details__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 8px; margin: 8px 0; }
+.details__field { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.details__field > span, .details__links .details__field > span { font-size: 0.8rem; opacity: 0.7; }
+.details__field input, .details__field textarea, .details__field select, .details__picker input { font: inherit; background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; padding: 4px 6px; }
+.details__links { margin-top: 12px; }
+.details__links ul { list-style: none; margin: 0; padding: 0; }
+.details__links li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.details__other { min-width: 10rem; }
+.details__picker { margin-top: 6px; }
+.details__picker ul { max-height: 14rem; overflow-y: auto; }
+.details__picker button { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 3px 0; }
+.details__picker button:disabled { opacity: 0.5; cursor: default; }
+.calendar fieldset { display: flex; flex-wrap: wrap; gap: 8px; }
+.calendar ul { list-style: none; padding: 0; }
+
+.plan-switch { display: flex; gap: 4px; margin-bottom: 8px; }
+.plan-switch__one { font: inherit; font-size: 0.85rem; padding: 4px 10px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+.plan-switch__one[aria-pressed='true'] { border-color: var(--accent-solid); font-weight: 600; }
+.timeline__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.timeline__bar > [role='group'] { display: flex; gap: 4px; }
+.timeline__help { font-size: 0.8rem; }
+.timeline__body { display: flex; align-items: flex-start; }
+.timeline__names { list-style: none; margin: 0; padding: 24px 0 0; width: min(18rem, 40%); flex: none; }
+.timeline__name { display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; }
+.timeline__name--selected { background: color-mix(in srgb, var(--accent-solid) 15%, transparent); }
+.timeline__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.timeline__scroll { flex: 1; min-width: 0; overflow-x: auto; }
+.timeline__axis { position: relative; height: 24px; overflow: hidden; font-size: 0.7rem; opacity: 0.7; }
+.timeline__axis span { position: absolute; white-space: nowrap; padding-left: 2px; }
+.timeline__chart { position: relative; }
+.timeline__chart svg { position: absolute; inset: 0; pointer-events: none; }
+.timeline__grid { stroke: currentColor; opacity: 0.08; }
+.timeline__arrow { fill: none; stroke: currentColor; opacity: 0.55; }
+.timeline__arrow--proposed { stroke-dasharray: 4 3; }
+.timeline__today { stroke: var(--accent-solid); stroke-width: 2; }
+.timeline__deadline { stroke: #c0392b; stroke-width: 2; stroke-dasharray: 6 3; }
+.timeline__item { position: absolute; box-sizing: border-box; height: 16px; padding: 0; border: 2px solid transparent; border-radius: 4px; background: color-mix(in srgb, var(--accent-solid) 55%, transparent); cursor: pointer; touch-action: none; }
+.timeline__item--movable { cursor: grab; }
+.timeline__item--summary { height: 8px; border-radius: 0; background: color-mix(in srgb, currentColor 60%, transparent); }
+.timeline__item--milestone { width: 14px; height: 14px; transform: rotate(45deg); border-radius: 2px; }
+.timeline__item--critical { border-color: #c0392b; }
+.timeline__item--late { background: #c0392b; }
+.timeline__item--rough { border-style: dashed; border-color: currentColor; }
+.timeline__item--done { opacity: 0.4; }
+.timeline__item--selected { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
+.timeline__slack { position: absolute; border-top: 2px dotted color-mix(in srgb, currentColor 50%, transparent); pointer-events: none; }
+.timeline__grip { position: absolute; width: 8px; height: 16px; cursor: ew-resize; touch-action: none; }
+.graph__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.graph__bar > [role='group'] { display: flex; gap: 4px; }
+.graph__help { font-size: 0.8rem; }
+.graph__said { min-height: 1.2em; margin: 4px 0; font-size: 0.85rem; }
+.graph__scroll { overflow: auto; max-height: 65vh; cursor: grab; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 6px; }
+.graph__canvas { position: relative; transform-origin: 0 0; }
+.graph__canvas svg { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.graph__arrow { cursor: pointer; color: color-mix(in srgb, currentColor 55%, transparent); }
+.graph__hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.graph__line { fill: none; stroke: color-mix(in srgb, currentColor 55%, transparent); stroke-width: 1.5; }
+.graph__arrow--critical .graph__line { stroke: var(--accent-solid); stroke-width: 2.5; }
+.graph__arrow--proposed .graph__line { stroke-dasharray: 5 4; }
+.graph__arrow--picked .graph__line, .graph__arrow:focus-visible .graph__line { stroke-width: 4; }
+.graph-head { fill: color-mix(in srgb, currentColor 55%, transparent); }
+.graph-head-critical { fill: var(--accent-solid); }
+.graph__rubber { stroke: var(--accent-solid); stroke-width: 2; stroke-dasharray: 4 3; }
+.graph__box { position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 6px; }
+.graph__box--task, .graph__box--closed { z-index: 2; background: var(--bg, Canvas); }
+.graph__box--frame { align-items: flex-start; padding-top: 3px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.graph__box--closed { border-style: double; border-width: 3px; }
+.graph__box--critical { border-color: var(--accent-solid); border-width: 2px; }
+.graph__box--late { border-color: #c0392b; }
+.graph__box--rough { border-style: dashed; }
+.graph__box--done { opacity: 0.6; }
+.graph__box--selected { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
+.graph__toggle, .graph__name { position: relative; z-index: 2; font: inherit; font-size: 0.82rem; background: none; border: 0; color: inherit; padding: 2px; cursor: pointer; }
+.graph__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; touch-action: none; }
+.graph__link ul { list-style: none; padding: 0; }
+.graph__link li { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
+.outline__row--changed { border-style: dashed; border-color: var(--accent-solid); }
+.plan-proposal { border: 1px dashed var(--accent-solid); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.plan-proposal ul { list-style: none; margin: 4px 0; padding: 0; }
+.plan-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.plan-files { margin-top: 12px; }
+.plan-files > button { display: block; }
+
+/* Phone: tighter edges and larger targets; the frame itself is write.css. */
+@media (max-width: 639px) {
+  .plan-main { padding: 8px 0; }
+  .outline__help, .timeline__help { display: none; }
+  .outline__title { min-width: 6rem; }
+  .outline__twist, .outline__menu summary { min-width: 32px; min-height: 32px; }
+  .plan-switch__one, .plan-toolbar button { min-height: 40px; }
+  .timeline__names { width: 35%; }
+}

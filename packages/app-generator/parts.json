@@ -4104,7 +4104,7 @@
           "nodePort": "model"
         }
       ],
-      "modelCalls": "1",
+      "modelCalls": "1 (askForChanges: up to 2)",
       "effects": {
         "level": "none",
         "network": [],
@@ -4118,7 +4118,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.ask_and_apply",
-      "description": "Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call.",
+      "description": "Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app's answer type and result type: the prompt, the schema, the shape check and the step that writes are the app's; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. askForChanges asks for typed operations instead: an operation batch checks them, a refusal is sent back to the model once, then they are previewed or applied all or none, with a result line made from the applied operations; questions the model has are returned first, for the caller to stage.",
       "kind": "model",
       "role": "step",
       "implementation": {
@@ -4126,12 +4126,20 @@
         "exports": [
           "askAndApply",
           "askChecked",
-          "ANSWER_UNREADABLE"
+          "askForChanges",
+          "applyProposal",
+          "ANSWER_UNREADABLE",
+          "DEFAULT_RETRY_INSTRUCTION"
         ],
         "types": [
           "AskAndApply",
           "AskAndApplyQuestion",
-          "AskChecked"
+          "AskChecked",
+          "AskForChanges",
+          "ChangeProposal",
+          "AppliedChange",
+          "ChangeAnswer",
+          "AskForChangesResult"
         ]
       },
       "operations": [
@@ -4242,6 +4250,161 @@
           ],
           "output": {},
           "returns": "AskChecked"
+        },
+        {
+          "export": "askForChanges",
+          "description": "Ask for operations, check them with the batch, send the reasons back once, then propose or apply them.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "callType": {
+                "type": "string"
+              },
+              "system": {
+                "type": "string"
+              },
+              "input": {},
+              "schema": {
+                "type": "object",
+                "properties": {}
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "apply",
+                  "propose"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "confirmed": {
+                "type": "boolean"
+              },
+              "retryInstruction": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "callType",
+              "system",
+              "input",
+              "schema",
+              "mode",
+              "label"
+            ]
+          },
+          "code": [
+            {
+              "name": "read",
+              "description": "The shape check.",
+              "required": true
+            },
+            {
+              "name": "operations",
+              "description": "The operations of an answer.",
+              "required": true
+            },
+            {
+              "name": "describe",
+              "description": "The result line for the applied operations.",
+              "required": true
+            },
+            {
+              "name": "questions",
+              "description": "The questions of an answer; any means nothing is changed.",
+              "required": false
+            },
+            {
+              "name": "batch",
+              "description": "Previews and applies (parts.operation_batch).",
+              "required": true,
+              "type": "OperationBatch"
+            },
+            {
+              "name": "client",
+              "description": "The model client.",
+              "required": false,
+              "type": "ILLMClient"
+            },
+            {
+              "name": "signal",
+              "description": "Aborting throws, and nothing is changed.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "questions",
+                  "proposed",
+                  "applied",
+                  "needs_confirmation",
+                  "nothing",
+                  "stale",
+                  "over_ceiling",
+                  "rejected",
+                  "failed"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "returns": "AskForChangesResult"
+        },
+        {
+          "export": "applyProposal",
+          "description": "Apply a proposed change the person accepted.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "confirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label"
+            ]
+          },
+          "code": [
+            {
+              "name": "batch",
+              "description": "The batches.",
+              "required": true,
+              "type": "OperationBatch"
+            },
+            {
+              "name": "proposal",
+              "description": "What was proposed.",
+              "required": true,
+              "type": "ChangeProposal"
+            },
+            {
+              "name": "describe",
+              "description": "The result line.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "returns": "AppliedChange"
         }
       ],
       "failure": {
@@ -4252,7 +4415,7 @@
         ],
         "throws": []
       },
-      "limits": "What is written stays the app's `apply`: it is bound to the app's own types. The prompt and the shape check are the app's.",
+      "limits": "What is written stays the app's `apply`: it is bound to the app's own types. The prompt and the shape check are the app's. askForChanges writes only through the batch; the reasons and the previous answer it sends back to the model may hold outside text from the items.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Ask and apply"
@@ -5381,7 +5544,8 @@
           "createSpendMeter",
           "withSpendCap",
           "estimateInputTokens",
-          "withEstimatedInput"
+          "withEstimatedInput",
+          "readSpendCap"
         ],
         "types": [
           "CapMeter",
@@ -5502,6 +5666,36 @@
           "returns": "TextModel"
         },
         {
+          "export": "readSpendCap",
+          "description": "A cap as typed: empty is no limit, a positive amount is the cap, anything else is refused (`ok` false).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "capUsd": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          }
+        },
+        {
           "export": "withCallType",
           "description": "Name every call made through the client.",
           "input": {
@@ -5573,7 +5767,8 @@
           "captureAndStore",
           "recordMessage",
           "buildCaptureContext",
-          "createMemoryCapturePort"
+          "createMemoryCapturePort",
+          "captureContextSource"
         ],
         "types": [
           "CapturePort",
@@ -5586,6 +5781,23 @@
         ]
       },
       "operations": [
+        {
+          "export": "captureContextSource",
+          "description": "The turn context of a port, its words and its steps, as one source.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "rule",
+              "description": "The port, the notes and the steps for the turn's model.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TurnContextSource"
+        },
         {
           "export": "captureAndStore",
           "description": "The state, active text and note after storing what the message adds.",
@@ -5805,9 +6017,13 @@
           "adapterLogStore",
           "fileLogStore",
           "chatUndoCodec",
-          "undoKind"
+          "undoKind",
+          "canonicalJson",
+          "undoLatestWhole",
+          "redoRecorded"
         ],
         "types": [
+          "WholeStepResult",
           "Subject",
           "ChangeEntry",
           "LogRecord",
@@ -6317,6 +6533,62 @@
             }
           },
           "returns": "LogRecord"
+        },
+        {
+          "export": "undoLatestWhole",
+          "description": "Undo the newest action, all of it or none.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "log",
+              "description": "The log.",
+              "required": true,
+              "type": "ChangeLog"
+            }
+          ],
+          "output": {},
+          "returns": "WholeStepResult"
+        },
+        {
+          "export": "redoRecorded",
+          "description": "Make an undone action again, only when its items are as it found them.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "log",
+              "description": "The log.",
+              "required": true,
+              "type": "ChangeLog"
+            },
+            {
+              "name": "record",
+              "description": "The record to make again.",
+              "required": true,
+              "type": "LogRecord"
+            }
+          ],
+          "output": {},
+          "returns": "WholeStepResult"
+        },
+        {
+          "export": "canonicalJson",
+          "description": "Sorted-key JSON, so equal values give equal text, for example to compare two states of an item. Throws on a value JSON would change.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {}
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": []
         },
         {
           "export": "adapterLogStore",
@@ -6934,6 +7206,186 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Chat history"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.chat_mode",
+      "description": "The chat modes Auto, Just answer, Suggest and Change, and where a message goes under each: apply, propose, draft, review or answer. In Auto the app's own reading of the message decides; a forced mode makes no reading call, and anything failed or unclear is an answer, which changes nothing. Also the options of a mode box, from the app's wording.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "CHAT_MODES",
+          "chatModeOf",
+          "chatModeBox",
+          "routeChatMode"
+        ],
+        "types": [
+          "ChatModeId",
+          "ChatOutcome",
+          "ChatModeValues",
+          "ChatModeBox",
+          "ChatRoute",
+          "ChatRouteRequest"
+        ]
+      },
+      "operations": [
+        {
+          "export": "routeChatMode",
+          "description": "Where one message goes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "answer",
+                  "suggest",
+                  "change"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "code": [
+            {
+              "name": "read",
+              "description": "Reads the message; called in Auto only. null means stopped.",
+              "required": true
+            },
+            {
+              "name": "outcomeOf",
+              "description": "What a reading leads to.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "apply",
+                  "propose",
+                  "draft",
+                  "review",
+                  "answer"
+                ]
+              },
+              "reading": {}
+            },
+            "required": [
+              "outcome"
+            ]
+          }
+        },
+        {
+          "export": "chatModeBox",
+          "description": "The options and hints of a mode box.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "labels": {
+                "type": "object",
+                "properties": {}
+              },
+              "hints": {
+                "type": "object",
+                "properties": {}
+              },
+              "values": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "labels"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "hints": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          }
+        },
+        {
+          "export": "chatModeOf",
+          "description": "The mode a stored value stands for.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "values": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "answer",
+              "suggest",
+              "change"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "A reading that fails or cannot be used is an answer; a stop passes through.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It does not read the message or make the change: the prompt, the intent values and what each outcome does are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Chat modes"
       }
     },
     {
@@ -10296,6 +10748,129 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "App interface"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the typed page address",
+          "the search service"
+        ],
+        "storage": [
+          "what was seen; notes and notifications"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.code_steps",
+      "description": "The steps of a stored run that code does, as registered nodes: read a page, say whether a text changed since the last run, search the web, notify, keep a note; and plain functions as a node host.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createCodeSteps",
+          "createFunctionNodes"
+        ],
+        "types": [
+          "CodeStepPorts",
+          "CodeSteps",
+          "FunctionNode"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createCodeSteps",
+          "description": "The five steps over the given ports.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "remember": {}
+            },
+            "required": [
+              "runId",
+              "scope"
+            ]
+          },
+          "code": [
+            {
+              "name": "web",
+              "description": "DNS and transport.",
+              "required": false
+            },
+            {
+              "name": "search",
+              "description": "The search.",
+              "required": false
+            },
+            {
+              "name": "seen",
+              "description": "What was seen, between runs.",
+              "required": false
+            },
+            {
+              "name": "notify",
+              "description": "Delivery.",
+              "required": false
+            },
+            {
+              "name": "saveNote",
+              "description": "Where notes go.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createFunctionNodes",
+          "description": "Functions by node id as a NodeHost.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "nodes",
+              "description": "The functions, by node id.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A missing setting or port, an HTTP 4xx or 5xx, a refused address and a failed search throw; fetch and search are tried once more.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "outsideText": [
+        {
+          "field": "(value)",
+          "wrapped": false
+        }
+      ],
+      "limits": "Page and search text is raw outside text: wrap it before a model reads it. A changed text is reported once, also when a later step of that run fails.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Code steps"
       }
     },
     {
@@ -15216,6 +15791,136 @@
       },
       "docs": {
         "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "files",
+          "type": "LockFiles",
+          "description": "The files.",
+          "required": true,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "lock files in the folder"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.file_lock",
+      "description": "A named lock between processes that share a folder: a lock file made exclusively, refreshed while held, and taken over when its holder is dead or has gone quiet.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createFileLock"
+        ],
+        "types": [
+          "FileLock",
+          "FileLockOptions",
+          "HeldLock",
+          "LockFiles",
+          "LockOwner"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createFileLock",
+          "description": "The locks of one folder.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dir": {
+                "type": "string"
+              },
+              "staleMs": {
+                "type": "number"
+              },
+              "heartbeatMs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "dir"
+            ]
+          },
+          "code": [
+            {
+              "name": "files",
+              "description": "The files, with exclusive creation (createTextFile).",
+              "required": true,
+              "type": "LockFiles"
+            },
+            {
+              "name": "isAlive",
+              "description": "False when a holder is certainly gone.",
+              "required": false
+            }
+          ],
+          "returns": "FileLock"
+        },
+        {
+          "export": "createFileLock",
+          "method": "tryLock",
+          "description": "The held lock, or nothing when another has it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "createFileLock",
+          "method": "claim",
+          "description": "The release function, or nothing: the claim port of a stored flow run.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A held lock gives nothing; a failing backend throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "For one computer and a local folder. Not re-entrant. A holder that slept past staleMs can lose the lock, so ask held() before an act that must not happen twice.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "File lock"
       }
     },
     {
@@ -21396,6 +22101,116 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.graph_layout",
+      "description": "Where the boxes, parent frames and arrows of a dependency graph go, earlier work to the left, with closed parents as one box and no boxes overlapping.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "graphLayout",
+          "graphBoxAt",
+          "GRAPH_SIZES"
+        ],
+        "types": [
+          "GraphLayoutLink",
+          "GraphInput",
+          "GraphSizes",
+          "GraphBox",
+          "GraphArrow",
+          "GraphLayout"
+        ]
+      },
+      "operations": [
+        {
+          "export": "graphLayout",
+          "description": "Positions of boxes, frames and arrows for the items that show.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "engine",
+              "description": "The layered graph engine, such as dagre.",
+              "required": true
+            },
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links (id, kind, from, to, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "closed",
+              "description": "The ids of the closed items.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "GraphLayout"
+        },
+        {
+          "export": "graphBoxAt",
+          "description": "The innermost box at a point.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "code": [
+            {
+              "name": "boxes",
+              "description": "The boxes of a layout.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "GraphBox"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a link to an item that is not there is not drawn.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Arrows run from box to box and may cross other boxes. The layered engine, drawing, pointer handling and the words are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Graph layout"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",
@@ -23554,12 +24369,21 @@
     },
     {
       "version": 1,
-      "ports": [],
+      "ports": [
+        {
+          "name": "store",
+          "type": "DismissalStore",
+          "description": "Where dismissed keys are kept.",
+          "required": true
+        }
+      ],
       "modelCalls": "0",
       "effects": {
-        "level": "none",
+        "level": "reversible",
         "network": [],
-        "storage": []
+        "storage": [
+          "the dismissed finding keys"
+        ]
       },
       "approval": "none",
       "support": {
@@ -23569,7 +24393,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.issue_batches",
-      "description": "What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed).",
+      "description": "What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). Findings: what code checks and a model review say about an item, with a severity, a reason, optional operations that would fix it and a remembered dismissal.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -23579,11 +24403,20 @@
           "issueCount",
           "spanTouches",
           "renderIssueLines",
-          "pickCheckTargets"
+          "pickCheckTargets",
+          "findingKey",
+          "sortFindings",
+          "readFindings",
+          "gatherFindings",
+          "createFindingDismissals",
+          "findingBatches"
         ],
         "types": [
           "IssueItemLike",
-          "IssueBatchLike"
+          "IssueBatchLike",
+          "Finding",
+          "FindingReadRules",
+          "DismissalStore"
         ]
       },
       "operations": [
@@ -23710,15 +24543,177 @@
             }
           ],
           "output": {}
+        },
+        {
+          "export": "findingKey",
+          "description": "What a dismissal of a finding remembers.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "itemId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "about": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "itemId",
+              "kind"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "sortFindings",
+          "description": "Findings, most severe first.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "findings",
+              "description": "The findings.",
+              "required": true
+            },
+            {
+              "name": "severities",
+              "description": "The severities, most severe first.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "readFindings",
+          "description": "A model review's parsed reply as findings, or nothing when it is not usable.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "parsed",
+              "description": "The parsed reply.",
+              "required": true
+            },
+            {
+              "name": "rules",
+              "description": "The known items, kinds and severities, and how to read an operation.",
+              "required": true,
+              "type": "FindingReadRules"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "gatherFindings",
+          "description": "The code checks' and the review's findings together, saying whether the review failed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "code",
+              "description": "The findings of the code checks.",
+              "required": true
+            },
+            {
+              "name": "review",
+              "description": "The model review; null or a throw means it failed.",
+              "required": false
+            },
+            {
+              "name": "severities",
+              "description": "The severities, most severe first.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "findings": {
+                "type": "array",
+                "items": {}
+              },
+              "reviewFailed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "findings",
+              "reviewFailed"
+            ]
+          }
+        },
+        {
+          "export": "createFindingDismissals",
+          "description": "Dismiss, restore, and split findings into open and dismissed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "Reads and writes the dismissed keys.",
+              "required": true,
+              "type": "DismissalStore"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "findingBatches",
+          "description": "Findings as issue batches, one per severity.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "findings",
+              "description": "The findings.",
+              "required": true
+            },
+            {
+              "name": "words",
+              "description": "The severities, the titles and the labels.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
         }
       ],
       "failure": {
-        "behaviour": "never",
-        "description": "Pure: a refusal is a result.",
+        "behaviour": "reports",
+        "description": "A failed review and an unreadable dismissal store are results; a dismissal that cannot be saved throws.",
         "statuses": [],
-        "throws": []
+        "throws": [
+          "Error"
+        ]
       },
-      "limits": "Which item belongs to which batch is the app's.",
+      "limits": "Which item belongs to which batch, what the checks and severities are and what an operation is are the app's. Dismissed keys are never pruned.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Issue batches"
@@ -25637,7 +26632,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.link_graph",
-      "description": "Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built.",
+      "description": "Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -25647,13 +26642,24 @@
           "nextLinkId",
           "wouldCycle",
           "drawLink",
-          "proposedLink"
+          "proposedLink",
+          "leafDependencies",
+          "checkDependency",
+          "dependencyProblem",
+          "dependencyPredecessors",
+          "dependencySuccessors",
+          "readyItems"
         ],
         "types": [
           "GraphLinkEnd",
           "GraphLink",
           "DrawMessages",
-          "DrawResult"
+          "DrawResult",
+          "DependencyScope",
+          "LeafDependency",
+          "DependencyRefusal",
+          "DependencyCheck",
+          "ReadyRules"
         ]
       },
       "operations": [
@@ -25793,6 +26799,270 @@
             {
               "name": "input",
               "description": "The ends, kind, confidence, reason and make.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "leafDependencies",
+          "description": "The dependencies between leaves, each with its link.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "LeafDependency"
+        },
+        {
+          "export": "checkDependency",
+          "description": "Whether one item may be made to come before another, or why not.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope",
+              "from",
+              "to"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "DependencyCheck"
+        },
+        {
+          "export": "dependencyProblem",
+          "description": "The first link to an item above or below, or circle, in a tree and its links; nothing when there is none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "DependencyRefusal"
+        },
+        {
+          "export": "dependencyPredecessors",
+          "description": "The leaves directly before an item.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope",
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "dependencySuccessors",
+          "description": "The leaves directly after an item.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope",
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "readyItems",
+          "description": "The leaves that can be started now.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The tree items (id, parentId, order).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            },
+            {
+              "name": "rules",
+              "description": "finished and eligible.",
               "required": true
             }
           ],
@@ -26689,7 +27959,7 @@
         },
         {
           "export": "applyChange",
-          "description": "Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused.",
+          "description": "Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused, unless the context says noCeiling (only a change the owner confirmed on a review screen).",
           "input": {
             "type": "object",
             "properties": {
@@ -28932,6 +30202,7 @@
           "checkOutgoingText",
           "findGaps",
           "createProviderSender",
+          "createTransportProvider",
           "EmailSendError",
           "formatSendApproval",
           "MAYBE_SENT_WARNING"
@@ -29459,6 +30730,141 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [
+          "the mail server the provider talks to"
+        ],
+        "storage": [
+          "the recipients' mail"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_steps",
+      "description": "The mail steps of a stored run, as registered nodes: read a folder's messages behind the privacy settings, and send one drafted message to the recipients the step was written with, through the staged send.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "createReadMailStep",
+          "createSendMailStep",
+          "mailStepPreview"
+        ],
+        "types": [
+          "ReadMailStepPorts",
+          "SendMailStepPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createReadMailStep",
+          "description": "The read step over the given mailbox.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "maxMessages": {
+                "type": "number"
+              },
+              "maxBodyChars": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "source",
+              "description": "The read side of the mailbox.",
+              "required": true
+            },
+            {
+              "name": "privacy",
+              "description": "The stored privacy settings, read on every run.",
+              "required": true
+            },
+            {
+              "name": "now",
+              "description": "The clock.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createSendMailStep",
+          "description": "The send step over the given provider.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "provider",
+              "description": "The account's provider.",
+              "required": true
+            },
+            {
+              "name": "beforeSend",
+              "description": "A last check that can stop the send.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "mailStepPreview",
+          "description": "The exact email a waiting send would send.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "targets",
+              "description": "The recipients.",
+              "required": true
+            },
+            {
+              "name": "content",
+              "description": "What the step will be given.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Reading switched off, an excluded folder, a bad address or draft and a failed send throw; a send that may have gone is maybe_sent and is not repeated.",
+        "statuses": [],
+        "throws": [
+          "NotAppliedError",
+          "EmailSendError",
+          "Error"
+        ]
+      },
+      "outsideText": [
+        {
+          "field": "(value)",
+          "wrapped": false
+        }
+      ],
+      "limits": "The send step does not ask: the caller holds it until a person approves or has allowed the recipients. Mail text is raw outside text.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail steps"
       }
     },
     {
@@ -30039,7 +31445,7 @@
       ],
       "failure": {
         "behaviour": "reports",
-        "description": "A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; more than the ceiling is refused before anything moves.",
+        "description": "A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; a filing move the owner confirmed on the review screen is not held to the per-turn ceiling (a tool, rule or model change is).",
         "statuses": [],
         "throws": []
       },
@@ -31201,6 +32607,97 @@
       "modelCalls": "0",
       "effects": {
         "level": "none",
+        "network": [
+          "the instructions and the earlier outputs, to the model provider"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.model_steps",
+      "description": "The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step.",
+      "kind": "model",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createModelSteps",
+          "DEFAULT_MODEL_STEP_PROMPTS"
+        ],
+        "types": [
+          "ModelStepPorts",
+          "ModelSteps",
+          "ModelStepPrompts",
+          "ModelTask"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createModelSteps",
+          "description": "The ask and write steps over the given model.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "maxInputChars": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "client",
+              "description": "The model client, capped by the caller.",
+              "required": true
+            },
+            {
+              "name": "onUsage",
+              "description": "What a call used.",
+              "required": false
+            },
+            {
+              "name": "prompts",
+              "description": "Replaces system prompts.",
+              "required": false
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A missing instruction, a failed call and an unreadable or wrongly shaped answer throw; a yes/no step never reads them as yes.",
+        "statuses": [],
+        "throws": [
+          "ModelAnswerError",
+          "Error"
+        ]
+      },
+      "outsideText": [
+        {
+          "field": "(value)",
+          "wrapped": false
+        }
+      ],
+      "limits": "Material is wrapped, which does not make a model immune to it: an answer drawn from outside text is itself outside text. No spending cap of its own.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Model steps"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
         "network": [],
         "storage": []
       },
@@ -31439,6 +32936,68 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.node_process_alive",
+      "description": "Whether the process that holds a lock is still running on this computer: the liveness check of the file lock.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/app-node",
+        "exports": [
+          "nodeProcessAlive"
+        ]
+      },
+      "operations": [
+        {
+          "export": "nodeProcessAlive",
+          "description": "False only when there is certainly no such process.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "owner": {
+                "type": "object",
+                "properties": {
+                  "pid": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "required": [
+              "owner"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "An owner without a process id counts as alive.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "One computer only; a reused process id reads as alive, so the lock also goes by age.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "File lock"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "read",
         "network": [
           "DNS"
@@ -31608,6 +33167,655 @@
       "limits": "Which file to install and whether it was verified are `runUpdate`'s decisions; this part trusts its caller to have verified.",
       "docs": {
         "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "log",
+          "type": "ChangeLog",
+          "description": "The log of this kind of item (parts.change_log).",
+          "required": true
+        },
+        {
+          "name": "read",
+          "type": "BatchReader",
+          "description": "The whole collection.",
+          "required": true
+        },
+        {
+          "name": "rules",
+          "type": "OperationRules",
+          "description": "What the operations mean.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the items of the collection; the log, which holds their prior content"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.operation_batch",
+      "description": "Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createOperationBatch",
+          "applyOperations",
+          "onlyGivenValues"
+        ],
+        "types": [
+          "AppliedOperations",
+          "BatchSnapshot",
+          "BatchReader",
+          "BatchDraft",
+          "OperationRules",
+          "BatchReason",
+          "BatchPreview",
+          "BatchResult",
+          "OperationBatch",
+          "GivenValue"
+        ]
+      },
+      "operations": [
+        {
+          "export": "applyOperations",
+          "description": "Run the same rules on items in memory, all or none, writing nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "state": {}
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "ops": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "items",
+              "ops"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "Applies one operation to a draft and checks the result.",
+              "required": true,
+              "type": "OperationRules"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {}
+                }
+              },
+              "touched": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "changed": {
+                "type": "boolean"
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "number"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          }
+        },
+        {
+          "export": "createOperationBatch",
+          "description": "The batches of one collection.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "log",
+              "description": "Writes, logs and undoes.",
+              "required": true,
+              "type": "ChangeLog"
+            },
+            {
+              "name": "read",
+              "description": "All items, with a revision if the app keeps one.",
+              "required": true
+            },
+            {
+              "name": "rules",
+              "description": "Applies one operation to a draft and checks the result.",
+              "required": true,
+              "type": "OperationRules"
+            }
+          ],
+          "returns": "OperationBatch"
+        },
+        {
+          "export": "createOperationBatch",
+          "method": "revision",
+          "description": "The revision of the collection now.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createOperationBatch",
+          "method": "preview",
+          "description": "Check every operation and show what would change.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ops": {
+                "type": "array",
+                "items": {}
+              },
+              "baseRevision": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ops"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "stale",
+                  "rejected"
+                ]
+              },
+              "revision": {
+                "type": "string"
+              },
+              "changes": {
+                "type": "object",
+                "properties": {}
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "number"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "status",
+              "revision"
+            ]
+          },
+          "returns": "BatchPreview"
+        },
+        {
+          "export": "createOperationBatch",
+          "method": "apply",
+          "description": "Make all the previewed changes, or none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "preview": {
+                "type": "object",
+                "properties": {}
+              },
+              "label": {
+                "type": "string"
+              },
+              "confirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "preview",
+              "label"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "applied",
+                  "nothing",
+                  "stale",
+                  "needs_confirmation",
+                  "over_ceiling",
+                  "failed"
+                ]
+              },
+              "record": {
+                "type": "object",
+                "properties": {}
+              },
+              "error": {
+                "type": "string"
+              },
+              "left": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "actionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "returns": "BatchResult"
+        },
+        {
+          "export": "createOperationBatch",
+          "method": "undo",
+          "description": "Restore the whole batch, or nothing if an item changed since.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "actionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "actionId"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "restored": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "conflicts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "changed_since",
+                        "not_found",
+                        "failed"
+                      ]
+                    }
+                  }
+                }
+              },
+              "refused": {
+                "type": "string",
+                "enum": [
+                  "not_found",
+                  "already_undone",
+                  "in_progress",
+                  "unsettled"
+                ]
+              }
+            }
+          },
+          "returns": "UndoOutcome"
+        },
+        {
+          "export": "onlyGivenValues",
+          "description": "Rules that refuse a value the person neither wrote nor already has, so a model cannot invent an address.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rules": {},
+              "options": {
+                "type": "object",
+                "properties": {
+                  "said": {
+                    "type": "string"
+                  },
+                  "known": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "rules",
+              "options"
+            ]
+          },
+          "code": [
+            {
+              "name": "values",
+              "description": "The values an operation would write.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "OperationRules"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Refusals are results. A failed write is rolled back; what cannot be is listed with its log id.",
+        "statuses": [
+          "rejected",
+          "stale",
+          "nothing",
+          "needs_confirmation",
+          "over_ceiling",
+          "failed"
+        ],
+        "throws": []
+      },
+      "limits": "One process. All or none is by undoing after a failed write, not a storage transaction: a crash mid write leaves a record to undo by hand.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Operation batch"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.outline_edit",
+      "description": "Editing a tree of items as an outline, with no screen: the rows that show with branches closed, what a key press asks for, and where a move, a new item or a drag and drop puts an item.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "outlineRows",
+          "outlineCommand",
+          "outlineStep",
+          "outlineAfter",
+          "dropZone",
+          "dropPlace"
+        ],
+        "types": [
+          "OutlineRow",
+          "OutlineKey",
+          "OutlineCommand",
+          "DropZone",
+          "TreePlace"
+        ]
+      },
+      "operations": [
+        {
+          "export": "outlineRows",
+          "description": "The rows to show, in reading order, with depth and whether each is closed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "closed",
+              "description": "The ids of the closed items.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "outlineCommand",
+          "description": "What a key pressed in a title asks for, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "press": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            },
+            "required": [
+              "press"
+            ]
+          },
+          "code": [
+            {
+              "name": "field",
+              "description": "The title as typed, and whether it has unsaved changes.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "outlineStep",
+          "description": "The place one up or down among siblings, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "by": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "by"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreePlace"
+        },
+        {
+          "export": "outlineAfter",
+          "description": "The place for a new item asked for at a row.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "closed",
+              "description": "The ids of the closed items.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreePlace"
+        },
+        {
+          "export": "dropZone",
+          "description": "Before, inside or after, from the pointer's height on a row.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "offset": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "offset",
+              "height"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "dropPlace",
+          "description": "The place a dropped item goes, or nothing when it cannot or would not move.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dragged": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "zone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dragged",
+              "target",
+              "zone"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "closed",
+              "description": "The ids of the closed items.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreePlace"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: nothing to do is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "One item is moved at a time. The screen, the focus and the way out of a field with Tab are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Outline edit"
       }
     },
     {
@@ -36022,6 +38230,217 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.recurrence",
+      "description": "When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "dueRun",
+          "nextOccurrence",
+          "recurrenceProblem",
+          "recurrenceWords",
+          "recurrenceFields",
+          "ruleFromFields"
+        ],
+        "types": [
+          "RecurrenceRule",
+          "RecurrenceProblem",
+          "MissedPolicy",
+          "DueRunInput",
+          "DueRun",
+          "RecurrenceFields"
+        ]
+      },
+      "operations": [
+        {
+          "export": "recurrenceProblem",
+          "description": "Why a rule cannot be used, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rule": {}
+            },
+            "required": [
+              "rule"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "nextOccurrence",
+          "description": "The first time (epoch milliseconds) strictly after `after`, or null; every N hours counts from `anchor`.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rule": {},
+              "after": {
+                "type": "number"
+              },
+              "anchor": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "rule",
+              "after"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "dueRun",
+          "description": "Whether to run now; keep `through` and pass it as `since` next time.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rule": {},
+              "input": {
+                "type": "object",
+                "properties": {
+                  "since": {
+                    "type": "number"
+                  },
+                  "now": {
+                    "type": "number"
+                  },
+                  "missed": {
+                    "type": "string",
+                    "enum": [
+                      "run_once",
+                      "skip"
+                    ]
+                  },
+                  "graceMs": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "since",
+                  "now"
+                ]
+              }
+            },
+            "required": [
+              "rule",
+              "input"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "run",
+                  "miss",
+                  "wait"
+                ]
+              },
+              "at": {
+                "type": "number"
+              },
+              "through": {
+                "type": "number"
+              },
+              "next": {}
+            },
+            "required": [
+              "action",
+              "through"
+            ]
+          },
+          "returns": "DueRun"
+        },
+        {
+          "export": "recurrenceFields",
+          "description": "A rule as the text fields of a form.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rule": {},
+              "defaultZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "rule",
+              "defaultZone"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "ruleFromFields",
+          "description": "The rule the fields describe, not yet checked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "time": {
+                "type": "string"
+              },
+              "zone": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              },
+              "weekday": {
+                "type": "string"
+              },
+              "day": {
+                "type": "string"
+              },
+              "every": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "recurrenceProblem names a bad rule; the other two expect a rule that passes it and may throw or answer wrongly for one that does not.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It computes; keeping `since`, waking up, running and locking stay with the caller. Zones are those the platform's Intl knows. No cron expressions and no holiday calendars.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Recurrence"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "store",
@@ -37830,7 +40249,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.responsive_layout",
-      "description": "Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it.",
+      "description": "Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, whether a reader sits beside the list, below it or replaces it, and what a click on a rail of side panels opens or closes.",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -37840,11 +40259,15 @@
           "layoutFromMedia",
           "clampSide",
           "readerPlacement",
+          "sideRoom",
+          "pickSideTab",
+          "sideTabOn",
           "DEFAULT_LAYOUT_METRICS"
         ],
         "types": [
           "LayoutMode",
-          "LayoutMetrics"
+          "LayoutMetrics",
+          "SideTabState"
         ]
       },
       "operations": [
@@ -37984,6 +40407,142 @@
               "replace"
             ]
           }
+        },
+        {
+          "export": "sideRoom",
+          "description": "The room a side column may take beside the widths already taken and the width kept for the main pane.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "area": {
+                "type": "number"
+              },
+              "taken": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "keep": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "area",
+              "keep"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "pickSideTab",
+          "description": "The rail after a click: the tab opens its panel, or closes it on a second click where panes sit side by side.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "s": {
+                "type": "object",
+                "properties": {
+                  "tab": {
+                    "type": "string"
+                  },
+                  "open": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "tab",
+                  "open"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "o": {
+                "type": "object",
+                "properties": {
+                  "wide": {
+                    "type": "boolean"
+                  },
+                  "fixed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "wide"
+                ]
+              }
+            },
+            "required": [
+              "s",
+              "id",
+              "o"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "tab": {
+                "type": "string"
+              },
+              "open": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tab",
+              "open"
+            ]
+          },
+          "returns": "SideTabState"
+        },
+        {
+          "export": "sideTabOn",
+          "description": "Whether a rail button shows as on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "s": {
+                "type": "object",
+                "properties": {
+                  "tab": {
+                    "type": "string"
+                  },
+                  "open": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "tab",
+                  "open"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "fixed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "s",
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
         }
       ],
       "failure": {
@@ -37996,6 +40555,201 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Responsive layout"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "records in the given stores; old runs and removed items are deleted"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.run_store",
+      "description": "Definitions a person keeps and the records of their runs, over keyed record stores (files, IndexedDB or memory): changes one at a time, old runs dropped, export and import that overwrites nothing.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createRunStore",
+          "createAdapterRecordStore",
+          "RUN_EXPORT_VERSION"
+        ],
+        "types": [
+          "RunStore",
+          "RunStoreOptions",
+          "RunRetention"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createRunStore",
+          "description": "The store.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "retention": {
+                "type": "object",
+                "properties": {
+                  "maxRuns": {
+                    "type": "number"
+                  },
+                  "maxAgeMs": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "The two record stores, ids, run facts, the lock and what an import takes away.",
+              "required": true,
+              "type": "RunStoreOptions"
+            }
+          ],
+          "returns": "RunStore"
+        },
+        {
+          "export": "createRunStore",
+          "method": "update",
+          "description": "Read, change and write one item with nobody else in between.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "change",
+              "description": "The new item from the current one.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createRunStore",
+          "method": "saveRun",
+          "description": "Write a run record and apply retention.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "run": {}
+            },
+            "required": [
+              "run"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "createRunStore",
+          "method": "runsOf",
+          "description": "An item's runs, newest first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "itemId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "itemId"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "createRunStore",
+          "method": "importItems",
+          "description": "Add the items of an export; a taken id gets a new one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "items": {}
+              },
+              "refused": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "added",
+              "refused"
+            ]
+          }
+        },
+        {
+          "export": "createAdapterRecordStore",
+          "description": "A keyed record store over a MemoryAdapter.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "adapter",
+              "description": "The storage.",
+              "required": true,
+              "type": "MemoryAdapter"
+            }
+          ],
+          "returns": "KeyedRecordStore"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A damaged record is reported and left as it is; update of one throws, as does a lock held too long.",
+        "statuses": [
+          "corrupt"
+        ],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Every run record is read to find one item's runs, so keep retention set. Export holds items only, never runs.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Run store"
       }
     },
     {
@@ -38201,6 +40955,346 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Sample plan"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.schedule",
+      "description": "A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "scheduleTree",
+          "projectDays",
+          "DEFAULT_CALENDAR"
+        ],
+        "types": [
+          "WorkingCalendar",
+          "ScheduleTask",
+          "ScheduleOptions",
+          "ScheduledTask",
+          "ScheduleRefusal",
+          "ScheduleResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "scheduleTree",
+          "description": "Computed dates, slack and ready tasks by id, or why there is no schedule.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "type"
+                ]
+              },
+              "today": {
+                "type": "string"
+              },
+              "projectStart": {
+                "type": "string"
+              },
+              "deadline": {
+                "type": "string"
+              },
+              "calendar": {
+                "type": "object",
+                "properties": {
+                  "workingDays": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "holidays": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "workingDays"
+                ]
+              }
+            },
+            "required": [
+              "scope",
+              "today"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links (id, kind, from, to, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "task",
+              "description": "What a task's duration, dates and status are.",
+              "required": true
+            },
+            {
+              "name": "lag",
+              "description": "The working days a dependency waits.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "ScheduleResult"
+        },
+        {
+          "export": "projectDays",
+          "description": "The project's working days by number and by date, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "projectStart": {
+                "type": "string"
+              },
+              "calendar": {
+                "type": "object",
+                "properties": {
+                  "workingDays": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "holidays": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "workingDays"
+                ]
+              }
+            },
+            "required": [
+              "projectStart"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Finish-to-start dependencies only. Whole working days. No resource levelling. The words for a refusal or a flag are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Schedule"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "run records and runner state; whatever a run does"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.scheduled_runs",
+      "description": "The runner of a run store: what is due runs once however long nobody looked, one run per item, a daily cost cap, switching off after repeated failures, pause all, approve and discard; and writes held back until a run succeeds.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createScheduledRuns",
+          "createStagedMemory",
+          "runTickLoop"
+        ],
+        "types": [
+          "ScheduledRuns",
+          "ScheduledRunsPorts",
+          "ScheduledItem",
+          "ScheduledRun",
+          "ScheduledTrigger",
+          "AdvanceContext",
+          "TickResult",
+          "RunAnswer",
+          "StagedMemory",
+          "TickLoopOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createScheduledRuns",
+          "description": "The runner over the given ports.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "Items and runs.",
+              "required": true
+            },
+            {
+              "name": "state",
+              "description": "What the runner remembers.",
+              "required": true
+            },
+            {
+              "name": "item",
+              "description": "What the runner reads of an item.",
+              "required": true
+            },
+            {
+              "name": "run",
+              "description": "What it reads of a run.",
+              "required": true
+            },
+            {
+              "name": "switched",
+              "description": "An item on or off.",
+              "required": true
+            },
+            {
+              "name": "create",
+              "description": "A new run.",
+              "required": true
+            },
+            {
+              "name": "end",
+              "description": "A run given up.",
+              "required": true
+            },
+            {
+              "name": "advance",
+              "description": "Does the run.",
+              "required": true
+            },
+            {
+              "name": "lock",
+              "description": "Between processes.",
+              "required": false
+            },
+            {
+              "name": "ended",
+              "description": "A run is over.",
+              "required": false
+            },
+            {
+              "name": "switchedOff",
+              "description": "An item was switched off.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createStagedMemory",
+          "description": "Memory whose writes count only when committed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "store": {},
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "store",
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "runTickLoop",
+          "description": "Calls a tick until aborted, never overlapping.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "tick",
+              "description": "One tick.",
+              "required": true
+            },
+            {
+              "name": "onResult",
+              "description": "Reports it.",
+              "required": true
+            },
+            {
+              "name": "onError",
+              "description": "A tick that threw.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A run that throws is recorded as failed; an item that cannot be handled is listed in errors and the others go on.",
+        "statuses": [
+          "failed",
+          "skipped",
+          "missed",
+          "stopped"
+        ],
+        "throws": []
+      },
+      "limits": "It does not wake up by itself: the host calls tick. Without a lock only one process is guarded. A day is the last 24 hours, and the cap can be passed by the call in flight. Times passed while paused are dropped.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Scheduled runs"
       }
     },
     {
@@ -42791,6 +45885,281 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.step_refs",
+      "description": "Checks the references between the steps of an ordered list: each must point at an earlier step that gives a wanted kind of output.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "stepRefProblems"
+        ],
+        "types": [
+          "StepRef",
+          "StepRefRules",
+          "StepRefCode",
+          "StepRefProblem"
+        ]
+      },
+      "operations": [
+        {
+          "export": "stepRefProblems",
+          "description": "Every broken reference, in step order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "steps"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "What a step refers to and what kind of output it gives.",
+              "required": true,
+              "type": "StepRefRules"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "stepId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "unset",
+                    "missing",
+                    "not_earlier",
+                    "wrong_kind"
+                  ]
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "stepId",
+                "name",
+                "code"
+              ]
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Broken references are returned, not thrown.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It checks only; ordering, running and the wording of a problem stay with the caller.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Step references"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "the run record in the given store; whatever the steps do"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.step_run",
+      "description": "One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "advanceStepRun",
+          "stepRunFlow",
+          "editWaitingStep",
+          "approvalCode"
+        ],
+        "types": [
+          "RunStep",
+          "StepRunPlan",
+          "StepRecord",
+          "RunStepState",
+          "WaitingStep",
+          "StepRunOutcome",
+          "StepRunPorts",
+          "AdvanceOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "advanceStepRun",
+          "description": "Starts or carries on a run until it ends or waits; calling again is safe.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {},
+              "runId": {
+                "type": "string"
+              },
+              "ports": {},
+              "options": {}
+            },
+            "required": [
+              "plan",
+              "runId",
+              "ports"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "waiting_for_approval",
+                  "done",
+                  "failed",
+                  "stopped"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "maybeSent": {},
+              "waiting": {},
+              "steps": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "state",
+              "steps"
+            ]
+          },
+          "returns": "StepRunOutcome"
+        },
+        {
+          "export": "editWaitingStep",
+          "description": "Replaces one input of the waiting step with a person's correction; the change needs its own yes. Undefined when what was shown is not what waits.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {},
+              "runId": {
+                "type": "string"
+              },
+              "store": {},
+              "shown": {},
+              "change": {}
+            },
+            "required": [
+              "plan",
+              "runId",
+              "store",
+              "shown",
+              "change"
+            ]
+          },
+          "code": [],
+          "returns": "WaitingStep"
+        },
+        {
+          "export": "stepRunFlow",
+          "description": "The FlowSpec a plan runs as.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {},
+              "approvalSeconds": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "plan"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "approvalCode",
+          "description": "A short code of a waiting step, for a typed yes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "waiting": {}
+            },
+            "required": [
+              "waiting"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "A failed, stopped or interrupted run is returned with a reason; maybeSent says an action may have happened.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The yes it asks for covers the revision, targets, parameters and content shown. A crash between processes needs the claim port for a lock. The store holds whole step outputs until the caller deletes them; a deleted run id starts again, so keep ended records.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Step run"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.store_capture_port",
       "description": "The capture port backed by a record store: each text's comments and corrections live in its own record, the active text and held changes in the settings; loading gathers every record; saving writes only the texts the message changed, each in its own turn.",
       "kind": "code",
@@ -45510,6 +48879,160 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Text update order"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.timeline_layout",
+      "description": "Where the bars, dependency arrows, date marks and today and deadline lines of a timeline go, on an axis of working days, and what dragging a bar asks for.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "timelineLayout",
+          "timelineDrag",
+          "TIMELINE_DAY_WIDTH"
+        ],
+        "types": [
+          "TimelineZoom",
+          "TimelineLink",
+          "TimelineInput",
+          "TimelineBar",
+          "TimelineArrow",
+          "TimelineTick",
+          "TimelineLayout"
+        ]
+      },
+      "operations": [
+        {
+          "export": "timelineLayout",
+          "description": "Positions of bars, arrows, marks and lines for the rows that show.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "zoom": {
+                "type": "string"
+              },
+              "rowHeight": {
+                "type": "number"
+              },
+              "today": {
+                "type": "string"
+              },
+              "deadline": {
+                "type": "string"
+              },
+              "calendar": {
+                "type": "object",
+                "properties": {
+                  "projectStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "projectStart"
+                ]
+              }
+            },
+            "required": [
+              "rows",
+              "zoom",
+              "rowHeight"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links (id, kind, from, to, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "tasks",
+              "description": "The schedule's tasks by id.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TimelineLayout"
+        },
+        {
+          "export": "timelineDrag",
+          "description": "The new start day or duration a drag asks for, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "object",
+                "properties": {
+                  "startDay": {
+                    "type": "number"
+                  },
+                  "duration": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "startDay",
+                  "duration"
+                ]
+              },
+              "mode": {
+                "type": "string"
+              },
+              "dx": {
+                "type": "number"
+              },
+              "dayWidth": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "task",
+              "mode",
+              "dx",
+              "dayWidth"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a row without dates has no bar.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The axis counts working days, so days off are not drawn. Drawing, pointer handling and the words are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Timeline layout"
       }
     },
     {
@@ -48391,8 +51914,215 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.tree_exchange",
+      "description": "A tree of items in and out of text files: a nested Markdown list with key and value lines read and written (refused with the line), CSV written with formula cells made harmless, JSON read with the line of what is wrong, parents from depths, and ids for imported items that collide with none.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "readMarkdownList",
+          "writeMarkdownList",
+          "treeFromDepths",
+          "freshIds",
+          "writeCsv",
+          "readJsonText"
+        ],
+        "types": [
+          "ListField",
+          "ListEntry",
+          "MarkdownList",
+          "MarkdownListKeys",
+          "MarkdownListRefusal",
+          "MarkdownListRead",
+          "JsonTextRead"
+        ]
+      },
+      "operations": [
+        {
+          "export": "readMarkdownList",
+          "description": "The heading, header lines and items of a nested list, or the line that cannot be read.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "keys",
+              "description": "The keys allowed above and under items, and the key other lines are kept under.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "MarkdownListRead"
+        },
+        {
+          "export": "writeMarkdownList",
+          "description": "The list as Markdown that reads back to the same list.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The heading, header fields and entries.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "treeFromDepths",
+          "description": "The parent and order of each item from the depths of a list.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "depths": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "depths",
+              "ids"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "freshIds",
+          "description": "An id for every imported id: itself when free, else a new one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "wanted": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "taken": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "wanted",
+              "taken"
+            ]
+          },
+          "code": [
+            {
+              "name": "next",
+              "description": "A new id, given the ids in use.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "writeCsv",
+          "description": "Columns and rows as CSV, safe to open in a spreadsheet.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {}
+                }
+              }
+            },
+            "required": [
+              "columns",
+              "rows"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "readJsonText",
+          "description": "The value of a JSON text, or the line where it stops being JSON.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "JsonTextRead"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Reads lists, not headings (see markdown_outline). The text read is outside data, returned only as strings; the app checks the values. CSV is written, not read.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tree exchange"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.turn_context",
-      "description": "Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines.",
+      "description": "Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app's context sources for a turn are joined into one.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -48400,7 +52130,17 @@
         "exports": [
           "contextBlock",
           "clipWithNote",
-          "bulletLines"
+          "bulletLines",
+          "renderOutline",
+          "joinContextSources",
+          "clipLine",
+          "createTextBudget"
+        ],
+        "types": [
+          "OutlineRules",
+          "TextBudget",
+          "TurnContextSource",
+          "TurnContextRequest"
         ]
       },
       "operations": [
@@ -48473,6 +52213,92 @@
           "output": {
             "type": "string"
           }
+        },
+        {
+          "export": "renderOutline",
+          "description": "Records as an indented outline within a budget, wrapped as outside content, with a line that counts what did not fit.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "The line of an item, its children, the budget and the note.",
+              "required": true,
+              "type": "OutlineRules"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "clipLine",
+          "description": "Typed text as one line of at most a length.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "max"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createTextBudget",
+          "description": "A character budget for text taken in order of importance, with room held for what must get in.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "budgetChars": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "budgetChars"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "TextBudget"
+        },
+        {
+          "export": "joinContextSources",
+          "description": "Several context sources as one; a failing one adds nothing.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "sources",
+              "description": "The app's sources, a list.",
+              "required": true,
+              "type": "TurnContextSource"
+            }
+          ],
+          "output": {},
+          "returns": "TurnContextSource"
         }
       ],
       "failure": {
@@ -50724,6 +54550,170 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.unattended_allowance",
+      "description": "A standing yes for named targets that holds only at the revision it was given for.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "grantAllowance",
+          "allowedTargets",
+          "allAllowed",
+          "carryAllowance",
+          "lastMomentRefusal"
+        ],
+        "types": [
+          "Allowance",
+          "ActRefusal",
+          "LastCheck"
+        ]
+      },
+      "operations": [
+        {
+          "export": "grantAllowance",
+          "description": "An allowance for these targets at this revision.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "targets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "revision": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "targets",
+              "revision"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "allowedTargets",
+          "description": "Who may be acted on without asking.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "allowance": {},
+              "revision": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "revision"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "allAllowed",
+          "description": "True when there are targets and every one is named.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "allowance": {},
+              "revision": {
+                "type": "number"
+              },
+              "targets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "revision",
+              "targets"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "carryAllowance",
+          "description": "Moves a holding allowance to the next revision.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "allowance": {},
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "lastMomentRefusal",
+          "description": "Why not to act now, asked just before an act that cannot be taken back.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "held",
+              "description": "Whether the run is still ours.",
+              "required": true
+            },
+            {
+              "name": "current",
+              "description": "The revision and who is allowed, read now.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Anything not named, or a different revision, is not allowed.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Granting and withdrawing are the person's own actions and the host's to offer; storing it is the host's. Targets are compared exactly.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Unattended allowance"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.undo_requests",
       "description": "Reads what an undo asks before anything is undone. `/undo-action` with no id lists the revertible effects, with an id stages a revert of that one through the ordinary approval. Before undoing the last turn, an empty transcript has nothing to undo, and a transcript whose last message is not the assistant's is a turn still waiting for approval.",
       "kind": "code",
@@ -52856,6 +56846,363 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.work_tree",
+      "description": "An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "treeChildren",
+          "treeAncestors",
+          "treeSubtree",
+          "flattenTree",
+          "numberTree",
+          "treeProblems",
+          "addTreeItem",
+          "moveTreeItem",
+          "indentTreeItem",
+          "outdentTreeItem",
+          "removeTreeItem",
+          "rollUpTree"
+        ],
+        "types": [
+          "TreeItem",
+          "TreeRefusal",
+          "TreeResult",
+          "TreePlace",
+          "TreeProblem"
+        ]
+      },
+      "operations": [
+        {
+          "export": "treeChildren",
+          "description": "The children of an item in order, or the top-level items.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "parentId": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "treeAncestors",
+          "description": "The ids above an item, its parent first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "treeSubtree",
+          "description": "An item and everything below it, in reading order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "flattenTree",
+          "description": "Every item in reading order with its depth.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "numberTree",
+          "description": "The outline number of every item.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "treeProblems",
+          "description": "Repeated ids, missing parents and circles; empty for a tree.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "TreeProblem"
+        },
+        {
+          "export": "addTreeItem",
+          "description": "The list with a new item at a place, or a refusal.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "place": {
+                "type": "object",
+                "properties": {
+                  "parentId": {
+                    "type": "string"
+                  },
+                  "index": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "item",
+              "description": "The new item.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreeResult"
+        },
+        {
+          "export": "moveTreeItem",
+          "description": "The list with an item and its subtree moved, or a refusal.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "place": {
+                "type": "object",
+                "properties": {
+                  "parentId": {
+                    "type": "string"
+                  },
+                  "index": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "place"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreeResult"
+        },
+        {
+          "export": "indentTreeItem",
+          "description": "The item under its previous sibling, or a refusal.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreeResult"
+        },
+        {
+          "export": "outdentTreeItem",
+          "description": "The item after its parent, or a refusal.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreeResult"
+        },
+        {
+          "export": "removeTreeItem",
+          "description": "The list without an item and its subtree, with the removed ids.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "rollUpTree",
+          "description": "A value for every item: a leaf's own, a parent's combined from its children's.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "leaf",
+              "description": "The value of a leaf.",
+              "required": true
+            },
+            {
+              "name": "combine",
+              "description": "A parent's value from its children's values.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The words for a refusal are the app's. The operations assume a tree; treeProblems checks a stored or imported list.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Work tree"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "backend",
@@ -53312,7 +57659,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.write_connection",
-      "description": "What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model's last error and the wiping of all of it. Also the sentence a chat turn says when it did not finish: the model's own error, else the turn's reason, else that none was given, then the hint for the backend.",
+      "description": "What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model's last error and the wiping of all of it. Any app with such a connection can use it: its spend totals can have keys of their own, and calls can be counted by type. Also the sentence a chat turn says when it did not finish: the model's own error, else the turn's reason, else that none was given, then the hint for the backend.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -53383,8 +57730,13 @@
             },
             {
               "name": "keys",
-              "description": "The setting keys of the chat model, the automatic-checks model and the token.",
+              "description": "The setting keys of the chat model, the automatic-checks model, the token (only when kept) and, optionally, the spend totals.",
               "required": true
+            },
+            {
+              "name": "callTypes",
+              "description": "Counts calls under their type: classify for a call that carries no name, cachedTypes.",
+              "required": false
             },
             {
               "name": "loadPermissions",

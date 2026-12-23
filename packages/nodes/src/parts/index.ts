@@ -21,6 +21,7 @@ import { plansParts } from './plans'
 import { runningParts } from './running'
 import { screenParts } from './screen'
 import { toolParts } from './tools'
+import { treeParts } from './trees'
 import { turnParts } from './turn'
 import { updateParts } from './updates'
 import type { PartDescription, PartsManifest } from './types'
@@ -31,6 +32,6 @@ import { writeParts } from './write'
 export type * from './types'
 
 /** Ordered by id. */
-export const parts: PartDescription[] = [...assemblyParts, ...modelParts, ...changeParts, ...chatParts, ...cliParts, ...commandParts, ...featureParts, ...filesParts, ...gateParts, ...harnessParts, ...goalParts, ...judgeParts, ...keyedParts, ...formatParts, ...runningParts, ...webParts, ...nodePortParts, ...plansParts, ...mailParts, ...memoryParts, ...screenParts, ...toolParts, ...turnParts, ...updateParts, ...viewParts, ...writeParts].sort((a, b) => (a.id < b.id ? -1 : 1))
+export const parts: PartDescription[] = [...assemblyParts, ...modelParts, ...changeParts, ...chatParts, ...cliParts, ...commandParts, ...featureParts, ...filesParts, ...gateParts, ...harnessParts, ...goalParts, ...judgeParts, ...keyedParts, ...formatParts, ...runningParts, ...webParts, ...nodePortParts, ...plansParts, ...mailParts, ...memoryParts, ...screenParts, ...toolParts, ...treeParts, ...turnParts, ...updateParts, ...viewParts, ...writeParts].sort((a, b) => (a.id < b.id ? -1 : 1))
 
 export const buildPartsManifest = (): PartsManifest => ({ manifestVersion: 1, parts })

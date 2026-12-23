@@ -1,0 +1,91 @@
+// What a screen says about each step of a routine, and which earlier steps a step can be pointed at. Pure, so every surface
+// says the same about what asks first and what leaves the device (plans/aielia_routines_plan.html, section 7).
+import { allAllowed, grantAllowance } from '@buildaharness/runtime'
+import { gives } from './checks.js'
+import { unattendedRecipients } from './model.js'
+import type { Routine, RoutineStep, RoutineStepType } from './model.js'
+
+export const ROUTINE_STEP_LABELS: Record<RoutineStepType, string> = {
+  fetch_page: 'Fetch a page',
+  changed_since_last: 'Changed since last run?',
+  web_search: 'Search the web',
+  read_mail: 'Read mail',
+  ask_model: 'Ask the model',
+  write_email: 'Draft an email',
+  send_email: 'Send an email',
+  notify: 'Notify me',
+  save_note: 'Save a note',
+}
+
+export interface StepRefChoice {
+  id: string
+  /** "2. Changed since last run?" */
+  label: string
+}
+
+export interface StepCard {
+  id: string
+  type: RoutineStepType
+  /** Position from 1. */
+  number: number
+  title: string
+  /** The step's own values in one line; empty when nothing is filled in. */
+  detail: string
+  /** "only if step 2 says yes"; absent without a condition. */
+  condition?: string
+  asksFirst: boolean
+  /** What leaves the device when it runs; absent when nothing does. */
+  leaves?: string
+  /** The earlier steps this one can name, by what they give. */
+  choices: { yesNo: StepRefChoice[]; text: StepRefChoice[]; draft: StepRefChoice[]; output: StepRefChoice[] }
+}
+
+const sorted = (routine: Routine): RoutineStep[] => [...routine.steps].sort((a, b) => a.order - b.order)
+const titleOf = (step: RoutineStep): string => step.title.trim() || ROUTINE_STEP_LABELS[step.type]
+
+function detail(step: RoutineStep): string {
+  switch (step.type) {
+    case 'fetch_page': return step.url
+    case 'web_search': return step.query
+    case 'read_mail': return [step.folder, step.from && `from ${step.from}`, step.sinceHours && `last ${step.sinceHours} hours`].filter(Boolean).join(', ')
+    case 'ask_model': return step.instructions && `${step.task}: ${step.instructions}`
+    case 'write_email': return step.instructions
+    case 'send_email': return step.to.length ? `to ${step.to.join(', ')}` : ''
+    case 'notify': return step.message
+    case 'save_note': return step.noteTitle
+    case 'changed_since_last': return ''
+  }
+}
+
+function leaves(step: RoutineStep): string | undefined {
+  switch (step.type) {
+    case 'fetch_page': return 'The address is requested from the web.'
+    case 'web_search': return 'The query goes to the search service.'
+    case 'ask_model':
+    case 'write_email': return 'The instructions and the chosen outputs go to the model provider.'
+    case 'send_email': return 'The draft goes to the recipients.'
+    default: return undefined
+  }
+}
+
+export function routineStepCards(routine: Routine): StepCard[] {
+  const steps = sorted(routine)
+  const allowed = grantAllowance(unattendedRecipients(routine), routine.revision)
+  return steps.map((step, i) => {
+    const earlier = steps.slice(0, i).map((s, n) => ({ kind: gives(s), id: s.id, label: `${n + 1}. ${titleOf(s)}` }))
+    const of = (...kinds: string[]): StepRefChoice[] => earlier.filter((e) => e.kind && kinds.includes(e.kind)).map(({ id, label }) => ({ id, label }))
+    const at = step.onlyIf === undefined ? -1 : steps.findIndex((s) => s.id === step.onlyIf)
+    const out = leaves(step)
+    return {
+      id: step.id,
+      type: step.type,
+      number: i + 1,
+      title: titleOf(step),
+      detail: detail(step) ?? '',
+      ...(step.onlyIf !== undefined && { condition: at < 0 ? 'only if a step that is gone says yes' : `only if step ${at + 1} says yes` }),
+      asksFirst: step.type === 'send_email' && !allAllowed(allowed, routine.revision, step.to),
+      ...(out && { leaves: out }),
+      choices: { yesNo: of('yes_no'), text: of('text'), draft: of('draft'), output: of('text', 'yes_no', 'draft') },
+    }
+  })
+}

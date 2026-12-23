@@ -125,6 +125,7 @@ import { BrowserConfigStore } from './browser-config-store'
 import { seedChatFromWrite } from './shared-settings'
 import { AppSwitcher } from './components/AppSwitcher'
 import { appSwitchHandler, availableApps } from './app-switch'
+import { NEW_APP_SCREENS } from './app-screens'
 import { TauriConfigStore } from './tauri-config-store'
 import { envOverridesFromImportMetaEnv, llmBackendFromEnvValue, splitBuildDefaults } from './browser-config'
 import { applyBrowserLayerSettings } from './layer-env'
@@ -334,7 +335,7 @@ export function App(): React.JSX.Element {
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   // Settings saved while a turn runs wait here and are applied the moment it ends (rebuilding the assistant mid-turn would pull it out from under the turn).
   const queuedSettingsRef = useRef<Partial<AssistantConfig> | null>(null)
-  const [view, setView] = useState<'chat' | 'settings' | 'search' | 'goals' | 'memory' | 'write' | 'email'>('chat')
+  const [view, setView] = useState<'chat' | 'settings' | 'search' | 'goals' | 'memory' | 'write' | 'email' | 'plan' | 'routines'>('chat')
   // First-launch setup wizard: true once the config load finds nothing configured (no persisted
   // backend/key and nothing pinned by a build-time var, so hosted/self-hosted builds skip it).
   const [needsSetup, setNeedsSetup] = useState(false)
@@ -344,6 +345,16 @@ export function App(): React.JSX.Element {
   const envOverridesRef = useRef<Partial<AssistantConfig>>(envOverrides)
   const initialResolved = resolveConfig(envDefaults, envOverrides)
   const [config, setConfig] = useState<AssistantConfig>(initialResolved.config)
+  useEffect(() => {
+    if (!isTauri()) return
+    let stop: (() => void) | undefined
+    let gone = false
+    import('./routines/background')
+      .then((m) => m.startDesktopRoutinesBackground(config))
+      .then((s) => { if (gone) s(); else stop = s })
+      .catch((error) => console.error('routines:', error))
+    return () => { gone = true; stop?.() }
+  }, [config])
   const [overriddenKeys, setOverriddenKeys] = useState<ReadonlySet<keyof AssistantConfig>>(initialResolved.overriddenKeys)
   // Phase 8 of plans/hierarchical_goal_tree_and_steering_plan.html — now derived from the same
   // resolved AssistantConfig every other flag reads (env override > persisted > default), so
@@ -909,11 +920,16 @@ export function App(): React.JSX.Element {
   }
 
   if (view === 'write') {
-    return <Suspense fallback={<p>Opening Write…</p>}><WriteHost config={config} onClose={() => setView('chat')} onSwitch={() => setView('email')} /></Suspense>
+    return <Suspense fallback={<p>Opening Write…</p>}><WriteHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
   }
 
   if (view === 'email') {
     return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
+  }
+
+  if (view === 'plan' || view === 'routines') {
+    const Screen = NEW_APP_SCREENS[view]
+    if (Screen) return <Suspense fallback={<p>Opening…</p>}><Screen config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
   }
 
   if (view === 'memory') {
@@ -949,8 +965,8 @@ export function App(): React.JSX.Element {
     )
   }
 
-  // The drop-down after "Aielia": on the desktop it opens Write or Email inside the app, on the hosted pages it goes to /write/ or /email/.
-  const appSwitch = appSwitchHandler('chat', { desktop: (target) => setView(target === 'email' ? 'email' : 'write') })
+  // The drop-down after "Aielia": on the desktop it opens the other screen inside the app, on the hosted pages it goes to that screen's page.
+  const appSwitch = appSwitchHandler('chat', { desktop: (target) => setView(target) })
 
   return (
     <div className="app">

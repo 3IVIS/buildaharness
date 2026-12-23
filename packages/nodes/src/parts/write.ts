@@ -7,6 +7,9 @@ const found = obj({ found: bool, start: num, end: num, how: oneOf('exact', 'tole
 const span = obj({ start: num, end: num, quote: str }, ['start', 'end', 'quote'])
 const proposal = obj({ id: str, span, replacement: str, state: oneOf('pending', 'accepted', 'rejected', 'edited_accepted', 'stale') }, ['id', 'span', 'replacement', 'state'])
 
+const depScope = obj({ kind: str, type: str }, ['kind', 'type'])
+const depCode = [code('items', 'The tree items (id, parentId, order).'), code('links', 'The links.')]
+
 export const writeParts = [
   part({
     id: 'parts.text_anchor',
@@ -420,14 +423,18 @@ export const writeParts = [
   }),
   part({
     id: 'parts.turn_context',
-    description: 'Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines.',
+    description: 'Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app\'s context sources for a turn are joined into one.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['contextBlock', 'clipWithNote', 'bulletLines'] },
+    implementation: { import: RUNTIME, exports: ['contextBlock', 'clipWithNote', 'bulletLines', 'renderOutline', 'joinContextSources', 'clipLine', 'createTextBudget'], types: ['OutlineRules', 'TextBudget', 'TurnContextSource', 'TurnContextRequest'] },
     operations: [
       { export: 'contextBlock', description: 'One block, or nothing without a body.', input: obj({ note: str, body: str }, ['note']), code: [], output: str },
       { export: 'clipWithNote', description: 'A text cut to a length with a line that says the rest is not shown.', input: obj({ text: str, max: num, note: str }, ['text', 'max']), code: [], output: str },
       { export: 'bulletLines', description: 'A list as bullet lines, or nothing when empty.', input: obj({ items: list(str) }, ['items']), code: [], output: str },
+      { export: 'renderOutline', description: 'Records as an indented outline within a budget, wrapped as outside content, with a line that counts what did not fit.', input: obj({ items: list(anything) }, ['items']), code: [code('rules', 'The line of an item, its children, the budget and the note.', 'OutlineRules')], output: str },
+      { export: 'clipLine', description: 'Typed text as one line of at most a length.', input: obj({ text: str, max: num }, ['text', 'max']), code: [], output: str },
+      { export: 'createTextBudget', description: 'A character budget for text taken in order of importance, with room held for what must get in.', input: obj({ budgetChars: num }, ['budgetChars']), code: [], output: anything, returns: 'TextBudget' },
+      { export: 'joinContextSources', description: 'Several context sources as one; a failing one adds nothing.', input: obj({}, []), code: [code('sources', 'The app\'s sources, a list.', 'TurnContextSource')], output: anything, returns: 'TurnContextSource' },
     ],
     approval: 'none',
     failure: never('Pure.'),
@@ -452,10 +459,10 @@ export const writeParts = [
   }),
   part({
     id: 'parts.ask_and_apply',
-    description: 'Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app\'s answer type and result type: the prompt, the schema, the shape check and the step that writes are the app\'s; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call.',
+    description: 'Asks a model one structured question, checks the shape of the answer, then applies it or returns a failed result. Generic over the app\'s answer type and result type: the prompt, the schema, the shape check and the step that writes are the app\'s; the call (counted under its own call type), the tolerant JSON reading and the failure handling are shared. A failed call, a reply with no JSON and an answer of the wrong shape all give the failed result with a reason; nothing is thrown by the call. askForChanges asks for typed operations instead: an operation batch checks them, a refusal is sent back to the model once, then they are previewed or applied all or none, with a result line made from the applied operations; questions the model has are returned first, for the caller to stage.',
     kind: 'model',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['askAndApply', 'askChecked', 'ANSWER_UNREADABLE'], types: ['AskAndApply', 'AskAndApplyQuestion', 'AskChecked'] },
+    implementation: { import: RUNTIME, exports: ['askAndApply', 'askChecked', 'askForChanges', 'applyProposal', 'ANSWER_UNREADABLE', 'DEFAULT_RETRY_INSTRUCTION'], types: ['AskAndApply', 'AskAndApplyQuestion', 'AskChecked', 'AskForChanges', 'ChangeProposal', 'AppliedChange', 'ChangeAnswer', 'AskForChangesResult'] },
     operations: [
       {
         export: 'askAndApply',
@@ -472,11 +479,28 @@ export const writeParts = [
         output: anything,
       },
       { export: 'askChecked', description: 'The first two steps alone: the checked answer or the reason, for a step that asks several times and applies once.', input: obj({ callType: str, system: str, input: anything, schema: obj() }, ['callType', 'system', 'input', 'schema']), code: [code('read', 'The shape check.'), optional('client', 'The model client.', 'ILLMClient')], output: anything, returns: 'AskChecked' },
+      {
+        export: 'askForChanges',
+        description: 'Ask for operations, check them with the batch, send the reasons back once, then propose or apply them.',
+        input: obj({ callType: str, system: str, input: anything, schema: obj(), mode: oneOf('apply', 'propose'), label: str, confirmed: bool, retryInstruction: str }, ['callType', 'system', 'input', 'schema', 'mode', 'label']),
+        code: [
+          code('read', 'The shape check.'),
+          code('operations', 'The operations of an answer.'),
+          code('describe', 'The result line for the applied operations.'),
+          optional('questions', 'The questions of an answer; any means nothing is changed.'),
+          code('batch', 'Previews and applies (parts.operation_batch).', 'OperationBatch'),
+          optional('client', 'The model client.', 'ILLMClient'),
+          optional('signal', 'Aborting throws, and nothing is changed.'),
+        ],
+        output: obj({ status: oneOf('questions', 'proposed', 'applied', 'needs_confirmation', 'nothing', 'stale', 'over_ceiling', 'rejected', 'failed') }, ['status']),
+        returns: 'AskForChangesResult',
+      },
+      { export: 'applyProposal', description: 'Apply a proposed change the person accepted.', input: obj({ label: str, confirmed: bool }, ['label']), code: [code('batch', 'The batches.', 'OperationBatch'), code('proposal', 'What was proposed.', 'ChangeProposal'), code('describe', 'The result line.')], output: obj({ status: str }, ['status']), returns: 'AppliedChange' },
     ],
     ports: [port('client', 'ILLMClient', 'The model.', { nodePort: 'model' })],
-    modelCalls: '1',
+    modelCalls: '1 (askForChanges: up to 2)',
     failure: reports('A failed call, a reply with no JSON or an answer of the wrong shape is the app\'s failed result with a reason; the call never throws.', ['failed']),
-    limits: 'What is written stays the app\'s `apply`: it is bound to the app\'s own types. The prompt and the shape check are the app\'s.',
+    limits: 'What is written stays the app\'s `apply`: it is bound to the app\'s own types. The prompt and the shape check are the app\'s. askForChanges writes only through the batch; the reasons and the previous answer it sends back to the model may hold outside text from the items.',
     docs: note('Ask and apply'),
   }),
   part({
@@ -762,16 +786,22 @@ export const writeParts = [
   }),
   part({
     id: 'parts.link_graph',
-    description: "Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built.",
+    description: "Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now.",
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['clampConfidence', 'nextLinkId', 'wouldCycle', 'drawLink', 'proposedLink'], types: ['GraphLinkEnd', 'GraphLink', 'DrawMessages', 'DrawResult'] },
+    implementation: { import: RUNTIME, exports: ['clampConfidence', 'nextLinkId', 'wouldCycle', 'drawLink', 'proposedLink', 'leafDependencies', 'checkDependency', 'dependencyProblem', 'dependencyPredecessors', 'dependencySuccessors', 'readyItems'], types: ['GraphLinkEnd', 'GraphLink', 'DrawMessages', 'DrawResult', 'DependencyScope', 'LeafDependency', 'DependencyRefusal', 'DependencyCheck', 'ReadyRules'] },
     operations: [
       { export: 'clampConfidence', description: 'A confidence between 0 and 1, or nothing.', input: obj(), code: [code('value', 'The model\'s value.')], output: anything },
       { export: 'nextLinkId', description: 'The next free link id.', input: obj({ prefix: str }), code: [code('links', 'The links.')], output: str },
       { export: 'wouldCycle', description: 'Whether the link would close a circle.', input: obj({ kind: str, type: str, from: str, to: str }, ['kind', 'type', 'from', 'to']), code: [code('links', 'The links.')], output: bool },
       { export: 'drawLink', description: 'The links with the drawn link, or the reason it was refused.', input: obj({ from: str, to: str, kind: str, type: str, now: str }, ['from', 'to', 'kind', 'type', 'now']), code: [code('links', 'The links.'), code('rules', 'exists, acyclic, messages and make.')], output: anything, returns: 'DrawResult' },
       { export: 'proposedLink', description: 'A link a model proposed.', input: obj(), code: [code('links', 'The links.'), code('input', 'The ends, kind, confidence, reason and make.')], output: anything },
+      { export: 'leafDependencies', description: 'The dependencies between leaves, each with its link.', input: obj({ scope: depScope }, ['scope']), code: depCode, output: anything, returns: 'LeafDependency' },
+      { export: 'checkDependency', description: 'Whether one item may be made to come before another, or why not.', input: obj({ scope: depScope, from: str, to: str }, ['scope', 'from', 'to']), code: depCode, output: anything, returns: 'DependencyCheck' },
+      { export: 'dependencyProblem', description: 'The first link to an item above or below, or circle, in a tree and its links; nothing when there is none.', input: obj({ scope: depScope }, ['scope']), code: depCode, output: anything, returns: 'DependencyRefusal' },
+      { export: 'dependencyPredecessors', description: 'The leaves directly before an item.', input: obj({ scope: depScope, id: str }, ['scope', 'id']), code: depCode, output: anything },
+      { export: 'dependencySuccessors', description: 'The leaves directly after an item.', input: obj({ scope: depScope, id: str }, ['scope', 'id']), code: depCode, output: anything },
+      { export: 'readyItems', description: 'The leaves that can be started now.', input: obj({ scope: depScope }, ['scope']), code: [...depCode, code('rules', 'finished and eligible.')], output: anything },
     ],
     approval: 'none',
     failure: never('Pure: a refusal is a result.'),
@@ -815,20 +845,28 @@ export const writeParts = [
   }),
   part({
     id: 'parts.issue_batches',
-    description: "What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed).",
+    description: "What needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, shorten a label, and pick the next claims to check (factual ones no check backs yet in text order up to a limit; named ones even when backed). Findings: what code checks and a model review say about an item, with a severity, a reason, optional operations that would fix it and a remembered dismissal.",
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['clipItemLabel', 'issueCount', 'spanTouches', 'renderIssueLines', 'pickCheckTargets'], types: ['IssueItemLike', 'IssueBatchLike'] },
+    implementation: { import: RUNTIME, exports: ['clipItemLabel', 'issueCount', 'spanTouches', 'renderIssueLines', 'pickCheckTargets', 'findingKey', 'sortFindings', 'readFindings', 'gatherFindings', 'createFindingDismissals', 'findingBatches'], types: ['IssueItemLike', 'IssueBatchLike', 'Finding', 'FindingReadRules', 'DismissalStore'] },
     operations: [
       { export: 'clipItemLabel', description: 'A label cut with an ellipsis.', input: obj({ text: str, max: num }, ['text']), code: [], output: str },
       { export: 'issueCount', description: 'The items in all batches.', input: obj(), code: [code('batches', 'The batches.')], output: num },
       { export: 'spanTouches', description: 'Whether the span touches the range.', input: obj(), code: [code('range', 'The range.'), code('span', 'The span.')], output: bool },
       { export: 'renderIssueLines', description: 'The batches as plain lines.', input: obj({ choiceLabel: str, perGroup: num }, ['choiceLabel']), code: [code('batches', 'The batches.')], output: str },
       { export: 'pickCheckTargets', description: 'The ids to check and how many were left over.', input: obj({ limit: num }, ['limit']), code: [code('claims', 'The claims.'), optional('claimIds', 'Named claims.'), code('backed', 'Whether a check backs the claim.')], output: anything },
+      { export: 'findingKey', description: 'What a dismissal of a finding remembers.', input: obj({ itemId: str, kind: str, about: str, basis: str }, ['itemId', 'kind']), code: [], output: str },
+      { export: 'sortFindings', description: 'Findings, most severe first.', input: obj(), code: [code('findings', 'The findings.'), code('severities', 'The severities, most severe first.')], output: list(anything) },
+      { export: 'readFindings', description: "A model review's parsed reply as findings, or nothing when it is not usable.", input: obj(), code: [code('parsed', 'The parsed reply.'), code('rules', 'The known items, kinds and severities, and how to read an operation.', 'FindingReadRules')], output: list(anything) },
+      { export: 'gatherFindings', description: "The code checks' and the review's findings together, saying whether the review failed.", input: obj(), code: [code('code', 'The findings of the code checks.'), optional('review', 'The model review; null or a throw means it failed.'), code('severities', 'The severities, most severe first.')], output: obj({ findings: list(anything), reviewFailed: bool }, ['findings', 'reviewFailed']) },
+      { export: 'createFindingDismissals', description: 'Dismiss, restore, and split findings into open and dismissed.', input: obj(), code: [code('store', 'Reads and writes the dismissed keys.', 'DismissalStore')], output: anything },
+      { export: 'findingBatches', description: 'Findings as issue batches, one per severity.', input: obj(), code: [code('findings', 'The findings.'), code('words', 'The severities, the titles and the labels.')], output: list(anything) },
     ],
+    ports: [port('store', 'DismissalStore', 'Where dismissed keys are kept.')],
     approval: 'none',
-    failure: never('Pure: a refusal is a result.'),
-    limits: "Which item belongs to which batch is the app's.",
+    failure: reports('A failed review and an unreadable dismissal store are results; a dismissal that cannot be saved throws.', [], ['Error']),
+    effects: effects('reversible', ['the dismissed finding keys']),
+    limits: "Which item belongs to which batch, what the checks and severities are and what an operation is are the app's. Dismissed keys are never pruned.",
     docs: note('Issue batches'),
   }),
   part({
@@ -851,8 +889,9 @@ export const writeParts = [
     description: "One turn of chat-held state: what a message adds (comments, decisions, corrections) is read by the app's own step and stored per text; a message that cannot be placed is held until the person says which text; the system prompt gets the record, the text (clipped, wrapped as outside content when asked), the ideas, the style, the sources and what is still open, in a fixed order. A failure of any kind gives the not-captured note, so an assistant cannot claim something was saved that was not. Also a port backed by a key-value memory.",
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['captureAndStore', 'recordMessage', 'buildCaptureContext', 'createMemoryCapturePort'], types: ['CapturePort', 'CaptureTurnStatus', 'CaptureOutcome', 'CaptureSteps', 'CaptureWords', 'CapturedMessage', 'KeyValueMemory'] },
+    implementation: { import: RUNTIME, exports: ['captureAndStore', 'recordMessage', 'buildCaptureContext', 'createMemoryCapturePort', 'captureContextSource'], types: ['CapturePort', 'CaptureTurnStatus', 'CaptureOutcome', 'CaptureSteps', 'CaptureWords', 'CapturedMessage', 'KeyValueMemory'] },
     operations: [
+      { export: 'captureContextSource', description: 'The turn context of a port, its words and its steps, as one source.', input: obj({}, []), code: [code('rule', 'The port, the notes and the steps for the turn\'s model.')], output: anything, returns: 'TurnContextSource' },
       { export: 'captureAndStore', description: 'The state, active text and note after storing what the message adds.', input: obj({ message: str, now: str }, ['message']), code: [code('port', 'The host port.', 'CapturePort'), code('steps', 'The app\'s steps.', 'CaptureSteps'), code('words', 'The notes.', 'CaptureWords')], output: anything, returns: 'CapturedMessage' },
       { export: 'recordMessage', description: 'Only the recording half; never throws.', input: obj({ message: str, now: str }, ['message']), code: [code('port', 'The host port.', 'CapturePort'), code('steps', 'The app\'s steps.', 'CaptureSteps'), code('words', 'The notes.', 'CaptureWords')], output: anything },
       { export: 'buildCaptureContext', description: 'The text to append to the system prompt; never throws.', input: obj({ message: str, now: str }, ['message']), code: [code('port', 'The host port.', 'CapturePort'), code('steps', 'The app\'s steps.', 'CaptureSteps'), code('words', 'The notes.', 'CaptureWords')], output: str },

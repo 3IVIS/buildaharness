@@ -1,0 +1,117 @@
+import { useState } from 'react'
+import { applyWorkplanOperations, type PlanProposal, type PlanRecordList, type PlanRecordOp, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
+import { EditableText } from '../shared-ui/EditableText'
+import { IconButton } from '../shared-ui/icons'
+
+/** One operation in words. Names come from the plan before and after, so an added task can be named too. */
+function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): string {
+  const name = (id: string): string => `"${(after.tasks.find((t) => t.id === id) ?? before.tasks.find((t) => t.id === id))?.title ?? id}"`
+  const fields = (skip: string[]): string => Object.entries(op).filter(([k]) => !skip.includes(k)).map(([k, v]) => `${k}: ${v === null ? 'cleared' : Array.isArray(v) ? v.join(', ') : String(v)}`).join('; ')
+  switch (op.op) {
+    case 'add_task': return `Add task "${op.title}"${op.parentId ? ` under ${name(op.parentId)}` : ''}`
+    case 'update_task': return `Change ${name(op.id)} (${fields(['op', 'id'])})`
+    case 'move_task': return `Move ${name(op.id)}${op.parentId ? ` under ${name(op.parentId)}` : ''}`
+    case 'remove_task': return `Remove ${name(op.id)}`
+    case 'add_link': return `${name(op.to)} waits for ${name(op.from)}`
+    case 'update_link':
+    case 'remove_link': {
+      const link = before.links.find((l) => l.id === op.id)
+      const which = link ? `the wait of ${name(link.to.id)} for ${name(link.from.id)}` : 'a dependency'
+      return op.op === 'remove_link' ? `Remove ${which}` : `Change ${which}`
+    }
+    default: return `${op.op === 'set_calendar' ? 'Change the calendar' : 'Change the plan'} (${fields(['op'])})`
+  }
+}
+
+/** Tasks of the plan that the proposal would change or remove. */
+export function changedTasks(p: PlanProposal): Set<string> {
+  const after = new Map(p.after.tasks.map((t) => [t.id, JSON.stringify(t)]))
+  const ids = new Set(p.before.tasks.filter((t) => after.get(t.id) !== JSON.stringify(t)).map((t) => t.id))
+  const links = (plan: Workplan) => new Set(plan.links.map((l) => `${l.to.id}\n${JSON.stringify(l)}`))
+  const [was, is] = [links(p.before), links(p.after)]
+  for (const l of [...was].filter((x) => !is.has(x)).concat([...is].filter((x) => !was.has(x)))) ids.add(l.split('\n')[0]!)
+  return ids
+}
+
+/** A batch waiting to be accepted: all of it, the ticked part while that still fits the plan, or none. */
+export function ProposalPanel({ proposal, busy, onAccept, onReject }: { proposal: PlanProposal; busy: boolean; onAccept: (ops: WorkplanOperation[]) => void; onReject: () => void }): React.JSX.Element {
+  const [left, setLeft] = useState<{ of: PlanProposal; out: Set<number> }>({ of: proposal, out: new Set() })
+  const out = left.of === proposal ? left.out : new Set<number>()
+  // Closing an issue goes with its fix and is not a choice of its own.
+  const listed = proposal.change.ops.map((op, i) => ({ op, i })).filter(({ op }) => op.op !== 'close_issue')
+  const chosen = proposal.change.ops.filter((_, i) => !out.has(i))
+  const fits = listed.some(({ i }) => !out.has(i)) && applyWorkplanOperations(proposal.before, chosen, { by: 'model' }).ok
+  return (
+    <section className="plan-proposal" aria-label="Proposed changes">
+      <p>{proposal.line}</p>
+      <ul>
+        {listed.map(({ op, i }) => (
+          <li key={i}>
+            <label>
+              <input type="checkbox" checked={!out.has(i)} onChange={() => { const next = new Set(out); if (!next.delete(i)) next.add(i); setLeft({ of: proposal, out: next }) }} />
+              {opLine(op, proposal.before, proposal.after)}
+            </label>
+          </li>
+        ))}
+      </ul>
+      {!fits && <p className="write__muted">The ticked changes cannot be applied on their own.</p>}
+      <button type="button" className="plan-primary" disabled={busy || !fits} onClick={() => onAccept(chosen)}>Accept</button>
+      <button type="button" className="write__link" disabled={busy} onClick={onReject}>Reject</button>
+    </section>
+  )
+}
+
+const LISTS: { list: PlanRecordList; title: string; one: string }[] = [
+  { list: 'decisions', title: 'Decisions', one: 'Decision' },
+  { list: 'constraints', title: 'Constraints', one: 'Constraint' },
+  { list: 'assumptions', title: 'Assumptions', one: 'Assumption' },
+  { list: 'questions', title: 'Open questions', one: 'Question' },
+]
+
+/** The plan's record: click a line to change it, or remove it. */
+export function DecisionsPanel({ plan, onOp }: { plan: Workplan; onOp: (op: PlanRecordOp, ...args: string[]) => void }): React.JSX.Element {
+  if (LISTS.every(({ list }) => plan.record[list].length === 0)) return <p className="write__muted">Nothing recorded yet. What you decide in the chat is kept here.</p>
+  return (
+    <>
+      {LISTS.filter(({ list }) => plan.record[list].length > 0).map(({ list, title, one }) => (
+        <section key={list} aria-label={title}>
+          <h3>{title}</h3>
+          <ul className="write__rows">
+            {plan.record[list].map((e) => (
+              <li key={e.id} className="plan-row">
+                <EditableText key={`${e.id}:${e.text}`} value={e.text} label={one} onSave={(text) => onOp(`edit${one}` as PlanRecordOp, e.id, text)} />
+                <IconButton label={`Remove ${one.toLowerCase()}: ${e.text}`} icon="close" onClick={() => onOp(`delete${one}` as PlanRecordOp, e.id)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}
+
+/** What a review by the model found: fix it, dismiss it, or bring a dismissed one back. */
+export function ReviewIssues({ plan, busy, onShow, onFix, onOp }: { plan: Workplan; busy: boolean; onShow: (id: string) => void; onFix: (issueId: string) => void; onOp: (op: PlanRecordOp, ...args: string[]) => void }): React.JSX.Element | null {
+  const found = plan.issues.filter((i) => i.kind !== undefined)
+  if (found.length === 0) return null
+  return (
+    <section aria-label="Review findings">
+      <h3>From the review</h3>
+      <ul className="write__rows">
+        {found.map((i) => (
+          <li key={i.id}>
+            {i.taskIds[0] && plan.tasks.some((t) => t.id === i.taskIds[0]) ? <button type="button" className="write__link plan-row__name" onClick={() => onShow(i.taskIds[0]!)}>{i.text}</button> : <span className={i.dismissed ? 'write__muted' : undefined}>{i.text}</span>}
+            {i.dismissed ? (
+              <button type="button" className="write__link" onClick={() => onOp('reopenIssue', i.id)}>Reopen</button>
+            ) : (
+              <>
+                {i.ops?.length ? <button type="button" className="write__link" disabled={busy} onClick={() => onFix(i.id)}>Fix</button> : null}
+                <button type="button" className="write__link" onClick={() => onOp('dismissIssue', i.id)}>Dismiss</button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

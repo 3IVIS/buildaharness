@@ -1,0 +1,282 @@
+{
+  "design_version": "0.1",
+  "identity": {
+    "id": "plan-ops",
+    "name": "Aielia Plan operations",
+    "version": "0.1.0",
+    "envPrefix": "PLANOPS"
+  },
+  "settings": {},
+  "actions": {},
+  "record_ops": {
+    "editDecision": {
+      "description": "Changes the text of one decision in the plan record.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "record",
+          "decisions"
+        ],
+        "set": {
+          "text": {
+            "arg": 1
+          }
+        },
+        "missing": "There is no decision {id}."
+      },
+      "args": [
+        {
+          "name": "entryId",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "type": "string"
+        }
+      ]
+    },
+    "deleteDecision": {
+      "description": "Removes a decision from the plan record.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "remove_item",
+        "list": [
+          "record",
+          "decisions"
+        ]
+      },
+      "args": [
+        {
+          "name": "entryId",
+          "type": "string"
+        }
+      ]
+    },
+    "editConstraint": {
+      "description": "Changes the text of one constraint in the plan record.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "record",
+          "constraints"
+        ],
+        "set": {
+          "text": {
+            "arg": 1
+          }
+        },
+        "missing": "There is no constraint {id}."
+      },
+      "args": [
+        {
+          "name": "entryId",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "type": "string"
+        }
+      ]
+    },
+    "deleteConstraint": {
+      "description": "Removes a constraint from the plan record.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "remove_item",
+        "list": [
+          "record",
+          "constraints"
+        ]
+      },
+      "args": [
+        {
+          "name": "entryId",
+          "type": "string"
+        }
+      ]
+    },
+    "editAssumption": {
+      "description": "Changes the text of one assumption in the plan record.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "record",
+          "assumptions"
+        ],
+        "set": {
+          "text": {
+            "arg": 1
+          }
+        },
+        "missing": "There is no assumption {id}."
+      },
+      "args": [
+        {
+          "name": "entryId",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "type": "string"
+        }
+      ]
+    },
+    "deleteAssumption": {
+      "description": "Removes an assumption from the plan record.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "remove_item",
+        "list": [
+          "record",
+          "assumptions"
+        ]
+      },
+      "args": [
+        {
+          "name": "entryId",
+          "type": "string"
+        }
+      ]
+    },
+    "editQuestion": {
+      "description": "Changes the text of one question in the plan record.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "record",
+          "questions"
+        ],
+        "set": {
+          "text": {
+            "arg": 1
+          }
+        },
+        "missing": "There is no question {id}."
+      },
+      "args": [
+        {
+          "name": "entryId",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "type": "string"
+        }
+      ]
+    },
+    "deleteQuestion": {
+      "description": "Removes a question from the plan record.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "remove_item",
+        "list": [
+          "record",
+          "questions"
+        ]
+      },
+      "args": [
+        {
+          "name": "entryId",
+          "type": "string"
+        }
+      ]
+    },
+    "dismissIssue": {
+      "description": "The person dismisses a review issue.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "issues"
+        ],
+        "set": {
+          "dismissed": {
+            "value": true
+          }
+        },
+        "missing": "There is no issue {id}."
+      },
+      "args": [
+        {
+          "name": "issueId",
+          "type": "string"
+        }
+      ]
+    },
+    "reopenIssue": {
+      "description": "A dismissed issue is opened again.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "patch_item",
+        "list": [
+          "issues"
+        ],
+        "set": {
+          "dismissed": {
+            "unset": true
+          }
+        },
+        "missing": "There is no issue {id}."
+      },
+      "args": [
+        {
+          "name": "issueId",
+          "type": "string"
+        }
+      ]
+    },
+    "deleteIssue": {
+      "description": "Removes a review issue.",
+      "fn": {
+        "part": "parts.article_ops",
+        "export": "declaredOp"
+      },
+      "config": {
+        "kind": "remove_item",
+        "list": [
+          "issues"
+        ]
+      },
+      "args": [
+        {
+          "name": "issueId",
+          "type": "string"
+        }
+      ]
+    }
+  }
+}

@@ -9,6 +9,8 @@ export interface FsBackend {
   /** Resolves `undefined` if the file doesn't exist, rather than throwing. */
   readTextFile(path: string): Promise<string | undefined>
   writeTextFile(path: string, contents: string): Promise<void>
+  /** Writes only when there is no file yet, atomically across processes; false when there is one. Optional: a lock needs it. */
+  createTextFile?(path: string, contents: string): Promise<boolean>
   /** No-op if the file doesn't exist. */
   removeFile(path: string): Promise<void>
   /** Recursive; no-op if the directory already exists. */

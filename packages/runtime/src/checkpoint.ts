@@ -1,10 +1,11 @@
 // Durable runs: what a flow run has done and where it is, kept in a storage adapter the caller supplies, so that another
-// process can carry it on. An approval is never stored: a resumed run asks again.
+// process can carry it on. An approval is never stored: a resumed run asks again, or is handed the answer by its caller.
 //
 // A node is recorded as started before it runs and as done (with the state it left) after. A node found started on
 // resume may or may not have had its effects, so unless running it again is harmless the caller has to say what to do.
 //
-// One resumer at a time: the storage adapter has no atomic claim, so two processes resuming one run would both run it.
+// One resumer at a time: the storage adapter has no atomic claim, so without the `claim` port two processes resuming one
+// run would both run it.
 import type { BudgetData } from '@buildaharness/harness'
 import type { MemoryAdapter } from './memory/adapter'
 import { FlowExecutionError } from './errors'
@@ -14,6 +15,19 @@ import type { StateSchema } from './spec/schema'
 export interface FlowCheckpointing {
   store: MemoryAdapter
   runId: string
+  /**
+   * Takes the run for this process before anything is read or run, atomically across processes (a lock file, a database
+   * row). Returns the way to give it back, or null when another holds it. Without it only this process is guarded.
+   */
+  claim?: (runId: string) => Promise<(() => void | Promise<void>) | null>
+}
+
+/** A breakpoint a stored run is stopped at. */
+export interface PausedBreakpoint {
+  /** The node id, after the ids of the subgraph nodes it is inside, joined by '/'. */
+  path: string
+  prompt: string
+  resumeSchema: object
 }
 
 /**
@@ -56,9 +70,11 @@ export interface Frame {
   runs?: Record<string, number>
   /** Not stored: what the caller decided about this interrupted node. */
   decision?: InterruptedDecision
+  /** Not stored: the caller's answer to the breakpoint at `next`. */
+  answer?: { payload: unknown }
 }
 
-export type FrameData = Omit<Frame, 'state' | 'branches' | 'sub' | 'decision'> & {
+export type FrameData = Omit<Frame, 'state' | 'branches' | 'sub' | 'decision' | 'answer'> & {
   state: Record<string, unknown>
   branches?: FrameData[]
   sub?: FrameData
@@ -72,7 +88,8 @@ export interface FlowFingerprint {
   nodes: Record<string, string>
 }
 
-export type FlowRunStatus = 'running' | 'failed' | 'completed'
+/** paused: stopped at one or more breakpoints until the caller answers. */
+export type FlowRunStatus = 'running' | 'paused' | 'failed' | 'completed'
 
 export interface FlowRunRecord {
   version: 1
@@ -81,6 +98,8 @@ export interface FlowRunRecord {
   fingerprint: FlowFingerprint
   status: FlowRunStatus
   error?: string
+  /** Set while the status is 'paused'. */
+  paused?: PausedBreakpoint[]
   processConceptId: string | null
   /** What the run's budget had spent when this was stored. */
   budget?: BudgetData
@@ -112,8 +131,16 @@ export class FlowInterruptedError extends FlowResumeError {
   }
 }
 
+/** Not a failure: the run is stored, and `resumeRun` with `answers` carries it on. */
+export class FlowPausedError extends FlowExecutionError {
+  constructor(readonly paused: PausedBreakpoint[]) {
+    super({ nodeId: paused[0]!.path, message: `The run is waiting at ${paused.map((p) => `"${p.path}"`).join(', ')}` })
+    this.name = 'FlowPausedError'
+  }
+}
+
 export function freezeFrame(frame: Frame): FrameData {
-  const { state, branches, sub, decision: _, ...rest } = frame
+  const { state, branches, sub, decision: _, answer: _answer, ...rest } = frame
   return {
     ...rest,
     ...(rest.runs ? { runs: { ...rest.runs } } : {}),
@@ -150,6 +177,15 @@ async function readSlots(store: MemoryAdapter, runId: string): Promise<Slot | un
 /** The stored record of a run, for a surface to list what is waiting. */
 export async function loadFlowRun(store: MemoryAdapter, runId: string): Promise<FlowRunRecord | undefined> {
   return (await readSlots(store, runId))?.record
+}
+
+/** Puts other values in place of state a stopped run holds, such as a draft a person has corrected before it is sent. */
+export async function reviseFlowState(store: MemoryAdapter, runId: string, changes: Record<string, unknown>): Promise<void> {
+  const slot = await readSlots(store, runId)
+  if (!slot) throw new FlowResumeError(`There is no stored run "${runId}"`)
+  const seq = slot.seq + 1
+  const record = { ...slot.record, root: { ...slot.record.root, state: { ...slot.record.root.state, ...changes } } }
+  await store.set(slots(runId)[seq % 2]!, { seq, record }, 'upsert')
 }
 
 export async function deleteFlowRun(store: MemoryAdapter, runId: string): Promise<void> {

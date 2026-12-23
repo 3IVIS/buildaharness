@@ -29,6 +29,8 @@ import {
 } from '@buildaharness/runtime'
 import type { AskResponse } from '@buildaharness/harness'
 import { parseProjectCommand } from './project-command.js'
+import { parseRoutinesCommand, runRoutinesCommand } from './routines/command.js'
+import { createCliRoutines, runRoutinesDaemon } from './routines/cli-host.js'
 import { parseEmailCommand, formatEmailCommand } from './email/email-command.js'
 import { OfflineEmailSession } from './email/offline-session.js'
 import { parseUndoActionCommand } from './undo-action-command.js'
@@ -154,6 +156,38 @@ function buildLlmClient(config: AssistantConfig, workspaceRoot: string, reminder
         actionTools: config.enableEmail ? { workspaceRoot } : undefined,
       }),
   })
+}
+
+/** The routines of this data folder, with this configuration's model, search and email. A routine's model steps get no tools. */
+function buildRoutines(config: AssistantConfig, dataDir: string) {
+  let client: ILLMClient | undefined
+  try {
+    client = createLlmClient(config, { claudeCli: () => new ClaudeCliLLMClient({}) })
+  } catch (err) {
+    printSafe(`No model: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  return createCliRoutines({ dataDir, config, client, sendEmail: buildEmailSender(config), log: printSafe })
+}
+
+/** `aielia routines …`: one command, or the daemon that runs the schedules until it is stopped. */
+async function runRoutinesSubcommand(words: readonly string[]): Promise<void> {
+  const command = parseRoutinesCommand(words)
+  const { config } = resolveConfig(await defaultConfigStore.load(), defaultEnvOverrides)
+  const routines = buildRoutines(config, defaultDataDir)
+  if (command.kind === 'daemon') {
+    const stop = new AbortController()
+    for (const name of ['SIGINT', 'SIGTERM'] as const) process.once(name, () => stop.abort())
+    await runRoutinesDaemon(routines, { signal: stop.signal, log: printSafe })
+    return
+  }
+  try {
+    const reply = await runRoutinesCommand(command, routines)
+    printSafe(reply.text)
+    if (!reply.ok) process.exitCode = 1
+  } catch (err) {
+    printSafe(classifyError(err).message)
+    process.exitCode = 1
+  }
 }
 
 /**
@@ -630,7 +664,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
 
   // The slash commands (runtime `parts/cli-handlers`): the routes, the order of reads and the wording. This supplies the assistant (read live,
   // it is rebuilt by reloadAssistant), the settings store, the file write and the formatters of this app's own types.
-  const commands = createCliHandlers({
+  const slashCommands = createCliHandlers({
     session,
     say: printSafe,
     assistant: () => assistant,
@@ -725,6 +759,16 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     project: { parse: parseProjectCommand },
     email: emailText,
   })
+  const commands: typeof slashCommands = {
+    ...slashCommands,
+    '/routines': async (args) => {
+      try {
+        printSafe(`\n${(await runRoutinesCommand(parseRoutinesCommand(args), buildRoutines(config, dataDir))).text}\n`)
+      } catch (err) {
+        printSafe(classifyError(err).message)
+      }
+    },
+  }
 
   // readline's 'line' event does not wait for a previous line's async handler, so every dispatch is chained onto one queue: one command
   // fully resolves before the next begins (two concurrent /config calls would validate against the same stale `config`). An unexpected
@@ -866,7 +910,7 @@ async function mainInner(argv: readonly string[]): Promise<void> {
   // First-run provider setup for the full-screen UI. runCli()'s own pass needs a TTY input stream, but the UI hands it an
   // inert one (and mounts only after it returns), so the setup was silently skipped there and people landed on the
   // default proxy backend. Plain readline on the real terminal runs it once here; the plain prompt keeps using runCli()'s.
-  if (shouldLaunchTuiApp(config.tuiMode ?? DEFAULT_TUI_MODE, Boolean(process.stdout.isTTY), Boolean(process.stdin.isTTY))) {
+  if (argv[0] !== 'routines' && shouldLaunchTuiApp(config.tuiMode ?? DEFAULT_TUI_MODE, Boolean(process.stdout.isTTY), Boolean(process.stdin.isTTY))) {
     const rl = createInterface({ input: process.stdin, output: process.stdout })
     try {
       await maybeRunFirstRunSetup({
@@ -881,6 +925,11 @@ async function mainInner(argv: readonly string[]): Promise<void> {
     } finally {
       rl.close()
     }
+  }
+
+  if (argv[0] === 'routines') {
+    await runRoutinesSubcommand(argv.slice(1))
+    return
   }
 
   // Startup housekeeping + passive update check. Fire-and-forget: never awaited before the prompt

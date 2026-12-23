@@ -1,0 +1,19 @@
+import { buildRoutineAssistantOptions, PersonalAssistant, suggestedModels, type AssistantConfig, type AssistantFeatures } from '@buildaharness/aielia'
+import type { ILLMClient } from '@buildaharness/runtime'
+import type { RoutinesChat } from './routines-services'
+
+const CHAT_MODEL_KEY = 'aielia-routines.chat-model'
+
+/** The chat over a connected model, in a browser tab or the desktop app. The chosen chat model is kept in this app's storage. */
+export function routinesChat(config: AssistantConfig, llm: ILLMClient, features: AssistantFeatures): RoutinesChat {
+  const chosen = localStorage.getItem(CHAT_MODEL_KEY) || config.model || ''
+  return {
+    llm,
+    model: chosen,
+    suggestions: suggestedModels(config.llmBackend),
+    setModel: (next) => localStorage.setItem(CHAT_MODEL_KEY, next),
+    assistant: (port, memory) => PersonalAssistant.create(buildRoutineAssistantOptions({ ...config, model: chosen || config.model }, { llmClient: llm, memory, features }, port)),
+  }
+}
+
+export const forgetChatModel = (): void => localStorage.removeItem(CHAT_MODEL_KEY)

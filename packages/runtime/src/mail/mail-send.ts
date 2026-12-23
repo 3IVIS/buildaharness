@@ -6,6 +6,11 @@ import { EmailProviderError, type EmailProvider } from './provider'
 /** What a message handed to `createProviderSender` looks like (the app's `EmailMessage`, as far as the part needs it). */
 export interface OutgoingEmail { to: string; cc?: string; bcc?: string; subject: string; body: string }
 export type OutgoingResult = { provider: 'account'; id: string }
+/** What sending needs of a mailbox. */
+export type SendingProvider = Pick<EmailProvider, 'getThread' | 'delete'> & {
+  createDraft(draft: Parameters<EmailProvider['createDraft']>[0]): Promise<{ id: string }>
+  send(draftId: string): Promise<{ id: string }>
+}
 
 /** The words of the approval prompt: recipients (Cc and Bcc included), one WARNING line each, then subject and text. */
 export function formatSendApproval(message: Pick<OutgoingEmail, 'to' | 'subject' | 'body' | 'cc' | 'bcc'>, warnings: string[] = []): string {
@@ -80,7 +85,7 @@ export function fingerprintMessage(m: StagedMessage): string {
 }
 
 /** Recipients (To, Cc, Bcc) who appear nowhere on the thread being replied to. Empty when the message starts a new thread. */
-export async function offThreadRecipients(provider: EmailProvider, m: StagedMessage): Promise<string[]> {
+export async function offThreadRecipients(provider: SendingProvider, m: StagedMessage): Promise<string[]> {
   if (!m.threadId) return []
   const { messages } = await provider.getThread(m.threadId)
   const known = new Set<string>()
@@ -151,7 +156,7 @@ export class SendCoordinator {
   private readonly store: PendingStore = memoryStore()
   /** Why the last attempt on an id did not succeed, as it was thrown (the approval part keeps only its words). */
   private readonly causes = new Map<string, unknown>()
-  constructor(private readonly provider: EmailProvider, private readonly opts: SendOptions = {}) {}
+  constructor(private readonly provider: SendingProvider, private readonly opts: SendOptions = {}) {}
 
   private clock(): number { return (this.opts.now ?? Date.now)() }
 
@@ -334,7 +339,7 @@ export class SendCoordinator {
  * A `SendEmail` transport over the account's provider, for the existing staged-action path (`applyPendingAction`), which
  * has already shown the approval and received the user's yes. Sends at once: the delay belongs to `SendCoordinator`.
  */
-export function createProviderSender(provider: EmailProvider): (message: OutgoingEmail) => Promise<OutgoingResult> {
+export function createProviderSender(provider: SendingProvider): (message: OutgoingEmail) => Promise<OutgoingResult> {
   return async (message) => {
     const to = parseAddressList(message.to)
     if (to.length === 0) throw new EmailSendError('no_recipient', 'A message needs at least one To recipient.')
@@ -378,4 +383,31 @@ export function sendKind(sender: SendCoordinator): ActionKind<{ stagedId: string
 /** A coordinator over a provider (the way a design or another part makes one). */
 export function createSendCoordinator(provider: EmailProvider, opts: SendOptions = {}): SendCoordinator {
   return new SendCoordinator(provider, opts)
+}
+
+/**
+ * A sending provider over a plain transport (SMTP, a send API), where there is no mailbox: drafts are held in memory and
+ * handed to `deliver` when sent. It knows no threads. A failure of `deliver` is taken as "may have been sent".
+ */
+export function createTransportProvider(deliver: (message: OutgoingEmail) => Promise<{ id?: string }>): SendingProvider {
+  const drafts = new Map<string, OutgoingEmail>()
+  let count = 0
+  const list = (addresses?: readonly Address[]) => addresses?.map((a) => a.address).join(', ')
+  return {
+    async createDraft(draft) {
+      const id = `draft-${++count}`
+      const cc = list(draft.cc)
+      const bcc = list(draft.bcc)
+      drafts.set(id, { to: list(draft.to)!, ...(cc && { cc }), ...(bcc && { bcc }), subject: draft.subject, body: draft.textBody })
+      return { id }
+    },
+    async send(id) {
+      const message = drafts.get(id)
+      if (!message) throw new EmailProviderError('not_found', `there is no draft ${id}`)
+      drafts.delete(id)
+      return { id: (await deliver(message)).id ?? id }
+    },
+    getThread: async () => { throw new EmailProviderError('not_found', 'threads cannot be read here') },
+    delete: async (ids) => { for (const id of ids) drafts.delete(id) },
+  }
 }

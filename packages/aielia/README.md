@@ -965,6 +965,10 @@ them is not always the same kind of number:
   list prices) to show an *approximate* estimate, clearly labeled as such,
   not real billing data.
 
+## Routines
+
+`aielia routines` manages tasks that run on a schedule (`aielia routines help` lists the commands; `/routines` does the same inside the chat). Schedules run only while `aielia routines daemon` or the desktop app is running: nothing runs while both are stopped or the computer is off or asleep, and a missed time is caught up at most once. The command line does not read mail. Email waits for `aielia routines approve` unless the routine was allowed to send to named recipients, and `aielia routines pause` stops every schedule. What is stored and sent is described in `packages/chat-ui/README.md`, section "Aielia Routines".
+
 ## Commands
 
 ```bash

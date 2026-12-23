@@ -268,15 +268,53 @@ npm run build:email --workspace=packages/chat-ui   # output: dist-email/
 - **Web page:** opens a sample mailbox with invented mail; connecting a real account there is not wired up yet.
 - **Deploy:** `.github/workflows/deploy-email.yml` publishes to `email.myaielia.com`. It runs only when started by hand.
 
-## Switching between Chat, Write and Email
+## Aielia Plan (in development)
 
-The page title has a small drop-down after "Aielia" (`src/components/AppSwitcher.tsx`) that lists Aielia Chat, Write and Email where there is a place to switch to.
+A further screen: a plan of tasks with Aielia beside it. It has its own entry (`plan/index.html`) and build config (`vite.plan.config.ts`); the sources are in `src/planner/`, and what is not rendering lives in `@buildaharness/aielia` and `@buildaharness/runtime`.
 
-- **Desktop app:** switches the screen inside the app (`appSwitchHandler` in `src/app-switch.ts`). It is disabled while a turn or a Write command is running.
-- **Hosted web pages:** goes to the other page. The build says where it is: the chat build sets `VITE_APP_URL_WRITE=/write/` and the Write build sets `VITE_APP_URL_CHAT=/chat/` (set in `deploy-chat-ui.yml` and `deploy-write.yml`). Only a path on the same site is accepted. Write saves its draft before leaving. The two pages share the model connection through `src/shared-settings.ts`.
-- **Any other build** (dev, self-hosted): the variables are unset, there is no other page to go to, and the title is plain text.
+```bash
+npm run dev:plan --workspace=packages/chat-ui     # http://localhost:3013
+npm run build:plan --workspace=packages/chat-ui   # output: dist-plan/
+```
 
-On myaielia.com, `/chat` is this chat build and `/write` the Write build; `/try` is a page in the myaielia repo that lets a visitor choose between them.
+- **What it does:** a tree of tasks with dependencies, seen as an outline, a timeline or a dependency graph; working-day dates, ready tasks and the critical path; versions, undo, and import and export (Markdown, JSON, CSV). By chat, Aielia drafts, changes and reviews the plan; larger changes are previewed before they are applied.
+- **Own key and storage:** its own connection and spending cap, started from a copy of the chat page's connection when there is one. Plans are kept in IndexedDB (`aielia-plan`). With no key and no plans it opens a sample plan; editing by hand needs no key.
+- **Screens:** on a phone one pane shows at a time and the graph is read-only. The desktop app offers Plan in its drop-down.
+- **Deploy:** `.github/workflows/deploy-plan.yml` publishes to `myaielia.com/plan`. It runs only when started by hand. The other pages list Plan only once the repository variables `PLAN_APP_URL` (`/plan/`) and, for Email, `PLAN_APP_FULL_URL` (`https://myaielia.com/plan/`) are set.
+- **Browser spec:** `e2e/planner.spec.ts` runs the real page over scripted model calls (no key).
+
+## Aielia Routines (in development)
+
+A further screen: tasks that run on a schedule, each a fixed list of steps (fetch a page, search, read mail, ask a model, draft or send an email, notify, save a note). It has its own entry (`routines/index.html`) and build config (`vite.routines.config.ts`); the sources are in `src/routines/`, and what is not rendering lives in `@buildaharness/aielia` and `@buildaharness/runtime`.
+
+```bash
+npm run dev:routines --workspace=packages/chat-ui     # http://localhost:3014
+npm run build:routines --workspace=packages/chat-ui   # output: dist-routines/
+```
+
+**What runs where, and what happens when the computer is off**
+
+| Where | Runs on schedule | Reads mail |
+|---|---|---|
+| `aielia routines daemon` (command line) | yes, while it is running | no |
+| Desktop app | yes, while it is running (tried on no real desktop yet) | yes, over the IMAP account set up on the Email screen |
+| Web page | no: a closed tab cannot run anything | no |
+
+- Nothing runs while the computer is off or asleep, or while both the daemon and the desktop app are stopped. There is no hosted runner.
+- While a routine is on, closing the desktop window keeps the app running behind a tray (menu bar) icon; "Quit" in its menu stops it. Start at login is off unless ticked on the Routines screen. A system notification is shown for a notify step, a failed run and a run that waits for your yes.
+- When the daemon or the app is next running, a routine that missed one or more times runs once (the latest only), or not at all if it is set to skip; a skipped time is recorded as missed. There is never a backlog.
+- A run waiting for approval stays stored. The approval expires after 7 days. A run that falls due while one is waiting is recorded as skipped.
+- A run cut off while sending is marked as maybe sent and is never sent again by itself. Check before doing anything.
+- A routine that fails three runs in a row is switched off and says why.
+
+**Safety and data**
+
+- At run time a model cannot add steps, call tools, or choose an address or recipient. Email waits for approval unless you allow one routine to send to named recipients; changing its steps or recipients withdraws that.
+- Desktop and command line share the files in `~/.buildaharness/personal-assistant/routines`. Run records can hold page and mail text and are kept for 90 days, at most 200 for each routine.
+- The web page keeps its own routines, records and key in the browser and cannot see the computer's; move a routine with export and `aielia routines import`.
+- What is sent: page addresses to those sites and search words to the search service (command line and desktop), model step input and chat to your model provider, mail to your mail account. Editing by hand sends nothing. See the [Privacy Policy](https://myaielia.com/privacy.html).
+- **Browser spec:** `e2e/routines.spec.ts` runs the real page over scripted model calls (no key).
+- **Deploy:** there is no deploy workflow; the web page is built but not published.
 
 ## Plan graph (optional)
 
