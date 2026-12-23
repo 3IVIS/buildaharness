@@ -49,6 +49,8 @@ export interface CodeStepPorts {
   seen?: Pick<MemoryAdapter, 'get' | 'set'>
   /** False for a trial run: compare, and leave what was seen as it is. */
   remember?: boolean
+  /** For a trial run that should show what a change leads to: `changedSince` answers yes and says it was assumed. */
+  assumeChanged?: boolean
   runId: string
   /** Keeps apart what different lists of steps have seen and noted. */
   scope: string
@@ -119,7 +121,10 @@ export function createCodeSteps(ports: CodeStepPorts): CodeSteps {
         // a run carried on after a crash compares with what it compared with the first time
         const before = stored?.runId === ports.runId ? stored.before : stored?.now
         if (ports.remember !== false) await store.set(key, { runId: ports.runId, now, ...(before !== undefined && { before }) })
-        return { yes: before !== undefined && before !== now, first: before === undefined, text }
+        const yes = before !== undefined && before !== now
+        const first = before === undefined
+        // `yes` and `assumed` come first, so a clipped record still shows them
+        return ports.assumeChanged && !yes ? { yes: true, assumed: true, first, text } : { yes, first, text }
       },
     },
     webSearch: {

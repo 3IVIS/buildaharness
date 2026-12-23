@@ -81,7 +81,9 @@ export function routineProblems(routine: Routine): RoutineProblem[] {
 
   for (const p of stepRefProblems(steps, { refs, gives })) {
     const at = label(p.stepId)
-    if (p.name === 'draft') add('send_without_draft', `${at} sends without a draft written by an earlier step`, p.stepId)
+    const code = p.name === 'draft' ? 'send_without_draft' : p.name === 'onlyIf' ? 'bad_only_if' : 'bad_input'
+    if (p.code === 'missing') add(code, `${at} depends on a step that was removed; open it and choose another, or undo`, p.stepId)
+    else if (p.name === 'draft') add('send_without_draft', `${at} sends without a draft written by an earlier step`, p.stepId)
     else if (p.name === 'onlyIf') add('bad_only_if', `${at}: "only if" must name an earlier step that answers yes or no`, p.stepId)
     else add('bad_input', `${at} uses the output of a step that is not an earlier step with one`, p.stepId)
   }
