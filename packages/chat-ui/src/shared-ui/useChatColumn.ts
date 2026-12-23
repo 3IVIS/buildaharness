@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { chatModeBox, chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import type { ChatLine, ChatPaneProps, WorkProgress } from './ChatPane'
 
@@ -29,7 +29,12 @@ export interface ChatColumnOptions {
   modeHints?: Partial<Record<ChatModeId, string>>
   emptyText?: string
   inputPlaceholder?: string
+  /** Where the lines are kept between visits; left out, they last as long as the screen. */
+  kept?: { load: () => Promise<ChatLine[] | undefined>; save: (lines: ChatLine[]) => void }
 }
+
+/** How many of the newest lines are kept between visits. */
+const KEPT_LINES = 200
 
 const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest changes', change: 'Make changes' }
 
@@ -37,8 +42,8 @@ export type ChatColumnProps = Omit<ChatPaneProps, 'shown' | 'onClose' | 'classNa
 
 /** The chat column's state for a screen with no chat of its own: the lines, the message box, the mode, one turn at a time and Stop. */
 export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
-  /** A job started by a button rather than a message: the same one-at-a-time, Stop, progress and error lines. */
-  act: (job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>) => Promise<void>
+  /** A job started by a button rather than a message: the same one-at-a-time, Stop, progress and error lines. `said` is shown as the person's line first. */
+  act: (job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string) => Promise<void>
 } {
   const [lines, setLines] = useState<ChatLine[]>([])
   const [input, setInput] = useState('')
@@ -57,8 +62,31 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     setLines((l) => [...l, { ...line, id }])
   }
 
-  async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>): Promise<void> {
+  // Earlier lines go above anything said while they were being read; nothing is saved before that, so a reload never loses them.
+  const [read, setRead] = useState(!o.kept)
+  const kept = useRef(o.kept)
+  useEffect(() => {
+    if (!kept.current) return
+    let live = true
+    void kept.current.load().catch(() => undefined).then((before) => {
+      if (!live) return
+      if (before?.length) {
+        // Ids of this visit are moved above the kept ones.
+        const top = Math.max(...before.map((l) => l.id))
+        setLines((l) => [...before, ...l.map((line) => ({ ...line, id: line.id + top }))])
+        nextId.current += top
+      }
+      setRead(true)
+    })
+    return () => { live = false }
+  }, [])
+  useEffect(() => {
+    if (read && lines.length > 0) kept.current?.save(lines.slice(-KEPT_LINES))
+  }, [read, lines])
+
+  async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string): Promise<void> {
     if (running.current) return
+    if (said) add({ from: 'you', text: said })
     const controller = new AbortController()
     running.current = controller
     setBusy(true)
@@ -79,8 +107,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     const message = input.trim()
     if (!message || running.current) return
     setInput('')
-    add({ from: 'you', text: message })
-    await act((turn) => o.send(message, turn))
+    await act((turn) => o.send(message, turn), message)
   }
 
   const box = chatModeBox(o.modeLabels ?? MODE_LABELS, o.modeHints)

@@ -1,6 +1,6 @@
 // What a Plan chat message asks for in Auto mode (plans/aielia_planner_plan.html, "How Auto decides"), judged by a model, never by word
 // matching. Only the person's own message, the selected task's title, whether the plan is empty and the last reply are read: never the
-// plan's notes or imported text. A failed or unclear reading is `answer`, which changes nothing. Pure: no node:* and no DOM imports.
+// plan's notes or imported text. A failed reading is `answer`, which changes nothing, and is marked `failed` so the person is told. Pure: no node:* and no DOM imports.
 import { classifyIntent, withCallType } from '@buildaharness/runtime'
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 
@@ -11,6 +11,8 @@ export interface PlanIntentReading {
   intent: PlanIntent
   /** Web pages the message points to as material. */
   links: string[]
+  /** The reading itself failed (the call threw or gave nothing usable); `intent` is then only the safe default. */
+  failed?: { error?: unknown }
 }
 
 export interface PlanIntentInput {
@@ -56,10 +58,10 @@ function webAddresses(raw: unknown): string[] {
   return out.slice(0, MAX_LINKS)
 }
 
-const failSafe = (): PlanIntentReading => ({ intent: 'answer', links: [] })
+const failSafe = (error?: unknown): PlanIntentReading => ({ intent: 'answer', links: [], failed: { error } })
 
 export async function readPlanIntent(input: PlanIntentInput, llmClient: ILLMClient, model?: string, onUsage?: (usage: TokenUsage) => void, signal?: AbortSignal): Promise<PlanIntentReading> {
-  if (!input.message.trim()) return failSafe()
+  if (!input.message.trim()) return { intent: 'answer', links: [] }
   return classifyIntent<PlanIntentReading>({
     client: withCallType(llmClient, 'intent'),
     message: JSON.stringify({
@@ -73,7 +75,8 @@ export async function readPlanIntent(input: PlanIntentInput, llmClient: ILLMClie
     read: (parsed) => {
       const raw = parsed as { intent?: unknown; links?: unknown } | null | undefined
       const intent = PLAN_INTENTS.find((i) => i === raw?.intent)
-      return intent ? { intent, links: webAddresses(raw?.links) } : failSafe()
+      // A reading that answered but named no known intent changes nothing, like a plain question.
+      return intent ? { intent, links: webAddresses(raw?.links) } : { intent: 'answer', links: [] }
     },
     failSafe,
     model,

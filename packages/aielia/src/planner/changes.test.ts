@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { CHAT_MODES, InMemoryAdapter, type ChatModeId, type ILLMClient } from '@buildaharness/runtime'
 import { acceptPlanProposal, proposeMoveToToday } from './changes.js'
-import { runPlanChatTurn, type PlanChatPort } from './chat.js'
+import { acceptPlanProposal } from './changes.js'
+import { planContextSource, runPlanChatTurn, type PlanChatPort } from './chat.js'
 import { createPlanStoreService } from './plan-service.js'
 
 const INTENT = 'their project planning assistant'
@@ -89,6 +90,44 @@ describe('How Auto decides', () => {
       expect((await turn(port, client({ intent, ops: LINK }).llmClient, 'auto', message)).kind).toBe(kind)
     })
   }
+
+  it('says so, and does nothing, when the reading call fails', async () => {
+    const { port, load } = await setup()
+    const before = await load()
+    const busy = new Error('529 overloaded')
+    const llmClient = { callChatStructured: async () => { throw busy }, callChatSync: async () => { throw busy }, callChat: () => { throw busy } } as unknown as ILLMClient
+    expect(await turn(port, llmClient)).toEqual({ kind: 'unread', links: [], error: busy })
+    expect(await load()).toEqual(before)
+  })
+
+  it('"Just answer" saves nothing in the plan, its record or its history, and tells the model so', async () => {
+    const { port, load, service, id } = await setup()
+    const before = [await load(), await service.history(id)]
+    const c = client({ reply: 'No.' })
+    const out = await turn(port, c.llmClient, 'answer', 'We decided to move on a Friday, the permit is done.')
+    if (out.kind !== 'answer') throw new Error(out.kind)
+    const said = await planContextSource(out.port)({ message: 'We decided to move on a Friday, the permit is done.', llmClient: c.llmClient } as never)
+    expect(c.made(RECORD)).toHaveLength(0)
+    expect(said).toContain('Never say or imply that anything was changed')
+    expect([await load(), await service.history(id)]).toEqual(before)
+  })
+
+  it('refuses an operation of the wrong shape without the validator\'s words', async () => {
+    const { port } = await setup()
+    const c = client({ intent: 'change', ops: [{ type: 'update_task', id: 't1', status: 'done' }] })
+    const out = await turn(port, c.llmClient)
+    expect(out).toMatchObject({ kind: 'unchanged', text: expect.stringContaining('could not be read') })
+    if ('text' in out) expect(out.text).not.toMatch(/discriminator|Invalid/)
+  })
+
+  it('a proposal that was stored as JSON can still be accepted', async () => {
+    const { port, load, service } = await setup()
+    const out = await turn(port, client({ intent: 'suggest', ops: LINK }).llmClient)
+    if (out.kind !== 'proposed') throw new Error(out.kind)
+    const kept = JSON.parse(JSON.stringify(structuredClone(out.proposal)))
+    expect(await acceptPlanProposal(service, kept, '2026-05-01')).toMatchObject({ kind: 'applied' })
+    expect((await load()).links).toHaveLength(1)
+  })
 
   it('reads the selected title, never task notes', async () => {
     const { port } = await setup()

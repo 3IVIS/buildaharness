@@ -2,11 +2,19 @@ import { useEffect, useRef, useState } from 'react'
 import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, planWorkPlan, proposeMoveToToday, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
+import type { ChatLine } from '../shared-ui/ChatPane'
 import { answerText } from '../shared-ui/answer-text'
 import { localDay } from './Outline'
 import type { PlanServices } from './plan-services'
 
 const MODE_KEY = 'planner:chat-mode'
+const LINES_KEY = 'planner:chat-lines'
+const WAITING_KEY = 'planner:chat-waiting'
+
+/** What a reload must not lose besides the lines: the proposal to accept, the questions a draft asked and the last reply. */
+interface Waiting { proposal?: PlanProposal; pending?: PlanDraftPending; lastReply?: string }
+
+const UNREAD = 'Aielia could not read your message: the model did not answer (it may be busy or unreachable). Nothing was changed. Send it again, or choose "Just answer" or "Change the plan" in the box below to skip the reading. If it keeps happening, check your key in Settings.'
 
 const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the plan' }
 const OFF = 'Automatic detection is off until you choose Auto again: '
@@ -33,9 +41,28 @@ export interface PlanChatOptions {
 export function usePlanChat({ services, plan, selected, model, onModel, createPlan, refresh }: PlanChatOptions) {
   const { plans, settings, connection: conn, activity } = services
   const [mode, setMode] = useState<ChatModeId>('auto')
-  const [proposal, setProposal] = useState<PlanProposal | undefined>()
+  const [proposal, setProposalState] = useState<PlanProposal | undefined>()
+  const offered = useRef<PlanProposal | undefined>(undefined)
   const pending = useRef<PlanDraftPending | undefined>(undefined)
   const lastReply = useRef<string | undefined>(undefined)
+  const keepWaiting = (): void => void settings.setSetting(WAITING_KEY, { proposal: offered.current, pending: pending.current, lastReply: lastReply.current } satisfies Waiting)
+  const setProposal = (next: PlanProposal | undefined): void => {
+    offered.current = next
+    setProposalState(next)
+    keepWaiting()
+  }
+  useEffect(() => {
+    void settings.getSetting(WAITING_KEY).then((kept) => {
+      const waiting = (kept ?? {}) as Waiting
+      // What this visit already produced is newer than what was kept.
+      pending.current ??= waiting.pending
+      lastReply.current ??= waiting.lastReply
+      if (waiting.proposal && !offered.current) {
+        offered.current = waiting.proposal
+        setProposalState(waiting.proposal)
+      }
+    })
+  }, [settings])
   const current = useRef<{ plan?: string; selected?: string }>({})
   current.current = { plan: plan?.id, selected }
 
@@ -64,6 +91,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     } finally {
       if (turn.signal.aborted) outcome = 'stopped'
       await activity.record({ kind, at: new Date(started).toISOString(), ms: Date.now() - started, outcome, usd: conn.spentUsd() - spent, calls: 0 })
+      keepWaiting()
       await refresh(planId)
     }
   }
@@ -95,7 +123,9 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
         const done = await runPlanChatTurn({ message, mode: turn.mode, lastReply: lastReply.current, pendingDraft: pending.current, port, llmClient: conn.llm, model: conn.models.chat(), signal: turn.signal })
         // Only the two hand-back outcomes carry no words of their own.
         if ('text' in done) return take(done)
-        return done.kind === 'answer' ? answer(message, port, turn.signal) : review(port, turn.signal)
+        // With no model at all the refusal says what to do; otherwise the person is told the reading failed.
+        if (done.kind === 'unread') return services.noModel ?? UNREAD
+        return done.kind === 'answer' ? answer(message, done.port, turn.signal) : review(port, turn.signal)
       })
     },
     mode,
@@ -108,6 +138,10 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     model,
     suggestions: conn.models.suggestions,
     onModel,
+    kept: {
+      load: async () => (await settings.getSetting(LINES_KEY)) as ChatLine[] | undefined,
+      save: (lines) => void settings.setSetting(LINES_KEY, lines),
+    },
     emptyText: 'Describe your project and Aielia drafts a plan, or tell it what changed.',
     inputPlaceholder: 'Message Aielia',
   })
@@ -116,6 +150,11 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     chat,
     proposal: proposal && proposal.planId === plan?.id ? proposal : undefined,
     dismissProposal: () => setProposal(undefined),
+    /** A removed plan takes what waited for it along; a later plan may get its id. */
+    forget: (planId: string) => {
+      if (pending.current?.planId === planId) pending.current = undefined
+      if (offered.current?.planId === planId) setProposal(undefined)
+    },
     /** Puts "Move unfinished work to today" up as a proposal to accept. */
     moveToToday: () => chat.act(async () => {
       if (!current.current.plan) return undefined

@@ -4,6 +4,8 @@ import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
 import { localDay, shortDay } from './Outline'
 
+const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
 /** One operation in words. Names come from the plan before and after, so an added task can be named too. */
 function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): string {
   const name = (id: string): string => `"${(after.tasks.find((t) => t.id === id) ?? before.tasks.find((t) => t.id === id))?.title ?? id}"`
@@ -20,7 +22,21 @@ function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): strin
       const which = link ? `the wait of ${name(link.to.id)} for ${name(link.from.id)}` : 'a dependency'
       return op.op === 'remove_link' ? `Remove ${which}` : `Change ${which}`
     }
-    default: return `${op.op === 'set_calendar' ? 'Change the calendar' : 'Change the plan'} (${fields(['op'])})`
+    case 'set_calendar': {
+      const day = (v: string | null): string => (v === null ? 'none' : shortDay(v))
+      const parts = [
+        op.projectStart !== undefined && `project start ${day(op.projectStart)}`,
+        op.deadline !== undefined && `deadline ${day(op.deadline)}`,
+        op.workingDays && `working days ${op.workingDays.map((d) => WEEKDAY[d]).join(', ')}`,
+        op.holidays && `holidays ${op.holidays.map(shortDay).join(', ') || 'none'}`,
+      ].filter(Boolean)
+      return `Set ${parts.join(', ')}`
+    }
+    case 'update_plan': {
+      const parts = [op.title !== undefined && `title "${op.title}"`, op.goal !== undefined && `goal "${op.goal}"`, op.doneMeans !== undefined && `done means "${op.doneMeans}"`].filter(Boolean)
+      return `Set ${parts.join(', ')}`
+    }
+    default: return 'Change the plan'
   }
 }
 

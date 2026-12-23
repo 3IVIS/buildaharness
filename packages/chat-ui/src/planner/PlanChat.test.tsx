@@ -63,3 +63,32 @@ describe('Plan chat column', () => {
     expect(await services.settings.getSetting('planner:chat-mode')).toBe('suggest')
   })
 })
+
+describe('Plan chat across visits', () => {
+  it('keeps the chat and the waiting proposal over a reload, and the proposal can still be accepted', async () => {
+    const { services, load } = await open()
+    await suggest()
+    await waitFor(async () => expect((await services.settings.getSetting('planner:chat-waiting') as { proposal?: unknown }).proposal).toBeTruthy())
+    cleanup()
+    render(<PlanApp services={services} />)
+    expect(await screen.findByText('We need movers, and the permit takes a week.')).toBeTruthy()
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Proposed changes' })).getByRole('button', { name: 'Accept' }))
+    await waitFor(async () => expect((await load()).tasks).toHaveLength(2))
+    cleanup()
+    render(<PlanApp services={services} />)
+    await screen.findByText(/Added 1 task/)
+    expect(screen.queryByRole('region', { name: 'Proposed changes' })).toBeNull()
+  })
+
+  it('says that reading failed instead of answering', async () => {
+    const failing = () => { throw new Error('529 overloaded') }
+    const broken: ILLMClient = { callChatStructured: async () => failing(), callChatSync: async () => failing(), callChat: failing }
+    const services = await createPlanServices(resolveConfig({}).config, { memory: new InMemoryAdapter({ scope: 'thread', namespace: `plan-ui-${Math.random()}` }), llm: broken, hostName: 'browser' })
+    await services.plans.create('Move')
+    render(<PlanApp services={services} />)
+    await screen.findByRole('heading', { name: /Move/ })
+    fireEvent.change(screen.getByPlaceholderText('Message Aielia'), { target: { value: 'The permit is done.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText(/could not read your message/)).toBeTruthy()
+  })
+})
