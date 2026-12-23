@@ -45,7 +45,7 @@ exports[`command table pins > dispatch keys per surface 1`] = `
 exports[`command table pins > help text 1`] = `
 "  /help                                                     Show this list
   /exit (/quit, exit, quit)                                 End the session
-  /clear (/new)                                             Start a fresh conversation
+  /clear (/new)                                             Delete this conversation and start a fresh one
   /status                                                   Show current model, backend, workspace, and enabled capabilities
   /export [file]                                            Save this session's transcript to a markdown file
   /undo                                                     Remove the last exchange from conversation history — never reverses a real write_file/run_shell_command effect (see /undo-action)
@@ -260,7 +260,7 @@ exports[`command table pins > registry rows and keys 1`] = `
     "/cost",
     "/cost",
     "cli-only",
-    "the apps use a UI control instead of a composer command (cost line under each reply)",
+    "the apps use a UI control instead of a composer command (Settings → Usage)",
     null,
   ],
   [

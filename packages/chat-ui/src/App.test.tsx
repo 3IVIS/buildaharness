@@ -413,9 +413,31 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByText('echo: hello there')).toBeInTheDocument())
 
     await user.click(screen.getByRole('button', { name: 'New chat' }))
+    // It asks first; "No" keeps the conversation.
+    await user.click(await screen.findByRole('button', { name: 'No' }))
+    expect(screen.getByText('echo: hello there')).toBeInTheDocument()
 
+    await user.click(screen.getByRole('button', { name: 'New chat' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete and start new' }))
     await waitFor(() => expect(screen.queryByText('hello there')).not.toBeInTheDocument())
     expect(screen.queryByText('echo: hello there')).not.toBeInTheDocument()
+  })
+
+  it('has no second "⋯" menu in its header: Undo is an ordinary button', async () => {
+    render(<App />)
+    expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Undo last exchange' })).toBeInTheDocument()
+  })
+
+  it('a slash command the app does not run is answered with a note and not sent to the model', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), '/memory')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(await screen.findByText(/works only in the terminal version, so nothing was sent/)).toBeInTheDocument()
+    expect(screen.queryByText('echo: /memory')).not.toBeInTheDocument()
   })
 
   it('"Export" downloads the transcript as a markdown file', async () => {

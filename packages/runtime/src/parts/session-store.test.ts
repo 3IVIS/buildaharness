@@ -164,6 +164,14 @@ describe('session store', () => {
     expect((await store.getTranscript('s')).map((m) => m.content)).toEqual(['r'])
   })
 
+  it('a cleared conversation is no longer found by search; another one still is', async () => {
+    const { store } = make()
+    await store.appendMessage('a', 'transcript:a', { role: 'user', content: 'dentist on Friday' })
+    await store.appendMessage('b', 'transcript:b', { role: 'user', content: 'dentist on Monday' })
+    await store.clearTranscript('a')
+    expect((await store.searchTranscript('dentist')).map((h) => h.sessionId)).toEqual(['b'])
+  })
+
   it('backfills the index of a conversation kept before it existed, once', async () => {
     const { store, memory } = make()
     await memory.set('transcript:old', { role: 'user', content: 'dentist on Friday' }, 'append')

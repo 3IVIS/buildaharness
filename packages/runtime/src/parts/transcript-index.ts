@@ -58,6 +58,14 @@ export async function indexMessage(memory: MemoryAdapter, sessionId: string, mes
   }
 }
 
+/** Forgets the search entries of one conversation, for when the conversation itself is deleted. Other conversations keep theirs. */
+export async function removeIndexedMessages(memory: MemoryAdapter, sessionId: string): Promise<void> {
+  const counterKey = transcriptCountKey(sessionId)
+  const count = ((await memory.get(counterKey)) as number | undefined) ?? 0
+  for (let i = 0; i < count; i++) await memory.delete(transcriptMessageKey(sessionId, i))
+  await memory.delete(counterKey)
+}
+
 /**
  * Ranked search over the message index, across every session of the store. The store scores all of its keys, so every entry above
  * zero is asked for and the message entries are kept afterwards (a small `topK` would let unrelated keys push a real match out).
