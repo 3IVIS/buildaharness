@@ -140,6 +140,26 @@ const MAX_TOOL_STEPS = 5
 const PARALLEL_CALLS = 3
 
 /** The opening of the question prompt (`ask`); the tool list is added after it. */
+/**
+ * A model that was shown conversation and message ids may repeat them. They mean nothing to a person, so each id of this mailbox is replaced by
+ * the subject it stands for, and an id given in brackets after a name is dropped. Only exact ids are touched, and only ones long enough not to be
+ * an ordinary number in a sentence.
+ */
+export function hideIds(text: string, messages: ReadonlyArray<{ id: string; threadId: string; subject: string }>): string {
+  const subjects = new Map<string, string>()
+  for (const m of messages) for (const id of [m.threadId, m.id]) if (id.length >= 6 && !/^\d{1,9}$/.test(id) && !subjects.has(id)) subjects.set(id, m.subject)
+  let out = text
+  for (const [id, subject] of [...subjects].sort((a, b) => b[0].length - a[0].length)) {
+    if (!out.includes(id)) continue
+    const x = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const label = String.raw`(?:(?:thread|message|conversation)(?:\s+id)?\s*:?\s*)?`
+    out = out
+      .replace(new RegExp(String.raw`[ \t]*[([]\s*${label}[\x60'"]?${x}[\x60'"]?\s*[)\]]`, 'gi'), '')
+      .replace(new RegExp(String.raw`(?<![\w-])${label}[\x60'"]?${x}[\x60'"]?(?![\w-])`, 'gi'), () => `“${subject}”`)
+  }
+  return out
+}
+
 export const MAIL_ASK_SYSTEM_PROMPT = "You answer questions about the user's own mailbox. Tools you can call (read-only):\n"
 
 const MAIL_LINE_SYSTEM_PROMPT = 'Say in one plain sentence, at most 25 words, what this email conversation is about and what it asks of the mailbox owner, if anything. Answer with the sentence only.'
@@ -484,7 +504,7 @@ export class MailWorkbench<D = unknown> {
       if (typeof j.answer === 'string') {
         // The model says which of the mail it looked up the answer rests on; a search returns many it did not use. Without that, all are listed.
         const used = Array.isArray(j.used) ? new Set(j.used.map(String)) : undefined
-        return { reply: j.answer, steps: step, cited: [...cited].filter(([id]) => !used || used.has(id)).map(([threadId, subject]) => ({ threadId, subject })) }
+        return { reply: hideIds(j.answer, this.all), steps: step, cited: [...cited].filter(([id]) => !used || used.has(id)).map(([threadId, subject]) => ({ threadId, subject })) }
       }
       const name = String(j.tool ?? '')
       if (!this.o.ports.readTools.isTool(name)) { transcript.push(`There is no tool ${JSON.stringify(name)}.`); continue }
