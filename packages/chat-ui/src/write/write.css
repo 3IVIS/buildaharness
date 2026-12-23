@@ -612,3 +612,11 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write .write__title, .write .write__title .app-switcher__button { line-height: normal; }
 /* A screen with no chat column (AppShell without `chat`): the column takes no room. */
 .write__main[data-chat='none'] { --chat-w: 0px; }
+
+/* On a touch screen every control is at least 40px to hit (`#root` outweighs the more exact rules above). */
+@media (pointer: coarse) {
+  #root .write button, #root .write summary, #root .write [role='tab'], #root .write [role='menuitem'] { min-height: 40px; min-width: 40px; }
+  #root .write select, #root .write input:not([type='checkbox']):not([type='radio']):not([type='file']) { min-height: 40px; }
+  #root .write label:has(> input[type='checkbox']) { display: inline-flex; min-height: 40px; min-width: 40px; align-items: center; justify-content: center; gap: 6px; }
+  #root .write .write__editable, #root .write__disclaimer a { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
+}
