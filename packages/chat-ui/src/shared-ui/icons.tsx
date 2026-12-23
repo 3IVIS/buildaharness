@@ -5,6 +5,7 @@ export const ICON_PATHS = {
   published: 'M5 21V4M5 4h12l-2 4 2 4H5',
   saved: 'M6 3h12v18l-6-4-6 4z',
   save: 'M5 3h11l3 3v15H5zM8 3v6h7M8 21v-6h8',
+  refresh: 'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',
   check: 'M5 12l5 5L20 7',
   close: 'M6 6l12 12M18 6L6 18',
   folder: 'M3 6h6l2 2h10v11H3z',

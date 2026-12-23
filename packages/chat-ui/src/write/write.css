@@ -11,6 +11,7 @@
 .write__switchname { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .write__menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; margin: 0; padding: 4px; list-style: none; min-width: 100%; max-width: min(420px, 90vw); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); }
 .write__menu li { margin: 0; }
+.write__export { position: relative; }
 .write .write__menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 6px; min-height: 36px; }
 .write .write__menu button:hover, .write .write__menu button.is-on { background: var(--tint-2); }
 .write__menu-sep { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
@@ -125,7 +126,9 @@
 .write__linemodel { font-size: 0.75rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; }
 .write__adjust { display: grid; gap: 6px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--tint-1); }
 .write__adjust select, .write__adjust input { width: 100%; min-width: 0; }
-.write__composebar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.write__composebar { display: flex; flex-wrap: nowrap; gap: 8px; justify-content: space-between; }
+.write__composebar > label, .write__composebar > label select { min-width: 0; max-width: 100%; }
+.write__composebar .write__send { flex: none; margin-left: auto; }
 .write__composebar button { overflow-wrap: anywhere; }
 /* Sources for the text under the cursor, at the bottom of the text. */
 .write__dock { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 0; }
@@ -254,7 +257,7 @@
 
 
 /* Rows: one line of content on the left, small icon actions on the right. */
-.write__rows { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 2px; }
+.write__rows { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .write__rows > li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 .write__rowicon { flex: none; color: var(--muted); padding-top: 3px; }
 .write__rowmain { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -359,7 +362,7 @@
 .write__rows:empty { display: none; }
 .write__chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
 .write .write__issuechip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 10px; font-size: 0.88rem; border-radius: 999px; }
-.write .write__issuechip .write__badge { margin-left: 2px; }
+.write .write__issuechip .write__badge { margin-left: 2px; background: var(--surface); color: var(--text); }
 .write .write__issuechip.is-on { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); }
 .write__batchhead { display: flex; align-items: center; gap: 8px; }
 .write__reasonhead { font-weight: 500; font-size: 0.9rem; margin: 8px 0 0; color: var(--muted); }
@@ -489,6 +492,8 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
   .write__bar { padding: 8px 14px; gap: 6px 8px; }
   .write__title { order: 1; flex: 1 1 auto; margin: 0; }
   .write__actions { order: 2; margin-left: auto; }
+  .write__export { order: 2; margin-left: auto; }
+  .write__bar .write__export ~ .site-nav { margin-left: 0; }
   .write__switcher { order: 3; }
   .write__status { padding: 4px 14px; font-size: 0.8rem; }
 }
@@ -526,9 +531,9 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 @media (prefers-reduced-motion: reduce) { .write__results li { animation: none; } }
 
 /* The alpha pill beside the name, and the website menu pushed to the right edge of the header. */
-.write__badge { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.03em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--amber); color: var(--amber); text-transform: uppercase; cursor: default; margin-right: 8px; }
+.write__bar .write__badge, .write--setup .write__badge { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.03em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--amber); color: var(--amber); text-transform: uppercase; cursor: default; margin-right: 8px; }
 .write__bar .site-nav { margin-left: auto; }
-@media (max-width: 639px) { .write__title { flex: 0 0 auto; } .write__badge { order: 1; margin-right: 0; } .write__bar .site-nav { order: 2; } }
+@media (max-width: 639px) { .write__title { flex: 0 0 auto; } .write__bar .write__badge { order: 1; margin-right: 0; } .write__bar .site-nav { order: 2; } }
 
 /* Chat text: smaller and airier. Short lines, section names in the accent colour, a label on summary lines. */
 .write__chat { gap: 12px; }

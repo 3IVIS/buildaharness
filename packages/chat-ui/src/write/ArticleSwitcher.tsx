@@ -9,7 +9,7 @@ export interface ArticleItem {
 const shownName = (a: ArticleItem): string => (a.name ?? a.title) || 'Untitled'
 
 /** The article's short name in the header, cut off with an ellipsis when it is long. Opens a list of articles and a way to rename the current one. */
-export function ArticleSwitcher({ articles, activeId, onSelect, onRename, onNew, onExport, onImport, onOpenPage }: { articles: ArticleItem[]; activeId: string | undefined; onSelect: (id: string) => void; onRename: () => void; onNew: () => void; onExport: () => void; onImport: (file: File) => void; /** Absent where pages cannot be read. */ onOpenPage?: () => void }): React.JSX.Element {
+export function ArticleSwitcher({ articles, activeId, onSelect, onRename, onNew, onImport, onOpenPage }: { articles: ArticleItem[]; activeId: string | undefined; onSelect: (id: string) => void; onRename: () => void; onNew: () => void; onImport: (file: File) => void; /** Absent where pages cannot be read. */ onOpenPage?: () => void }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement | null>(null)
   const picker = useRef<HTMLInputElement | null>(null)
@@ -36,7 +36,6 @@ export function ArticleSwitcher({ articles, activeId, onSelect, onRename, onNew,
           ))}
           <li role="presentation" className="write__menu-sep"><button type="button" onClick={() => { setOpen(false); onNew() }}>New article…</button></li>
           <li role="presentation"><button type="button" onClick={() => { setOpen(false); onRename() }} disabled={!active}>Rename this article…</button></li>
-          <li role="presentation"><button type="button" onClick={() => { setOpen(false); onExport() }} disabled={!active}>Export this article</button></li>
           <li role="presentation"><button type="button" onClick={() => { setOpen(false); picker.current?.click() }}>Open or import a file…</button></li>
           {onOpenPage && <li role="presentation"><button type="button" onClick={() => { setOpen(false); onOpenPage() }}>Open a web page to edit…</button></li>}
         </ul>

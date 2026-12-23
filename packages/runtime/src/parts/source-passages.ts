@@ -145,10 +145,8 @@ export function renderSources(sources: readonly { kind: string; address?: string
 }
 
 
-/** The longest run of words scored as one piece; text with no sentence ends (a page's menu, flattened) is cut into overlapping runs of this size. */
-const EXCERPT_WORDS = 32
-
-const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((w) => w.length > 2) ?? []
+// Short words (the, and, for) say nothing about where a claim is backed; a plural counts as its singular.
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((w) => w.length > 3 || /\d/.test(w)).map((w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w)) ?? []
 const flat = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 /** Whether `quote` is in the passage word for word (runs of whitespace aside). */
@@ -157,40 +155,46 @@ export function passageHasQuote(passage: string, quote: string): boolean {
   return q.length > 0 && flat(passage).includes(q)
 }
 
-/** The pieces of a passage an excerpt can be: its sentences, a long one cut into overlapping runs of words. */
-function excerptPieces(passage: string): string[] {
-  const out: string[] = []
-  for (const line of passage.split('\n')) {
-    for (const sentence of line.split(/(?<=[.!?])\s+/)) {
-      const words = sentence.split(/\s+/).filter(Boolean)
-      if (words.length === 0) continue
-      if (words.length <= EXCERPT_WORDS) { out.push(words.join(' ')); continue }
-      for (let at = 0; at < words.length; at += EXCERPT_WORDS / 2) {
-        out.push(words.slice(at, at + EXCERPT_WORDS).join(' '))
-        if (at + EXCERPT_WORDS >= words.length) break
-      }
-    }
-  }
-  return out
-}
-
 /**
- * The part of a stored passage to show beside a claim: the quote the check gave when it really is in the passage, else the piece that shares the most
- * of the claim's rarer words (never the top of the page just because it is first). This only chooses what to display; it judges nothing.
- * A passage that shares no word with the claim gives its opening.
+ * The part of a stored passage to show beside a claim: the quote the check gave when it really is in the passage, else the run of words (within one
+ * sentence) that holds the most of the claim's rarer words, never the top of the page just because it is first. This only chooses what to display;
+ * it judges nothing. A passage that shares no word with the claim gives its opening.
  */
 export function passageExcerpt(passage: string, claim: string, quote?: string, max = 220): string {
-  const clip = (t: string): string => (t.length > max ? `${t.slice(0, t.lastIndexOf(' ', max) > max / 2 ? t.lastIndexOf(' ', max) : max)}…` : t)
-  if (quote && passageHasQuote(passage, quote)) return clip(flat(quote))
-  const pieces = excerptPieces(passage)
-  if (pieces.length === 0) return ''
-  const sets = pieces.map((p) => new Set(wordsOf(p)))
-  const weights = [...new Set(wordsOf(claim))].map((w) => [w, sets.filter((x) => x.has(w)).length] as const).filter(([, n]) => n > 0)
-  let best = 0
-  let score = 0
-  sets.forEach((set, i) => {
-    const s = weights.reduce((sum, [w, n]) => (set.has(w) ? sum + Math.log(1 + pieces.length / n) : sum), 0)
-    if (s > score) { score = s; best = i }
+  if (quote && passageHasQuote(passage, quote)) {
+    const q = flat(quote)
+    return q.length > max ? `${q.slice(0, max)}…` : q
+  }
+  // A page's menu flattened into one line has no sentence ends, so a run of words is taken rather than a whole sentence.
+  const sentences = passage.split('\n').flatMap((l) => l.split(/(?<=[.!?])\s+/)).map((x) => x.split(/\s+/).filter(Boolean)).filter((x) => x.length > 0)
+  if (sentences.length === 0) return ''
+  const count = new Map<string, number>()
+  for (const w of wordsOf(passage)) count.set(w, (count.get(w) ?? 0) + 1)
+  const total = [...count.values()].reduce((a, b) => a + b, 0)
+  const weight = new Map([...new Set(wordsOf(claim))].filter((w) => count.has(w)).map((w) => [w, Math.log(1 + total / (count.get(w) as number))]))
+  let best = { score: 0, sentence: 0, from: 0 }
+  sentences.forEach((words, sentence) => {
+    const found = words.map((w) => wordsOf(w).filter((x) => weight.has(x)))
+    for (let from = 0; from < words.length; from++) {
+      const seen = new Set<string>()
+      const distinct = new Set<string>()
+      let taken = 0
+      for (let at = from, length = 0; at < words.length && (length += words[at].length + 1) <= max + 1; at++, taken++) {
+        distinct.add(words[at].toLowerCase())
+        for (const w of found[at]) seen.add(w)
+      }
+      // Menus, footers and carousels say the same words over and over, so a run that repeats itself counts for less than prose.
+      const score = [...seen].reduce((sum, w) => sum + (weight.get(w) as number), 0) * (distinct.size / Math.max(1, taken)) ** 2
+      if (score > best.score) best = { score, sentence, from }
+    }
   })
-  return `${best > 0 ? '…' : ''}${clip(pieces[best])}`
+  const words = sentences[best.sentence]
+  // The first run that scored best ends at its last match; start a little later when the rest of the sentence leaves room, so the match is not at the very edge.
+  let from = best.from
+  const length = (a: number): number => words.slice(a).join(' ').length
+  while (from > 0 && length(from) < max && length(from - 1) <= max) from--
+  const rest = words.slice(from).join(' ')
+  const cut = rest.lastIndexOf(' ', max)
+  const shown = rest.length > max ? `${rest.slice(0, cut > 0 ? cut : max)}…` : rest
+  return `${from > 0 || best.sentence > 0 ? '…' : ''}${shown}`
 }

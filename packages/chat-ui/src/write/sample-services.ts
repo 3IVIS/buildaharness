@@ -4,6 +4,7 @@ import { toAssistantConfig } from './write-config'
 import { assembleWriteServices, type WriteServices } from './write-services'
 import { buildSampleBundle, buildSampleChat, SAMPLE_ARTICLE_ID } from './sample-article'
 import { CHAT_LINES_KEY } from './WriteApp'
+import recording from './sample-recording.json'
 
 /** The backend name of the sample: what a failed step reads to say "this is a sample" rather than "check your key". */
 export const SAMPLE_BACKEND = 'sample'
@@ -33,6 +34,9 @@ export async function createSampleServices(): Promise<WriteServices> {
     backend: SAMPLE_BACKEND,
     buildAssistant: (port, capped, model) => PersonalAssistant.create({ ...buildAssistantOptions({ ...config, model }, { llmClient: capped, features: WEB_FEATURES }), writerChat: port }),
   })
+  // The sample shows the models its recording was made with, so the model box agrees with the labels on the replies.
+  await base.models.setChat(recording.models.chat)
+  await base.models.setAuto(recording.models.auto)
   return {
     ...base,
     // A chat message is answered at once with the sample message, and nothing the writer says is recorded.
