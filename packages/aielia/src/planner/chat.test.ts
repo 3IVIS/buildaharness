@@ -95,7 +95,7 @@ describe('buildPlanAssistantOptions', () => {
     expect(other.planMode).toBe('gated')
     expect(other.appContext).toBeUndefined()
     expect(planned.planMode).toBe('legacy')
-    expect(Object.keys(planned).sort()).toEqual([...new Set([...Object.keys(other), 'appContext'])].sort())
+    expect(Object.keys(planned).sort()).toEqual([...new Set([...Object.keys(other), 'appContext', 'toolAllowList'])].sort())
     expect(config.planMode).toBe('gated')
   })
 

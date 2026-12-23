@@ -1,11 +1,12 @@
 // The chat side of Aielia Plan (plans/aielia_planner_plan.html, H2): each message is read into the plan's record through the shared
 // `capture_turn` part, and the assistant gets the plan as its turn context (the shared context port). The assistant of the Plan chat is the
 // usual one with agent plan mode off. Pure: no node:* and no DOM imports.
-import { captureContextSource, recordMessage, routeChatMode, UNTRUSTED_CONTENT_PROMPT } from '@buildaharness/runtime'
+import { captureContextSource, raceStop, readReferencePages, recordMessage, routeChatMode, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted } from '@buildaharness/runtime'
 import type { CapturePort, CaptureTurnStatus, ChatModeId, ChatOutcome, CaptureSteps, CaptureWords, ILLMClient, TokenUsage, TurnContextSource } from '@buildaharness/runtime'
 import { buildAssistantOptions, type AssistantPlatform } from '../assistant-options.js'
 import type { PersonalAssistantOptions } from '../assistant.js'
 import type { AssistantConfig } from '../config.js'
+import { TurnAbortedError } from '../turn-abort.js'
 import { capturePlanEntries } from './capture.js'
 import { changePlanByMessage } from './changes.js'
 import type { PlanChangeOutcome, PlanChangePort } from './changes.js'
@@ -16,9 +17,15 @@ import { readPlanIntent } from './intent.js'
 import type { PlanIntent, PlanIntentReading } from './intent.js'
 import type { Workplan } from './model.js'
 import type { PlanRecordChange } from './plan-service.js'
+import { PLAN_TOOL_NAMES } from './spend.js'
 
 /** What the host supplies: the stored plans, the open one, the selected task and the day. */
-export type PlanChatPort = PlanChangePort
+export type PlanChatPort = PlanChangePort & {
+  /** The person's "record from chat" permission. Absent: on. */
+  captureEnabled?(): boolean | Promise<boolean>
+  /** Reads a web page a message points to as material. Absent: the host cannot read pages. */
+  readPage?(url: string): Promise<string>
+}
 
 interface CaptureState {
   record: Workplan['record']
@@ -52,6 +59,7 @@ function capturePort(port: PlanChatPort): CapturePort<CaptureState, never, { id:
     return plan
   }
   return {
+    captureEnabled: async () => (port.captureEnabled ? port.captureEnabled() : true),
     articles: async () => [{ id: planId, title: (await load()).title }],
     load: async () => ({ record: (await load()).record, changes: [] }),
     async save(state) {
@@ -92,9 +100,13 @@ export function recordPlanMessage(message: string, port: PlanChatPort, llmClient
   return recordMessage({ message, port: capturePort(port) }, steps(llmClient, model, onUsage), WORDS)
 }
 
-/** The Plan chat's assistant: the shared options with agent plan mode off (the name clash of section 2) and the plan as context. */
+/**
+ * The Plan chat's assistant: the shared options with agent plan mode off (the name clash of section 2) and the plan as context. Whatever
+ * the host supplies, the model is offered search and page reading only: no file, shell or mail tool (plan changes are operations, not tools).
+ */
 export function buildPlanAssistantOptions(config: AssistantConfig, platform: AssistantPlatform, port: PlanChatPort): PersonalAssistantOptions {
-  return { ...buildAssistantOptions({ ...config, planMode: 'legacy' }, platform), appContext: planContextSource(port) }
+  const { fileTools: _files, shellTools: _shell, actionTools: _actions, ...safe } = platform
+  return { ...buildAssistantOptions({ ...config, planMode: 'legacy' }, safe), appContext: planContextSource(port), toolAllowList: PLAN_TOOL_NAMES }
 }
 
 const OUTCOME_OF: Record<PlanIntent, ChatOutcome> = { change: 'apply', suggest: 'propose', draft: 'draft', check: 'review', answer: 'answer' }
@@ -106,6 +118,21 @@ export type PlanChatTurn =
    */
   | { kind: 'answer' | 'check'; links: string[] }
   | ((PlanChangeOutcome | PlanDraftOutcome) & { links: string[] })
+
+/** How much of a page a message points to goes to the model. */
+const PAGE_CHARS = 8000
+
+/** The linked pages as material for a change or a draft, marked as outside content; a page that cannot be read is named as such. */
+async function linkedPages(links: string[], port: PlanChatPort, signal?: AbortSignal): Promise<string | undefined> {
+  if (links.length === 0) return undefined
+  const read = await raceStop(readReferencePages(links, { fetchPage: port.readPage?.bind(port), maxChars: PAGE_CHARS, noReader: 'pages cannot be read here', noText: 'the page had no text' }), signal)
+  if (read === 'stopped') throw new TurnAbortedError()
+  const parts = [
+    ...read.pages.map((p) => wrapUntrusted(`Page ${p.url}\n${p.text}`)),
+    ...read.failed.map((f) => `Could not read ${wrapUntrusted(`${f.url}: ${f.reason}`)}`),
+  ]
+  return `${UNTRUSTED_CONTENT_PROMPT}\n${parts.join('\n')}`
+}
 
 const NOT_RECORDED = ' What you said could not be recorded in the plan; say it again if it matters.'
 
@@ -127,10 +154,17 @@ export async function runPlanChatTurn(request: {
 }): Promise<PlanChatTurn> {
   const { message, port, llmClient, model, onUsage, signal, lastReply } = request
   const note = (status: CaptureTurnStatus | 'off', text: string) => (status === 'not_captured' ? text + NOT_RECORDED : text)
+  // A stop is honoured at once: the recording call finishes in the background and keeps what was said.
+  const record = async () => {
+    const recorded = await raceStop(recordPlanMessage(message, port, llmClient, model, onUsage), signal)
+    if (recorded === 'stopped') throw new TurnAbortedError()
+    return recorded
+  }
   const draft = async (links: string[], pending?: PlanDraftPending): Promise<PlanChatTurn> => {
-    const recorded = await recordPlanMessage(message, port, llmClient, model, onUsage)
+    const recorded = await record()
+    const material = await linkedPages(links, port, signal)
     // No task is named: the message says which one. The toolbar's "Break down" calls draftPlanByMessage with the selected task.
-    const outcome = await draftPlanByMessage({ message, pending, lastReply, port, llmClient, model, onUsage, signal })
+    const outcome = await draftPlanByMessage({ message, pending, lastReply, material, port, llmClient, model, onUsage, signal })
     return { ...outcome, text: note(recorded.status, outcome.text), links }
   }
   if (request.pendingDraft?.planId === port.planId() && request.mode !== 'answer') return draft([], request.pendingDraft)
@@ -148,7 +182,8 @@ export async function runPlanChatTurn(request: {
   if (route?.outcome === 'draft') return draft(links)
   if (route?.outcome === 'review') return { kind: 'check', links }
   if (route?.outcome !== 'apply' && route?.outcome !== 'propose') return { kind: 'answer', links }
-  const recorded = await recordPlanMessage(message, port, llmClient, model, onUsage)
-  const outcome = await changePlanByMessage({ message, lastReply, suggest: route.outcome === 'propose', port, llmClient, model, onUsage, signal })
+  const recorded = await record()
+  const material = await linkedPages(links, port, signal)
+  const outcome = await changePlanByMessage({ message, lastReply, material, suggest: route.outcome === 'propose', port, llmClient, model, onUsage, signal })
   return { ...outcome, text: note(recorded.status, outcome.text), links }
 }

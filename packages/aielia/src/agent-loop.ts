@@ -490,7 +490,7 @@ export class AgentLoop {
 
   /** The tools offered to the model: each group of tools when its context is configured (reminders always), the recall tool when enabled. */
   private configuredTools(): ToolDefinition[] {
-    return toolsFromGroups<ToolDefinition>([
+    const tools = toolsFromGroups<ToolDefinition>([
       [!!this.fileTools, FILE_TOOLS],
       [!!this.webTools, WEB_TOOLS],
       [!!this.shellTools, SHELL_TOOLS],
@@ -498,6 +498,7 @@ export class AgentLoop {
       [true, REMINDER_TOOLS],
       [true, this.recallTools()],
     ])
+    return this.toolAllowList ? tools.filter((t) => this.toolAllowList!.includes(t.name)) : tools
   }
 
   /**
@@ -924,6 +925,8 @@ export class AgentLoop {
    * that the session never read is refused (see unreadExistingFile), so the model cannot replace a file with contents it guessed.
    */
   sessionKnowsFile?: (sessionId: string, workspaceRelativePath: string) => boolean
+  /** See PersonalAssistantOptions.toolAllowList. */
+  toolAllowList?: readonly string[]
   private recallTools(): ToolDefinition[] {
     return this.digestReader && recallToolEnabled() ? RECALL_TOOLS : []
   }
@@ -957,6 +960,7 @@ export class AgentLoop {
   ])
 
   private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
+    if (this.toolAllowList && !this.toolAllowList.includes(name)) throw new Error(`Tool "${name}" is not available here`)
     return this.toolRegistry.execute(name, input, { userMessage, onUsage })
   }
 

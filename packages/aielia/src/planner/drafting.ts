@@ -115,6 +115,8 @@ export async function draftPlanByMessage(request: {
   taskId?: string
   pending?: PlanDraftPending
   lastReply?: string
+  /** Pages the message points to, already marked as outside content. */
+  material?: string
   port: PlanChangePort
   llmClient: ILLMClient
   model?: string
@@ -158,6 +160,7 @@ export async function draftPlanByMessage(request: {
       asked: pending?.questions ?? null,
       answer: pending ? message : null,
       assistantLastReply: request.lastReply?.slice(0, 1500) ?? null,
+      ...(request.material !== undefined && { pages: request.material }),
     },
     read,
     operations: (answer) => answer.operations,

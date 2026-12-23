@@ -387,6 +387,8 @@ export interface PersonalAssistantOptions {
    * `fileTools`/`webTools`/`shellTools`. Absent by default — no `send_email` tool exists unless set.
    */
   actionTools?: ActionToolsContext
+  /** When set, the only tools (by name) the model is offered and may run, whatever contexts are configured. Unset: no restriction. */
+  toolAllowList?: readonly string[]
   /** Stores reminders detected from "remind me"/"set a reminder"-shaped requests — defaults to an in-process store. See ReminderStore's `dueAt` doc: v1 stores raw text only, no time parsing, so `listDue()` won't return these yet. */
   reminderStore?: ReminderStore
   /** Advisor-adopted instruction fragments, already loaded once at session start (see instruction-fragments.ts). Absent or empty: every prompt is unchanged. */
@@ -665,6 +667,7 @@ export class PersonalAssistant {
       this.onDebugLog,
     )
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
+    this.agentLoop.toolAllowList = options.toolAllowList
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)
     // A write over an existing file is refused unless this session read it or wrote it itself (see AgentLoop.unreadExistingFile).
     this.agentLoop.sessionKnowsFile = (sessionId, relative) => sessionKnowsFile({

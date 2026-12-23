@@ -161,6 +161,8 @@ export async function acceptPlanProposal(service: PlanStoreService, proposal: Pl
 export async function changePlanByMessage(request: {
   message: string
   lastReply?: string
+  /** Pages the message points to, already marked as outside content. */
+  material?: string
   suggest: boolean
   port: PlanChangePort
   llmClient: ILLMClient
@@ -186,6 +188,7 @@ export async function changePlanByMessage(request: {
       today,
       assistantLastReply: request.lastReply?.slice(0, 1500) ?? null,
       message: request.message,
+      ...(request.material !== undefined && { pages: request.material }),
     },
     read,
     // Closing a review issue is the person's act, never a chat change's.

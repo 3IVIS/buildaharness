@@ -1,5 +1,5 @@
-import { createLlmClient, createPlanStoreService, defaultWriteModels, loadPermissions, savePermissions, suggestedModels, type AssistantConfig, type PlanStoreService, type WritePermissions } from '@buildaharness/aielia'
-import { createWriteConnection, IndexedDBAdapter, type ILLMClient, type MemoryAdapter, type SpendStore, type WriteConnection as ModelConnection } from '@buildaharness/runtime'
+import { classifyPlanCall, createLlmClient, createPlanStoreService, PLAN_ACTIVITY_KEY, defaultWriteModels, loadPermissions, savePermissions, suggestedModels, type AssistantConfig, type PlanStoreService, type WritePermissions } from '@buildaharness/aielia'
+import { createActivityLog, createWriteConnection, IndexedDBAdapter, type ActivityLog, type ILLMClient, type MemoryAdapter, type SpendStore, type WriteConnection as ModelConnection } from '@buildaharness/runtime'
 
 /** What the Plan page needs from the outside: the plan store, and the model connection with its spending cap. */
 export interface PlanServices {
@@ -7,6 +7,8 @@ export interface PlanServices {
   /** Every model call goes through `connection.llm`, so the cap holds. Direct editing makes none. */
   connection: ModelConnection<WritePermissions>
   settings: SpendStore
+  /** One record per model job, kept only in this browser or app. */
+  activity: ActivityLog
   hostName: 'browser' | 'app'
 }
 
@@ -39,10 +41,12 @@ export async function createPlanServices(config: AssistantConfig, platform: Plan
     defaults: defaultWriteModels(backend, config.model),
     suggestions: suggestedModels(backend),
     keys: { chat: 'planner:model-chat', auto: 'planner:model-auto' },
+    // Each step's spend is counted under its own name; the chat loop is the one worth caching.
+    callTypes: { classify: classifyPlanCall, cachedTypes: ['chat'] },
     loadPermissions: () => loadPermissions(settings),
     savePermissions: (p) => savePermissions(settings, p),
   })
-  return { plans: createPlanStoreService({ memory }), connection, settings, hostName: platform.hostName }
+  return { plans: createPlanStoreService({ memory }), connection, settings, activity: createActivityLog(settings, PLAN_ACTIVITY_KEY), hostName: platform.hostName }
 }
 
 export const planMemory = (): MemoryAdapter => new IndexedDBAdapter({ namespace: 'aielia-plan' })
