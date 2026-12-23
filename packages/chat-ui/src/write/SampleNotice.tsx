@@ -8,7 +8,7 @@ export function SampleNotice({ onAddKey }: { onAddKey: () => void }): React.JSX.
   return (
     <div className="write__sample" role="note">
       <span className="write__sample-text">
-        <strong>Sample.</strong> Add your AI key to use Aielia on your own articles.
+        <strong>Sample.</strong><span className="write__sample-long"> Add your AI key to use Aielia on your own articles.</span>
         <span className="write__sample-more"> It stays in this browser. <a href={SETUP_GUIDES.openrouter.url} target="_blank" rel="noopener noreferrer">How to get a key</a></span>
       </span>
       <button type="button" className="write__sample-add" onClick={onAddKey}>Add your key</button>

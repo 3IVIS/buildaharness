@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { IssueCategory } from '@buildaharness/aielia'
 import { collectIssues, effectiveSourceStatus, issueCount, type ArticleMeta } from '@buildaharness/aielia'
 import { claimWhy } from '@buildaharness/runtime'
@@ -31,6 +31,8 @@ interface Props {
   onJump(start: number): void
   /** The text the box under the text is about, when the issues are for that text alone: its title already says it, so rows do not repeat it. */
   scope?: string
+  /** Groups to open, asked for from outside (a count in the status line). A new `n` asks again. */
+  focus?: { categories: IssueCategory[]; n: number }
 }
 
 /** What each category's one button does. The ones that ask Aielia for text say the model, and only ever produce suggested changes. */
@@ -59,7 +61,8 @@ export function IssuesPanel(p: Props): React.JSX.Element {
   const { meta } = p
   const batches = collectIssues(meta)
   const total = issueCount(batches)
-  const [open, setOpen] = useState<Open[]>([])
+  const [open, setOpen] = useState<Open[]>(() => p.focus?.categories ?? [])
+  useEffect(() => { if (p.focus) setOpen(p.focus.categories) }, [p.focus])
   const toggle = (c: Open): void => setOpen((o) => (o.includes(c) ? o.filter((x) => x !== c) : [...o, c]))
   const claimStart = (id: string): number => meta.claims.find((c) => c.id === id)?.position ?? 0
 
