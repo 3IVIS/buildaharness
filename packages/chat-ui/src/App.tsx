@@ -116,6 +116,8 @@ import {
   type ChatEntryDraft,
   type CommandAnswer,
   LOCAL_SERVER_DEFAULT_URL,
+  chatModeBox,
+  chatModeOf,
 } from '@buildaharness/runtime'
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
@@ -361,6 +363,18 @@ function spendLimitProblem(config: AssistantConfig): string | undefined {
   return problems.length > 0 ? `${problems.join(' ')} Fix it under Settings → Limits (empty means no limit).` : undefined
 }
 
+const CHAT_MODE_KEY = 'aielia.chat-mode'
+const CHAT_MODES = chatModeBox(
+  { auto: 'Auto (from your message)', answer: 'Just answer' },
+  { auto: 'A message that asks for a change (a reminder, a file) makes it; a file or command still waits for your approval.', answer: 'Only answers: no reminder is set and nothing is changed.' },
+)
+function readChatMode(): 'auto' | 'answer' {
+  try { return localStorage.getItem(CHAT_MODE_KEY) === 'answer' ? 'answer' : 'auto' } catch { return 'auto' }
+}
+function keepChatMode(mode: 'auto' | 'answer'): void {
+  try { localStorage.setItem(CHAT_MODE_KEY, mode) } catch { /* private window: the choice lasts until the page closes */ }
+}
+
 export function App(): React.JSX.Element {
   // The in-page questions (the desktop webview's window.confirm cannot be relied on), styled as on the other screens.
   return <DialogProvider><ChatApp /></DialogProvider>
@@ -377,6 +391,8 @@ function ChatApp(): React.JSX.Element {
   const [input, setInput] = useState('')
   // Files waiting to be sent with the next message, and what could not be taken.
   const [files, setFiles] = useState<AttachedFile[]>([])
+  // The same box as in Write and Plan: whether a message may change something (a reminder, a file) or is only answered.
+  const [chatMode, setChatMode] = useState<'auto' | 'answer'>(() => readChatMode())
   const [fileNotes, setFileNotes] = useState<string[]>([])
   const [reading, setReading] = useState(false)
   const filePickerRef = useRef<HTMLInputElement>(null)
@@ -645,7 +661,7 @@ function ChatApp(): React.JSX.Element {
     deleteAllDataFlow({
       ...session,
       confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
-      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY] }),
+      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY] }),
       reload: () => window.location.reload(),
     })
 
@@ -880,7 +896,7 @@ function ChatApp(): React.JSX.Element {
         drainSteering: () => void drainSteeringChannel(),
       },
       message,
-      { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits },
+      { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits, answerOnly: chatMode === 'answer' },
     ).finally(() => { void noteConversation(turnSession); void reminderBar.refresh() })
   }
 
@@ -1418,6 +1434,9 @@ function ChatApp(): React.JSX.Element {
         {overriddenKeys.has('model') || busy
           ? <span className="write__muted" title="The model that answers">{model || CLI_DEFAULT_LABEL}</span>
           : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} onChange={(m) => void handleSaveSettings({ model: m })} />}
+        <select className="app__mode" aria-label="When I ask for a change" title={chatMode === 'answer' ? CHAT_MODES.hints.answer : CHAT_MODES.hints.auto} value={chatMode} onChange={(e) => { const next = chatModeOf(e.target.value) === 'answer' ? 'answer' : 'auto'; setChatMode(next); keepChatMode(next) }}>
+          {CHAT_MODES.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
       </div>
       <div className="app__composer-disclaimer">
         {AI_DISCLOSURE}{' '}

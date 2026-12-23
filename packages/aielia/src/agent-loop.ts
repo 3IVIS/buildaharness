@@ -1,3 +1,5 @@
+import { deriveConsequentialTools } from '@buildaharness/harness'
+import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
 import { containsActionRecord, stripActionRecord } from './action-record.js'
 import {
   type ToolExecutorContext,
@@ -449,6 +451,7 @@ export class AgentLoop {
     riskHint: TurnIntentClassification['riskLevel'],
     controlState?: TurnControlPlaneState['controlState'],
   ): ReturnType<typeof evaluateToolPolicy> {
+    if (this.changesInAnswerOnly(toolName)) return { decision: 'DENY', reason: 'The person chose "Just answer", so nothing is changed now.' }
     return tracedToolPolicy<ReturnType<typeof evaluateToolPolicy>, TraceEvent>(
       evaluateToolPolicy as (i: { toolName: string; riskHint: string; controlState?: TurnControlPlaneState['controlState'] }) => ReturnType<typeof evaluateToolPolicy>,
       this.onTrace,
@@ -502,7 +505,7 @@ export class AgentLoop {
       [true, this.reminderClock ? reminderToolsWithClock(this.reminderClock()) : REMINDER_TOOLS],
       [true, this.recallTools()],
     ])
-    return this.toolAllowList ? tools.filter((t) => this.toolAllowList!.includes(t.name)) : tools
+    return tools.filter((t) => (!this.toolAllowList || this.toolAllowList.includes(t.name)) && !this.changesInAnswerOnly(t.name))
   }
 
   /**
@@ -945,6 +948,11 @@ export class AgentLoop {
     const due = typeof call.input.due === 'string' && call.input.due ? `, due ${call.input.due}` : ''
     this.onToolAction?.(`created a reminder "${String(call.input.text ?? '')}"${due}`)
   }
+  /** Set by the assistant each turn: the person chose "Just answer", so no tool that changes anything is offered or run. */
+  answerOnly = false
+  private changesInAnswerOnly(name: string): boolean {
+    return this.answerOnly && deriveConsequentialTools([name], TOOL_EFFECT_CLASS).has(name)
+  }
   /** See PersonalAssistantOptions.toolAllowList. */
   toolAllowList?: readonly string[]
   private recallTools(): ToolDefinition[] {
@@ -980,6 +988,7 @@ export class AgentLoop {
   ])
 
   private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
+    if (this.changesInAnswerOnly(name)) throw new Error(`Tool "${name}" is not available: the person chose "Just answer"`)
     if (this.toolAllowList && !this.toolAllowList.includes(name)) throw new Error(`Tool "${name}" is not available here`)
     return this.toolRegistry.execute(name, input, { userMessage, onUsage })
   }

@@ -14,6 +14,8 @@ export interface RunTurnRequest<Answer = unknown, Decision = string, Edits = unk
   planApprovalId?: string
   planDecision?: Decision
   planEdits?: Edits
+  /** "Just answer" was chosen: nothing is changed on this turn. */
+  answerOnly?: boolean
 }
 
 export const STARTING_UP_LINE = 'Aielia is still starting up — try again in a moment.'
@@ -84,6 +86,7 @@ export async function runChatTurn<Assistant extends TurnCapable<Result>, Result,
       planApprovalId: request.planApprovalId,
       planDecision: request.planDecision,
       planEdits: request.planEdits,
+      ...(request.answerOnly ? { answerOnly: true } : {}),
       onProgress: (progress: Progress) => {
         p.live({ type: 'progress', progress })
         p.livePlanTasks?.(progress)

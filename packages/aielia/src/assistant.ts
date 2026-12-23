@@ -231,6 +231,8 @@ export interface TurnOptions {
   auditRetry?: boolean
   /** M4: a scripted / piped / batch caller. The post-turn memory reviewer is skipped for it (it only runs for an interactive session). */
   nonInteractive?: boolean
+  /** The person chose "Just answer": nothing is changed on this turn (no reminder, no write, no command, no email). */
+  answerOnly?: boolean
   approved?: boolean
   pendingActionId?: string
   /**
@@ -504,6 +506,8 @@ const CONSOLIDATION_WORDING: ConsolidationWording = {
   none: 'No consolidation proposals.',
   staged: (n) => `${n} consolidation proposal${n === 1 ? '' : 's'} staged; review and accept or dismiss them (nothing has changed yet).`,
 }
+
+const ANSWER_ONLY_NOTE = '\n\nThe person chose "Just answer": you cannot set reminders, change files, run commands or send anything now. Do not say you did. If they ask for a change, say that the mode box by the message has to be set back to Auto.'
 
 /**
  * A light, everyday-use wrapper around HarnessRuntime: one harness run per chat turn,
@@ -868,6 +872,7 @@ export class PersonalAssistant {
   async turn(userMessage: string, options: TurnOptions = {}): Promise<AssistantTurnResult> {
     const sessionId = options.sessionId ?? 'default'
     let writesBefore = 0
+    this.agentLoop.answerOnly = this.turnInterpreter.answerOnly = options.answerOnly === true
     // The start of a turn (shared part): reset, trace, bookkeeping of a new message, the logs, then the pre-turn spend check. A call that continues
     // a turn which already passed the check (a resume after an approval, the audit correction) is exempt: otherwise a ceiling crossed in between
     // could leave a turn that was allowed to start stuck for ever.
@@ -1407,7 +1412,7 @@ export class PersonalAssistant {
           on: '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]',
         },
         // The single insertion point for advisor instruction fragments (tool-use slot, only when a tool loop runs); empty slot = byte-identical prompt.
-        compose: (b) => withInstructionFragments(`${SYSTEM_PROMPT}${b.facts}${b.recall}${b.reminders}${b.memoryState}${b.writer}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use'),
+        compose: (b) => withInstructionFragments(`${SYSTEM_PROMPT}${this.agentLoop.answerOnly ? ANSWER_ONLY_NOTE : ''}${b.facts}${b.recall}${b.reminders}${b.memoryState}${b.writer}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use'),
       })
       ctx.transcript = prepared.transcript
       ctx.facts = prepared.facts

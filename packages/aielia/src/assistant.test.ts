@@ -2295,6 +2295,20 @@ describe('PersonalAssistant web + reminder tools', () => {
     expect(audits[0]).toEqual(['created a reminder "call the florist"'])
   })
 
+  it('with "Just answer" chosen, nothing is changed: no reminder, whatever the model asks for (CH-3)', async () => {
+    const llm = scriptedResponses([
+      { content: '', toolCalls: [{ id: 't1', name: 'create_reminder', input: { text: 'call the florist' } }] },
+      { content: 'I can only answer in this mode.' },
+    ])
+    const reminderStore = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'answer-only' }))
+    const assistant = new PersonalAssistant({ llmClient: llm, reminderStore, offerReminderTools: true })
+
+    const result = await assistant.turn('Remind me to call the florist', { answerOnly: true })
+
+    expect(await reminderStore.list()).toEqual([])
+    expect(result.status).toBe('ok')
+  })
+
   it('the model can create a reminder via the create_reminder tool once any tool loop is active', async () => {
     const llm = scriptedResponses([
       { content: '', toolCalls: [{ id: 'toolu_1', name: 'create_reminder', input: { text: 'water the plants' } }] },

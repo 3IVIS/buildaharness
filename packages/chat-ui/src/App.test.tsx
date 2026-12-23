@@ -507,6 +507,18 @@ describe('App', () => {
     expect(document.querySelector('.bubble--user')!.textContent).not.toContain('the budget is 40')
   })
 
+  it('has the mode box by the message, and "Just answer" is passed on with the turn (CH-3)', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByPlaceholderText('Message Aielia…')
+    await user.selectOptions(screen.getByLabelText('When I ask for a change'), 'Just answer')
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'remind me{Enter}')
+    await screen.findByText('echo: remind me')
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    expect(vi.mocked(assistant.turn).mock.calls.at(-1)![1]).toMatchObject({ answerOnly: true })
+    localStorage.removeItem('aielia.chat-mode')
+  })
+
   it('files attached but not sent do not follow into a new chat, also from an empty one (CH-T10)', async () => {
     const user = userEvent.setup()
     render(<App />)

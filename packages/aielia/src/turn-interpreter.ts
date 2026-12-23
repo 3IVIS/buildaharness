@@ -44,6 +44,9 @@ export class TurnInterpreter {
     private readonly ambiguityGuardMode: AmbiguityGuardMode = 'disabled',
   ) {}
 
+  /** Set by the assistant each turn: "Just answer" stores no reminder. */
+  answerOnly = false
+
   interpretIntent(params: InterpretParams<ChatMessage, TurnIntentClassification>): Promise<TurnInterpretation> {
     const ps = this.planService
     // Set when the model could not be called at all, so there is no judgment to ask the person about.
@@ -56,7 +59,7 @@ export class TurnInterpreter {
       // Phase D3: recomputed from the classification's own signals via turn-policy.ts, not trusted off classification.requiresApproval.
       approvalDecision: (c) => evaluateTurnPolicy({ riskHint: c.riskLevel, isBulkReminderRequest: c.isBulkReminderRequest }).decision,
       // v1 stores raw text with no time parsing (dueAt: null) — see ReminderStore's doc comment.
-      createReminder: (message) => this.reminderStore.create(message, null),
+      createReminder: async (message) => (this.answerOnly ? undefined : this.reminderStore.create(message, null)),
       checkAmbiguity: (message, recent, onUsage) => checkRequestAmbiguity(message, this.llmClient, recent, this.model(), onUsage),
       ambiguityGuardEnabled: this.ambiguityGuardMode === 'enabled',
       questionResult: (c, question) => ({ status: 'ok', reply: question, riskLevel: c.riskLevel, stepsUsed: 0, harnessSkipped: true }),
