@@ -40,7 +40,7 @@ export type OutgoingTextProblem = { code: 'unfilled_gap' | 'unverified_text'; me
 export function checkOutgoingText(subject: string, body: string): OutgoingTextProblem | undefined {
   if (subject.includes(GAP_OPEN) || body.includes(GAP_OPEN)) {
     const asked = [...findGaps(subject), ...findGaps(body)].map((g) => g.question).join('; ')
-    return { code: 'unfilled_gap', message: `The message still has a gap to fill in${asked ? `: ${asked}` : ''}. Fill it in or remove it before sending.` }
+    return { code: 'unfilled_gap', message: `The message still has a gap to fill in${asked ? `: ${asked}` : ''}${/[.?!]$/.test(asked) ? '' : '.'} Fill it in or remove it before sending.` }
   }
   if (subject.includes(UNVERIFIED_MARK) || body.includes(UNVERIFIED_MARK)) {
     return { code: 'unverified_text', message: 'The message still has text marked as unverified. Check each marked claim and remove the mark (or the claim) before sending.' }

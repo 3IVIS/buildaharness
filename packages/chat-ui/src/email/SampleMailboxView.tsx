@@ -284,7 +284,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       void runWb(what, fn)
     }
     if (kind === 'catchup') task('catch-up', `What needs a response? (last ${daysPhrase(days)})`, async () => { const v = await run('catchUp', { window: days }); say(v.note ?? v.summary.join(' '), <CatchUpResult view={v} onOpen={openThread} />); await refreshTodo() })
-    else if (kind === 'senders') task('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await run('senders', { days }); say(v.note ?? `${v.total} senders sorted.`, <SendersResult view={v} />) })
+    else if (kind === 'senders') task('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await run('senders', { days }); say(v.note ?? `${v.total} ${v.total === 1 ? 'sender' : 'senders'} sorted.`, <SendersResult view={v} />) })
     else if (kind === 'filing') task('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await run('filing', { days }); say(v.note ?? `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`, <FilingReview view={v} onOpen={openThread} {...(mover ? { mover } : {})} />) })
     else if (kind === 'spam') task('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await run('spam', { days }); setLiveSpam(v); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, <SpamResult view={v} />); await refreshTodo() })
     else if (kind === 'rules') task('rule proposals', 'Propose rules from how my mail is filed', async () => { const v = await run('rules'); say(`${v.proposals.length} rule proposals, none applied.`, <RulesResult view={v} />); await refreshTodo() })
@@ -337,6 +337,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   }
   const has = (kind: Folder['kind']): boolean => folder?.kind !== kind && folders.some((f) => f.kind === kind)
   const writes = can.send || can.saveDraft
+  const canSnooze = has('archive') && folder?.kind !== 'trash' && folder?.kind !== 'junk'
   const commands: PaletteCommand[] = [
     { id: 'next', label: 'Next message', key: 'j', run: () => step(1) },
     { id: 'previous', label: 'Previous message', key: 'k', run: () => step(-1) },
@@ -347,7 +348,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     ] : []),
     ...(open && can.move ? [
       ...(has('archive') ? [{ id: 'archive', label: 'Archive', key: 'e', run: () => void act({ type: 'archive' }, openRow) }] : []),
-      ...(has('archive') && folder?.kind !== 'trash' && folder?.kind !== 'junk'
+      ...(canSnooze
         ? snoozeChoices(new Date()).map((c, i) => ({ id: `snooze-${i}`, label: `Snooze: ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`, ...(i === 1 ? { key: 'h' } : {}), run: () => void act({ type: 'snooze', until: snoozeChoices(new Date())[i]!.until }, openRow) }))
         : []),
       ...(can.trash && has('trash') ? [{ id: 'delete', label: 'Delete (moves to Trash)', key: '#', run: () => void act({ type: 'trash' }, openRow) }] : []),
@@ -423,8 +424,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                     {...(can.move && phone ? { wrapRow: (ids: string[], row: React.ReactNode, style: React.CSSProperties, key: string) => (
                       <SwipeRow
                         key={key} style={style}
-                        labels={{ ...(folder?.kind !== 'archive' && folders.some((f) => f.kind === 'archive') ? { archive: 'Archive' } : {}), ...(can.trash && folder?.kind !== 'trash' ? { later: 'Delete' } : {}) }}
-                        onAction={(a) => void act({ type: a === 'archive' ? 'archive' : 'trash' }, byId(ids))}
+                        // Delete stays on the open message and on selected rows (press and hold a row).
+                        labels={{ ...(folder?.kind !== 'archive' && folders.some((f) => f.kind === 'archive') ? { archive: 'Archive' } : {}), ...(canSnooze ? { later: 'Snooze' } : {}) }}
+                        onAction={(a) => void act(a === 'archive' ? { type: 'archive' } : { type: 'snooze', until: snoozeChoices(new Date())[1]!.until }, byId(ids))}
                       >{row}</SwipeRow>
                     ) } : {})}
                   />

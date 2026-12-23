@@ -395,7 +395,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
         {working && <span role="status" className="write-host__working">{working}</span>}
       </div>
       {showSettings && (
-        <div className="email-settings-panel">
+        <div className="email-settings-anchor"><div className="email-settings-panel">
           <MailSettings
             accounts={settingsAccounts} permissions={permissions} offerFactsCheck {...(meter.current ? { spentUsd: meter.current.spentUsd() } : {})}
             onPrivacy={(id, next) => void changePrivacy(id, next).catch(saveFailed)}
@@ -405,7 +405,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
             onDeleteAll={deleteAll}
           />
           {signedIn && <AccountSwitches key={signedIn.id} address={signedIn.address} permissions={signedIn.permissions} onChange={(next) => setPermissions(signedIn, next)} />}
-        </div>
+        </div></div>
       )}
       {chosen && chosen.ids.length > 1 && (
         <div className="write-host__bar write-host__accounts">

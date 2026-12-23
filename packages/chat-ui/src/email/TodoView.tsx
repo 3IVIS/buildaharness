@@ -15,7 +15,8 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
   const groups = folderGroups(items, folder)
   return (
     <div className="email-todo">
-      {groups.map((g) => (
+      {items.length === 0 && <p className="email-todo__empty">Nothing on the list yet. It fills when Aielia has reviewed your mail: choose “Update my To do list” in the chat’s task box.</p>}
+      {items.length > 0 && groups.map((g) => (
         <section
           key={g.group} aria-label={g.label} data-group={g.group}
           onDragOver={(e) => e.preventDefault()}

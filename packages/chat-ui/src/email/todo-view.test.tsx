@@ -78,3 +78,11 @@ describe('To do view', () => {
     expect(dropCorrection([], item, item.group, NOW)).toEqual([])
   })
 })
+
+describe('an empty to-do list', () => {
+  it('says how it fills, instead of four empty headings', () => {
+    render(<TodoView items={[]} />)
+    expect(screen.getByText(/Nothing on the list yet/)).toBeTruthy()
+    expect(screen.queryByRole('heading')).toBeNull()
+  })
+})

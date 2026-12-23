@@ -154,7 +154,7 @@ export async function needsResponse(threads: readonly Thread[], store: TriageSto
 export function catchUpParts(r: CatchUpResult, windowLabel?: string): { summary: string[]; details: string[]; closing: string[] } {
   const where = windowLabel ? ` (${windowLabel.toLowerCase()})` : ''
   const head = r.inWindow === 0 ? `No mail to review${where}.`
-    : `${r.needsResponse.length} of ${r.inWindow} thread${r.inWindow === 1 ? '' : 's'}${where} need a response${r.urgent > 0 ? `, ${r.urgent} urgent` : ''}.`
+    : `${r.needsResponse.length} of ${r.inWindow} thread${r.inWindow === 1 ? '' : 's'}${where} ${r.needsResponse.length === 1 ? 'needs' : 'need'} a response${r.urgent > 0 ? `, ${r.urgent} urgent` : ''}.`
   const details = r.needsResponse.slice(0, 10).map((n) => `  - ${n.subject}: ${n.triage.reason}`)
   if (r.needsResponse.length > 10) details.push(`  …and ${r.needsResponse.length - 10} more, all on your To do list.`)
   const closing: string[] = []

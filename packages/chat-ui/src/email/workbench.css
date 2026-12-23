@@ -39,3 +39,13 @@
 .fr__text { min-width: 0; overflow-wrap: anywhere; }
 .fr__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; position: sticky; bottom: 0; background: var(--surface, #fff); padding: 6px 0; }
 .fr__primary { font-weight: 600; }
+
+/* Folder review by touch: the box, the fold arrow and the folder choice are each about a finger wide. */
+@media (pointer: coarse) {
+  .fr__head input[type='checkbox'], .fr__rows input[type='checkbox'] { width: 24px; height: 24px; margin: 10px; }
+  .write .fr__fold, .fr__fold { width: 44px; min-width: 44px; min-height: 44px; }
+  .fr__name, .fr__tools button, .fr__foot button { min-height: 44px; }
+  .fr__rows select { min-height: 44px; }
+  .fr__rows .wb__link { min-height: 44px; text-align: left; }
+  .fr__hint { margin-left: 44px; }
+}
