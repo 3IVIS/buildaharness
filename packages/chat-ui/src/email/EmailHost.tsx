@@ -194,7 +194,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     try {
       let box = loaded.current.get(rec.id)
       if (!box) {
-        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, canMove: () => rec.permissions.move, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
+        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, canMove: () => rec.permissions.move, canSend: () => rec.permissions.send, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(rec.id, box)
       }

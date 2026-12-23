@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { TASK_DAYS, daysPhrase, resultOf, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
+import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
@@ -11,6 +11,13 @@ import { ProbablySpam } from './ProbablySpam'
 import { FilingReview } from './FilingReview'
 import { CatchUpResult, DraftResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
 import { FolderList, MailIcon } from './mail-ui'
+import { applyTodoCorrections, replyRecipients, replySubject, type MailboxVerb, type StagedMessage } from '@buildaharness/runtime/mail'
+import { layoutNow } from './email-layout'
+import { buildItems } from './message-list'
+import { MailActionButtons, useMailActions } from './mail-actions'
+import { ReplyComposer, type ComposerDraft } from './ReplyComposer'
+import { ConfirmBar, SwipeRow } from './PhoneParts'
+import { ReasonStrip } from './TodoView'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
 
@@ -50,7 +57,6 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
   const [threaded, setThreaded] = useState(true)
   const [serverHits, setServerHits] = useState<{ query: string; messages: Message[]; error?: string } | undefined>()
   const [serverBusy, setServerBusy] = useState(false)
-  const [spamHidden, setSpamHidden] = useState<ReadonlySet<string>>(new Set()) // sample only: nothing is stored
   const [spamKept, setSpamKept] = useState<ReadonlySet<string>>(new Set())
   // Live mailbox with a model: the capabilities, run on request. Everything goes through the app interface.
   const app = sample.app
@@ -59,8 +65,10 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
   const watch = (e: EmailAppEvent): void => { if (e.kind === 'count') setProgress({ label: e.label, done: e.done, total: e.total }) }
   /** One action, with its running count shown in the chat. */
   const run = <K extends keyof MailboxEmailActions & string>(name: K, input: unknown = {}) => {
+    if (abort.current?.signal.aborted) return Promise.reject(new Error('Stopped.'))
     const job = app.start(name, input)
     job.subscribe(watch)
+    stopJob.current = () => job.stop('soft')
     return resultOf(job)
   }
   const [running, setRunning] = useState<string | undefined>()
@@ -74,28 +82,36 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
     if (running) return
     setRunning(what)
     setProgress(undefined)
-    try { await fn() } catch (e) { say(`${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { sayIfCapped(); setRunning(undefined); setProgress(undefined) }
+    const controller = new AbortController()
+    abort.current = controller
+    try { await fn(); if (controller.signal.aborted) say('Stopped. What is shown covers only what was done before that.') } catch (e) { say(controller.signal.aborted ? 'Stopped.' : `${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { sayIfCapped(); abort.current = undefined; stopJob.current = undefined; setStopping(false); setRunning(undefined); setProgress(undefined) }
   }
   const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!canRun) return undefined; const t = (await run('todo')).items; setLiveTodo(t); return t }
-  const todoItems = liveTodo ?? sample.todo
-  const spamItems = liveSpam ? liveSpam.rows.map((r) => ({ threadId: r.threadId, subject: r.subject, sender: r.sender, reason: r.reason })) : sample.spam.filter((s) => !spamHidden.has(s.threadId) && !spamKept.has(s.threadId))
+  const [corrections, setCorrections] = useState<TodoCorrection[]>([])
+  const [moved, setMoved] = useState(0) // counts moves and undos, so the open folder is read again
+  const mail = useMailActions(sample.actions, sample.folders, () => setMoved((n) => n + 1))
+  const todoItems = useMemo(
+    () => applyTodoCorrections(liveTodo ?? sample.todo, corrections).filter((t) => !t.threadId || !mail.gone.has(t.threadId)),
+    [liveTodo, sample.todo, corrections, mail.gone],
+  )
+  const openTodo = todoItems.filter((t) => t.status === 'open')
+  const spamItems = liveSpam ? liveSpam.rows.map((r) => ({ threadId: r.threadId, subject: r.subject, sender: r.sender, reason: r.reason })) : sample.spam.filter((s) => !spamKept.has(s.threadId) && !mail.gone.has(s.threadId))
   const inbox = sample.folders.find((f) => f.kind === 'inbox')
   const [folderId, setFolderId] = useState<string | undefined>(inbox?.id)
   const folder = sample.folders.find((f) => f.id === folderId) ?? inbox
-  // A real mailbox loads each folder's messages on demand; the sample only has its Inbox.
-  const [loaded, setLoaded] = useState<Message[] | undefined>()
-  const [moved, setMoved] = useState(0) // counts moves and undos, so the open folder is read again
+  const folders = useMemo(() => sample.folders.map((f) => ({ ...f, unreadCount: Math.max(0, f.unreadCount + (mail.unread[f.id] ?? 0)) })), [sample.folders, mail.unread])
+  // Each folder's messages are read on demand, and again after a change. Until the first read the Inbox the mailbox came with is shown.
+  const [loaded, setLoaded] = useState<{ folderId: string; messages: Message[] } | undefined>(() => (inbox ? { folderId: inbox.id, messages: sample.inbox } : undefined))
   useEffect(() => {
     if (!sample.loadFolder || !folder) return undefined
     let alive = true
-    if (!moved) setLoaded(undefined)
-    void sample.loadFolder(folder.id).then((m) => { if (alive) setLoaded(m) })
+    void sample.loadFolder(folder.id).then((m) => { if (alive) setLoaded({ folderId: folder.id, messages: m }) })
     return () => { alive = false }
   }, [sample, folder?.id, moved]) // eslint-disable-line react-hooks/exhaustive-deps
-  const inFolder = useMemo(() => (sample.loadFolder ? (loaded ?? []) : folder?.kind === 'inbox' ? sample.inbox.filter((m) => !spamHidden.has(m.threadId)) : []), [sample, loaded, folder?.kind, spamHidden])
+  const inFolder = useMemo(() => (loaded && loaded.folderId === folder?.id ? loaded.messages : []), [loaded, folder?.id])
   const local = useMemo(() => inFolder.filter((m) => matches(m, query)), [inFolder, query])
   // Hits from the mail server for this very query, added after the local ones (nothing already shown is repeated).
-  const extra = useMemo(() => (serverHits && serverHits.query === query.trim() ? serverHits.messages.filter((m) => !local.some((l) => l.id === m.id)) : []), [serverHits, query, local])
+  const extra = useMemo(() => (serverHits && serverHits.query === query.trim() ? serverHits.messages.filter((m) => !local.some((l) => l.id === m.id) && !mail.gone.has(m.threadId)) : []), [serverHits, query, local, mail.gone])
   const shown = useMemo(() => [...local, ...extra], [local, extra])
   const searchServer = async (): Promise<void> => {
     const q = query.trim()
@@ -106,7 +122,81 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
       setServerHits({ query: q, messages: r.messages, ...(r.error ? { error: r.error } : {}) })
     } finally { setServerBusy(false) }
   }
-  const open = (sample.loadFolder ? inFolder : sample.inbox).find((m) => m.id === openId)
+  const open = shown.find((m) => m.id === openId) ?? inFolder.find((m) => m.id === openId)
+  /** The messages the open one's row stands for: what Archive or Delete on it acts on. */
+  const openRow = useMemo(() => {
+    if (!open) return []
+    const ids = buildItems(shown, threaded).find((i) => i.messageIds.includes(open.id))?.messageIds ?? [open.id]
+    return [open, ...shown.filter((m) => m.id !== open.id && ids.includes(m.id))]
+  }, [open, shown, threaded])
+  const can = sample.actions.abilities((open ?? inFolder[0] ?? sample.inbox[0])?.accountId ?? '')
+  const act = async (verb: MailboxVerb, on: readonly Message[]): Promise<void> => {
+    const leaves = verb.type !== 'read' || !verb.read
+    if (leaves && on.some((m) => m.id === openId)) setOpenId(undefined)
+    await mail.apply(verb, on)
+  }
+  // Opening a message marks it read, as every mail program does.
+  useEffect(() => {
+    if (!open || open.flags.read || !can.move) return
+    void mail.apply({ type: 'read', read: true }, openRow.filter((m) => !m.flags.read), true)
+  }, [open?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- writing
+  const [composing, setComposing] = useState<{ key: string; accountId: string; messageId?: string; draft: ComposerDraft }>()
+  const kept = useRef(new Map<string, ComposerDraft>())
+  const [sent, setSent] = useState<string>()
+  const senders = useRef(new Map<string, SendCoordinator>())
+  const accountId = (open ?? inFolder[0] ?? sample.inbox[0])?.accountId ?? sample.provider.account.id
+  const startMessage = (key: string, account: string, draft: ComposerDraft, messageId?: string): void => {
+    setSent(undefined)
+    setComposing({ key, accountId: account, draft: kept.current.get(key) ?? draft, ...(messageId ? { messageId } : {}) })
+  }
+  const reply = (m: Message): void => {
+    const own = sample.actions.providerFor(m.accountId)?.account.address ?? ''
+    startMessage(`reply:${m.id}`, m.accountId, { threadId: m.threadId, to: replyRecipients({ address: own }, [m]), subject: replySubject(m.subject), body: '' }, m.id)
+  }
+  const write = (): void => { setOpenId(undefined); startMessage(`new:${accountId}`, accountId, { to: [], subject: '', body: '' }) }
+  const composer = (): React.JSX.Element | null => {
+    if (!composing || composing.messageId !== open?.id) return null
+    const provider = sample.actions.providerFor(composing.accountId)
+    if (!provider) return null
+    const may = sample.actions.abilities(composing.accountId)
+    if (!may.send && !may.saveDraft) return null
+    let coordinator = senders.current.get(composing.accountId)
+    if (!coordinator) { coordinator = new SendCoordinator(provider); senders.current.set(composing.accountId, coordinator) }
+    const done = (text: string): void => { kept.current.delete(composing.key); setComposing(undefined); setSent(text); setMoved((n) => n + 1) }
+    const note = sample.sample
+      ? 'Sample mailbox: nothing is really sent. The message only appears in the sample’s Sent folder.'
+      : may.send ? undefined
+        : provider.account.provider === 'apple_mail' ? 'Aielia does not send from your mail program. Save it, then send it from Drafts there.'
+          : 'Sending is switched off for this account (Email settings).'
+    return (
+      <ReplyComposer
+        key={composing.key} initial={composing.draft} {...(note ? { note } : {})}
+        {...(may.send ? { coordinator } : { onSaveDraft: async (m: StagedMessage) => { await provider.createDraft({ ...(m.threadId ? { threadId: m.threadId } : {}), to: m.to, ...(m.cc.length ? { cc: m.cc } : {}), ...(m.bcc.length ? { bcc: m.bcc } : {}), subject: m.subject, textBody: m.textBody }); done('Saved to Drafts.') } })}
+        onChange={(d) => kept.current.set(composing.key, d)}
+        onSent={(r) => { void sample.actions.remember(composing.accountId, r.messageId).then(() => done(sample.sample ? 'Sample mailbox: nothing was really sent.' : 'Sent.')) }}
+        onClose={() => setComposing(undefined)}
+      />
+    )
+  }
+  const writing = composer()
+  const [phone, setPhone] = useState(() => layoutNow() === 'phone')
+  useEffect(() => {
+    const on = (): void => setPhone(layoutNow() === 'phone')
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  const byId = (ids: readonly string[]): Message[] => shown.filter((m) => ids.includes(m.id))
+  const spamOfOpen = open ? spamItems.find((s) => s.threadId === open.threadId) : undefined
+
+  // ---- the open message as the chat's "this"
+  const [leftOut, setLeftOut] = useState<string>()
+  const about = open && leftOut !== open.id ? open : undefined
+  const abort = useRef<AbortController>()
+  const stopJob = useRef<() => void>()
+  const [stopping, setStopping] = useState(false)
+  const stop = (): void => { setStopping(true); abort.current?.abort(); stopJob.current?.() }
   const unread = inFolder.filter((m) => !m.flags.read).length
   const [listBox, listHeight] = useHeight(480)
   const next = useRef(1)
@@ -117,13 +207,16 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
     setText('')
     setBusy(true)
     const mine: AielaChatLine = { id: next.current++, from: 'you', text: t }
+    const history = lines.map((l) => ({ from: l.from, text: l.text }))
     setLines((l) => [...l, mine])
+    const controller = new AbortController()
+    abort.current = controller
     try {
-      const r = await sample.ask(t)
-      setLines((l) => [...l, { id: next.current++, from: 'aielia', text: r.reply }])
+      const r = await sample.ask(t, { history, signal: controller.signal, ...(about ? { open: { messageId: about.id, threadId: about.threadId } } : {}) })
+      say(controller.signal.aborted ? 'Stopped.' : r.reply)
     } catch (e) {
-      say(`That could not be answered: ${e instanceof Error ? e.message : String(e)}`)
-    } finally { setBusy(false) }
+      say(controller.signal.aborted ? 'Stopped.' : `That could not be answered: ${e instanceof Error ? e.message : String(e)}`)
+    } finally { abort.current = undefined; setStopping(false); setBusy(false) }
   }
 
   const openThread = (tid: string): void => {
@@ -166,6 +259,8 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
       task('drafting a reply', `Draft a reply to “${target.subject}”`, async () => {
         const r = await run('draft', { threadId: target.threadId })
         say(r.ok ? r.draft.body : `No draft: ${r.reason}`, <DraftResult subject={target.subject} {...(r.ok ? { draft: r.draft } : { refused: r.reason })} />)
+        // The draft opens under the message, where it can be changed and then reviewed.
+        if (r.ok) { const key = `reply:${target.id}`; kept.current.delete(key); setComposing({ key, accountId: target.accountId, messageId: target.id, draft: r.draft }) }
       })
     }
   }
@@ -199,47 +294,92 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
         </label>
       </header>
       <EmailLayout
-        readerOpen={!!open}
-        todoCount={todoItems.filter((t) => t.status === 'open').length}
-        todo={<TodoView items={todoItems.filter((t) => t.status === 'open')} onOpenThread={(tid) => setOpenId(sample.inbox.find((m) => m.threadId === tid)?.id)} />}
-        title={folderTitle}
-        onBack={() => setOpenId(undefined)}
+        readerOpen={!!open || !!writing}
+        showMail={query.trim()}
+        todoCount={openTodo.length}
+        todo={
+          <TodoView
+            items={openTodo}
+            onOpenThread={(tid) => { if (canRun) { openThread(tid); return } setFolderId(inbox?.id); setOpenId(sample.inbox.find((m) => m.threadId === tid)?.id) }}
+            onMove={(item, group) => setCorrections((c) => dropCorrection(c, item, group, new Date().toISOString()))}
+            onNotUrgent={(item) => { if (item.threadId) setCorrections((c) => recordCorrection(c.filter((x) => x.threadId !== item.threadId), { threadId: item.threadId!, kind: 'not_urgent', at: new Date().toISOString() })) }}
+          />
+        }
+        onBack={() => { setOpenId(undefined); setComposing(undefined) }}
         banner={
           sample.live ? (
             <div className="write__sample" role="note">
-              <span className="write__sample-text"><strong>{sample.live.label}</strong> {canMove ? 'Aielia moves mail only when you confirm it, and you can undo. Nothing is sent or deleted.' : 'Read-only: nothing is sent or changed.'}</span>
+              <span className="write__sample-text"><strong>{sample.live.label}</strong> {can.move ? `Aielia moves mail only when you confirm it, and you can undo. ${can.send ? 'Nothing is sent until you approve it.' : 'Nothing is sent from here.'}${can.trash ? ' Deleted mail goes to Trash.' : ' Nothing is deleted.'}` : 'Read-only: nothing is sent or changed.'}</span>
               <button type="button" className="write__sample-add" onClick={onConnect}>Connect another way</button>
             </div>
           ) : (
           <div className="write__sample" role="note">
-            <span className="write__sample-text"><strong>Sample.</strong> These messages are invented. Connect your mail and your AI to use Aielia on your own.</span>
+            <span className="write__sample-text"><strong>Sample.</strong> These messages are invented and nothing is really sent.</span>
             <button type="button" className="write__sample-add" onClick={onConnect}>Connect</button>
           </div>
           )
         }
-        railIcons={<FolderList folders={sample.folders} activeId={folder?.id} onSelect={setFolderId} compact />}
-        folders={<FolderList folders={sample.folders} activeId={folder?.id} onSelect={setFolderId} />}
+        railIcons={<FolderList folders={folders} activeId={folder?.id} onSelect={setFolderId} compact />}
+        folders={<FolderList folders={folders} activeId={folder?.id} onSelect={setFolderId} />}
         list={
           <div className="mailpane">
             <div className="mailpane__head">
               <h2>{folderTitle}</h2>
               <span className="mailpane__meta">{query.trim() ? `${shown.length} found${extra.length ? ` (${extra.length} from the server)` : ''}` : unread > 0 ? `${unread} unread` : `${inFolder.length} messages`}</span>
               <button type="button" className="email__iconbtn mailpane__threads" aria-pressed={threaded} aria-label="Group into conversations" title={threaded ? 'Showing conversations: click for single messages' : 'Showing single messages: click to group into conversations'} onClick={() => setThreaded((v) => !v)}>
-                <MailIcon name="chat" size={16} />
+                <MailIcon name="threads" size={16} />
               </button>
+              {(can.send || can.saveDraft) && <button type="button" className="email__iconbtn mailpane__write" aria-label="Write a message" title="Write a message" onClick={write}><MailIcon name="write" size={16} /></button>}
             </div>
             {query.trim() && (sample.live?.serverSearch ?? true) && serverHits?.query !== query.trim() && <button type="button" className="mailpane__server" disabled={serverBusy} onClick={() => void searchServer()}>{serverBusy ? 'Searching the server…' : 'Search the whole mailbox on the server too'}</button>}
             {serverHits?.error && serverHits.query === query.trim() && <p role="status" className="mailpane__none">The server could not be searched: {serverHits.error}</p>}
-            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(canRun ? { readOnlyNote: 'Spam is only listed: nothing is moved' } : {})} onMoveAll={() => setSpamHidden(new Set([...spamHidden, ...spamItems.map((s) => s.threadId)]))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
+            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(canRun ? { readOnlyNote: 'Spam is only listed: nothing is moved' } : {})} onMoveAll={() => void act({ type: 'junk' }, inFolder.filter((m) => spamItems.some((s) => s.threadId === m.threadId)))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
             <div className="mailpane__body" ref={listBox}>
               {shown.length > 0
-                ? <MessageList messages={shown} threaded={threaded} height={listHeight} activeId={openId} onOpen={setOpenId} />
-                : <p className="mailpane__none">{query.trim() ? 'No message matches your search.' : `Nothing in ${folderTitle} in this sample.`}</p>}
+                ? <MessageList
+                    key={folder?.id}
+                    messages={shown} threaded={threaded} height={listHeight} activeId={openId} onOpen={(id) => { setSent(undefined); setOpenId(id) }}
+                    {...(can.move ? { selectionActions: (ids: string[], clear: () => void) => <MailActionButtons can={can} folders={folders} {...(folder ? { here: folder } : {})} onDo={(verb) => { clear(); void act(verb, byId(ids)) }} /> } : {})}
+                    {...(can.move && phone ? { wrapRow: (ids: string[], row: React.ReactNode, style: React.CSSProperties, key: string) => (
+                      <SwipeRow
+                        key={key} style={style}
+                        labels={{ ...(folder?.kind !== 'archive' && folders.some((f) => f.kind === 'archive') ? { archive: 'Archive' } : {}), ...(can.trash && folder?.kind !== 'trash' ? { later: 'Delete' } : {}) }}
+                        onAction={(a) => void act({ type: a === 'archive' ? 'archive' : 'trash' }, byId(ids))}
+                      >{row}</SwipeRow>
+                    ) } : {})}
+                  />
+                : <p className="mailpane__none">{query.trim() ? 'No message matches your search.' : `Nothing in ${folderTitle}${sample.sample ? ' in this sample' : ''}.`}</p>}
             </div>
+            {(mail.undo || mail.problem || sent) && (
+              <div className="mail-done">
+                {mail.undo && <ConfirmBar text={mail.undo.text} onUndo={() => void mail.undoLast()} />}
+                {mail.problem && <p role="alert" className="mail-done__problem">{mail.problem}</p>}
+                {sent && <p role="status" className="mail-done__sent">{sent}</p>}
+              </div>
+            )}
           </div>
         }
-        reader={open ? <MailReader message={open} /> : <ReaderEmpty unread={unread} />}
-        aielia={<AielaChat lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
+        reader={
+          open ? (
+            <>
+              <ReasonStrip items={openTodo} threadId={open.threadId} />
+              <MailReader
+                key={open.id}
+                message={open}
+                {...(spamOfOpen ? { spamReason: spamOfOpen.reason } : {})}
+                actions={(can.move || can.send || can.saveDraft) ? (
+                  <div className="mail-actions" role="toolbar" aria-label="Message actions">
+                    {(can.send || can.saveDraft) && <button type="button" className="reply__primary" onClick={() => reply(open)}>Reply</button>}
+                    <MailActionButtons can={can} folders={folders} {...(folder ? { here: folder } : {})} onDo={(verb) => void act(verb, openRow)} />
+                  </div>
+                ) : undefined}
+              />
+              {writing}
+              {sent && <p role="status" className="mail-done__sent">{sent}</p>}
+            </>
+          ) : writing ?? <ReaderEmpty unread={unread} />
+        }
+        aielia={<AielaChat lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} onStop={stop} stopping={stopping} {...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {})} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
       />
     </div>
   )

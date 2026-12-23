@@ -15,9 +15,9 @@ export function suggestionPreview(s: { span: { quote: string }; replacement: str
 }
 
 /** The message to stage from an open reply: the draft's To, any Cc/Bcc the user typed, subject and the current text. Throws EmailSendError('bad_address') on a bad address. */
-export function stagedFromDraft(draft: { threadId: string; to: Address[]; subject: string; body: string }, extra: { cc?: string; bcc?: string; to?: string } = {}): StagedMessage {
+export function stagedFromDraft(draft: { threadId?: string; to: Address[]; subject: string; body: string }, extra: { cc?: string; bcc?: string; to?: string } = {}): StagedMessage {
   return {
-    threadId: draft.threadId,
+    ...(draft.threadId ? { threadId: draft.threadId } : {}),
     to: extra.to !== undefined ? parseAddressList(extra.to) : draft.to,
     cc: parseAddressList(extra.cc),
     bcc: parseAddressList(extra.bcc),

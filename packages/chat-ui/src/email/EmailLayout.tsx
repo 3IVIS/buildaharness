@@ -28,8 +28,8 @@ interface Props {
   readerOpen?: boolean
   /** The folder icons shown in the collapsed rail. */
   railIcons?: React.ReactNode
-  /** The open folder's name, shown in the phone's header row. */
-  title?: string
+  /** Changes when something asks for the mail view (a search typed, a message opened from To do): the To do list then gives way. */
+  showMail?: string
   /** Closes the open message (the phone's back arrow). */
   onBack?: () => void
 }
@@ -66,7 +66,7 @@ function TodoEntry({ on, count, compact, onPick }: { on: boolean; count: number;
  * Phone: one panel at a time (Email, To do, Aielia) with a bottom bar and a drawer for folders. Every panel stays mounted and is only hidden, so
  * the chat keeps its text when the user switches panels.
  */
-export function EmailLayout({ folders, list, reader, aielia, todo, todoCount = 0, banner, mode: forced, readerOpen = false, railIcons, title, onBack }: Props): React.JSX.Element {
+export function EmailLayout({ folders, list, reader, aielia, todo, todoCount = 0, banner, mode: forced, readerOpen = false, railIcons, showMail, onBack }: Props): React.JSX.Element {
   const [detected, setDetected] = useState<LayoutMode>(() => layoutNow())
   const mode = forced ?? detected
   const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 1024 : window.innerWidth))
@@ -91,8 +91,9 @@ export function EmailLayout({ folders, list, reader, aielia, todo, todoCount = 0
   const listRef = useRef<HTMLDivElement>(null)
   const railRef = useRef<HTMLElement>(null)
 
-  // Opening a message (from the To do list, say) brings the mail view back.
+  // Opening a message (from the To do list, say) or searching brings the mail view back.
   useEffect(() => { if (readerOpen) setView('mail') }, [readerOpen])
+  useEffect(() => { if (showMail) { setView('mail'); setPanel('email') } }, [showMail])
 
   const railOpen = mode === 'desktop' && (pinned || railHover || railClicked)
   const placement = readerPlacement(mode, width, chatWidth, pinned)
@@ -116,7 +117,7 @@ export function EmailLayout({ folders, list, reader, aielia, todo, todoCount = 0
         <div className="email__bar">
           {readerOpen && placement === 'below' && <button type="button" className="email__iconbtn email__backbtn" aria-label="Back to the list" title="Back" onClick={onBack}><MailIcon name="back" /></button>}
           <button type="button" className="email__iconbtn" aria-label="Folders" title="Folders" aria-expanded={drawer} onClick={() => setDrawer((v) => !v)}><MailIcon name="menu" /></button>
-          <span className="email__bartitle">{title}</span>
+          <span className="email__bartitle" />
           <button type="button" className="email__iconbtn" aria-label="Aielia" title="Aielia" aria-expanded={chatOpen} onClick={() => setChatOpen((v) => !v)}><MailIcon name="chat" /></button>
         </div>
       )}

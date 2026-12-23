@@ -22,6 +22,12 @@ interface Props {
   input: string
   onInput: (v: string) => void
   onSend: (text?: string) => void
+  /** Stops what is running. While busy, the Send button is this one. */
+  onStop?: () => void
+  /** Set once Stop was pressed and the step in flight is still finishing. */
+  stopping?: boolean
+  /** The open message the next question is about, with a way to leave it out. */
+  about?: { label: string; onRemove: () => void }
   busy?: boolean
   /** Things worth asking, shown while the chat is empty; a click sends one. */
   suggestions?: readonly string[]
@@ -69,7 +75,7 @@ export function AielaChat(p: Props): React.JSX.Element {
         {p.lines.map((l) => <li key={l.id} className={`achat__line achat__line--${l.from}${l.node ? ' achat__line--rich' : ''}`} data-from={l.from}>{l.node ?? l.text}</li>)}
         {p.working && (
           <li className="achat__line achat__line--aielia achat__line--working" role="status">
-            Aielia is working: {p.working}…
+            {p.stopping ? 'Stopping after this step…' : `Aielia is working: ${p.working}…`}
             {p.progress && p.progress.total > 0 && (
               <div className="achat__count">
                 <span>{p.progress.label}: {Math.min(p.progress.done, p.progress.total)} of {p.progress.total}</span>
@@ -117,6 +123,9 @@ export function AielaChat(p: Props): React.JSX.Element {
           </select>
         </div>
       )}
+      {p.about && (
+        <p className="achat__about"><span>About: {p.about.label}</span><button type="button" className="email__iconbtn" aria-label="Ask without this message" title="Ask without this message" onClick={p.about.onRemove}>×</button></p>
+      )}
       <div className="achat__compose">
         <textarea
           ref={box}
@@ -127,7 +136,9 @@ export function AielaChat(p: Props): React.JSX.Element {
           onChange={(e) => p.onInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!p.busy && p.input.trim()) p.onSend() } }}
         />
-        <button type="button" className="achat__send" aria-label="Send" title="Send" onClick={() => p.onSend()} disabled={p.busy || !p.input.trim()}><MailIcon name="send" /></button>
+        {p.busy && p.onStop
+          ? <button type="button" className="achat__send" aria-label="Stop" title="Stop" onClick={p.onStop} disabled={p.stopping}><MailIcon name="stop" /></button>
+          : <button type="button" className="achat__send" aria-label="Send" title="Send" onClick={() => p.onSend()} disabled={p.busy || !p.input.trim()}><MailIcon name="send" /></button>}
       </div>
     </section>
   )

@@ -33,6 +33,10 @@ interface Props {
   now?: Date
   /** Reports the selection (ids of the rows). */
   onSelectionChange?: (ids: string[]) => void
+  /** What can be done with the selected rows (given every message they stand for), shown beside the count. */
+  selectionActions?: (messageIds: string[], clear: () => void) => React.ReactNode
+  /** Wraps each row (phones add swiping). The wrapper must apply `style`, which places the row. */
+  wrapRow?: (messageIds: string[], row: React.ReactNode, style: React.CSSProperties, key: string) => React.ReactNode
 }
 
 /**
@@ -102,7 +106,12 @@ export function MessageList(p: Props): React.JSX.Element {
           <button type="button" onClick={p.onCancelPreview}>Cancel</button>
         </div>
       )}
-      {selected.size > 0 && <div className="mlist__count" aria-live="polite">{selected.size} selected</div>}
+      {selected.size > 0 && (
+        <div className="mlist__count" aria-live="polite">
+          <span>{selected.size} selected</span>
+          {p.selectionActions?.(items.filter((i) => selected.has(i.id)).flatMap((i) => i.messageIds), () => select(new Set()))}
+        </div>
+      )}
       <div
         ref={box}
         className="mlist__scroll"
@@ -123,7 +132,7 @@ export function MessageList(p: Props): React.JSX.Element {
             const label = triageLabel(p.triage?.[item.threadId])
             const mark = p.marks?.[item.id]
             const cls = ['mlist__row', item.unread ? 'is-unread' : '', selected.has(item.id) ? 'is-selected' : '', i === active ? 'is-active' : '', item.id === p.activeId ? 'is-open' : '', hot.has(item.id) ? 'is-affected' : ''].filter(Boolean).join(' ')
-            return (
+            const node = (
               <div
                 key={r.key}
                 className={cls}
@@ -131,7 +140,7 @@ export function MessageList(p: Props): React.JSX.Element {
                 aria-selected={selected.has(item.id)}
                 aria-posinset={i + 1}
                 data-id={item.id}
-                style={style}
+                style={p.wrapRow ? { height: ROW_HEIGHT } : style}
                 onClick={(e) => {
                   setActive(i)
                   anchor.current = i
@@ -163,6 +172,7 @@ export function MessageList(p: Props): React.JSX.Element {
                 </span>
               </div>
             )
+            return p.wrapRow ? p.wrapRow(item.messageIds, node, style, r.key) : node
           })}
         </div>
       </div>

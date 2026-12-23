@@ -21,6 +21,10 @@ export const assembleMailbox = (parts: MailboxPartOf[], o: AssembleOptions): Pro
     modelOf,
     createWorkbench: ({ model, llm, ...rest }) => new EmailWorkbench({ ...rest, model, claimsClient: llm }),
     createApp: createMailboxEmailApp,
-    askApp: async (app, question) => resultOf(app.start('ask', { question })),
+    askApp: async (app, question, context) => {
+      const job = app.start('ask', { question, ...(context?.open ? { open: context.open } : {}), ...(context?.history ? { history: context.history } : {}) })
+      context?.signal?.addEventListener('abort', () => job.stop('soft'), { once: true })
+      return resultOf(job)
+    },
     notConnectedReply: 'Aielia\'s mail chat is not connected to a model here, so it cannot answer about this mailbox. You can still read and search it.',
   })
