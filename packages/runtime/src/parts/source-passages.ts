@@ -144,3 +144,53 @@ export function renderSources(sources: readonly { kind: string; address?: string
     .join('\n\n')
 }
 
+
+/** The longest run of words scored as one piece; text with no sentence ends (a page's menu, flattened) is cut into overlapping runs of this size. */
+const EXCERPT_WORDS = 32
+
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter((w) => w.length > 2) ?? []
+const flat = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+/** Whether `quote` is in the passage word for word (runs of whitespace aside). */
+export function passageHasQuote(passage: string, quote: string): boolean {
+  const q = flat(quote)
+  return q.length > 0 && flat(passage).includes(q)
+}
+
+/** The pieces of a passage an excerpt can be: its sentences, a long one cut into overlapping runs of words. */
+function excerptPieces(passage: string): string[] {
+  const out: string[] = []
+  for (const line of passage.split('\n')) {
+    for (const sentence of line.split(/(?<=[.!?])\s+/)) {
+      const words = sentence.split(/\s+/).filter(Boolean)
+      if (words.length === 0) continue
+      if (words.length <= EXCERPT_WORDS) { out.push(words.join(' ')); continue }
+      for (let at = 0; at < words.length; at += EXCERPT_WORDS / 2) {
+        out.push(words.slice(at, at + EXCERPT_WORDS).join(' '))
+        if (at + EXCERPT_WORDS >= words.length) break
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * The part of a stored passage to show beside a claim: the quote the check gave when it really is in the passage, else the piece that shares the most
+ * of the claim's rarer words (never the top of the page just because it is first). This only chooses what to display; it judges nothing.
+ * A passage that shares no word with the claim gives its opening.
+ */
+export function passageExcerpt(passage: string, claim: string, quote?: string, max = 220): string {
+  const clip = (t: string): string => (t.length > max ? `${t.slice(0, t.lastIndexOf(' ', max) > max / 2 ? t.lastIndexOf(' ', max) : max)}…` : t)
+  if (quote && passageHasQuote(passage, quote)) return clip(flat(quote))
+  const pieces = excerptPieces(passage)
+  if (pieces.length === 0) return ''
+  const sets = pieces.map((p) => new Set(wordsOf(p)))
+  const weights = [...new Set(wordsOf(claim))].map((w) => [w, sets.filter((x) => x.has(w)).length] as const).filter(([, n]) => n > 0)
+  let best = 0
+  let score = 0
+  sets.forEach((set, i) => {
+    const s = weights.reduce((sum, [w, n]) => (set.has(w) ? sum + Math.log(1 + pieces.length / n) : sum), 0)
+    if (s > score) { score = s; best = i }
+  })
+  return `${best > 0 ? '…' : ''}${clip(pieces[best])}`
+}

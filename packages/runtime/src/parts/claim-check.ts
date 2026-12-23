@@ -4,7 +4,7 @@
  * run is never a pass. The model, the prompt and the call type are the app's: `ask` takes the question's input and returns the parsed answer.
  */
 import { wrapUntrusted } from './untrusted'
-import type { LineRange } from './source-passages'
+import { passageHasQuote, type LineRange } from './source-passages'
 
 export type SupportVerdict = 'supported' | 'partly_supported' | 'not_supported' | 'contradicted'
 export const SUPPORT_VERDICTS: readonly SupportVerdict[] = ['supported', 'partly_supported', 'not_supported', 'contradicted']
@@ -21,7 +21,7 @@ export interface CheckSource {
 export type ClaimCheckResult =
   | { status: 'no_sources' }
   | { status: 'not_checked'; reason: string }
-  | { status: 'checked'; verdict: SupportVerdict; reason: string; fingerprints: Record<string, string> }
+  | { status: 'checked'; verdict: SupportVerdict; reason: string; quote?: string; fingerprints: Record<string, string> }
 
 /** What the model is shown: the claim, the paragraph around it, and each source with its passage wrapped as untrusted. */
 export function claimCheckInput(claim: string, context: string, sources: readonly CheckSource[]): { claim: string; context: string; sources: object[] } {
@@ -39,9 +39,9 @@ export async function checkSupport(
 ): Promise<ClaimCheckResult> {
   const sources = input.sources.filter((s) => s.passage !== undefined && s.passage.trim() !== '')
   if (sources.length === 0) return { status: 'no_sources' }
-  let parsed: { verdict?: unknown; reason?: unknown }
+  let parsed: { verdict?: unknown; reason?: unknown; quote?: unknown }
   try {
-    parsed = (await ask(claimCheckInput(input.claim, input.context, sources))) as { verdict?: unknown; reason?: unknown }
+    parsed = (await ask(claimCheckInput(input.claim, input.context, sources))) as typeof parsed
   } catch {
     return { status: 'not_checked', reason: 'The check could not run.' }
   }
@@ -55,7 +55,10 @@ export async function checkSupport(
   }
   const fingerprints: Record<string, string> = {}
   for (const s of sources) if (s.fingerprint) fingerprints[s.id] = s.fingerprint
-  return { status: 'checked', verdict, reason, fingerprints }
+  // A quote is kept only when it is in one of the passages word for word; a made-up or reworded one is dropped.
+  const said = typeof parsed.quote === 'string' ? parsed.quote.trim() : ''
+  const quote = said && sources.some((s) => passageHasQuote(s.passage as string, said)) ? said : undefined
+  return { status: 'checked', verdict, reason, ...(quote ? { quote } : {}), fingerprints }
 }
 
 /**

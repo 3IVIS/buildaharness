@@ -246,11 +246,12 @@ export const viewParts = [
     description: 'The Write screens\' view logic: a fingerprint of a text, the usage line, the tool-step line, the failure line, the saved section under the cursor, claim status wording, sources grouped by file with the claims they back, the lines of a code source, how a version change reads, and comments written as free text.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['textFingerprint', 'usageText', 'stepText', 'failureTextWith', 'CLAIM_STATUS_LABEL', 'NOTE_STATUS_LABEL', 'sectionUnderCursor', 'describeVersionChange', 'clipWithEllipsis', 'SOURCE_KIND_LABEL', 'SOURCE_FRESHNESS_LABEL', 'sourceName', 'splitAddress', 'groupSources', 'codeLinesOf', 'commentsToText', 'commentChanges'], types: ['CommentChanges', 'SourceView', 'ClaimView', 'LinkView', 'SourceMapping', 'SourceGroup'] },
+    implementation: { import: RUNTIME, exports: ['textFingerprint', 'usageText', 'stepText', 'failureTextWith', 'CLAIM_STATUS_LABEL', 'NOTE_STATUS_LABEL', 'sectionUnderCursor', 'describeVersionChange', 'clipWithEllipsis', 'SOURCE_KIND_LABEL', 'SOURCE_FRESHNESS_LABEL', 'sourceName', 'splitAddress', 'groupSources', 'codeLinesOf', 'commentsToText', 'commentChanges', 'claimWhy'], types: ['CommentChanges', 'SourceView', 'ClaimView', 'LinkView', 'SourceMapping', 'SourceGroup'] },
     operations: [
       { export: 'describeVersionChange', description: 'The one-line wording of a Write change: first version, or how many lines were added and removed.', input: obj({ change: obj({ first: bool, added: num, removed: num }, ['added', 'removed']) }), code: [], output: str },
       { export: 'textFingerprint', description: 'A short value to tell later whether a text changed (not for security).', input: obj({ text: str }, ['text']), code: [], output: str },
       { export: 'splitAddress', description: 'An address split into its name and the path before it.', input: obj({ address: str }, ['address']), code: [], output: obj({ name: str, dir: str }, ['name', 'dir']) },
+      { export: 'claimWhy', description: 'The checker\'s reason, when the claim\'s shown status is a verdict that still applies.', input: obj({ shownStatus: str }, ['shownStatus']), code: [code('claim', 'The claim with its stored check.')], output: str },
       { export: 'commentChanges', description: 'What changed between the open comments and the text the writer left: reworded, new, taken out.', input: obj({ value: str }, ['value']), code: [code('open', 'The open comments (id and text).')], output: anything, returns: 'CommentChanges' },
     ],
     effects: effects('none'),

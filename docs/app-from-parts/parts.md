@@ -70,6 +70,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.consent_gate`](#partsconsent_gate) | code / wiring | A gate that shows a notice until the user has accepted this version of it, records the accepted version through a store, and asks again for a new version. A session that cannot be asked (piped input, a browser tab) is never shown it. |
 | [`parts.design_menus`](#partsdesign_menus) | code / wiring | Menus of adjustments a person can ask for in a chat: categories holding aspects with options, offered as "Aspect: option" suggestions, a typed suggestion keeping its aspect (or its aspect with a value of the person's own) and any other words taken as the request, each turned into an ordinary chat message. The menu data and the wording of the message are the app's. |
 | [`parts.doctor`](#partsdoctor) | code / wiring | The doctor: a list of checks run in order over ports, each giving pass, warn or fail with a label and a reason, and the plain-text report. Ready checks: an HTTP health endpoint, a command that must run, a folder that must exist, a folder that must be writable. A check that throws becomes a failure. |
+| [`parts.document_export`](#partsdocument_export) | code / helper | A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it. |
 | [`parts.documents`](#partsdocuments) | code / step | The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read. |
 | [`parts.env_flags`](#partsenv_flags) | code / helper | Reads an on/off setting from an environment variable the way every AUDIT_* switch does: on unless switched off (0, false, off, no, disabled), or off unless switched on (1, true, on, yes, enabled). A typo keeps the default. |
 | [`parts.error_classes`](#partserror_classes) | code / helper | What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters. |
@@ -1394,7 +1395,7 @@ Checking a claim against the passages stored for it: one bounded model question,
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
-| `checkSupport` | Ask the model whether the passages back the claim, and read its answer without trusting it: an unusable one is not checked. | claim: string, context: string | status: "checked" \| "not_checked" \| "no_sources", verdict?: "supported" \| "partly_supported" \| "not_supported" \| "contradicted", reason?: string, fingerprints?: any |
+| `checkSupport` | Ask the model whether the passages back the claim, and read its answer without trusting it: an unusable one is not checked. | claim: string, context: string | status: "checked" \| "not_checked" \| "no_sources", verdict?: "supported" \| "partly_supported" \| "not_supported" \| "contradicted", reason?: string, quote?: string, fingerprints?: any |
 | `claimCheckInput` | What the model is shown: the claim, its context and each source with the passage wrapped as untrusted. | claim: string, context: string | none |
 | `checkCurrency` | Whether a stored check still applies: current, not checked (no record or the claim changed) or stale (a source changed or went). | claim: object | string |
 | `effectiveClaimStatus` | What a claim's source status may be shown as: a stored verdict counts only while its check is current; otherwise it reads as not checked or stale. | claim: object | string |
@@ -1402,7 +1403,7 @@ Checking a claim against the passages stored for it: one bounded model question,
 
 ### Usage note
 
-`checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
+`checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, plus a `quote` when the answer's quote is in a passage word for word; `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
 
 
 `effectiveClaimStatus(claim, sources)` is what a claim's source status may be shown as (a stored verdict counts only while `checkCurrency` says `current`). `claimReadiness(claims, sources)` is `{ unsourced, doubtful }`: factual claims with no source, and factual claims whose shown status is stale, not supported, contradicted, partly supported or never checked.
@@ -2169,6 +2170,28 @@ summarizeDoctor(checks)                   // { pass, warn, fail, ok }
 
 - **Effects:** the GET of `checkHttpHealth` and the probe file of `checkDirectoryWritable`; the spawn and the stat are the platform's, passed as probes.
 - **Failure:** failures are results (`ok: false` with a reason). A throwing item becomes a failure named by its label.
+
+## parts.document_export
+
+A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it.
+
+- **Import:** `@buildaharness/runtime`: `exportDocument`, `markdownToHtml`, `markdownToDocx`, `parseMarkdown`, `DOCUMENT_FORMATS`
+- **Types:** `DocumentFormat`, `DocumentMeta`, `ExportedDocument`, `Block`, `Inline`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Total on typed input: markup it does not know stays as written text.
+- **Limits:** No images in the file (an image becomes a link), no footnotes and no citation styles. Saving or downloading the file is the surface's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `exportDocument` | The text as a file of the asked format: its name, type and content. | format: "markdown" \| "word" \| "html", markdown: string | name: string, mime: string, data: any |
+| `markdownToHtml` | A whole HTML page with its own small stylesheet. | markdown: string | string |
+| `markdownToDocx` | The bytes of a Word document. | markdown: string | none |
+| `parseMarkdown` | The text as blocks and styled runs. | markdown: string | array |
+
+### Usage note
+
+`exportDocument(format, markdown, { name, title, generator, aiGenerated })` gives `{ name, mime, data }` for `markdown`, `html` or `word` (.docx, zipped here without a library). `markdownToHtml`, `markdownToDocx` and `parseMarkdown` are the steps. HTML in the text is escaped; only web, mail and relative links are kept. Saving the file is the surface's.
 
 ## parts.documents
 
@@ -6759,7 +6782,7 @@ Bringing a source's text in. `fetchSourceText` decides whether a source can be r
 
 Stored source passages: a passage as read with its address, date and a change fingerprint (white space does not count), the lines of a file a source keeps, a repository file link, reading a source again (current, changed, unreachable) without moving a stored passage until accepted, and the sources as text for a model with every outside passage wrapped as untrusted.
 
-- **Import:** `@buildaharness/runtime`: `fingerprintPassage`, `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink`, `withPassage`, `recheckPassage`, `acceptNewPassage`, `renderSources`, `documentFormatForFile`, `sourceKindForFile`, `DEFAULT_SOURCES_BUDGET_CHARS`
+- **Import:** `@buildaharness/runtime`: `fingerprintPassage`, `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink`, `withPassage`, `recheckPassage`, `acceptNewPassage`, `renderSources`, `documentFormatForFile`, `sourceKindForFile`, `passageExcerpt`, `passageHasQuote`, `DEFAULT_SOURCES_BUDGET_CHARS`
 - **Types:** `LineRange`, `PassageSource`, `Freshness`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure: a range or link that does not read is a result of nothing.
@@ -6775,11 +6798,13 @@ Stored source passages: a passage as read with its address, date and a change fi
 | `withPassage` | The source with a newly read text stored (cut to the lines it keeps), fingerprinted and current. | text: string, now: string | none |
 | `recheckPassage` | The result of reading again: same fingerprint is current, different is changed (the stored passage stays), unreadable is unreachable. | now: string | none |
 | `acceptNewPassage` | The person accepts the newly read text: it replaces the stored passage and the fingerprint. | passage: string, now: string | none |
+| `passageExcerpt` | The part of a stored passage to show beside a claim: the check's quote when the passage holds it, else the piece sharing most of the claim's rarer words. It chooses what to show and judges nothing. | passage: string, claim: string, quote?: string, max?: number | string |
+| `passageHasQuote` | Whether a quote is in a passage word for word (runs of white space aside). | passage: string, quote: string | boolean |
 | `renderSources` | The sources as text for a model, each cut to its share of a budget, every passage wrapped as untrusted except the kinds that are the person's own words; empty when none has text. | budget?: number | string |
 
 ### Usage note
 
-`fingerprintPassage` (white space does not count; the algorithm is part of stored data and must not change), `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink` (github.com blob links and raw.githubusercontent.com, with an `#L10-L20` fragment), `documentFormatForFile`, `sourceKindForFile`. `withPassage(source, text, now)` stores a newly read text (cut to the lines the source keeps) as current; `recheckPassage(source, result, now)` marks it current, changed (the stored passage stays) or unreachable; `acceptNewPassage` replaces the stored passage. `renderSources(sources, budget, ownKinds)` is the text for a model: each source cut to its share of the budget, every passage wrapped as untrusted except the `ownKinds` (default `say_so`), an address defanged. The app fetches and stores.
+`fingerprintPassage` (white space does not count; the algorithm is part of stored data and must not change), `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink` (github.com blob links and raw.githubusercontent.com, with an `#L10-L20` fragment), `documentFormatForFile`, `sourceKindForFile`. `withPassage(source, text, now)` stores a newly read text (cut to the lines the source keeps) as current; `recheckPassage(source, result, now)` marks it current, changed (the stored passage stays) or unreachable; `acceptNewPassage` replaces the stored passage. `passageExcerpt(passage, claim, quote)` is the part of a passage to show beside a claim (the check's quote if the passage holds it, `passageHasQuote`, else the piece sharing most of the claim's rarer words; it judges nothing). `renderSources(sources, budget, ownKinds)` is the text for a model: each source cut to its share of the budget, every passage wrapped as untrusted except the `ownKinds` (default `say_so`), an address defanged. The app fetches and stores.
 
 ## parts.source_upkeep
 
@@ -8771,7 +8796,7 @@ What a person is shown before a file write is approved: the lines that change, n
 
 The Write screens' view logic: a fingerprint of a text, the usage line, the tool-step line, the failure line, the saved section under the cursor, claim status wording, sources grouped by file with the claims they back, the lines of a code source, how a version change reads, and comments written as free text.
 
-- **Import:** `@buildaharness/runtime`: `textFingerprint`, `usageText`, `stepText`, `failureTextWith`, `CLAIM_STATUS_LABEL`, `NOTE_STATUS_LABEL`, `sectionUnderCursor`, `describeVersionChange`, `clipWithEllipsis`, `SOURCE_KIND_LABEL`, `SOURCE_FRESHNESS_LABEL`, `sourceName`, `splitAddress`, `groupSources`, `codeLinesOf`, `commentsToText`, `commentChanges`
+- **Import:** `@buildaharness/runtime`: `textFingerprint`, `usageText`, `stepText`, `failureTextWith`, `CLAIM_STATUS_LABEL`, `NOTE_STATUS_LABEL`, `sectionUnderCursor`, `describeVersionChange`, `clipWithEllipsis`, `SOURCE_KIND_LABEL`, `SOURCE_FRESHNESS_LABEL`, `sourceName`, `splitAddress`, `groupSources`, `codeLinesOf`, `commentsToText`, `commentChanges`, `claimWhy`
 - **Types:** `CommentChanges`, `SourceView`, `ClaimView`, `LinkView`, `SourceMapping`, `SourceGroup`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Total on typed input.
@@ -8783,6 +8808,7 @@ The Write screens' view logic: a fingerprint of a text, the usage line, the tool
 | `describeVersionChange` | The one-line wording of a Write change: first version, or how many lines were added and removed. | change?: object | string |
 | `textFingerprint` | A short value to tell later whether a text changed (not for security). | text: string | string |
 | `splitAddress` | An address split into its name and the path before it. | address: string | name: string, dir: string |
+| `claimWhy` | The checker's reason, when the claim's shown status is a verdict that still applies. | shownStatus: string | string |
 | `commentChanges` | What changed between the open comments and the text the writer left: reworded, new, taken out. | value: string | none |
 
 ### Usage note
