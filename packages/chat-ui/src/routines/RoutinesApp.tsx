@@ -3,6 +3,8 @@ import { createRoutine, applyRoutineOperations, routineOverview, allowSending, r
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
+import { useLayout } from '../shared-ui/useLayout'
+import { useRoutineChat } from './useRoutineChat'
 import { useDialogs } from '../shared-ui/dialogs'
 import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
@@ -27,6 +29,8 @@ export interface RoutinesAppProps {
   connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
   /** All data was just deleted: the host forgets what it holds of its own. */
   onDeleted?: () => void
+  /** A standing note above the screen (the sample says what it is). */
+  notice?: React.ReactNode
 }
 
 interface Loaded {
@@ -39,7 +43,7 @@ interface Loaded {
 const nameOf = (name: string): string => name.trim() || 'Untitled routine'
 
 /** The Routines screen's frame: the routine list, the open routine and settings. */
-export function RoutinesApp({ services, appSwitch, connection, onDeleted }: RoutinesAppProps): React.JSX.Element {
+export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice: standing }: RoutinesAppProps): React.JSX.Element {
   const { store } = services
   const [loaded, setLoaded] = useState<Loaded | undefined>()
   const [openId, setOpenId] = useState<string | undefined>()
@@ -65,6 +69,15 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
   const view = loaded?.view
   const open = view?.rows.find((r) => r.id === openId) ?? view?.rows[0]
   const routine = loaded?.routines.find((r) => r.id === open?.id)
+
+  // A phone shows the list, run records and approvals only: no chat and no editing.
+  const phone = useLayout() === 'phone'
+  const [goTo, setGoTo] = useState<{ tab: string } | undefined>()
+  const chat = useRoutineChat({ services, routine, refresh, onOpen: (id) => { setOpenId(id); setSection('steps') } })
+  const explain = (runId: string): void => {
+    setGoTo({ tab: 'chat' })
+    void chat.explain(runId)
+  }
 
   const create = (): void => run(async () => {
     const id = crypto.randomUUID()
@@ -138,13 +151,16 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
   return (
     <AppShell
       app="routines"
+      notice={standing}
+      goTo={goTo}
+      chat={phone ? undefined : { ...chat.column, toolbar: chat.toolbar }}
       appSwitch={appSwitch}
       store={window.localStorage}
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: LIST_ICON }}
       status={view && <span className="write__muted">{view.on} on · {view.waiting} waiting for you · ${view.todayUsd.toFixed(2)} today</span>}
       panel={(tab) => tab === 'routines'
-        ? <RoutineList rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
+        ? <RoutineList phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
         : <Settings connection={connection} onDeleteAll={deleteAll} />}
@@ -158,21 +174,25 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
           <div className="plan-empty">
             <h2>No routine yet</h2>
             <p className="write__muted">A routine is a fixed list of steps with a schedule. It is kept in this browser.</p>
-            <button type="button" className="plan-primary" onClick={create}>New routine</button>
+            {!phone && <button type="button" className="plan-primary" onClick={create}>New routine</button>}
           </div>
         ) : (
           <>
+            {phone ? <><h2 className="plan-title">{nameOf(open.name)}</h2><p>{routine.description}</p></> : <>
             <h2 className="plan-title">
               <EditableText label="Routine name" value={open.name} placeholder="Untitled routine" onSave={(name) => change(routine.id, [{ op: 'update_routine', name }])} />
             </h2>
             <p>
               <EditableText label="Description" value={routine.description} placeholder="Add a description" allowEmpty multiline onSave={(description) => change(routine.id, [{ op: 'update_routine', description }])} />
             </p>
+            </>}
             <p>
               <span>{open.on ? 'On' : 'Off'}</span>{' '}
-              <button type="button" className="plan-primary" disabled={!open.on && open.problems.length > 0} onClick={() => switchOn(routine.id, !open.on)}>{open.on ? 'Turn off' : 'Turn on'}</button>{' '}
+              {(!phone || open.on) && <button type="button" className="plan-primary" disabled={!open.on && open.problems.length > 0} onClick={() => switchOn(routine.id, !open.on)}>{open.on ? 'Turn off' : 'Turn on'}</button>}{' '}
+              {!phone && <>
               <button type="button" className="write__link" disabled={running || open.problems.length > 0} onClick={() => runNow(routine.id, 'person')}>Run now</button>{' '}
               <button type="button" className="write__link" disabled={running || open.problems.length > 0} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>
+              </>}
               {running && <span role="status"> Running…</span>}
             </p>
             {open.problems.length > 0 && (
@@ -181,14 +201,16 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
                 <ul>{open.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
               </>
             )}
+            {phone ? <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} /> : <>
             <Allowance routine={routine} onSet={(allow) => setAllowance(routine.id, allow)} />
             <div role="group" aria-label="Show">
               <button type="button" className="write__link" aria-pressed={section === 'steps'} onClick={() => setSection('steps')}>Steps</button>{' '}
               <button type="button" className="write__link" aria-pressed={section === 'runs'} onClick={() => setSection('runs')}>Runs</button>
             </div>
-            {section === 'runs' ? <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} /> : <>
+            {section === 'runs' ? <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} onExplain={explain} /> : <>
             <ScheduleEditor key={`schedule-${routine.id}`} routine={routine} onChange={(ops) => change(routine.id, ops)} />
             <StepList key={routine.id} routine={routine} onChange={(ops) => change(routine.id, ops)} />
+            </>}
             </>}
           </>
         )}
@@ -213,6 +235,7 @@ function Allowance({ routine, onSet }: { routine: Routine; onSet: (allow: boolea
 }
 
 interface ListProps {
+  phone: boolean
   rows: RoutineOverview['rows']
   openId?: string
   onOpen: (id: string) => void
@@ -223,14 +246,14 @@ interface ListProps {
 }
 
 /** The side panel's list. Deleting asks first: a removed routine and its run records cannot be brought back. */
-function RoutineList({ rows, openId, onOpen, onNew, onDelete, onImport, onExport }: ListProps): React.JSX.Element {
+function RoutineList({ phone, rows, openId, onOpen, onNew, onDelete, onImport, onExport }: ListProps): React.JSX.Element {
   const dialogs = useDialogs()
   async function remove(id: string, name: string): Promise<void> {
     if (await dialogs.confirm(`Delete "${name}" with its run records? This cannot be undone.`, { yes: 'Delete' })) onDelete(id)
   }
   return (
     <>
-      <button type="button" className="plan-primary" onClick={onNew}>New routine</button>
+      {!phone && <button type="button" className="plan-primary" onClick={onNew}>New routine</button>}
       <ul className="write__rows" aria-label="Routines">
         {rows.map((r) => (
           <li key={r.id} className="plan-row">
@@ -238,14 +261,16 @@ function RoutineList({ rows, openId, onOpen, onNew, onDelete, onImport, onExport
               <button type="button" className="write__link plan-row__name" aria-current={r.id === openId ? 'true' : undefined} onClick={() => onOpen(r.id)}>{nameOf(r.name)}</button>
               <div className="write__reason">{r.on ? 'On' : 'Off'} · {r.schedule}{r.waiting > 0 ? ` · ${r.waiting} waiting` : ''}</div>
             </div>
-            <IconButton label={`Delete ${nameOf(r.name)}`} icon="close" onClick={() => void remove(r.id, nameOf(r.name))} />
+            {!phone && <IconButton label={`Delete ${nameOf(r.name)}`} icon="close" onClick={() => void remove(r.id, nameOf(r.name))} />}
           </li>
         ))}
       </ul>
+      {!phone && <>
       <label className="write__form">Import routines
         <input type="file" accept=".json,application/json" aria-label="Import routines" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onImport(file) }} />
       </label>
       {rows.length > 0 && <button type="button" className="write__link" onClick={onExport}>Export all</button>}
+      </>}
     </>
   )
 }

@@ -10,3 +10,4 @@
 .routine-add { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 
 .routine-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
+.routine-preview { padding: 8px 0; max-height: 14rem; overflow: auto; }

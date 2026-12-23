@@ -1,10 +1,26 @@
-import { createRoutineRunner, createRoutineStore, routineProblems, type RoutineRunner, type RoutineRunnerPorts, type RoutineStore } from '@buildaharness/aielia'
-import { IndexedDBAdapter, InMemoryAdapter, type MemoryAdapter } from '@buildaharness/runtime'
+import { createRoutineRunner, createRoutineStore, routineProblems, type PersonalAssistant, type RoutineContextPort, type RoutineRunner, type RoutineRunnerPorts, type RoutineStore } from '@buildaharness/aielia'
+import { IndexedDBAdapter, InMemoryAdapter, type ILLMClient, type MemoryAdapter } from '@buildaharness/runtime'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
+
+/** The chat's model, as connected now. */
+export interface RoutinesChat {
+  llm: ILLMClient
+  model: string
+  suggestions: string[]
+  setModel(model: string): void
+  /** The usual assistant over the open routine, with no tools, for a message that is only answered. */
+  assistant(port: RoutineContextPort, memory: MemoryAdapter): Promise<Pick<PersonalAssistant, 'turn'>>
+}
 
 /** What the Routines screen needs from the outside. Nothing here runs a schedule: a closed tab cannot. */
 export interface RoutinesServices {
   store: RoutineStore
+  /** What chat changed, so that it can be undone. */
+  log: MemoryAdapter
+  /** What the answer turn of the chat remembers. */
+  chatMemory: MemoryAdapter
+  /** Absent, or returning nothing, where there is no model: the chat then says how to add one. */
+  chat?: () => RoutinesChat | undefined
   /** Runs, tests, approves and drops runs a person asks for. */
   runner(): RoutineRunner
   /** False where email cannot be sent, so a waiting email stays waiting. */
@@ -22,6 +38,7 @@ export interface RoutinesHost {
   model?: () => RoutineRunnerPorts['model']
   steps?: RoutineRunnerPorts['steps']
   canSend?: boolean
+  chat?: RoutinesServices['chat']
 }
 
 // a browser tab cannot read other sites or send mail; a step that needs that fails and says so
@@ -32,10 +49,10 @@ const tabSteps = (state: MemoryAdapter): RoutineRunnerPorts['steps'] => ({
 })
 
 export function createRoutinesServices(
-  adapters: { routines: MemoryAdapter; runs: MemoryAdapter; flows?: MemoryAdapter; state?: MemoryAdapter },
+  adapters: { routines: MemoryAdapter; runs: MemoryAdapter; flows?: MemoryAdapter; state?: MemoryAdapter; log?: MemoryAdapter; chat?: MemoryAdapter },
   host: RoutinesHost = {},
 ): RoutinesServices {
-  const { routines, runs, flows = new InMemoryAdapter(), state = new InMemoryAdapter() } = adapters
+  const { routines, runs, flows = new InMemoryAdapter(), state = new InMemoryAdapter(), log = new InMemoryAdapter(), chat: chatMemory = new InMemoryAdapter() } = adapters
   const store = createRoutineStore({ routines, runs })
   let made: { model: RoutineRunnerPorts['model']; runner: RoutineRunner } | undefined
   const runner = (): RoutineRunner => {
@@ -45,6 +62,9 @@ export function createRoutinesServices(
   }
   return {
     store,
+    log,
+    chatMemory,
+    ...(host.chat && { chat: host.chat }),
     runner,
     canSend: host.canSend ?? false,
     async runNow(id, trigger) {
@@ -59,7 +79,7 @@ export function createRoutinesServices(
       await runner().setOn(id, on)
     },
     async deleteAllData() {
-      for (const adapter of [routines, runs, flows, state]) {
+      for (const adapter of [routines, runs, flows, state, log, chatMemory]) {
         if (adapter.clear) await adapter.clear()
         else if (adapter === routines) for (const r of (await store.list()).items) await store.remove(r.id)
       }
@@ -70,7 +90,7 @@ export function createRoutinesServices(
 export function webRoutinesServices(host: RoutinesHost = {}): RoutinesServices {
   const kept = (namespace: string) => new IndexedDBAdapter({ namespace })
   return createRoutinesServices(
-    { routines: kept('aielia-routines'), runs: kept('aielia-routine-runs'), flows: kept('aielia-routine-flows'), state: kept('aielia-routine-state') },
+    { routines: kept('aielia-routines'), runs: kept('aielia-routine-runs'), flows: kept('aielia-routine-flows'), state: kept('aielia-routine-state'), log: kept('aielia-routine-changes'), chat: kept('aielia-routine-chat') },
     host,
   )
 }

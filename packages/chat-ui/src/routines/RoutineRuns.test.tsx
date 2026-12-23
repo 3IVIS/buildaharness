@@ -41,7 +41,7 @@ describe('runs and approvals', () => {
     const waiting = within(await screen.findByRole('list', { name: 'Waiting' }))
     await waiting.findByText(/New seeds\./)
     click('Edit')
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Peas are in.' } })
+    fireEvent.change(waiting.getByLabelText('Message'), { target: { value: 'Peas are in.' } })
     click('Save changes')
     await waiting.findByRole('button', { name: 'Approve' })
     await waiting.findByText(/Peas are in\./)

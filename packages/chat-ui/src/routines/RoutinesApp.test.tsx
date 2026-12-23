@@ -8,11 +8,11 @@ afterEach(cleanup)
 const make = () => createRoutinesServices({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
 
 describe('RoutinesApp', () => {
-  it('starts empty, with no chat column, and lists a routine once one is made', async () => {
+  it('starts empty, with a chat column, and lists a routine once one is made', async () => {
     const services = make()
     render(<RoutinesApp services={services} />)
     await screen.findByText('No routine yet')
-    expect(screen.queryByRole('button', { name: 'Chat' })).toBeNull()
+    expect(screen.getByLabelText('Message')).toBeTruthy()
     fireEvent.click(screen.getAllByRole('button', { name: 'New routine' })[0]!)
     await screen.findByRole('heading', { name: 'New routine' })
     expect((await services.store.list()).items.map((r) => r.on)).toEqual([false])

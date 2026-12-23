@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, planWorkPlan, presentTurnResult, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
+import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, planWorkPlan, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
+import { answerText } from '../shared-ui/answer-text'
 import { localDay } from './Outline'
 import type { PlanServices } from './plan-services'
 
@@ -72,10 +73,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     // This assistant can only search and read pages, so there is no action to approve, and this chat has no approve button:
     // without this, a message judged risky (or not judged at all) would stop with a reason and never be answered.
     const result = await assistant.turn(message, { signal, sessionId: `plan:${port.planId()}`, approved: true })
-    if (result.status === 'cancelled') throw new Error('Stopped.')
-    const shown = presentTurnResult(result)
-    if (shown.kind === 'clarification') return shown.questions.map((q) => q.question).join('\n')
-    return 'text' in shown ? shown.text : 'reason' in shown ? String(shown.reason) : 'Aielia had no reply.'
+    return answerText(result)
   }
 
   async function review(port: PlanChatPort, signal: AbortSignal): Promise<string> {
