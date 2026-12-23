@@ -106,5 +106,9 @@ export function unhandledCommandNote(message: string): string | undefined {
 export function appCommandSuggestions(typed: string): { name: string; description: string }[] {
   if (!/^\/[a-z-]*$/i.test(typed)) return []
   const start = typed.toLowerCase()
-  return COMMAND_REGISTRY.filter((c) => c.surfaces !== 'cli-only' && c.name === commandKey(c.name) && c.name.startsWith(start)).map((c) => ({ name: c.name, description: c.description }))
+  // The ones about the last answer come first: they are what a person most often wants.
+  const rank = (name: string): number => ['/why', '/sources', '/steps', '/layers', '/plan'].indexOf(name) >>> 0
+  return COMMAND_REGISTRY.filter((c) => c.surfaces !== 'cli-only' && c.name === commandKey(c.name) && c.name.startsWith(start))
+    .sort((a, b) => rank(a.name) - rank(b.name))
+    .map((c) => ({ name: c.name, description: c.description }))
 }

@@ -35,9 +35,8 @@ describe('App: the Write entry', () => {
     const { App } = await import('./App')
     render(<App />)
     await screen.findByPlaceholderText('Message Aielia…')
-    expect(screen.queryByRole('button', { name: 'Memory' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Write' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Chat/ })).toBeNull()
+    expect(screen.queryByTitle(/Switch between Aielia/)).toBeNull()
   })
 
   it('is a Chat/Write drop-down in the title of a hosted page whose build names the Write page', async () => {
@@ -50,7 +49,7 @@ describe('App: the Write entry', () => {
     render(<App />)
     await screen.findByPlaceholderText('Message Aielia…')
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /^Chat/ }))
+    await user.click(screen.getByTitle(/Switch between Aielia/))
     expect(screen.getByRole('menuitemradio', { name: /Aielia Chat/ })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('menuitemradio', { name: /Aielia Write/ })).toBeInTheDocument()
   })

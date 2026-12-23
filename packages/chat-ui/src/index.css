@@ -1890,3 +1890,41 @@ body {
 .app__commands code {
   flex: none;
 }
+
+/* Chat inside the shared frame: the conversation fills the main pane, and only the messages scroll. */
+.app--framed {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  max-width: none;
+}
+
+.write--shell:has(.app--framed) .write__pane--text { padding: 0; }
+
+@media (max-width: 639px) {
+  .write--shell:has(.app--framed) { height: 100dvh; min-height: 0; }
+  .write__main:has(.app--framed) { display: flex; flex-direction: column; min-height: 0; padding: 0 0 calc(64px + env(safe-area-inset-bottom)); }
+  .write__main:has(.app--framed) .write__pane.is-shown { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .write__main:has(.app--framed) .write__panel-pane.is-shown { display: block; overflow: auto; padding: 12px; }
+}
+
+.app__chat-title {
+  margin: 0;
+  padding: 10px max(20px, calc((100% - 760px) / 2)) 0;
+  font-size: 15px;
+}
+
+.app__composer-bar {
+  padding: 4px max(20px, calc((100% - 760px) / 2)) 0;
+  font-size: 12px;
+}
+
+.chat-list__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.chat-list__new { width: 100%; }
+.chat-list__day { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.chat-list ul { list-style: none; margin: 0; padding: 0; }
+.chat-list li { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+.chat-list li.is-current { background: var(--tint-2, rgba(128, 128, 128, 0.15)); }
+.write .chat-list .chat-list__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; border: 0; }
+.write .chat-list .chat-list__delete { flex: none; background: none; border: 0; opacity: 0.5; }
+.write .chat-list li:hover .chat-list__delete, .write .chat-list li:focus-within .chat-list__delete { opacity: 1; }

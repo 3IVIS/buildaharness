@@ -4,6 +4,12 @@ import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import { SiteNav } from './components/SiteNav'
+import { AppShell } from './shared-ui/AppShell'
+import { SpendBadge } from './shared-ui/SpendBadge'
+import { ModelPicker } from './shared-ui/ModelPicker'
+import { EditableText } from './shared-ui/EditableText'
+import { ICON_PATHS } from './shared-ui/icons'
+import { ChatList } from './components/ChatList'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import './write/write.css'
 import {
@@ -57,6 +63,9 @@ import {
   TERMS_URL,
   PRIVACY_URL,
   AI_DISCLOSURE,
+  suggestedModels,
+  CLI_DEFAULT_LABEL,
+  type Conversation,
 } from '@buildaharness/aielia'
 import {
   FileSystemAdapter,
@@ -66,6 +75,7 @@ import {
   formatElapsed,
   isFirstRun as sharedIsFirstRun,
   newId,
+  defaultModelForBackend,
   needsConnection,
   readFlagPref,
   rememberedId,
@@ -129,8 +139,7 @@ import { MemoryPanel, type MemoryPanelData } from './components/MemoryPanel'
 import { NextStepChips } from './components/NextStepChips'
 import { BrowserConfigStore } from './browser-config-store'
 import { seedChatFromWrite } from './shared-settings'
-import { AppSwitcher } from './components/AppSwitcher'
-import { appSwitchHandler, availableApps } from './app-switch'
+import { appSwitchHandler } from './app-switch'
 import { NEW_APP_SCREENS } from './app-screens'
 import { TauriConfigStore } from './tauri-config-store'
 import { envOverridesFromImportMetaEnv, llmBackendFromEnvValue, splitBuildDefaults } from './browser-config'
@@ -173,6 +182,8 @@ const browserStore = { getItem: (key: string) => localStorage.getItem(key), setI
 
 const readPlanVizPref = (key: string): boolean => readFlagPref(browserStore, key)
 const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(browserStore, key, value)
+
+const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 
 const SESSION_ID_KEY = 'aielia.sessionId'
 
@@ -366,7 +377,12 @@ function ChatApp(): React.JSX.Element {
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   // Settings saved while a turn runs wait here and are applied the moment it ends (rebuilding the assistant mid-turn would pull it out from under the turn).
   const queuedSettingsRef = useRef<Partial<AssistantConfig> | null>(null)
-  const [view, setView] = useState<'chat' | 'settings' | 'search' | 'goals' | 'memory' | 'write' | 'email' | 'plan' | 'routines'>('chat')
+  const [view, setView] = useState<'chat' | 'write' | 'email' | 'plan' | 'routines'>('chat')
+  // The side panel the frame is asked to show (a new object asks again), and whether its Chats list shows the search instead.
+  const [goTo, setGoTo] = useState<{ tab: string } | undefined>(undefined)
+  const [searching, setSearching] = useState(false)
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [spend, setSpend] = useState<{ usd: number; tokens: number; calls: number }>({ usd: 0, tokens: 0, calls: 0 })
   // First-launch setup wizard: true once the config load finds nothing configured (no persisted
   // backend/key and nothing pinned by a build-time var, so hosted/self-hosted builds skip it).
   const [needsSetup, setNeedsSetup] = useState(false)
@@ -454,6 +470,7 @@ function ChatApp(): React.JSX.Element {
   const [layerPins, setLayerPins] = useState<ReadonlySet<string>>(new Set())
   // One conversation per install: the id is remembered so a reload (or reopening the app) shows the chat again instead of starting a new, empty one. "New chat" clears this session's data, it does not need a new id.
   const sessionIdRef = useRef(rememberedSessionId())
+  const [currentId, setCurrentId] = useState(sessionIdRef.current)
   const bottomRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   // R1 (mid-task steering) — one channel per session (the CLI keeps its own in cli.ts: each surface owns its
@@ -511,7 +528,7 @@ function ChatApp(): React.JSX.Element {
   const session = { assistant: () => assistantRef.current, sessionId: () => sessionIdRef.current }
 
   const handleOpenMemory = (): Promise<void> =>
-    openPanelFlow({ ...session, show: () => setView('memory'), loading: () => { setMemoryPanelData(null); setMemoryPanelMessage(null) }, set: setMemoryPanelData, load: loadMemoryPanelData })
+    openPanelFlow({ ...session, show: () => showPanel('memory'), loading: () => { setMemoryPanelData(null); setMemoryPanelMessage(null) }, set: setMemoryPanelData, load: loadMemoryPanelData })
 
   /** Runs one Memory-panel action against the shared PersonalAssistant method (no logic of its own), shows its result line, then reloads the lists. */
   const runMemoryAction = (action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> =>
@@ -541,9 +558,34 @@ function ChatApp(): React.JSX.Element {
     onSetMode: (mode: MemoryWriteMode) => void runMemoryAction((a) => memoryActions(a).setMode(mode, keepMemoryMode)),
   }
 
+  const showPanel = (tab: string): void => setGoTo({ tab })
+  const showMain = (): void => setGoTo({ tab: 'main' })
+
   async function handleOpenSettings(): Promise<void> {
-    setView('settings')
+    showPanel('settings')
     void loadDiagnostics()
+  }
+
+  /** The list of chats and the running total, read again. Neither is worth failing a turn or a screen over. */
+  async function refreshSidebar(): Promise<void> {
+    const assistant = assistantRef.current
+    if (!assistant) return
+    try {
+      setConversations(await assistant.listConversations())
+      const state = await assistant.getSpendState(sessionIdRef.current)
+      setSpend({ usd: state.cumulativeCostUsd, tokens: state.cumulativeInputTokens + state.cumulativeOutputTokens, calls: state.cumulativeCalls })
+    } catch (error) {
+      console.error('[could not read the list of chats]', error)
+    }
+  }
+
+  async function noteConversation(id: string): Promise<void> {
+    try {
+      await assistantRef.current?.noteConversation(id)
+    } catch (error) {
+      console.error('[could not list the chat]', error)
+    }
+    await refreshSidebar()
   }
 
   /** Cross-session transcript search (GUI equivalent of the CLI's /search) — see SearchPanel.tsx's doc comment. Returns no results rather than throwing while the assistant is still starting up, same "still starting up" grace every other assistant-backed handler here gives. */
@@ -555,7 +597,7 @@ function ChatApp(): React.JSX.Element {
 
   /** GUI equivalent of the CLI's /goals (R5, "Visibility") — see GoalsPanel.tsx's doc comment. Resets to the loading state on every open rather than showing stale data from a prior open, then populates from the same getGoalGraphState() query layer the CLI reads through. */
   const handleOpenGoals = (): Promise<void> =>
-    openPanelFlow({ ...session, show: () => setView('goals'), loading: () => setGoalGraphState(null), set: setGoalGraphState, load: (assistant, id) => assistant.getGoalGraphState(id) })
+    openPanelFlow({ ...session, show: () => showPanel('goals'), loading: () => setGoalGraphState(null), set: setGoalGraphState, load: (assistant, id) => assistant.getGoalGraphState(id) })
 
   async function refreshPlanGraph(): Promise<void> {
     const assistant = assistantRef.current
@@ -583,22 +625,55 @@ function ChatApp(): React.JSX.Element {
       reload: () => window.location.reload(),
     })
 
-  /** GUI equivalent of /clear — ends the conversation and resets every piece of derived UI state alongside it, so nothing shows stale data for the fresh session. */
-  const handleClearConversation = async (): Promise<void> => {
-    // Only one conversation is kept, so this deletes it: ask first (nothing to ask when nothing is there).
-    if (entries.length > 0 && !(await dialogs.confirm('Start a new chat? This conversation will be deleted: you will not be able to reopen or search it. What Aielia remembers about you is kept.', { yes: 'Delete and start new' }))) return
-    const assistant = assistantRef.current
-    if (!assistant) return
-    // The screen moves to a fresh conversation at once and the old one is ended behind it: ending one can take seconds (a digest, a last review),
-    // and a message sent meanwhile must belong to the new conversation and stay.
-    const ended = sessionIdRef.current
+  /** A conversation that is left gets its handoff digest, as the terminal app's does at its end; it is not waited for. */
+  const leaveConversation = (id: string): void => {
+    void assistantRef.current?.endSession?.(id)?.catch((error: unknown) => console.error('[could not summarise the chat left behind]', error))
+  }
+
+  /** New chat: the one on screen stays in the list. An empty one is already new. */
+  const handleNewChat = (): void => {
+    showMain()
+    setShowDemo(false)
+    if (entries.length === 0) return
+    leaveConversation(sessionIdRef.current)
     startSession(newId())
-    void assistant.clearSession(ended).catch((error) => console.error('[could not delete the old conversation]', error))
+    composerRef.current?.focus()
+  }
+
+  async function handleOpenConversation(id: string): Promise<void> {
+    const assistant = assistantRef.current
+    showMain()
+    if (!assistant || busy || id === sessionIdRef.current) return
+    leaveConversation(sessionIdRef.current)
+    startSession(id)
+    const transcript = await assistant.getTranscript(id)
+    // The person may have moved on while it was read.
+    if (sessionIdRef.current !== id) return
+    const stored = restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content }))
+    setEntries((prev) => (prev.length > 0 ? prev : stored))
+    setPlanState(await assistant.getPlanState(id))
+    if (planGraphModeEnabled) void refreshPlanGraph()
+  }
+
+  async function handleDeleteConversation(conversation: Conversation): Promise<void> {
+    const assistant = assistantRef.current
+    if (!assistant || busy) return
+    if (!(await dialogs.confirm(`Delete “${conversation.title}”? Its messages are removed and cannot be reopened or searched. What Aielia remembers about you is kept.`, { yes: 'Delete' }))) return
+    if (conversation.id === sessionIdRef.current) startSession(newId())
+    setConversations((prev) => prev.filter((c) => c.id !== conversation.id))
+    await assistant.deleteConversation(conversation.id).catch((error: unknown) => console.error('[could not delete the chat]', error))
+    await refreshSidebar()
+  }
+
+  async function handleRename(title: string): Promise<void> {
+    await assistantRef.current?.renameConversation(sessionIdRef.current, title)
+    await refreshSidebar()
   }
 
   /** Shows the conversation `id`: everything derived from the one on screen is reset. */
   function startSession(id: string): void {
     sessionIdRef.current = id
+    setCurrentId(id)
     rememberSession(id)
     setShowDemo(false)
     setEntries([])
@@ -643,7 +718,11 @@ function ChatApp(): React.JSX.Element {
       showProblem: showErrorLine,
       buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
       setAssistant: (assistant) => { assistantRef.current = assistant },
-      getTranscript: (assistant) => assistant.getTranscript(sessionIdRef.current),
+      getTranscript: (assistant) => {
+        // A conversation kept by an earlier version is not on the list yet.
+        void (async () => { await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
+        return assistant.getTranscript(sessionIdRef.current)
+      },
       restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content })),
       showStored: (stored) => {
         setShowDemo(false)
@@ -675,7 +754,7 @@ function ChatApp(): React.JSX.Element {
         buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
         setAssistant: (assistant) => { assistantRef.current = assistant },
         setNeedsSetup,
-        showChat: () => setView('chat'),
+        showChat: () => { setView('chat'); showMain() },
       },
       patch,
     )
@@ -720,6 +799,7 @@ function ChatApp(): React.JSX.Element {
     planEdits?: PlanApprovalEdits,
   ): Promise<void> {
     let connectFailure = false
+    const turnSession = sessionIdRef.current
     return runChatTurn<PersonalAssistant, AssistantTurnResult, AssistantToolStep, AssistantProgress, { id: string; content: string }, { message: string; reason: string }, AssistantConfig>(
       {
         assistant: () => assistantRef.current,
@@ -773,7 +853,7 @@ function ChatApp(): React.JSX.Element {
       },
       message,
       { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits },
-    )
+    ).finally(() => void noteConversation(turnSession))
   }
 
   async function drainSteeringChannel(): Promise<void> {
@@ -946,14 +1026,6 @@ function ChatApp(): React.JSX.Element {
     )
   }
 
-  if (view === 'search') {
-    return <SearchPanel search={handleSearchTranscript} onCancel={() => setView('chat')} />
-  }
-
-  if (view === 'goals') {
-    return <GoalsPanel state={goalGraphState} onCancel={() => setView('chat')} />
-  }
-
   if (view === 'write') {
     return <Suspense fallback={<p>Opening Write…</p>}><WriteHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
   }
@@ -967,70 +1039,86 @@ function ChatApp(): React.JSX.Element {
     if (Screen) return <Suspense fallback={<p>Opening…</p>}><Screen config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
   }
 
-  if (view === 'memory') {
-    return <MemoryPanel data={memoryPanelData} message={memoryPanelMessage} busy={memoryPanelBusy} onClose={() => setView('chat')} {...memoryPanelHandlers} />
-  }
-
-  if (view === 'settings') {
-    return (
-      <SettingsScreen
-        config={config}
-        overriddenKeys={overriddenKeys}
-        layerPins={layerPins}
-        isDesktop={isTauri()}
-        apiKeyMigrationNotice={apiKeyMigrationNotice}
-        busy={busy}
-        onSave={handleSaveSettings}
-        onCancel={() => setView('chat')}
-        onPickWorkspaceDirectory={isTauri() ? chooseWorkspaceDirectory : undefined}
-        activeWorkspace={activeWorkspace}
-        transcriptLength={transcriptLength}
-        appVersion={appVersion}
-        memorySummary={memorySummary}
-        lastTurnUsage={lastTurnUsage}
-        sessionUsage={sessionUsage}
-        healthChecks={healthChecks}
-        spendCapLine={spendCapLine}
-        onDeleteAll={isTauri() ? undefined : () => void handleDeleteAllData()}
-        onOpenMemory={() => void handleOpenMemory()}
-        onOpenGoals={() => void handleOpenGoals()}
-        onExport={() => void handleExportTranscript()}
-        canExport={entries.length > 0}
-      />
-    )
-  }
-
   // The drop-down after "Aielia": on the desktop it opens the other screen inside the app, on the hosted pages it goes to that screen's page.
   const appSwitch = appSwitchHandler('chat', { desktop: (target) => setView(target) })
 
+  const title = conversations.find((c) => c.id === currentId)?.title
+  const model = config.model ?? defaultModelForBackend(config.llmBackend) ?? ''
+
+  function panel(tab: string): React.ReactNode {
+    if (tab === 'memory') return <MemoryPanel data={memoryPanelData} message={memoryPanelMessage} busy={memoryPanelBusy} onClose={showMain} {...memoryPanelHandlers} />
+    if (tab === 'goals') return <GoalsPanel state={goalGraphState} onCancel={showMain} />
+    if (tab === 'settings') {
+      return (
+        <SettingsScreen
+          config={config}
+          overriddenKeys={overriddenKeys}
+          layerPins={layerPins}
+          isDesktop={isTauri()}
+          apiKeyMigrationNotice={apiKeyMigrationNotice}
+          busy={busy}
+          onSave={handleSaveSettings}
+          onCancel={showMain}
+          onPickWorkspaceDirectory={isTauri() ? chooseWorkspaceDirectory : undefined}
+          activeWorkspace={activeWorkspace}
+          transcriptLength={transcriptLength}
+          appVersion={appVersion}
+          memorySummary={memorySummary}
+          lastTurnUsage={lastTurnUsage}
+          sessionUsage={sessionUsage}
+          healthChecks={healthChecks}
+          spendCapLine={spendCapLine}
+          onDeleteAll={isTauri() ? undefined : () => void handleDeleteAllData()}
+          onOpenMemory={() => void handleOpenMemory()}
+          onOpenGoals={() => void handleOpenGoals()}
+          onExport={() => void handleExportTranscript()}
+          canExport={entries.length > 0}
+        />
+      )
+    }
+    if (searching) return <SearchPanel search={handleSearchTranscript} onCancel={() => setSearching(false)} onOpen={(id) => { setSearching(false); void handleOpenConversation(id) }} />
+    return <ChatList conversations={conversations} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
+  }
+
   return (
-    <div className="app">
-      <header className="app__header">
-        <span className="app__header-brand">
-          <span className="app__header-title"><a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a> {appSwitch ? <AppSwitcher current="chat" onSelect={appSwitch} disabled={busy} apps={availableApps('chat')} /> : 'Chat'}</span>
-          <span className="app__header-badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>
-          {config.dangerouslySkipPermissions && (
-            <button
-              type="button"
-              className="app__approvals-off"
-              title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command, and asked once about writing)' : 'writes and commands run without asking'}. Open Settings to change this.`}
-              onClick={() => void handleOpenSettings()}
-            >
-              Approvals off
-            </button>
-          )}
-        </span>
-        <div className="app__header-actions">
-          <button type="button" aria-label="New chat" title="New chat" disabled={busy} onClick={() => void handleClearConversation()}>New chat</button>
-          <button type="button" aria-label="Search" title="Search past messages" onClick={() => setView('search')}>Search</button>
-          <button type="button" aria-label="Undo last exchange" title="Undo last exchange" disabled={busy || entries.length === 0} onClick={() => void handleUndoLastTurn()}>Undo</button>
-          {planGraphModeEnabled && (planGraphSource || activePlanStatus || planState) && (
-            <button type="button" className="app__plan-graph-link" onClick={() => setPlanVizOpenPersisted(!planVizOpen)}>Plan graph</button>
-          )}
-          <button type="button" className="app__settings-button" aria-label="Settings" onClick={() => void handleOpenSettings()}>⚙</button>
-        </div>
+    <AppShell
+      app="chat"
+      appSwitch={appSwitch}
+      busy={busy}
+      store={browserStore}
+      goTo={goTo}
+      onTab={(tab) => {
+        if (tab === 'settings') void loadDiagnostics()
+        else if (tab === 'memory') void handleOpenMemory()
+        else if (tab === 'goals') void handleOpenGoals()
+      }}
+      tabs={[{ id: 'chats', label: 'Chats', icon: ICON_PATHS.lines }, { id: 'memory', label: 'Memory', icon: ICON_PATHS.saved }, { id: 'goals', label: 'Goals', icon: ICON_PATHS.check2 }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
+      mainTab={{ label: 'Chat', icon: ICON_PATHS.comment }}
+      panel={panel}
+      status={<>
+        <span className="write__muted">{busy ? 'Working…' : 'Ready'} <span className="app__header-badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span></span>
+        <SpendBadge usd={spend.usd} tokens={spend.tokens} byType={spend.calls ? [{ id: 'chat', usd: spend.usd, calls: spend.calls }] : []} hostName={isTauri() ? 'app' : 'browser'} />
+      </>}
+      actions={<div className="app__header-actions">
+        {config.dangerouslySkipPermissions && (
+          <button
+            type="button"
+            className="app__approvals-off"
+            title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command, and asked once about writing)' : 'writes and commands run without asking'}. Open Settings to change this.`}
+            onClick={() => void handleOpenSettings()}
+          >
+            Approvals off
+          </button>
+        )}
+        <button type="button" aria-label="New chat" title="New chat" disabled={busy} onClick={handleNewChat}>New chat</button>
+        <button type="button" aria-label="Undo last exchange" title="Undo last exchange" disabled={busy || entries.length === 0} onClick={() => void handleUndoLastTurn()}>Undo</button>
+        {planGraphModeEnabled && (planGraphSource || activePlanStatus || planState) && (
+          <button type="button" className="app__plan-graph-link" onClick={() => setPlanVizOpenPersisted(!planVizOpen)}>Plan graph</button>
+        )}
         <SiteNav />
-      </header>
+      </div>}
+    >
+    <div className="app app--framed">
       {planGraphModeEnabled && planVizOpen && (
         <PlanVizPanel
           snapshot={planSnapshot}
@@ -1040,6 +1128,9 @@ function ChatApp(): React.JSX.Element {
         />
       )}
       {keyMissing && <KeyNotice onAddKey={() => setNeedsSetup(true)} />}
+      {title !== undefined && entries.length > 0 && (
+        <h2 className="app__chat-title"><EditableText label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
+      )}
       <div className="app__messages">
         {showDemo && entries.length === 0 && (
           <div className="app__demo">
@@ -1216,10 +1307,16 @@ function ChatApp(): React.JSX.Element {
           <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || !input.trim())}>{keyMissing ? 'Add your key' : 'Send'}</button>
         )}
       </form>
+      <div className="app__composer-bar">
+        {overriddenKeys.has('model') || busy
+          ? <span className="write__muted" title="The model that answers">{model || CLI_DEFAULT_LABEL}</span>
+          : <ModelPicker label="Model for the chat" value={model} suggestions={suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} onChange={(m) => void handleSaveSettings({ model: m })} />}
+      </div>
       <div className="app__composer-disclaimer">
         {AI_DISCLOSURE}{' '}
         <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms</a> · <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy</a>
       </div>
     </div>
+    </AppShell>
   )
 }
