@@ -1,25 +1,22 @@
 // The chat side of Aielia Plan (plans/aielia_planner_plan.html, H2): each message is read into the plan's record through the shared
 // `capture_turn` part, and the assistant gets the plan as its turn context (the shared context port). The assistant of the Plan chat is the
 // usual one with agent plan mode off. Pure: no node:* and no DOM imports.
-import { captureContextSource, recordMessage, UNTRUSTED_CONTENT_PROMPT } from '@buildaharness/runtime'
-import type { CapturePort, CaptureTurnStatus, CaptureSteps, CaptureWords, ILLMClient, TokenUsage, TurnContextSource } from '@buildaharness/runtime'
+import { captureContextSource, recordMessage, routeChatMode, UNTRUSTED_CONTENT_PROMPT } from '@buildaharness/runtime'
+import type { CapturePort, CaptureTurnStatus, ChatModeId, ChatOutcome, CaptureSteps, CaptureWords, ILLMClient, TokenUsage, TurnContextSource } from '@buildaharness/runtime'
 import { buildAssistantOptions, type AssistantPlatform } from '../assistant-options.js'
 import type { PersonalAssistantOptions } from '../assistant.js'
 import type { AssistantConfig } from '../config.js'
 import { capturePlanEntries } from './capture.js'
+import { changePlanByMessage } from './changes.js'
+import type { PlanChangeOutcome, PlanChangePort } from './changes.js'
 import { renderPlanContext } from './context.js'
+import { readPlanIntent } from './intent.js'
+import type { PlanIntent, PlanIntentReading } from './intent.js'
 import type { Workplan } from './model.js'
-import type { PlanRecordChange, PlanStoreService } from './plan-service.js'
+import type { PlanRecordChange } from './plan-service.js'
 
 /** What the host supplies: the stored plans, the open one, the selected task and the day. */
-export interface PlanChatPort {
-  service: PlanStoreService
-  planId: () => string
-  selectedId?: () => string | undefined
-  /** A calendar day, for the schedule and the checks. */
-  today: () => string
-  budgetChars?: number
-}
+export type PlanChatPort = PlanChangePort
 
 interface CaptureState {
   record: Workplan['record']
@@ -96,4 +93,50 @@ export function recordPlanMessage(message: string, port: PlanChatPort, llmClient
 /** The Plan chat's assistant: the shared options with agent plan mode off (the name clash of section 2) and the plan as context. */
 export function buildPlanAssistantOptions(config: AssistantConfig, platform: AssistantPlatform, port: PlanChatPort): PersonalAssistantOptions {
   return { ...buildAssistantOptions({ ...config, planMode: 'legacy' }, platform), appContext: planContextSource(port) }
+}
+
+const OUTCOME_OF: Record<PlanIntent, ChatOutcome> = { change: 'apply', suggest: 'propose', draft: 'draft', check: 'review', answer: 'answer' }
+
+export type PlanChatTurn =
+  /**
+   * Nothing was changed here; the host goes on: `answer` runs the usual assistant turn (which records the message), `draft` and `check`
+   * are the drafting and review flows. `links` are the pages the message points to as material.
+   */
+  | { kind: 'answer' | 'draft' | 'check'; links: string[] }
+  | (PlanChangeOutcome & { links: string[] })
+
+const NOT_RECORDED = ' What you said could not be recorded in the plan; say it again if it matters.'
+
+/**
+ * Where one chat message goes under the chosen mode (6.0, 6.1). Only Auto makes the reading call. A change or a suggestion records the
+ * message first, then asks for operations; no other outcome can change the plan's tasks.
+ */
+export async function runPlanChatTurn(request: {
+  message: string
+  mode: ChatModeId
+  lastReply?: string
+  port: PlanChatPort
+  llmClient: ILLMClient
+  model?: string
+  onUsage?: (usage: TokenUsage) => void
+  signal?: AbortSignal
+}): Promise<PlanChatTurn> {
+  const { message, port, llmClient, model, onUsage, signal, lastReply } = request
+  const route = await routeChatMode<PlanIntentReading>({
+    mode: request.mode,
+    async read() {
+      const plan = await port.service.load(port.planId())
+      if (!plan) return undefined
+      const selected = port.selectedId?.()
+      return readPlanIntent({ message, lastReply, planIsEmpty: plan.tasks.length === 0, selectedTask: plan.tasks.find((t) => t.id === selected)?.title }, llmClient, model, onUsage, signal)
+    },
+    outcomeOf: (reading) => OUTCOME_OF[reading.intent],
+  })
+  const links = route?.reading?.links ?? []
+  if (route?.outcome === 'draft') return { kind: 'draft', links }
+  if (route?.outcome === 'review') return { kind: 'check', links }
+  if (route?.outcome !== 'apply' && route?.outcome !== 'propose') return { kind: 'answer', links }
+  const recorded = await recordPlanMessage(message, port, llmClient, model, onUsage)
+  const outcome = await changePlanByMessage({ message, lastReply, suggest: route.outcome === 'propose', port, llmClient, model, onUsage, signal })
+  return { ...outcome, ...(recorded.status === 'not_captured' && { text: outcome.text + NOT_RECORDED }), links }
 }

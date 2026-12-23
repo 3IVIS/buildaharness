@@ -64,6 +64,8 @@ export const SIDE_CALL_MARKERS: Array<[string, string]> = [
   ['You judge whether an assistant actually accomplished a task', '{"done":true}'],
   ['You decide whether a user\'s request to an assistant with file and shell tools fully determines the', '{"ambiguous":false,"question":""}'],
   ['You read a message about a project plan for what belongs in its record', '{"entries":[]}'],
+  ['You read the newest message a person sent to their project planning assistant', '{"intent":"answer","links":[]}'],
+  ['You turn a message about a project plan into operations on that plan', '{"operations":[],"reply":""}'],
   ['You condense the earlier part of a conversation', '{"summary":""}'],
   ['You judge whether an assistant\'s reply violates constraints', '{"violations":[]}'],
   ['You weigh the reliability of the sources an assistant read', '{"assessments":[],"weighed":true}'],
