@@ -28,6 +28,7 @@ import { DialogProvider, useDialogs } from './dialogs'
 import type { WriteServices } from './write-services'
 import { SiteNav } from '../components/SiteNav'
 import { SampleNotice } from './SampleNotice'
+import { StatusCounts } from './StatusCounts'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
 import './write.css'
@@ -87,6 +88,8 @@ function topOfPosition(ta: HTMLTextAreaElement, at: number): number {
 }
 
 export { textFingerprint, usageText, stepText }
+/** Money spent before the token counts were kept would read as "0 tokens" beside it, so the count is left out then. */
+const shownTokens = (s: { usd: number; inputTokens: number; outputTokens: number }): number | undefined => (s.inputTokens + s.outputTokens === 0 && s.usd > 0 ? undefined : s.inputTokens + s.outputTokens)
 export const failureText = (what: string, err: unknown, backend?: string): string => failureTextWith(modelFailureHint, what, err, backend)
 
 const isDesktop = (): boolean => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 960px)').matches === true
@@ -150,6 +153,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const draftShown = draft
   const [tab, setTab] = useState<Tab>(() => (isWide() ? 'style' : 'text'))
   const [view, setView] = useState<TextView>('text')
+  // The issue groups a count in the status line asked to see; `n` makes asking again count.
+  const [issueFocus, setIssueFocus] = useState<{ categories: IssueCategory[]; n: number } | undefined>()
   // Where to put the cursor once the text is on screen again (a section picked in the outline).
   const pendingJump = useRef<number | null>(null)
   // Desktop: the side panel opens when a rail button is clicked and closes when it is clicked again.
@@ -717,8 +722,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const unitMeta = meta && unit ? issuesInRange(meta, unit.range) : meta
   const unitIssues = unitMeta && unit ? issueCount(collectIssues(unitMeta)) : 0
 
+  const showIssues = (categories: IssueCategory[]): void => {
+    setTab('issues')
+    setRailOpen(true)
+    setIssueFocus((f) => ({ categories, n: (f?.n ?? 0) + 1 }))
+  }
   const issuesNode = (m: typeof meta & object, scope?: string): React.JSX.Element => <IssuesPanel
                 scope={scope}
+                focus={scope === undefined ? issueFocus : undefined}
                 meta={m}
                 busy={busy !== null}
                 model={chatModel}
@@ -756,8 +767,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
 
       <div className="write__status" role="group" aria-label="How close the article is to publishable, and what has been spent">
-        <span>{readiness && `${meta && meta.claims.length === 0 && bundle?.markdown.trim() ? 'claims not found yet' : `${readiness.unsourcedFactualClaims} unsourced · ${readiness.staleOrUnsupportedClaims} stale or unsupported`} · ${readiness.openComments} open comment${readiness.openComments === 1 ? '' : 's'} · ${readiness.sectionsNeedingReview} section${readiness.sectionsNeedingReview === 1 ? '' : 's'} to review`}</span>
-        <SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, services.spend.snapshot().inputTokens + services.spend.snapshot().outputTokens)} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />
+        {readiness && meta ? <StatusCounts readiness={readiness} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} onOpen={showIssues} /> : <span />}
+        <SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />
       </div>
 
       <main ref={mainRef} className="write__main" data-open={railOpen ? 'true' : 'false'} data-tab={tab} style={{ ...(layout.panel ? { '--panel-size': `${layout.panel}px` } : {}), ...(layout.chat ? { '--chat-size': `${layout.chat}px` } : {}) } as React.CSSProperties}>
