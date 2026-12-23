@@ -1,3 +1,4 @@
+import { modelHttpErrorMessage } from './model-error'
 import { FlowExecutionError } from './errors'
 import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, withRequestTimeout, linkAbortSignal } from './request-timeout'
 import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks } from './anthropic-message-shape'
@@ -86,7 +87,7 @@ export class AnthropicLLMClient implements ILLMClient {
     )
 
     if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'anthropic-client', message: await this.errorMessage(response), cause: { status: response.status } })
+      throw new FlowExecutionError({ nodeId: 'anthropic-client', message: modelHttpErrorMessage(response.status, await this.errorMessage(response)), cause: { status: response.status } })
     }
 
     const reader = response.body!.getReader()
@@ -160,7 +161,7 @@ export class AnthropicLLMClient implements ILLMClient {
     const timeoutMs = options.timeoutMs ?? (options.structuredOutput ? this.structuredRequestTimeoutMs : this.requestTimeoutMs)
     const response = await this.post(body, timeoutMs, options.signal)
     if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'anthropic-client', message: await this.errorMessage(response), cause: { status: response.status } })
+      throw new FlowExecutionError({ nodeId: 'anthropic-client', message: modelHttpErrorMessage(response.status, await this.errorMessage(response)), cause: { status: response.status } })
     }
 
     const json = (await withRequestTimeout(response.json(), timeoutMs, 'anthropic-client', 'while reading the reply')) as Record<string, unknown>

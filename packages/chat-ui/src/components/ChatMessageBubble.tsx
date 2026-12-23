@@ -56,6 +56,8 @@ interface Props {
    */
   proposerKind?: AssistantTurnResult['proposerKind']
   onRetry?: () => void
+  /** On a failure a different key, token or address would fix: opens the model set-up. */
+  onConnect?: () => void
 }
 
 /** True in `vite dev`, an explicit `VITE_E2E=1` preview build, or under the test runner — never a production bundle. */
@@ -63,7 +65,7 @@ const SHOW_E2E_AFFORDANCES = import.meta.env.DEV || import.meta.env.MODE === 'te
 
 // A bubble is just the message. The explanation of a turn (/why, /layers, /sources, /steps, /plan) is
 // shown only when the user asks for it, the same as in the CLI — see ExplainBubble and run-explain.ts.
-export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRetry }: Props): React.JSX.Element {
+export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRetry, onConnect }: Props): React.JSX.Element {
   const [copied, setCopied] = useState(false)
 
   async function handleCopy(): Promise<void> {
@@ -96,6 +98,9 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
         </div>
       ) : (
         <div className="bubble__content">{content}</div>
+      )}
+      {onConnect && (
+        <button type="button" className="bubble__connect" onClick={onConnect}>Connect a model</button>
       )}
       {onRetry && (
         <button type="button" className="bubble__retry" onClick={onRetry}>Retry</button>

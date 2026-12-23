@@ -22,21 +22,28 @@ describe('classifyError', () => {
     expect(result.retryable).toBe(true)
   })
 
-  it('classifies a 401 FlowExecutionError as a proxy-token problem when no backend (or the proxy backend) is given', () => {
+  it('points a refused proxy token at Settings in the apps and at the variable in the terminal, and offers Retry', () => {
     const err = Object.assign(new Error('unauthorized'), { name: 'FlowExecutionError', cause: { status: 401 } })
-    expect(classifyError(err).message).toContain('ASSISTANT_PROXY_TOKEN')
-    expect(classifyError(err, 'proxy').message).toContain('ASSISTANT_PROXY_TOKEN')
+    expect(classifyError(err).message).toContain('Check it in Settings')
+    expect(classifyError(err, 'proxy').retryable).toBe(true)
+    expect(classifyError(err, 'proxy', 'terminal').message).toContain('ASSISTANT_PROXY_TOKEN')
   })
 
-  it('classifies a 401 FlowExecutionError as an apiKey problem for a direct-API backend, not a proxy-token problem', () => {
-    // batch 87: llmBackend=anthropic with a fake apiKey previously surfaced "check
-    // ASSISTANT_PROXY_TOKEN" even though AnthropicLLMClient never touches the proxy — found live.
+  it('classifies a 401 FlowExecutionError as a key problem for a direct-API backend, not a proxy-token problem', () => {
+    // batch 87: llmBackend=anthropic with a fake apiKey previously surfaced the proxy token hint.
     const err = Object.assign(new Error('unauthorized'), { name: 'FlowExecutionError', cause: { status: 401 } })
     const result = classifyError(err, 'anthropic')
     expect(result.message).toContain('anthropic')
-    expect(result.message).toContain('apiKey')
-    expect(result.message).not.toContain('ASSISTANT_PROXY_TOKEN')
-    expect(result.retryable).toBe(false)
+    expect(result.message).toContain('key')
+    expect(result.message).not.toContain('token')
+  })
+
+  it('says a 429 is a busy or rate-limited service, not a proxy error', () => {
+    const err = Object.assign(new Error('x'), { name: 'FlowExecutionError', cause: { status: 429 } })
+    for (const backend of ['proxy', 'anthropic'] as const) {
+      expect(classifyError(err, backend).message).toContain('rate limit')
+      expect(classifyError(err, backend).retryable).toBe(true)
+    }
   })
 
   it('folds an unrecognized Error message into the generic fallback instead of discarding it', () => {

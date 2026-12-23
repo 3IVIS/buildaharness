@@ -1,6 +1,7 @@
 import { FlowExecutionError } from './errors'
 import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks } from './anthropic-message-shape'
 import { ANTHROPIC_DEFAULT_MODEL } from './model-defaults'
+import { modelHttpErrorMessage } from './model-error'
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
@@ -179,11 +180,7 @@ export class LLMClient implements ILLMClient {
     })
 
     if (!response.ok) {
-      throw new FlowExecutionError({
-        nodeId: 'llm-client',
-        message: 'proxy error',
-        cause: { status: response.status },
-      })
+      throw new FlowExecutionError({ nodeId: 'llm-client', message: modelHttpErrorMessage(response.status), cause: { status: response.status } })
     }
 
     const reader = response.body!.getReader()
@@ -282,7 +279,7 @@ export class LLMClient implements ILLMClient {
       body: JSON.stringify(body),
     })
     if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'llm-client', message: 'proxy error', cause: { status: response.status } })
+      throw new FlowExecutionError({ nodeId: 'llm-client', message: modelHttpErrorMessage(response.status), cause: { status: response.status } })
     }
     const json = await response.json() as Record<string, unknown>
     const { content, toolCalls } = parseAnthropicContentBlocks(json.content)

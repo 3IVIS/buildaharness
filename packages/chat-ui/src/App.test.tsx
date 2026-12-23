@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { LLMClient, AnthropicLLMClient, OpenAICompatibleLLMClient } from '@buildaharness/runtime'
+import { LLMClient, AnthropicLLMClient, OpenAICompatibleLLMClient, FlowExecutionError } from '@buildaharness/runtime'
 import { PersonalAssistant } from '@buildaharness/aielia'
 import { App } from './App'
 
@@ -411,6 +411,21 @@ describe('App', () => {
     const options = vi.mocked(PersonalAssistant.create).mock.calls.at(-1)![0]
     expect(options.reminderStore).toBeDefined()
     expect(options.offerReminderTools).toBe(true)
+  })
+
+  it('a refused token says to check Settings, offers Connect a model and Retry, and puts the message back in the box', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = await screen.findByPlaceholderText('Message Aielia…')
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    vi.mocked(assistant.turn).mockRejectedValueOnce(new FlowExecutionError({ nodeId: 'llm-client', message: 'refused', cause: { status: 401 } }))
+    await user.type(box, 'hello there{Enter}')
+    await screen.findByText(/did not accept your access token. Check it in Settings/)
+    expect(screen.getByRole('button', { name: 'Connect a model' })).toBeTruthy()
+    expect((box as HTMLTextAreaElement).value).toBe('hello there')
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByText('echo: hello there')
+    expect((box as HTMLTextAreaElement).value).toBe('')
   })
 
   it('a message sent while the old conversation is still being ended stays, and is answered', async () => {

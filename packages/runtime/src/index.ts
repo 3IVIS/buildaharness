@@ -390,7 +390,7 @@ export { parseUndoActionCommand, planUndo } from './parts/undo-requests'
 export type { UndoActionCommand, UndoRequestPlan } from './parts/undo-requests'
 export { emptyDraft, orderedOptions, draftToAnswer, formatAnswerLine, formatAskQuestions, formatAskResponse } from './parts/ask-answers'
 export type { QuestionDraft, QuestionLike, QuestionOptionLike, AnswerLike } from './parts/ask-answers'
-export { createErrorClassifier, MAX_FALLBACK_DETAIL_CHARS } from './parts/error-classes'
+export { createErrorClassifier, needsConnection, MAX_FALLBACK_DETAIL_CHARS } from './parts/error-classes'
 export type { ErrorClassification, ErrorClassifier, ErrorClassifierOptions } from './parts/error-classes'
 export {
   FRAGMENT_PHASES, FRAGMENT_SLOT_CAP, PROTECTED_BASE_PARAGRAPH, EMPTY_FRAGMENTS,
@@ -719,3 +719,4 @@ export type { ModelStepPorts, ModelSteps, ModelStepPrompts, ModelTask } from './
 export { approvalCode } from './parts/step-run'
 export { recurrenceFields, ruleFromFields } from './parts/recurrence'
 export type { RecurrenceFields } from './parts/recurrence'
+export { modelHttpErrorMessage } from './model-error'

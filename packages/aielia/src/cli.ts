@@ -185,7 +185,7 @@ async function runRoutinesSubcommand(words: readonly string[]): Promise<void> {
     printSafe(reply.text)
     if (!reply.ok) process.exitCode = 1
   } catch (err) {
-    printSafe(classifyError(err).message)
+    printSafe(classifyError(err, undefined, 'terminal').message)
     process.exitCode = 1
   }
 }
@@ -639,7 +639,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       price: priceUsage,
       formatNextSteps,
       errorText: (err) => {
-        const { message: errorMessage, retryable } = classifyError(err, config.llmBackend)
+        const { message: errorMessage, retryable } = classifyError(err, config.llmBackend, 'terminal')
         return `\n[error] ${errorMessage}${retryable ? ' Type the message again to retry.' : ''}\n`
       },
     },
@@ -700,7 +700,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       formatTranscript: formatTranscriptMarkdown,
       formatMemory: formatMemoryExport,
       writeFile: (path, content) => writeFile(path, content, 'utf-8'),
-      errorMessage: (err) => classifyError(err).message,
+      errorMessage: (err) => classifyError(err, undefined, 'terminal').message,
     },
     undo: { stagedRevertNote: (approved) => NO_TRACE.stagedAction('revert', approved ? 'approved' : 'declined'), plan: planUndo, parseAction: parseUndoActionCommand, formatListing: formatUndoLogListing },
     memory: {
@@ -765,7 +765,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       try {
         printSafe(`\n${(await runRoutinesCommand(parseRoutinesCommand(args), buildRoutines(config, dataDir))).text}\n`)
       } catch (err) {
-        printSafe(classifyError(err).message)
+        printSafe(classifyError(err, undefined, 'terminal').message)
       }
     },
   }

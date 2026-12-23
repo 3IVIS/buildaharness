@@ -1,3 +1,4 @@
+import { modelHttpErrorMessage } from './model-error'
 import { FlowExecutionError } from './errors'
 import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, withRequestTimeout, linkAbortSignal } from './request-timeout'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolCallResult, ToolDefinition } from './llm-client'
@@ -223,7 +224,7 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
       }, options.timeoutMs ?? this.requestTimeoutMs, options.signal)
 
     if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'openai-compatible-client', message: await this.errorMessage(response), cause: { status: response.status } })
+      throw new FlowExecutionError({ nodeId: 'openai-compatible-client', message: modelHttpErrorMessage(response.status, await this.errorMessage(response)), cause: { status: response.status } })
     }
 
     const reader = response.body!.getReader()
@@ -306,7 +307,7 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
     const timeoutMs = options.timeoutMs ?? (options.structuredOutput ? this.structuredRequestTimeoutMs : this.requestTimeoutMs)
     const response = await this.post(body, timeoutMs, options.signal)
     if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'openai-compatible-client', message: await this.errorMessage(response), cause: { status: response.status } })
+      throw new FlowExecutionError({ nodeId: 'openai-compatible-client', message: modelHttpErrorMessage(response.status, await this.errorMessage(response)), cause: { status: response.status } })
     }
 
     const json = (await withRequestTimeout(response.json(), timeoutMs, 'openai-compatible-client', 'while reading the reply')) as {

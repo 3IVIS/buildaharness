@@ -566,6 +566,17 @@ body {
   font-weight: 700;
 }
 
+.bubble__connect {
+  margin: 8px 8px 0 0;
+  border: 1px solid var(--accent, var(--red));
+  background: var(--accent, var(--red));
+  color: #fff;
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 .bubble__retry {
   margin-top: 8px;
   border: 1px solid var(--red);

@@ -66,6 +66,7 @@ import {
   formatElapsed,
   isFirstRun as sharedIsFirstRun,
   newId,
+  needsConnection,
   readFlagPref,
   rememberedId,
   accumulateUsage,
@@ -705,6 +706,7 @@ function ChatApp(): React.JSX.Element {
     planDecision?: PlanDecision,
     planEdits?: PlanApprovalEdits,
   ): Promise<void> {
+    let connectFailure = false
     return runChatTurn<PersonalAssistant, AssistantTurnResult, AssistantToolStep, AssistantProgress, { id: string; content: string }, { message: string; reason: string }, AssistantConfig>(
       {
         assistant: () => assistantRef.current,
@@ -740,8 +742,13 @@ function ChatApp(): React.JSX.Element {
             setLastTurnUsage(undefined)
           }
         },
-        classify: (err) => classifyError(err, config.llmBackend),
-        addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft } as ChatEntry]),
+        classify: (err) => {
+          // Refused or unreachable or busy: the model was never asked, so the message goes back in the box (when it is empty) to send again.
+          connectFailure = needsConnection(err)
+          if (!approved && !pendingActionId && (connectFailure || (err as { cause?: { status?: number } } | null)?.cause?.status === 429)) setInput((current) => current || message)
+          return classifyError(err, config.llmBackend)
+        },
+        addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft, ...(draft.kind === 'error' && connectFailure ? { connect: true } : {}) } as ChatEntry]),
         // What was held back while the turn ran is released after the reply entry, which is already queued.
         heldBack: () => ({ queuedMessages: queuedUserMessagesRef.current, declines: pendingDeclinesRef.current.splice(0), settings: queuedSettingsRef.current, steeringEnabled: goalGraphModeEnabled }),
         clearQueuedMessages: () => { queuedUserMessagesRef.current = []; setQueuedUserMessages([]) },
@@ -878,6 +885,7 @@ function ChatApp(): React.JSX.Element {
   }
 
   function handleRetry(message: string, approved: boolean, pendingActionId?: string): void {
+    setInput((current) => (current === message ? '' : current))
     void runTurn(message, approved, pendingActionId)
   }
 
@@ -1070,6 +1078,7 @@ function ChatApp(): React.JSX.Element {
                   role="error"
                   content={entry.content}
                   onRetry={entry.retryable ? () => handleRetry(entry.retryMessage, entry.retryApproved, entry.retryPendingActionId) : undefined}
+                  onConnect={entry.connect ? () => setNeedsSetup(true) : undefined}
                 />
               )
             case 'approval':
