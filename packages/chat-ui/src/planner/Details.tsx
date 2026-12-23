@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { WORKPLAN_DEPENDENCY, workplanView, type Workplan, type WorkplanFinding, type WorkplanLink, type WorkplanOperation, type WorkplanStatus, type WorkplanTask, type WorkplanView } from '@buildaharness/aielia'
 import { checkDependency, outlineRows } from '@buildaharness/runtime'
 import { IconButton } from '../shared-ui/icons'
@@ -97,6 +97,7 @@ export function TaskDetails({ plan, taskId, edit, onClose, today = localDay() }:
         {day('due', 'Due')}
         <Box label="Owner" value={task.owner ?? ''} onSave={(v) => set('set owner', { owner: v.trim() || null })} />
       </div>
+      {!plan.projectStart && (task.notBefore || task.due) && <p className="write__muted">Dates count only once the plan has a project start (Settings).</p>}
       <Box label="Done when" lines={2} value={task.doneWhen} onSave={(doneWhen) => set('set done when', { doneWhen })} />
       <Box label="Notes" lines={3} value={task.notes} onSave={(notes) => set('set notes', { notes })} />
       {task.origin === 'model' && <p className="write__muted">Added by Aielia.</p>}
@@ -111,6 +112,12 @@ export function TaskDetails({ plan, taskId, edit, onClose, today = localDay() }:
 function Links({ plan, view, task, edit, way }: { plan: Workplan; view: WorkplanView; task: WorkplanTask; edit: Edit; way: 'before' | 'after' }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const opener = useRef<HTMLButtonElement>(null)
+  /** Closing the picker would otherwise drop the keyboard's place to the top of the page. */
+  const close = (): void => {
+    setOpen(false)
+    opener.current?.focus()
+  }
   const heading = way === 'before' ? 'Depends on' : 'Blocks'
   const links = plan.links.filter((l) => (way === 'before' ? l.to.id : l.from.id) === task.id)
   const ends = (other: string): { from: string; to: string } => (way === 'before' ? { from: other, to: task.id } : { from: task.id, to: other })
@@ -136,17 +143,17 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
           )
         })}
       </ul>
-      <button type="button" className="write__link" aria-expanded={open} aria-label={`Add to ${heading}`} onClick={() => { setOpen(!open); setQuery('') }}>+ Add</button>
+      <button ref={opener} type="button" className="write__link" aria-expanded={open} aria-label={`Add to ${heading}`} onClick={() => { setOpen(!open); setQuery('') }}>+ Add</button>
       {open && (
         <div className="details__picker">
-          <input autoFocus type="search" aria-label={`Search tasks for ${heading}`} placeholder="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }} />
+          <input autoFocus type="search" aria-label={`Search tasks for ${heading}`} placeholder="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') close() }} />
           <ul>
             {choices.map((id) => {
               const { from, to } = ends(id)
               const why = refusal(plan, view, from, to)
               return (
                 <li key={id}>
-                  <button type="button" disabled={why !== undefined} onClick={() => { setOpen(false); void edit('add dependency', [{ op: 'add_link', from, to }]) }}>{nameOf(plan, view, id)}</button>
+                  <button type="button" disabled={why !== undefined} onClick={() => { close(); void edit('add dependency', [{ op: 'add_link', from, to }]) }}>{nameOf(plan, view, id)}</button>
                   {why && <span className="write__muted"> {why}</span>}
                 </li>
               )
