@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { isTauri } from '@tauri-apps/api/core'
 import { LOCAL_SERVER_DEFAULT_URL } from '@buildaharness/runtime'
-import { createTauriFetch } from '../tauri-http'
+import { listServerModels } from '../server-models'
 import {
   PROVIDER_SETUP,
   checkApiKeyFormat,
@@ -23,18 +22,6 @@ interface Props {
   testKey?: (backend: KeyedBackend, key: string) => Promise<KeyTestResult>
   /** Test seam — the models a server offers, undefined when it does not answer. */
   listModels?: (address: string) => Promise<string[] | undefined>
-}
-
-async function listServerModels(address: string): Promise<string[] | undefined> {
-  try {
-    const request = isTauri() ? createTauriFetch({ modelEndpoint: true }) : fetch
-    const response = await request(`${address.trim().replace(/\/+$/, '')}/models`)
-    if (!response.ok) return undefined
-    const body = (await response.json()) as { data?: { id?: unknown }[] }
-    return (body.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string')
-  } catch {
-    return undefined
-  }
 }
 
 type Step = { kind: 'choose' } | { kind: 'key'; backend: KeyedBackend } | { kind: 'local' }

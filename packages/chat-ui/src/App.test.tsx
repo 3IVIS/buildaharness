@@ -723,6 +723,21 @@ describe('App', () => {
       expect(lastLlmClient()).toBeInstanceOf(AnthropicLLMClient)
     })
 
+    it('a local server\'s own models are offered in the picker by the composer (CH-T9)', async () => {
+      seedConfig({ llmBackend: 'local', localUrl: 'http://127.0.0.1:9/v1', model: 'llama3.1' })
+      const real = globalThis.fetch
+      globalThis.fetch = vi.fn(async (url: RequestInfo | URL) =>
+        String(url).endsWith('/v1/models') ? new Response(JSON.stringify({ data: [{ id: 'llama3.1' }, { id: 'qwen3' }] })) : new Response('', { status: 404 })) as typeof fetch
+      try {
+        const user = userEvent.setup()
+        render(<App />)
+        await user.click(await screen.findByRole('button', { name: 'Model for the chat: choose from the list' }))
+        expect(await screen.findByRole('button', { name: 'qwen3' })).toBeInTheDocument()
+      } finally {
+        globalThis.fetch = real
+      }
+    })
+
     it('llmBackend "openai" constructs OpenAICompatibleLLMClient', async () => {
       seedConfig({ llmBackend: 'openai', apiKey: 'sk-openai-test' })
       render(<App />)

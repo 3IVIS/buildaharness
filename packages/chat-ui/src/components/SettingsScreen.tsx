@@ -19,6 +19,7 @@ import {
 } from '@buildaharness/aielia'
 import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, positiveIntegerOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, LOCAL_SERVER_DEFAULT_URL, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
+import { useServerModels } from '../server-models'
 
 const LAYER_GROUPS: readonly [LayerGroup, string][] = [
   ['escalation', 'Checks, on by default'],
@@ -160,6 +161,7 @@ export function SettingsScreen({
 }: Props): React.JSX.Element {
   const [{ form, error, saving, pickedWorkspace }, dispatch] = useReducer(settingsFormReducer<AssistantConfig>, config, initialSettingsForm<AssistantConfig>)
   const errorRef = useRef<HTMLDivElement>(null)
+  const localModels = useServerModels(form.llmBackend === 'local' ? form.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
 
   function set<K extends keyof AssistantConfig>(key: K, value: AssistantConfig[K]): void {
     dispatch({ type: 'set', key, value })
@@ -300,8 +302,10 @@ export function SettingsScreen({
               value={form.model ?? ''}
               disabled={disabled || pinned('model')}
               placeholder={MODEL_PLACEHOLDER[form.llmBackend]}
+              list={localModels.length > 0 ? 'settings-models' : undefined}
               onChange={(e) => set('model', e.target.value || undefined)}
             />
+            {localModels.length > 0 && <datalist id="settings-models">{localModels.map((m) => <option key={m} value={m} />)}</datalist>}
           </FieldRow>
         </section>
 

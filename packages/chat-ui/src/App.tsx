@@ -115,6 +115,7 @@ import {
   declineApprovalFlow,
   type ChatEntryDraft,
   type CommandAnswer,
+  LOCAL_SERVER_DEFAULT_URL,
 } from '@buildaharness/runtime'
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
@@ -130,6 +131,7 @@ import { PlanVizPanel } from './components/PlanVizPanel'
 import { PlanApprovalCard } from './components/PlanApprovalCard'
 import { EscalationBanner } from './components/EscalationBanner'
 import { deleteChatData } from './delete-chat-data'
+import { useServerModels } from './server-models'
 import { CHAT_KEY } from './shared-settings'
 import { SettingsScreen } from './components/SettingsScreen'
 import { SetupWizard } from './components/SetupWizard'
@@ -410,6 +412,8 @@ function ChatApp(): React.JSX.Element {
   const envOverridesRef = useRef<Partial<AssistantConfig>>(envOverrides)
   const initialResolved = resolveConfig(envDefaults, envOverrides)
   const [config, setConfig] = useState<AssistantConfig>(initialResolved.config)
+  // A server of your own says which models it has; the providers' lists are built in.
+  const localModels = useServerModels(config.llmBackend === 'local' ? config.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
   useEffect(() => {
     if (!isTauri()) return
     let stop: (() => void) | undefined
@@ -1413,7 +1417,7 @@ function ChatApp(): React.JSX.Element {
       <div className="app__composer-bar">
         {overriddenKeys.has('model') || busy
           ? <span className="write__muted" title="The model that answers">{model || CLI_DEFAULT_LABEL}</span>
-          : <ModelPicker label="Model for the chat" value={model} suggestions={suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} onChange={(m) => void handleSaveSettings({ model: m })} />}
+          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} onChange={(m) => void handleSaveSettings({ model: m })} />}
       </div>
       <div className="app__composer-disclaimer">
         {AI_DISCLOSURE}{' '}
