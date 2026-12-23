@@ -3,7 +3,7 @@
 // The model is given the person's message and the routine's definition only, never a run or an earlier reply, and an address it writes
 // must be one the person wrote or one the routine already has. The line saying what happened is written here. Pure.
 import {
-  adapterLogStore, askForChanges, canonicalJson, createChangeLog, createOperationBatch, onlyGivenValues, recurrenceWords, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted,
+  adapterLogStore, askForChanges, canonicalJson, createChangeLog, createOperationBatch, onlyGivenValues, recurrenceWords, redoRecorded, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted,
 } from '@buildaharness/runtime'
 import type { ChangeProposal, ILLMClient, MemoryAdapter, OperationBatch, OperationRules, TokenUsage } from '@buildaharness/runtime'
 import { routineProblems } from './checks.js'
@@ -28,6 +28,19 @@ export interface RoutineChangePort {
  * stored, and the allowance only survives a write that leaves the steps as they are.
  */
 export function routineChangeBatch(port: RoutineChangePort, routineId: string, rules: OperationRules<RoutineItem, RoutineOperation> = routineRules): OperationBatch<RoutineItem, RoutineOperation> {
+  return routineChanges(port, routineId, rules).batch
+}
+
+/** Makes an undone change again, as a new one that can be undone; refused when the routine has changed since. */
+export async function redoRoutineChange(port: RoutineChangePort, routineId: string, actionId: string): Promise<{ ok: true; actionId: string; text: string } | { ok: false; text: string }> {
+  const { log } = routineChanges(port, routineId, routineRules)
+  const done = await redoRecorded(log, (await log.list()).find((r) => r.actionId === actionId))
+  return done.status === 'done'
+    ? { ok: true, actionId: done.record.actionId, text: 'The change was made again.' }
+    : { ok: false, text: 'It could not be made again: the routine has changed since.' }
+}
+
+function routineChanges(port: RoutineChangePort, routineId: string, rules: OperationRules<RoutineItem, RoutineOperation>) {
   const load = async (): Promise<Routine> => {
     const found = await port.store.get(routineId)
     if (found.status !== 'ok') throw new Error('the routine is not there any more')
@@ -70,7 +83,7 @@ export function routineChangeBatch(port: RoutineChangePort, routineId: string, r
       },
     },
   })
-  return createOperationBatch<RoutineItem, RoutineOperation>({
+  const batch = createOperationBatch<RoutineItem, RoutineOperation>({
     log,
     read: async () => {
       const routine = await load()
@@ -78,6 +91,7 @@ export function routineChangeBatch(port: RoutineChangePort, routineId: string, r
     },
     rules,
   })
+  return { log, batch }
 }
 
 const hostOf = (url: string): string => {
@@ -128,7 +142,7 @@ const OPERATION_GUIDE =
   '{kind:"weekly",weekday (0 is Sunday),time,zone}, {kind:"monthly",day,time,zone}; "zone" is the given "timeZone" unless the person names another. ' +
   'A step has "type", a short "title", optionally "onlyIf" (id of an earlier yes/no step) and, by type: fetch_page {url}; changed_since_last {input: id of an earlier step} (yes/no); ' +
   'web_search {query, maxResults?}; read_mail {folder?, from?, sinceHours?}; ask_model {task: "summarise"|"extract"|"judge" (yes/no), instructions, inputs: [earlier step ids], fields? (for extract)}; ' +
-  'write_email {instructions, inputs}; send_email {draft: id of an earlier write_email step, to: [addresses]}; notify {message, inputs}; save_note {noteTitle, inputs}. '
+  'write_email {instructions, inputs} (when it should say what changed, give it the changed_since_last step as an input: that carries the earlier and the new text); send_email {draft: id of an earlier write_email step, to: [addresses]}; notify {message, inputs}; save_note {noteTitle, inputs}. '
 
 const SYSTEM_PROMPT =
   'You turn a message about a routine (a task that runs on a schedule) into operations on it. You are given JSON with "routine" (as stored; empty for a new one), ' +

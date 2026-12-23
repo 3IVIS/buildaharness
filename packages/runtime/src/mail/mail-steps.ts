@@ -100,6 +100,14 @@ export function mailStepPreview(waiting: { targets: readonly string[]; content: 
   return draft && formatSendApproval({ to: waiting.targets.join(', '), subject: draft.subject, body: draft.body })
 }
 
+/** What a test says in place of sending: the whole email that would have gone, when there is one. */
+export function notSentResult(input: Record<string, unknown>, config: Record<string, unknown>): { sent: false; text: string } {
+  const to = (Array.isArray(config.to) ? config.to : []).filter((t): t is string => typeof t === 'string')
+  const draft = draftOf(input.draft)
+  const shown = draft ? `. It would ask to send this:\n\n${formatSendApproval({ to: to.join(', '), subject: draft.subject, body: draft.body })}` : ''
+  return { sent: false, text: `not sent: this was a test${shown}` }
+}
+
 /**
  * `config.to`: the recipients; `config.dryRun`: do not send. Input `draft`: `{ subject, body }`. A failure where nothing
  * can have left throws `NotAppliedError`; one where it may have been sent throws `EmailSendError` (`maybe_sent`). It is
@@ -109,7 +117,7 @@ export function createSendMailStep(ports: SendMailStepPorts): FunctionNode {
   return {
     rerunSafe: false,
     async run(input, config, signal) {
-      if (ports.dryRun || config.dryRun === true) return { sent: false, text: 'not sent: this was a test' }
+      if (ports.dryRun || config.dryRun === true) return notSentResult(input, config)
       try {
         const draft = draftOf(input.draft)
         if (!draft) throw new Error('there is no draft with a subject and a text to send')

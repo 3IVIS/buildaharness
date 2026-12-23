@@ -2,7 +2,7 @@
 // type that is not here (or given in `more`) fails the run by name. No node:* and no DOM imports: the host gives the
 // ports (web, search, memory between runs, notifying, notes, a mailbox, and a model client, which the host caps).
 import { createCodeSteps, createFunctionNodes, createModelSteps } from '@buildaharness/runtime'
-import { createReadMailStep, createSendMailStep } from '@buildaharness/runtime/mail'
+import { createReadMailStep, createSendMailStep, notSentResult } from '@buildaharness/runtime/mail'
 import type { ReadMailStepPorts, SendMailStepPorts } from '@buildaharness/runtime/mail'
 import type { CodeStepPorts, FunctionNode, ModelStepPorts, NodeHost } from '@buildaharness/runtime'
 import { routineNodeId } from './compile.js'
@@ -29,7 +29,7 @@ const MISSING = {
 const cannot = (reason: string): FunctionNode => ({ rerunSafe: true, run: async () => { throw new Error(reason) } })
 
 /** A test never sends, so it needs no mail account. */
-const notSent: FunctionNode = { rerunSafe: true, run: async () => ({ sent: false, text: 'not sent: this was a test' }) }
+const notSent: FunctionNode = { rerunSafe: true, run: async (input, config) => notSentResult(input, config) }
 
 /**
  * Why a run of this routine cannot get through here, in plain words; empty when it can. `send: false` also covers a place

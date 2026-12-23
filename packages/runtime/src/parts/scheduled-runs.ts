@@ -3,7 +3,7 @@
 // Pure: storage, lock, clock and the running itself come from the host. It never repeats a time it has dealt with:
 // the time is written down before the run starts.
 import { canonicalJson } from './canonical'
-import { dueRun, type MissedPolicy, type RecurrenceRule } from './recurrence'
+import { dueRun, nextOccurrence, type MissedPolicy, type RecurrenceRule } from './recurrence'
 import type { FileLock, HeldLock } from './file-lock'
 import type { RunStore } from './run-store'
 import type { MemoryAdapter } from '../memory/adapter'
@@ -84,6 +84,8 @@ export interface ScheduledRuns<T, R, A> {
   discard(runId: string): Promise<RunAnswer<R>>
   /** Why the runner switched the item off by itself. Gone once a person switches it on or off. */
   switchedOffReason(itemId: string): Promise<string | undefined>
+  /** When an item that is on comes due next, counted as the runner counts it. Undefined when it is off, by hand or over. */
+  nextAt(itemId: string): Promise<number | undefined>
   /** Switching on counts from now: an earlier time is not a missed one. Returns the item as stored. */
   setOn(itemId: string, on: boolean): Promise<T | undefined>
   pauseAll(paused: boolean): Promise<void>
@@ -294,6 +296,15 @@ export function createScheduledRuns<T, R, A = unknown>(ports: ScheduledRunsPorts
     approve: (runId, approval) => onRun(runId, (item, run, held) => advance(item, run, held, approval)),
     discard: (runId) => onRun(runId, (item, run) => settle(item, ports.end(run, { state: 'stopped', reason: 'discarded', now: now() }), true)),
     setOn,
+    async nextAt(id) {
+      const item = await load(id)
+      if (item === undefined) return undefined
+      const { on, rule } = ports.item(item)
+      if (!on) return undefined
+      const kept = await readState(id)
+      const since = kept && kept.rule === canonicalJson(rule) ? kept.since : now()
+      return nextOccurrence(rule, now(), since) ?? undefined
+    },
     async switchedOffReason(id) {
       const reason = await state.get(offKey(id))
       return typeof reason === 'string' ? reason : undefined

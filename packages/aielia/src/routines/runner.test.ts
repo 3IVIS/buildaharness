@@ -164,3 +164,25 @@ describe('routine runner', () => {
     expect(box.sent).toHaveLength(1)
   })
 })
+
+describe('try-out with pasted text', () => {
+  it('runs the model steps on what was pasted, sends nothing and shows the whole email', async () => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const state = new InMemoryAdapter()
+    const client = { callChatStructured: async () => ({ content: '{"subject":"Lamp","body":"Now 42 EUR."}' }) } as unknown as ILLMClient
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state, steps: {}, model: { client, pricing: { backend: 'proxy' } } })
+    await store.update('r1', () => ({
+      ...createRoutine({ id: 'r1', name: 'Watch' }),
+      steps: [
+        { id: 'page', order: 0, title: '', type: 'fetch_page', url: 'https://seeds.example/p' },
+        { id: 'draft', order: 1, title: '', type: 'write_email', instructions: 'Say it.', inputs: ['page'] },
+        { id: 'send', order: 2, title: '', type: 'send_email', draft: 'draft', to: ['sam@example.org'] },
+      ],
+    }))
+    const done = await runner.tryOut('r1', { 'https://seeds.example/p': 'Price: 42 EUR' })
+    expect(done.ok && done.run.state).toBe('done')
+    expect(done.ok && done.run.steps[0]?.output).toContain('Price: 42 EUR')
+    expect(done.ok && done.run.steps[2]?.output).toMatch(/would ask to send.*sam@example\.org.*Lamp.*Now 42 EUR/)
+    expect(await state.get('given:r1')).toBeFalsy()
+  })
+})
