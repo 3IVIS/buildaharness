@@ -55,6 +55,8 @@ describe('signInImap', () => {
     expect(rust.keychain.get('imap:a1')).toBe('good-app-password')
     expect(JSON.stringify(settings.raw.get('email.accounts.v1'))).not.toContain('good-app-password')
     expect(record.permissions).toEqual({ move: true, send: false, delete: false })
+    expect(record.aieliaMayRead).toBe(false) // signing in is not consent for the AI
+    expect(provider.account.aieliaMayRead).toBe(false)
     expect((await provider.listFolders()).some((f) => f.kind === 'inbox')).toBe(true)
     expect((await store.list()).map((a) => a.id)).toEqual(['imap:a1'])
   })

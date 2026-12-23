@@ -109,7 +109,8 @@ export function ImapSignInForm({ onSubmit, onCancel, loadSuggestions }: Props): 
         </p>
       </form>
       <p className="local-setup__note">Only mail from the period you choose is downloaded, and only the start of each message (not large attachments) until you open it. Older mail is never fetched, so it stays light on your network data.</p>
-      <p className="local-setup__note">Aielia can read and move your mail. Sending and permanent deleting are switched off for this account until you turn them on in Settings.</p>
+      <p className="local-setup__note">None of this account&apos;s text goes to the AI until you allow it, with the &quot;Let Aielia read this mail&quot; button on the mailbox or in Email settings.</p>
+      <p className="local-setup__note">Aielia can show and move your mail. Sending and permanent deleting are switched off for this account until you turn them on in Settings.</p>
     </section>
   )
 }

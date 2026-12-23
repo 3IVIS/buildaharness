@@ -51,7 +51,7 @@ const matches = (m: Message, q: string): boolean => {
  * The sample mailbox: the Inbox of the invented mailbox, and a chat box whose every answer says this is a sample. It uses the same page shell as Write
  * (a title bar with the app switcher, the sample notice) around the three-column mail layout. No model is ever called.
  */
-export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice, spend }: { sample: SampleMailbox; onConnect: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined; /** The meter of the AI calls this screen makes. */ spend?: SpendMeter }): React.JSX.Element {
+export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, spendNotice, spend }: { sample: SampleMailbox; onConnect: () => void; /** Switches this account's read switch on: offered where the AI is refused because it is off. */ onAllowRead?: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined; /** The meter of the AI calls this screen makes. */ spend?: SpendMeter }): React.JSX.Element {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [period, setPeriod] = useState<TaskDays>(7)
@@ -76,6 +76,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice, s
     return resultOf(job)
   }
   const [running, setRunning] = useState<string | undefined>()
+  const allowRead = sample.readOff && onAllowRead ? <button type="button" className="write__sample-add email__allow" onClick={onAllowRead}>Let Aielia read this mail</button> : undefined
   const [liveTodo, setLiveTodo] = useState<ScoredTodo[] | undefined>()
   const [liveSpam, setLiveSpam] = useState<SpamView | undefined>()
   const say = (text: string, node?: React.ReactNode, cited?: AielaChatLine['cited']): void => setLines((l) => [...l, { id: next.current++, from: 'aielia', text, ...(node ? { node } : {}), ...(cited?.length ? { cited } : {}) }])
@@ -245,7 +246,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice, s
     try {
       const r = await sample.ask(t, { history, signal: controller.signal, abilities: sample.actions.abilities((open ?? inFolder[0] ?? sample.inbox[0])?.accountId ?? ''), ...(about ? { open: { messageId: about.id, threadId: about.threadId } } : {}) })
       if (controller.signal.aborted) say('Stopped.')
-      else say(r.reply, undefined, r.cited)
+      else say(r.reply, allowRead ? <><p>{r.reply}</p>{allowRead}</> : undefined, r.cited)
     } catch (e) {
       say(controller.signal.aborted ? 'Stopped.' : `That could not be answered: ${e instanceof Error ? e.message : String(e)}`)
     } finally { abort.current = undefined; setStopping(false); setBusy(false) }
@@ -387,7 +388,8 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice, s
         banner={
           sample.live ? (
             <div className="write__sample" role="note">
-              <span className="write__sample-text"><strong>{sample.live.label}</strong> {can.move ? `Aielia moves mail only when you confirm it, and you can undo. ${can.send ? 'Nothing is sent until you approve it.' : 'Nothing is sent from here.'}${can.trash ? ' Deleted mail goes to Trash.' : ' Nothing is deleted.'}` : 'Read-only: nothing is sent or changed.'}</span>
+              <span className="write__sample-text"><strong>{sample.live.label}</strong> {can.move ? `Aielia moves mail only when you confirm it, and you can undo. ${can.send ? 'Nothing is sent until you approve it.' : 'Nothing is sent from here.'}${can.trash ? ' Deleted mail goes to Trash.' : ' Nothing is deleted.'}` : 'Read-only: nothing is sent or changed.'}{sample.readOff ? ' The AI has not read this mail and will not until you allow it.' : ''}</span>
+              {allowRead}
               <button type="button" className="write__sample-add" onClick={onConnect}>Connect another way</button>
             </div>
           ) : (

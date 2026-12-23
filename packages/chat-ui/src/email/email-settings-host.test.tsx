@@ -35,10 +35,16 @@ async function openHost() {
   render(<EmailHost config={config} onClose={() => undefined} localKit={{ source }} />)
   await screen.findByText(/These messages are invented/)
 }
-async function openLive() {
+async function openLive(o: { allow?: boolean } = {}) {
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Use these accounts' }))
   await screen.findByText(/Apple Mail on this computer\./)
+  if (o.allow === false) return
+  // Choosing the account is not consent for the AI: nothing has been sent, and reading is switched on with the button.
+  expect(seen).toEqual([])
+  fireEvent.click(await screen.findByRole('button', { name: 'Let Aielia read this mail' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Let Aielia read this mail' })).toBeNull())
+  await screen.findByRole('option', { name: /Catch up/ })
 }
 const openSettings = async () => { fireEvent.click(screen.getByRole('button', { name: 'Email settings' })); await screen.findByRole('heading', { name: 'Email settings' }) }
 const pick = (task: string): void => { fireEvent.change(screen.getByLabelText('Aielia task'), { target: { value: task } }) }
@@ -92,8 +98,13 @@ describe('Email host: the settings screen', () => {
     await waitFor(() => expect(screen.queryByLabelText('Aielia task')).toBeNull())
     expect(Object.keys(localStorage).some((k) => k.startsWith('aielia-email.email:privacy:local:'))).toBe(true)
     cleanup(); seen.length = 0
-    await openHost(); await openLive()
+    await openHost(); await openLive({ allow: false })
     expect(screen.queryByLabelText('Aielia task')).toBeNull()
+    // Refused, with the way to turn it on beside it.
+    fireEvent.change(screen.getByRole('textbox', { name: /Ask/i }), { target: { value: 'what is new?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText(/not allowed to read this account/)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Let Aielia read this mail' }).length).toBe(2)
     expect(seen).toEqual([])
   })
 
