@@ -78,12 +78,12 @@ export interface CapMeterOptions {
 export async function createCapMeter(store: SettingsStore, pricing: ModelPricing, { keys, unpriced = 'refuse' }: CapMeterOptions = {}): Promise<CapMeter> {
   const base = await createSpendMeter(store, pricing, keys)
   const unknown = new Set<string>()
-  const nameOf = (model?: string): string => model ?? pricing.model ?? ''
+  const nameOf = (model?: string): string => model || pricing.model || ''
   return {
     ...base,
     record(usage, callType, model) {
       const priced = pricing.backend === 'claude-cli'
-        || (withCostEstimate(usage, { ...pricing, model: model ?? pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd) !== undefined
+        || (withCostEstimate(usage, { ...pricing, model: model || pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd) !== undefined
       if (!priced) unknown.add(nameOf(model))
       return base.record(usage, callType, model)
     },

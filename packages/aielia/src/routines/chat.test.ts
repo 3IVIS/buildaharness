@@ -58,6 +58,15 @@ const send = (to: string) => [
 ]
 
 describe('routine chat', () => {
+  it('says so when the message could not be read, instead of answering it', async () => {
+    const { port, current } = await setup()
+    const llmClient: ILLMClient = { ...client('change').llmClient, callChatStructured: async () => { throw new Error('proxy error (HTTP 401: not accepted)') } }
+    const done = await runRoutineChatTurn({ message: 'add a note step', mode: 'auto', port, llmClient })
+    expect(done.kind).toBe('unchanged')
+    expect('text' in done && done.text).toMatch(/could not read your message.*HTTP 401/)
+    expect((await current())?.steps).toHaveLength(1)
+  })
+
   it('routes each intent, and each forced mode without reading intent', async () => {
     const kinds: Record<string, string> = { draft: 'proposed', change: 'applied', suggest: 'proposed', check: 'check', answer: 'answer', run: 'answer' }
     for (const intent of [...ROUTINE_INTENTS, 'run']) {

@@ -37,7 +37,9 @@ function runText(routine: Routine, run: RoutineRun, maxChars: number): string {
 export async function renderRoutineContext(port: RoutineContextPort): Promise<string> {
   const id = port.routineId()
   const found = id === undefined ? undefined : await port.store.get(id)
-  const role = 'You help the person with their routines. This reply cannot change, run, send, approve or turn on anything: never say you did. The buttons on the page do those.'
+  const role = 'You help the person with their routines. This reply cannot change, run, send, approve or turn on anything: never say you did. The buttons on the page do those. ' +
+    'It also cannot remember or record a setting or preference: never say something was noted or saved. Whether a routine sends email without asking is set only by the person, with the "Allow sending without asking" button on the routine in Aielia on the computer (the web page cannot send email). ' +
+    'Explain a failed run from its recorded reason only: a refused token or key will fail again until it is fixed, so do not call it temporary.'
   if (found?.status !== 'ok') return `[${role} No routine is open.]`
   const routine = found.value
   const focus = port.focusRunId?.()

@@ -50,9 +50,14 @@ export function createModelSteps(ports: ModelStepPorts): ModelSteps {
     const blocks = Object.values(input)
       .filter((v) => v !== undefined && v !== null)
       .map((value) => {
+        const cut = (text: string) => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text)
         const own = record(value)?.text
         const text = typeof own === 'string' ? own : typeof value === 'string' ? value : JSON.stringify(value)
-        return wrapUntrusted(text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text)
+        // a step that compared keeps the earlier text, so that what changed can be said
+        const before = record(value)?.before
+        return typeof before === 'string'
+          ? `Earlier version:\n${wrapUntrusted(cut(before))}\n\nNow:\n${wrapUntrusted(cut(text))}`
+          : wrapUntrusted(cut(text))
       })
     return blocks.length ? blocks.join('\n\n') : '(no material)'
   }

@@ -97,11 +97,16 @@ export async function runRoutineChatTurn(request: {
 
   if (pending) return pending.routineId === undefined ? draft() : change(mode === 'suggest')
 
+  let unread: { error: unknown } | undefined
   const route = await routeChatMode<RoutineIntent>({
     mode,
-    read: () => readRoutineIntent({ message, routineIsOpen: routine !== undefined }, llmClient, model, onUsage, signal),
+    read: () => readRoutineIntent({ message, routineIsOpen: routine !== undefined }, llmClient, model, onUsage, signal, (error) => { unread = { error } }),
     outcomeOf: (intent) => OUTCOME_OF[intent],
   })
+  if (unread) {
+    const why = unread.error instanceof Error ? `: ${unread.error.message}` : ''
+    return { kind: 'unchanged', text: `Aielia could not read your message, so nothing was changed${why}. Check the model connection in Settings, then send it again.` }
+  }
   if (route?.outcome === 'draft') return draft()
   if (route?.outcome === 'apply') return change(false)
   if (route?.outcome === 'propose') return change(true)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createRoutine, routineChangeBatch, routineOverview, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineOverview, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
+import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type RoutineRun, PRIVACY_URL, usdText } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
@@ -16,6 +16,8 @@ import { ScheduleEditor } from './ScheduleEditor'
 import { StepList } from './StepList'
 import { RunsPanel } from './RunsPanel'
 import { WaitingPanel } from './WaitingPanel'
+import { TryOut } from './TryOut'
+import { EmptyState, Starters } from './EmptyState'
 import '../planner/plan.css'
 import './routines.css'
 
@@ -45,6 +47,8 @@ interface Loaded {
   /** Why each routine was switched off by itself. */
   offReasons: Record<string, string>
   paused: boolean
+  /** When each routine that is on comes due next. */
+  next: Record<string, number>
 }
 
 const nameOf = (name: string): string => name.trim() || 'Untitled routine'
@@ -58,18 +62,23 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
   const [notice, setNotice] = useState<string | undefined>()
   const [section, setSection] = useState<'steps' | 'runs'>('steps')
   const [running, setRunning] = useState(false)
+  // the run a button just made is shown opened, so a test's email is in front of the person
+  const [justRan, setJustRan] = useState<string | undefined>()
 
   const refresh = useCallback(async (): Promise<void> => {
     const { items, damaged } = await store.list()
     const runs: RoutineRun[] = (await Promise.all(items.map((r) => store.runsOf(r.id)))).flat()
     const runner = services.runner()
     const offReasons: Record<string, string> = {}
+    const next: Record<string, number> = {}
     for (const r of items) {
+      const at = desktop && r.on ? await runner.nextAt(r.id) : undefined
+      if (at !== undefined) next[r.id] = at
       const reason = r.on ? undefined : await runner.switchedOffReason(r.id)
       if (reason) offReasons[r.id] = reason
     }
-    setLoaded({ routines: items, runs, view: routineOverview(items, runs, Date.now()), damaged: damaged.length, spend: await services.spend(), offReasons, paused: await runner.paused() })
-  }, [store, services])
+    setLoaded({ routines: items, runs, view: routineOverview(items, runs, Date.now()), damaged: damaged.length, spend: await services.spend(), offReasons, paused: await runner.paused(), next })
+  }, [store, services, desktop])
 
   const run = useCallback((task: () => Promise<void>): void => {
     setError(undefined)
@@ -92,13 +101,27 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
   const [goTo, setGoTo] = useState<{ tab: string } | undefined>()
   // What can be undone, newest last: the changes made here, by hand or in chat.
   const [undoable, setUndoable] = useState<{ routineId: string; actionId: string }[]>([])
-  const applied = (routineId: string, actionId: string): void => setUndoable((all) => [...all, { routineId, actionId }])
-  const chat = useRoutineChat({ services, routine, refresh, onOpen: (id) => { setOpenId(id); setSection('steps') }, onApplied: applied })
+  // What was undone and can be made again, newest last; a new change forgets it.
+  const [redoable, setRedoable] = useState<{ routineId: string; actionId: string }[]>([])
+  const applied = (routineId: string, actionId: string): void => {
+    setUndoable((all) => [...all, { routineId, actionId }])
+    setRedoable((all) => all.filter((r) => r.routineId !== routineId))
+  }
+  // a redo is a new logged change, but the rest of what was undone stays redoable
+  const redone = (routineId: string, actionId: string): void => setUndoable((all) => [...all, { routineId, actionId }])
+  const chat = useRoutineChat({ services, routine, refresh, onOpen: (id) => { setOpenId(id); setSection('steps') }, onApplied: applied, onRedone: redone })
   const last = [...undoable].reverse().find((u) => u.routineId === routine?.id)
   const undo = (): void => {
     if (!last) return
     setUndoable((all) => all.filter((u) => u !== last))
+    setRedoable((all) => [...all, last])
     chat.undo(last.routineId, last.actionId)
+  }
+  const again = [...redoable].reverse().find((u) => u.routineId === routine?.id)
+  const redo = (): void => {
+    if (!again) return
+    setRedoable((all) => all.filter((u) => u !== again))
+    chat.redo(again.routineId, again.actionId)
   }
   // the chat says what it did, so a chat reply also refreshes what was spent
   const replies = chat.column.busy
@@ -115,7 +138,7 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
     await refresh()
   })
   const remove = (id: string): void => run(async () => {
-    await store.remove(id)
+    await services.runner().remove(id)
     await refresh()
   })
   /** Every edit is the same typed operations a chat change uses, logged so that it can be undone. */
@@ -135,15 +158,26 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
     await services.setOn(id, on)
     await refresh()
   })
-  const runNow = (id: string, trigger: 'person' | 'test'): void => run(async () => {
+  const start = (id: string, task: () => Promise<void>): void => run(async () => {
     setRunning(true)
     try {
-      await services.runNow(id, trigger)
+      await task()
+      const newest = (await store.runsOf(id)).sort((a, b) => b.startedAt - a.startedAt)[0]
+      setJustRan(newest?.id)
       setSection('runs')
     } finally {
       setRunning(false)
       await refresh()
     }
+  })
+  const runNow = (id: string, trigger: 'person' | 'test'): void => start(id, () => services.runNow(id, trigger))
+  const addStarter = (starter: RoutineStarter): void => run(async () => {
+    const id = crypto.randomUUID()
+    const made = startRoutine(starter, id, Intl.DateTimeFormat().resolvedOptions().timeZone)
+    await store.update(id, () => made)
+    setOpenId(id)
+    setSection('steps')
+    await refresh()
   })
   /** A change made on the Waiting panel; the screen is read again even when it was refused. */
   const act = (task: () => Promise<void>): void => run(async () => {
@@ -160,6 +194,12 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
   const setAllowance = (id: string, allow: boolean): void => act(async () => {
     await store.update(id, (current) => current && allowSending(current, allow))
   })
+  // the steps a test here cannot do but a pasted text can stand in for; offered when nothing else is in the way
+  const readers = routine?.steps.filter((s) => (s.type === 'fetch_page' || s.type === 'web_search' || s.type === 'read_mail')
+    && services.runner().missingHere({ ...routine, steps: [s] }, 'test').length > 0) ?? []
+  const tryable = readers.length > 0 && !!routine && services.runner().missingHere({ ...routine, steps: routine.steps.filter((s) => !readers.includes(s)) }, 'test').length === 0
+  const statusOf = (r: Routine): string =>
+    routineStatusLine(r, loaded!.runs, { now: Date.now(), scheduled: !!desktop, paused: loaded!.paused, next: loaded!.next[r.id] })
   const waitingRuns = (loaded?.runs ?? [])
     .filter((r) => r.state === 'waiting_for_approval')
     .flatMap((r) => { const owner = loaded!.routines.find((x) => x.id === r.routineId); return owner ? [{ run: r, routine: owner }] : [] })
@@ -190,11 +230,11 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: LIST_ICON }}
       status={view && <>
-        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on} on · `)}{view.waiting} waiting for you · runs ${view.todayUsd.toFixed(2)} today</span>
+        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on} on · `)}{view.waiting} waiting for you · runs {usdText(view.todayUsd)} today</span>
         <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />
       </>}
       panel={(tab) => tab === 'routines'
-        ? <RoutineList scheduled={!!desktop} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
+        ? <RoutineList statusOf={desktop && loaded ? (id) => statusOf(loaded.routines.find((r) => r.id === id)!) : undefined} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
         : <Settings desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} paused={!!loaded?.paused} onPause={pause} />}
@@ -207,11 +247,9 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
         {notice && <p role="status">{notice}</p>}
         {!!loaded?.damaged && <p role="alert">{loaded.damaged} stored routine(s) cannot be read. They were left as they are.</p>}
         {!loaded ? <p className="write__muted">Opening your routines…</p> : !open || !routine ? (
-          <div className="plan-empty">
-            <h2>No routine yet</h2>
-            <p className="write__muted">A routine is a fixed list of steps with a schedule. It is kept {desktop ? 'on this computer' : 'in this browser'}.</p>
-            {!phone && <button type="button" className="plan-primary" onClick={create}>New routine</button>}
-          </div>
+          phone
+            ? <div className="plan-empty"><h2>No routine yet</h2><p className="write__muted">Make one on a computer.</p></div>
+            : <EmptyState desktop={!!desktop} onSay={services.chat?.() ? (message) => { setGoTo({ tab: 'chat' }); chat.column.say(message) } : undefined} onStarter={addStarter} onNew={create} />
         ) : (
           <>
             {phone ? <><h2 className="plan-title">{nameOf(open.name)}</h2><p>{routine.description}</p></> : <>
@@ -222,21 +260,22 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
               <EditableText label="Description" value={routine.description} placeholder="Add a description" allowEmpty multiline onSave={(description) => change(routine.id, [{ op: 'update_routine', description }])} />
             </p>
             </>}
-            <p>
+            <p className="routine-status">{statusOf(routine)}</p>
+            <p className="routine-actions">
               {/* only a host with a runner has schedules to turn on */}
-              {desktop && <>
-                <span>{open.on ? 'On' : 'Off'}</span>{' '}
-                {(!phone || open.on) && <button type="button" className="plan-primary" disabled={!open.on && open.problems.length > 0} onClick={() => switchOn(routine.id, !open.on)}>{open.on ? 'Turn off' : 'Turn on'}</button>}{' '}
-              </>}
+              {desktop && (!phone || open.on) && (
+                <button type="button" className={open.on ? undefined : 'plan-primary'} disabled={!open.on && open.problems.length > 0} onClick={() => switchOn(routine.id, !open.on)}>{open.on ? 'Turn off' : 'Turn on'}</button>
+              )}
               {!phone && <>
-              <button type="button" className="write__link" disabled={running || open.problems.length > 0 || notHere.run.length > 0} onClick={() => runNow(routine.id, 'person')}>Run now</button>{' '}
-              <button type="button" className="write__link" disabled={running || open.problems.length > 0 || notHere.test.length > 0} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>
+              <button type="button" className={desktop || tryable ? undefined : 'plan-primary'} disabled={running || open.problems.length > 0 || notHere.test.length > 0} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>
+              <button type="button" disabled={running || open.problems.length > 0 || notHere.run.length > 0} onClick={() => runNow(routine.id, 'person')}>Run now</button>
               </>}
               {running && <span role="status"> Running…</span>}
             </p>
             {!phone && notHere.run.length > 0 && (
               <p className="write__muted">{notHere.test.length > 0 ? `It cannot be run or tested here: ${notHere.test.join('; ')}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}</p>
             )}
+            {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} steps={readers} busy={running} onRun={(given) => start(routine.id, () => services.tryOut(routine.id, given))} />}
             {loaded.offReasons[routine.id] && <p role="alert">This routine was {loaded.offReasons[routine.id]}. See Runs for why.</p>}
             {open.problems.length > 0 && (
               <>
@@ -246,14 +285,27 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
             )}
             {phone ? <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} /> : <>
             {desktop && <Allowance routine={routine} onSet={(allow) => setAllowance(routine.id, allow)} />}
-            <div role="group" aria-label="Show">
-              <button type="button" className="write__link" aria-pressed={section === 'steps'} onClick={() => setSection('steps')}>Steps</button>{' '}
-              <button type="button" className="write__link" aria-pressed={section === 'runs'} onClick={() => setSection('runs')}>Runs</button>
-              {last && <>{' '}<button type="button" className="write__link" disabled={chat.column.busy} onClick={undo}>Undo last change</button></>}
+            <div role="group" aria-label="Show" className="routine-tabs">
+              <button type="button" className="routine-tab" aria-pressed={section === 'steps'} onClick={() => setSection('steps')}>Steps</button>
+              <button type="button" className="routine-tab" aria-pressed={section === 'runs'} onClick={() => setSection('runs')}>Runs</button>
+              {last && <button type="button" className="write__link" disabled={chat.column.busy} onClick={undo}>Undo last change</button>}
+              {again && <button type="button" className="write__link" disabled={chat.column.busy} onClick={redo}>Redo</button>}
             </div>
-            {section === 'runs' ? <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} onExplain={explain} /> : <>
+            {section === 'runs' ? (
+              <RunsPanel
+                routine={routine}
+                runs={loaded.runs.filter((r) => r.routineId === routine.id)}
+                onExplain={explain}
+                opened={justRan}
+                again={{
+                  can: (r) => !running && open.problems.length === 0 && (r.trigger === 'test' ? notHere.test : notHere.run).length === 0,
+                  run: (r) => runNow(routine.id, r.trigger === 'test' ? 'test' : 'person'),
+                }}
+              />
+            ) : <>
             <ScheduleEditor key={`schedule-${routine.id}`} routine={routine} onChange={(ops) => change(routine.id, ops)} />
             <StepList key={routine.id} routine={routine} onChange={(ops) => change(routine.id, ops)} />
+            {routine.steps.length === 0 && <Starters onStarter={addStarter} />}
             </>}
             </>}
           </>
@@ -279,8 +331,8 @@ function Allowance({ routine, onSet }: { routine: Routine; onSet: (allow: boolea
 }
 
 interface ListProps {
-  /** The host runs schedules, so on or off means something. */
-  scheduled: boolean
+  /** The status line of a routine, where the host runs schedules; otherwise the schedule is shown. */
+  statusOf?: (id: string) => string
   phone: boolean
   rows: RoutineOverview['rows']
   openId?: string
@@ -292,7 +344,7 @@ interface ListProps {
 }
 
 /** The side panel's list. Deleting asks first: a removed routine and its run records cannot be brought back. */
-function RoutineList({ scheduled, phone, rows, openId, onOpen, onNew, onDelete, onImport, onExport }: ListProps): React.JSX.Element {
+function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onDelete, onImport, onExport }: ListProps): React.JSX.Element {
   const dialogs = useDialogs()
   async function remove(id: string, name: string): Promise<void> {
     if (await dialogs.confirm(`Delete "${name}" with its run records? This cannot be undone.`, { yes: 'Delete' })) onDelete(id)
@@ -305,7 +357,7 @@ function RoutineList({ scheduled, phone, rows, openId, onOpen, onNew, onDelete, 
           <li key={r.id} className="plan-row">
             <div className="write__rowmain">
               <button type="button" className="write__link plan-row__name" aria-current={r.id === openId ? 'true' : undefined} onClick={() => onOpen(r.id)}>{nameOf(r.name)}</button>
-              <div className="write__reason">{scheduled && (r.on ? 'On · ' : 'Off · ')}{r.schedule}{r.waiting > 0 ? ` · ${r.waiting} waiting` : ''}</div>
+              <div className="write__reason">{statusOf ? statusOf(r.id) : r.schedule}{r.waiting > 0 ? ` · ${r.waiting} waiting` : ''}</div>
             </div>
             {!phone && <IconButton label={`Delete ${nameOf(r.name)}`} icon="close" onClick={() => void remove(r.id, nameOf(r.name))} />}
           </li>

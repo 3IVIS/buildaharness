@@ -89,6 +89,14 @@ export function stepOutputText(output: string): string {
   }
 }
 
+/** What a "changed since last run?" step found to differ, from its stored (possibly clipped) output. */
+export function stepChanges(output: string): { type: 'add' | 'del'; text: string }[] | undefined {
+  const found = /^\{"yes":true,"first":false,"diff":("(?:[^"\\]|\\.)*")/.exec(output)
+  if (!found) return undefined
+  const lines = (JSON.parse(found[1]!) as string).split('\n').filter((l) => /^[+-] /.test(l))
+  return lines.length ? lines.map((l) => ({ type: l.startsWith('+') ? 'add' as const : 'del' as const, text: l.slice(2) })) : undefined
+}
+
 export function routineStepCards(routine: Routine): StepCard[] {
   const steps = sorted(routine)
   const allowed = grantAllowance(unattendedRecipients(routine), routine.revision)

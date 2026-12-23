@@ -211,7 +211,7 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
 
   async *callChat(messages: ChatMessage[], options: ChatOptions = {}): AsyncIterable<string> {
     const response = await this.post({
-        model: options.model ?? this.defaultModel,
+        model: options.model || this.defaultModel,
         messages: this.buildMessages(messages),
         stream: true,
         // Unlike LLMClient's pass-through proxy path (which doesn't set this, making OpenAI
@@ -283,7 +283,7 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
 
   async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options: ChatOptions = {}): Promise<LLMStructuredResponse> {
     const body: Record<string, unknown> = {
-      model: options.model ?? this.defaultModel,
+      model: options.model || this.defaultModel,
       messages: this.buildMessages(messages),
       stream: false,
       ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),

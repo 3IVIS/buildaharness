@@ -1,10 +1,10 @@
 // The routine runner: the shared scheduled_runs part with this app's routines, steps and limits. The desktop app and
 // the command line give it the same file store and lock. No node:* and no DOM imports.
 import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, editWaitingStep, lastMomentRefusal, NotAppliedError } from '@buildaharness/runtime'
-import type { ActRefusal, WaitingStep, FileLock, ILLMClient, MemoryAdapter, ModelPricing, ScheduledRuns, ScheduledRunsPorts, TickResult, RunAnswer } from '@buildaharness/runtime'
+import type { FunctionNode, ActRefusal, WaitingStep, FileLock, ILLMClient, MemoryAdapter, ModelPricing, ScheduledRuns, ScheduledRunsPorts, TickResult, RunAnswer } from '@buildaharness/runtime'
 import { advanceRoutineRun, createRoutineRun, routinePlan } from './compile.js'
 import { unattendedRecipients } from './model.js'
-import type { Routine, RoutineRun } from './model.js'
+import type { Routine, RoutineRun, RoutineStepType } from './model.js'
 import { createRoutineNodes, routineStepsMissingHere } from './steps.js'
 import type { RoutineStepPorts } from './steps.js'
 import type { RoutineStore } from './store.js'
@@ -39,9 +39,31 @@ export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, Routin
   /** Why a run or test of this routine cannot get through here, in plain words; empty when it can. */
   missingHere(routine: Routine, trigger: 'person' | 'test'): string[]
   editDraft(runId: string, shown: RoutineApproval, draft: { subject: string; body: string }): Promise<{ ok: true } | { ok: false; reason: string }>
+  /**
+   * A test in which the person's own text stands in for what a step would have read: by page address, by search query, or under `mail` for mail.
+   * Nothing is sent, and the text is forgotten afterwards.
+   */
+  tryOut(itemId: string, given: Record<string, string>): Promise<RoutineRunAnswer>
+  /** Removes a routine with its run records and the page text kept to compare with. */
+  remove(itemId: string): Promise<void>
 }
 export type RoutineTickResult = TickResult<RoutineRun>
 export type RoutineRunAnswer = RunAnswer<RoutineRun>
+
+const givenKey = (routineId: string) => `given:${routineId}`
+
+/** Steps that read the outside answer with what the person pasted. */
+function givenNodes(given: Record<string, string>): Partial<Record<RoutineStepType, FunctionNode>> {
+  const read = (key: (config: Record<string, unknown>) => unknown): FunctionNode => ({
+    rerunSafe: true,
+    run: async (_input, config) => {
+      const text = given[String(key(config))]
+      if (!text?.trim()) throw new Error('nothing was pasted for this step')
+      return { text }
+    },
+  })
+  return { fetch_page: read((c) => c.url), web_search: read((c) => c.query), read_mail: read(() => 'mail') }
+}
 
 const ENDED: ReadonlySet<RoutineRun['state']> = new Set(['done', 'stopped', 'failed', 'skipped', 'missed'])
 
@@ -68,6 +90,7 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     }
     const allowedAtStart = unattendedRecipients(await readLatest())
     const { mailSend } = ports.steps
+    const given = run.trigger === 'test' ? ((await state.get(givenKey(routine.id))) as Record<string, string> | null | undefined) : undefined
     const nodes = createRoutineNodes(run, {
       ...ports.steps,
       seen: seen(run.id),
@@ -92,7 +115,7 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
           },
         },
       }),
-    })
+    }, given ? givenNodes(given) : {})
     const result = await advanceRoutineRun(
       routine,
       run,
@@ -162,5 +185,18 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     const missing = found.status === 'ok' ? missingHere(found.value, trigger) : []
     return missing.length ? { ok: false, reason: `It cannot run here: ${missing.join('; ')}.` } : runner.runNow(id, trigger)
   }
-  return { ...runner, runNow, waiting, editDraft, missingHere }
+  const tryOut: RoutineRunner['tryOut'] = async (id, given) => {
+    await state.set(givenKey(id), given)
+    try {
+      return await runner.runNow(id, 'test')
+    } finally {
+      await state.delete(givenKey(id))
+    }
+  }
+  const remove: RoutineRunner['remove'] = async (id) => {
+    const found = await store.get(id)
+    if (found.status === 'ok') for (const step of found.value.steps) if (step.type === 'changed_since_last') await state.delete(`seen:${id}/${step.id}`)
+    await store.remove(id)
+  }
+  return { ...runner, runNow, waiting, editDraft, missingHere, tryOut, remove }
 }

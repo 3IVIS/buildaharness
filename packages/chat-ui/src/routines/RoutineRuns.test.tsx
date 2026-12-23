@@ -33,7 +33,7 @@ describe('runs and approvals', () => {
   it('tests without sending, then shows what waits, takes a correction and sends it on approve', async () => {
     const { services, sent } = await open()
     click('Test (sends nothing)')
-    await screen.findByText(/done \(test\)/)
+    await screen.findByText(/Test, nothing sent/, { selector: 'summary' })
     expect(sent).toEqual([])
 
     click('Run now')

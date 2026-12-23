@@ -11,7 +11,7 @@ function sampleRoutine(timeZone: string): Routine {
     steps: [
       { id: 'page', order: 0, title: 'Read the price page', type: 'fetch_page', url: 'https://example.com/desk-lamp' },
       { id: 'changed', order: 1, title: 'Changed since last run?', type: 'changed_since_last', input: 'page' },
-      { id: 'draft', order: 2, title: 'Write the email', type: 'write_email', instructions: 'Say what the price is now, in two sentences.', inputs: ['page'], onlyIf: 'changed' },
+      { id: 'draft', order: 2, title: 'Write the email', type: 'write_email', instructions: 'Say what the price was and what it is now, in two sentences.', inputs: ['changed'], onlyIf: 'changed' },
       { id: 'send', order: 3, title: 'Send it to Sam', type: 'send_email', draft: 'draft', to: ['sam@example.org'], onlyIf: 'changed' },
     ],
   }

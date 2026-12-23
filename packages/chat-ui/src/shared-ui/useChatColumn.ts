@@ -6,6 +6,8 @@ export interface ChatReply {
   text: string
   model?: string
   usage?: string
+  /** The thread the reply belongs to when the job moved the screen elsewhere (a new item was added). */
+  thread?: string
 }
 
 export interface ChatTurn {
@@ -21,6 +23,8 @@ export interface ChatColumnOptions {
   model: string
   suggestions: string[]
   onModel: (model: string) => void
+  /** What the conversation is about, such as the open item's id: each has its own lines. */
+  thread?: string
   /** The chosen mode, when the host keeps it; otherwise the column does, starting at Auto. */
   mode?: ChatModeId
   onMode?: (mode: ChatModeId) => void
@@ -44,8 +48,14 @@ export type ChatColumnProps = Omit<ChatPaneProps, 'shown' | 'onClose' | 'classNa
 export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
   /** A job started by a button rather than a message: the same one-at-a-time, Stop, progress and error lines. `said` is shown as the person's line first. */
   act: (job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string) => Promise<void>
+  /** Sends a message written somewhere else on the screen, as if typed here. */
+  say: (message: string) => void
 } {
-  const [lines, setLines] = useState<ChatLine[]>([])
+  const [threads, setThreads] = useState<Record<string, ChatLine[]>>({})
+  const thread = o.thread ?? ''
+  const lines = threads[thread] ?? []
+  const current = useRef(thread)
+  current.current = thread
   const [input, setInput] = useState('')
   const [ownMode, setOwnMode] = useState<ChatModeId>('auto')
   const mode = o.mode ?? ownMode
@@ -57,14 +67,16 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
   const [busy, setBusy] = useState(false)
   const running = useRef<AbortController | null>(null)
   const nextId = useRef(1)
-  const add = (line: Omit<ChatLine, 'id'>): void => {
+  const add = (line: Omit<ChatLine, 'id'>, to: string): void => {
     const id = nextId.current++
-    setLines((l) => [...l, { ...line, id }])
+    setThreads((all) => ({ ...all, [to]: [...(all[to] ?? []), { ...line, id }] }))
   }
 
   // Earlier lines go above anything said while they were being read; nothing is saved before that, so a reload never loses them.
   const [read, setRead] = useState(!o.kept)
   const kept = useRef(o.kept)
+  // What is kept is the thread the column opened with; a column that switches threads keeps only that one.
+  const keptThread = useRef(thread)
   useEffect(() => {
     if (!kept.current) return
     let live = true
@@ -73,7 +85,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
       if (before?.length) {
         // Ids of this visit are moved above the kept ones.
         const top = Math.max(...before.map((l) => l.id))
-        setLines((l) => [...before, ...l.map((line) => ({ ...line, id: line.id + top }))])
+        setThreads((all) => ({ ...all, [keptThread.current]: [...before, ...(all[keptThread.current] ?? []).map((line) => ({ ...line, id: line.id + top }))] }))
         nextId.current += top
       }
       setRead(true)
@@ -81,21 +93,26 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     return () => { live = false }
   }, [])
   useEffect(() => {
-    if (read && lines.length > 0) kept.current?.save(lines.slice(-KEPT_LINES))
+    if (read && lines.length > 0 && thread === keptThread.current) kept.current?.save(lines.slice(-KEPT_LINES))
   }, [read, lines])
 
   async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string): Promise<void> {
     if (running.current) return
-    if (said) add({ from: 'you', text: said })
+    if (said) add({ from: 'you', text: said }, current.current)
     const controller = new AbortController()
     running.current = controller
+    // a reply goes where it was asked, also when another item was opened meanwhile
+    const at = current.current
     setBusy(true)
     const show = (label: string, plan: { steps: readonly string[] }): void => setProgress({ kind: 'answer', plan, label, stage: 0, startedAt: Date.now() })
     try {
       const reply = await job({ mode, signal: controller.signal, progress: show })
-      if (reply) add({ from: 'aielia', ...reply })
+      if (reply) {
+        const { thread: moved, ...line } = reply
+        add({ from: 'aielia', ...line }, moved ?? at)
+      }
     } catch (e) {
-      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: e instanceof Error ? e.message : String(e) })
+      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: e instanceof Error ? e.message : String(e) }, at)
     } finally {
       running.current = null
       setBusy(false)
@@ -103,10 +120,10 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     }
   }
 
-  async function send(): Promise<void> {
-    const message = input.trim()
+  async function send(said?: string): Promise<void> {
+    const message = (said ?? input).trim()
     if (!message || running.current) return
-    setInput('')
+    if (said === undefined) setInput('')
     await act((turn) => o.send(message, turn), message)
   }
 
@@ -118,6 +135,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     busy,
     progress,
     act,
+    say: (message) => void send(message),
     onSend: () => void send(),
     onStop: () => running.current?.abort(),
     mode: { value: mode, options: box.options, hints: box.hints, onChange: (value) => setMode(chatModeOf(value) ?? 'auto') },

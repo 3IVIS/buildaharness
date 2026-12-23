@@ -3,6 +3,7 @@
 import { mailStepPreview } from '@buildaharness/runtime/mail'
 import { approvalCode, recurrenceWords } from '@buildaharness/runtime'
 import { routineProblems } from './checks.js'
+import { runHeadline } from './history.js'
 import type { Routine, RoutineRun } from './model.js'
 import type { RoutineRunner } from './runner.js'
 import type { RoutineStore } from './store.js'
@@ -182,7 +183,7 @@ export async function runRoutinesCommand(command: RoutinesCommand, ports: Routin
         if (typeof routine === 'string') return no(routine)
         runs = runs.filter((r) => r.routine.id === routine.id)
       }
-      return yes(runs.length ? runs.slice(0, 20).map(({ run, routine }) => routineRunLine(run, routine.name)).join('\n') : 'No runs yet.')
+      return yes(runs.length ? runs.slice(0, 20).map(({ run, routine }) => `${when(run.startedAt)}  ${routine.name}  ${runHeadline(routine, run)}${run.maybeSent ? ' (it may have been sent; check before doing anything)' : ''}  [${run.id}]`).join('\n') : 'No runs yet.')
     }
     case 'export': {
       const routine = command.routine === undefined ? undefined : await findRoutine(store, command.routine)

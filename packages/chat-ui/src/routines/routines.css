@@ -8,6 +8,21 @@
 .write__form .routine-check { display: flex; align-items: center; gap: 8px; }
 .write__form .routine-check input { width: auto; }
 .routine-add { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.routine-add button { width: auto; }
+.routine-status { color: var(--muted); margin: 4px 0; }
+.write p.routine-actions > button { width: auto; }
+.routine-actions { align-items: center; }
+.routine-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-bottom: 1px solid var(--border); margin: 12px 0; }
+.write .routine-tab { width: auto; margin: 0 0 -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
+.write .routine-tab[aria-pressed='true'] { color: inherit; border-bottom-color: var(--accent); font-weight: 600; }
+.routine-changes { list-style: none; padding: 0; overflow-wrap: anywhere; }
+.routine-changes del { color: var(--muted); background: rgba(220, 60, 60, 0.16); }
+.routine-changes ins { text-decoration: none; background: rgba(40, 160, 80, 0.2); }
+.routine-starters { list-style: none; padding: 0; display: grid; gap: 8px; width: 100%; max-width: 34rem; margin-inline: auto; }
+.plan-empty > .write__form { width: 100%; max-width: 34rem; margin-inline: auto; }
+.write .routine-starters button { display: grid; gap: 2px; width: 100%; text-align: left; }
+.routine-starters span { color: var(--muted); font-size: 0.85em; }
+.routine-tryout { margin: 8px 0; }
 
 .routine-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow: auto; }
 .routine-preview { padding: 8px 0; max-height: 14rem; overflow: auto; }

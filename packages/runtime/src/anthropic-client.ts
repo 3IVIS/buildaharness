@@ -74,7 +74,7 @@ export class AnthropicLLMClient implements ILLMClient {
     const { system, messages: anthropicMessages } = buildAnthropicMessages(messages)
     const response = await this.post(
       {
-        model: options.model ?? ANTHROPIC_DEFAULT_MODEL,
+        model: options.model || ANTHROPIC_DEFAULT_MODEL,
         messages: anthropicMessages,
         stream: true,
         max_tokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
@@ -144,7 +144,7 @@ export class AnthropicLLMClient implements ILLMClient {
     const { system, messages: anthropicMessages } = buildAnthropicMessages(messages)
     const cache = options.cachePrompt === true
     const body: Record<string, unknown> = {
-      model: options.model ?? ANTHROPIC_DEFAULT_MODEL,
+      model: options.model || ANTHROPIC_DEFAULT_MODEL,
       messages: anthropicMessages,
       stream: false,
       max_tokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,

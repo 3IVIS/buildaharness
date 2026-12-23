@@ -145,6 +145,17 @@ export interface ILLMClient {
   callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions): Promise<LLMStructuredResponse>
 }
 
+/** The message says what a status means, so a wrong token is not read as a passing fault. */
+function proxyError(status: number): FlowExecutionError {
+  const why = status === 401 || status === 403 ? 'the token or key was not accepted; check the connection in Settings'
+    : status === 402 ? 'the account has no credit left'
+    : status === 404 ? 'the address or model was not found; check the connection in Settings'
+    : status === 429 ? 'too many requests; try again later'
+    : status >= 500 ? 'the server had a problem; try again later'
+    : 'the request was refused'
+  return new FlowExecutionError({ nodeId: 'llm-client', message: `proxy error (HTTP ${status}: ${why})`, cause: { status } })
+}
+
 export class LLMClient implements ILLMClient {
   private proxyUrl: string
   private authToken: string
@@ -158,7 +169,7 @@ export class LLMClient implements ILLMClient {
   }
 
   async *callChat(messages: ChatMessage[], options: ChatOptions = {}): AsyncIterable<string> {
-    const model = options.model ?? ANTHROPIC_DEFAULT_MODEL
+    const model = options.model || ANTHROPIC_DEFAULT_MODEL
     // Anthropic's API takes `system` top-level and rejects role:'system'/'tool' messages, so
     // reshape for claude-* models (the proxy forwards the body verbatim); OpenAI keeps the raw shape.
     const shaped = model.startsWith('claude-') ? buildAnthropicMessages(messages) : undefined
@@ -179,11 +190,7 @@ export class LLMClient implements ILLMClient {
     })
 
     if (!response.ok) {
-      throw new FlowExecutionError({
-        nodeId: 'llm-client',
-        message: 'proxy error',
-        cause: { status: response.status },
-      })
+      throw proxyError(response.status)
     }
 
     const reader = response.body!.getReader()
@@ -251,7 +258,7 @@ export class LLMClient implements ILLMClient {
   }
 
   async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options: ChatOptions = {}): Promise<LLMStructuredResponse> {
-    const model = options.model ?? ANTHROPIC_DEFAULT_MODEL
+    const model = options.model || ANTHROPIC_DEFAULT_MODEL
     // This path speaks the Anthropic Messages shape (top-level system, input_schema tools, content
     // blocks) and the proxy forwards the body verbatim, so an OpenAI model would get a malformed
     // request and an unparseable reply. Fail clearly instead.
@@ -282,7 +289,7 @@ export class LLMClient implements ILLMClient {
       body: JSON.stringify(body),
     })
     if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'llm-client', message: 'proxy error', cause: { status: response.status } })
+      throw proxyError(response.status)
     }
     const json = await response.json() as Record<string, unknown>
     const { content, toolCalls } = parseAnthropicContentBlocks(json.content)

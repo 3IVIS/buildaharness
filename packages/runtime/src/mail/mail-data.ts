@@ -113,6 +113,8 @@ export async function deleteAllMailData(deps: MailDataDeps, accounts: ReadonlyAr
   deps.spend?.reset()
   await removeKey(deps.settings, MAIL_SPEND_KEYS.total)
   await removeKey(deps.settings, MAIL_SPEND_KEYS.byType)
+  // The token and call counts the meter keeps beside the dollar total (its default name for them).
+  await removeKey(deps.settings, `${MAIL_SPEND_KEYS.total}:usage`)
   await deps.clearGlobalExtras?.()
   return results
 }

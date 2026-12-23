@@ -93,4 +93,17 @@ describe('the chat column', () => {
     await screen.findByRole('heading', { name: /Desk watch/ })
     expect(await stored()).toBe('Desk watch')
   })
+
+  it('keeps each routine its own conversation', async () => {
+    const services = await createSampleRoutinesServices()
+    await show(services)
+    say('add a step')
+    await screen.findByText(NO_MODEL)
+    fireEvent.click(screen.getAllByRole('button', { name: /^Routines$/, hidden: true })[0]!)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'New routine', hidden: true }))[0]!)
+    await screen.findByRole('heading', { name: /New routine/ })
+    await waitFor(() => expect(screen.queryByText(NO_MODEL)).toBeNull())
+    fireEvent.click(screen.getAllByRole('button', { name: 'Price watch', hidden: true })[0]!)
+    expect(await screen.findByText(NO_MODEL)).toBeTruthy()
+  })
 })

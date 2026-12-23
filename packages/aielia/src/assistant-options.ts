@@ -44,7 +44,7 @@ export const buildAssistantOptions: (config: AssistantConfig, platform: Assistan
   base: (config, platform) => ({
     llmClient: platform.llmClient,
     // Name the backend's real default when none is set, so spend tracking prices the model that actually runs (not the Anthropic default).
-    model: config.model ?? defaultModelForBackend(config.llmBackend),
+    model: config.model || defaultModelForBackend(config.llmBackend),
     memoryBudgetChars: config.memoryBudgetChars,
     memoryWriteMode: config.memoryWriteMode,
     dangerouslySkipPermissions: config.dangerouslySkipPermissions,
