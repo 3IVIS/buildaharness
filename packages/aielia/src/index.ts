@@ -360,6 +360,8 @@ export { ROUTINES_USAGE, parseRoutinesCommand, runRoutinesCommand, routineRunLin
 export type { RoutinesCommand, RoutinesCommandPorts, RoutinesReply } from './routines/command.js'
 export { createFileRoutineStore, createRoutineStore, ROUTINE_RUN_RETENTION } from './routines/store.js'
 export type { RoutineStore, FileRoutineStore } from './routines/store.js'
+export { routineStepCards, ROUTINE_STEP_LABELS } from './routines/step-cards.js'
+export type { StepCard, StepRefChoice } from './routines/step-cards.js'
 export { routineOverview } from './routines/overview.js'
 export type { RoutineOverview, RoutineRow } from './routines/overview.js'
 export { createRoutineRunner } from './routines/runner.js'

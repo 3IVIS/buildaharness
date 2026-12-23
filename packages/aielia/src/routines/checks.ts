@@ -29,7 +29,7 @@ function isWebAddress(text: string): boolean {
 }
 
 /** The kind of output a step gives, for the references of later steps. */
-function gives(step: RoutineStep): string | undefined {
+export function gives(step: RoutineStep): string | undefined {
   if (step.type === 'changed_since_last' || (step.type === 'ask_model' && step.task === 'judge')) return 'yes_no'
   if (step.type === 'write_email') return 'draft'
   if (step.type === 'send_email' || step.type === 'notify' || step.type === 'save_note') return undefined

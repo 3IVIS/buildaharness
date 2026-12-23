@@ -1,0 +1,10 @@
+.routine-steps { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.routine-card { border: 1px solid var(--tint-2); border-radius: 10px; padding: 10px 12px; }
+.routine-card__head { display: flex; align-items: flex-start; gap: 8px; }
+.write .routine-card__main { flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; overflow-wrap: anywhere; }
+.routine-card__notes { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85em; }
+.routine-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.routine-actions > button { width: auto; }
+.write__form .routine-check { display: flex; align-items: center; gap: 8px; }
+.write__form .routine-check input { width: auto; }
+.routine-add { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }

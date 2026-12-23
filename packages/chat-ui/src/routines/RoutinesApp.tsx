@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createRoutine, routineOverview, type Routine, type RoutineOverview, type RoutineRun } from '@buildaharness/aielia'
+import { createRoutine, applyRoutineOperations, routineOverview, type Routine, type RoutineOperation, type RoutineOverview, type RoutineRun } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
 import { useDialogs } from '../shared-ui/dialogs'
+import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
 import { ConnectionSettings } from '../write/ConnectionSettings'
 import type { WriteConnection } from '../write/write-config'
 import type { RoutinesServices } from './routines-services'
+import { ScheduleEditor } from './ScheduleEditor'
+import { StepList } from './StepList'
 import '../planner/plan.css'
+import './routines.css'
 
 const LIST_ICON = 'M4 5h16M4 12h10M4 19h13'
 const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
@@ -66,6 +70,25 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
     await store.remove(id)
     await refresh()
   })
+  /** Every edit is the same typed operations a chat change uses. A routine that was on and no longer passes is stored off. */
+  const change = (id: string, ops: RoutineOperation[]): void => run(async () => {
+    let refused: string[] = []
+    let wasOn = false
+    const stored = await store.update(id, (current) => {
+      if (!current) return current
+      const result = applyRoutineOperations(current, ops)
+      wasOn = current.on
+      refused = result.ok ? [] : result.reasons.map((r) => r.reason)
+      return result.ok ? result.routine : current
+    })
+    await refresh()
+    if (refused.length) throw new Error(`Not changed: ${refused.join('; ')}`)
+    if (wasOn && stored && !stored.on) setNotice('Switched off: it no longer passes the checks.')
+  })
+  const switchOn = (id: string, on: boolean): void => run(async () => {
+    await services.setOn(id, on)
+    await refresh()
+  })
   const importFile = (file: File): void => run(async () => {
     const { added, refused } = await store.importItems(await file.text())
     if (added[0]) setOpenId(added[0].id)
@@ -107,19 +130,24 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
           </div>
         ) : (
           <>
-            <h2 className="plan-title">{nameOf(open.name)}</h2>
-            <p className="write__muted">{open.on ? 'On' : 'Off'} · {open.schedule}</p>
-            {routine.description && <p>{routine.description}</p>}
-            <ol aria-label="Steps">
-              {[...routine.steps].sort((a, b) => a.order - b.order).map((s) => <li key={s.id}>{s.title || s.type}</li>)}
-            </ol>
-            {routine.steps.length === 0 && <p className="write__muted">No steps yet.</p>}
+            <h2 className="plan-title">
+              <EditableText label="Routine name" value={open.name} placeholder="Untitled routine" onSave={(name) => change(routine.id, [{ op: 'update_routine', name }])} />
+            </h2>
+            <p>
+              <EditableText label="Description" value={routine.description} placeholder="Add a description" allowEmpty multiline onSave={(description) => change(routine.id, [{ op: 'update_routine', description }])} />
+            </p>
+            <p>
+              <span>{open.on ? 'On' : 'Off'}</span>{' '}
+              <button type="button" className="plan-primary" disabled={!open.on && open.problems.length > 0} onClick={() => switchOn(routine.id, !open.on)}>{open.on ? 'Turn off' : 'Turn on'}</button>
+            </p>
             {open.problems.length > 0 && (
               <>
                 <h3>Missing before it can be turned on</h3>
                 <ul>{open.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
               </>
             )}
+            <ScheduleEditor key={`schedule-${routine.id}`} routine={routine} onChange={(ops) => change(routine.id, ops)} />
+            <StepList key={routine.id} routine={routine} onChange={(ops) => change(routine.id, ops)} />
           </>
         )}
       </div>
