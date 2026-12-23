@@ -377,3 +377,4 @@ export { routineChangeBatch, askRoutineOperations, describeRoutineChange } from 
 export type { RoutineChangePort } from './routines/changes.js'
 export { runRoutineChatTurn, acceptRoutineProposal, undoRoutineChange } from './routines/chat.js'
 export type { RoutineChatPort, RoutineChatTurn, RoutinePending, RoutineProposal } from './routines/chat.js'
+export { groupConversationsByDay, type Conversation } from '@buildaharness/runtime'

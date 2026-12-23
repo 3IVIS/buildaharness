@@ -177,6 +177,17 @@ const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(br
 const SESSION_ID_KEY = 'aielia.sessionId'
 
 const rememberedSessionId = (): string => rememberedId(browserStore, SESSION_ID_KEY)
+
+const SPEND_SCOPE_KEY = 'aielia.spendScope'
+/** What spending is counted under, whichever conversation is open. An install that had one conversation keeps its total. */
+const spendScope = (): string => {
+  const kept = readPref(SPEND_SCOPE_KEY)
+  if (kept) return kept
+  const first = rememberedSessionId()
+  try { browserStore.setItem(SPEND_SCOPE_KEY, first) } catch { /* not remembered */ }
+  return first
+}
+const readPref = (key: string): string | null => { try { return browserStore.getItem(key) } catch { return null } }
 const rememberSession = (id: string): void => { try { browserStore.setItem(SESSION_ID_KEY, id) } catch { /* not remembered */ } }
 
 /** True when the user has never chosen how to reach a model — nothing persisted and nothing pinned by a build-time var. */
@@ -279,7 +290,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   const modelFetch = createTauriFetch({ modelEndpoint: true })
 
   return PersonalAssistant.create(
-    buildAssistantOptions(config, {
+    { spendScope: spendScope(), ...buildAssistantOptions(config, {
       llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }),
       workspaceRoot,
       features: DESKTOP_FEATURES,
@@ -294,7 +305,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
         ? { backend: workspaceBackend, workspaceRoot, timeoutMs: config.shellTimeoutMs, executeCommand: tauriExecuteShellCommand }
         : undefined,
       onDebugLog: debugLog,
-    }),
+    }) },
   )
 }
 
@@ -306,6 +317,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
   return PersonalAssistant.create({
     // With web search off there is no other tool here, and reminders must still be settable.
     offerReminderTools: true,
+    spendScope: spendScope(),
     ...buildAssistantOptions(config, {
       llmClient: createLlmClient(config, { isDesktop: false }),
       features: WEB_FEATURES,
@@ -567,7 +579,7 @@ function ChatApp(): React.JSX.Element {
     deleteAllDataFlow({
       ...session,
       confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
-      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY] }),
+      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY] }),
       reload: () => window.location.reload(),
     })
 

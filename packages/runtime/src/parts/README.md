@@ -1997,3 +1997,7 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 ## Guards and helpers for unattended runs
 
 `lastMomentRefusal` (`unattended-allowance.ts`) is asked just before an act that cannot be taken back: `taken_over`, `changed` (the revision moved) or `withdrawn` (a standing yes was taken back; not asked after the person's own yes). `runTickLoop` (`scheduled-runs.ts`) calls a runner's `tick` until aborted, never overlapping. `approvalCode` (`step-run.ts`) is the short code of a waiting step for a typed yes. `onlyGivenValues` (`operation-batch.ts`) wraps operation rules so a model cannot write an address or other value the person did not give. `recurrenceFields` and `ruleFromFields` (`recurrence.ts`) turn a rule into form text and back.
+
+## conversation_list
+
+`createConversationList(memory)` is the list of a chat app's saved conversations (id, title, when made and last used) in the app's memory store, beside the transcripts that `session_store` keeps by id: `touch(id, firstMessage)` adds one (titled from the message, `conversationTitle`) or marks it used, `rename` and `remove` change it, `list` is newest first, and `groupConversationsByDay` splits it into Today, Yesterday and Earlier. It holds no messages; deleting a conversation's content is the app's (`clearTranscript`).
