@@ -191,6 +191,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.record_list_ops`](#partsrecord_list_ops) | code / wiring | Edits of a record's keyed lists, generic over the app's types: change one item by id; edit an item with one required and one optional text field (an empty required one is refused, an empty optional one is dropped); remove an item and every reference to it; confirm a claim; add and remove a support link with the claim's status following (none, attached); and drop the sources a run added with the links to them, resetting a claim left with no backing. |
 | [`parts.record_rules`](#partsrecord_rules) | code / wiring | The rules that keep a person's work safe when a model proposes changes to the records around a text: a confirmed or hand-drawn link is removed or changed only by the person, only the person confirms, a model may flag a section for review but never clear the flag, and a reference to a record that does not exist is reported and never silently deleted. Each returns a new value or a refusal with a reason. |
 | [`parts.record_store`](#partsrecord_store) | code / wiring | Record stores for batch judgement: in memory, or over a memory adapter. |
+| [`parts.recurrence`](#partsrecurrence) | code / step | When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day. |
 | [`parts.reminder_tools`](#partsreminder_tools) | code / helper | The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store. |
 | [`parts.reply_audit`](#partsreply_audit) | code / step | Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it. |
 | [`parts.reply_audit_stage`](#partsreply_audit_stage) | code / step | The reply-audit-and-retry step of a turn, over ports. It audits the delivered reply, appends the audit notice to the result, and when the finding earns it runs one automatic correction turn under a bounded retry budget: a first reply may be corrected for any finding, the reply to a correction only when it is itself an announcement or a non-answer, nothing once the budget is used. A model that wrote a forged action record into a turn that recorded no action counts as claiming unrecorded work. The flagged turn and its audit are billed before the retry runs. A correction that throws or comes back unfinished never replaces the delivered reply: the notice is added and the flagged reply stands. It answers retried, kept or continue. |
@@ -5605,6 +5606,33 @@ const r = await judgeBatch(threads, {
 - **Also:** `estimateBatch`, `readBatchEntries`, `memoryRecordStore`, and `judgedRecords(items, spec, store)`, the items whose record is on their current basis, with the record: what a later step (a move plan, a report) may act on, never an answer about an item as it was. What to do with them (a predicate, a destination) is the app's own two lines.
 - **`ask`** is a `TextModel`: the run's `signal` arrives as `options.signal`.
 - **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
+
+## parts.recurrence
+
+When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day.
+
+- **Import:** `@buildaharness/runtime`: `dueRun`, `nextOccurrence`, `recurrenceProblem`
+- **Types:** `RecurrenceRule`, `RecurrenceProblem`, `MissedPolicy`, `DueRunInput`, `DueRun`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. recurrenceProblem names a bad rule; the other two expect a rule that passes it and may throw or answer wrongly for one that does not.
+- **Limits:** It computes; keeping `since`, waking up, running and locking stay with the caller. Zones are those the platform's Intl knows. No cron expressions and no holiday calendars.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `recurrenceProblem` | Why a rule cannot be used, or nothing. | rule: any | string |
+| `nextOccurrence` | The first time (epoch milliseconds) strictly after `after`, or null; every N hours counts from `anchor`. | rule: any, after: number, anchor?: number | none |
+| `dueRun` | Whether to run now; keep `through` and pass it as `since` next time. | rule: any, input: object | action: "run" \| "miss" \| "wait", at?: number, through: number, next?: any |
+
+### Usage note
+
+`recurrence.ts`: when something that repeats is due (not `schedule.ts`, which lays out a project timeline). A rule is by hand, once, every N hours, or daily / weekdays / weekly / monthly at a time in an IANA zone. Times are epoch milliseconds and the clock is a parameter.
+
+- `recurrenceProblem(rule)`: why a rule cannot be used, or nothing. Check before using a stored or typed rule.
+- `nextOccurrence(rule, after, anchor?)`: the first time after `after`; `every N hours` counts from `anchor`.
+- `dueRun(rule, { since, now, missed?, graceMs? })`: `run`, `miss` or `wait`, the time concerned, `through` (store it and pass it as `since` next time) and `next`. However long the gap, at most one run. When a rule is switched on or edited, set `since` to that moment, so an earlier time today is not treated as missed.
+
+A time the clock jumps over runs at the next minute that exists; a time that happens twice runs at the first only. A monthly day past the end of a month means its last day. After a change of zone, the new zone's wall clock applies, so a day already run in the old zone can run again. The app words the rule and keeps `since`.
 
 ## parts.reminder_tools
 

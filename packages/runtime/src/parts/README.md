@@ -1938,3 +1938,13 @@ The app draws, handles the pointer and words the dates.
 
 - `graphLayout(engine, { items, links, closed?, sizes? })`: boxes in reading order (a frame before its children), one arrow per pair of shown boxes carrying the links it stands for, and the size of the picture. A closed parent is one box.
 - `graphBoxAt(boxes, x, y)`: the innermost box at a point.
+
+## Recurrence
+
+`recurrence.ts`: when something that repeats is due (not `schedule.ts`, which lays out a project timeline). A rule is by hand, once, every N hours, or daily / weekdays / weekly / monthly at a time in an IANA zone. Times are epoch milliseconds and the clock is a parameter.
+
+- `recurrenceProblem(rule)`: why a rule cannot be used, or nothing. Check before using a stored or typed rule.
+- `nextOccurrence(rule, after, anchor?)`: the first time after `after`; `every N hours` counts from `anchor`.
+- `dueRun(rule, { since, now, missed?, graceMs? })`: `run`, `miss` or `wait`, the time concerned, `through` (store it and pass it as `since` next time) and `next`. However long the gap, at most one run. When a rule is switched on or edited, set `since` to that moment, so an earlier time today is not treated as missed.
+
+A time the clock jumps over runs at the next minute that exists; a time that happens twice runs at the first only. A monthly day past the end of a month means its last day. After a change of zone, the new zone's wall clock applies, so a day already run in the old zone can run again. The app words the rule and keeps `since`.

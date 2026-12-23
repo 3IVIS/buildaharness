@@ -8,6 +8,23 @@ const records = list(jobRecord)
 
 export const runningParts = [
   part({
+    id: 'parts.recurrence',
+    description: 'When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['dueRun', 'nextOccurrence', 'recurrenceProblem'], types: ['RecurrenceRule', 'RecurrenceProblem', 'MissedPolicy', 'DueRunInput', 'DueRun'] },
+    operations: [
+      { export: 'recurrenceProblem', description: 'Why a rule cannot be used, or nothing.', input: obj({ rule: anything }, ['rule']), code: [], output: str },
+      { export: 'nextOccurrence', description: 'The first time (epoch milliseconds) strictly after `after`, or null; every N hours counts from `anchor`.', input: obj({ rule: anything, after: num, anchor: num }, ['rule', 'after']), code: [], output: anything },
+      { export: 'dueRun', description: 'Whether to run now; keep `through` and pass it as `since` next time.', input: obj({ rule: anything, input: obj({ since: num, now: num, missed: oneOf('run_once', 'skip'), graceMs: num }, ['since', 'now']) }, ['rule', 'input']), code: [], output: obj({ action: oneOf('run', 'miss', 'wait'), at: num, through: num, next: anything }, ['action', 'through']), returns: 'DueRun' },
+    ],
+    effects: effects('none', []),
+    approval: 'none',
+    failure: never('recurrenceProblem names a bad rule; the other two expect a rule that passes it and may throw or answer wrongly for one that does not.'),
+    limits: 'It computes; keeping `since`, waking up, running and locking stay with the caller. Zones are those the platform\'s Intl knows. No cron expressions and no holiday calendars.',
+    docs: note('Recurrence'),
+  }),
+  part({
     id: 'parts.job',
     description: 'Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended.',
     kind: 'code',

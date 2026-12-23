@@ -37563,6 +37563,159 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.recurrence",
+      "description": "When something that repeats is due: a rule (by hand, once, every N hours, or daily, weekdays, weekly or monthly at a time in an IANA zone), the time dealt with and the current time give run, miss or wait, and the next time. At most one run however long the gap; a local time the clock jumps over runs at the next minute that exists, a repeated one once, and a monthly day past the end of a month on its last day.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "dueRun",
+          "nextOccurrence",
+          "recurrenceProblem"
+        ],
+        "types": [
+          "RecurrenceRule",
+          "RecurrenceProblem",
+          "MissedPolicy",
+          "DueRunInput",
+          "DueRun"
+        ]
+      },
+      "operations": [
+        {
+          "export": "recurrenceProblem",
+          "description": "Why a rule cannot be used, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rule": {}
+            },
+            "required": [
+              "rule"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "nextOccurrence",
+          "description": "The first time (epoch milliseconds) strictly after `after`, or null; every N hours counts from `anchor`.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rule": {},
+              "after": {
+                "type": "number"
+              },
+              "anchor": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "rule",
+              "after"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "dueRun",
+          "description": "Whether to run now; keep `through` and pass it as `since` next time.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rule": {},
+              "input": {
+                "type": "object",
+                "properties": {
+                  "since": {
+                    "type": "number"
+                  },
+                  "now": {
+                    "type": "number"
+                  },
+                  "missed": {
+                    "type": "string",
+                    "enum": [
+                      "run_once",
+                      "skip"
+                    ]
+                  },
+                  "graceMs": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "since",
+                  "now"
+                ]
+              }
+            },
+            "required": [
+              "rule",
+              "input"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "run",
+                  "miss",
+                  "wait"
+                ]
+              },
+              "at": {
+                "type": "number"
+              },
+              "through": {
+                "type": "number"
+              },
+              "next": {}
+            },
+            "required": [
+              "action",
+              "through"
+            ]
+          },
+          "returns": "DueRun"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "recurrenceProblem names a bad rule; the other two expect a rule that passes it and may throw or answer wrongly for one that does not.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It computes; keeping `since`, waking up, running and locking stay with the caller. Zones are those the platform's Intl knows. No cron expressions and no holiday calendars.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Recurrence"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "store",
