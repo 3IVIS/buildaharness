@@ -11949,6 +11949,89 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "memory",
+          "type": "MemoryAdapter",
+          "description": "Where the list is kept.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "one record holding the list, in the memory store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.conversation_list",
+      "description": "The saved conversations of a chat app (id, title, when made and last used), kept in the memory store beside the transcripts: add or mark one used (titled from its first message), rename, remove, list newest first, and group by Today, Yesterday and Earlier.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createConversationList",
+          "conversationTitle",
+          "groupConversationsByDay",
+          "CONVERSATION_LIST_KEY",
+          "CONVERSATION_TITLE_MAX",
+          "UNTITLED_CONVERSATION"
+        ],
+        "types": [
+          "Conversation",
+          "ConversationGroup",
+          "ConversationList"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createConversationList",
+          "description": "The list over one memory store.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "memory",
+              "description": "The store.",
+              "required": true,
+              "type": "MemoryAdapter"
+            },
+            {
+              "name": "now",
+              "description": "The clock.",
+              "required": false
+            }
+          ],
+          "returns": "ConversationList"
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A store that cannot be read or written throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Holds no messages: deleting what a conversation said is the app's (the session store).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Conversation list"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -13360,13 +13443,14 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.error_classes",
-      "description": "What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.",
+      "description": "What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 429 means busy or rate limited; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.",
       "kind": "code",
       "role": "helper",
       "implementation": {
         "import": "@buildaharness/runtime",
         "exports": [
           "createErrorClassifier",
+          "needsConnection",
           "MAX_FALLBACK_DETAIL_CHARS"
         ],
         "types": [
@@ -32955,7 +33039,8 @@
         "exports": [
           "createModelClient",
           "createModelServices",
-          "NO_KEY_MESSAGE"
+          "NO_KEY_MESSAGE",
+          "LOCAL_SERVER_DEFAULT_URL"
         ],
         "types": [
           "ModelBackend",
@@ -32979,7 +33064,8 @@
                   "anthropic",
                   "openai",
                   "openrouter",
-                  "deepseek"
+                  "deepseek",
+                  "local"
                 ]
               },
               "apiKey": {
@@ -32989,6 +33075,9 @@
                 "type": "string"
               },
               "authToken": {
+                "type": "string"
+              },
+              "localUrl": {
                 "type": "string"
               }
             },
@@ -38925,7 +39014,9 @@
           "CREATE_REMINDER_TOOL",
           "LIST_REMINDERS_TOOL",
           "REMINDER_TOOLS",
-          "executeReminderToolWith"
+          "executeReminderToolWith",
+          "reminderToolsWithClock",
+          "localDateTime"
         ]
       },
       "operations": [
@@ -38954,6 +39045,11 @@
               "description": "The reminder store.",
               "required": true,
               "type": "ReminderStore"
+            },
+            {
+              "name": "clock",
+              "description": "The time now, for an app that shows due reminders; a due time is then kept.",
+              "required": false
             }
           ],
           "output": {
@@ -38969,7 +39065,7 @@
           "Error"
         ]
       },
-      "limits": "Stores the raw text only: there is no due-date parsing.",
+      "limits": "Without a clock only the text is stored. With one, the model gives the due time as a local date and time; showing due reminders is the app's.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Reminder tools"

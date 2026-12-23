@@ -98,3 +98,17 @@ export function unhandledCommandNote(message: string): string | undefined {
   }
   return `${row.name} did not run: check what follows it (${row.usage}). Nothing was sent.`
 }
+
+/**
+ * The commands an app's message box can offer while a slash word is being typed: the ones both surfaces run, one per first word, whose name
+ * starts with what is typed. Empty once a space follows (the arguments are the person's) and for an ordinary message.
+ */
+export function appCommandSuggestions(typed: string): { name: string; description: string }[] {
+  if (!/^\/[a-z-]*$/i.test(typed)) return []
+  const start = typed.toLowerCase()
+  // The ones about the last answer come first: they are what a person most often wants.
+  const rank = (name: string): number => ['/why', '/sources', '/steps', '/layers', '/plan'].indexOf(name) >>> 0
+  return COMMAND_REGISTRY.filter((c) => c.surfaces !== 'cli-only' && c.name === commandKey(c.name) && c.name.startsWith(start))
+    .sort((a, b) => rank(a.name) - rank(b.name))
+    .map((c) => ({ name: c.name, description: c.description }))
+}

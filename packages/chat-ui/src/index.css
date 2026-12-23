@@ -566,6 +566,17 @@ body {
   font-weight: 700;
 }
 
+.bubble__connect {
+  margin: 8px 8px 0 0;
+  border: 1px solid var(--accent, var(--red));
+  background: var(--accent, var(--red));
+  color: #fff;
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 .bubble__retry {
   margin-top: 8px;
   border: 1px solid var(--red);
@@ -1846,3 +1857,109 @@ body {
 .settings__danger + .settings__hint {
   margin-top: 8px;
 }
+
+.app__commands {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 4px;
+  max-height: 40dvh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.app__commands button {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.app__commands [aria-selected='true'] button,
+.app__commands button:hover {
+  background: var(--tint-2, rgba(128, 128, 128, 0.15));
+}
+
+.app__commands code {
+  flex: none;
+}
+
+/* Chat inside the shared frame: the conversation fills the main pane, and only the messages scroll. */
+.app--framed {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  max-width: none;
+}
+
+.write--shell:has(.app--framed) .write__pane--text { padding: 0; }
+
+@media (max-width: 639px) {
+  .write--shell:has(.app--framed) { height: 100dvh; min-height: 0; }
+  .write__main:has(.app--framed) { display: flex; flex-direction: column; min-height: 0; padding: 0 0 calc(64px + env(safe-area-inset-bottom)); }
+  .write__main:has(.app--framed) .write__pane.is-shown { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .write__main:has(.app--framed) .write__panel-pane.is-shown { display: block; overflow: auto; padding: 12px; }
+}
+
+.app__chat-title {
+  margin: 0;
+  padding: 10px max(20px, calc((100% - 760px) / 2)) 0;
+  font-size: 15px;
+}
+
+.app__composer-bar {
+  padding: 4px max(20px, calc((100% - 760px) / 2)) 0;
+  font-size: 12px;
+}
+
+.chat-list__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.chat-list__new { width: 100%; }
+.chat-list__day { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.chat-list ul { list-style: none; margin: 0; padding: 0; }
+.chat-list li { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+.chat-list li.is-current { background: var(--tint-2, rgba(128, 128, 128, 0.15)); }
+.write .chat-list .chat-list__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; border: 0; }
+.write .chat-list .chat-list__delete { flex: none; background: none; border: 0; opacity: 0.5; }
+.write .chat-list li:hover .chat-list__delete, .write .chat-list li:focus-within .chat-list__delete { opacity: 1; }
+
+/* The actions of a message, together at its top right. */
+.bubble__actions { position: absolute; top: 6px; right: 8px; display: flex; gap: 4px; }
+.bubble__actions .bubble__copy { position: static; }
+.bubble__action {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0;
+}
+.bubble:hover .bubble__action, .bubble__action:focus-visible { opacity: 1; }
+.bubble__action:hover { color: var(--text); border-color: var(--accent); }
+.bubble--user .bubble__action { background: transparent; border-color: var(--on-accent-border); color: var(--on-accent-dim); }
+.bubble--user .bubble__action:hover { color: var(--on-accent); border-color: var(--on-accent); }
+/* Where there is no hover (a phone), the actions are always there. */
+@media (hover: none) {
+  .bubble__actions .bubble__copy, .bubble__action { opacity: 1; }
+  .bubble:has(.bubble__actions) .bubble__role { min-height: 22px; padding-right: 110px; }
+}
+.app__editing { padding: 4px max(20px, calc((100% - 760px) / 2)); font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); }
+
+.app__composer .app__attach { flex: none; background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 9px 10px; display: inline-flex; }
+.app__files { list-style: none; margin: 0; padding: 4px max(20px, calc((100% - 760px) / 2)) 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.app__files li { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; overflow-wrap: anywhere; }
+.write .app__files button { background: none; border: 0; min-width: 24px; min-height: 24px; }
+.bubble .app__files { padding: 6px 0 0; }
+
+.app__reminders { margin: 8px max(12px, calc((100% - 760px) / 2)) 0; display: flex; flex-direction: column; gap: 6px; }
+.app__reminder { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 14px; }
+.app__reminder span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.app__reminder.is-due { border-color: var(--amber); }

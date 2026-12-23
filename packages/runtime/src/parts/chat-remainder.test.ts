@@ -48,8 +48,8 @@ describe('error classes', () => {
     expect(classify(Object.assign(new Error('x'), { code: 'ENOENT', syscall: 'open' })).message).toMatch(/^Something went wrong/)
   })
   it('words a bad key for a direct backend and a bad token for the proxy', () => {
-    expect(classify(flow(401), 'anthropic')).toEqual({ message: 'The anthropic API rejected the request — check your apiKey.', retryable: false })
-    expect(classify(flow(403), 'proxy')).toEqual({ message: 'rej', retryable: false })
+    expect(classify(flow(401), 'anthropic')).toEqual({ message: 'The anthropic API rejected the request — check your apiKey.', retryable: true })
+    expect(classify(flow(403), 'proxy')).toEqual({ message: 'rej', retryable: true })
     expect(classify(flow(503))).toEqual({ message: 'unav', retryable: true })
     expect(classify(flow(400))).toEqual({ message: 'err', retryable: true })
   })

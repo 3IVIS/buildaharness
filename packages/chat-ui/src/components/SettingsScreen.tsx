@@ -17,7 +17,7 @@ import {
   type MemorySummary,
   type DoctorCheck,
 } from '@buildaharness/aielia'
-import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, positiveIntegerOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
+import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, positiveIntegerOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, LOCAL_SERVER_DEFAULT_URL, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
 
 const LAYER_GROUPS: readonly [LayerGroup, string][] = [
@@ -229,7 +229,11 @@ export function SettingsScreen({
               aria-label="LLM backend"
               value={form.llmBackend}
               disabled={disabled || pinned('llmBackend')}
-              onChange={(e) => set('llmBackend', e.target.value as AssistantConfig['llmBackend'])}
+              onChange={(e) => {
+                // A model name of your own server means nothing to a provider.
+                if (form.llmBackend === 'local' && !pinned('model')) set('model', undefined)
+                set('llmBackend', e.target.value as AssistantConfig['llmBackend'])
+              }}
             >
               <option value="proxy">{BACKEND_LABEL.proxy}</option>
               {/* claude-cli is never a pickable choice (browser or desktop) — it's selected only via ASSISTANT_LLM_BACKEND. Shown, pinned, so the select isn't blank when the env var set it. */}
@@ -238,8 +242,15 @@ export function SettingsScreen({
               <option value="openai">{BACKEND_LABEL.openai}</option>
               <option value="openrouter">{BACKEND_LABEL.openrouter}</option>
               <option value="deepseek">{BACKEND_LABEL.deepseek}</option>
+              <option value="local">{BACKEND_LABEL.local}</option>
             </select>
           </FieldRow>
+
+          {form.llmBackend === 'local' && (
+            <FieldRow hint="The address of an OpenAI-compatible server, such as Ollama or LM Studio, ending in /v1. No key is sent. Put the model's name below. In a browser the server must allow this page (for Ollama, set OLLAMA_ORIGINS)." label="Server address" pinnedBy={pinned('localUrl') ? ENV_VAR_FOR_CONFIG_KEY.localUrl : undefined}>
+              <input aria-label="Server address" value={form.localUrl ?? ''} placeholder={LOCAL_SERVER_DEFAULT_URL} disabled={disabled || pinned('localUrl')} onChange={(e) => set('localUrl', e.target.value || undefined)} />
+            </FieldRow>
+          )}
 
           {form.llmBackend === 'proxy' && (
             <>

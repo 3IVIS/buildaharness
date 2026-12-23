@@ -35,6 +35,10 @@ export interface AppShellProps {
   chatLabel?: string
   /** The side tabs that keep a button in the phone's bar; the others are then listed under "More". Left out, all have a button. */
   phoneBar?: readonly string[]
+  /** A side tab's panel was just opened from the rail, so the host can load what it shows. */
+  onTab?: (tabId: string) => void
+  /** A job is running: the app switcher waits. For a host without the chat column, which otherwise says so. */
+  busy?: boolean
   /** A tab to go to, such as from a list to the thing it points at; a new object asks again. */
   goTo?: { tab: string }
   children: React.ReactNode
@@ -104,6 +108,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
     const next = pickSideTab({ tab: current, open: panelOpen }, tabOf(id), { wide: wide(), fixed: FIXED_TABS })
     setTab(next.tab)
     setPanelOpen(next.open)
+    if (next.open && !FIXED_TABS.includes(next.tab)) p.onTab?.(next.tab)
   }
 
   return (
@@ -112,7 +117,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
         <header className="write__bar">
           <h1 className="write__title">
             <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}
-            {p.appSwitch ? <AppSwitcher current={p.app} onSelect={p.appSwitch} apps={availableApps(p.app)} disabled={p.chat?.busy} /> : APP_LABEL[p.app]}
+            {p.appSwitch ? <AppSwitcher current={p.app} onSelect={p.appSwitch} apps={availableApps(p.app)} disabled={p.chat?.busy ?? p.busy} /> : APP_LABEL[p.app]}
           </h1>
           {p.actions && <div className="write__actions">{p.actions}</div>}
         </header>

@@ -10,6 +10,7 @@ export async function executeReminderTool(
   store: ReminderStore,
   toolName: string,
   input: Record<string, unknown>,
+  clock?: () => Date,
 ): Promise<string> {
-  return executeReminderToolWith(store, toolName, input)
+  return executeReminderToolWith(store, toolName, input, clock)
 }

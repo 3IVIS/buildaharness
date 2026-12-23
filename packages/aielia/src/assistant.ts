@@ -16,7 +16,7 @@ import { joinContextSources, type TurnContextSource,
   InMemoryAdapter,
   IndexedDBAdapter,
   DexieExperienceStore,
-  InMemoryReminderStore,
+  InMemoryReminderStore, createConversationList, type Conversation, type ConversationList,
   type MemoryAdapter,
   type ILLMClient,
   type ChatMessage,
@@ -391,6 +391,12 @@ export interface PersonalAssistantOptions {
   toolAllowList?: readonly string[]
   /** Stores reminders detected from "remind me"/"set a reminder"-shaped requests — defaults to an in-process store. See ReminderStore's `dueAt` doc: v1 stores raw text only, no time parsing, so `listDue()` won't return these yet. */
   reminderStore?: ReminderStore
+  /** Offer the reminder tools even when no other tool is configured (without the tool loop the model cannot set a reminder). */
+  offerReminderTools?: boolean
+  /** For a surface that shows due reminders: `create_reminder` then takes the time, read by the model from what was said. */
+  reminderClock?: () => Date
+  /** The key spending is counted under, whatever the conversation: an app with many conversations sets it, so a new one does not reset the ceiling. */
+  spendScope?: string
   /** Advisor-adopted instruction fragments, already loaded once at session start (see instruction-fragments.ts). Absent or empty: every prompt is unchanged. */
   instructionFragments?: InstructionFragments
   /** Validated reusable procedures (see procedure-library.ts). Absent or empty: planning prompts are unchanged. */
@@ -532,6 +538,7 @@ export class PersonalAssistant {
   private readonly turnContext: TurnContextSource
   /** Whenever any of fileTools/webTools/shellTools is configured, `turn()` routes through AgentLoop instead of a single plain chat call — computed once here since it never changes for the lifetime of an instance. */
   private readonly toolLoopWillRun: boolean
+  private readonly conversations: ConversationList
   private readonly instructionFragments: InstructionFragments | undefined
   private readonly procedureLibrary: ProcedureEntry[] | undefined
   /** R3 of the internal plan — mirrors the same flag HarnessBridge was given at construction, kept here too so runTurn can decide whether to defer the tool loop into a harness-driven proposer instead of precomputing draftReply. See PersonalAssistantOptions.oneLoopMode's doc comment. */
@@ -634,7 +641,7 @@ export class PersonalAssistant {
     this.dangerouslySkipPermissions = options.dangerouslySkipPermissions ?? false
     this.turnContext = joinContextSources([options.writerChat && writerContextSource(options.writerChat), options.appContext])
     const spendCap = options.spendCap
-    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools)
+    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools || options.offerReminderTools)
     this.oneLoopMode = options.oneLoopMode ?? DEFAULT_ONE_LOOP_MODE
     this.batchListReader = options.batchListReader
     this.askMode = options.askMode ?? DEFAULT_ASK_MODE
@@ -652,7 +659,8 @@ export class PersonalAssistant {
     // M5: registered here (not per host) so every host and every /config-set rebuild gets it; the consolidator itself is gated by AUDIT_MEMORY_CONSOLIDATION + /memory off.
     this.memoryService.registerConsolidator(async ({ sessionId }) => this.runRegisteredConsolidation(sessionId))
     this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, (sid) => this.session.getTranscript(sid))
-    this.session = new AssistantSession(this.memory, checkpointStore, spendCap, model, fileTools, shellTools, actionTools)
+    this.conversations = createConversationList(this.memory)
+    this.session = new AssistantSession(this.memory, checkpointStore, spendCap, model, fileTools, shellTools, actionTools, options.spendScope)
     this.agentLoop = new AgentLoop(
       this.memory,
       this.llmClient,
@@ -666,6 +674,7 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    this.agentLoop.reminderClock = options.reminderClock
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
     this.agentLoop.toolAllowList = options.toolAllowList
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)
@@ -935,6 +944,33 @@ export class PersonalAssistant {
   /** The session's conversation transcript, oldest first — same array `turn()` reads/appends to. Used by `/export`. */
   async getTranscript(sessionId: string): Promise<ChatMessage[]> {
     return this.session.getTranscript(sessionId)
+  }
+
+  /** The saved conversations, newest first (the shared `conversation_list` part, in the same store as the transcripts). */
+  listConversations(): Promise<Conversation[]> {
+    return this.conversations.list()
+  }
+
+  /** Notes that a conversation was used: a surface calls it after a turn. One with no message of the person's (all undone) leaves the list. */
+  async noteConversation(sessionId: string): Promise<void> {
+    const first = (await this.session.getTranscript(sessionId)).find((m) => m.role === 'user')
+    if (first) await this.conversations.touch(sessionId, first.content)
+    else await this.conversations.remove(sessionId)
+  }
+
+  /** Adds a conversation that has messages but is not listed yet (one kept by an earlier version); a listed one is left as it is. */
+  async adoptConversation(sessionId: string): Promise<void> {
+    if (!(await this.conversations.list()).some((c) => c.id === sessionId)) await this.noteConversation(sessionId)
+  }
+
+  renameConversation(sessionId: string, title: string): Promise<void> {
+    return this.conversations.rename(sessionId, title)
+  }
+
+  /** Deletes one conversation and its search entries, and takes it off the list. What was learned about the person is kept. */
+  async deleteConversation(sessionId: string): Promise<void> {
+    await this.conversations.remove(sessionId)
+    await this.clearSession(sessionId)
   }
 
   /**

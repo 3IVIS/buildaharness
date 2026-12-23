@@ -29,7 +29,7 @@ export type EnvSurface = SharedEnvSurface
 export type EnvKeySpec = SharedEnvKeySpec<AssistantConfig>
 
 /** An unrecognised value (a typo included) falls back to 'proxy', never to some other valid-looking backend. */
-export const normalizeLlmBackend: (raw: string) => NonNullable<AssistantConfig['llmBackend']> = choiceOrDefault(['claude-cli', 'anthropic', 'openai', 'openrouter', 'deepseek', 'proxy'] as const, 'proxy')
+export const normalizeLlmBackend: (raw: string) => NonNullable<AssistantConfig['llmBackend']> = choiceOrDefault(['claude-cli', 'anthropic', 'openai', 'openrouter', 'deepseek', 'proxy', 'local'] as const, 'proxy')
 
 /** Comma-separated hostname list, trimmed, empties dropped (shellNetworkAllowlist). */
 export const parseShellNetworkAllowlist: (raw: string) => string[] = parseSettingList
@@ -59,6 +59,7 @@ void KEYS_MATCH
 const HOOKS: Record<string, Pick<SettingDef, 'fromEnv' | 'format' | 'help'>> = {
   llmBackend: { fromEnv: normalizeLlmBackend },
   proxyUrl: { format: (value) => redactUrlCredentials(String(value)) },
+  localUrl: { format: (value) => redactUrlCredentials(String(value)) },
   // 'string', not 'enum': `/config set webBackend` has never checked the word; only the build variable does.
   webBackend: {
     fromEnv: (raw, { name, warn }) => {

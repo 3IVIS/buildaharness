@@ -83,6 +83,8 @@ export class AssistantSession {
     private readonly fileTools: FileToolsContext | undefined,
     private readonly shellTools: ShellToolsContext | undefined,
     private readonly actionTools: ActionToolsContext | undefined,
+    /** Spending is counted under this key instead of the conversation's when set. */
+    private readonly spendScope?: string,
   ) {
     this.store = new SessionStore({
       memory,
@@ -182,7 +184,7 @@ export class AssistantSession {
 
   /** Persisted alongside transcript/facts/plan (this.memory) — survives a process restart, so the ceiling is genuinely cross-session, not just cross-turn within one process lifetime. */
   getSpendState(sessionId: string): Promise<SpendState> {
-    return this.store.getSpendState(sessionId)
+    return this.store.getSpendState(this.spendScope ?? sessionId)
   }
 
   /**
@@ -192,7 +194,7 @@ export class AssistantSession {
    * resumption of a turn that already passed this check when it first started.
    */
   checkSpendCapForTurn(sessionId: string): Promise<{ allowed: boolean; reason?: string }> {
-    return this.store.checkSpendForTurn(sessionId)
+    return this.store.checkSpendForTurn(this.spendScope ?? sessionId)
   }
 
   /**
@@ -202,7 +204,7 @@ export class AssistantSession {
    * later write used to drop the other's cost.
    */
   recordSpend(sessionId: string, usage: TokenUsage | undefined): Promise<void> {
-    return this.store.recordSpend(sessionId, usage)
+    return this.store.recordSpend(this.spendScope ?? sessionId, usage)
   }
 
   /** Read-only — null means plan mode has never been entered (or was already exited/cancelled) for this session (or this `threadId`, once Phase 5's per-thread rescoping applies). */

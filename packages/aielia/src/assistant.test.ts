@@ -2254,6 +2254,20 @@ describe('PersonalAssistant web + reminder tools', () => {
     expect(llm.calls).toBe(2)
   })
 
+  it('with offerReminderTools and no other tool, the model can still set a reminder', async () => {
+    const llm = scriptedResponses([
+      { content: '', toolCalls: [{ id: 'toolu_1', name: 'create_reminder', input: { text: 'call the dentist on Friday' } }] },
+      { content: 'Done, I set that reminder.' },
+    ])
+    const reminderStore = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-no-other-tool' }))
+    const assistant = new PersonalAssistant({ llmClient: llm, reminderStore, offerReminderTools: true })
+
+    const result = await assistant.turn('Remind me to call the dentist on Friday')
+
+    expect(result.status).toBe('ok')
+    expect((await reminderStore.list()).map((r) => r.rawText)).toEqual(['call the dentist on Friday'])
+  })
+
   it('the model can create a reminder via the create_reminder tool once any tool loop is active', async () => {
     const llm = scriptedResponses([
       { content: '', toolCalls: [{ id: 'toolu_1', name: 'create_reminder', input: { text: 'water the plants' } }] },

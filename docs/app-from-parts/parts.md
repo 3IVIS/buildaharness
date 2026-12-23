@@ -69,12 +69,13 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.comment_ops`](#partscomment_ops) | code / wiring | The comments, decisions and corrections a person states in chat, per text: a comment is found by id or by the person's label (the latest wins); a decision ends the conflicts its comment was in on both sides; a conflict is always mutual; an op that cannot be applied is reported, never dropped. The merge keeps a change made to the same text in between. |
 | [`parts.connection_sharing`](#partsconnection_sharing) | code / wiring | Two screens of one app served from the same origin (a chat and a writer) keep their model connections apart. This copies a connection from one to the other once, so a person who set up one is not asked again: the chat page's settings (provider, key or model proxy with its token, page-reading proxy, search key, repository token) into the other screen's own connection, and back. A page that already has its own connection is never touched; a copy is made once (a marker records it, also when the other screen was cleared on purpose). The storage is a key-value port that may throw; nothing here throws into the caller. |
 | [`parts.consent_gate`](#partsconsent_gate) | code / wiring | A gate that shows a notice until the user has accepted this version of it, records the accepted version through a store, and asks again for a new version. A session that cannot be asked (piped input, a browser tab) is never shown it. |
+| [`parts.conversation_list`](#partsconversation_list) | code / helper | The saved conversations of a chat app (id, title, when made and last used), kept in the memory store beside the transcripts: add or mark one used (titled from its first message), rename, remove, list newest first, and group by Today, Yesterday and Earlier. |
 | [`parts.design_menus`](#partsdesign_menus) | code / wiring | Menus of adjustments a person can ask for in a chat: categories holding aspects with options, offered as "Aspect: option" suggestions, a typed suggestion keeping its aspect (or its aspect with a value of the person's own) and any other words taken as the request, each turned into an ordinary chat message. The menu data and the wording of the message are the app's. |
 | [`parts.doctor`](#partsdoctor) | code / wiring | The doctor: a list of checks run in order over ports, each giving pass, warn or fail with a label and a reason, and the plain-text report. Ready checks: an HTTP health endpoint, a command that must run, a folder that must exist, a folder that must be writable. A check that throws becomes a failure. |
 | [`parts.document_export`](#partsdocument_export) | code / helper | A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it. |
 | [`parts.documents`](#partsdocuments) | code / step | The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read. |
 | [`parts.env_flags`](#partsenv_flags) | code / helper | Reads an on/off setting from an environment variable the way every AUDIT_* switch does: on unless switched off (0, false, off, no, disabled), or off unless switched on (1, true, on, yes, enabled). A typo keeps the default. |
-| [`parts.error_classes`](#partserror_classes) | code / helper | What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters. |
+| [`parts.error_classes`](#partserror_classes) | code / helper | What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 429 means busy or rate limited; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters. |
 | [`parts.execution_mode`](#partsexecution_mode) | code / wiring | The mode a turn runs at, named and decided from four facts: a plan cancel handled in place (PLAN), a batch research list (RESEARCH), an approval gate (CONSEQUENTIAL), a trivial turn (FAST), anything else (TOOL), in that order. Each mode has a one-line statement of what it guarantees. A tracing form also reports the mode. |
 | [`parts.fact_memory`](#partsfact_memory) | code / helper | The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. Also here: the repository over a key-value store with the transaction that lands several lists at once and the one-writer-at-a-time lock, the transition events (built from the audit entries, scrubbed when a fact is forgotten, replayed to check the log), the undo of one audit entry and the application of one accepted proposal as pure list changes, and the structural reading of a fact (tier it lands in, reliability, status label, migration of an old record). The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off). |
 | [`parts.fact_memory_facade`](#partsfact_memory_facade) | code / wiring | The public face of a fact-memory service: the methods an app's memory class would repeat as one-liners over the shared service, the event and audit wiring and the session-edge digests (record facts, stage reviewer operations, load, forget, undo, consolidate and its proposals, the archive, confirm and reject pending entries singly or by category, the status, the event and audit readers and the digest calls). An app extends it with its own types and binds the three parts once. It also gives the read-only snapshots: the archive list, the memory summary (experience lists cut to a preview limit, newest first) and the full export (uncut, with digests, archive, audit log without forgotten pre-images and the governance state), over snapshot ports the app supplies. |
@@ -1046,6 +1047,10 @@ Dates written as an iCalendar (.ics) file of all-day events, with escaped text, 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `writeCalendar` | The text of a calendar file for the dates given. | dates: array<object>, product: string, at: string | string |
+
+### Usage note
+
+`writeCalendar(dates, { product, at })` (`ics.ts`) writes dates as an iCalendar (.ics) file of all-day events (RFC 5545): text escaped, lines folded at 75 bytes, and the id of each date kept as its `UID`, so a second import can update instead of doubling. An entry without a real date is left out. No times, time zones, repeats or alarms, and nothing is read back.
 
 ## parts.call_support
 
@@ -2131,6 +2136,26 @@ await runConsentGate({ store, version: TERMS_VERSION, canAsk: isInteractive, sho
 - **Effects:** one `write(version, acceptedAt)` after `show` resolves.
 - **Failure:** a store that cannot be read counts as not accepted; one that cannot be written is ignored (the gate returns next start). A session that cannot be asked is never shown the notice.
 
+## parts.conversation_list
+
+The saved conversations of a chat app (id, title, when made and last used), kept in the memory store beside the transcripts: add or mark one used (titled from its first message), rename, remove, list newest first, and group by Today, Yesterday and Earlier.
+
+- **Import:** `@buildaharness/runtime`: `createConversationList`, `conversationTitle`, `groupConversationsByDay`, `CONVERSATION_LIST_KEY`, `CONVERSATION_TITLE_MAX`, `UNTITLED_CONVERSATION`
+- **Types:** `Conversation`, `ConversationGroup`, `ConversationList`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: one record holding the list, in the memory store
+- **Ports it needs:** `memory` (MemoryAdapter, required): Where the list is kept.
+- **Failure:** closed. A store that cannot be read or written throws. Throws: `Error`.
+- **Limits:** Holds no messages: deleting what a conversation said is the app's (the session store).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createConversationList` | The list over one memory store. |  | ConversationList |
+
+### Usage note
+
+`createConversationList(memory)` is the list of a chat app's saved conversations (id, title, when made and last used) in the app's memory store, beside the transcripts that `session_store` keeps by id: `touch(id, firstMessage)` adds one (titled from the message, `conversationTitle`) or marks it used, `rename` and `remove` change it, `list` is newest first, and `groupConversationsByDay` splits it into Today, Yesterday and Earlier. It holds no messages; deleting a conversation's content is the app's (`clearTranscript`).
+
 ## parts.design_menus
 
 Menus of adjustments a person can ask for in a chat: categories holding aspects with options, offered as "Aspect: option" suggestions, a typed suggestion keeping its aspect (or its aspect with a value of the person's own) and any other words taken as the request, each turned into an ordinary chat message. The menu data and the wording of the message are the app's.
@@ -2276,9 +2301,9 @@ Reads an on/off setting from an environment variable the way every AUDIT_* switc
 
 ## parts.error_classes
 
-What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.
+What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 429 means busy or rate limited; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.
 
-- **Import:** `@buildaharness/runtime`: `createErrorClassifier`, `MAX_FALLBACK_DETAIL_CHARS`
+- **Import:** `@buildaharness/runtime`: `createErrorClassifier`, `needsConnection`, `MAX_FALLBACK_DETAIL_CHARS`
 - **Types:** `ErrorClassification`, `ErrorClassifier`, `ErrorClassifierOptions`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Never throws: anything unrecognised is the retryable fallback.
@@ -4924,7 +4949,7 @@ The readers of a mode-valued switch from one `mode` feature definition: the word
 
 Builds the model client for a chosen backend, and puts hedging and a spending cap around it.
 
-- **Import:** `@buildaharness/runtime`: `createModelClient`, `createModelServices`, `NO_KEY_MESSAGE`
+- **Import:** `@buildaharness/runtime`: `createModelClient`, `createModelServices`, `NO_KEY_MESSAGE`, `LOCAL_SERVER_DEFAULT_URL`
 - **Types:** `ModelBackend`, `ModelBackendConfig`, `ModelClientPlatform`, `ModelServiceOptions`
 - **Model calls:** 0 itself; a hedged call may send a second request. **Approval:** none. **Effects:** none; network: the configured model backend or proxy
 - **Ports it needs:** `fetchImpl` (fetch, optional): Transport.
@@ -4933,7 +4958,7 @@ Builds the model client for a chosen backend, and puts hedging and a spending ca
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
-| `createModelClient` | The client of one backend. | backend: "proxy" \| "claude-cli" \| "anthropic" \| "openai" \| "openrouter" \| "deepseek", apiKey?: string, proxyUrl: string, authToken: string | ILLMClient |
+| `createModelClient` | The client of one backend. | backend: "proxy" \| "claude-cli" \| "anthropic" \| "openai" \| "openrouter" \| "deepseek" \| "local", apiKey?: string, proxyUrl: string, authToken: string, localUrl?: string | ILLMClient |
 | `createModelServices` | Hedging, then a spending cap, around a client. |  | ILLMClient |
 
 ## parts.model_steps
@@ -5822,11 +5847,11 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 
 The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store.
 
-- **Import:** `@buildaharness/runtime`: `CREATE_REMINDER_TOOL`, `LIST_REMINDERS_TOOL`, `REMINDER_TOOLS`, `executeReminderToolWith`
+- **Import:** `@buildaharness/runtime`: `CREATE_REMINDER_TOOL`, `LIST_REMINDERS_TOOL`, `REMINDER_TOOLS`, `executeReminderToolWith`, `reminderToolsWithClock`, `localDateTime`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: one record per created reminder, in the reminder store
 - **Ports it needs:** `store` (ReminderStore, required): Where reminders are kept.
 - **Failure:** closed. An unknown tool name throws; a missing text argument throws. Throws: `Error`.
-- **Limits:** Stores the raw text only: there is no due-date parsing.
+- **Limits:** Without a clock only the text is stored. With one, the model gives the due time as a local date and time; showing due reminders is the app's.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { LLMClient, AnthropicLLMClient, OpenAICompatibleLLMClient } from '@buildaharness/runtime'
+import { LLMClient, AnthropicLLMClient, OpenAICompatibleLLMClient, FlowExecutionError } from '@buildaharness/runtime'
 import { PersonalAssistant } from '@buildaharness/aielia'
 import { App } from './App'
 
@@ -19,17 +19,40 @@ vi.mock('@buildaharness/aielia', async () => {
     ...actual,
     PersonalAssistant: {
       create: vi.fn(async () => {
+        // One transcript per chat, as the real one keeps them.
+        const transcripts = new Map<string, FakeTranscriptEntry[]>()
+        const titles = new Map<string, string>()
+        let sessionId = ''
         let transcript: FakeTranscriptEntry[] = []
+        const use = (id: string): FakeTranscriptEntry[] => {
+          if (id !== sessionId) {
+            if (sessionId) transcripts.set(sessionId, transcript)
+            sessionId = id
+            transcript = transcripts.get(id) ?? []
+          }
+          return transcript
+        }
         return {
+          listConversations: vi.fn(async () => [...titles].map(([id, title]) => ({ id, title, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }))),
+          noteConversation: vi.fn(async (id: string) => {
+            const first = use(id).find((m) => m.role === 'user')
+            if (first && !titles.has(id)) titles.set(id, first.content)
+          }),
+          adoptConversation: vi.fn(async () => {}),
+          renameConversation: vi.fn(async (id: string, title: string) => { titles.set(id, title) }),
+          deleteConversation: vi.fn(async (id: string) => { titles.delete(id); transcripts.delete(id) }),
+          endSession: vi.fn(async () => {}),
           turn: vi.fn(async (
             message: string,
             options?: {
+              sessionId?: string
               approved?: boolean
               pendingActionId?: string
               pendingClarificationId?: string
               clarificationAnswer?: { answers: { questionId: string; kind: string; selectedLabels?: string[] }[] }
             },
           ) => {
+            if (options?.sessionId) use(options.sessionId)
             // Q5 (the internal plan): a needs_clarification pause,
             // resolved by pendingClarificationId + clarificationAnswer exactly like the staged
             // write/shell/batch pause above is resolved by pendingActionId — never re-derived.
@@ -89,7 +112,7 @@ vi.mock('@buildaharness/aielia', async () => {
             transcript.push({ role: 'assistant', content: reply })
             return { status: 'ok', reply, riskLevel: 'LOW', usage: { inputTokens: 10, outputTokens: 5 } }
           }),
-          getTranscript: vi.fn(async () => transcript),
+          getTranscript: vi.fn(async (id?: string) => (id ? use(id) : transcript)),
           getPlanState: vi.fn(async () => null),
           clearSession: vi.fn(async () => { transcript = [] }),
           recordDeclinedRequest: vi.fn(async (sessionId: string, message: string, reason: string) => {
@@ -148,7 +171,7 @@ describe('App', () => {
     await user.type(input, 'hello there')
     await user.click(screen.getByRole('button', { name: 'Send' }))
 
-    expect(screen.getByText('hello there')).toBeInTheDocument()
+    expect(screen.getByText('hello there', { selector: '.bubble__content' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('echo: hello there')).toBeInTheDocument())
   })
 
@@ -159,7 +182,7 @@ describe('App', () => {
     const input = screen.getByPlaceholderText('Message Aielia…')
     await user.type(input, 'hello there{Enter}')
 
-    expect(screen.getByText('hello there')).toBeInTheDocument()
+    expect(screen.getByText('hello there', { selector: '.bubble__content' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('echo: hello there')).toBeInTheDocument())
     expect(input).toHaveValue('')
   })
@@ -313,7 +336,7 @@ describe('App', () => {
     render(<App />)
 
     await user.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(screen.getByText('Settings')).toBeInTheDocument()
+    expect(screen.getByText('Settings', { selector: '.settings__title' })).toBeInTheDocument()
 
     const proxyInput = screen.getByDisplayValue('http://localhost:8787')
     await user.clear(proxyInput)
@@ -341,7 +364,7 @@ describe('App', () => {
       await user.click(buttons[buttons.length - 1])
 
       expect(await screen.findByText('Welcome to Aielia 👋')).toBeInTheDocument()
-      expect(screen.queryByText('hello there')).toBeNull()
+      expect(screen.queryByText('hello there', { selector: '.bubble__content' })).toBeNull()
       expect(screen.queryByText('echo: hello there')).toBeNull()
     })
 
@@ -404,23 +427,140 @@ describe('App', () => {
     expect(JSON.parse(localStorage.getItem('buildaharness.personal-assistant.config') ?? '{}')).toEqual({ llmBackend: 'proxy' })
   })
 
-  it('"New chat" clears the conversation from the screen', async () => {
+  it('the browser build gives the assistant a reminder store that outlives the page, so reminders can be set with no other tool on', async () => {
+    render(<App />)
+    await screen.findByPlaceholderText('Message Aielia…')
+    await waitFor(() => expect(PersonalAssistant.create).toHaveBeenCalled())
+    const options = vi.mocked(PersonalAssistant.create).mock.calls.at(-1)![0]
+    expect(options.reminderStore).toBeDefined()
+    expect(options.offerReminderTools).toBe(true)
+  })
+
+  it('a refused token says to check Settings, offers Connect a model and Retry, and puts the message back in the box', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = await screen.findByPlaceholderText('Message Aielia…')
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    vi.mocked(assistant.turn).mockRejectedValueOnce(new FlowExecutionError({ nodeId: 'llm-client', message: 'refused', cause: { status: 401 } }))
+    await user.type(box, 'hello there{Enter}')
+    await screen.findByText(/did not accept your access token. Check it in Settings/)
+    expect(screen.getByRole('button', { name: 'Connect a model' })).toBeTruthy()
+    expect((box as HTMLTextAreaElement).value).toBe('hello there')
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByText('echo: hello there')
+    expect((box as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('typing "/" lists the commands the app runs, and Enter puts the highlighted one in the box instead of sending it', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = (await screen.findByPlaceholderText('Message Aielia…')) as HTMLTextAreaElement
+    await user.type(box, '/')
+    const list = screen.getByRole('listbox', { name: 'Commands' })
+    expect(list.textContent).toContain('/why')
+    expect(list.textContent).not.toContain('/memory')
+    await user.type(box, 'so')
+    await user.keyboard('{Enter}')
+    expect(box.value).toBe('/sources ')
+    expect(screen.queryByRole('listbox', { name: 'Commands' })).toBeNull()
+  })
+
+  it('regenerates the latest reply, and editing the latest message replaces it and its reply', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = (await screen.findByPlaceholderText('Message Aielia…')) as HTMLTextAreaElement
+    await user.type(box, 'first{Enter}')
+    await screen.findByText('echo: first')
+    await user.type(box, 'second{Enter}')
+    await screen.findByText('echo: second')
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    expect(screen.getAllByRole('button', { name: 'Regenerate reply' })).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Regenerate reply' }))
+    await waitFor(() => expect(assistant.turn).toHaveBeenCalledTimes(3))
+    expect(assistant.undoLastTurn).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getAllByText('echo: second')).toHaveLength(1))
+
+    await user.click(await screen.findByRole('button', { name: 'Edit and send again' }))
+    expect(box.value).toBe('second')
+    await user.clear(box)
+    await user.type(box, 'changed{Enter}')
+    await screen.findByText('echo: changed')
+    expect(screen.queryByText('echo: second')).toBeNull()
+    expect(screen.getByText('echo: first')).toBeInTheDocument()
+  })
+
+  it('sends an attached file with the message and shows it by name, not by its text', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByPlaceholderText('Message Aielia…')
+    await user.upload(screen.getByLabelText('Files to attach'), new File(['the budget is 40'], 'budget.txt', { type: 'text/plain' }))
+    await screen.findByRole('button', { name: 'Remove budget.txt' })
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    await waitFor(() => expect(assistant.turn).toHaveBeenCalled())
+    const sent = vi.mocked(assistant.turn).mock.calls.at(-1)![0] as string
+    expect(sent).toContain('[Attached file: budget.txt]')
+    expect(sent).toContain('the budget is 40')
+    expect(screen.getByRole('list', { name: 'Attached files' }).textContent).toBe('budget.txt')
+    expect(screen.queryByRole('button', { name: 'Remove budget.txt' })).toBeNull()
+    expect(document.querySelector('.bubble--user')!.textContent).not.toContain('the budget is 40')
+  })
+
+  it('a message sent while the old conversation is still being ended stays, and is answered', async () => {
+    let finish: () => void = () => {}
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(await screen.findByPlaceholderText('Message Aielia…'), 'first{Enter}')
+    await screen.findByText('echo: first')
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    vi.mocked(assistant.endSession).mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
+    await user.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    expect(screen.queryByText('echo: first')).toBeNull()
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'second{Enter}')
+    await screen.findByText('echo: second')
+    finish()
+    await waitFor(() => expect(screen.getByText('echo: second')).toBeTruthy())
+  })
+
+  it('"New chat" starts an empty chat without asking, and keeps the old one in the list to reopen', async () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'hello there')
-    await user.click(screen.getByRole('button', { name: 'Send' }))
-    await waitFor(() => expect(screen.getByText('echo: hello there')).toBeInTheDocument())
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'hello there{Enter}')
+    await screen.findByText('echo: hello there')
+    await user.click(screen.getByRole('button', { name: 'Chats' }))
+    await screen.findByRole('button', { name: 'hello there' })
 
-    await user.click(screen.getByRole('button', { name: 'New chat' }))
-    // It asks first; "No" keeps the conversation.
-    await user.click(await screen.findByRole('button', { name: 'No' }))
-    expect(screen.getByText('echo: hello there')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'New chat' }))
-    await user.click(await screen.findByRole('button', { name: 'Delete and start new' }))
-    await waitFor(() => expect(screen.queryByText('hello there')).not.toBeInTheDocument())
+    await user.click(screen.getAllByRole('button', { name: 'New chat' })[0])
     expect(screen.queryByText('echo: hello there')).not.toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'second chat{Enter}')
+    await screen.findByText('echo: second chat')
+
+    await user.click(screen.getByRole('button', { name: 'Chats' }))
+    await user.click(await screen.findByRole('button', { name: 'hello there' }))
+    expect(await screen.findByText('echo: hello there')).toBeInTheDocument()
+    expect(screen.queryByText('echo: second chat')).not.toBeInTheDocument()
+  })
+
+  it('a chat is renamed by its title, and deleting it asks first', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'trip plan{Enter}')
+    await screen.findByText('echo: trip plan')
+
+    await user.click(await screen.findByRole('button', { name: 'Chat name' }))
+    await user.clear(screen.getByRole('textbox', { name: 'Chat name' }))
+    await user.type(screen.getByRole('textbox', { name: 'Chat name' }), 'Holiday{Enter}')
+    await user.click(screen.getByRole('button', { name: 'Chats' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete “Holiday”' }))
+    await user.click(await screen.findByRole('button', { name: 'No' }))
+    expect(screen.getByText('echo: trip plan')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Delete “Holiday”' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByText('echo: trip plan')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Holiday' })).not.toBeInTheDocument()
   })
 
   it('has no second "⋯" menu in its header: Undo is an ordinary button', async () => {
@@ -641,11 +781,17 @@ describe('App', () => {
   })
 
   describe('/search UI (T6)', () => {
+    /** Search is at the top of the Chats list. */
+    const openSearch = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
+      await user.click(screen.getByRole('button', { name: 'Chats' }))
+      await user.click(screen.getByRole('button', { name: 'Search' }))
+    }
+
     it('opens the Search panel via the header button and renders results for a query with matches', async () => {
       const user = userEvent.setup()
       render(<App />)
 
-      await user.click(screen.getByRole('button', { name: 'Search' }))
+      await openSearch(user)
       expect(screen.getByText('Search', { selector: '.search-panel__title' })).toBeInTheDocument()
 
       await user.type(screen.getByLabelText('Search past messages'), 'garden')
@@ -660,7 +806,7 @@ describe('App', () => {
       const user = userEvent.setup()
       render(<App />)
 
-      await user.click(screen.getByRole('button', { name: 'Search' }))
+      await openSearch(user)
       await user.type(screen.getByLabelText('Search past messages'), 'nomatch')
       await user.click(screen.getByRole('button', { name: 'Search' }))
 
@@ -671,7 +817,7 @@ describe('App', () => {
       const user = userEvent.setup()
       render(<App />)
 
-      await user.click(screen.getByRole('button', { name: 'Search' }))
+      await openSearch(user)
       await user.click(screen.getByRole('button', { name: '← Back' }))
 
       expect(screen.getByPlaceholderText('Message Aielia…')).toBeInTheDocument()

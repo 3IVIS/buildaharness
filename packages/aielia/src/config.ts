@@ -21,7 +21,9 @@ import { SettingError, type ConfigStore as SettingsConfigStore } from '@buildaha
 import { SETTINGS } from './config-keys.js'
 
 export interface AssistantConfig {
-  llmBackend: 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek'
+  llmBackend: 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek' | 'local'
+  /** The address of an OpenAI-compatible server (Ollama, LM Studio, ...) used by the `local` backend; `model` names the model there. */
+  localUrl?: string
   proxyUrl: string
   authToken: string
   /**

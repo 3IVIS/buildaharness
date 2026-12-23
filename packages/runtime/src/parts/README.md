@@ -2005,3 +2005,7 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 ## Key commands
 
 `commandForKey(commands, press)` gives the command a single key means, `filterCommands(commands, typed)` what a filter leaves, and `opensPalette(press)` whether it was Ctrl+K or Cmd+K. One table of `{ id, label, key? }` drives a screen's shortcuts, its "?" list and its command palette. A screen says `typing: true` when the key was typed into a field or a dialog is up; modified keys ask for nothing. Draw it with `CommandPalette` from chat-ui's shared-ui.
+
+## Conversation list
+
+`createConversationList(memory)` is the list of a chat app's saved conversations (id, title, when made and last used) in the app's memory store, beside the transcripts that `session_store` keeps by id: `touch(id, firstMessage)` adds one (titled from the message, `conversationTitle`) or marks it used, `rename` and `remove` change it, `list` is newest first, and `groupConversationsByDay` splits it into Today, Yesterday and Earlier. It holds no messages; deleting a conversation's content is the app's (`clearTranscript`).

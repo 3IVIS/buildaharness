@@ -1,6 +1,7 @@
 import { FlowExecutionError } from './errors'
 import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks } from './anthropic-message-shape'
 import { ANTHROPIC_DEFAULT_MODEL } from './model-defaults'
+import { modelHttpErrorMessage } from './model-error'
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
@@ -145,17 +146,6 @@ export interface ILLMClient {
   callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions): Promise<LLMStructuredResponse>
 }
 
-/** The message says what a status means, so a wrong token is not read as a passing fault. */
-function proxyError(status: number): FlowExecutionError {
-  const why = status === 401 || status === 403 ? 'the token or key was not accepted; check the connection in Settings'
-    : status === 402 ? 'the account has no credit left'
-    : status === 404 ? 'the address or model was not found; check the connection in Settings'
-    : status === 429 ? 'too many requests; try again later'
-    : status >= 500 ? 'the server had a problem; try again later'
-    : 'the request was refused'
-  return new FlowExecutionError({ nodeId: 'llm-client', message: `proxy error (HTTP ${status}: ${why})`, cause: { status } })
-}
-
 export class LLMClient implements ILLMClient {
   private proxyUrl: string
   private authToken: string
@@ -190,7 +180,7 @@ export class LLMClient implements ILLMClient {
     })
 
     if (!response.ok) {
-      throw proxyError(response.status)
+      throw new FlowExecutionError({ nodeId: 'llm-client', message: modelHttpErrorMessage(response.status), cause: { status: response.status } })
     }
 
     const reader = response.body!.getReader()
@@ -289,7 +279,7 @@ export class LLMClient implements ILLMClient {
       body: JSON.stringify(body),
     })
     if (!response.ok) {
-      throw proxyError(response.status)
+      throw new FlowExecutionError({ nodeId: 'llm-client', message: modelHttpErrorMessage(response.status), cause: { status: response.status } })
     }
     const json = await response.json() as Record<string, unknown>
     const { content, toolCalls } = parseAnthropicContentBlocks(json.content)

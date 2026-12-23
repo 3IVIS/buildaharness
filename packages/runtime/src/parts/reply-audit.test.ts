@@ -34,6 +34,11 @@ describe('auditReply', () => {
 })
 
 describe('notice and nudge', () => {
+  it('a retry asked for outside facts says what to do when the check was wrong, so the answer does not talk about the check', () => {
+    const audit = { claimsUnrecordedWork: false, promisesWorkNotDone: false, unverifiedOutsideFacts: true, contradictsCommandOutput: false, contradictsRecordedWork: false, leaksSelfCorrection: false, nonAnswer: false }
+    expect(auditRetryNudge(audit, [], 'what is 2 + 2?')).toContain('say nothing about verification or outside sources')
+  })
+
   it('says nothing for a clean audit and names the recorded work for a finding', () => {
     expect(replyAuditNotice({ ...CLEAN_AUDIT }, [])).toBeUndefined()
     expect(auditRetryNudge({ ...CLEAN_AUDIT }, [])).toBeUndefined()

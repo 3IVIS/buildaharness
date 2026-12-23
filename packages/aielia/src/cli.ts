@@ -55,6 +55,8 @@ import { runApprovedShellCommand } from './shell-executor.js'
 import { createResendSender, type SendEmail } from './email.js'
 import { createSmtpSender } from './email-smtp.js'
 import { braveSearch } from '@buildaharness/runtime/web'
+import { FileSystemAdapter, InMemoryReminderStore } from '@buildaharness/runtime'
+import { watchDueReminders } from './due-reminders.js'
 import { resolveConfig, validateConfig, ConfigValidationError, type AssistantConfig, type ConfigStore } from './config.js'
 import {
   appPaths,
@@ -185,7 +187,7 @@ async function runRoutinesSubcommand(words: readonly string[]): Promise<void> {
     printSafe(reply.text)
     if (!reply.ok) process.exitCode = 1
   } catch (err) {
-    printSafe(classifyError(err).message)
+    printSafe(classifyError(err, undefined, 'terminal').message)
     process.exitCode = 1
   }
 }
@@ -217,8 +219,10 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   const llmClient = buildLlmClient(config, workspaceRoot, remindersFile)
 
   const stores = await createFileAppStores(backend, dataDir)
-  return PersonalAssistant.create(
-    buildAssistantOptions(config, {
+  return PersonalAssistant.create({
+    // Due reminders are printed here (see watchDueReminders), so the reminder tool takes a time.
+    reminderClock: () => new Date(),
+    ...buildAssistantOptions(config, {
       llmClient,
       workspaceRoot,
       features: CLI_FEATURES,
@@ -239,7 +243,7 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
       // Opt-in durable record of tool calls/results and approvals (see activity-log.ts).
       onDebugLog: activityLogEnabled(process.env) ? createActivityLogger(join(dataDir, 'activity-log.jsonl')) : undefined,
     }),
-  )
+  })
 }
 
 /** One choice of the approval selector: `key` is typed (or its number) and is what `askSelect` resolves with; the safe choice goes last. */
@@ -413,6 +417,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     openai: OPENAI_DEFAULT_MODEL,
     openrouter: OPENROUTER_DEFAULT_MODEL,
     deepseek: DEEPSEEK_DEFAULT_MODEL,
+    local: '(set one with /config set model)',
   }
   const backendLine = `${config.llmBackend} · ${config.model ?? backendDisplayModel[config.llmBackend]}`
 
@@ -462,6 +467,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   )
   // M5: session start consolidates what earlier sessions left. Background, fail-open, a no-op unless AUDIT_MEMORY_CONSOLIDATION is on.
   void assistant.proposeMemoryConsolidation('cli').catch(() => undefined)
+  const stopReminders = watchDueReminders(new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'reminders' })), printSafe)
+  rl.on('close', stopReminders)
   rl.prompt()
 
   // What the last turn left behind (trace, sources, plan status, a plan awaiting approval, usage, tool steps, why there is no trace):
@@ -639,7 +646,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       price: priceUsage,
       formatNextSteps,
       errorText: (err) => {
-        const { message: errorMessage, retryable } = classifyError(err, config.llmBackend)
+        const { message: errorMessage, retryable } = classifyError(err, config.llmBackend, 'terminal')
         return `\n[error] ${errorMessage}${retryable ? ' Type the message again to retry.' : ''}\n`
       },
     },
@@ -700,7 +707,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       formatTranscript: formatTranscriptMarkdown,
       formatMemory: formatMemoryExport,
       writeFile: (path, content) => writeFile(path, content, 'utf-8'),
-      errorMessage: (err) => classifyError(err).message,
+      errorMessage: (err) => classifyError(err, undefined, 'terminal').message,
     },
     undo: { stagedRevertNote: (approved) => NO_TRACE.stagedAction('revert', approved ? 'approved' : 'declined'), plan: planUndo, parseAction: parseUndoActionCommand, formatListing: formatUndoLogListing },
     memory: {
@@ -765,7 +772,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       try {
         printSafe(`\n${(await runRoutinesCommand(parseRoutinesCommand(args), buildRoutines(config, dataDir))).text}\n`)
       } catch (err) {
-        printSafe(classifyError(err).message)
+        printSafe(classifyError(err, undefined, 'terminal').message)
       }
     },
   }

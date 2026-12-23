@@ -90,6 +90,8 @@ export type ChatEntry =
       id: string
       kind: 'error'
       content: string
+      /** Set when the failure is one a different key, token or address would fix. */
+      connect?: boolean
       retryable: boolean
       retryMessage: string
       retryApproved: boolean

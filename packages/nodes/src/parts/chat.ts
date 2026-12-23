@@ -1,6 +1,6 @@
 // Parts a chat app uses around its turn: what an undo asks, the answers to structured questions, the words for a failed turn, the instruction
 // hints slots, the addresses a person typed, the reminder tools, a private event log, and web search through a proxy.
-import { anything, bool, closed, code, effects, list, never, note, num, obj, part, RUNTIME, str } from './schema'
+import { anything, bool, closed, code, effects, list, never, note, num, obj, optional, part, RUNTIME, str } from './schema'
 
 const open = (description: string) => ({ behaviour: 'open' as const, description, statuses: [], throws: [] })
 
@@ -41,10 +41,10 @@ export const chatParts = [
   }),
   part({
     id: 'parts.error_classes',
-    description: 'What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.',
+    description: 'What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 429 means busy or rate limited; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['createErrorClassifier', 'MAX_FALLBACK_DETAIL_CHARS'], types: ['ErrorClassification', 'ErrorClassifier', 'ErrorClassifierOptions'] },
+    implementation: { import: RUNTIME, exports: ['createErrorClassifier', 'needsConnection', 'MAX_FALLBACK_DETAIL_CHARS'], types: ['ErrorClassification', 'ErrorClassifier', 'ErrorClassifierOptions'] },
     operations: [
       { export: 'createErrorClassifier', description: 'A classifier for one app: `(error, backend?) => { message, retryable }`. The app gives the direct backends and the wording that names its proxy and its command.', input: obj({ directApiBackends: list(str), missingCommand: str, proxyRejected: str, busy: str, proxyUnavailable: str, proxyError: str, proxyUnreachable: str }, ['directApiBackends', 'missingCommand', 'proxyRejected', 'proxyUnavailable', 'proxyError', 'proxyUnreachable']), code: [], returns: 'ErrorClassifier' },
     ],
@@ -89,15 +89,30 @@ export const chatParts = [
     description: 'The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['CREATE_REMINDER_TOOL', 'LIST_REMINDERS_TOOL', 'REMINDER_TOOLS', 'executeReminderToolWith'] },
+    implementation: { import: RUNTIME, exports: ['CREATE_REMINDER_TOOL', 'LIST_REMINDERS_TOOL', 'REMINDER_TOOLS', 'executeReminderToolWith', 'reminderToolsWithClock', 'localDateTime'] },
     operations: [
-      { export: 'executeReminderToolWith', description: 'Run one reminder tool; the result is the text for the model.', input: obj({ toolName: str, input: obj() }, ['toolName', 'input']), code: [code('store', 'The reminder store.', 'ReminderStore')], output: str },
+      { export: 'executeReminderToolWith', description: 'Run one reminder tool; the result is the text for the model.', input: obj({ toolName: str, input: obj() }, ['toolName', 'input']), code: [code('store', 'The reminder store.', 'ReminderStore'), optional('clock', 'The time now, for an app that shows due reminders; a due time is then kept.')], output: str },
     ],
     ports: [{ name: 'store', type: 'ReminderStore', description: 'Where reminders are kept.', required: true }],
     effects: effects('reversible', ['one record per created reminder, in the reminder store']),
     failure: closed('An unknown tool name throws; a missing text argument throws.', ['Error']),
-    limits: 'Stores the raw text only: there is no due-date parsing.',
+    limits: 'Without a clock only the text is stored. With one, the model gives the due time as a local date and time; showing due reminders is the app\'s.',
     docs: note('Reminder tools'),
+  }),
+  part({
+    id: 'parts.conversation_list',
+    description: 'The saved conversations of a chat app (id, title, when made and last used), kept in the memory store beside the transcripts: add or mark one used (titled from its first message), rename, remove, list newest first, and group by Today, Yesterday and Earlier.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['createConversationList', 'conversationTitle', 'groupConversationsByDay', 'CONVERSATION_LIST_KEY', 'CONVERSATION_TITLE_MAX', 'UNTITLED_CONVERSATION'], types: ['Conversation', 'ConversationGroup', 'ConversationList'] },
+    operations: [
+      { export: 'createConversationList', description: 'The list over one memory store.', input: obj(), code: [code('memory', 'The store.', 'MemoryAdapter'), optional('now', 'The clock.')], returns: 'ConversationList' },
+    ],
+    ports: [{ name: 'memory', type: 'MemoryAdapter', description: 'Where the list is kept.', required: true }],
+    effects: effects('reversible', ['one record holding the list, in the memory store']),
+    failure: closed('A store that cannot be read or written throws.', ['Error']),
+    limits: 'Holds no messages: deleting what a conversation said is the app\'s (the session store).',
+    docs: note('Conversation list'),
   }),
   part({
     id: 'parts.jsonl_log',

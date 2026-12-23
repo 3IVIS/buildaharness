@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
+import { LOCAL_SERVER_DEFAULT_URL } from '@buildaharness/runtime'
+import { createTauriFetch } from '../tauri-http'
 import {
   PROVIDER_SETUP,
   checkApiKeyFormat,
@@ -18,9 +21,23 @@ interface Props {
   onSkip: () => void
   /** Test seam — defaults to the real provider check. */
   testKey?: (backend: KeyedBackend, key: string) => Promise<KeyTestResult>
+  /** Test seam — the models a server offers, undefined when it does not answer. */
+  listModels?: (address: string) => Promise<string[] | undefined>
 }
 
-type Step = { kind: 'choose' } | { kind: 'key'; backend: KeyedBackend }
+async function listServerModels(address: string): Promise<string[] | undefined> {
+  try {
+    const request = isTauri() ? createTauriFetch({ modelEndpoint: true }) : fetch
+    const response = await request(`${address.trim().replace(/\/+$/, '')}/models`)
+    if (!response.ok) return undefined
+    const body = (await response.json()) as { data?: { id?: unknown }[] }
+    return (body.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string')
+  } catch {
+    return undefined
+  }
+}
+
+type Step = { kind: 'choose' } | { kind: 'key'; backend: KeyedBackend } | { kind: 'local' }
 
 /**
  * First-launch setup for the desktop app and the web build: the GUI counterpart of the CLI's
@@ -42,7 +59,7 @@ function ExternalLink({ url, label, isDesktop, copied, onCopy }: { url: string; 
   )
 }
 
-export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKey }: Props): React.JSX.Element {
+export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKey, listModels = listServerModels }: Props): React.JSX.Element {
   const [step, setStep] = useState<Step>({ kind: 'choose' })
   const [key, setKey] = useState('')
   const [showKey, setShowKey] = useState(false)
@@ -85,6 +102,20 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
       }
     }
     await finish({ llmBackend: backend, apiKey: cleaned })
+  }
+
+  const [address, setAddress] = useState(LOCAL_SERVER_DEFAULT_URL)
+  const [model, setModel] = useState('')
+  const [models, setModels] = useState<string[]>([])
+
+  async function findModels(): Promise<void> {
+    setError(null)
+    setBusy(true)
+    const found = await listModels(address)
+    setBusy(false)
+    if (!found) return setError('No answer from that address. Check that the server is running and allows this page, or type the model name.')
+    setModels(found)
+    setModel((current) => current || (found[0] ?? ''))
   }
 
   async function copyLink(url: string): Promise<void> {
@@ -163,6 +194,32 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
     )
   }
 
+  if (step.kind === 'local') {
+    return (
+      <div className="setup" role="main">
+        <div className="setup__card">
+          <button type="button" className="setup__back" onClick={() => { setStep({ kind: 'choose' }); setError(null) }}>← Back</button>
+          <h1>Connect your own server</h1>
+          <p>Any server that speaks the OpenAI chat format works, such as Ollama or LM Studio. Nothing is sent anywhere else, and no key is sent.</p>
+          <form onSubmit={(e) => { e.preventDefault(); void finish({ llmBackend: 'local', localUrl: address.trim(), model: model.trim() }) }}>
+            <label className="setup__label" htmlFor="setup-address">Server address</label>
+            <div className="setup__key-row">
+              <input id="setup-address" value={address} onChange={(e) => { setAddress(e.target.value); setError(null) }} spellCheck={false} disabled={busy} />
+              <button type="button" disabled={busy || !address.trim()} onClick={() => void findModels()}>Find models</button>
+            </div>
+            <label className="setup__label" htmlFor="setup-model">Model</label>
+            <div className="setup__key-row">
+              <input id="setup-model" list="setup-models" value={model} onChange={(e) => setModel(e.target.value)} placeholder="for example llama3.1" spellCheck={false} disabled={busy} />
+              <datalist id="setup-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
+            </div>
+            {error && <p className="setup__error" role="alert">{error}</p>}
+            <button type="submit" className="setup__primary" disabled={busy || !address.trim() || !model.trim()}>Start</button>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="setup" role="main">
       <div className="setup__card">
@@ -176,6 +233,11 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
             <span className="setup__option-desc">{p.blurb}</span>
           </button>
         ))}
+
+        <button type="button" className="setup__option" disabled={busy} onClick={() => setStep({ kind: 'local' })}>
+          <span className="setup__option-title">Local or other server</span>
+          <span className="setup__option-desc">A model running on your computer (Ollama, LM Studio) or your own server.</span>
+        </button>
 
         {error && <p className="setup__error" role="alert">{error}</p>}
         <button type="button" className="setup__skip" onClick={onSkip}>Set up later</button>

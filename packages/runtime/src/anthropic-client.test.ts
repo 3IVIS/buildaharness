@@ -115,7 +115,7 @@ describe('AnthropicLLMClient', () => {
       }
 
       expect(caught).toBeInstanceOf(FlowExecutionError)
-      expect((caught as FlowExecutionError).message).toBe('invalid x-api-key')
+      expect((caught as FlowExecutionError).message).toContain('invalid x-api-key')
       expect(((caught as FlowExecutionError).cause as { status: number }).status).toBe(401)
     })
   })

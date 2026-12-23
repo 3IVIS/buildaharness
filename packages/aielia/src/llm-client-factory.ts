@@ -13,9 +13,9 @@ export interface LlmClientFactoryOptions {
 
 /** The client for the configured backend: the runtime's switch, fed from the assistant's config. */
 export function createLlmClient(config: AssistantConfig, { fetchImpl, claudeCli }: LlmClientFactoryOptions): ILLMClient {
-  const { llmBackend: backend, apiKey, proxyUrl, authToken } = config
+  const { llmBackend: backend, apiKey, proxyUrl, authToken, localUrl } = config
   return createModelClient(
-    { backend, apiKey, proxyUrl, authToken },
+    { backend, apiKey, proxyUrl, authToken, localUrl },
     {
       fetchImpl,
       claudeCli,
