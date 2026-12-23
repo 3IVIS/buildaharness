@@ -147,6 +147,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.mail_rules_apply`](#partsmail_rules_apply) | code / step | Filing rules meeting mail. New mail meets the active rules through the organising path, so the policy gate, the per-turn ceiling and the action log all apply: one message is filed at once and logged (and recorded as filed by the rule, for the correction path), several become a preview a person confirms. A rule on mail already in the mailbox is only ever a preview. After filing, every message a rule filed is checked against the rule gate again; mail that no longer passes is a leak: the filing is undone when it still can be, the leak recorded and the rule paused. The organising call (and so the tool policy in front of it) is a port. |
 | [`parts.mail_send`](#partsmail_send) | code / step | Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's. |
 | [`parts.mail_source`](#partsmail_source) | code / wiring | The threads of a mailbox as items a judgement can read, behind the privacy gate: nothing is listed or returned while the account is not switched on for a model to read, or for a folder, sender or domain that is excluded. The read side of a mail provider carries nothing that changes mail. |
+| [`parts.mail_steps`](#partsmail_steps) | code / step | The mail steps of a stored run, as registered nodes: read a folder's messages behind the privacy settings, and send one drafted message to the recipients the step was written with, through the staged send. |
 | [`parts.mail_sync`](#partsmail_sync) | code / step | Incremental sync from a mail provider into a cache, resumable after an interruption, with a per-account review window (how far back to sync, with backfill when the window widens). The sync token doubles as the resume marker. |
 | [`parts.mail_testkit`](#partsmail_testkit) | code / step | Test and demo material for mail code, not part of a shipped app: a seeded synthetic mailbox, an in-memory provider over it, a local-mail fixture source, fixture servers that speak the Gmail and Graph APIs (over a network port) and IMAP (over a transport), the conformance suites a provider or a mailbox cache must pass, and the labelled, hostile and question corpora with their baselines. |
 | [`parts.mail_todo`](#partsmail_todo) | code / step | The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or "not urgent" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model. |
@@ -4443,6 +4444,28 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 **Rule gate.** `createRuleGate(cache, { triage, correspondents, ownAddresses })` is the `RuleGate` the filing rules ask after every match; `threadEligibility(messages, triage, rec)` is its pure decision (first reason that applies: `no_triage`, `needs_reply`, `deadline`, `waiting_on`, `category` (only newsletter, receipt, notification, promotion are no-action), `you_wrote_in_thread`, `correspondent`), `correspondentsOf(cache, account)` finds the addresses the owner has written to and `eligibleMessageIds(messages, gate)` the examples that may back a rule. It fails closed: no triage record, not eligible.
 
 **IMAP sign-in.** `signInImap({ platform, store, newId?, now? }, input)` resolves the typed server (`resolveImapServer`: a preset, or plain host names), registers the hosts and hands the password to `platform.transportFor(id, server)`, tests the login by listing folders, then saves the record; a failure after the password was stored calls `platform.clearPassword(id)` and throws an `ImapSignInError` (`describeImapFailure` words it per provider). `buildImapProvider`, `reopenImapAccount`, `removeImapAccount` and `suggestImapSettings` (form values from an Apple Mail account) go with it. The `ImapPlatform` is the host's: the desktop app's transport talks to Rust, which keeps the password.
+
+## parts.mail_steps
+
+The mail steps of a stored run, as registered nodes: read a folder's messages behind the privacy settings, and send one drafted message to the recipients the step was written with, through the staged send.
+
+- **Import:** `@buildaharness/runtime/mail`: `createReadMailStep`, `createSendMailStep`, `mailStepPreview`
+- **Types:** `ReadMailStepPorts`, `SendMailStepPorts`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: the recipients' mail; network: the mail server the provider talks to
+- **Failure:** closed. Reading switched off, an excluded folder, a bad address or draft and a failed send throw; a send that may have gone is maybe_sent and is not repeated. Throws: `NotAppliedError`, `EmailSendError`, `Error`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Limits:** The send step does not ask: the caller holds it until a person approves or has allowed the recipients. Mail text is raw outside text.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createReadMailStep` | The read step over the given mailbox. | maxMessages?: number, maxBodyChars?: number | none |
+| `createSendMailStep` | The send step over the given provider. |  | none |
+| `mailStepPreview` | The exact email a waiting send would send. |  | none |
+
+### Usage note
+
+`../mail/mail-steps.ts` (import from `@buildaharness/runtime/mail`): the mail steps of a stored run, as registered nodes. `createReadMailStep({ source, privacy })` gives `{ text, count }` for a folder, sender and time window, behind the account's privacy settings (read switched off or an excluded folder fails the step; excluded senders are left out). `createSendMailStep({ provider })` sends the earlier draft (subject and body only) to `config.to` through `mail_send`; `config.dryRun` or `dryRun` sends nothing; a failure before anything left is a `NotAppliedError`, an unsure one `maybe_sent`. It does not ask: give the step `targets` in `step_run`, and show `mailStepPreview(waiting)`.
 
 ## parts.mail_sync
 

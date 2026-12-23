@@ -30733,6 +30733,141 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [
+          "the mail server the provider talks to"
+        ],
+        "storage": [
+          "the recipients' mail"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_steps",
+      "description": "The mail steps of a stored run, as registered nodes: read a folder's messages behind the privacy settings, and send one drafted message to the recipients the step was written with, through the staged send.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "createReadMailStep",
+          "createSendMailStep",
+          "mailStepPreview"
+        ],
+        "types": [
+          "ReadMailStepPorts",
+          "SendMailStepPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createReadMailStep",
+          "description": "The read step over the given mailbox.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "maxMessages": {
+                "type": "number"
+              },
+              "maxBodyChars": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "source",
+              "description": "The read side of the mailbox.",
+              "required": true
+            },
+            {
+              "name": "privacy",
+              "description": "The stored privacy settings, read on every run.",
+              "required": true
+            },
+            {
+              "name": "now",
+              "description": "The clock.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createSendMailStep",
+          "description": "The send step over the given provider.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "provider",
+              "description": "The account's provider.",
+              "required": true
+            },
+            {
+              "name": "beforeSend",
+              "description": "A last check that can stop the send.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "mailStepPreview",
+          "description": "The exact email a waiting send would send.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "targets",
+              "description": "The recipients.",
+              "required": true
+            },
+            {
+              "name": "content",
+              "description": "What the step will be given.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Reading switched off, an excluded folder, a bad address or draft and a failed send throw; a send that may have gone is maybe_sent and is not repeated.",
+        "statuses": [],
+        "throws": [
+          "NotAppliedError",
+          "EmailSendError",
+          "Error"
+        ]
+      },
+      "outsideText": [
+        {
+          "field": "(value)",
+          "wrapped": false
+        }
+      ],
+      "limits": "The send step does not ask: the caller holds it until a person approves or has allowed the recipients. Mail text is raw outside text.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail steps"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "provider",

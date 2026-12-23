@@ -3,7 +3,6 @@
 // another process carries it on. A step that was interrupted while acting is never repeated by itself.
 //
 // The host gives the steps as registered nodes (NodeHost): which may safely run again is each node's own `rerunSafe`.
-import { NotAppliedError } from './approval'
 import { canonicalJson, sha256Hex } from './canonical'
 import { clipWithNote } from './turn-context'
 import { FlowRuntime } from '../runtime'
@@ -198,6 +197,9 @@ function records(plan: StepRunPlan, record: FlowRunRecord | undefined, state: St
   })
 }
 
+// by name too: a step from another entry point or copy of this package throws its own class
+const notApplied = (cause: unknown): boolean => cause instanceof Error && cause.name === 'NotAppliedError'
+
 const reasonOf = (error: unknown): string => {
   const cause = (error as { cause?: unknown }).cause
   const message = error instanceof Error ? error.message : String(error)
@@ -266,7 +268,7 @@ export async function advanceStepRun(plan: StepRunPlan, runId: string, ports: St
       return await outcome('failed', { reason: maybeSent ? 'it stopped while acting, so it may have been done' : 'it stopped part way through a step that is not repeated', ...(maybeSent && { maybeSent }) })
     }
     const record = await load()
-    const unsure = !!record && pendingNodes(record).some((n) => acting(n.path)) && !((error as { cause?: unknown }).cause instanceof NotAppliedError)
+    const unsure = !!record && pendingNodes(record).some((n) => acting(n.path)) && !notApplied((error as { cause?: unknown }).cause)
     const stopped = error instanceof AbortedError || error instanceof HITLTimeoutError || error instanceof BudgetExceededError
     return await outcome(stopped ? 'stopped' : 'failed', { reason: reasonOf(error), ...(unsure && { maybeSent: true }) })
   } finally {

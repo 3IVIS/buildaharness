@@ -8,7 +8,8 @@ import type { Routine, RoutineRun, RoutineStep } from './model.js'
 
 export const routineNodeId = (type: RoutineStep['type']): string => `routine.${type}`
 
-function runStep(step: RoutineStep): RunStep {
+// in a test run a send is told not to send, and so has nothing to wait for
+function runStep(step: RoutineStep, test: boolean): RunStep {
   const { id, order: _order, title: _title, onlyIf, type, ...params } = step
   const config: Record<string, unknown> = { ...params }
   const inputs: NonNullable<RunStep['inputs']> = []
@@ -18,23 +19,24 @@ function runStep(step: RoutineStep): RunStep {
   for (const reference of ['input', 'draft', 'inputs']) delete config[reference]
   // what a step remembers or writes is kept apart by its id
   if (type === 'changed_since_last' || type === 'save_note') config.key = id
+  if (step.type === 'send_email' && test) config.dryRun = true
   return {
     id,
     node: routineNodeId(type),
     config,
     inputs,
     ...(onlyIf !== undefined && { onlyIf }),
-    ...(step.type === 'send_email' && { targets: step.to }),
+    ...(step.type === 'send_email' && !test && { targets: step.to }),
   }
 }
 
-export function routinePlan(routine: Routine): StepRunPlan {
-  return { id: routine.id, revision: routine.revision, steps: [...routine.steps].sort((a, b) => a.order - b.order).map(runStep) }
+export function routinePlan(routine: Routine, trigger?: RoutineRun['trigger']): StepRunPlan {
+  return { id: routine.id, revision: routine.revision, steps: [...routine.steps].sort((a, b) => a.order - b.order).map((s) => runStep(s, trigger === 'test')) }
 }
 
 /** A run that has not started. */
 export function createRoutineRun(routine: Routine, o: { id: string; trigger: RoutineRun['trigger']; now: number }): RoutineRun {
-  const steps = routinePlan(routine).steps.map((s) => ({ stepId: s.id, state: 'pending' as const }))
+  const steps = routinePlan(routine, o.trigger).steps.map((s) => ({ stepId: s.id, state: 'pending' as const }))
   return { formatVersion: ROUTINE_VERSION, id: o.id, routineId: routine.id, revision: routine.revision, trigger: o.trigger, state: 'queued', startedAt: o.now, steps }
 }
 
@@ -66,7 +68,7 @@ export async function advanceRoutineRun(
     const named = new Set(unattendedRecipients(latest))
     return latest.revision === run.revision && !!step.targets?.every((to) => named.has(to))
   }
-  const outcome = await advanceStepRun(routinePlan(routine), run.id, { ...ports, allowed }, { ...options, previous: run.steps })
+  const outcome = await advanceStepRun(routinePlan(routine, run.trigger), run.id, { ...ports, allowed }, { ...options, previous: run.steps })
   const { state, reason, maybeSent, waiting, steps } = outcome
   return {
     run: {
