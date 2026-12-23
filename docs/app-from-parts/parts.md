@@ -6893,7 +6893,7 @@ Checks the references between the steps of an ordered list: each must point at a
 
 One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated.
 
-- **Import:** `@buildaharness/runtime`: `advanceStepRun`, `stepRunFlow`
+- **Import:** `@buildaharness/runtime`: `advanceStepRun`, `stepRunFlow`, `editWaitingStep`
 - **Types:** `RunStep`, `StepRunPlan`, `StepRecord`, `RunStepState`, `WaitingStep`, `StepRunOutcome`, `StepRunPorts`, `AdvanceOptions`
 - **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: the run record in the given store; whatever the steps do
 - **Failure:** never. A failed, stopped or interrupted run is returned with a reason; maybeSent says an action may have happened.
@@ -6903,11 +6903,12 @@ One stored run of an ordered list of registered nodes on FlowRuntime: a step may
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `advanceStepRun` | Starts or carries on a run until it ends or waits; calling again is safe. | plan: any, runId: string, ports: any, options?: any | state: "waiting_for_approval" \| "done" \| "failed" \| "stopped", reason?: string, maybeSent?: any, waiting?: any, steps: array |
+| `editWaitingStep` | Replaces one input of the waiting step with a person's correction; the change needs its own yes. Undefined when what was shown is not what waits. | plan: any, runId: string, store: any, shown: any, change: any | WaitingStep |
 | `stepRunFlow` | The FlowSpec a plan runs as. | plan: any, approvalSeconds?: number | none |
 
 ### Usage note
 
-`step-run.ts`: one run of an ordered list of registered nodes, on `FlowRuntime` (not a second engine). `advanceStepRun(plan, runId, ports, options)` starts it or carries it on until it ends or waits, and returns the state and clipped per-step records. A step with `onlyIf` runs only when that earlier step answered `{ yes: true }`; a step with `targets` waits for `options.approve`, with the fingerprint of what was shown, unless `ports.allowed` says otherwise when the run reaches it. A change of revision stops the run. Whether a step may run again after a crash is its node's `rerunSafe`; one that acted on targets and was not confirmed is reported `maybeSent` and not repeated. Keep the ended record: the stored run may be deleted, and a deleted run id would start afresh.
+`step-run.ts`: one run of an ordered list of registered nodes, on `FlowRuntime` (not a second engine). `advanceStepRun(plan, runId, ports, options)` starts it or carries it on until it ends or waits, and returns the state and clipped per-step records. A step with `onlyIf` runs only when that earlier step answered `{ yes: true }`; a step with `targets` waits for `options.approve`, with the fingerprint of what was shown, unless `ports.allowed` says otherwise when the run reaches it. `editWaitingStep(plan, runId, store, shown, change)` replaces one input of the waiting step with a person's own correction and returns what now waits, under a new fingerprint. A change of revision stops the run. Whether a step may run again after a crash is its node's `rerunSafe`; one that acted on targets and was not confirmed is reported `maybeSent` and not repeated. Keep the ended record: the stored run may be deleted, and a deleted run id would start afresh.
 
 ## parts.store_capture_port
 

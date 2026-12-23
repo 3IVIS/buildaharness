@@ -707,7 +707,7 @@ export { grantAllowance, allowedTargets, allAllowed, carryAllowance } from './pa
 export type { Allowance } from './parts/unattended-allowance'
 export { createScheduledRuns, createStagedMemory } from './parts/scheduled-runs'
 export type { ScheduledRuns, ScheduledRunsPorts, ScheduledItem, ScheduledRun, ScheduledTrigger, AdvanceContext, TickResult, RunAnswer, StagedMemory } from './parts/scheduled-runs'
-export { advanceStepRun, stepRunFlow } from './parts/step-run'
+export { advanceStepRun, stepRunFlow, editWaitingStep } from './parts/step-run'
 export type { RunStep, StepRunPlan, StepRecord, RunStepState, WaitingStep, StepRunOutcome, StepRunPorts, AdvanceOptions } from './parts/step-run'
 export { createCodeSteps, createFunctionNodes } from './parts/code-steps'
 export type { CodeStepPorts, CodeSteps, FunctionNode } from './parts/code-steps'

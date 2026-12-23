@@ -1,8 +1,8 @@
 // The routine runner: the shared scheduled_runs part with this app's routines, steps and limits. The desktop app and
 // the command line give it the same file store and lock. No node:* and no DOM imports.
-import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, NotAppliedError } from '@buildaharness/runtime'
+import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, editWaitingStep, NotAppliedError } from '@buildaharness/runtime'
 import type { WaitingStep, FileLock, ILLMClient, MemoryAdapter, ModelPricing, ScheduledRuns, ScheduledRunsPorts, TickResult, RunAnswer } from '@buildaharness/runtime'
-import { advanceRoutineRun, createRoutineRun } from './compile.js'
+import { advanceRoutineRun, createRoutineRun, routinePlan } from './compile.js'
 import { unattendedRecipients } from './model.js'
 import type { Routine, RoutineRun } from './model.js'
 import { createRoutineNodes } from './steps.js'
@@ -33,6 +33,8 @@ export interface RoutineRunnerPorts {
 export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, RoutineApproval> {
   /** What a run waits for, to be shown before `approve`. Undefined when it does not wait (any more). Changes nothing. */
   waiting(runId: string): Promise<WaitingStep | undefined>
+  /** The person's correction of a waiting email. What then waits has a new fingerprint and still needs their yes. */
+  editDraft(runId: string, shown: RoutineApproval, draft: { subject: string; body: string }): Promise<{ ok: true } | { ok: false; reason: string }>
 }
 export type RoutineTickResult = TickResult<RoutineRun>
 export type RoutineRunAnswer = RunAnswer<RoutineRun>
@@ -124,5 +126,15 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     // what a step saw counts once the run succeeded, or the person said no: otherwise the next run reports it again
     ended: (_routine, run, { discarded }) => (run.state === 'done' || discarded ? seen(run.id).commit() : seen(run.id).drop()),
   })
-  return { ...runner, waiting }
+  const editDraft: RoutineRunner['editDraft'] = async (runId, shown, draft) => {
+    const run = await store.getRun(runId)
+    if (run.status !== 'ok' || run.value.state !== 'waiting_for_approval') return { ok: false, reason: 'that run is not waiting for approval' }
+    const routine = await store.get(run.value.routineId)
+    if (routine.status !== 'ok' || routine.value.revision !== run.value.revision) return { ok: false, reason: 'the routine has changed since this run started' }
+    const done = await runner.whileHeld(routine.value.id, () =>
+      editWaitingStep(routinePlan(routine.value, run.value.trigger), runId, flows, shown, { input: 'draft', value: { ...draft, text: `Subject: ${draft.subject}\n\n${draft.body}` } }))
+    if (!done) return { ok: false, reason: 'the routine is running; try again in a moment' }
+    return done.value ? { ok: true } : { ok: false, reason: 'that is not what is waiting any more' }
+  }
+  return { ...runner, waiting, editDraft }
 }

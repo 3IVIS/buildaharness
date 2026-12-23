@@ -94,6 +94,20 @@ export function unattendedRecipients(routine: Routine): string[] {
   return allowedTargets(allowance && { targets: allowance.recipients, revision: allowance.revision }, routine.revision)
 }
 
+/** Every address the routine's send steps name. */
+export function routineRecipients(routine: Routine): string[] {
+  return [...new Set(routine.steps.flatMap((s) => (s.type === 'send_email' ? s.to : [])))]
+}
+
+/**
+ * The person's own yes to sending without being asked, or its withdrawal. Only a click or a typed command may call
+ * this: it is not a routine operation, so chat cannot reach it.
+ */
+export function allowSending(routine: Routine, allow: boolean): Routine {
+  const { allowance: _old, ...rest } = routine
+  return allow ? { ...rest, allowance: { recipients: routineRecipients(routine), revision: routine.revision } } : rest
+}
+
 export const RoutineRunStateSchema = z.enum(['queued', 'running', 'waiting_for_approval', 'done', 'stopped', 'failed', 'skipped', 'missed'])
 
 export const RoutineRunSchema = z.object({

@@ -29,9 +29,10 @@ export const runningParts = [
     description: 'One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['advanceStepRun', 'stepRunFlow'], types: ['RunStep', 'StepRunPlan', 'StepRecord', 'RunStepState', 'WaitingStep', 'StepRunOutcome', 'StepRunPorts', 'AdvanceOptions'] },
+    implementation: { import: RUNTIME, exports: ['advanceStepRun', 'stepRunFlow', 'editWaitingStep'], types: ['RunStep', 'StepRunPlan', 'StepRecord', 'RunStepState', 'WaitingStep', 'StepRunOutcome', 'StepRunPorts', 'AdvanceOptions'] },
     operations: [
       { export: 'advanceStepRun', description: 'Starts or carries on a run until it ends or waits; calling again is safe.', input: obj({ plan: anything, runId: str, ports: anything, options: anything }, ['plan', 'runId', 'ports']), code: [], output: obj({ state: oneOf('waiting_for_approval', 'done', 'failed', 'stopped'), reason: str, maybeSent: anything, waiting: anything, steps: list(anything) }, ['state', 'steps']), returns: 'StepRunOutcome' },
+      { export: 'editWaitingStep', description: 'Replaces one input of the waiting step with a person\'s correction; the change needs its own yes. Undefined when what was shown is not what waits.', input: obj({ plan: anything, runId: str, store: anything, shown: anything, change: anything }, ['plan', 'runId', 'store', 'shown', 'change']), code: [], returns: 'WaitingStep' },
       { export: 'stepRunFlow', description: 'The FlowSpec a plan runs as.', input: obj({ plan: anything, approvalSeconds: num }, ['plan']), code: [], output: anything },
     ],
     effects: effects('irreversible', ['the run record in the given store; whatever the steps do']),

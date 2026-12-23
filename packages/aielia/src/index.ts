@@ -346,7 +346,7 @@ export { renderPlanContext, PLAN_CONTEXT_BUDGET_CHARS, PLAN_CONTEXT_MIN_CHARS } 
 export type { PlanContext, PlanContextOptions } from './planner/context.js'
 export { PLAN_TOOL_NAMES, PLAN_CALL_TYPES, PLAN_ACTIVITY_KEY, classifyPlanCall, planCallTypeLabel, planWorkPlan } from './planner/spend.js'
 export type { PlanWorkKind } from './planner/spend.js'
-export { ROUTINE_VERSION, ROUTINE_STEP_PARAMS, DEFAULT_ROUTINE_LIMITS, RoutineSchema, RoutineStepSchema, RoutineScheduleSchema, RoutineRuleSchema, RoutineLimitsSchema, RoutineRunSchema, RoutineRunStateSchema, readRoutine, readRoutineRun, createRoutine, unattendedRecipients } from './routines/model.js'
+export { ROUTINE_VERSION, ROUTINE_STEP_PARAMS, DEFAULT_ROUTINE_LIMITS, RoutineSchema, RoutineStepSchema, RoutineScheduleSchema, RoutineRuleSchema, RoutineLimitsSchema, RoutineRunSchema, RoutineRunStateSchema, readRoutine, readRoutineRun, createRoutine, unattendedRecipients, routineRecipients, allowSending } from './routines/model.js'
 export type { Routine, RoutineStep, RoutineStepType, RoutineRun } from './routines/model.js'
 export { RoutineOperationSchema, routineRules, routineItems, routineFromItems, applyRoutineOperations, withNextRevision } from './routines/operations.js'
 export type { RoutineOperation, RoutineHeader, RoutineItem, RoutineApplyResult } from './routines/operations.js'

@@ -86,6 +86,8 @@ export interface ScheduledRuns<T, R, A> {
   setOn(itemId: string, on: boolean): Promise<T | undefined>
   pauseAll(paused: boolean): Promise<void>
   paused(): Promise<boolean>
+  /** Runs `task` while no runner advances this item. Undefined when one is at it. */
+  whileHeld<V>(itemId: string, task: () => Promise<V>): Promise<{ value: V } | undefined>
 }
 
 interface ItemState {
@@ -247,6 +249,9 @@ export function createScheduledRuns<T, R, A = unknown>(ports: ScheduledRunsPorts
   }
 
   return {
+    async whileHeld(itemId, task) {
+      return (await withItem(itemId, async () => ({ value: await task() }))) ?? undefined
+    },
     async tick() {
       const result: TickResult<R> = { active: false, runs: [], errors: [] }
       if (await paused()) return { ...result, paused: true }

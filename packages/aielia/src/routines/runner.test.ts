@@ -79,6 +79,24 @@ describe('routine runner', () => {
     return { box, store, runner, hour }
   }
 
+  it('sends a corrected draft only after a yes to the corrected text', async () => {
+    const { box, store, runner, hour } = await mailing()
+    await hour()
+    await hour('beans, peas')
+    const [run] = await store.runsOf('r1')
+    const before = (await runner.waiting(run!.id))!
+    const shown = { stepId: before.stepId, fingerprint: before.fingerprint }
+    expect(await runner.editDraft(run!.id, shown, { subject: 'Peas', body: 'Peas are in.' })).toEqual({ ok: true })
+    // the old yes covers the old text, and an old view cannot write over the new one
+    expect(await runner.approve(run!.id, shown)).toMatchObject({ run: { state: 'waiting_for_approval' } })
+    expect(await runner.editDraft(run!.id, shown, { subject: 'x', body: 'y' })).toMatchObject({ ok: false })
+    expect(box.sent).toEqual([])
+    const after = (await runner.waiting(run!.id))!
+    expect(await runner.approve(run!.id, { stepId: after.stepId, fingerprint: after.fingerprint })).toMatchObject({ ok: true, run: { state: 'done' } })
+    expect(box.sent).toHaveLength(1)
+    expect(JSON.stringify(box.sent[0])).toContain('Peas are in.')
+  })
+
   it('does not report a discarded change again', async () => {
     const { box, store, runner, hour } = await mailing()
     await hour() // the first look is never a change

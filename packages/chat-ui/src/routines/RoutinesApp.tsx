@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createRoutine, applyRoutineOperations, routineOverview, type Routine, type RoutineOperation, type RoutineOverview, type RoutineRun } from '@buildaharness/aielia'
+import { createRoutine, applyRoutineOperations, routineOverview, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineOverview, type RoutineRun } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
@@ -11,10 +11,13 @@ import type { WriteConnection } from '../write/write-config'
 import type { RoutinesServices } from './routines-services'
 import { ScheduleEditor } from './ScheduleEditor'
 import { StepList } from './StepList'
+import { RunsPanel } from './RunsPanel'
+import { WaitingPanel } from './WaitingPanel'
 import '../planner/plan.css'
 import './routines.css'
 
 const LIST_ICON = 'M4 5h16M4 12h10M4 19h13'
+const WAITING_ICON = 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18'
 const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 
 export interface RoutinesAppProps {
@@ -28,6 +31,7 @@ export interface RoutinesAppProps {
 
 interface Loaded {
   routines: Routine[]
+  runs: RoutineRun[]
   view: RoutineOverview
   damaged: number
 }
@@ -41,11 +45,13 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
   const [openId, setOpenId] = useState<string | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [notice, setNotice] = useState<string | undefined>()
+  const [section, setSection] = useState<'steps' | 'runs'>('steps')
+  const [running, setRunning] = useState(false)
 
   const refresh = useCallback(async (): Promise<void> => {
     const { items, damaged } = await store.list()
     const runs: RoutineRun[] = (await Promise.all(items.map((r) => store.runsOf(r.id)))).flat()
-    setLoaded({ routines: items, view: routineOverview(items, runs, Date.now()), damaged: damaged.length })
+    setLoaded({ routines: items, runs, view: routineOverview(items, runs, Date.now()), damaged: damaged.length })
   }, [store])
 
   const run = useCallback((task: () => Promise<void>): void => {
@@ -89,6 +95,30 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
     await services.setOn(id, on)
     await refresh()
   })
+  const runNow = (id: string, trigger: 'person' | 'test'): void => run(async () => {
+    setRunning(true)
+    try {
+      await services.runNow(id, trigger)
+      setSection('runs')
+    } finally {
+      setRunning(false)
+      await refresh()
+    }
+  })
+  /** A change made on the Waiting panel; the screen is read again even when it was refused. */
+  const act = (task: () => Promise<void>): void => run(async () => {
+    try {
+      await task()
+    } finally {
+      await refresh()
+    }
+  })
+  const setAllowance = (id: string, allow: boolean): void => act(async () => {
+    await store.update(id, (current) => current && allowSending(current, allow))
+  })
+  const waitingRuns = (loaded?.runs ?? [])
+    .filter((r) => r.state === 'waiting_for_approval')
+    .flatMap((r) => { const owner = loaded!.routines.find((x) => x.id === r.routineId); return owner ? [{ run: r, routine: owner }] : [] })
   const importFile = (file: File): void => run(async () => {
     const { added, refused } = await store.importItems(await file.text())
     if (added[0]) setOpenId(added[0].id)
@@ -110,15 +140,17 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
       app="routines"
       appSwitch={appSwitch}
       store={window.localStorage}
-      tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
+      tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: LIST_ICON }}
       status={view && <span className="write__muted">{view.on} on · {view.waiting} waiting for you · ${view.todayUsd.toFixed(2)} today</span>}
       panel={(tab) => tab === 'routines'
         ? <RoutineList rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
+        : tab === 'waiting'
+        ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
         : <Settings connection={connection} onDeleteAll={deleteAll} />}
     >
       <div className="plan-main">
-        <p className="write__muted" role="note">This page does not run routines on a schedule. To run one, export it and import it on your computer with <code>aielia routines import</code>.</p>
+        <p className="write__muted" role="note">This page does not run routines on a schedule, read other sites or send email. To do that, export a routine and import it on your computer with <code>aielia routines import</code>.</p>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!!loaded?.damaged && <p role="alert">{loaded.damaged} stored routine(s) cannot be read. They were left as they are.</p>}
@@ -138,7 +170,10 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
             </p>
             <p>
               <span>{open.on ? 'On' : 'Off'}</span>{' '}
-              <button type="button" className="plan-primary" disabled={!open.on && open.problems.length > 0} onClick={() => switchOn(routine.id, !open.on)}>{open.on ? 'Turn off' : 'Turn on'}</button>
+              <button type="button" className="plan-primary" disabled={!open.on && open.problems.length > 0} onClick={() => switchOn(routine.id, !open.on)}>{open.on ? 'Turn off' : 'Turn on'}</button>{' '}
+              <button type="button" className="write__link" disabled={running || open.problems.length > 0} onClick={() => runNow(routine.id, 'person')}>Run now</button>{' '}
+              <button type="button" className="write__link" disabled={running || open.problems.length > 0} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>
+              {running && <span role="status"> Running…</span>}
             </p>
             {open.problems.length > 0 && (
               <>
@@ -146,13 +181,35 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted }: Rout
                 <ul>{open.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
               </>
             )}
+            <Allowance routine={routine} onSet={(allow) => setAllowance(routine.id, allow)} />
+            <div role="group" aria-label="Show">
+              <button type="button" className="write__link" aria-pressed={section === 'steps'} onClick={() => setSection('steps')}>Steps</button>{' '}
+              <button type="button" className="write__link" aria-pressed={section === 'runs'} onClick={() => setSection('runs')}>Runs</button>
+            </div>
+            {section === 'runs' ? <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} /> : <>
             <ScheduleEditor key={`schedule-${routine.id}`} routine={routine} onChange={(ops) => change(routine.id, ops)} />
             <StepList key={routine.id} routine={routine} onChange={(ops) => change(routine.id, ops)} />
+            </>}
           </>
         )}
       </div>
     </AppShell>
   )
+}
+
+/** Whether the routine sends without asking. Allowing it is this click and its dialog, nothing else. */
+function Allowance({ routine, onSet }: { routine: Routine; onSet: (allow: boolean) => void }): React.JSX.Element | null {
+  const dialogs = useDialogs()
+  const recipients = routineRecipients(routine)
+  const allowed = unattendedRecipients(routine)
+  if (!recipients.length) return null
+  if (allowed.length) return <p>Sends to {allowed.join(', ')} without asking. <button type="button" className="write__link" onClick={() => onSet(false)}>Ask before sending</button></p>
+  async function ask(): Promise<void> {
+    const reads = routine.steps.some((s) => s.type === 'read_mail') ? ' This routine reads your mail, so what is in that mail could reach these addresses.' : ''
+    const text = `Let "${nameOf(routine.name)}" send to ${recipients.join(', ')} without asking?${reads} Changing its steps or recipients withdraws this.`
+    if (await dialogs.confirm(text, { yes: 'Send without asking' })) onSet(true)
+  }
+  return <p>Asks before it sends. <button type="button" className="write__link" onClick={() => void ask()}>Allow sending without asking</button></p>
 }
 
 interface ListProps {

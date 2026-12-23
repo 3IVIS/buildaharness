@@ -8,7 +8,7 @@ import { clipWithNote } from './turn-context'
 import { FlowRuntime } from '../runtime'
 import { createExecutionContext } from '../context'
 import type { NodeHost } from '../node-host'
-import { loadFlowRun, pendingNodes, FlowPausedError, FlowInterruptedError, type FlowCheckpointing, type FlowRunRecord } from '../checkpoint'
+import { loadFlowRun, pendingNodes, FlowPausedError, FlowInterruptedError, type FlowCheckpointing, reviseFlowState, type FlowRunRecord } from '../checkpoint'
 import { AbortedError, HITLTimeoutError } from '../errors'
 import { BudgetExceededError, type BudgetMeter } from '../budget'
 import type { MemoryAdapter } from '../memory/adapter'
@@ -274,4 +274,27 @@ export async function advanceStepRun(plan: StepRunPlan, runId: string, ports: St
   } finally {
     ports.signal?.removeEventListener('abort', abort)
   }
+}
+
+/**
+ * Replaces what one input of the waiting step will be given: the person's own correction. It returns what now waits,
+ * with a new fingerprint, so the changed content still needs its own yes. Undefined when what was shown (`shown`) is
+ * not what waits. The caller keeps the run from being advanced meanwhile.
+ */
+export async function editWaitingStep(
+  plan: StepRunPlan,
+  runId: string,
+  store: MemoryAdapter,
+  shown: { stepId: string; fingerprint: string },
+  change: { input: string; value: unknown },
+): Promise<WaitingStep | undefined> {
+  const record = await loadFlowRun(store, runId)
+  if (!record || record.status !== 'paused' || record.flowId !== stepRunFlow(plan).id) return undefined
+  const waiting = await waitingAt(plan, record)
+  if (!waiting || waiting.stepId !== shown.stepId || waiting.fingerprint !== shown.fingerprint) return undefined
+  const from = plan.steps.find((s) => s.id === waiting.stepId)?.inputs?.find((i) => i.name === change.input)?.from
+  const index = plan.steps.findIndex((s) => s.id === from)
+  if (index < 0) return undefined
+  await reviseFlowState(store, runId, { [`s${index}`]: change.value })
+  return waitingAt(plan, (await loadFlowRun(store, runId))!)
 }

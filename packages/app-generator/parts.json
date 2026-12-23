@@ -45882,7 +45882,8 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "advanceStepRun",
-          "stepRunFlow"
+          "stepRunFlow",
+          "editWaitingStep"
         ],
         "types": [
           "RunStep",
@@ -45944,6 +45945,31 @@
             ]
           },
           "returns": "StepRunOutcome"
+        },
+        {
+          "export": "editWaitingStep",
+          "description": "Replaces one input of the waiting step with a person's correction; the change needs its own yes. Undefined when what was shown is not what waits.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {},
+              "runId": {
+                "type": "string"
+              },
+              "store": {},
+              "shown": {},
+              "change": {}
+            },
+            "required": [
+              "plan",
+              "runId",
+              "store",
+              "shown",
+              "change"
+            ]
+          },
+          "code": [],
+          "returns": "WaitingStep"
         },
         {
           "export": "stepRunFlow",

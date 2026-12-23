@@ -179,6 +179,15 @@ export async function loadFlowRun(store: MemoryAdapter, runId: string): Promise<
   return (await readSlots(store, runId))?.record
 }
 
+/** Puts other values in place of state a stopped run holds, such as a draft a person has corrected before it is sent. */
+export async function reviseFlowState(store: MemoryAdapter, runId: string, changes: Record<string, unknown>): Promise<void> {
+  const slot = await readSlots(store, runId)
+  if (!slot) throw new FlowResumeError(`There is no stored run "${runId}"`)
+  const seq = slot.seq + 1
+  const record = { ...slot.record, root: { ...slot.record.root, state: { ...slot.record.root.state, ...changes } } }
+  await store.set(slots(runId)[seq % 2]!, { seq, record }, 'upsert')
+}
+
 export async function deleteFlowRun(store: MemoryAdapter, runId: string): Promise<void> {
   for (const key of slots(runId)) await store.delete(key)
 }
