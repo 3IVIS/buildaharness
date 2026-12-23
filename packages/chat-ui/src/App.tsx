@@ -1103,7 +1103,7 @@ function ChatApp(): React.JSX.Element {
     return (
       <SetupWizard
         isDesktop={isTauri()}
-        onComplete={handleSaveSettings}
+        onComplete={(patch) => handleSaveSettings(config.llmBackend === 'local' && patch.llmBackend !== 'local' ? { model: undefined, ...patch } : patch)}
         onSkip={() => setNeedsSetup(false)}
       />
     )

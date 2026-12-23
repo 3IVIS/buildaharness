@@ -1,4 +1,4 @@
-import { createErrorClassifier, type ErrorClassification } from '@buildaharness/runtime'
+import { createErrorClassifier, needsConnection, type ErrorClassification } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 
 export type { ErrorClassification }
@@ -10,7 +10,7 @@ export type { ErrorClassification }
 export type ErrorSurface = 'app' | 'terminal'
 
 const classifierFor = (surface: ErrorSurface) => createErrorClassifier({
-  directApiBackends: ['anthropic', 'openai', 'openrouter', 'deepseek'],
+  directApiBackends: ['anthropic', 'openai', 'openrouter', 'deepseek', 'local'],
   missingCommand: "Couldn't find the Claude CLI. Check that `claude` is on your PATH, or set CLAUDE_PATH.",
   proxyRejected: surface === 'app' ? 'The model service did not accept your access token. Check it in Settings.' : 'The model service did not accept your access token. Check ASSISTANT_PROXY_TOKEN, or set it with /config.',
   directRejected: (backend) => `The ${backend} API did not accept your key. ${surface === 'app' ? 'Check it in Settings.' : 'Check ASSISTANT_API_KEY, or set it with /config.'}`,
@@ -28,5 +28,9 @@ const classifiers = { app: classifierFor('app'), terminal: classifierFor('termin
  * but whose cause and remedy differ; omit it only when no backend context exists (e.g. classifying a local file-write error).
  */
 export function classifyError(err: unknown, backend?: AssistantConfig['llmBackend'], surface: ErrorSurface = 'app'): ErrorClassification {
+  // A server of the person's own: the remedy is to start it or correct its address, not to check a network or a key.
+  if (backend === 'local' && needsConnection(err)) {
+    return { message: `Couldn't reach your model server. Check that it is running and that its address is right${surface === 'app' ? ' in Settings' : ' (localUrl)'}.`, retryable: true }
+  }
   return classifiers[surface](err, backend)
 }

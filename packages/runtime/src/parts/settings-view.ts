@@ -5,7 +5,7 @@ import { ANTHROPIC_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL
 import type { TokenUsage } from '../llm-client'
 
 /** The model backends a user can be connected through. */
-export type LlmBackendId = 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek'
+export type LlmBackendId = 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek' | 'local'
 
 export const LLM_BACKEND_LABEL: Record<LlmBackendId, string> = {
   proxy: 'Self-hosted proxy',
@@ -14,6 +14,7 @@ export const LLM_BACKEND_LABEL: Record<LlmBackendId, string> = {
   openai: 'OpenAI API (direct)',
   openrouter: 'OpenRouter API (direct)',
   deepseek: 'DeepSeek API (direct)',
+  local: 'Local or other server',
 }
 
 /** Shown as the model input's placeholder, not written into the form: an empty field still falls through to each backend's own default. */
@@ -24,6 +25,7 @@ export const LLM_MODEL_PLACEHOLDER: Record<LlmBackendId, string> = {
   openai: OPENAI_DEFAULT_MODEL,
   openrouter: OPENROUTER_DEFAULT_MODEL,
   deepseek: DEEPSEEK_DEFAULT_MODEL,
+  local: 'the model name your server uses',
 }
 
 /** The backends where the user pastes in their own provider key. */

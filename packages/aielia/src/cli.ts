@@ -417,6 +417,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     openai: OPENAI_DEFAULT_MODEL,
     openrouter: OPENROUTER_DEFAULT_MODEL,
     deepseek: DEEPSEEK_DEFAULT_MODEL,
+    local: '(set one with /config set model)',
   }
   const backendLine = `${config.llmBackend} · ${config.model ?? backendDisplayModel[config.llmBackend]}`
 
