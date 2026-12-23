@@ -404,6 +404,23 @@ describe('App', () => {
     expect(JSON.parse(localStorage.getItem('buildaharness.personal-assistant.config') ?? '{}')).toEqual({ llmBackend: 'proxy' })
   })
 
+  it('a message sent while the old conversation is still being ended stays, and is answered', async () => {
+    let finish: () => void = () => {}
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(await screen.findByPlaceholderText('Message Aielia…'), 'first{Enter}')
+    await screen.findByText('echo: first')
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    vi.mocked(assistant.clearSession).mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
+    await user.click(screen.getByRole('button', { name: 'New chat' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete and start new' }))
+    expect(screen.queryByText('echo: first')).toBeNull()
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'second{Enter}')
+    await screen.findByText('echo: second')
+    finish()
+    await waitFor(() => expect(screen.getByText('echo: second')).toBeTruthy())
+  })
+
   it('"New chat" clears the conversation from the screen', async () => {
     const user = userEvent.setup()
     render(<App />)

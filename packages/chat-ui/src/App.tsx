@@ -88,7 +88,6 @@ import {
   saveChatSettings,
   applyHostAnswer,
   undoLastTurnFlow,
-  clearConversationFlow,
   exportTranscriptFlow,
   deleteAllDataFlow,
   openPanelFlow,
@@ -174,6 +173,7 @@ const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(br
 const SESSION_ID_KEY = 'aielia.sessionId'
 
 const rememberedSessionId = (): string => rememberedId(browserStore, SESSION_ID_KEY)
+const rememberSession = (id: string): void => { try { browserStore.setItem(SESSION_ID_KEY, id) } catch { /* not remembered */ } }
 
 /** True when the user has never chosen how to reach a model — nothing persisted and nothing pinned by a build-time var. */
 const isFirstRun = (persisted: Partial<AssistantConfig>, overriddenKeys: ReadonlySet<keyof AssistantConfig>): boolean =>
@@ -565,22 +565,30 @@ function ChatApp(): React.JSX.Element {
   const handleClearConversation = async (): Promise<void> => {
     // Only one conversation is kept, so this deletes it: ask first (nothing to ask when nothing is there).
     if (entries.length > 0 && !(await dialogs.confirm('Start a new chat? This conversation will be deleted: you will not be able to reopen or search it. What Aielia remembers about you is kept.', { yes: 'Delete and start new' }))) return
-    await clearConversationFlow({
-      ...session,
-      reset: () => {
-        setShowDemo(false)
-        setEntries([])
-        setLastTurnUsage(undefined)
-        setSessionUsage(undefined)
-        setMemorySummary(null)
-        setHealthChecks(null)
-        setTranscriptLength(0)
-        setActivePlanStatus(undefined)
-        setPlanState(null)
-        setPlanGraphSource(null)
-        setLivePlanTasks([])
-      },
-    })
+    const assistant = assistantRef.current
+    if (!assistant) return
+    // The screen moves to a fresh conversation at once and the old one is ended behind it: ending one can take seconds (a digest, a last review),
+    // and a message sent meanwhile must belong to the new conversation and stay.
+    const ended = sessionIdRef.current
+    startSession(newId())
+    void assistant.clearSession(ended).catch((error) => console.error('[could not delete the old conversation]', error))
+  }
+
+  /** Shows the conversation `id`: everything derived from the one on screen is reset. */
+  function startSession(id: string): void {
+    sessionIdRef.current = id
+    rememberSession(id)
+    setShowDemo(false)
+    setEntries([])
+    setLastTurnUsage(undefined)
+    setSessionUsage(undefined)
+    setMemorySummary(null)
+    setHealthChecks(null)
+    setTranscriptLength(0)
+    setActivePlanStatus(undefined)
+    setPlanState(null)
+    setPlanGraphSource(null)
+    setLivePlanTasks([])
   }
 
   /** GUI equivalent of /export — downloads the transcript as a markdown file via a throwaway Blob URL (works the same in a plain browser tab and inside the Tauri webview, so desktop doesn't need a separate native-save-dialog path). */
