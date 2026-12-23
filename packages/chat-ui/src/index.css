@@ -1292,6 +1292,7 @@ body {
 
 .search-panel__input {
   flex: 1;
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1930,7 +1931,8 @@ body {
 .write .chat-list li:hover .chat-list__delete, .write .chat-list li:focus-within .chat-list__delete { opacity: 1; }
 
 /* The actions of a message, together at its top right. */
-.bubble__actions { position: absolute; top: 6px; right: 8px; display: flex; gap: 4px; }
+/* Above the role line: that line is faded, which paints it over anything positioned before it, so the buttons could not be clicked. */
+.bubble__actions { position: absolute; top: 6px; right: 8px; display: flex; gap: 4px; z-index: 1; }
 .bubble__actions .bubble__copy { position: static; }
 .bubble__action {
   border: 1px solid var(--border);
@@ -1949,8 +1951,9 @@ body {
 /* Where there is no hover (a phone), the actions are always there. */
 @media (hover: none) {
   .bubble__actions .bubble__copy, .bubble__action { opacity: 1; }
-  .bubble:has(.bubble__actions) .bubble__role { min-height: 22px; padding-right: 110px; }
 }
+/* The role line keeps the buttons' room, so a short message's bubble is wide enough and they never lie over its text. */
+.bubble:has(.bubble__actions) .bubble__role { min-height: 22px; padding-right: 110px; }
 .app__editing { padding: 4px max(20px, calc((100% - 760px) / 2)); font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); }
 
 .app__composer .app__attach { flex: none; background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 9px 10px; display: inline-flex; }
