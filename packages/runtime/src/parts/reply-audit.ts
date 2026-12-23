@@ -223,7 +223,7 @@ function auditRetryNudgeBody(audit: ReplyAudit, recorded: string[]): string | un
     return `[automatic reply check] Your last reply gives details (test or file names, counts, results) that do not match what the command actually printed. Answer again using only the recorded command output, and re-run the command if you need more detail; do not invent or guess details. Keep your account of the work itself accurate: ${what}. Do not deny or withdraw work that is in that record, and do not claim work that is not.`
   }
   if (audit.unverifiedOutsideFacts) {
-    return '[automatic reply check] Your last reply states facts about outside sources (changelogs, release notes, registries, web pages) that you did not read this turn. Answer again: say which parts you could not verify and how the user can check them; do not present them as established.'
+    return '[automatic reply check] Your last reply states facts about outside sources (changelogs, release notes, registries, web pages) that you did not read this turn. Answer again: say which parts you could not verify and how the user can check them; do not present them as established. The check can be wrong: if your reply states no such fact, give your answer again as it was and say nothing about verification or outside sources.'
   }
   if (audit.leaksSelfCorrection) {
     return `[automatic reply check] Your last reply corrects itself in the middle of the answer. Answer again with one clean answer: state your conclusion once, without drafting or retracting steps, and do not run anything new. For reference, ${what}; do not deny or withdraw work that is in that record.`
