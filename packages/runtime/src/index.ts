@@ -247,6 +247,8 @@ export type { ReplyAudit, ReplyAuditInput, ReplyAuditPrompts, ActionRecordFormat
 export { fingerprintPassage, parseLineRange, sliceLines, excerptFor, parseRepoFileLink, withPassage, recheckPassage, acceptNewPassage, renderSources, documentFormatForFile, sourceKindForFile, passageExcerpt, passageHasQuote, DEFAULT_SOURCES_BUDGET_CHARS } from './parts/source-passages'
 export { exportDocument, markdownToHtml, markdownToDocx, markdownBlocks, parseMarkdown, DOCUMENT_FORMATS } from './parts/document-export'
 export type { PreviewBlock } from './parts/document-export'
+export { readWordComments } from './word-comments'
+export type { WordComment } from './word-comments'
 export type { DocumentFormat, DocumentMeta, ExportedDocument, Block, Inline } from './parts/document-export'
 export type { LineRange, PassageSource, Freshness } from './parts/source-passages'
 export { pageToArticle } from './parts/page-to-article'

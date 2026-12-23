@@ -7,6 +7,7 @@ import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
 import { downloadBlob } from '../download-blob'
 import { readFileText } from './file-text'
+import { readWordFile } from './word-import'
 import { applyJobEvent, isStopped, jobStep, type Step } from './work-step'
 import { RailNav } from '../shared-ui/RailNav'
 import { ChatPane, type ChatLine, type ChatMode, type WorkProgress } from './ChatPane'
@@ -510,7 +511,27 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice, prepareFromText: (id, step, at) => prepareFromText(id, undefined, step as Step, at) })
   async function importArticle(file: File): Promise<void> {
-    await run('Importing', (step) => importArticleWork(importPorts(), file, step), true, '', 'import')
+    await run('Importing', (step) => (/\.docx$/i.test(file.name) ? importWordFile(file, step) : importArticleWork(importPorts(), file, step)), true, '', 'import')
+  }
+
+  /** A Word file becomes a copy like any other text file, and its reviewers' comments are listed in Issues. */
+  async function importWordFile(file: File, step: Step): Promise<void> {
+    const { html, comments } = await readWordFile(file)
+    const ports = importPorts()
+    const added = comments.length === 0 ? '' : ` ${comments.length} reviewer comment${comments.length === 1 ? ' is' : 's are'} in Issues.`
+    await importArticleWork({
+      ...ports,
+      setNotice: (text) => ports.setNotice(`${text}${added}`),
+      service: {
+        importArticle: (folder) => service.importArticle(folder),
+        importPage: (address) => service.importPage(address),
+        importTextFile: async (name, text) => {
+          const r = await service.importTextFile(name, text)
+          if (r.ok && comments.length > 0) await service.addReviewerComments(r.id, comments)
+          return r
+        },
+      },
+    }, { name: file.name.replace(/\.docx$/i, '.html'), text: async () => html }, step)
   }
 
   async function openPage(): Promise<void> {
