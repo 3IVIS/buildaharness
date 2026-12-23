@@ -3,6 +3,7 @@
 import { AnthropicLLMClient } from './anthropic-client'
 import { withSideCallPolicy, type SideCallPolicyOptions } from './hedging'
 import { LLMClient, type ILLMClient } from './llm-client'
+import { createRefusingClient } from './parts/sample-mode'
 import { DEEPSEEK_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL } from './model-defaults'
 import {
   OpenAICompatibleLLMClient,
@@ -31,9 +32,16 @@ export interface ModelClientPlatform {
   onClaudeCliUnavailable?: () => void
 }
 
+/** What a call says when the chosen provider has no key: plain words for a chat line. */
+export const NO_KEY_MESSAGE = 'No AI key is set. Add your key in Settings, then send your message again.'
+
+const KEYED: readonly ModelBackend[] = ['anthropic', 'openai', 'openrouter', 'deepseek']
+
 /** The one switch over the backends. Only the claude-cli client and `fetch` differ per surface. */
 export function createModelClient(config: ModelBackendConfig, { fetchImpl, claudeCli, onClaudeCliUnavailable }: ModelClientPlatform): ILLMClient {
   const proxy = () => new LLMClient({ proxyUrl: config.proxyUrl, authToken: config.authToken, fetchImpl })
+  // without a key these providers can only answer "unauthorised", so say what to do instead of calling them
+  if (KEYED.includes(config.backend) && !config.apiKey?.trim()) return createRefusingClient(NO_KEY_MESSAGE)
   switch (config.backend) {
     case 'claude-cli': {
       const client = claudeCli()

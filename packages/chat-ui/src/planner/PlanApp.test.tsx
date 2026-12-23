@@ -65,7 +65,9 @@ describe('PlanApp', () => {
 
   it('refuses a model call when no model is connected', async () => {
     const s = await services()
-    await expect(s.connection.llm.callChatStructured([], [])).rejects.toThrow('No model is connected')
+    await expect(s.connection.llm.callChatStructured([], [])).rejects.toThrow('Add your key in Settings')
+    // the streamed reply too: it used to fail with "... is not async iterable"
+    await expect((async () => { for await (const _ of s.connection.llm.callChat([])) void _ })()).rejects.toThrow('Add your key in Settings')
   })
 })
 
