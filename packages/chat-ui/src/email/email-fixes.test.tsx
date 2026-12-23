@@ -130,3 +130,42 @@ describe('reply to all and forward', () => {
     expect(send).not.toHaveBeenCalled()
   })
 })
+
+describe('shortcuts and the command list', () => {
+  const press = (key: string, target: Element | Window = window, more: Record<string, boolean> = {}): void => { fireEvent.keyDown(target, { key, ...more }) }
+  it('j opens a message, r replies, e archives, z takes it back', async () => {
+    const s = await open()
+    press('j')
+    expect(await screen.findByRole('article', { name: 'Message' })).toBeTruthy()
+    press('r')
+    expect(screen.getByLabelText('Reply text')).toBeTruthy()
+    // Keys typed into the reply are text, not commands.
+    press('e', replyText())
+    expect(screen.getByRole('article', { name: 'Message' })).toBeTruthy()
+    press('Escape')
+    const archive = s.folders.find((f) => f.kind === 'archive')!.id
+    const before = (await s.loadFolder!(archive)).length
+    press('j')
+    press('e')
+    expect(await screen.findByText(/Archived \d+ message/)).toBeTruthy()
+    expect((await s.loadFolder!(archive)).length).toBeGreaterThan(before)
+    press('z')
+    await vi.waitFor(async () => expect((await s.loadFolder!(archive)).length).toBe(before))
+  })
+  it('? lists the commands with their keys, and typing filters them', async () => {
+    await open()
+    press('?')
+    const box = screen.getByRole('dialog', { name: 'Commands and shortcuts' })
+    expect(within(box).getByText('Write a message')).toBeTruthy()
+    fireEvent.change(within(box).getByLabelText('Find a command'), { target: { value: 'go arch' } })
+    expect(within(box).getAllByRole('option').map((o) => o.textContent)).toEqual(['Go to Archive', 'Ask Aielia: go arch'])
+    fireEvent.keyDown(within(box).getByLabelText('Find a command'), { key: 'Enter' })
+    await vi.waitFor(() => expect(screen.getByRole('heading', { name: 'Archive' })).toBeTruthy())
+    expect(screen.queryByRole('dialog', { name: 'Commands and shortcuts' })).toBeNull()
+  })
+  it('Ctrl+K opens it from the search box', async () => {
+    await open()
+    press('k', screen.getByLabelText('Search mail'), { ctrlKey: true })
+    expect(screen.getByRole('dialog', { name: 'Commands and shortcuts' })).toBeTruthy()
+  })
+})

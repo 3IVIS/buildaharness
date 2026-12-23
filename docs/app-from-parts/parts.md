@@ -116,6 +116,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.judge`](#partsjudge) | model / step | One fixed question to a model as a definition: prompt, answer shape, how to read it and the verdict when there is no usable answer, with a marker phrase for side-call policy. |
 | [`parts.judge_batch`](#partsjudge_batch) | code / step | Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged. |
 | [`parts.judge_injection`](#partsjudge_injection) | model / step | Asks a model whether outside text tries to steer an assistant. It only reports. |
+| [`parts.key_commands`](#partskey_commands) | code / helper | The commands of a screen in one table: which command a single key means (not while typing), Ctrl/Cmd+K for the command palette, and the commands left by a typed filter. The same table draws the "?" list and the palette. |
 | [`parts.keyed_queue`](#partskeyed_queue) | code / wiring | Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked. |
 | [`parts.keyed_record`](#partskeyed_record) | code / wiring | Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is. |
 | [`parts.keyword_pick`](#partskeyword_pick) | code / helper | The safe lookup of a name that may come from model output: an own property of a table only, so a name such as `constructor` is not found. |
@@ -3435,6 +3436,27 @@ if (input.ok) prompt.push(input.text)   // already wrapped
 ```
 
 A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
+
+## parts.key_commands
+
+The commands of a screen in one table: which command a single key means (not while typing), Ctrl/Cmd+K for the command palette, and the commands left by a typed filter. The same table draws the "?" list and the palette.
+
+- **Import:** `@buildaharness/runtime`: `commandForKey`, `filterCommands`, `opensPalette`
+- **Types:** `KeyCommand`, `KeyPress`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Never throws.
+- **Limits:** The screen reads the event and says whether the person is typing; drawing the list is the screen's (chat-ui shared-ui/CommandPalette).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `commandForKey` | The command a key press asks for, if any. | key: string, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean, typing?: boolean | none |
+| `filterCommands` | The commands whose name holds every typed word. | query: string | array |
+| `opensPalette` | Whether a key press is Ctrl+K or Cmd+K. | key: string, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean | boolean |
+
+### Usage note
+
+`commandForKey(commands, press)` gives the command a single key means, `filterCommands(commands, typed)` what a filter leaves, and `opensPalette(press)` whether it was Ctrl+K or Cmd+K. One table of `{ id, label, key? }` drives a screen's shortcuts, its "?" list and its command palette. A screen says `typing: true` when the key was typed into a field or a dialog is up; modified keys ask for nothing. Draw it with `CommandPalette` from chat-ui's shared-ui.
 
 ## parts.keyed_queue
 

@@ -1997,3 +1997,7 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 ## Guards and helpers for unattended runs
 
 `lastMomentRefusal` (`unattended-allowance.ts`) is asked just before an act that cannot be taken back: `taken_over`, `changed` (the revision moved) or `withdrawn` (a standing yes was taken back; not asked after the person's own yes). `runTickLoop` (`scheduled-runs.ts`) calls a runner's `tick` until aborted, never overlapping. `approvalCode` (`step-run.ts`) is the short code of a waiting step for a typed yes. `onlyGivenValues` (`operation-batch.ts`) wraps operation rules so a model cannot write an address or other value the person did not give. `recurrenceFields` and `ruleFromFields` (`recurrence.ts`) turn a rule into form text and back.
+
+## Key commands
+
+`commandForKey(commands, press)` gives the command a single key means, `filterCommands(commands, typed)` what a filter leaves, and `opensPalette(press)` whether it was Ctrl+K or Cmd+K. One table of `{ id, label, key? }` drives a screen's shortcuts, its "?" list and its command palette. A screen says `typing: true` when the key was typed into a field or a dialog is up; modified keys ask for nothing. Draw it with `CommandPalette` from chat-ui's shared-ui.

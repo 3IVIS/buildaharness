@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
+import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type Folder, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
@@ -18,6 +18,7 @@ import { MailActionButtons, useMailActions } from './mail-actions'
 import { ReplyComposer, type ComposerDraft } from './ReplyComposer'
 import { ConfirmBar, SwipeRow } from './PhoneParts'
 import { ReasonStrip } from './TodoView'
+import { useCommandPalette, type PaletteCommand } from '../shared-ui/CommandPalette'
 import { readTodoCorrections } from './todo-view'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
@@ -321,6 +322,37 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
     : undefined
 
   const folderTitle = folder?.name ?? 'Inbox'
+
+  // ---- shortcuts: one table for the single keys, the "?" list and the palette. Only what this account and screen can do is in it.
+  const searchBox = useRef<HTMLInputElement>(null)
+  const step = (by: 1 | -1): void => {
+    const items = buildItems(shown, threaded)
+    const here = items.findIndex((i) => !!openId && i.messageIds.includes(openId))
+    const next = items[here < 0 ? 0 : Math.min(items.length - 1, Math.max(0, here + by))]
+    if (next) { setSent(undefined); setOpenId(next.id) }
+  }
+  const has = (kind: Folder['kind']): boolean => folder?.kind !== kind && folders.some((f) => f.kind === kind)
+  const writes = can.send || can.saveDraft
+  const commands: PaletteCommand[] = [
+    { id: 'next', label: 'Next message', key: 'j', run: () => step(1) },
+    { id: 'previous', label: 'Previous message', key: 'k', run: () => step(-1) },
+    ...(open && writes ? [
+      { id: 'reply', label: 'Reply', key: 'r', run: () => reply(open) },
+      { id: 'reply-all', label: 'Reply all', key: 'a', run: () => replyAll(open) },
+      { id: 'forward', label: 'Forward', key: 'f', run: () => forward(open) },
+    ] : []),
+    ...(open && can.move ? [
+      ...(has('archive') ? [{ id: 'archive', label: 'Archive', key: 'e', run: () => void act({ type: 'archive' }, openRow) }] : []),
+      ...(can.trash && has('trash') ? [{ id: 'delete', label: 'Delete (moves to Trash)', key: '#', run: () => void act({ type: 'trash' }, openRow) }] : []),
+      { id: 'unread', label: 'Mark unread', key: 'u', run: () => void act({ type: 'read', read: false }, openRow) },
+    ] : []),
+    ...(mail.undo ? [{ id: 'undo', label: 'Undo the last change', key: 'z', run: () => void mail.undoLast() }] : []),
+    ...(open ? [{ id: 'back', label: 'Close the message', key: 'Escape', run: () => { setOpenId(undefined); setComposing(undefined) } }] : []),
+    ...(writes ? [{ id: 'write', label: 'Write a message', key: 'c', run: write }] : []),
+    { id: 'search', label: 'Search mail', key: '/', run: () => searchBox.current?.focus() },
+    ...folders.map((f) => ({ id: `folder-${f.id}`, label: `Go to ${f.name}`, run: () => { setOpenId(undefined); setFolderId(f.id) } })),
+  ]
+  const palette = useCommandPalette(commands, { fallback: { label: (t) => `Ask Aielia: ${t}`, run: (t) => void send(t) } })
   return (
     <div className="write email-sample">
       <header className="write__bar email-top">
@@ -330,7 +362,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
         </h1>
         <label className="email-search">
           <MailIcon name="search" size={16} />
-          <input type="search" aria-label="Search mail" placeholder="Search mail" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input ref={searchBox} type="search" aria-label="Search mail" placeholder="Search mail" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       </header>
       <EmailLayout
@@ -427,6 +459,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
         }
         aielia={<AielaChat onOpenCited={openThread} lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} onStop={stop} stopping={stopping} {...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {})} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
       />
+      {palette}
     </div>
   )
 }

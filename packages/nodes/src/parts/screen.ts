@@ -10,6 +10,21 @@ const commands = list(obj({ name: str, help: str }))
 
 export const screenParts = [
   part({
+    id: 'parts.key_commands',
+    description: 'The commands of a screen in one table: which command a single key means (not while typing), Ctrl/Cmd+K for the command palette, and the commands left by a typed filter. The same table draws the "?" list and the palette.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: '@buildaharness/runtime', exports: ['commandForKey', 'filterCommands', 'opensPalette'], types: ['KeyCommand', 'KeyPress'] },
+    operations: [
+      { export: 'commandForKey', description: 'The command a key press asks for, if any.', input: obj({ key: str, ctrlKey: bool, metaKey: bool, altKey: bool, typing: bool }, ['key']), code: [code('commands', 'The commands: id, label and an optional single key.')], output: anything },
+      { export: 'filterCommands', description: 'The commands whose name holds every typed word.', input: obj({ query: str }, ['query']), code: [code('commands', 'The commands.')], output: list(obj({ id: str, label: str, key: str }, ['id', 'label'])) },
+      { export: 'opensPalette', description: 'Whether a key press is Ctrl+K or Cmd+K.', input: obj({ key: str, ctrlKey: bool, metaKey: bool, altKey: bool }, ['key']), code: [], output: bool },
+    ],
+    failure: never('Never throws.'),
+    limits: 'The screen reads the event and says whether the person is typing; drawing the list is the screen\'s (chat-ui shared-ui/CommandPalette).',
+    docs: note('Key commands'),
+  }),
+  part({
     id: 'parts.app_session',
     description: 'The app-to-screen interface: an app declares named actions with typed input; a screen or command line starts them, follows their events and answers their decisions and questions.',
     kind: 'code',
