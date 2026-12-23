@@ -2269,7 +2269,7 @@ What a thrown turn error means to a person: the words to show and whether trying
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
-| `createErrorClassifier` | A classifier for one app: `(error, backend?) => { message, retryable }`. The app gives the direct backends and the wording that names its proxy and its command. | directApiBackends: array<string>, missingCommand: string, proxyRejected: string, proxyUnavailable: string, proxyError: string, proxyUnreachable: string | ErrorClassifier |
+| `createErrorClassifier` | A classifier for one app: `(error, backend?) => { message, retryable }`. The app gives the direct backends and the wording that names its proxy and its command. | directApiBackends: array<string>, missingCommand: string, proxyRejected: string, busy?: string, proxyUnavailable: string, proxyError: string, proxyUnreachable: string | ErrorClassifier |
 
 ### Usage note
 

@@ -50,6 +50,11 @@ const pick = (task: string, days?: number): void => {
 }
 
 describe('Email host: the capabilities on a live mailbox with a model', () => {
+  it('updating To do before a catch-up reviews the mail first, rather than saying 0 open', async () => {
+    await openLive()
+    pick('todo')
+    expect(await screen.findByText(/To do updated: [1-9]\d* open\./)).toBeTruthy()
+  })
   it('choosing a period runs nothing; the task then uses it, and one day is worded as a day', async () => {
     await openLive()
     const before = seen.length

@@ -13277,6 +13277,9 @@
               "proxyRejected": {
                 "type": "string"
               },
+              "busy": {
+                "type": "string"
+              },
               "proxyUnavailable": {
                 "type": "string"
               },

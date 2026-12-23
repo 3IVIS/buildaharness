@@ -1,3 +1,5 @@
+import { plainModelFailure } from './mail-failure'
+import { screenActionsText, type MailboxAbilities } from './mail-change'
 import { OrganiseSession, SnoozeStore, type OrganiseDeps, type OrganiseActionContext, type MailToolDefinition } from './mail-organise-tools'
 import { EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
 import type { MovePlan } from './mail-filing-review'
@@ -111,6 +113,8 @@ export interface MailChatContext {
   open?: { messageId: string; threadId: string }
   /** The earlier turns of this chat, oldest first. */
   history?: ChatTurn[]
+  /** What the person can do with buttons on this screen, so an answer points there rather than to another mail program. */
+  abilities?: MailboxAbilities
   /** Aborting it stops the question before its next model call. */
   signal?: AbortSignal
 }
@@ -191,8 +195,9 @@ export class MailWorkbench<D = unknown> {
       return text
     } catch (e) {
       this.stats.failed++
-      this.emit({ kind: 'model_error', n, label, error: clip(e instanceof Error ? e.message : String(e), 300) })
-      throw e
+      const plain = plainModelFailure(e)
+      this.emit({ kind: 'model_error', n, label, error: plain ?? clip(e instanceof Error ? e.message : String(e), 300) })
+      throw plain ? new Error(plain) : e
     }
   }
 
@@ -455,11 +460,11 @@ export class MailWorkbench<D = unknown> {
   }
 
   /** Answer a question about the mailbox. The model picks read-only mail tools; they run through the same gate and wrapping as everywhere else. */
-  async ask(question: string, about: Pick<MailChatContext, 'open' | 'history'> = {}): Promise<AskResult> {
+  async ask(question: string, about: Pick<MailChatContext, 'open' | 'history' | 'abilities'> = {}): Promise<AskResult> {
     this.label = 'chat'
     const tools = this.o.ports.readTools.definitions.map((t) => `- ${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.input_schema.properties)}`).join('\n')
     const prompt = `${MAIL_ASK_SYSTEM_PROMPT}${tools}\n\n` +
-      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>"} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}`
+      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>","used":["<threadId of each mail the answer rests on>"]} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}${about.abilities ? `\n\n${screenActionsText(about.abilities)}` : ''}`
     const { open } = about
     const chips: MailChip[] = open ? [{ kind: 'message', messageId: open.messageId, threadId: open.threadId }] : []
     const earlier = chatHistoryMessages(about.history).map((m) => `${m.role === 'user' ? 'User' : 'You'}: ${m.content}`)
@@ -471,9 +476,13 @@ export class MailWorkbench<D = unknown> {
     const cited = new Map<string, string>()
     for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
       const text = await this.model(prompt, transcript.join('\n\n'))
-      let j: { tool?: unknown; args?: unknown; answer?: unknown }
+      let j: { tool?: unknown; args?: unknown; answer?: unknown; used?: unknown }
       try { j = (parseModelJson(text) ?? {}) as typeof j } catch { j = { answer: text } }
-      if (typeof j.answer === 'string') return { reply: j.answer, steps: step, cited: [...cited].map(([threadId, subject]) => ({ threadId, subject })) }
+      if (typeof j.answer === 'string') {
+        // The model says which of the mail it looked up the answer rests on; a search returns many it did not use. Without that, all are listed.
+        const used = Array.isArray(j.used) ? new Set(j.used.map(String)) : undefined
+        return { reply: j.answer, steps: step, cited: [...cited].filter(([id]) => !used || used.has(id)).map(([threadId, subject]) => ({ threadId, subject })) }
+      }
       const name = String(j.tool ?? '')
       if (!this.o.ports.readTools.isTool(name)) { transcript.push(`There is no tool ${JSON.stringify(name)}.`); continue }
       const args = (j.args && typeof j.args === 'object' ? j.args : {}) as Record<string, unknown>

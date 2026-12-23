@@ -42,7 +42,7 @@ export interface SampleMailbox {
   /** Whether confirmed moves may be made now (the account's move switch, and a way to carry them out). */
   canMove?: () => boolean
   /** A chat message is answered at once with the sample message; nothing is recorded. */
-  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string }>
+  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string; cited?: Array<{ threadId: string; subject: string }> }>
 }
 
 /**

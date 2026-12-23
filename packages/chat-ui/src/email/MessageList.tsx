@@ -1,12 +1,14 @@
 import { useMemo, useRef, useState } from 'react'
 import type { BulkPreview, Triage } from '@buildaharness/aielia'
 import {
-  buildItems, describeChange, groupRows, highlightedItemIds, nextActive, rangeIds, scrollToRow, triageLabel, windowRange, type ListRow, type NavKey,
+  buildItems, describeChange, groupRows, highlightedItemIds, nextActive, rangeIds, triageLabel, windowRange, type ListRow, type NavKey,
 } from './message-list'
 import type { Message } from '@buildaharness/aielia'
 import { Avatar, mailSnippet, mailTime } from './mail-ui'
 
 export const ROW_HEIGHT = 64
+/** The Today and Earlier lines are only a label, so they are half a row. */
+export const HEADER_HEIGHT = 32
 
 /** Aielia's mark on a message (a label or a move she made), with the action that undo reverses. */
 export interface AielaMark { label: string; actionId: string }
@@ -53,7 +55,14 @@ export function MessageList(p: Props): React.JSX.Element {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const anchor = useRef<number | undefined>(undefined)
   const box = useRef<HTMLDivElement>(null)
-  const range = windowRange(scrollTop, height, ROW_HEIGHT, rows.length)
+  // Where each row starts. There are at most two headers, so the window worked out for equal rows is at most a row short at its end.
+  const tops = useMemo(() => {
+    const out = [0]
+    for (const r of rows) out.push(out[out.length - 1]! + (r.kind === 'header' ? HEADER_HEIGHT : ROW_HEIGHT))
+    return out
+  }, [rows])
+  const even = windowRange(scrollTop, height, ROW_HEIGHT, rows.length)
+  const range = { start: even.start, end: Math.min(rows.length, even.end + 2) }
 
   const select = (ids: Set<string>): void => { setSelected(ids); p.onSelectionChange?.([...ids]) }
   const itemAt = (i: number | undefined): Extract<ListRow, { kind: 'item' }> | undefined => {
@@ -61,7 +70,7 @@ export function MessageList(p: Props): React.JSX.Element {
     return r?.kind === 'item' ? r : undefined
   }
   const reveal = (i: number): void => {
-    const top = scrollToRow(scrollTop, height, ROW_HEIGHT, i)
+    const top = tops[i]! < scrollTop ? tops[i]! : tops[i + 1]! > scrollTop + height ? tops[i + 1]! - height : scrollTop
     if (top !== scrollTop) { setScrollTop(top); if (box.current) box.current.scrollTop = top }
   }
   const go = (i: number | undefined, extend: boolean): void => {
@@ -123,10 +132,10 @@ export function MessageList(p: Props): React.JSX.Element {
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={onKeyDown}
       >
-        <div style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
+        <div style={{ height: tops[rows.length], position: 'relative' }}>
           {rows.slice(range.start, range.end).map((r, k) => {
             const i = range.start + k
-            const style = { position: 'absolute' as const, top: i * ROW_HEIGHT, height: ROW_HEIGHT, left: 0, right: 0 }
+            const style = { position: 'absolute' as const, top: tops[i]!, height: tops[i + 1]! - tops[i]!, left: 0, right: 0 }
             if (r.kind === 'header') return <div key={r.key} className="mlist__group" role="presentation" style={style}>{r.label}</div>
             const { item } = r
             const label = triageLabel(p.triage?.[item.threadId])

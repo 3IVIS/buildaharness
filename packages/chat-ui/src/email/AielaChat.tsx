@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { MailIcon } from './mail-ui'
 
 export interface AielaChatLine {
@@ -7,6 +9,8 @@ export interface AielaChatLine {
   text: string
   /** A richer answer (a list with links, say) drawn instead of the text. The text stays as the plain version. */
   node?: React.ReactNode
+  /** The conversations the answer rests on; each opens from the line. */
+  cited?: ReadonlyArray<{ threadId: string; subject: string }>
 }
 
 /** The tasks Aielia can be asked to do from the dropdown beside Send, grouped as the dropdown shows them. */
@@ -15,6 +19,25 @@ export interface TaskMenu {
   onPick: (value: string) => void
   /** A second, separate dropdown for how far back a task looks (as Write keeps its options in their own dropdown). Choosing a period runs nothing; the task uses it. */
   period?: { label: string; value: string; options: ReadonlyArray<{ value: string; label: string }>; onChange: (value: string) => void }
+}
+
+// The answer is written after reading mail, which other people wrote: no image is loaded, and a link is shown with its address rather than made
+// something to click.
+const SAFE_MARKDOWN: Components = { a: ({ href, children }) => <span>{children}{href ? ` (${href})` : ''}</span> }
+function AnswerText({ text }: { text: string }): React.JSX.Element {
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={SAFE_MARKDOWN} disallowedElements={['img']}>{text}</ReactMarkdown>
+}
+
+const CITED_SHOWN = 3
+function Cited({ cited, onOpen }: { cited: NonNullable<AielaChatLine['cited']>; onOpen?: (threadId: string) => void }): React.JSX.Element {
+  const [all, setAll] = useState(false)
+  const shown = all ? cited : cited.slice(0, CITED_SHOWN)
+  return (
+    <ul className="achat__cited" aria-label="Mail this answer used">
+      {shown.map((c) => <li key={c.threadId}><button type="button" onClick={() => onOpen?.(c.threadId)}>{c.subject || '(no subject)'}</button></li>)}
+      {shown.length < cited.length && <li><button type="button" onClick={() => setAll(true)}>{cited.length - shown.length} more</button></li>}
+    </ul>
+  )
 }
 
 interface Props {
@@ -28,6 +51,8 @@ interface Props {
   stopping?: boolean
   /** The open message the next question is about, with a way to leave it out. */
   about?: { label: string; onRemove: () => void }
+  /** Opens a conversation an answer cites. */
+  onOpenCited?: (threadId: string) => void
   busy?: boolean
   /** Things worth asking, shown while the chat is empty; a click sends one. */
   suggestions?: readonly string[]
@@ -72,7 +97,12 @@ export function AielaChat(p: Props): React.JSX.Element {
         className="achat__lines" aria-live="polite" ref={list}
         onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}
       >
-        {p.lines.map((l) => <li key={l.id} className={`achat__line achat__line--${l.from}${l.node ? ' achat__line--rich' : ''}`} data-from={l.from}>{l.node ?? l.text}</li>)}
+        {p.lines.map((l) => (
+          <li key={l.id} className={`achat__line achat__line--${l.from}${l.node ? ' achat__line--rich' : ''}${!l.node && l.from === 'aielia' ? ' achat__line--md' : ''}`} data-from={l.from}>
+            {l.node ?? (l.from === 'aielia' ? <AnswerText text={l.text} /> : l.text)}
+            {l.cited && <Cited cited={l.cited} onOpen={p.onOpenCited} />}
+          </li>
+        ))}
         {p.working && (
           <li className="achat__line achat__line--aielia achat__line--working" role="status">
             {p.stopping ? 'Stopping after this step…' : `Aielia is working: ${p.working}…`}

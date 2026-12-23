@@ -14,6 +14,8 @@ export interface ErrorClassifierOptions {
   missingCommand: string
   /** The words when the proxy answers 401 or 403. */
   proxyRejected: string
+  /** The words when the service says it is busy (429 or 529). Left out, those are told apart like any other status. */
+  busy?: string
   /** The words when the proxy answers 5xx. */
   proxyUnavailable: string
   /** The words when the proxy answers another error. */
@@ -60,6 +62,7 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
       if (status === 401 || status === 403) {
         return direct ? { message: `The ${backend} API rejected the request — check your apiKey.`, retryable: false } : { message: options.proxyRejected, retryable: false }
       }
+      if (options.busy && (status === 429 || status === 529)) return { message: options.busy, retryable: true }
       if (typeof status === 'number' && status >= 500) {
         return direct ? { message: `The ${backend} API is temporarily unavailable. Try again in a moment.`, retryable: true } : { message: options.proxyUnavailable, retryable: true }
       }

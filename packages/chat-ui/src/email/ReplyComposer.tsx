@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EmailSendError, acceptDraftEdit, rejectDraftEdit, type EmailReplyDraft, type SendCoordinator, type StagedSend } from '@buildaharness/aielia'
 import type { StagedMessage } from '@buildaharness/runtime/mail'
 import { pendingSuggestions, stagedFromDraft } from './reply-compose'
@@ -36,8 +36,11 @@ interface ComposerProps {
 export function SendApproval({ staged, note, onApprove, onCancel }: { staged: StagedSend; note?: string; onApprove: () => void; onCancel: () => void }): React.JSX.Element {
   const m = staged.message
   const list = (xs: { address: string }[]): string => xs.map((a) => a.address).join(', ')
+  // The panel opens under the text, often below the fold: bring it into view. Send is not focused, so Enter cannot send by accident.
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { box.current?.scrollIntoView?.({ block: 'nearest' }) }, [staged.id])
   return (
-    <div role="alertdialog" aria-label="Approve send" className="reply__approval">
+    <div ref={box} role="alertdialog" aria-label="Approve send" className="reply__approval">
       <h3>Send this message?</h3>
       {note && <p className="reply__note">{note}</p>}
       <dl>

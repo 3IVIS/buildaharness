@@ -46,7 +46,7 @@ export const chatParts = [
     role: 'helper',
     implementation: { import: RUNTIME, exports: ['createErrorClassifier', 'MAX_FALLBACK_DETAIL_CHARS'], types: ['ErrorClassification', 'ErrorClassifier', 'ErrorClassifierOptions'] },
     operations: [
-      { export: 'createErrorClassifier', description: 'A classifier for one app: `(error, backend?) => { message, retryable }`. The app gives the direct backends and the wording that names its proxy and its command.', input: obj({ directApiBackends: list(str), missingCommand: str, proxyRejected: str, proxyUnavailable: str, proxyError: str, proxyUnreachable: str }, ['directApiBackends', 'missingCommand', 'proxyRejected', 'proxyUnavailable', 'proxyError', 'proxyUnreachable']), code: [], returns: 'ErrorClassifier' },
+      { export: 'createErrorClassifier', description: 'A classifier for one app: `(error, backend?) => { message, retryable }`. The app gives the direct backends and the wording that names its proxy and its command.', input: obj({ directApiBackends: list(str), missingCommand: str, proxyRejected: str, busy: str, proxyUnavailable: str, proxyError: str, proxyUnreachable: str }, ['directApiBackends', 'missingCommand', 'proxyRejected', 'proxyUnavailable', 'proxyError', 'proxyUnreachable']), code: [], returns: 'ErrorClassifier' },
     ],
     failure: never('Never throws: anything unrecognised is the retryable fallback.'),
     limits: 'The wording for the proxy and the missing command is the app\'s. Not an audit trail: the underlying message is shown, so do not use it for errors whose text may hold a secret.',

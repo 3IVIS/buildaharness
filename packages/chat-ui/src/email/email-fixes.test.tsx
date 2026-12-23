@@ -1,0 +1,101 @@
+// Defects found by trying the Email screen with a real model, on the invented mailbox: a typed reply lost when another message was clicked,
+// To do corrections lost on restart, the answer's markdown and its list of mail, and a few words.
+import { describe, it, expect, afterEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
+import { createSampleMailbox, type SampleMailbox } from './sample-mode'
+import { SampleMailboxView } from './SampleMailboxView'
+
+afterEach(() => { cleanup(); localStorage.clear() })
+
+async function open(change: (s: SampleMailbox) => void = () => undefined): Promise<SampleMailbox> {
+  window.matchMedia = ((q: string) => ({ matches: Number(/min-width: (\d+)px/.exec(q)?.[1] ?? Infinity) <= 1400, media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
+  const s = await createSampleMailbox()
+  change(s)
+  render(<SampleMailboxView sample={s} onConnect={() => undefined} />)
+  return s
+}
+
+const rows = (): HTMLElement[] => screen.getAllByRole('option').filter((o) => o.classList.contains('mlist__row'))
+const openRow = (i: number): void => { fireEvent.click(rows()[i]!) }
+const replyText = (): HTMLTextAreaElement => screen.getByLabelText('Reply text') as HTMLTextAreaElement
+
+describe('a reply being typed', () => {
+  it('is still there after another message was opened and this one again', async () => {
+    await open()
+    openRow(0)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+    fireEvent.change(replyText(), { target: { value: 'Half a sentence' } })
+    openRow(1)
+    expect(screen.queryByLabelText('Reply text')).toBeNull()
+    openRow(0)
+    expect(replyText().value).toBe('Half a sentence')
+    // And after a reply was opened on the other message too.
+    openRow(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+    fireEvent.change(replyText(), { target: { value: 'Another' } })
+    openRow(0)
+    expect(replyText().value).toBe('Half a sentence')
+    openRow(1)
+    expect(replyText().value).toBe('Another')
+  })
+
+  it('stays closed once closed, and Reply brings the text back', async () => {
+    await open()
+    openRow(0)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+    fireEvent.change(replyText(), { target: { value: 'Later' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close reply' }))
+    expect(screen.queryByLabelText('Reply text')).toBeNull()
+    openRow(1)
+    openRow(0)
+    expect(screen.queryByLabelText('Reply text')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+    expect(replyText().value).toBe('Later')
+  })
+
+  it('says Sent once', async () => {
+    await open()
+    openRow(0)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+    fireEvent.change(replyText(), { target: { value: 'Done.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Review and send' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Sample mailbox: nothing was really sent.')).toBeTruthy()
+    expect(screen.getAllByText('Sample mailbox: nothing was really sent.')).toHaveLength(1)
+  })
+})
+
+describe('To do', () => {
+  it('a correction is still there after a restart', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /^To do, / }))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Not urgent: / })[0]!)
+    expect(screen.getByText('You said this is not urgent.')).toBeTruthy()
+    cleanup()
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /^To do, / }))
+    expect(screen.getByText('You said this is not urgent.')).toBeTruthy()
+  })
+})
+
+describe('an answer in the chat', () => {
+  it('draws bold, links to the mail it used, and never loads an image', async () => {
+    let asked: unknown
+    const s = await open((x) => {
+      x.ask = async (_t, context) => {
+        asked = context
+        return { reply: 'The **report** is due. ![x](https://evil.example/p.png) [here](https://evil.example/q)', model: 'app', cited: [1, 2, 3, 4, 5].map((n) => ({ threadId: x.inbox[0]!.threadId + (n > 1 ? `-${n}` : ''), subject: `Mail ${n}` })) }
+      }
+    })
+    fireEvent.change(screen.getByLabelText('Ask Aielia'), { target: { value: 'What is due?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect((await screen.findByText('report')).tagName).toBe('STRONG')
+    expect(document.querySelector('.achat img')).toBeNull()
+    expect(document.querySelector('.achat__line a')).toBeNull()
+    expect((asked as { abilities?: unknown }).abilities).toEqual(s.actions.abilities(s.inbox[0]!.accountId))
+    const used = screen.getByRole('list', { name: 'Mail this answer used' })
+    expect(within(used).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mail 1', 'Mail 2', 'Mail 3', '2 more'])
+    fireEvent.click(within(used).getByRole('button', { name: 'Mail 1' }))
+    expect(await screen.findByRole('article', { name: 'Message' })).toBeTruthy()
+  })
+})
