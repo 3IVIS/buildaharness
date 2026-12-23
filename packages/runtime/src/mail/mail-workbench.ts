@@ -1,4 +1,5 @@
 import { plainModelFailure } from './mail-failure'
+import { buildMailModelInput } from './mail-input'
 import { screenActionsText, type MailboxAbilities } from './mail-change'
 import { OrganiseSession, SnoozeStore, type OrganiseDeps, type OrganiseActionContext, type MailToolDefinition } from './mail-organise-tools'
 import { EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
@@ -140,6 +141,8 @@ const PARALLEL_CALLS = 3
 
 /** The opening of the question prompt (`ask`); the tool list is added after it. */
 export const MAIL_ASK_SYSTEM_PROMPT = "You answer questions about the user's own mailbox. Tools you can call (read-only):\n"
+
+const MAIL_LINE_SYSTEM_PROMPT = 'Say in one plain sentence, at most 25 words, what this email conversation is about and what it asks of the mailbox owner, if anything. Answer with the sentence only.'
 
 export class MailWorkbench<D = unknown> {
   readonly triage = new InMemoryTriageStore()
@@ -493,6 +496,18 @@ export class MailWorkbench<D = unknown> {
       transcript.push(`Tool ${name} ${JSON.stringify(args)} returned:\n${clip(r.text, 6000)}`)
     }
     return { reply: `I could not settle that within ${MAX_TOOL_STEPS} lookups. Try a narrower question.`, steps: MAX_TOOL_STEPS, cited: [...cited].map(([threadId, subject]) => ({ threadId, subject })) }
+  }
+
+  /** One sentence on what a thread is about and asks, for above the open message. Reads only what the privacy settings let the model read. */
+  async summaryLine(threadId: string): Promise<{ ok: true; line: string } | { ok: false; reason: string }> {
+    const item = this.items.find((i) => i.thread.id === threadId)
+    if (!item) return { ok: false, reason: 'That conversation is not in the loaded mail.' }
+    const parts = item.messages.slice(-10).flatMap((m) => { const input = buildMailModelInput(this.account, { ...m, textBody: clip(m.textBody, 2000) }, this.folders, ['headers', 'body']); return input.ok ? [input.text] : [] })
+    if (parts.length === 0) return { ok: false, reason: 'Aielia may not read this conversation (see Email settings).' }
+    this.label = 'one-line summary'
+    const text = await this.model(`${MAIL_LINE_SYSTEM_PROMPT} ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}`, parts.join('\n\n'))
+    const line = text.trim().split('\n')[0]!.trim()
+    return line ? { ok: true, line: clip(line, 240) } : { ok: false, reason: 'The AI gave no summary. Try again.' }
   }
 
   /** A reply draft for one thread, for the user to read. It is not saved or sent. */

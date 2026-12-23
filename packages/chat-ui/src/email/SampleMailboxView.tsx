@@ -18,6 +18,7 @@ import { MailActionButtons, useMailActions } from './mail-actions'
 import { ReplyComposer, type ComposerDraft } from './ReplyComposer'
 import { ConfirmBar, SwipeRow } from './PhoneParts'
 import { ReasonStrip } from './TodoView'
+import { SummaryLine } from './SummaryLine'
 import { useCommandPalette, type PaletteCommand } from '../shared-ui/CommandPalette'
 import { readTodoCorrections } from './todo-view'
 import { AppSwitcher } from '../components/AppSwitcher'
@@ -322,6 +323,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
     : undefined
 
   const folderTitle = folder?.name ?? 'Inbox'
+  const summaries = useRef(new Map<string, string>())
 
   // ---- shortcuts: one table for the single keys, the "?" list and the palette. Only what this account and screen can do is in it.
   const searchBox = useRef<HTMLInputElement>(null)
@@ -438,6 +440,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
           open ? (
             <>
               <ReasonStrip items={openTodo} threadId={open.threadId} />
+              {canRun && <SummaryLine at={`${open.threadId}:${openRow[0]?.id}`} kept={summaries.current} run={() => resultOf(app.start('oneLine', { threadId: open.threadId }))} />}
               <MailReader
                 key={open.id}
                 message={open}

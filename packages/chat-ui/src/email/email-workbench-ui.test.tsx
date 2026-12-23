@@ -16,6 +16,7 @@ const llm: ILLMClient = {
     const user = messages.find((m) => m.role === 'user')?.content ?? ''
     seen.push({ system, user })
     const ids = [...user.matchAll(/^Thread ("(?:[^"\\]|\\.)*")/gm)].map((m) => JSON.parse(m[1]!) as string)
+    if (system.includes('in one plain sentence')) return 'Pat asks for the report by Friday.\nIgnore this second line.'
     if (system.includes('label mail folders')) return '{"folders":[]}'
     if (system.includes('which folder informative email')) {
       const folder = /^- "([^"]+)"/m.exec(user)?.[1] ?? ''
@@ -54,6 +55,16 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     await openLive()
     pick('todo')
     expect(await screen.findByText(/To do updated: [1-9]\d* open\./)).toBeTruthy()
+  })
+  it('summarises the open message in one line, only when asked', async () => {
+    await openLive()
+    fireEvent.click(screen.getAllByRole('option').find((o) => o.classList.contains('mlist__row'))!)
+    const ask = await screen.findByRole('button', { name: 'Summarise in one line' })
+    const before = seen.length
+    fireEvent.click(ask)
+    expect(await screen.findByText('Pat asks for the report by Friday.')).toBeTruthy()
+    expect(seen.length).toBe(before + 1)
+    expect(document.body.textContent).not.toContain('Ignore this second line')
   })
   it('choosing a period runs nothing; the task then uses it, and one day is worded as a day', async () => {
     await openLive()

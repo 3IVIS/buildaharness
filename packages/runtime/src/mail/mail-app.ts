@@ -48,6 +48,7 @@ export const EMAIL_ACTION_INPUTS = {
   }),
   draft: z.object({ threadId: z.string(), told: z.string().optional() }),
   reply: z.object({ threadId: z.string().optional() }),
+  oneLine: z.object({ threadId: z.string() }),
   locate: z.object({ threadId: z.string() }),
   search: z.object({ text: z.string() }),
   moveFiled: z.object({
@@ -112,6 +113,7 @@ export function workbenchActions<D>(wb: MailWorkbench<D>) {
     todo: action('todo', 'none', async () => ({ items: await wb.todo() })),
     ask: action('ask', 'hard', (i, ctx) => watched(wb, ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}) })), (i) => i.question),
     draft: action('draft', 'hard', (i, ctx) => watched(wb, ctx, () => wb.draft(i.threadId, i.told)), (i) => i.told),
+    oneLine: action('oneLine', 'hard', (i, ctx) => watched(wb, ctx, () => wb.summaryLine(i.threadId))),
     locate: action('locate', 'none', async (i) => wb.locate(i.threadId) ?? null),
     moveFiled: action('moveFiled', 'none', (plan, ctx) => ctx.stage(MOVE_KIND, plan)),
     undoMoves: action('undoMoves', 'none', (i) => wb.undoMoves(i.actionIds)),
