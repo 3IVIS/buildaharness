@@ -153,7 +153,15 @@ export async function writeChatTurn<R extends { status: string; reply?: string |
   if (activeArticleId) await ports.setActive(activeArticleId)
   const used = ports.chatModel()
   ports.clearModelError()
-  const result = await ports.turn(message, { ...(live?.signal ? { signal: live.signal } : {}), ...(live?.onToken ? { onToken: live.onToken } : {}) })
+  let result: R
+  try {
+    result = await ports.turn(message, { ...(live?.signal ? { signal: live.signal } : {}), ...(live?.onToken ? { onToken: live.onToken } : {}) })
+  } catch (err) {
+    // The assistant throws when the model cannot be reached at all. The writer is told why; anything that is not a failed call stays an error.
+    const modelError = ports.modelError()
+    if (!modelError || live?.signal?.aborted) throw err
+    return { reply: unansweredReply({ modelError, hint: ports.hint }), model: used }
+  }
   if (result.status === 'cancelled') return { reply: 'Stopped.', model: used, stopped: true }
   return { reply: result.reply ?? unansweredReply({ modelError: ports.modelError(), reason: result.reason, hint: ports.hint }), model: used }
 }
