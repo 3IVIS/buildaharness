@@ -41,6 +41,23 @@ export const runningParts = [
     docs: note('Step run'),
   }),
   part({
+    id: 'parts.code_steps',
+    description: 'The steps of a stored run that code does, as registered nodes: read a page, say whether a text changed since the last run, search the web, notify, keep a note; and plain functions as a node host.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['createCodeSteps', 'createFunctionNodes'], types: ['CodeStepPorts', 'CodeSteps', 'FunctionNode'] },
+    operations: [
+      { export: 'createCodeSteps', description: 'The five steps over the given ports.', input: obj({ runId: str, scope: str, remember: anything }, ['runId', 'scope']), code: [optional('web', 'DNS and transport.'), optional('search', 'The search.'), optional('seen', 'What was seen, between runs.'), optional('notify', 'Delivery.'), optional('saveNote', 'Where notes go.')], output: anything },
+      { export: 'createFunctionNodes', description: 'Functions by node id as a NodeHost.', input: obj(), code: [code('nodes', 'The functions, by node id.')], output: anything },
+    ],
+    effects: effects('reversible', ['what was seen; notes and notifications'], ['the typed page address', 'the search service']),
+    approval: 'none',
+    failure: closed('A missing setting or port, an HTTP 4xx or 5xx, a refused address and a failed search throw; fetch and search are tried once more.', ['Error']),
+    outsideText: [{ field: '(value)', wrapped: false }],
+    limits: 'Page and search text is raw outside text: wrap it before a model reads it. A changed text is reported once, also when a later step of that run fails.',
+    docs: note('Code steps'),
+  }),
+  part({
     id: 'parts.unattended_allowance',
     description: 'A standing yes for named targets that holds only at the revision it was given for.',
     kind: 'code',

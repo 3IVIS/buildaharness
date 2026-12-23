@@ -61,6 +61,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.cli_prompter`](#partscli_prompter) | code / wiring | Yes/no, free-text and choice prompts over a readline interface that fail closed: no answer means no. |
 | [`parts.cli_render`](#partscli_render) | code / wiring | Shows a runtime job and a staged approval in a terminal, and applies an approval only on a yes to the preview just shown. |
 | [`parts.cli_terminal`](#partscli_terminal) | code / helper | Makes untrusted text safe to show in a terminal or a page: control sequences removed, one line, indented block. |
+| [`parts.code_steps`](#partscode_steps) | code / step | The steps of a stored run that code does, as registered nodes: read a page, say whether a text changed since the last run, search the web, notify, keep a note; and plain functions as a node host. |
 | [`parts.command_handlers`](#partscommand_handlers) | code / wiring | The slash commands that change settings, decided as view data: `/config` (list, set with a pin and a check, reset after a confirmation that cannot leave settings which will not start), `/layers` (list, switch, reset, pin and cautions), and the typed request for `/memory`, `/model`, `/project` and the program's own arguments. A surface reads the line and draws the returned blocks. |
 | [`parts.command_outcome`](#partscommand_outcome) | code / helper | What a chat screen does with a typed slash command and with its first mount, over ports: /why and its siblings, /project, /email and /undo-action are answered on the screen from shared text and never sent to the model (each says whether the message was one, the first that takes it ends it; /plan asks for the goal graph only when no plan is drafted; /project shows its answer, then saves the choice; /undo-action lists or stages a revert for the ordinary approval card), and the mount sequence loads the saved settings, reads the host environment, shows a configuration problem or builds the assistant, brings the stored conversation and a saved plan back, stopping when the screen has gone. |
 | [`parts.command_table`](#partscommand_table) | code / wiring | The commands of an app in one table: name, usage, description, aliases, and whether each is on every surface (`both`) or on one (`<surface>-only`, with a reason). A surface's command list, its dispatch keys and the command a typed line runs come from the table, and a check finds repeated names, colliding aliases and missing reasons. |
@@ -1910,6 +1911,27 @@ session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerpr
 - **Messages:** `tell` reaches only actions that take them; unread ones come back in the outcome's `unread`.
 - **Kept:** approvals use their store; questions and decisions survive a restart only with persistent stores. Jobs do not.
 - **Not covered:** state queries (make them actions), change subscriptions, a transport.
+
+## parts.code_steps
+
+The steps of a stored run that code does, as registered nodes: read a page, say whether a text changed since the last run, search the web, notify, keep a note; and plain functions as a node host.
+
+- **Import:** `@buildaharness/runtime`: `createCodeSteps`, `createFunctionNodes`
+- **Types:** `CodeStepPorts`, `CodeSteps`, `FunctionNode`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: what was seen; notes and notifications; network: the typed page address; the search service
+- **Failure:** closed. A missing setting or port, an HTTP 4xx or 5xx, a refused address and a failed search throw; fetch and search are tried once more. Throws: `Error`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Limits:** Page and search text is raw outside text: wrap it before a model reads it. A changed text is reported once, also when a later step of that run fails.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createCodeSteps` | The five steps over the given ports. | runId: string, scope: string, remember?: any | none |
+| `createFunctionNodes` | Functions by node id as a NodeHost. |  | none |
+
+### Usage note
+
+`code-steps.ts`: the steps of a stored run that code does, and `createFunctionNodes(map)`, which turns plain functions into the registered nodes (`NodeHost`) that `advanceStepRun` runs. `createCodeSteps(ports)` gives `fetchPage` (`fetchTextSafely`, one more try, an HTTP 4xx fails), `changedSince` (`{ yes }` against the last run's text; the first run says no; a fingerprint is kept in `ports.seen`, not the text), `webSearch`, `notify` and `saveNote`. Addresses, queries, messages and titles are read from the step's `config` only; an earlier step's output is only data. What was fetched or found is raw outside text. `changedSince` records what it saw when it runs, so a later step that fails does not make the next run report the same change again. `remember: false` compares without recording.
 
 ## parts.command_handlers
 

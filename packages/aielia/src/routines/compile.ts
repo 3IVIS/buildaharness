@@ -16,6 +16,8 @@ function runStep(step: RoutineStep): RunStep {
   if (step.type === 'send_email') inputs.push({ name: 'draft', from: step.draft })
   if ('inputs' in step) step.inputs.forEach((from, i) => inputs.push({ name: `input_${i}`, from }))
   for (const reference of ['input', 'draft', 'inputs']) delete config[reference]
+  // what a step remembers or writes is kept apart by its id
+  if (type === 'changed_since_last' || type === 'save_note') config.key = id
   return {
     id,
     node: routineNodeId(type),

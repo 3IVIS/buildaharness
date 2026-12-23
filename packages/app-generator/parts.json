@@ -10752,6 +10752,129 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the typed page address",
+          "the search service"
+        ],
+        "storage": [
+          "what was seen; notes and notifications"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.code_steps",
+      "description": "The steps of a stored run that code does, as registered nodes: read a page, say whether a text changed since the last run, search the web, notify, keep a note; and plain functions as a node host.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createCodeSteps",
+          "createFunctionNodes"
+        ],
+        "types": [
+          "CodeStepPorts",
+          "CodeSteps",
+          "FunctionNode"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createCodeSteps",
+          "description": "The five steps over the given ports.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "remember": {}
+            },
+            "required": [
+              "runId",
+              "scope"
+            ]
+          },
+          "code": [
+            {
+              "name": "web",
+              "description": "DNS and transport.",
+              "required": false
+            },
+            {
+              "name": "search",
+              "description": "The search.",
+              "required": false
+            },
+            {
+              "name": "seen",
+              "description": "What was seen, between runs.",
+              "required": false
+            },
+            {
+              "name": "notify",
+              "description": "Delivery.",
+              "required": false
+            },
+            {
+              "name": "saveNote",
+              "description": "Where notes go.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createFunctionNodes",
+          "description": "Functions by node id as a NodeHost.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "nodes",
+              "description": "The functions, by node id.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A missing setting or port, an HTTP 4xx or 5xx, a refused address and a failed search throw; fetch and search are tried once more.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "outsideText": [
+        {
+          "field": "(value)",
+          "wrapped": false
+        }
+      ],
+      "limits": "Page and search text is raw outside text: wrap it before a model reads it. A changed text is reported once, also when a later step of that run fails.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Code steps"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",

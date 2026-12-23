@@ -1970,3 +1970,7 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 ## Run store
 
 `run-store.ts`: `createRunStore` keeps definitions and the records of their runs over keyed record stores: files (`createKeyedRecordStore`) or a `MemoryAdapter` (`createAdapterRecordStore`, for IndexedDB and memory). `update` changes one item at a time; `saveRun` applies retention to ended runs; `exportItems`/`importItems` move items as one file, overwriting nothing, with `onImport` taking away what must not travel.
+
+## Code steps
+
+`code-steps.ts`: the steps of a stored run that code does, and `createFunctionNodes(map)`, which turns plain functions into the registered nodes (`NodeHost`) that `advanceStepRun` runs. `createCodeSteps(ports)` gives `fetchPage` (`fetchTextSafely`, one more try, an HTTP 4xx fails), `changedSince` (`{ yes }` against the last run's text; the first run says no; a fingerprint is kept in `ports.seen`, not the text), `webSearch`, `notify` and `saveNote`. Addresses, queries, messages and titles are read from the step's `config` only; an earlier step's output is only data. What was fetched or found is raw outside text. `changedSince` records what it saw when it runs, so a later step that fails does not make the next run report the same change again. `remember: false` compares without recording.
