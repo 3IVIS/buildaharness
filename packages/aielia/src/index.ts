@@ -31,7 +31,7 @@ export { buildAssistantOptions, CLI_FEATURES, DESKTOP_FEATURES, WEB_FEATURES, ty
 export { checkProxyHealth } from './proxy-health.js'
 export { redactUrlCredentials } from './redact-url.js'
 export { createLlmClient, type LlmClientFactoryOptions } from './llm-client-factory.js'
-export { COMMAND_REGISTRY, CLI_ONLY_FEATURES, commandKey, dispatchKeysFor, type CommandSpec, type CommandSurfaces, unhandledCommandNote } from './commands.js'
+export { COMMAND_REGISTRY, CLI_ONLY_FEATURES, commandKey, dispatchKeysFor, type CommandSpec, type CommandSurfaces, unhandledCommandNote, appCommandSuggestions } from './commands.js'
 export { explainWhy, explainLayers, explainSources, explainSteps, explainPlan, explainCommand, verificationHealthLabel, answerClaimLabel, batchBudgetSummaryLine, EXPLAIN_COMMANDS, NO_PLAN_TEXT, NO_DRAFTED_PLAN_BUT_GOAL_TASKS_TEXT, type TurnExplainInput, type ExplainCommand } from './run-explain.js'
 export { nodeDisplayName, nodeToLayer, buildWhyChain, LAYER_ORDER, LAYER_DISPLAY_NAME, LAYER_SHORT_CODE } from './node-display-names.js'
 export type { LayerSlug, WhyChainItem } from './node-display-names.js'

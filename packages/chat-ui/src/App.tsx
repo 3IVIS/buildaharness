@@ -107,6 +107,7 @@ import { createTauriActionHost } from './tauri-action-host'
 import { chooseWorkspaceDirectory, resolveWorkspaceRoot, syncShellEnabled, syncWriteApprovalOff, type WorkspaceInfo } from './tauri-host-settings'
 import { ChatMessageBubble, ExplainBubble } from './components/ChatMessageBubble'
 import { explainInputFromEntries } from './explain-input'
+import { useCommandList } from './components/CommandList'
 import { ApprovalCard } from './components/ApprovalCard'
 import { AskQuestionCard } from './components/AskQuestionCard'
 import { PlanVizPanel } from './components/PlanVizPanel'
@@ -843,6 +844,7 @@ function ChatApp(): React.JSX.Element {
 
   /** Enter submits (matching the old single-line <input>'s behavior); Shift+Enter inserts a real newline, which a plain <input> can never hold — see the <textarea> below. */
   function handleComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
+    if (commands.onKeyDown(e)) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       submitMessage()
@@ -918,6 +920,9 @@ function ChatApp(): React.JSX.Element {
     setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'declined' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'decline')
   }
+
+  // Before the screens below, which return early: a hook runs on every render.
+  const commands = useCommandList(input, (name) => { setInput(`${name} `); composerRef.current?.focus() })
 
   if (needsSetup) {
     return (
@@ -1181,6 +1186,7 @@ function ChatApp(): React.JSX.Element {
         </div>
       )}
       {undoNotice && <div className="app__notice" role="status">{undoNotice}</div>}
+      {commands.list}
       <form className="app__composer" onSubmit={handleSubmit}>
         <textarea
           ref={composerRef}

@@ -1857,3 +1857,36 @@ body {
 .settings__danger + .settings__hint {
   margin-top: 8px;
 }
+
+.app__commands {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 4px;
+  max-height: 40dvh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.app__commands button {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.app__commands [aria-selected='true'] button,
+.app__commands button:hover {
+  background: var(--tint-2, rgba(128, 128, 128, 0.15));
+}
+
+.app__commands code {
+  flex: none;
+}

@@ -428,6 +428,20 @@ describe('App', () => {
     expect((box as HTMLTextAreaElement).value).toBe('')
   })
 
+  it('typing "/" lists the commands the app runs, and Enter puts the highlighted one in the box instead of sending it', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = (await screen.findByPlaceholderText('Message Aielia…')) as HTMLTextAreaElement
+    await user.type(box, '/')
+    const list = screen.getByRole('listbox', { name: 'Commands' })
+    expect(list.textContent).toContain('/why')
+    expect(list.textContent).not.toContain('/memory')
+    await user.type(box, 'so')
+    await user.keyboard('{Enter}')
+    expect(box.value).toBe('/sources ')
+    expect(screen.queryByRole('listbox', { name: 'Commands' })).toBeNull()
+  })
+
   it('a message sent while the old conversation is still being ended stays, and is answered', async () => {
     let finish: () => void = () => {}
     const user = userEvent.setup()
