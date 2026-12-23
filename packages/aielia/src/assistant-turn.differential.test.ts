@@ -243,7 +243,7 @@ describe('turn order differential snapshots', () => {
     snap('needs question', h)
   })
 
-  it('a failed classification falls back to the UNKNOWN gate', async () => {
+  it('a classifier that cannot be reached fails the turn instead of asking for approval', async () => {
     const h = harness({ failClassifier: true, streamChunks: ['ok'] })
     await h.run('Summarise my notes please.')
     await h.run('Summarise my notes please.', { approved: true })
