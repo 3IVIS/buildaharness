@@ -164,6 +164,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
 | [`parts.node_self_update`](#partsnode_self_update) | code / wiring | The Node side of self-update: a streamed download that refuses to write through anything already at the path and hashes exactly the bytes written, the hash of the file on disk, an atomic replace of the running binary (rename on Unix; on Windows rename aside to `.old` and roll back if the second rename fails), the throttle cache file, and the clean-up of leftovers from an earlier update. |
 | [`parts.operation_batch`](#partsoperation_batch) | code / step | Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo. |
+| [`parts.outline_edit`](#partsoutline_edit) | code / wiring | Editing a tree of items as an outline, with no screen: the rows that show with branches closed, what a key press asks for, and where a move, a new item or a drag and drop puts an item. |
 | [`parts.own_connection`](#partsown_connection) | code / wiring | An app's own connection to a model and the web, kept apart from every other screen's settings: a provider and key (or a self-hosted proxy's address), an optional page-reading proxy, a search key and a repository token; cleaned on the way in, stored under the app's own key (a storage that fails is reported, never thrown), turned into the config keys the assistant reads, and the web proxy found from it or the build defaults. |
 | [`parts.page_to_article`](#partspage_to_article) | code / wiring | The text of a fetched page or opened file made ready to edit: HTML turned into Markdown, line endings normalised, blank-line runs cut to one, trailing spaces dropped; the title is the first top-level heading, or the HTML title, or the first short line, or the address's host. |
 | [`parts.panel_views`](#partspanel_views) | code / helper | The view models of the small full-screen panels: the memory panel (write-mode options, the saving button label, pending-fact notes, proposal and history rows with whether each can be undone, digest lines, which archived facts can be restored), the goals panel (visibility label, task summary, status badge, sibling label, loading or empty), search hits (role label, accessible name, no-results line) and the plan graph export (goal, time stamp, the viewer handshake); and what a panel still decided for itself: the 1-based number a list button passes, the memory lists with their defaults, how one search hit reads (plain text, who, when, accessible name, clipped snippet), what a submitted search does (blank clears, a failure is reported and passed on) and the labels of one goal thread row. |
@@ -4880,6 +4881,30 @@ await batch.undo(result.record.actionId)                     // the whole batch,
 
 A change made to any item between preview and apply makes the batch `stale`. If a write fails, what was written is undone. This is
 not a storage transaction: a process that ends mid write leaves a log record to undo by hand.
+
+## parts.outline_edit
+
+Editing a tree of items as an outline, with no screen: the rows that show with branches closed, what a key press asks for, and where a move, a new item or a drag and drop puts an item.
+
+- **Import:** `@buildaharness/runtime`: `outlineRows`, `outlineCommand`, `outlineStep`, `outlineAfter`, `dropZone`, `dropPlace`
+- **Types:** `OutlineRow`, `OutlineKey`, `OutlineCommand`, `DropZone`, `TreePlace`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: nothing to do is a result.
+- **Limits:** One item is moved at a time. The screen, the focus and the way out of a field with Tab are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `outlineRows` | The rows to show, in reading order, with depth and whether each is closed. |  | array |
+| `outlineCommand` | What a key pressed in a title asks for, or nothing. | press: object | none |
+| `outlineStep` | The place one up or down among siblings, or nothing. | id: string, by: number | none |
+| `outlineAfter` | The place for a new item asked for at a row. | id: string | none |
+| `dropZone` | Before, inside or after, from the pointer's height on a row. | offset: number, height: number | string |
+| `dropPlace` | The place a dropped item goes, or nothing when it cannot or would not move. | dragged: string, target: string, zone: string | none |
+
+### Usage note
+
+Editing a tree of items (`work_tree`) as an outline, with no screen (`outline-edit.ts`). `outlineRows(items, closed)` gives the rows that show, `outlineCommand(press, field)` what a key press in a row's title asks for (Enter add, Tab and Shift-Tab level, Alt-arrows move, arrows focus, Ctrl/Cmd-period open or close, Backspace on an empty title remove, undo and redo when the field has no unsaved typing). `outlineStep`, `outlineAfter` and `dropPlace` (with `dropZone` for the pointer) give the `TreePlace` for `moveTreeItem` or `addTreeItem`, or nothing when there is nothing to do. The screen, the focus and how to leave the field with Tab are the app's.
 
 ## parts.own_connection
 

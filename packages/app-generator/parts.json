@@ -32788,6 +32788,230 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.outline_edit",
+      "description": "Editing a tree of items as an outline, with no screen: the rows that show with branches closed, what a key press asks for, and where a move, a new item or a drag and drop puts an item.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "outlineRows",
+          "outlineCommand",
+          "outlineStep",
+          "outlineAfter",
+          "dropZone",
+          "dropPlace"
+        ],
+        "types": [
+          "OutlineRow",
+          "OutlineKey",
+          "OutlineCommand",
+          "DropZone",
+          "TreePlace"
+        ]
+      },
+      "operations": [
+        {
+          "export": "outlineRows",
+          "description": "The rows to show, in reading order, with depth and whether each is closed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "closed",
+              "description": "The ids of the closed items.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "outlineCommand",
+          "description": "What a key pressed in a title asks for, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "press": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            },
+            "required": [
+              "press"
+            ]
+          },
+          "code": [
+            {
+              "name": "field",
+              "description": "The title as typed, and whether it has unsaved changes.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "outlineStep",
+          "description": "The place one up or down among siblings, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "by": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "by"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreePlace"
+        },
+        {
+          "export": "outlineAfter",
+          "description": "The place for a new item asked for at a row.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "closed",
+              "description": "The ids of the closed items.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreePlace"
+        },
+        {
+          "export": "dropZone",
+          "description": "Before, inside or after, from the pointer's height on a row.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "offset": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "offset",
+              "height"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "dropPlace",
+          "description": "The place a dropped item goes, or nothing when it cannot or would not move.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dragged": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "zone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dragged",
+              "target",
+              "zone"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "closed",
+              "description": "The ids of the closed items.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TreePlace"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: nothing to do is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "One item is moved at a time. The screen, the focus and the way out of a field with Tab are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Outline edit"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.own_connection",
       "description": "An app's own connection to a model and the web, kept apart from every other screen's settings: a provider and key (or a self-hosted proxy's address), an optional page-reading proxy, a search key and a repository token; cleaned on the way in, stored under the app's own key (a storage that fails is reported, never thrown), turned into the config keys the assistant reads, and the web proxy found from it or the build defaults.",
       "kind": "code",

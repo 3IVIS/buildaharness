@@ -73,4 +73,23 @@ export const treeParts = [
     limits: 'The words for a refusal are the app\'s. The operations assume a tree; treeProblems checks a stored or imported list.',
     docs: note('Work tree'),
   }),
+  part({
+    id: 'parts.outline_edit',
+    description: 'Editing a tree of items as an outline, with no screen: the rows that show with branches closed, what a key press asks for, and where a move, a new item or a drag and drop puts an item.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['outlineRows', 'outlineCommand', 'outlineStep', 'outlineAfter', 'dropZone', 'dropPlace'], types: ['OutlineRow', 'OutlineKey', 'OutlineCommand', 'DropZone', 'TreePlace'] },
+    operations: [
+      { export: 'outlineRows', description: 'The rows to show, in reading order, with depth and whether each is closed.', input: obj(), code: [items, code('closed', 'The ids of the closed items.')], output: list(anything) },
+      { export: 'outlineCommand', description: 'What a key pressed in a title asks for, or nothing.', input: obj({ press: obj({ key: str }, ['key']) }, ['press']), code: [code('field', 'The title as typed, and whether it has unsaved changes.')], output: anything },
+      { export: 'outlineStep', description: 'The place one up or down among siblings, or nothing.', input: obj({ id: str, by: num }, ['id', 'by']), code: [items], output: anything, returns: 'TreePlace' },
+      { export: 'outlineAfter', description: 'The place for a new item asked for at a row.', input: obj({ id: str }, ['id']), code: [items, code('closed', 'The ids of the closed items.')], output: anything, returns: 'TreePlace' },
+      { export: 'dropZone', description: 'Before, inside or after, from the pointer\'s height on a row.', input: obj({ offset: num, height: num }, ['offset', 'height']), code: [], output: str },
+      { export: 'dropPlace', description: 'The place a dropped item goes, or nothing when it cannot or would not move.', input: obj({ dragged: str, target: str, zone: str }, ['dragged', 'target', 'zone']), code: [items, code('closed', 'The ids of the closed items.')], output: anything, returns: 'TreePlace' },
+    ],
+    approval: 'none',
+    failure: never('Pure: nothing to do is a result.'),
+    limits: 'One item is moved at a time. The screen, the focus and the way out of a field with Tab are the app\'s.',
+    docs: note('Outline edit'),
+  }),
 ]

@@ -1,8 +1,32 @@
 /* The Plan page's own pieces; the frame and its narrow layouts are write.css, through AppShell. */
-.plan-main { padding: 24px max(20px, calc((100% - 44rem) / 2)); overflow-y: auto; }
+.plan-main { padding: 24px max(20px, calc((100% - 70rem) / 2)); overflow-y: auto; }
 .plan-empty { text-align: center; margin-top: 12dvh; }
 .plan-title { margin: 0 0 8px; }
 .plan-primary { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--accent-solid); color: #fff; cursor: pointer; }
 .plan-row { display: flex; align-items: center; gap: 8px; }
 .plan-row__name { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .plan-row__name[aria-current='true'] { font-weight: 600; }
+
+.outline__bar { display: flex; align-items: center; gap: 12px; }
+.outline__help { font-size: 0.8rem; }
+.outline__said:empty { margin: 0; }
+.outline__rows { list-style: none; margin: 0; padding: 0; }
+.outline__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 8px; margin-bottom: 4px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 8px; }
+.outline__row--done .outline__title, .outline__row--dropped .outline__title { text-decoration: line-through; opacity: 0.7; }
+.outline__row--drop-before { box-shadow: 0 -3px 0 var(--accent-solid); }
+.outline__row--drop-after { box-shadow: 0 3px 0 var(--accent-solid); }
+.outline__row--drop-inside { outline: 2px solid var(--accent-solid); }
+.outline__handle { cursor: grab; opacity: 0.5; }
+.outline__twist { width: 1.5em; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.outline__number { min-width: 2em; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.outline__title, .outline__days { border: 0; background: transparent; color: inherit; font: inherit; border-radius: 4px; }
+.outline__title { flex: 1; min-width: 10rem; }
+.outline__days { width: 3ch; text-align: right; }
+.outline__meta, .outline__chip, .outline__mark { font-size: 0.85rem; white-space: nowrap; }
+.outline__chip, .outline__mark { padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; opacity: 0.8; }
+.outline__mark--late { color: #c0392b; opacity: 1; font-weight: 600; }
+.outline__status { font: inherit; font-size: 0.85rem; background: transparent; color: inherit; border: 0; }
+.outline__menu { position: relative; }
+.outline__menu summary { list-style: none; cursor: pointer; padding: 0 6px; }
+.outline__menu div { position: absolute; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; padding: 4px; background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; }
+.outline__menu button { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: 6px 8px; cursor: pointer; }

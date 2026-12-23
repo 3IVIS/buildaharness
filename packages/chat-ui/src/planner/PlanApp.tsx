@@ -9,6 +9,7 @@ import { IconButton } from '../shared-ui/icons'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { useChatColumn } from '../shared-ui/useChatColumn'
 import type { WriteConnection } from '../write/write-config'
+import { Outline } from './Outline'
 import type { PlanServices } from './plan-services'
 import './plan.css'
 
@@ -26,7 +27,7 @@ export interface PlanAppProps {
   connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
 }
 
-/** The Plan screen's frame: the plan list, the open plan's title, settings and the chat column. The views of the tasks come in later steps. */
+/** The Plan screen's frame: the plan list, the open plan's title, settings and the chat column. The tasks show as an outline; other views come later. */
 export function PlanApp({ services, appSwitch, connection }: PlanAppProps): React.JSX.Element {
   const { plans, settings } = services
   const conn = services.connection
@@ -103,7 +104,7 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
       chat={chat}
       status={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
       panel={(tab) => tab === 'plans'
-        ? <PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); await show(plan?.id) })} />
+        ? <PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} />
         : <ConnectionSpendSettings connection={connection?.value} onSaveConnection={connection?.onSave} onForgetConnection={connection?.onForget} capUsd={cap} onCap={saveCap} />}
     >
       <div className="plan-main">
@@ -117,7 +118,7 @@ export function PlanApp({ services, appSwitch, connection }: PlanAppProps): Reac
         ) : (
           <>
             <h2 className="plan-title"><EditableText key={plan.id} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
-            <p className="write__muted">{plan.tasks.length === 0 ? 'No tasks yet.' : `${plan.tasks.length} task${plan.tasks.length === 1 ? '' : 's'}.`} The task views are not built yet.</p>
+            <Outline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} />
           </>
         )}
       </div>
