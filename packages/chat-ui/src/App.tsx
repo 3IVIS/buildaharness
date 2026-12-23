@@ -8,8 +8,10 @@ import { AppShell } from './shared-ui/AppShell'
 import { SpendBadge } from './shared-ui/SpendBadge'
 import { ModelPicker } from './shared-ui/ModelPicker'
 import { EditableText } from './shared-ui/EditableText'
-import { ICON_PATHS } from './shared-ui/icons'
+import { Icon, ICON_PATHS } from './shared-ui/icons'
 import { ChatList } from './components/ChatList'
+import { AttachmentChips } from './components/Attachments'
+import { attachFiles } from './attach-files'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import './write/write.css'
 import {
@@ -65,6 +67,9 @@ import {
   AI_DISCLOSURE,
   suggestedModels,
   CLI_DEFAULT_LABEL,
+  composeAttachedMessage,
+  parseAttachedMessage,
+  type AttachedFile,
   type Conversation,
 } from '@buildaharness/aielia'
 import {
@@ -362,6 +367,11 @@ function ChatApp(): React.JSX.Element {
   // and its card never collides with a real approval card. See demo-seed.ts.
   const [showDemo, setShowDemo] = useState<boolean>(() => !isTauri())
   const [input, setInput] = useState('')
+  // Files waiting to be sent with the next message, and what could not be taken.
+  const [files, setFiles] = useState<AttachedFile[]>([])
+  const [fileNotes, setFileNotes] = useState<string[]>([])
+  const [reading, setReading] = useState(false)
+  const filePickerRef = useRef<HTMLInputElement>(null)
   // Set while the latest message is being changed: sending replaces it and its reply.
   const [editing, setEditing] = useState(false)
   // A short confirmation after Undo (the removed exchange just vanishes from the screen, which read as "nothing happened"); clears itself.
@@ -676,6 +686,7 @@ function ChatApp(): React.JSX.Element {
   function startSession(id: string): void {
     sessionIdRef.current = id
     setEditing(false)
+    takeFiles()
     setCurrentId(id)
     rememberSession(id)
     setShowDemo(false)
@@ -841,7 +852,7 @@ function ChatApp(): React.JSX.Element {
         classify: (err) => {
           // Refused or unreachable or busy: the model was never asked, so the message goes back in the box (when it is empty) to send again.
           connectFailure = needsConnection(err)
-          if (!approved && !pendingActionId && (connectFailure || (err as { cause?: { status?: number } } | null)?.cause?.status === 429)) setInput((current) => current || message)
+          if (!approved && !pendingActionId && (connectFailure || (err as { cause?: { status?: number } } | null)?.cause?.status === 429)) putBack(message)
           return classifyError(err, config.llmBackend)
         },
         addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft, ...(draft.kind === 'error' && connectFailure ? { connect: true } : {}) } as ChatEntry]),
@@ -911,15 +922,40 @@ function ChatApp(): React.JSX.Element {
     void runTurn(message, false)
   }
 
+  async function addFiles(picked: readonly File[]): Promise<void> {
+    if (picked.length === 0) return
+    setReading(true)
+    try {
+      const { added, problems } = await attachFiles(picked, files)
+      setFiles((prev) => [...prev, ...added])
+      setFileNotes(problems)
+    } finally {
+      setReading(false)
+    }
+  }
+
+  function takeFiles(): void {
+    setFiles([])
+    setFileNotes([])
+  }
+
+  /** Puts a message that was not sent back in the composer, files and all, unless something else is already there. */
+  function putBack(message: string): void {
+    const parsed = parseAttachedMessage(message)
+    setInput((current) => current || parsed.text)
+    setFiles((current) => (current.length > 0 ? current : parsed.files))
+  }
+
   function cancelEdit(): void {
     setEditing(false)
+    takeFiles()
     setInput('')
     if (composerRef.current) composerRef.current.style.height = 'auto'
   }
 
   function submitMessage(): void {
     if (editing) {
-      const message = input.trim()
+      const message = composeAttachedMessage(input, files)
       if (!message || busy) return
       cancelEdit()
       void replaceLatestExchange(message)
@@ -946,6 +982,7 @@ function ChatApp(): React.JSX.Element {
         steeringEnabled: () => goalGraphModeEnabled,
         needSetup: () => setNeedsSetup(true),
         queue: (message) => {
+          takeFiles()
           // Composer/Send only stay enabled while busy when goalGraphModeEnabled (see the JSX below).
           steeringChannelRef.current.enqueue(message)
           resetComposer()
@@ -953,13 +990,15 @@ function ChatApp(): React.JSX.Element {
           setQueuedUserMessages(queuedUserMessagesRef.current)
         },
         send: (message) => {
+          takeFiles()
           setShowDemo(false)
           resetComposer()
           setEntries((prev) => [...prev, { id: newId(), kind: 'user', content: message }])
           void runTurn(message, false)
         },
       },
-      input,
+      // A command is for the app itself, so it goes as typed and the files stay for the next message.
+      input.trim().startsWith('/') ? input : composeAttachedMessage(input, files),
     )
   }
 
@@ -1013,7 +1052,9 @@ function ChatApp(): React.JSX.Element {
   }
 
   function handleRetry(message: string, approved: boolean, pendingActionId?: string): void {
-    setInput((current) => (current === message ? '' : current))
+    const parsed = parseAttachedMessage(message)
+    setInput((current) => (current === parsed.text ? '' : current))
+    if (input === parsed.text) takeFiles()
     void runTurn(message, approved, pendingActionId)
   }
 
@@ -1153,7 +1194,11 @@ function ChatApp(): React.JSX.Element {
         <SiteNav />
       </div>}
     >
-    <div className="app app--framed">
+    <div
+      className="app app--framed"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+      onDrop={(e) => { if (e.dataTransfer.files.length === 0) return; e.preventDefault(); void addFiles(Array.from(e.dataTransfer.files)) }}
+    >
       {planGraphModeEnabled && planVizOpen && (
         <PlanVizPanel
           snapshot={planSnapshot}
@@ -1184,7 +1229,7 @@ function ChatApp(): React.JSX.Element {
         {entries.map((entry, entryIndex) => {
           switch (entry.kind) {
             case 'user':
-              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { setEditing(true); setInput(entry.content); composerRef.current?.focus() } : undefined} />
+              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); composerRef.current?.focus() } : undefined} />
             case 'explain':
               return <ExplainBubble key={entry.id} command={entry.command} lines={entry.lines} />
             case 'assistant':
@@ -1331,12 +1376,17 @@ function ChatApp(): React.JSX.Element {
         </div>
       )}
       {commands.list}
+      <AttachmentChips files={files} onRemove={(i) => setFiles((prev) => prev.filter((_, at) => at !== i))} />
+      {(reading || fileNotes.length > 0) && <div className="app__notice" role="status">{reading ? 'Reading the file…' : fileNotes.join(' ')}</div>}
       <form className="app__composer" onSubmit={handleSubmit}>
+        <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+        <button type="button" className="app__attach" aria-label="Attach files" title="Attach files (text, PDF or Word)" onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
         <textarea
           ref={composerRef}
           value={input}
           onChange={handleComposerInput}
           onKeyDown={handleComposerKeyDown}
+          onPaste={(e) => { const pasted = Array.from(e.clipboardData.files); if (pasted.length > 0) { e.preventDefault(); void addFiles(pasted) } }}
           placeholder={keyMissing ? 'Add your AI key to chat…' : planState?.mode === 'drafting' ? 'Refine the plan…' : 'Message Aielia…'}
           rows={1}
           disabled={!goalGraphModeEnabled && busy}
@@ -1345,7 +1395,7 @@ function ChatApp(): React.JSX.Element {
           <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={() => turnAbortRef.current?.abort()}>Stop</button>
         )}
         {(!busy || !stoppable || goalGraphModeEnabled) && (
-          <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || !input.trim())}>{keyMissing ? 'Add your key' : 'Send'}</button>
+          <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0))}>{keyMissing ? 'Add your key' : 'Send'}</button>
         )}
       </form>
       <div className="app__composer-bar">

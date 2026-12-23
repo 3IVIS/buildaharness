@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { RiskLevel, AssistantTurnResult } from '@buildaharness/aielia'
+import { parseAttachedMessage, type RiskLevel, type AssistantTurnResult } from '@buildaharness/aielia'
+import { AttachmentChips } from './Attachments'
 
 // A <table> laid out at its natural (often wider-than-bubble) width needs its own scroll
 // container — putting overflow-x directly on the <table> element instead breaks browsers'
@@ -64,6 +65,17 @@ interface Props {
   onRegenerate?: () => void
 }
 
+/** Your own message as typed, with the files sent with it shown by name (their text is not repeated on screen). */
+function UserContent({ content, plain }: { content: string; plain: boolean }): React.JSX.Element {
+  const message = plain ? { text: content, files: [] } : parseAttachedMessage(content)
+  return (
+    <>
+      {message.text && <div className="bubble__content">{message.text}</div>}
+      <AttachmentChips files={message.files} />
+    </>
+  )
+}
+
 /** True in `vite dev`, an explicit `VITE_E2E=1` preview build, or under the test runner — never a production bundle. */
 const SHOW_E2E_AFFORDANCES = import.meta.env.DEV || import.meta.env.MODE === 'test' || import.meta.env.VITE_E2E === '1'
 
@@ -105,7 +117,7 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
           </ReactMarkdown>
         </div>
       ) : (
-        <div className="bubble__content">{content}</div>
+        <UserContent content={content} plain={role !== 'user'} />
       )}
       {onConnect && (
         <button type="button" className="bubble__connect" onClick={onConnect}>Connect a model</button>

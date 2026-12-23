@@ -490,6 +490,23 @@ describe('App', () => {
     expect(screen.getByText('echo: first')).toBeInTheDocument()
   })
 
+  it('sends an attached file with the message and shows it by name, not by its text', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByPlaceholderText('Message Aielia…')
+    await user.upload(screen.getByLabelText('Files to attach'), new File(['the budget is 40'], 'budget.txt', { type: 'text/plain' }))
+    await screen.findByRole('button', { name: 'Remove budget.txt' })
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    await waitFor(() => expect(assistant.turn).toHaveBeenCalled())
+    const sent = vi.mocked(assistant.turn).mock.calls.at(-1)![0] as string
+    expect(sent).toContain('[Attached file: budget.txt]')
+    expect(sent).toContain('the budget is 40')
+    expect(screen.getByRole('list', { name: 'Attached files' }).textContent).toBe('budget.txt')
+    expect(screen.queryByRole('button', { name: 'Remove budget.txt' })).toBeNull()
+    expect(document.querySelector('.bubble--user')!.textContent).not.toContain('the budget is 40')
+  })
+
   it('a message sent while the old conversation is still being ended stays, and is answered', async () => {
     let finish: () => void = () => {}
     const user = userEvent.setup()
