@@ -17,7 +17,7 @@ import type { EmailProvider } from './provider.js'
  */
 export { GAP_OPEN, GAP_CLOSE, UNVERIFIED_MARK, findGaps } from '../mail-contract.js'
 /** What a reply composer needs from an open draft (mail_draft: mail-reply-compose.ts). */
-export { pendingSuggestions, suggestionPreview, stagedFromDraft } from '../mail-contract.js'
+export { pendingSuggestions, suggestionPreview, stagedFromDraft, replyAllRecipients, forwardDraft } from '../mail-contract.js'
 export type { DraftGap, DraftFlag, FactsCheckState, FactsCheckMode, DraftModel } from '../mail-contract.js'
 
 type ClaimsClient = Parameters<typeof extractClaims>[1]

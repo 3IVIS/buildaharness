@@ -11,7 +11,7 @@ import { ProbablySpam } from './ProbablySpam'
 import { FilingReview } from './FilingReview'
 import { CatchUpResult, DraftResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
 import { FolderList, MailIcon } from './mail-ui'
-import { applyTodoCorrections, replyRecipients, replySubject, type MailboxVerb, type StagedMessage } from '@buildaharness/runtime/mail'
+import { applyTodoCorrections, forwardDraft, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type StagedMessage } from '@buildaharness/runtime/mail'
 import { layoutNow } from './email-layout'
 import { buildItems } from './message-list'
 import { MailActionButtons, useMailActions } from './mail-actions'
@@ -167,6 +167,18 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
     const own = sample.actions.providerFor(m.accountId)?.account.address ?? ''
     startMessage(`reply:${m.id}`, m.accountId, { threadId: m.threadId, to: replyRecipients({ address: own }, [m]), subject: replySubject(m.subject), body: '' }, m.id)
   }
+  const ownAddress = (m: Message): string => sample.actions.providerFor(m.accountId)?.account.address ?? ''
+  /** Everyone a reply to all would reach, or nothing when it would reach the same one person as Reply. */
+  const everyone = (m: Message): { to: Message['to']; cc: Message['cc'] } | undefined => {
+    const all = replyAllRecipients({ address: ownAddress(m) }, m)
+    return all.to.length + all.cc.length > 1 ? all : undefined
+  }
+  const replyAll = (m: Message): void => {
+    const all = everyone(m)
+    if (!all) { reply(m); return }
+    startMessage(`replyall:${m.id}`, m.accountId, { threadId: m.threadId, to: all.to, cc: all.cc.map((a) => a.address).join(', '), subject: replySubject(m.subject), body: '' }, m.id)
+  }
+  const forward = (m: Message): void => startMessage(`forward:${m.id}`, m.accountId, { forwarding: true, to: [], ...forwardDraft(m) }, m.id)
   const write = (): void => { setOpenId(undefined); startMessage(`new:${accountId}`, accountId, { to: [], subject: '', body: '' }) }
   const composer = (): React.JSX.Element | null => {
     const at = composing && composing.messageId === open?.id ? composing : open ? resumable.current.get(open.id) : undefined
@@ -179,11 +191,13 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
     if (!coordinator) { coordinator = new SendCoordinator(provider); senders.current.set(at.accountId, coordinator) }
     const forget = (): void => { if (at.messageId) resumable.current.delete(at.messageId) }
     const done = (text: string): void => { kept.current.delete(at.key); forget(); setComposing(undefined); setSent(text); setMoved((n) => n + 1) }
-    const note = sample.sample
+    const attached = at.draft.forwarding && !!open?.attachments.length
+    const where = sample.sample
       ? 'Sample mailbox: nothing is really sent. The message only appears in the sample’s Sent folder.'
       : may.send ? undefined
         : provider.account.provider === 'apple_mail' ? 'Aielia does not send from your mail program. Save it, then send it from Drafts there.'
           : 'Sending is switched off for this account (Email settings).'
+    const note = [attached ? 'Attachments are not forwarded.' : '', where ?? ''].filter(Boolean).join(' ') || undefined
     return (
       <ReplyComposer
         key={`${at.key}:${at.rev ?? 0}`} initial={kept.current.get(at.key) ?? at.draft} {...(note ? { note } : {})}
@@ -395,7 +409,13 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }:
                 {...(spamOfOpen ? { spamReason: spamOfOpen.reason } : {})}
                 actions={(can.move || can.send || can.saveDraft) ? (
                   <div className="mail-actions" role="toolbar" aria-label="Message actions">
-                    {(can.send || can.saveDraft) && <button type="button" className="reply__primary" onClick={() => reply(open)}>Reply</button>}
+                    {(can.send || can.saveDraft) && (
+                      <>
+                        <button type="button" className="reply__primary" onClick={() => reply(open)}>Reply</button>
+                        {everyone(open) && <button type="button" className="email__iconbtn" aria-label="Reply all" title="Reply all" onClick={() => replyAll(open)}><MailIcon name="replyAll" /></button>}
+                        <button type="button" className="email__iconbtn" aria-label="Forward" title="Forward" onClick={() => forward(open)}><MailIcon name="forward" /></button>
+                      </>
+                    )}
                     <MailActionButtons can={can} folders={folders} {...(folder ? { here: folder } : {})} onDo={(verb) => void act(verb, openRow)} />
                   </div>
                 ) : undefined}

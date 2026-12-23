@@ -1,6 +1,6 @@
 // Defects found by trying the Email screen with a real model, on the invented mailbox: a typed reply lost when another message was clicked,
 // To do corrections lost on restart, the answer's markdown and its list of mail, and a few words.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
 import { createSampleMailbox, type SampleMailbox } from './sample-mode'
 import { SampleMailboxView } from './SampleMailboxView'
@@ -97,5 +97,36 @@ describe('an answer in the chat', () => {
     expect(within(used).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mail 1', 'Mail 2', 'Mail 3', '2 more'])
     fireEvent.click(within(used).getByRole('button', { name: 'Mail 1' }))
     expect(await screen.findByRole('article', { name: 'Message' })).toBeTruthy()
+  })
+})
+
+describe('reply to all and forward', () => {
+  const addCopy = async (s: SampleMailbox): Promise<void> => {
+    const m = s.inbox[0]!
+    m.to = [...m.to, { address: 'second@example.com' }]
+    m.cc = [{ address: 'third@example.com' }]
+  }
+  it('Reply all addresses everyone but the owner, and keeps Cc as Cc', async () => {
+    const s = await open((x) => { delete x.loadFolder; void addCopy(x) })
+    fireEvent.click(rows().find((r) => r.getAttribute('data-id') === s.inbox[0]!.id)!)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply all' }))
+    const to = document.querySelector('.reply__to')!.textContent!
+    expect(to).toContain('second@example.com')
+    expect(to).toContain(s.inbox[0]!.from.address)
+    expect(to).not.toContain(s.provider.account.address)
+    expect((screen.getByLabelText('Cc') as HTMLInputElement).value).toBe('third@example.com')
+  })
+  it('Forward quotes the message, asks for the address and still needs the approval', async () => {
+    const s = await open()
+    openRow(0)
+    fireEvent.click(await screen.findByRole('button', { name: 'Forward' }))
+    const text = (screen.getByLabelText('Message text') as HTMLTextAreaElement).value
+    expect(text).toContain('Forwarded message')
+    expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toMatch(/^Fwd: /)
+    const send = vi.spyOn(s.provider, 'send')
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'pat@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Review and send' }))
+    expect(await screen.findByRole('alertdialog')).toBeTruthy()
+    expect(send).not.toHaveBeenCalled()
   })
 })

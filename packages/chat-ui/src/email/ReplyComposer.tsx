@@ -11,6 +11,8 @@ export interface ComposerDraft {
   body: string
   meta?: EmailReplyDraft['meta']
   savedAs?: string
+  /** A message passed on: it is headed Forward rather than New message. */
+  forwarding?: boolean
   /** What the person typed in the fields that are not part of a reply's own draft. */
   toText?: string
   cc?: string
@@ -99,8 +101,8 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
     <label className="reply__field"><span>{label}</span> <input value={draft[key] ?? ''} onChange={(e) => change({ ...draft, [key]: e.target.value })} /></label>
   )
   return (
-    <section aria-label={fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`}>
-      <header className="reply__head"><strong>{fresh ? 'New message' : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? 'Close message' : 'Close reply'} title="Close" onClick={onClose}>×</button>}</header>
+    <section aria-label={draft.forwarding ? 'Forward' : fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`}>
+      <header className="reply__head"><strong>{draft.forwarding ? 'Forward' : fresh ? 'New message' : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? 'Close message' : 'Close reply'} title="Close" onClick={onClose}>×</button>}</header>
       {fresh ? field('To', 'toText') : <p className="reply__to"><span>To</span> {draft.to.map((a) => a.address).join(', ')}</p>}
       {field('Cc', 'cc')}
       {field('Bcc', 'bcc')}
