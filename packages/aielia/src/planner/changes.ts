@@ -6,7 +6,7 @@ import { applyProposal, askForChanges, UNTRUSTED_CONTENT_PROMPT } from '@buildah
 import type { AppliedChange, ChangeProposal, ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { renderPlanContext } from './context.js'
 import type { Workplan } from './model.js'
-import { applyWorkplanOperations, previewWorkplanChange, workplanView } from './operations.js'
+import { applyWorkplanOperations, previewWorkplanChange, workplanView, moveUnfinishedOps } from './operations.js'
 import type { WorkplanItem, WorkplanOperation, WorkplanPreview } from './operations.js'
 import type { PlanStoreService } from './plan-service.js'
 
@@ -144,6 +144,26 @@ function outcomeOf(result: AppliedChange<WorkplanOperation, WorkplanItem>): Plan
   if (result.status === 'applied') return { kind: 'applied', text: result.line, actionId: result.record.actionId, revision: 0 }
   if (result.status === 'stale') return { kind: 'unchanged', text: STALE }
   return { kind: 'unchanged', text: result.status === 'failed' ? `${NOTHING} ${result.reason}` : NOTHING }
+}
+
+export const MOVE_TO_TODAY_LABEL = 'move unfinished work to today'
+
+/** "Move unfinished work to today" as a proposal to accept, worked out from the dates alone: no model is asked. */
+export async function proposeMoveToToday(service: PlanStoreService, planId: string, today: string): Promise<Extract<PlanChangeOutcome, { kind: 'proposed' | 'unchanged' }>> {
+  const before = await service.load(planId)
+  if (!before) throw new Error(`There is no plan ${planId}.`)
+  const { ops, started } = moveUnfinishedOps(before, today)
+  const stay = started.length > 0 ? ` ${count(started.length, 'overdue task')} with a start date recorded ${started.length === 1 ? 'stays' : 'stay'}: change the days or mark it done.` : ''
+  if (ops.length === 0) return { kind: 'unchanged', text: `${NOTHING}${stay}` }
+  const applied = applyWorkplanOperations(before, ops, { by: 'model' })
+  const preview = await service.changeBatch(planId).preview(ops)
+  if (!applied.ok || preview.status !== 'ready') return { kind: 'unchanged', text: STALE }
+  // The new end date is what the person is deciding about, so it is said also when it does not move.
+  const [was, is] = [workplanView(before, today).schedule, workplanView(applied.plan, today).schedule]
+  const same = was.ok && is.ok && is.finish !== undefined && was.finish === is.finish ? ` The plan still ends on ${dayName(is.finish, is.finish.slice(0, 4) !== today.slice(0, 4))}.` : ''
+  const line = `${describePlanChange(before, ops, applied.plan, today, true)}${same}${stay}`
+  const proposal: PlanProposal = { planId, line, label: MOVE_TO_TODAY_LABEL, preview: previewWorkplanChange(before, ops, applied.plan, { suggest: true }), change: { ops, preview }, before, after: applied.plan }
+  return { kind: 'proposed', text: line, proposal }
 }
 
 /** Applies a proposed change, also later when the person accepts it. Refused if the plan was edited since it was proposed. */

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, createEvent } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, createEvent, within } from '@testing-library/react'
 import { useState } from 'react'
 import { InMemoryAdapter } from '@buildaharness/runtime'
 import { resolveConfig, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
@@ -101,5 +101,22 @@ describe('Outline', () => {
     const over = createEvent.drop(rows[0]!)
     fireEvent(rows[0]!, over)
     await vi.waitFor(async () => expect((await stored()).find((t) => t.id === 't3')?.parentId).toBe('t1'))
+  })
+})
+
+describe('row menu', () => {
+  it('closes on Escape, giving the focus back, and on a press elsewhere', async () => {
+    await setUp(soup)
+    const summary = screen.getByLabelText('Actions for 2 Bread')
+    const menu = summary.parentElement as HTMLDetailsElement
+    menu.open = true
+    const item = within(menu).getByRole('button', { name: 'Indent' })
+    item.focus()
+    key(item, 'Escape')
+    expect(menu.open).toBe(false)
+    expect(document.activeElement).toBe(summary)
+    menu.open = true
+    fireEvent.pointerDown(document.body)
+    expect(menu.open).toBe(false)
   })
 })

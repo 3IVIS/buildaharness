@@ -13,7 +13,7 @@ export const treeParts = [
     description: 'A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['scheduleTree', 'projectDays', 'DEFAULT_CALENDAR'], types: ['WorkingCalendar', 'ScheduleTask', 'ScheduleOptions', 'ScheduledTask', 'ScheduleRefusal', 'ScheduleResult'] },
+    implementation: { import: RUNTIME, exports: ['scheduleTree', 'unfinishedToToday', 'projectDays', 'DEFAULT_CALENDAR'], types: ['WorkingCalendar', 'ScheduleTask', 'ScheduleOptions', 'ScheduledTask', 'ScheduleRefusal', 'ScheduleResult'] },
     operations: [
       {
         export: 'scheduleTree',

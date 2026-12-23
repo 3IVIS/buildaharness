@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHAT_MODES, InMemoryAdapter, type ChatModeId, type ILLMClient } from '@buildaharness/runtime'
-import { acceptPlanProposal } from './changes.js'
+import { acceptPlanProposal, proposeMoveToToday } from './changes.js'
 import { runPlanChatTurn, type PlanChatPort } from './chat.js'
 import { createPlanStoreService } from './plan-service.js'
 
@@ -171,5 +171,27 @@ describe('changes', () => {
     const { port } = await setup()
     const out = await turn(port, client({ ops: LINK, record: new Error('down') }).llmClient, 'change')
     expect('text' in out && out.text).toContain('could not be recorded')
+  })
+})
+
+describe('moving unfinished work to today', () => {
+  it('proposes it without a model, and applies it as one undo step', async () => {
+    const { service, id, load } = await setup()
+    const outcome = await proposeMoveToToday(service, id, '2026-06-01')
+    if (outcome.kind !== 'proposed') throw new Error(outcome.text)
+    expect(outcome.proposal.change.ops).toEqual([{ op: 'update_task', id: 't1', notBefore: '2026-06-01' }, { op: 'update_task', id: 't2', notBefore: '2026-06-01' }])
+    expect(outcome.text).toContain('End would move')
+    expect((await load()).tasks[0]!.notBefore).toBeUndefined()
+    await acceptPlanProposal(service, outcome.proposal, '2026-06-01')
+    expect((await load()).tasks.map((t) => t.notBefore)).toEqual(['2026-06-01', '2026-06-01'])
+    await service.undo(id)
+    expect((await load()).tasks.map((t) => t.notBefore)).toEqual([undefined, undefined])
+  })
+
+  it('changes nothing when nothing is overdue, and says what a start date keeps in place', async () => {
+    const { service, id } = await setup()
+    expect(await proposeMoveToToday(service, id, '2026-05-01')).toEqual({ kind: 'unchanged', text: 'Nothing was changed.' })
+    await service.apply(id, [{ op: 'update_task', id: 't1', actualStart: '2026-05-04' }, { op: 'update_task', id: 't2', status: 'done' }], { by: 'person', label: 'started' })
+    expect((await proposeMoveToToday(service, id, '2026-06-01')).text).toBe('Nothing was changed. 1 overdue task with a start date recorded stays: change the days or mark it done.')
   })
 })

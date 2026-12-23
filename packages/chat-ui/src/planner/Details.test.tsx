@@ -70,6 +70,17 @@ describe('header, panels and calendar', () => {
     expect(screen.getByRole('list', { name: 'Ready now' }).textContent).toContain('2 Fit')
   })
 
+  it('keeps the keyboard in place when a link is removed', async () => {
+    const { load } = await open([...tasks, { op: 'add_link', from: 't1', to: 't2' }])
+    select(2)
+    const remove = screen.getByRole('button', { name: 'Remove the link with 1 Find' })
+    remove.focus()
+    fireEvent.click(remove)
+    await vi.waitFor(async () => expect((await load()).links).toHaveLength(0))
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /Remove the link/ })).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add to Depends on' }))
+  })
+
   it('changes the calendar', async () => {
     const { load } = await open(tasks)
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))

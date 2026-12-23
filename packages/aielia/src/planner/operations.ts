@@ -3,8 +3,8 @@
 // 6.4). The rules plug into the shared operation_batch part, and applyWorkplanOperations runs the same rules in memory.
 // Reasons are sent back to a model on its one retry, so they are plain English sentences. Pure: no node:* and no DOM imports.
 import { z } from 'zod'
-import { addTreeItem, applyOperations, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems } from '@buildaharness/runtime'
-import type { BatchDraft, OperationRules, ScheduleResult } from '@buildaharness/runtime'
+import { addTreeItem, applyOperations, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems, unfinishedToToday } from '@buildaharness/runtime'
+import type { BatchDraft, OperationRules, ScheduleOptions, ScheduleResult } from '@buildaharness/runtime'
 import { DaySchema, DurationSchema, LagSchema, WORKPLAN_DEPENDENCY, WorkplanStatusSchema } from './model.js'
 import type { Workplan, WorkplanLink, WorkplanStatus, WorkplanTask } from './model.js'
 
@@ -276,14 +276,14 @@ export function previewWorkplanChange(before: Workplan, ops: readonly WorkplanOp
   return { reasons, touched: [...touched], removed, orphaned }
 }
 
-export type WorkplanCheck = 'late' | 'deadline_missed' | 'no_estimate' | 'depends_on_dropped' | 'done_before_predecessor' | 'blocked_without_reason' | 'empty_summary'
+export type WorkplanCheck = 'overdue' | 'late' | 'deadline_missed' | 'no_estimate' | 'depends_on_dropped' | 'done_before_predecessor' | 'blocked_without_reason' | 'empty_summary'
 
 /** One finding of a code check; the wording is the screen's. `other` is the predecessor concerned. */
 export interface WorkplanFinding {
   check: WorkplanCheck
   taskId?: string
   other?: string
-  /** Working days, for the two late checks. */
+  /** Working days, for `overdue` and the two late checks. */
   days?: number
 }
 
@@ -296,12 +296,9 @@ export interface WorkplanView {
   findings: WorkplanFinding[]
 }
 
-/** Everything computed from a plan; never stored. `today` is a calendar day. */
-export function workplanView(plan: Workplan, today: string): WorkplanView {
+function scheduleOptions(plan: Workplan, today: string): ScheduleOptions<WorkplanTask> {
   const parents = new Set(plan.tasks.map((t) => t.parentId))
-  const byId = new Map(plan.tasks.map((t) => [t.id, t]))
-  const status = workplanStatuses(plan.tasks)
-  const schedule = scheduleTree(plan.tasks, plan.links, WORKPLAN_DEPENDENCY, {
+  return {
     today,
     projectStart: plan.projectStart,
     deadline: plan.deadline,
@@ -312,7 +309,21 @@ export function workplanView(plan: Workplan, today: string): WorkplanView {
       parents.has(t.id)
         ? { notBefore: t.notBefore, due: t.due }
         : { duration: t.duration, notBefore: t.notBefore, due: t.due, actualStart: t.actualStart, actualFinish: t.actualFinish, finished: t.status === 'done', dropped: t.status === 'dropped' },
-  })
+  }
+}
+
+/** The operations that move unfinished past work to `today`, and the overdue tasks that have started and so stay. */
+export function moveUnfinishedOps(plan: Workplan, today: string): { ops: WorkplanOperation[]; started: string[] } {
+  const found = unfinishedToToday(plan.tasks, plan.links, WORKPLAN_DEPENDENCY, scheduleOptions(plan, today))
+  return { ops: (found?.move ?? []).map((taskId) => ({ op: 'update_task', id: taskId, notBefore: today })), started: found?.started ?? [] }
+}
+
+/** Everything computed from a plan; never stored. `today` is a calendar day. */
+export function workplanView(plan: Workplan, today: string): WorkplanView {
+  const parents = new Set(plan.tasks.map((t) => t.parentId))
+  const byId = new Map(plan.tasks.map((t) => [t.id, t]))
+  const status = workplanStatuses(plan.tasks)
+  const schedule = scheduleTree(plan.tasks, plan.links, WORKPLAN_DEPENDENCY, scheduleOptions(plan, today))
 
   const findings: WorkplanFinding[] = []
   for (const t of plan.tasks) {
@@ -333,6 +344,7 @@ export function workplanView(plan: Workplan, today: string): WorkplanView {
     else if (to.status === 'done' && from.status !== 'done') findings.push({ check: 'done_before_predecessor', taskId: d.to, other: d.from })
   }
   if (schedule.ok) {
+    for (const [taskId, s] of Object.entries(schedule.tasks)) if (s.overdueBy !== undefined && !parents.has(taskId)) findings.push({ check: 'overdue', taskId, days: s.overdueBy })
     for (const [taskId, s] of Object.entries(schedule.tasks)) if (s.lateBy !== undefined) findings.push({ check: 'late', taskId, days: s.lateBy })
     if (schedule.lateBy !== undefined) findings.push({ check: 'deadline_missed', days: schedule.lateBy })
   }

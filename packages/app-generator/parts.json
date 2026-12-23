@@ -40981,6 +40981,7 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "scheduleTree",
+          "unfinishedToToday",
           "projectDays",
           "DEFAULT_CALENDAR"
         ],

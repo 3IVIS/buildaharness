@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { applyWorkplanOperations, type PlanProposal, type PlanRecordList, type PlanRecordOp, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
+import { applyWorkplanOperations, MOVE_TO_TODAY_LABEL, workplanView, type PlanProposal, type PlanRecordList, type PlanRecordOp, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
+import { localDay, shortDay } from './Outline'
 
 /** One operation in words. Names come from the plan before and after, so an added task can be named too. */
 function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): string {
@@ -23,6 +24,18 @@ function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): strin
   }
 }
 
+/** The computed dates of a task in words; nothing without a project start. */
+function datesOf(plan: Workplan, id: string): string {
+  const view = workplanView(plan, localDay())
+  const s = view.schedule.ok ? view.schedule.tasks[id] : undefined
+  return s?.start && s.finish ? `${shortDay(s.start)} – ${shortDay(s.finish)}` : ''
+}
+
+/** A task moved to another date, shown as the dates it had and the dates it would get. */
+function movedLine(plan: PlanProposal, id: string): string {
+  return `${plan.after.tasks.find((t) => t.id === id)?.title || 'Untitled task'}: ${datesOf(plan.before, id)} → ${datesOf(plan.after, id)}`
+}
+
 /** Tasks of the plan that the proposal would change or remove. */
 export function changedTasks(p: PlanProposal): Set<string> {
   const after = new Map(p.after.tasks.map((t) => [t.id, JSON.stringify(t)]))
@@ -40,6 +53,15 @@ export function ProposalPanel({ proposal, busy, onAccept, onReject }: { proposal
   // Closing an issue goes with its fix and is not a choice of its own.
   const listed = proposal.change.ops.map((op, i) => ({ op, i })).filter(({ op }) => op.op !== 'close_issue')
   const chosen = proposal.change.ops.filter((_, i) => !out.has(i))
+  const moving = proposal.label === MOVE_TO_TODAY_LABEL
+  // What the ticked moves carry along through the dependencies.
+  const carried = !moving ? [] : (() => {
+    const done = applyWorkplanOperations(proposal.before, chosen, { by: 'model' })
+    if (!done.ok) return []
+    const after = { ...proposal, after: done.plan }
+    const own = new Set(proposal.change.ops.map((op) => ('id' in op ? op.id : '')))
+    return done.plan.tasks.filter((t) => !own.has(t.id) && !done.plan.tasks.some((c) => c.parentId === t.id) && datesOf(proposal.before, t.id) !== datesOf(done.plan, t.id)).map((t) => movedLine(after, t.id))
+  })()
   const fits = listed.some(({ i }) => !out.has(i)) && applyWorkplanOperations(proposal.before, chosen, { by: 'model' }).ok
   return (
     <section className="plan-proposal" aria-label="Proposed changes">
@@ -49,11 +71,12 @@ export function ProposalPanel({ proposal, busy, onAccept, onReject }: { proposal
           <li key={i}>
             <label>
               <input type="checkbox" checked={!out.has(i)} onChange={() => { const next = new Set(out); if (!next.delete(i)) next.add(i); setLeft({ of: proposal, out: next }) }} />
-              {opLine(op, proposal.before, proposal.after)}
+              {moving && op.op === 'update_task' ? movedLine(proposal, op.id) : opLine(op, proposal.before, proposal.after)}
             </label>
           </li>
         ))}
       </ul>
+      {carried.length > 0 && <p className="write__muted">Moving with them: {carried.join('; ')}</p>}
       {!fits && <p className="write__muted">The ticked changes cannot be applied on their own.</p>}
       <button type="button" className="plan-primary" disabled={busy || !fits} onClick={() => onAccept(chosen)}>Accept</button>
       <button type="button" className="write__link" disabled={busy} onClick={onReject}>Reject</button>
