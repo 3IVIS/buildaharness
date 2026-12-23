@@ -65,13 +65,13 @@ export const mailParts = [
   }),
   part({
     id: 'parts.mail_change',
-    description: 'Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session.',
+    description: 'Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. For a screen, one object per open mailbox does what a person asks (archive, move to Trash, junk, mark read, undo) and says what each account allows: from a local mail program nothing is sent or deleted, and delete is always a move to Trash.',
     kind: 'code',
     role: 'step',
     implementation: {
       import: MAIL,
-      exports: ['previewChange', 'applyChange', 'undoAction', 'createMailDecisions', 'EmailActionLog', 'describeChange', 'pendingChangeKind', 'organiseApprovalKind', 'junkMoveApprovalKind', 'undoChangeKind', 'BULK_CEILING_PER_TURN'],
-      types: ['EmailChange', 'MessageState', 'MailAction', 'PreviewRow', 'BulkPreview', 'UndoResult', 'ActionContext', 'MailCachePort', 'MailDecisions'],
+      exports: ['previewChange', 'applyChange', 'undoAction', 'createMailDecisions', 'EmailActionLog', 'describeChange', 'pendingChangeKind', 'organiseApprovalKind', 'junkMoveApprovalKind', 'undoChangeKind', 'BULK_CEILING_PER_TURN', 'createMailboxActions', 'mailboxAbilities'],
+      types: ['EmailChange', 'MessageState', 'MailAction', 'PreviewRow', 'BulkPreview', 'UndoResult', 'ActionContext', 'MailCachePort', 'MailDecisions', 'MailboxActions', 'MailboxAbilities', 'MailboxVerb', 'MailboxChangeResult'],
     },
     operations: [
       {
@@ -257,7 +257,7 @@ export const mailParts = [
     description: 'The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or "not urgent" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model.',
     kind: 'code',
     role: 'step',
-    implementation: { import: MAIL, exports: ['buildTodoList', 'scoreTriage', 'groupFor', 'recordCorrection', 'sortTodo', 'groupTodo', 'TODO_GROUPS', 'TODO_GROUP_LABEL', 'replyItemId', 'waitingItemId'], types: ['TodoInputs', 'ScoredTodo', 'TodoCorrection', 'TodoGroup', 'Scores'] },
+    implementation: { import: MAIL, exports: ['buildTodoList', 'scoreTriage', 'groupFor', 'recordCorrection', 'applyTodoCorrections', 'sortTodo', 'groupTodo', 'TODO_GROUPS', 'TODO_GROUP_LABEL', 'replyItemId', 'waitingItemId'], types: ['TodoInputs', 'ScoredTodo', 'TodoCorrection', 'TodoGroup', 'Scores'] },
     operations: [{ export: 'buildTodoList', description: 'Build the list; deterministic for the same inputs.', input: obj({}), code: [code('inp', 'Triage records, threads, the owner\'s addresses, corrections, earlier items and the clock.', 'TodoInputs')], returns: 'ScoredTodo' }],
     ports: [],
     effects: effects('none', [], []),

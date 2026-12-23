@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryMailbox } from './memory-mail'
-import { EmailActionLog, applyChange, previewChange, undoAction, filedMoveKind, organiseApprovalKind, type ActionContext, type FiledMovePlan, type MailCachePort } from './mail-change'
+import { InMemoryEmailCache } from './mail-cache'
+import { createMailboxActions, mailboxAbilities, EmailActionLog, applyChange, previewChange, undoAction, filedMoveKind, organiseApprovalKind, type ActionContext, type FiledMovePlan, type MailCachePort } from './mail-change'
 import { SendCoordinator, sendKind, fingerprintMessage } from './mail-send'
 import { checkOutgoingText } from './outgoing-text'
 import { GuardedProvider } from './guarded-provider'
@@ -14,6 +15,27 @@ const msg = (id: string): Message => ({
 })
 const noCache = (): MailCachePort => ({ getMessage: async () => undefined, upsertMessages: async () => {}, deleteMessages: async () => {} })
 const ctx = (provider: ReturnType<typeof createMemoryMailbox>): ActionContext => ({ cache: noCache(), provider, log: new EmailActionLog(), now: () => '2026-11-13T00:00:00.000Z' })
+
+describe('what a person does from the screen', () => {
+  it('follows the backend and its switches: nothing is sent or deleted from a mail program, and sending needs its switch', () => {
+    expect(mailboxAbilities('apple_mail', { move: true, send: true })).toEqual({ move: true, trash: false, saveDraft: true, send: false })
+    expect(mailboxAbilities('imap', { move: true, send: false })).toEqual({ move: true, trash: true, saveDraft: true, send: false })
+    expect(mailboxAbilities('imap', { move: false, send: true })).toEqual({ move: false, trash: false, saveDraft: false, send: false })
+  })
+  it('Delete moves to Trash and can be undone; a switched-off account changes nothing', async () => {
+    const box = createMemoryMailbox({ account, folders: [...folders, { id: 'trash', accountId: 'a1', providerId: 'trash', name: 'trash', kind: 'trash' } as Folder], messages: [msg('m1')] })
+    const cache = new InMemoryEmailCache()
+    await cache.upsertFolders(await box.listFolders())
+    let move = false
+    const actions = createMailboxActions({ parts: [{ provider: box, cache }], switches: () => ({ move, send: false }), now: () => '2026-11-13T00:00:00.000Z' })
+    expect((await actions.apply('a1', { type: 'trash' }, ['m1'])).error).toBeTruthy()
+    move = true
+    const done = await actions.apply('a1', { type: 'trash' }, ['m1'])
+    expect((await box.getMessage('m1')).folderIds).toEqual(['trash'])
+    await actions.undo(done.action!.id)
+    expect((await box.getMessage('m1')).folderIds).toEqual(['inbox'])
+  })
+})
 
 describe('mail_change over the in-memory mailbox', () => {
   it('previews first, applies, logs and undoes exactly', async () => {

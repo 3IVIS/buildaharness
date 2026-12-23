@@ -130,6 +130,17 @@ export function recordCorrection(list: readonly TodoCorrection[], c: TodoCorrect
   return [...kept, c]
 }
 
+/** A list already built, with the person's corrections applied: a moved item goes to the chosen group and a "not urgent" one can wait. */
+export function applyTodoCorrections(items: readonly ScoredTodo[], corrections: readonly TodoCorrection[]): ScoredTodo[] {
+  return sortTodo(items.map((i) => {
+    const mine = corrections.filter((c) => c.threadId === i.threadId)
+    const move = mine.find((c) => c.kind === 'move')
+    if (move?.group) return { ...i, group: move.group, corrected: true, reason: `You moved this to ${TODO_GROUP_LABEL[move.group]}.` }
+    if (mine.some((c) => c.kind === 'not_urgent')) return { ...i, group: 'can_wait' as const, corrected: true, reason: 'You said this is not urgent.' }
+    return i
+  }))
+}
+
 function titleFor(thread: Thread, kind: 'reply' | 'waiting', waitingOn?: string): string {
   const subject = thread.subject.trim() || '(no subject)'
   return kind === 'reply' ? `Reply: ${subject}` : `Waiting on ${waitingOn ?? 'someone'}: ${subject}`
