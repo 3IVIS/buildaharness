@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Coverage table for the Aielia apps (Chat, Write, Email): one row per code module, with its real line count and a status.
+// Coverage table for the Aielia apps (Chat, Write, Email, Plan, Routines): one row per code module, with its real line count and a status.
 //   shared part  - generated from a shared source of truth
 //   shim         - imports a value from a shared library or a door to one and delegates (shim lines vs remaining app code are counted)
 //   to build     - will become a shared part or be generated from a design (part name and queue item from the map)
@@ -28,7 +28,7 @@ if (!existsSync(MAP)) {
 
 const AIELIA = 'packages/aielia/src/'
 const CHAT_UI = 'packages/chat-ui/src/'
-const appOf = (p) => (p.startsWith(AIELIA + 'email/') || p.startsWith(CHAT_UI + 'email/') ? 'Email' : p.startsWith(AIELIA + 'writer/') || p.startsWith(CHAT_UI + 'write/') ? 'Write' : p.startsWith(AIELIA + 'planner/') || p.startsWith(CHAT_UI + 'planner/') ? 'Plan' : 'Chat')
+const appOf = (p) => (p.startsWith(AIELIA + 'email/') || p.startsWith(CHAT_UI + 'email/') ? 'Email' : p.startsWith(AIELIA + 'writer/') || p.startsWith(CHAT_UI + 'write/') ? 'Write' : p.startsWith(AIELIA + 'planner/') || p.startsWith(CHAT_UI + 'planner/') ? 'Plan' : p.startsWith(AIELIA + 'routines/') || p.startsWith(CHAT_UI + 'routines/') ? 'Routines' : 'Chat')
 
 function walk(dir, out = []) {
   for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
@@ -124,7 +124,7 @@ if (problems.length) {
   process.exit(1)
 }
 
-const apps = ['Chat', 'Write', 'Email', 'Plan']
+const apps = ['Chat', 'Write', 'Email', 'Plan', 'Routines']
 const sumL = (rs, f) => rs.reduce((a, r) => a + f(r), 0)
 const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : '0%')
 const out = []

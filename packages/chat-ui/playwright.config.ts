@@ -59,5 +59,14 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
     },
+    // The real Routines page over scripted model calls (e2e/routines.spec.ts).
+    {
+      command: 'npx vite --config vite.routines-scripted.config.ts',
+      url: 'http://127.0.0.1:4176',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
   ],
 })

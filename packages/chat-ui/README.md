@@ -283,6 +283,38 @@ npm run build:plan --workspace=packages/chat-ui   # output: dist-plan/
 - **Deploy:** `.github/workflows/deploy-plan.yml` publishes to `myaielia.com/plan`. It runs only when started by hand. The other pages list Plan only once the repository variables `PLAN_APP_URL` (`/plan/`) and, for Email, `PLAN_APP_FULL_URL` (`https://myaielia.com/plan/`) are set.
 - **Browser spec:** `e2e/planner.spec.ts` runs the real page over scripted model calls (no key).
 
+## Aielia Routines (in development)
+
+A further screen: tasks that run on a schedule, each a fixed list of steps (fetch a page, search, read mail, ask a model, draft or send an email, notify, save a note). It has its own entry (`routines/index.html`) and build config (`vite.routines.config.ts`); the sources are in `src/routines/`, and what is not rendering lives in `@buildaharness/aielia` and `@buildaharness/runtime`.
+
+```bash
+npm run dev:routines --workspace=packages/chat-ui     # http://localhost:3014
+npm run build:routines --workspace=packages/chat-ui   # output: dist-routines/
+```
+
+**What runs where, and what happens when the computer is off**
+
+| Where | Runs on schedule | Reads mail |
+|---|---|---|
+| `aielia routines daemon` (command line) | yes, while it is running | no |
+| Desktop app | not yet: it edits, tests and runs by hand | yes, over the IMAP account set up on the Email screen |
+| Web page | no: a closed tab cannot run anything | no |
+
+- Nothing runs while the computer is off or asleep, or while the daemon is stopped. There is no hosted runner.
+- When the daemon is next running, a routine that missed one or more times runs once (the latest only), or not at all if it is set to skip; a skipped time is recorded as missed. There is never a backlog.
+- A run waiting for approval stays stored. The approval expires after 7 days. A run that falls due while one is waiting is recorded as skipped.
+- A run cut off while sending is marked as maybe sent and is never sent again by itself. Check before doing anything.
+- A routine that fails three runs in a row is switched off and says why.
+
+**Safety and data**
+
+- At run time a model cannot add steps, call tools, or choose an address or recipient. Email waits for approval unless you allow one routine to send to named recipients; changing its steps or recipients withdraws that.
+- Desktop and command line share the files in `~/.buildaharness/personal-assistant/routines`. Run records can hold page and mail text and are kept for 90 days, at most 200 for each routine.
+- The web page keeps its own routines, records and key in the browser and cannot see the computer's; move a routine with export and `aielia routines import`.
+- What is sent: page addresses to those sites and search words to the search service (command line and desktop), model step input and chat to your model provider, mail to your mail account. Editing by hand sends nothing. See the [Privacy Policy](https://myaielia.com/privacy.html).
+- **Browser spec:** `e2e/routines.spec.ts` runs the real page over scripted model calls (no key).
+- **Deploy:** there is no deploy workflow; the web page is built but not published.
+
 ## Plan graph (optional)
 
 With `VITE_ASSISTANT_PLAN_GRAPH=enabled` (or `planGraphMode` in settings), a plan shows a "Plan graph" header button, a "View as graph" link under its checklist and on the approval card. It opens a read-only dependency graph in a sandboxed right-hand drawer (full-screen toggle, "Export HTML snapshot"). Off by default: no button, no asset loaded. Status mapping and the terminal equivalent: `docs/plan-visualization.md`.

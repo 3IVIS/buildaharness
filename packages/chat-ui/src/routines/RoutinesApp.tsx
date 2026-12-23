@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createRoutine, applyRoutineOperations, routineOverview, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineOverview, type RoutineRun } from '@buildaharness/aielia'
+import { createRoutine, applyRoutineOperations, routineOverview, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineOverview, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
@@ -165,7 +165,7 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
         ? <RoutineList phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
-        : <Settings connection={connection} onDeleteAll={deleteAll} />}
+        : <Settings desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} />}
     >
       <div className="plan-main">
         <p className="write__muted" role="note">{desktop
@@ -279,7 +279,7 @@ function RoutineList({ phone, rows, openId, onOpen, onNew, onDelete, onImport, o
   )
 }
 
-function Settings({ connection, onDeleteAll }: { connection: RoutinesAppProps['connection']; onDeleteAll: () => void }): React.JSX.Element {
+function Settings({ desktop, connection, onDeleteAll }: { desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void }): React.JSX.Element {
   const dialogs = useDialogs()
   async function remove(): Promise<void> {
     if (await dialogs.confirm('Delete every routine and run record kept here? This cannot be undone.', { yes: 'Delete' })) onDeleteAll()
@@ -287,6 +287,13 @@ function Settings({ connection, onDeleteAll }: { connection: RoutinesAppProps['c
   return (
     <>
       {connection && <ConnectionSettings value={connection.value} onSave={connection.onSave} onForget={connection.onForget} showWeb={false} />}
+      <section aria-label="Your data">
+        <h3>Your data</h3>
+        <p className="write__muted">{desktop
+          ? 'Routines, run records and saved notes are files on this computer. Run records can hold page and mail text, and are kept for 90 days, at most 200 for each routine. A run fetches the pages and sends the searches its steps name, reads mail from your mail server, gives its model steps to your model provider and sends email through your mail account.'
+          : 'Your routines, run records and AI key are kept in this browser. Test and Run now send the text of model steps to your model provider. This page reads no other sites and sends no email.'}
+          {' '}Chat sends your message and the open routine to your model provider; asking about a run also sends its recent runs, which can include page or mail text. Editing by hand sends nothing. <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a></p>
+      </section>
       <button type="button" className="write__link" onClick={() => void remove()}>Delete all routines</button>
     </>
   )
