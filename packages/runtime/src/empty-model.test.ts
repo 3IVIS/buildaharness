@@ -31,6 +31,6 @@ describe('a model that was not picked (empty string)', () => {
 
   it('says a refused token is refused, not a passing fault', async () => {
     const client = new LLMClient({ proxyUrl: 'http://proxy', authToken: 'bad', fetchImpl: (async () => new Response('', { status: 401 })) as typeof fetch })
-    await expect(client.callChatStructured([{ role: 'user', content: 'hi' }])).rejects.toThrow(/HTTP 401: the token or key was not accepted/)
+    await expect(client.callChatStructured([{ role: 'user', content: 'hi' }])).rejects.toThrow(/did not accept your key or token \(HTTP 401\)/)
   })
 })

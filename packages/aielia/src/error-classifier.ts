@@ -14,7 +14,7 @@ const classifierFor = (surface: ErrorSurface) => createErrorClassifier({
   missingCommand: "Couldn't find the Claude CLI. Check that `claude` is on your PATH, or set CLAUDE_PATH.",
   proxyRejected: surface === 'app' ? 'The model service did not accept your access token. Check it in Settings.' : 'The model service did not accept your access token. Check ASSISTANT_PROXY_TOKEN, or set it with /config.',
   directRejected: (backend) => `The ${backend} API did not accept your key. ${surface === 'app' ? 'Check it in Settings.' : 'Check ASSISTANT_API_KEY, or set it with /config.'}`,
-  proxyBusy: 'The model service is busy or you have reached its rate limit. Wait a moment and try again.',
+  busy: 'The model service is busy or you have reached its rate limit. Wait a moment and try again.',
   proxyUnavailable: 'The LLM proxy is temporarily unavailable. Try again in a moment.',
   proxyError: 'The LLM proxy returned an error. Try again in a moment.',
   proxyUnreachable: "Couldn't reach the LLM proxy. Check it's running and try again.",

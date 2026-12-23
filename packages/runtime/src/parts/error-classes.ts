@@ -22,8 +22,6 @@ export interface ErrorClassifierOptions {
   proxyError: string
   /** The words when the proxy cannot be reached at all. */
   proxyUnreachable: string
-  /** The words when the proxy answers 429. Default: it is busy or rate limited, wait and try again. */
-  proxyBusy?: string
   /** The words when a direct backend refuses the person's key. Default: check your apiKey. */
   directRejected?: (backend: string) => string
 }
@@ -75,9 +73,9 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
         return { message: direct ? (options.directRejected?.(backend!) ?? `The ${backend} API rejected the request — check your apiKey.`) : options.proxyRejected, retryable: true }
       }
       if (status === 429) {
-        return { message: direct ? `The ${backend} API is busy or you have reached its rate limit. Wait a moment and try again.` : (options.proxyBusy ?? 'The model service is busy or you have reached its rate limit. Wait a moment and try again.'), retryable: true }
+        return { message: direct ? `The ${backend} API is busy or you have reached its rate limit. Wait a moment and try again.` : (options.busy ?? 'The model service is busy or you have reached its rate limit. Wait a moment and try again.'), retryable: true }
       }
-      if (options.busy && (status === 429 || status === 529)) return { message: options.busy, retryable: true }
+      if (options.busy && status === 529) return { message: options.busy, retryable: true }
       if (typeof status === 'number' && status >= 500) {
         return direct ? { message: `The ${backend} API is temporarily unavailable. Try again in a moment.`, retryable: true } : { message: options.proxyUnavailable, retryable: true }
       }
