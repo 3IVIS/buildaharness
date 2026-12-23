@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createRoutine } from './model.js'
 import type { Routine } from './model.js'
 import { applyRoutineOperations } from './operations.js'
-import { routineStepCards } from './step-cards.js'
+import { routineStepCards, stepOutputText, stepsUsing } from './step-cards.js'
 
 function watch(): Routine {
   const made = applyRoutineOperations(createRoutine({ id: 'r', name: 'Price watch' }), [
@@ -23,6 +23,15 @@ describe('routineStepCards', () => {
     expect(cards[2]!.choices.yesNo.map((c) => c.id)).toEqual(['changed'])
     expect(cards[3]!.choices.draft.map((c) => c.id)).toEqual(['draft'])
     expect(cards[0]!.choices.output).toEqual([])
+  })
+
+  it('names the steps that use one, and words a stored output', () => {
+    expect(stepsUsing(watch(), 'changed')).toEqual([3])
+    expect(stepsUsing(watch(), 'send')).toEqual([])
+    expect(stepOutputText('{"yes":false,"first":true,"text":"x"}')).toBe('no')
+    expect(stepOutputText('{"yes":true,"assumed":true,"first":true,"text":"cut off')).toBe('yes (assumed, because this is a test)')
+    expect(stepOutputText('{"url":"u","text":"10 EUR"}')).toBe('10 EUR')
+    expect(stepOutputText('no')).toBe('no')
   })
 
   it('does not say a send asks first once its recipients are allowed for this revision', () => {

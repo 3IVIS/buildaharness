@@ -68,6 +68,27 @@ function leaves(step: RoutineStep): string | undefined {
   }
 }
 
+/** The numbers of the steps that use this one's output or answer: what breaks if it is removed. */
+export function stepsUsing(routine: Routine, stepId: string): number[] {
+  return sorted(routine).flatMap((s, i) => {
+    const uses = [s.onlyIf, s.type === 'changed_since_last' && s.input, s.type === 'send_email' && s.draft, ...('inputs' in s ? s.inputs : [])]
+    return uses.includes(stepId) ? [i + 1] : []
+  })
+}
+
+/** A stored step output as words: a yes/no answer says so, a text is the text, anything else is shown as it is. */
+export function stepOutputText(output: string): string {
+  // the start of the part's own JSON, which is still there when a long output was clipped
+  const answer = /^\{"yes":(true|false)(,"assumed":true)?/.exec(output)
+  if (answer) return answer[2] ? 'yes (assumed, because this is a test)' : answer[1] === 'true' ? 'yes' : 'no'
+  try {
+    const { text } = JSON.parse(output) as { text?: unknown }
+    return typeof text === 'string' ? text : output
+  } catch {
+    return output
+  }
+}
+
 export function routineStepCards(routine: Routine): StepCard[] {
   const steps = sorted(routine)
   const allowed = grantAllowance(unattendedRecipients(routine), routine.revision)
@@ -82,7 +103,7 @@ export function routineStepCards(routine: Routine): StepCard[] {
       number: i + 1,
       title: titleOf(step),
       detail: detail(step) ?? '',
-      ...(step.onlyIf !== undefined && { condition: at < 0 ? 'only if a step that is gone says yes' : `only if step ${at + 1} says yes` }),
+      ...(step.onlyIf !== undefined && { condition: at < 0 ? 'only if a removed step says yes (choose another)' : `only if step ${at + 1} says yes` }),
       asksFirst: step.type === 'send_email' && !allAllowed(allowed, routine.revision, step.to),
       ...(out && { leaves: out }),
       choices: { yesNo: of('yes_no'), text: of('text'), draft: of('draft'), output: of('text', 'yes_no', 'draft') },

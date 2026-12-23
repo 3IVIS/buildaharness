@@ -23,7 +23,7 @@ async function open() {
       { id: 'send', order: 1, title: 'Send', type: 'send_email' as const, draft: 'draft', to: ['sam@example.org'] },
     ],
   }))
-  render(<RoutinesApp services={services} />)
+  render(<RoutinesApp desktop services={services} />)
   await screen.findByRole('heading', { name: /Weekly/ })
   return { services, sent }
 }

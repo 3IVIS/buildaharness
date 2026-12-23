@@ -82,6 +82,8 @@ export interface ScheduledRuns<T, R, A> {
   runNow(itemId: string, trigger?: 'person' | 'test'): Promise<RunAnswer<R>>
   approve(runId: string, approval: A): Promise<RunAnswer<R>>
   discard(runId: string): Promise<RunAnswer<R>>
+  /** Why the runner switched the item off by itself. Gone once a person switches it on or off. */
+  switchedOffReason(itemId: string): Promise<string | undefined>
   /** Switching on counts from now: an earlier time is not a missed one. Returns the item as stored. */
   setOn(itemId: string, on: boolean): Promise<T | undefined>
   pauseAll(paused: boolean): Promise<void>
@@ -99,6 +101,7 @@ interface ItemState {
 const DAY = 24 * 3_600_000
 const PAUSED = 'runner:paused'
 const stateKey = (itemId: string) => `runner:item:${itemId}`
+const offKey = (itemId: string) => `runner:off:${itemId}`
 
 export function createScheduledRuns<T, R, A = unknown>(ports: ScheduledRunsPorts<T, R, A>): ScheduledRuns<T, R, A> {
   const { store, state, lock, now = Date.now, newId = () => crypto.randomUUID(), maxFailures = 3 } = ports
@@ -141,6 +144,7 @@ export function createScheduledRuns<T, R, A = unknown>(ports: ScheduledRunsPorts
     const stored = await store.update(id, (current) => current && ports.switched(current, on))
     if (stored && ports.item(stored).on) await state.set(stateKey(id), freshState(ports.item(stored)))
     else await state.delete(stateKey(id))
+    await state.delete(offKey(id))
     return stored
   }
 
@@ -156,7 +160,11 @@ export function createScheduledRuns<T, R, A = unknown>(ports: ScheduledRunsPorts
     await state.set(stateKey(info.itemId), { ...kept, failures })
     if (failures >= maxFailures) {
       const off = await setOn(info.itemId, false)
-      if (off) await ports.switchedOff?.(off, `switched off after ${failures} failed runs in a row`)
+      const reason = `switched off after ${failures} failed runs in a row`
+      if (off) {
+        await state.set(offKey(info.itemId), reason)
+        await ports.switchedOff?.(off, reason)
+      }
     }
     return run
   }
@@ -286,6 +294,10 @@ export function createScheduledRuns<T, R, A = unknown>(ports: ScheduledRunsPorts
     approve: (runId, approval) => onRun(runId, (item, run, held) => advance(item, run, held, approval)),
     discard: (runId) => onRun(runId, (item, run) => settle(item, ports.end(run, { state: 'stopped', reason: 'discarded', now: now() }), true)),
     setOn,
+    async switchedOffReason(id) {
+      const reason = await state.get(offKey(id))
+      return typeof reason === 'string' ? reason : undefined
+    },
     async pauseAll(pause) {
       if (pause) return state.set(PAUSED, true)
       // times that passed while paused are not caught up

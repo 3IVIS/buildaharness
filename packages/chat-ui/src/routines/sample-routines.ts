@@ -24,7 +24,7 @@ function sampleRuns(routine: Routine, now: number): RoutineRun[] {
     steps: [
       { stepId: 'page', state: 'done', output: `Desk lamp. Price: ${price}.`, ms: 900 },
       { stepId: 'changed', state: 'done', output: changed ? 'yes' : 'no', ms: 2 },
-      changed ? { stepId: 'draft', state: 'done', output: `Subject: Desk lamp price\nThe desk lamp now costs ${price}. It was 49 EUR before.`, ms: 2500, costUsd: 0.01 } : { stepId: 'draft', state: 'skipped' },
+      changed ? { stepId: 'draft', state: 'done', output: `Subject: Desk lamp price\nThe desk lamp now costs ${price}.`, ms: 2500, costUsd: 0.01 } : { stepId: 'draft', state: 'skipped' },
       changed ? { stepId: 'send', state: 'done', output: 'Sent to sam@example.org after approval.', ms: 600 } : { stepId: 'send', state: 'skipped' },
     ],
   })

@@ -25,11 +25,11 @@ const model: NonNullable<RoutinesHost['model']> = () => {
   }
   return connected.model
 }
-const chat: NonNullable<RoutinesHost['chat']> = () => {
+const chat: NonNullable<RoutinesHost['chat']> = (counted) => {
   const connection = routinesConnection.load()
   const llm = model()?.client
   if (!connection || !llm) return undefined
-  return routinesChat(toAssistantConfig(connection, envOverridesFromImportMetaEnv(import.meta.env)), llm, WEB_FEATURES)
+  return routinesChat(toAssistantConfig(connection, envOverridesFromImportMetaEnv(import.meta.env)), counted(llm), WEB_FEATURES)
 }
 const own = webRoutinesServices({ model, chat })
 

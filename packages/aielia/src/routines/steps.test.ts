@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { InMemoryAdapter } from '@buildaharness/runtime'
 import type { ILLMClient } from '@buildaharness/runtime'
 import { advanceRoutineRun, createRoutineRun } from './compile.js'
-import { createRoutineNodes } from './steps.js'
+import { createRoutineNodes, routineStepsMissingHere } from './steps.js'
 import { createRoutine } from './model.js'
 import type { Routine, RoutineRun } from './model.js'
 
@@ -55,6 +55,48 @@ describe('routine code steps', () => {
     const { run } = await advanceRoutineRun(routine, record, { nodes, store: new InMemoryAdapter() })
     expect(run.state).toBe('failed')
     expect(run.reason).toContain('routine.notify')
+  })
+})
+
+describe('a place that lacks a means', () => {
+  const mailing: Routine = {
+    ...createRoutine({ id: 'm', name: 'Mailing' }),
+    steps: [
+      { id: 'page', order: 0, title: 'Fetch', type: 'fetch_page', url: 'https://shop.example/price' },
+      { id: 'changed', order: 1, title: 'Changed?', type: 'changed_since_last', input: 'page' },
+      { id: 'draft', order: 2, title: 'Draft', type: 'write_email', instructions: 'Say so.', inputs: ['page'], onlyIf: 'changed' },
+      { id: 'send', order: 3, title: 'Send', type: 'send_email', draft: 'draft', to: ['sam@example.org'], onlyIf: 'changed' },
+    ],
+  }
+  const nothing = { web: false, search: false, model: false, mailRead: false, send: false }
+
+  it('says so in plain words before a run, and a test needs no way to send', () => {
+    expect(routineStepsMissingHere(mailing, nothing, 'person')).toEqual(['reading web pages is not possible here', 'steps that use a model need your AI key', 'sending email is not possible here'])
+    expect(routineStepsMissingHere(mailing, { ...nothing, web: true, model: true }, 'test')).toEqual([])
+  })
+
+  const attempt = async (trigger: RoutineRun['trigger'], model: boolean) => {
+    const record = createRoutineRun(mailing, { id: 't', trigger, now: 1 })
+    const nodes = createRoutineNodes(record, {
+      web: { resolve: async () => ['93.184.216.34'], fetch: (async () => new Response('10 EUR')) as typeof fetch },
+      seen: new InMemoryAdapter(),
+      ...(model && { model: { client: { callChatStructured: async () => ({ content: '{"subject": "Price", "body": "10 EUR"}' }) } as unknown as ILLMClient } }),
+    })
+    return (await advanceRoutineRun(mailing, record, { nodes, store: new InMemoryAdapter() })).run
+  }
+
+  it('drafts in the first test of a change watch, without a mail account', async () => {
+    const run = await attempt('test', true)
+    expect(run.state).toBe('done')
+    expect(run.steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'done'])
+    expect(run.steps[3]!.output).toContain('not sent: this was a test')
+  })
+
+  it('fails a run at the step in plain words, never with an internal name', async () => {
+    const run = await attempt('test', false)
+    expect(run.state).toBe('failed')
+    expect(run.reason).toContain('steps that use a model need your AI key')
+    expect(run.reason).not.toMatch(/routine\.|mis-wired|run-/)
   })
 })
 

@@ -67,6 +67,11 @@ describe('scheduled runs', () => {
     w.pass(1)
     await w.runner.tick()
     expect(w.off).toEqual(['fern'])
+    // the reason stays with the item until a person switches it
+    expect(await w.runner.switchedOffReason('fern')).toBe('switched off after 3 failed runs in a row')
+    await w.runner.setOn('fern', true)
+    expect(await w.runner.switchedOffReason('fern')).toBeUndefined()
+    await w.runner.setOn('fern', false)
     expect((await w.store.get('fern'))).toMatchObject({ value: { on: false } })
   })
 

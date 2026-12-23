@@ -8,7 +8,7 @@ afterEach(cleanup)
 
 async function open() {
   const services = createRoutinesServices({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
-  render(<RoutinesApp services={services} />)
+  render(<RoutinesApp desktop services={services} />)
   fireEvent.click((await screen.findAllByRole('button', { name: 'New routine' }))[0]!)
   await screen.findByRole('heading', { name: /New routine/ })
   return { routine: async () => (await services.store.list()).items[0]! }
@@ -39,7 +39,7 @@ describe('editing a routine', () => {
     expect((await routine()).on).toBe(false)
   })
 
-  it('reorders by keyboard, sets a condition from earlier steps and removes only after a yes', async () => {
+  it('reorders by keyboard, sets a condition from earlier steps and asks before removing a step others use', async () => {
     const { routine } = await open()
     const types = async () => [...(await routine()).steps].sort((a, b) => a.order - b.order).map((s) => s.type)
     await addStep('Fetch a page')
@@ -57,9 +57,18 @@ describe('editing a routine', () => {
     expect(await types()).toEqual(['fetch_page', 'save_note', 'changed_since_last'])
     expect(screen.getByText(/"only if" must name an earlier step/)).toBeTruthy()
 
+    // the note now sits before the step it asks, so put it back and remove the one it depends on
+    fireEvent.keyDown(screen.getByRole('button', { name: /2\. Save a note/ }), { key: 'ArrowDown', altKey: true })
+    await screen.findByRole('button', { name: /3\. Save a note/ })
     fireEvent.click(screen.getByRole('button', { name: 'Remove step 2' }))
+    expect(await screen.findByText(/Step 3 uses "Changed since last run\?"/)).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
-    await waitFor(async () => expect(await types()).toEqual(['fetch_page', 'changed_since_last']))
+    await screen.findByText('only if a removed step says yes (choose another)')
+    expect(await types()).toEqual(['fetch_page', 'save_note'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last change' }))
+    await screen.findByText('only if step 2 says yes')
+    expect(await types()).toEqual(['fetch_page', 'changed_since_last', 'save_note'])
   })
 
   it('saves a schedule and caps, and refuses a time zone that does not exist', async () => {

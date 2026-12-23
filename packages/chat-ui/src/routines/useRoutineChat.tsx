@@ -24,6 +24,8 @@ interface Options {
   /** The stored routines may have changed. */
   refresh: () => Promise<void>
   onOpen: (routineId: string) => void
+  /** A chat change was made and can be undone. */
+  onApplied: (routineId: string, actionId: string) => void
 }
 
 const today = (): string => {
@@ -32,10 +34,9 @@ const today = (): string => {
 }
 
 /** The Routines chat column: messages, the change waiting to be accepted, and undo. Nothing here runs, sends or turns anything on. */
-export function useRoutineChat({ services, routine, refresh, onOpen }: Options) {
+export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }: Options) {
   const [mode, setMode] = useState<ChatModeId>(() => chatModeOf(window.localStorage.getItem(MODE_KEY) ?? 'auto') ?? 'auto')
   const [proposal, setProposal] = useState<RoutineProposal | undefined>()
-  const [undoable, setUndoable] = useState<{ routineId: string; actionId: string } | undefined>()
   const pending = useRef<RoutinePending | undefined>(undefined)
   const openId = useRef<string | undefined>(undefined)
   openId.current = routine?.id
@@ -62,7 +63,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen }: Options) 
     pending.current = done.kind === 'question' ? done.pending : undefined
     if (done.kind === 'proposed') setProposal(done.proposal)
     if (done.kind === 'applied') {
-      setUndoable({ routineId: done.routineId, actionId: done.actionId })
+      onApplied(done.routineId, done.actionId)
       await refresh()
     }
     return { text: done.text, ...(record && { record }) }
@@ -114,33 +115,28 @@ export function useRoutineChat({ services, routine, refresh, onOpen }: Options) 
     }
     return done.kind === 'answer' ? undefined : take(done, true)
   })
-  const undo = (): void => void column.act(async () => {
-    if (!undoable) return undefined
-    const done = await undoRoutineChange(portFor(undoable.routineId), undoable.routineId, undoable.actionId)
-    setUndoable(undefined)
+  const undo = (routineId: string, actionId: string): void => void column.act(async () => {
+    const done = await undoRoutineChange(portFor(routineId), routineId, actionId)
     await refresh()
     return { text: done.text, record: true }
   })
 
-  const toolbar = (shown || (undoable && undoable.routineId === routine?.id)) ? (
+  const toolbar = shown ? (
     <div className="routine-preview">
-      {shown ? (
-        <section aria-label="Preview of the change">
-          <p className="routine-text">{shown.line}</p>
-          <div className="routine-actions">
-            <button type="button" className="plan-primary" disabled={column.busy} onClick={accept}>Accept</button>
-            <button type="button" className="write__link" disabled={column.busy} onClick={() => setProposal(undefined)}>Discard</button>
-          </div>
-        </section>
-      ) : (
-        <button type="button" className="write__link" disabled={column.busy} onClick={undo}>Undo last change</button>
-      )}
+      <section aria-label="Preview of the change">
+        <p className="routine-text">{shown.line}</p>
+        <div className="routine-actions">
+          <button type="button" className="plan-primary" disabled={column.busy} onClick={accept}>Accept</button>
+          <button type="button" className="write__link" disabled={column.busy} onClick={() => setProposal(undefined)}>Discard</button>
+        </div>
+      </section>
     </div>
   ) : undefined
 
   return {
     column,
     toolbar,
+    undo,
     explain: (runId: string): Promise<void> => column.act(async (turn) => {
       const chat = services.chat?.()
       if (!chat) return { text: NO_MODEL }

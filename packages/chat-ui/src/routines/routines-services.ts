@@ -1,5 +1,5 @@
 import { createRoutineRunner, createRoutineStore, routineProblems, type PersonalAssistant, type RoutineContextPort, type RoutineRunner, type RoutineRunnerPorts, type RoutineStore } from '@buildaharness/aielia'
-import { IndexedDBAdapter, InMemoryAdapter, type ILLMClient, type MemoryAdapter } from '@buildaharness/runtime'
+import { createCappedClient, createSpendMeter, IndexedDBAdapter, InMemoryAdapter, type ILLMClient, type MemoryAdapter, type ModelPricing } from '@buildaharness/runtime'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
 
 /** The chat's model, as connected now. */
@@ -21,6 +21,8 @@ export interface RoutinesServices {
   chatMemory: MemoryAdapter
   /** Absent, or returning nothing, where there is no model: the chat then says how to add one. */
   chat?: () => RoutinesChat | undefined
+  /** What chat, runs and tests have cost so far, for the header. */
+  spend(): Promise<{ usd: number; byType: { id: string; usd: number; calls: number }[] }>
   /** Runs, tests, approves and drops runs a person asks for. */
   runner(): RoutineRunner
   /** False where email cannot be sent, so a waiting email stays waiting. */
@@ -38,7 +40,8 @@ export interface RoutinesHost {
   model?: () => RoutineRunnerPorts['model']
   steps?: RoutineRunnerPorts['steps']
   canSend?: boolean
-  chat?: RoutinesServices['chat']
+  /** `counted` adds what the client's calls cost to the header's total. */
+  chat?: (counted: (client: ILLMClient) => ILLMClient) => RoutinesChat | undefined
   /** Where more than one process can run the same routines. */
   lock?: RoutineRunnerPorts['lock']
   /** Told when the runner turns a routine off by itself. */
@@ -60,16 +63,38 @@ export function createRoutinesServices(
   const store = 'store' in adapters ? adapters.store : createRoutineStore(adapters)
   const items = 'store' in adapters ? [] : [adapters.routines, adapters.runs]
   let made: { model: RoutineRunnerPorts['model']; runner: RoutineRunner } | undefined
+
+  // the total is read and written with each call, so the screen and the desktop's background runs add to the same one
+  const settings = { getSetting: (key: string) => state.get(key), setSetting: (key: string, value: unknown) => state.set(key, value) }
+  const meter = (pricing: ModelPricing) => createSpendMeter(settings, pricing, { total: 'routines:spent-usd', byType: 'routines:spent-by-type' })
+  const counted = (inner: ILLMClient, pricing: ModelPricing, type: string): ILLMClient => {
+    const capped = async () => createCappedClient(inner, await meter(pricing), { getCapUsd: () => undefined, classify: () => type })
+    return {
+      ...(inner.nativeToolCalls === false ? { nativeToolCalls: false as const } : {}),
+      async *callChat(messages, options) { yield* (await capped()).callChat(messages, options) },
+      callChatSync: async (messages, options) => (await capped()).callChatSync(messages, options),
+      callChatStructured: async (messages, tools, options) => (await capped()).callChatStructured(messages, tools, options),
+    }
+  }
+  // the price of a model the backend reports no cost for
+  const pricingNow = (): ModelPricing => host.model?.()?.pricing ?? { backend: 'proxy', model: '' }
   const runner = (): RoutineRunner => {
     const model = host.model?.()
-    if (!made || made.model !== model) made = { model, runner: createRoutineRunner({ store, flows, state, ...(host.lock && { lock: host.lock }), ...(host.switchedOff && { switchedOff: host.switchedOff }), ...(model && { model }), steps: host.steps ?? tabSteps(state) }) }
+    if (!made || made.model !== model) {
+      const own = model && { client: counted(model.client, model.pricing, 'Runs and tests'), pricing: model.pricing }
+      made = { model, runner: createRoutineRunner({ store, flows, state, canSend: host.canSend ?? false, ...(host.lock && { lock: host.lock }), ...(host.switchedOff && { switchedOff: host.switchedOff }), ...(own && { model: own }), steps: host.steps ?? tabSteps(state) }) }
+    }
     return made.runner
   }
   return {
     store,
     log,
     chatMemory,
-    ...(host.chat && { chat: host.chat }),
+    ...(host.chat && { chat: () => host.chat!((client) => counted(client, pricingNow(), 'chat')) }),
+    async spend() {
+      const total = await meter(pricingNow())
+      return { usd: total.spentUsd(), byType: Object.entries(total.byType()).map(([id, t]) => ({ id, ...t })).sort((a, b) => b.usd - a.usd) }
+    },
     runner,
     canSend: host.canSend ?? false,
     async runNow(id, trigger) {

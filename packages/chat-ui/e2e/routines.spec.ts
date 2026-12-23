@@ -20,13 +20,12 @@ async function build(page: Page): Promise<void> {
   await expect(steps(page)).toContainText(['Water the plants'])
 }
 
-test('a routine made by hand is tested, turned on and off, and kept across a reload', async ({ page }) => {
+test('a routine made by hand is tested and kept across a reload', async ({ page }) => {
   await build(page)
   await page.getByRole('button', { name: 'Test (sends nothing)' }).click()
   await expect(runs(page)).toContainText('done (test)')
-  await page.getByRole('button', { name: 'Turn on' }).click()
-  await page.getByRole('button', { name: 'Turn off' }).click()
-  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible()
+  // a tab runs no schedule, so it offers no switch
+  await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0)
 
   await page.reload()
   await expect(steps(page)).toContainText(['Water the plants'])
@@ -45,7 +44,7 @@ test('a routine drafted by chat is previewed, then stored switched off', async (
   await expect(page.getByRole('heading', { name: 'No routine yet' })).toBeVisible()
   await preview.getByRole('button', { name: 'Accept' }).click()
   await expect(steps(page)).toContainText(['Keep a note'])
-  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Undo last change' })).toHaveCount(0)
 })
 
 test('on a phone width there is no chat or editing, and nothing overflows sideways', async ({ page }) => {

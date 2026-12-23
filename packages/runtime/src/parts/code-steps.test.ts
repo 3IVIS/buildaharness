@@ -71,6 +71,14 @@ describe('code steps', () => {
     expect(told.map((t) => t.trim())).toEqual(['peas', 'peas'])
   })
 
+  it('goes on as if changed on a trial run that asks for it, and says it was assumed', async () => {
+    const { run, told } = world()
+    const tried = await run('try', { remember: false, assumeChanged: true })
+    expect(tried.steps[2]!.state).toBe('done')
+    expect(tried.steps[1]!.output).toMatch(/^\{"yes":true,"assumed":true/)
+    expect(told).toHaveLength(1)
+  })
+
   it('answers the same when the same run compares again', async () => {
     const { seen } = world()
     const compare = (runId: string, text: string) =>

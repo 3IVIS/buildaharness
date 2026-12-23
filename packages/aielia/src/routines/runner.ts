@@ -5,7 +5,7 @@ import type { ActRefusal, WaitingStep, FileLock, ILLMClient, MemoryAdapter, Mode
 import { advanceRoutineRun, createRoutineRun, routinePlan } from './compile.js'
 import { unattendedRecipients } from './model.js'
 import type { Routine, RoutineRun } from './model.js'
-import { createRoutineNodes } from './steps.js'
+import { createRoutineNodes, routineStepsMissingHere } from './steps.js'
 import type { RoutineStepPorts } from './steps.js'
 import type { RoutineStore } from './store.js'
 
@@ -25,6 +25,8 @@ export interface RoutineRunnerPorts {
   steps: Omit<RoutineStepPorts, 'model' | 'seen'>
   /** Absent where there is no model. The client is capped here, per run. */
   model?: { client: ILLMClient; pricing: ModelPricing }
+  /** False where a waiting email could never be sent. Default: whether there is a way to send at all. */
+  canSend?: boolean
   now?: () => number
   newId?: () => string
   switchedOff?: (routine: Routine, reason: string) => void | Promise<void>
@@ -34,6 +36,8 @@ export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, Routin
   /** What a run waits for, to be shown before `approve`. Undefined when it does not wait (any more). Changes nothing. */
   waiting(runId: string): Promise<WaitingStep | undefined>
   /** The person's correction of a waiting email. What then waits has a new fingerprint and still needs their yes. */
+  /** Why a run or test of this routine cannot get through here, in plain words; empty when it can. */
+  missingHere(routine: Routine, trigger: 'person' | 'test'): string[]
   editDraft(runId: string, shown: RoutineApproval, draft: { subject: string; body: string }): Promise<{ ok: true } | { ok: false; reason: string }>
 }
 export type RoutineTickResult = TickResult<RoutineRun>
@@ -148,5 +152,15 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     if (!done) return { ok: false, reason: 'the routine is running; try again in a moment' }
     return done.value ? { ok: true } : { ok: false, reason: 'that is not what is waiting any more' }
   }
-  return { ...runner, waiting, editDraft }
+  const missingHere: RoutineRunner['missingHere'] = (routine, trigger) => {
+    const { web, search, mailRead, mailSend } = ports.steps
+    return routineStepsMissingHere(routine, { web: !!web, search: !!search, model: !!model, mailRead: !!mailRead, send: ports.canSend ?? !!mailSend }, trigger)
+  }
+  // a person's run is refused up front; a scheduled one fails at the step, with the same words, so it is seen
+  const runNow: RoutineRunner['runNow'] = async (id, trigger = 'person') => {
+    const found = await store.get(id)
+    const missing = found.status === 'ok' ? missingHere(found.value, trigger) : []
+    return missing.length ? { ok: false, reason: `It cannot run here: ${missing.join('; ')}.` } : runner.runNow(id, trigger)
+  }
+  return { ...runner, runNow, waiting, editDraft, missingHere }
 }
