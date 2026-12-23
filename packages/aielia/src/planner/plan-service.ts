@@ -23,6 +23,13 @@ const RETENTION: RetentionRule<WorkplanSnapshot>[] = [
 ]
 
 export type PlanRecordList = keyof Workplan['record']
+/** One entry for the record of a plan; `replaces` is the id of an entry of the same list. */
+export interface PlanRecordChange {
+  list: PlanRecordList
+  text: string
+  replaces?: string
+}
+
 export type PlanRecordOp = keyof ReturnType<typeof recordOpsTable<Workplan>>
 
 export type PlanChangeResult =
@@ -46,6 +53,18 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
   const now = options.now ?? Date.now
   const at = (): string => new Date(now()).toISOString()
   const logs = new Map<string, ReturnType<typeof makeLog>>()
+
+  function writeRecord(plan: Workplan, changes: readonly PlanRecordChange[]): Computed {
+    const record = { ...plan.record }
+    for (const { list, text, replaces } of changes) {
+      const trimmed = text.trim()
+      if (!trimmed) return refused('an entry needs some text')
+      const entries = record[list]
+      if (replaces !== undefined && entries.some((e) => e.id === replaces)) record[list] = entries.map((e) => (e.id === replaces ? { ...e, text: trimmed, at: at() } : e))
+      else if (!entries.some((e) => e.text === trimmed)) record[list] = [...entries, { id: nextNumberedId(entries.map((e) => e.id), (n) => `${list[0]}${n}`), text: trimmed, at: at() }]
+    }
+    return { ok: true, plan: { ...plan, record } }
+  }
 
   async function load(planId: string): Promise<PlanBundle> {
     const bundle = await store.load(planId)
@@ -185,13 +204,15 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
 
     /** Written by hand: the declared operations have no kind that adds to a list. */
     addRecordEntry(planId: string, list: PlanRecordList, text: string): Promise<PlanChangeResult> {
-      return inTurn(planId, () =>
-        change(planId, `add to ${list}`, (plan) => {
-          if (!text.trim()) return refused('an entry needs some text')
-          const entry = { id: nextNumberedId(plan.record[list].map((e) => e.id), (n) => `${list[0]}${n}`), text: text.trim(), at: at() }
-          return { ok: true, plan: { ...plan, record: { ...plan.record, [list]: [...plan.record[list], entry] } } }
-        }),
-      )
+      return inTurn(planId, () => change(planId, `add to ${list}`, (plan) => writeRecord(plan, [{ list, text }])))
+    },
+
+    /**
+     * Several record entries at once, as one undo step (what one chat message added, H2). `replaces` names the entry of that list the text
+     * takes the place of; when there is no such entry the text is added, so nothing is lost. A text already in the list is left alone.
+     */
+    addRecordEntries(planId: string, entries: readonly PlanRecordChange[], label: string): Promise<PlanChangeResult> {
+      return inTurn(planId, () => change(planId, label, (plan) => writeRecord(plan, entries)))
     },
 
     /** The changes that can be seen in the history, newest first. */
