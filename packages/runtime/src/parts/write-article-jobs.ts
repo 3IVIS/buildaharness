@@ -232,8 +232,8 @@ export interface ExportPorts {
   service: { exportArticle(id: string): Promise<unknown>; get(id: string): Promise<{ markdown: string }> }
   /** The open article's name and title. */
   meta(): { name?: string; title?: string } | undefined
-  /** A host's own way to save a file (a save dialog); absent: the page offers a download. */
-  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
+  /** A host's own way to save a file (a save dialog); `false` means the person cancelled. Absent: the page offers a download. */
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void | boolean>
   download(name: string, data: string | Uint8Array, mime: string): void
 }
 
@@ -247,7 +247,7 @@ export async function exportArticleFlow(p: ExportPorts): Promise<void> {
     const file = format === 'backup'
       ? { name: exportFileName(p.meta()), mime: 'application/json', data: JSON.stringify(await p.service.exportArticle(id), null, 2) }
       : exportDocument(format, await p.service.get(id).then((a) => (p.prepare ? p.prepare(a.markdown, format) : a.markdown)), { name: p.meta()?.name, title: p.meta()?.title, generator: 'Aielia Write', aiGenerated: true })
-    if (p.saveFile) { await p.saveFile(file.name, file.data); p.sayInChat(`The article was saved as ${file.name}.`); return }
+    if (p.saveFile) { if ((await p.saveFile(file.name, file.data)) === false) return; p.sayInChat(`The article was saved as ${file.name}.`); return }
     p.download(file.name, file.data, file.mime)
     p.sayInChat(`The article was exported as ${file.name}. Your browser has put it in your downloads.`)
   })
