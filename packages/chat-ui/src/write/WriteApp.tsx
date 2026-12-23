@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
-import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
+import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
@@ -759,7 +759,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         <h1 className="write__title"><a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a> {appSwitch ? <AppSwitcher current="write" disabled={busy !== null} onSelect={(target) => void flushDraft().then(() => appSwitch(target))} /> : 'Write'}</h1>
         <span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>
         <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run('Opening the article', async () => { await select(id) }, true, ' It is open.')} onRename={() => void renameArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
-        <ExportMenu disabled={!activeId || busy !== null} onExport={(format) => void exportArticle(format)} />
+        <ExportMenu disabled={!activeId || busy !== null} open={meta ? openWork(meta) : []} claimsUnknown={Boolean(meta && meta.claims.length === 0 && bundle?.markdown.trim())} onReview={() => { if (meta) showIssues(collectIssues(meta).map((b) => b.category).filter((c) => c !== 'links' && c !== 'stale')) }} onExport={(format) => void exportArticle(format)} />
         {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>Publish</button>}
         <SiteNav />
       </header>
@@ -767,7 +767,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
 
       <div className="write__status" role="group" aria-label="How close the article is to publishable, and what has been spent">
-        {readiness && meta ? <StatusCounts readiness={readiness} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} onOpen={showIssues} /> : <span />}
+        {readiness && meta ? <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} onOpen={showIssues} /> : <span />}
         <SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />
       </div>
 

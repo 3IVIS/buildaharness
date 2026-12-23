@@ -45,6 +45,11 @@
 .write .write__count { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
 .write .write__count:hover { color: var(--text); }
 .write__count-short { display: none; }
+.write .write__menu--right { width: min(300px, 90vw); }
+.write__ready { padding: 4px 8px 6px; border-bottom: 1px solid var(--border); margin-bottom: 4px; white-space: normal; }
+.write__ready p { margin: 0 0 6px; font-size: 0.88rem; }
+.write__ready p:last-child { margin: 6px 0 0; }
+.write .write__ready button.write__primary { width: auto; background: var(--accent-solid); color: var(--on-accent); padding: 0 16px; }
 
 /* The rail: one button per panel. */
 .write__rail button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; min-height: 52px; font-size: 0.72rem; line-height: 1.1; background: none; border: 1px solid transparent; border-radius: 8px; }

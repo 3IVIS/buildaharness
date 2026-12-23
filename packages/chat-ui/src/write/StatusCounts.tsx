@@ -13,18 +13,19 @@ export interface OpenItem {
 const plural = (n: number, one: string): string => `${one}${n === 1 ? '' : 's'}`
 
 /** What is left before the article is ready, only the parts with something in them. */
-export function openItems(r: Readiness): OpenItem[] {
+export function openItems(r: Readiness, unchecked = 0): OpenItem[] {
   return [
     { id: 'unsourced', count: r.unsourcedFactualClaims, text: `${r.unsourcedFactualClaims} unsourced`, short: `${r.unsourcedFactualClaims} unsourced`, categories: ['unsupported'] },
     { id: 'doubtful', count: r.staleOrUnsupportedClaims, text: `${r.staleOrUnsupportedClaims} stale or unsupported`, short: `${r.staleOrUnsupportedClaims} doubtful`, categories: ['checkable', 'unsupported'] },
+    { id: 'unchecked', count: unchecked, text: `${unchecked} not checked`, short: `${unchecked} unchecked`, categories: ['checkable', 'unsupported'] },
     { id: 'comments', count: r.openComments, text: `${r.openComments} open ${plural(r.openComments, 'comment')}`, short: `${r.openComments} ${plural(r.openComments, 'comment')}`, categories: ['comments'] },
     { id: 'sections', count: r.sectionsNeedingReview, text: `${r.sectionsNeedingReview} ${plural(r.sectionsNeedingReview, 'section')} to review`, short: `${r.sectionsNeedingReview} to review`, categories: ['sections'] },
   ].filter((i) => i.count > 0) as OpenItem[]
 }
 
 /** The status line: each count opens the Issues list at its group. With nothing left and claims found, it says Ready. */
-export function StatusCounts({ readiness, hasClaims, hasText, onOpen }: { readiness: Readiness; hasClaims: boolean; hasText: boolean; onOpen: (categories: IssueCategory[]) => void }): React.JSX.Element {
-  const items = openItems(readiness)
+export function StatusCounts({ readiness, unchecked = 0, hasClaims, hasText, onOpen }: { readiness: Readiness; unchecked?: number; hasClaims: boolean; hasText: boolean; onOpen: (categories: IssueCategory[]) => void }): React.JSX.Element {
+  const items = openItems(readiness, unchecked)
   const unknown = !hasClaims && hasText
   return (
     <span className="write__counts">
