@@ -218,7 +218,7 @@ export const modelParts = [
     description: 'Builds the model client for a chosen backend, and puts hedging and a spending cap around it.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['createModelClient', 'createModelServices'], types: ['ModelBackend', 'ModelBackendConfig', 'ModelClientPlatform', 'ModelServiceOptions'] },
+    implementation: { import: RUNTIME, exports: ['createModelClient', 'createModelServices', 'NO_KEY_MESSAGE'], types: ['ModelBackend', 'ModelBackendConfig', 'ModelClientPlatform', 'ModelServiceOptions'] },
     operations: [
       {
         export: 'createModelClient',

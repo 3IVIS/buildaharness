@@ -32682,7 +32682,8 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "createModelClient",
-          "createModelServices"
+          "createModelServices",
+          "NO_KEY_MESSAGE"
         ],
         "types": [
           "ModelBackend",
@@ -40954,7 +40955,8 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "createSampleMode",
-          "chooseDataSource"
+          "chooseDataSource",
+          "createRefusingClient"
         ],
         "types": [
           "SampleMode",
@@ -43762,7 +43764,8 @@
           "standingConstraintsKey",
           "notifiedNoticesKey",
           "spendKey",
-          "indexMessage"
+          "indexMessage",
+          "removeIndexedMessages"
         ],
         "types": [
           "PlanModeState",

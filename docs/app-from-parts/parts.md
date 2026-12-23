@@ -1935,7 +1935,7 @@ The steps of a stored run that code does, as registered nodes: read a page, say 
 
 ### Usage note
 
-`code-steps.ts`: the steps of a stored run that code does, and `createFunctionNodes(map)`, which turns plain functions into the registered nodes (`NodeHost`) that `advanceStepRun` runs. `createCodeSteps(ports)` gives `fetchPage` (`fetchTextSafely`, one more try, an HTTP 4xx fails), `changedSince` (`{ yes }` against the last run's text; the first run says no; a fingerprint is kept in `ports.seen`, not the text), `webSearch`, `notify` and `saveNote`. Addresses, queries, messages and titles are read from the step's `config` only; an earlier step's output is only data. What was fetched or found is raw outside text. `changedSince` records what it saw when it runs, so a later step that fails does not make the next run report the same change again. `remember: false` compares without recording.
+`code-steps.ts`: the steps of a stored run that code does, and `createFunctionNodes(map)`, which turns plain functions into the registered nodes (`NodeHost`) that `advanceStepRun` runs. `createCodeSteps(ports)` gives `fetchPage` (`fetchTextSafely`, one more try, an HTTP 4xx fails), `changedSince` (`{ yes }` against the last run's text; the first run says no; a fingerprint is kept in `ports.seen`, not the text), `webSearch`, `notify` and `saveNote`. Addresses, queries, messages and titles are read from the step's `config` only; an earlier step's output is only data. What was fetched or found is raw outside text. `changedSince` records what it saw when it runs, so a later step that fails does not make the next run report the same change again. `remember: false` compares without recording; `assumeChanged: true` (for a trial run) answers yes and says `assumed`, so the steps after the question can be seen.
 
 ## parts.command_handlers
 
@@ -4885,7 +4885,7 @@ The readers of a mode-valued switch from one `mode` feature definition: the word
 
 Builds the model client for a chosen backend, and puts hedging and a spending cap around it.
 
-- **Import:** `@buildaharness/runtime`: `createModelClient`, `createModelServices`
+- **Import:** `@buildaharness/runtime`: `createModelClient`, `createModelServices`, `NO_KEY_MESSAGE`
 - **Types:** `ModelBackend`, `ModelBackendConfig`, `ModelClientPlatform`, `ModelServiceOptions`
 - **Model calls:** 0 itself; a hedged call may send a second request. **Approval:** none. **Effects:** none; network: the configured model backend or proxy
 - **Ports it needs:** `fetchImpl` (fetch, optional): Transport.
@@ -6124,7 +6124,7 @@ Definitions a person keeps and the records of their runs, over keyed record stor
 
 Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data.
 
-- **Import:** `@buildaharness/runtime`: `createSampleMode`, `chooseDataSource`
+- **Import:** `@buildaharness/runtime`: `createSampleMode`, `chooseDataSource`, `createRefusingClient`
 - **Types:** `SampleMode`, `DataSource`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. The client's calls throw an Error with the sample message by design. Throws: `Error`.
@@ -6217,7 +6217,7 @@ The runner of a run store: what is due runs once however long nobody looked, one
 
 ### Usage note
 
-`scheduled-runs.ts`: `createScheduledRuns(ports)` is the runner of a run store. `tick()` carries on unfinished runs and runs what is due (`dueRun`), once however many times passed; the time is written down before the run starts. One run per item, under a lock between processes; `runNow`, `approve`, `discard`, `setOn` (counts from now) and `pauseAll` (nothing is caught up afterwards). A run over the last 24 hours' cap is recorded as skipped, `capUsd` and `signal` are given to `advance` for the host to hold, and after three failed runs in a row the item is switched off. It does not wake up by itself. `createStagedMemory(store, id)` holds writes until `commit`, so what a run records can count only if it succeeds.
+`scheduled-runs.ts`: `createScheduledRuns(ports)` is the runner of a run store. `tick()` carries on unfinished runs and runs what is due (`dueRun`), once however many times passed; the time is written down before the run starts. One run per item, under a lock between processes; `runNow`, `approve`, `discard`, `setOn` (counts from now) and `pauseAll` (nothing is caught up afterwards). A run over the last 24 hours' cap is recorded as skipped, `capUsd` and `signal` are given to `advance` for the host to hold, and after three failed runs in a row the item is switched off, and `switchedOffReason` says so until a person switches it. It does not wake up by itself. `createStagedMemory(store, id)` holds writes until `commit`, so what a run records can count only if it succeeds.
 
 ## parts.scripted_client
 
@@ -6496,7 +6496,7 @@ A per-session limit on cost and turns, checked before a turn starts.
 
 The bookkeeping of a conversation besides its model calls, kept in the memory store under keys by session id (Aielia's layout): the transcript (every message also gets its search entry; a steering note the person sent mid-turn is held and written just before the next assistant message; a message the app names, such as an automatic retry nudge, is not stored; a refused request is written as a settled pair), a fold before a turn (the older messages are told to a flush first; a failing flush never blocks), the rules the person set for the rest of the session (record, lift by position, apply the classifier's judgement), notices already shown (once per session, kept across a restart; a content-free generic notice is held back once any was shown), the session spend against a ceiling (always recorded, serialised so two writers do not drop each other's cost, checked only when a ceiling is set), plan drafting as the exclusive mode of a session or thread, the last-exchange undo, and the leftovers of a run that died (the checkpoint, how many resumes failed, whether any session is still worth resuming). Ending a conversation is two halves around the app's own records.
 
-- **Import:** `@buildaharness/runtime`: `SessionStore`, `createSessionStore`, `planModeKey`, `standingConstraintsKey`, `notifiedNoticesKey`, `spendKey`, `indexMessage`
+- **Import:** `@buildaharness/runtime`: `SessionStore`, `createSessionStore`, `planModeKey`, `standingConstraintsKey`, `notifiedNoticesKey`, `spendKey`, `indexMessage`, `removeIndexedMessages`
 - **Types:** `PlanModeState`, `CheckpointLookup`, `SessionStoreOptions`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: `transcript:<session>`, `transcript-msg:<session>:<n>`, `standing-constraints:<session>`, `notified-contradictions:<session>`, `spend:<session>`, `plan-mode:<session>`, `resume-attempts:<session>`, through the store
 - **Ports it needs:** `memory` (MemoryAdapter, required): Where all of it is kept.

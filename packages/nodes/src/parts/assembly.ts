@@ -29,7 +29,7 @@ export const assemblyParts = [
     description: 'Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app\'s sample message, the answer a chat message gets, whether a backend name is the sample\'s, and the choice between sample, live and unavailable data.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['createSampleMode', 'chooseDataSource'], types: ['SampleMode', 'DataSource'] },
+    implementation: { import: RUNTIME, exports: ['createSampleMode', 'chooseDataSource', 'createRefusingClient'], types: ['SampleMode', 'DataSource'] },
     operations: [
       { export: 'createSampleMode', description: 'The sample mode of an app.', input: obj({ backend: str, message: str }, ['backend', 'message']), code: [], returns: 'SampleMode' },
       { export: 'createSampleMode', method: 'answer', description: 'The reply a chat message gets at once: the message with a full stop.', input: obj(), code: [], output: obj({ reply: str, model: str }, ['reply', 'model']) },
