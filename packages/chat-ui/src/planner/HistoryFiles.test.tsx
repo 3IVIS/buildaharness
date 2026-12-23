@@ -57,6 +57,24 @@ describe('Import, export and delete all', () => {
     click.mockRestore()
   })
 
+  it('exports the milestones, due dates and deadline as a calendar file', async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-ics-${Math.random()}` }))
+    const { id } = await s.plans.create('Move')
+    await s.plans.apply(id, [{ op: 'set_calendar', projectStart: '2027-03-01', deadline: '2027-03-31' }], { by: 'person', label: 'dates' })
+    const files: Blob[] = []
+    const names: string[] = []
+    URL.createObjectURL = vi.fn((b) => { files.push(b as Blob); return 'blob:x' })
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download) })
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Plans' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export calendar (.ics)' }))
+    expect(names).toEqual(['Move.ics'])
+    const text = await new Promise<string>((done) => { const r = new FileReader(); r.onload = () => done(r.result as string); r.readAsText(files[0]!) })
+    expect(text).toContain('SUMMARY:Deadline: Move')
+    click.mockRestore()
+  })
+
   it('deletes everything only after a yes', async () => {
     const memory = new InMemoryAdapter()
     const s = await services(memory)

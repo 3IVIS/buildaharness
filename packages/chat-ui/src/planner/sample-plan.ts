@@ -79,7 +79,7 @@ export async function chooseSample(own: PlanServices, config: AssistantConfig, k
  * whatever would call a model says it is a sample.
  */
 export async function createSamplePlanServices(config: AssistantConfig): Promise<PlanServices> {
-  const services = await createPlanServices(config, { memory: new InMemoryAdapter(), llm: sample.llm(), hostName: 'browser' })
+  const services = await createPlanServices(config, { memory: new InMemoryAdapter(), llm: sample.llm(), noModel: `${SAMPLE_MESSAGE}.`, hostName: 'browser' })
   const made = await services.plans.importNew(sampleMarkdown(), 'markdown')
   if (!made.ok) throw new Error(`The sample plan could not be read: ${made.reason}`)
   const { id } = made.plan

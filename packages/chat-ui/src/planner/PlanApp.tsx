@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { workplanView, type PlanRecordOp, type PlanRef, type Workplan } from '@buildaharness/aielia'
+import { comparePlans, filterPlanTasks, NO_PLAN_FILTER, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { AppShell } from '../shared-ui/AppShell'
 import { ConnectionSpendSettings } from '../shared-ui/ConnectionSpendSettings'
@@ -12,8 +12,10 @@ import { changedTasks, DecisionsPanel, ProposalPanel, ReviewIssues } from './Cha
 import { usePlanChat } from './usePlanChat'
 import type { WriteConnection } from '../write/write-config'
 import { PlanFiles, YourData, type ImportTarget } from './Files'
-import { HistoryPanel } from './History'
-import { CalendarSettings, headline, IssuesPanel, ReadyPanel, TaskDetails, type Edit } from './Details'
+import { HistoryPanel, nameOfVersion } from './History'
+import { FilterBar } from './FilterBar'
+import { CalendarSettings, headline, IssuesPanel, TaskDetails, TodayPanel, type Edit } from './Details'
+import { StartPlan } from './StartPlan'
 import { Graph } from './Graph'
 import { localDay, Outline } from './Outline'
 import { Timeline } from './Timeline'
@@ -67,6 +69,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const [reveal, setReveal] = useState<{ id: string } | undefined>()
 
   const [view, setView] = useState<'outline' | 'timeline' | 'graph'>('outline')
+  const [filtering, setFiltering] = useState(NO_PLAN_FILTER)
+  const [comparing, setComparing] = useState<{ plan: string; version: WorkplanSnapshot } | undefined>()
 
   const run = useCallback((task: () => Promise<void>): void => {
     setError(undefined)
@@ -76,9 +80,12 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const show = useCallback(async (id: string | undefined): Promise<void> => {
     const all = await plans.list()
     const open = all.find((r) => r.id === id) ?? all[0]
+    const loaded = open ? await plans.load(open.id) : undefined
+    // Both at once, so the "no plan" screen never flashes while a plan is being read.
     setList(all)
     setReveal(undefined)
-    setPlan(open ? await plans.load(open.id) : undefined)
+    setFiltering(NO_PLAN_FILTER)
+    setPlan(loaded)
     await settings.setSetting(OPEN_KEY, open?.id)
   }, [plans, settings])
 
@@ -119,6 +126,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const showTask = (id: string): void => {
     if (!plan) return
     setChosen({ plan: plan.id, id })
+    // A task asked for must not stay hidden behind a filter.
+    setFiltering(NO_PLAN_FILTER)
     setReveal({ id })
     if (phone) setGoTo({ tab: 'task' })
   }
@@ -183,8 +192,23 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     </div>
   )
 
+  /** The starting screen's description goes to the chat, which a phone then shows: it may ask questions there. */
+  const describe = (text: string): void => {
+    if (phone) setGoTo({ tab: 'chat' })
+    void plannerChat.describe(text)
+  }
+  const addFirst = (): void => {
+    if (!plan) return
+    void edit('add task', [{ op: 'add_task', id: 't1', title: '' }]).then((done) => { if (done) setReveal({ id: 't1' }) })
+  }
+
   const usage = conn.spend.snapshot()
   const overdue = plan ? workplanView(plan, localDay()).findings.filter((f) => f.check === 'overdue').length : 0
+
+  const only = plan ? filterPlanTasks(plan, workplanView(plan, localDay()), filtering) : undefined
+  const against = plan && comparing?.plan === plan.id ? comparing.version : undefined
+  const comparison = plan && against ? comparePlans(plan, against.plan, localDay()) : undefined
+  const slip = comparison && (comparison.endSlip === 0 ? 'ends on the same day' : `ends ${Math.abs(comparison.endSlip)} working day${Math.abs(comparison.endSlip) === 1 ? '' : 's'} ${comparison.endSlip > 0 ? 'later' : 'earlier'}`)
 
   const details = plan && selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} />
 
@@ -194,7 +218,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       notice={notice}
       appSwitch={appSwitch}
       store={window.localStorage}
-      tabs={[...(phone ? [{ id: 'task', label: 'Task', icon: TASK_ICON }] : []), { id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Ready now', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
+      tabs={[...(phone ? [{ id: 'task', label: 'Task', icon: TASK_ICON }] : []), { id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Today', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Plan', icon: PLANS_ICON }}
       chatIcon={CHAT_ICON}
       chatLabel="Aielia"
@@ -205,11 +229,11 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       panel={(tab) => tab === 'task'
         ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)
         : tab === 'plans'
-        ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
-        : tab === 'ready' ? (plan ? <ReadyPanel plan={plan} onShow={showTask} /> : <p className="write__muted">No plan is open.</p>)
+        ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
+        : tab === 'ready' ? (plan ? <TodayPanel plan={plan} onShow={showTask} edit={edit} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'issues' ? (plan ? <><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">No plan is open.</p>)
-        : tab === 'history' ? (plan ? <HistoryPanel key={plan.id} plan={plan} plans={plans} run={run} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} /> : <p className="write__muted">No plan is open.</p>)
+        : tab === 'history' ? (plan ? <HistoryPanel key={plan.id} plan={plan} plans={plans} run={run} comparing={against?.at} onCompare={(version) => { setComparing(version && { plan: plan.id, version }); if (version && view === 'graph') setView('outline'); if (version && phone) setGoTo({ tab: 'main' }) }} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} /> : <p className="write__muted">No plan is open.</p>)
         : (
           <>
             {plan && <CalendarSettings key={plan.id} plan={plan} edit={edit} />}
@@ -218,18 +242,26 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
           </>
         )}
     >
+      <div className="plan-frame">
+        <div className="plan-cols">
       <div className="plan-main">
         {error && <p role="alert">{error}</p>}
         {!list ? <p className="write__muted">Opening your plans…</p> : !plan ? (
           <div className="plan-empty">
             <h2>No plan yet</h2>
             <p className="write__muted">A plan is a tree of tasks with the dependencies between them. It is kept on this device.</p>
-            <button type="button" className="plan-primary" onClick={create}>New plan</button>
+            <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={create}>New plan</button>} />
           </div>
         ) : (
           <>
             <h2 className="plan-title"><EditableText key={plan.id} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
             <p className="write__muted plan-headline">{headline(plan)}</p>
+            {plan.tasks.length === 0 && !proposal ? (
+              <div className="plan-empty">
+                <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={addFirst}>or add the first task</button>} />
+              </div>
+            ) : (
+              <>
             {!proposal && overdue > 0 && (
               <p className="plan-overdue">
                 {overdue === 1 ? '1 task should have finished by today.' : `${overdue} tasks should have finished by today.`}{' '}
@@ -239,17 +271,28 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             <div className="plan-switch" role="group" aria-label="View">
               {(['outline', 'timeline', 'graph'] as const).map((v) => <button key={v} type="button" className="plan-switch__one" aria-pressed={view === v} onClick={() => { setReveal(undefined); setView(v) }}>{v === 'outline' ? 'Outline' : v === 'timeline' ? 'Timeline' : 'Graph'}</button>)}
             </div>
+            {view !== 'graph' && <FilterBar plan={plan} filter={filtering} onFilter={setFiltering} />}
+            {comparison && against && (
+              <p className="plan-compare">
+                Compared with {nameOfVersion(against)}: {slip}{comparison.added ? ` · ${comparison.added} added` : ''}{comparison.removed ? ` · ${comparison.removed} removed` : ''}{' '}
+                <button type="button" className="write__link" onClick={() => setComparing(undefined)}>Stop comparing</button>
+              </p>
+            )}
             {proposal && <ProposalPanel proposal={proposal} busy={chat.busy} onAccept={(ops) => void plannerChat.accept(ops)} onReject={plannerChat.dismissProposal} />}
             {view === 'outline' ? (
-              <Outline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} marked={proposal && changedTasks(proposal)} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} />
+              <Outline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} marked={proposal && changedTasks(proposal)} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} only={only} compare={comparison} />
             ) : view === 'timeline' ? (
-              <Timeline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
+              <Timeline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} only={only} compare={comparison} />
             ) : (
               <Graph key={plan.id} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} readOnly={phone} plan={plan} plans={plans} settings={settings} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
             )}
-            {!phone && details}
+              </>
+            )}
           </>
         )}
+      </div>
+          {!phone && details && <aside className="plan-dock" aria-label="Task details">{details}</aside>}
+        </div>
       </div>
     </AppShell>
   )

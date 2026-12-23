@@ -22,7 +22,7 @@ export interface AppShellProps {
   appSwitch?: (target: AppId) => void
   /** The header's own controls, on the right. */
   actions?: React.ReactNode
-  /** A standing note above the header, such as "this is a sample". */
+  /** A standing note under the header, such as "this is a sample". */
   notice?: React.ReactNode
   /** The line under the header: what the screen is doing, spend badge. */
   status?: React.ReactNode
@@ -109,7 +109,6 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   return (
     <DialogProvider>
       <div className="write write--shell">
-        {p.notice}
         <header className="write__bar">
           <h1 className="write__title">
             <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}
@@ -117,6 +116,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
           </h1>
           {p.actions && <div className="write__actions">{p.actions}</div>}
         </header>
+        {p.notice}
         {p.status && <div className="write__status">{p.status}</div>}
         <main
           ref={main}

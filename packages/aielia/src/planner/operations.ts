@@ -95,13 +95,16 @@ function withFields(task: WorkplanTask, fields: Record<string, unknown>, by: Wor
   return next as WorkplanTask
 }
 
+/** Starts the reason for an operation of the wrong shape; its rest is the validator's words, for the model's retry only. */
+export const SHAPE_REASON = 'not a valid operation at '
+
 export function workplanRules(by: WorkplanAuthor): OperationRules<WorkplanItem, WorkplanOperation> {
   return {
     apply(draft, raw) {
       const parsed = WorkplanOperationSchema.safeParse(raw)
       if (!parsed.success) {
         const issue = parsed.error.issues[0]!
-        return `not a valid operation at ${issue.path.join('.') || 'the top level'}: ${issue.message}`
+        return `${SHAPE_REASON}${issue.path.join('.') || 'the top level'}: ${issue.message}`
       }
       const op = parsed.data
       const tasks = tasksIn(draft)

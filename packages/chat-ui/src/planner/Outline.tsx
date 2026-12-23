@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { workplanView, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
+import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
+import { Hint } from '../components/Hint'
+import { IconButton } from '../shared-ui/icons'
 import { RowMenu } from './RowMenu'
 import { useUndoKeys } from './useUndoKeys'
 
@@ -21,6 +23,10 @@ export interface OutlineProps {
   onSelect?: (id: string) => void
   /** A task to open the way to and put the focus on; a new object asks again. */
   reveal?: { id: string }
+  /** Only these rows show (the filter's matches and what is above them), with every branch open. */
+  only?: ReadonlySet<string>
+  /** A saved version being compared with. */
+  compare?: PlanComparison
 }
 
 export const localDay = (): string => {
@@ -29,12 +35,17 @@ export const localDay = (): string => {
 }
 /** A day in words; the year only when it is not the current one. */
 export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: day.slice(0, 4) === localDay().slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' })
+/** A run of days in words, with the year said once when both ends share it. */
+export const dayRange = (from: string, to: string): string =>
+  `${from.slice(0, 4) === to.slice(0, 4) ? new Date(`${from}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : shortDay(from)} – ${shortDay(to)}`
 const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set(tasks.map((t) => t.id)), (n) => `t${n}`)
+
+const HELP = 'Enter adds a task. Tab and Shift-Tab change the level (Escape first to Tab away). Alt with the up or down arrow moves a task. Ctrl or ⌘ with a period opens or closes it, with Z undoes.'
 
 type Change = (plan: Workplan) => WorkplanOperation[] | undefined
 
 /** The plan as an outline: titles edited in place, the structure changed by keys, a row menu or dragging. No model is called. */
-export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal }: OutlineProps): React.JSX.Element {
+export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal, only, compare }: OutlineProps): React.JSX.Element {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | undefined>()
   const [said, setSaid] = useState('')
@@ -200,7 +211,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   useUndoKeys(step)
 
   const view = workplanView(plan, today)
-  const rows = outlineRows(plan.tasks, closed)
+  const rows = only ? outlineRows(plan.tasks, new Set()).filter((r) => only.has(r.item.id)) : outlineRows(plan.tasks, closed)
+  const chain = planChain(view)
 
   function zoneAt(e: React.DragEvent<HTMLLIElement>): DropZone {
     const box = e.currentTarget.getBoundingClientRect()
@@ -214,16 +226,18 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
     <div className="outline">
       <div className="outline__bar" role="toolbar" aria-label="Outline">
         <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
-        <button type="button" className="write__link" onClick={() => step('undo')}>Undo</button>
-        <button type="button" className="write__link" onClick={() => step('redo')}>Redo</button>
+        <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
+        <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
+        <Hint text={HELP} />
       </div>
       {error && <p role="alert">{error}</p>}
       <p className="outline__said write__muted" role="status">{said}</p>
-      {rows.length === 0 ? <p className="write__muted">No tasks yet.</p> : (
+      {rows.length === 0 ? <p className="write__muted">{only ? 'No task matches.' : 'No tasks yet.'}</p> : (
         <>
-          <p className="write__muted outline__help" id="outline-help">Enter adds a task. Tab and Shift-Tab change the level (Escape first to Tab away). Alt with the up or down arrow moves a task. Ctrl or ⌘ with a period opens or closes it, with Z undoes.</p>
+          <p id="outline-help" hidden>{HELP}</p>
           <ul className="outline__rows" ref={list} aria-label="Tasks" aria-describedby="outline-help">
             {rows.map(({ item: task, depth, hasChildren, closed: shut }) => {
+              const was = compare?.tasks[task.id]
               const number = view.numbers[task.id]
               const name = `${number} ${task.title.trim() || 'Untitled task'}`
               const computed = view.schedule.ok ? view.schedule.tasks[task.id] : undefined
@@ -232,8 +246,9 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
               return (
                 <li
                   key={task.id}
-                  className={`outline__row outline__row--${status}${selected === task.id ? ' outline__row--selected' : ''}${marked?.has(task.id) ? ' outline__row--changed' : ''}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
-                  style={{ marginLeft: `${depth * 24}px` }}
+                  className={`outline__row outline__row--${status}${chain.has(task.id) ? ' outline__row--chain' : ''}${selected === task.id ? ' outline__row--selected' : ''}${marked?.has(task.id) ? ' outline__row--changed' : ''}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
+                  style={{ marginLeft: `${depth * 20}px` }}
+                  title={chain.has(task.id) ? 'Sets the end date: a slip here moves the end' : undefined}
                   aria-level={depth + 1}
                   aria-current={selected === task.id ? 'true' : undefined}
                   onFocus={() => onSelect?.(task.id)}
@@ -285,15 +300,12 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     }}
                     onRelease={() => setSaid('Tab now leaves the field.')}
                   />
-                  {before.map((l) => <span key={l.id} className="outline__chip" title={`Depends on ${plan.tasks.find((t) => t.id === l.from.id)?.title ?? ''}`}>← {view.numbers[l.from.id]}</span>)}
-                  {hasChildren ? (
-                    <>
-                      <span className="outline__meta">{computed ? `${computed.duration}d` : ''}</span>
-                      <span className="outline__meta">{STATUS_WORDS[status]}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="outline__meta">
+                  <span className="outline__after">
+                    {before.length > 0 && <span className="outline__chip" title={`Depends on ${before.map((l) => plan.tasks.find((t) => t.id === l.from.id)?.title ?? '').join(', ')}`}>after {before.map((l) => view.numbers[l.from.id]).join(', ')}</span>}
+                  </span>
+                  <span className="outline__meta outline__duration">
+                    {hasChildren ? (computed ? `${computed.duration}d` : '') : (
+                      <>
                         {task.durationGuess && <span title="A guess by the model">~</span>}
                         <Field
                           className="outline__days"
@@ -306,19 +318,24 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                             change('set duration', () => [{ op: 'update_task', id: task.id, duration }])
                           }}
                         />d
-                      </span>
-                      <select aria-label={`Status of ${name}`} className="outline__status" value={task.status} onChange={(e) => {
-                        const next = e.target.value as WorkplanStatus
-                        change('set status', () => [{ op: 'update_task', id: task.id, status: next }])
-                      }}>
-                        {Object.entries(STATUS_WORDS).map(([value, word]) => <option key={value} value={value}>{word}</option>)}
-                      </select>
-                    </>
+                      </>
+                    )}
+                  </span>
+                  {hasChildren ? <span className="outline__meta outline__state">{STATUS_WORDS[status]}</span> : (
+                    <select aria-label={`Status of ${name}`} className="outline__status outline__state" value={task.status} onChange={(e) => {
+                      const next = e.target.value as WorkplanStatus
+                      change('set status', () => [{ op: 'update_task', id: task.id, status: next }])
+                    }}>
+                      {Object.entries(STATUS_WORDS).map(([value, word]) => <option key={value} value={value}>{word}</option>)}
+                    </select>
                   )}
-                  <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? `${shortDay(computed.start)} – ${shortDay(computed.finish)}` : `day ${computed.startDay}–${computed.finishDay}`}</span>
-                  {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed">overdue {computed.overdueBy}d</span>}
-                  {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{computed.lateBy}d late</span>}
-                  {computed?.critical && !computed.finished && <span className="outline__mark" title="Any slip moves the end of the plan">critical</span>}
+                  <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? dayRange(computed.start, computed.finish) : `day ${computed.startDay}–${computed.finishDay}`}</span>
+                  <span className="outline__marks">
+                    {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed"><span className="outline__word">overdue </span>{computed.overdueBy}d</span>}
+                    {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{computed.lateBy}d late</span>}
+                    {was !== undefined && was.slipped !== 0 && <span className={`outline__mark${was.slipped > 0 ? ' outline__mark--late' : ''}`} title="Against the compared version">{was.slipped > 0 ? '+' : '−'}{Math.abs(was.slipped)}d</span>}
+                    {chain.has(task.id) && <span className="outline__sr">sets the end date</span>}
+                  </span>
                   <RowMenu label={`Actions for ${name}`}>
                     <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
                     <button type="button" onClick={() => addInside(task.id)}>Add subtask</button>

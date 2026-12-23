@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
-import { workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
+import { planChain, workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
 import { graphBoxAt, graphLayout, type GraphArrow, type SpendStore } from '@buildaharness/runtime'
 import { LinkFields, refusal, type Edit } from './Details'
 import { localDay } from './Outline'
@@ -57,6 +57,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const view = workplanView(plan, today)
   const byId = new Map(plan.tasks.map((t) => [t.id, t]))
   const tasks = view.schedule.ok ? view.schedule.tasks : {}
+  const chain = planChain(view)
   const layout = graphLayout(dagre, {
     items: plan.tasks,
     links: plan.links.map((l) => ({ id: l.id, from: l.from.id, to: l.to.id, link: l })),
@@ -70,7 +71,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const critical = (a: Arrow): boolean => a.links.some((l) => {
     const from = tasks[l.from]
     const to = tasks[l.to]
-    return !!from?.critical && !!to?.critical && to.startDay <= from.finishDay + 1 + l.link.lag
+    return !!from && !!to && chain.has(l.from) && chain.has(l.to) && to.startDay <= from.finishDay + 1 + l.link.lag
   })
 
   function link(from: string, to: string): void {
@@ -207,8 +208,8 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
             </svg>
             {layout.boxes.map((box) => {
               const s = tasks[box.id]
-              const marks = [box.kind, s?.critical && 'critical', s?.lateBy !== undefined && 'late', s?.noEstimate && 'rough', s?.finished && 'done', selected === box.id && 'selected'].filter(Boolean)
-              const words = [name(box.id), s?.duration === 0 ? 'milestone' : '', s?.critical ? 'critical' : '', s?.lateBy !== undefined ? `late by ${s.lateBy}` : '', s?.finished ? 'done' : ''].filter(Boolean).join(', ')
+              const marks = [box.kind, chain.has(box.id) && !s?.finished && 'critical', s?.lateBy !== undefined && 'late', s?.noEstimate && 'rough', s?.finished && 'done', selected === box.id && 'selected'].filter(Boolean)
+              const words = [name(box.id), s?.duration === 0 ? 'milestone' : '', chain.has(box.id) && !s?.finished ? 'sets the end date' : '', s?.lateBy !== undefined ? `late by ${s.lateBy}` : '', s?.finished ? 'done' : ''].filter(Boolean).join(', ')
               return (
                 <div key={box.id} data-box={box.id} className={['graph__box', ...marks.map((m) => `graph__box--${m}`)].join(' ')} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
                   {box.kind !== 'task' && (

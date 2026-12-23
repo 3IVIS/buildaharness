@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { workplanView, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanTask } from '@buildaharness/aielia'
+import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanTask } from '@buildaharness/aielia'
 import { outlineRows, projectDays, timelineDrag, timelineLayout, TIMELINE_DAY_WIDTH, type SpendStore, type TimelineBar, type TimelineZoom } from '@buildaharness/runtime'
+import { IconButton } from '../shared-ui/icons'
 import type { Edit } from './Details'
 import { localDay, shortDay } from './Outline'
 import { useClosed } from './useClosed'
@@ -23,13 +24,17 @@ export interface TimelineProps {
   today?: string
   selected?: string
   onSelect?: (id: string) => void
+  /** Only these rows show (the filter's matches and what is above them), with every branch open. */
+  only?: ReadonlySet<string>
+  /** A saved version being compared with: its bars show faintly under the present ones. */
+  compare?: PlanComparison
 }
 
 const nameOf = (t: WorkplanTask): string => t.title.trim() || 'Untitled task'
 const days = (n: number): string => `${n} working day${n === 1 ? '' : 's'}`
 
 /** The plan as bars over working days, rows in the outline's order. Dragging sets "Not before" or the duration. No model is called. */
-export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay(), selected, onSelect }: TimelineProps): React.JSX.Element {
+export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay(), selected, onSelect, only, compare }: TimelineProps): React.JSX.Element {
   const [zoom, setZoom] = useState<TimelineZoom>('day')
   const [drag, setDrag] = useState<Drag | undefined>()
   const [said, setSaid] = useState('')
@@ -38,11 +43,15 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
   const { closed, toggle } = useClosed(plan, settings, selected)
 
   const view = workplanView(plan, today)
-  const rows = outlineRows(plan.tasks, closed)
+  const rows = only ? outlineRows(plan.tasks, new Set()).filter((r) => only.has(r.item.id)) : outlineRows(plan.tasks, closed)
+  const chain = planChain(view)
+  // "Fit" squeezes or stretches the days so the whole plan is in sight.
+  const [fit, setFit] = useState<number | undefined>()
+  const scroller = useRef<HTMLDivElement>(null)
   const byId = new Map(plan.tasks.map((t) => [t.id, t]))
   const schedule = view.schedule.ok ? view.schedule : undefined
   const cal = plan.projectStart === undefined ? undefined : projectDays(plan.projectStart, plan.calendar)
-  const layout = schedule && timelineLayout({
+  const asked = schedule && {
     rows: rows.map((r) => r.item.id),
     items: plan.tasks,
     tasks: schedule.tasks,
@@ -52,7 +61,13 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     calendar: plan.projectStart === undefined ? undefined : { projectStart: plan.projectStart, calendar: plan.calendar },
     today,
     deadline: plan.deadline,
-  })
+    compare: compare?.tasks,
+  }
+  const atZoom = asked && timelineLayout(asked)
+  const fitWidth = fit === undefined || !atZoom ? undefined : Math.min(40, Math.max(1, fit / (atZoom.lastDay - atZoom.firstDay + 1)))
+  // The ticks follow how wide a day came out, not the zoom last pressed.
+  const layout = fitWidth === undefined ? atZoom : timelineLayout({ ...asked!, dayWidth: fitWidth, zoom: fitWidth >= 18 ? 'day' : fitWidth >= 6 ? 'week' : 'month' })
+  const shownZoom: TimelineZoom = fitWidth === undefined ? zoom : fitWidth >= 18 ? 'day' : fitWidth >= 6 ? 'week' : 'month'
 
   /** What a bar may be dragged to do; summaries and what already happened stay as they are. */
   function can(bar: TimelineBar): Record<Mode, boolean> {
@@ -65,26 +80,26 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
   function apply(id: string, mode: Mode, dx: number, dayWidth: number): void {
     const task = schedule?.tasks[id]
     const t = byId.get(id)
-    const asked = task && t && timelineDrag(task, mode, dx, dayWidth)
-    if (!asked) return
+    const wanted = task && t && timelineDrag(task, mode, dx, dayWidth)
+    if (!wanted) return
     setSaid('')
-    if ('duration' in asked) {
-      void edit('change duration', [{ op: 'update_task', id, duration: asked.duration }])
+    if ('duration' in wanted) {
+      void edit('change duration', [{ op: 'update_task', id, duration: wanted.duration }])
       return
     }
-    const notBefore = cal!.dateOf(asked.startDay)
+    const notBefore = cal!.dateOf(wanted.startDay)
     const after = workplanView({ ...plan, tasks: plan.tasks.map((o) => (o.id === id ? { ...o, notBefore } : o)) }, today).schedule
     const starts = after.ok ? after.tasks[id]?.startDay : undefined
     const op: WorkplanOperation = { op: 'update_task', id, notBefore }
     void edit('move task', [op]).then((done) => {
-      if (done && starts !== undefined && starts > asked.startDay) setSaid(`"${nameOf(t)}" cannot start that early: what it depends on holds it.`)
+      if (done && starts !== undefined && starts > wanted.startDay) setSaid(`"${nameOf(t)}" cannot start that early: what it depends on holds it.`)
     })
   }
   const applyNow = useRef(apply)
   applyNow.current = apply
 
   const active = drag !== undefined
-  const dayWidth = TIMELINE_DAY_WIDTH[zoom]
+  const dayWidth = layout?.dayWidth ?? TIMELINE_DAY_WIDTH[zoom]
   useEffect(() => {
     if (!active) return
     const end = (): void => {
@@ -139,15 +154,15 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
   useUndoKeys(step)
 
   // Opens with today in sight, so a long plan does not start somewhere in its past.
-  const scroller = useRef<HTMLDivElement>(null)
   const todayX = layout ? layout.todayX : undefined
   const hasToday = todayX !== undefined
   const todayNow = useRef(todayX)
   todayNow.current = todayX
   useEffect(() => {
     const x = todayNow.current
-    if (scroller.current && hasToday && x !== undefined) scroller.current.scrollLeft = Math.max(0, x - scroller.current.clientWidth / 3)
-  }, [zoom, hasToday])
+    if (fit !== undefined) { if (scroller.current) scroller.current.scrollLeft = 0 }
+    else if (scroller.current && hasToday && x !== undefined) scroller.current.scrollLeft = Math.max(0, x - scroller.current.clientWidth / 3)
+  }, [zoom, hasToday, fit])
 
   function describe(bar: TimelineBar): string {
     const s = schedule!.tasks[bar.id]!
@@ -161,6 +176,8 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
       ...(s.overdueBy === undefined ? [] : [`overdue by ${days(s.overdueBy)}`]),
       ...(s.lateBy === undefined ? [] : [`late by ${days(s.lateBy)}`]),
       ...(s.noEstimate ? ['no estimate'] : []),
+      ...(chain.has(bar.id) && !s.finished ? ['sets the end date'] : []),
+      ...(compare?.tasks[bar.id]?.slipped ? [`${days(Math.abs(compare.tasks[bar.id]!.slipped))} ${compare.tasks[bar.id]!.slipped > 0 ? 'later' : 'earlier'} than in the compared version`] : []),
     ].join(', ')
   }
 
@@ -168,17 +185,18 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     <div className="timeline">
       <div className="timeline__bar">
         <div role="group" aria-label="Zoom">
-          {ZOOMS.map((z) => <button key={z} type="button" className="plan-switch__one" aria-pressed={zoom === z} onClick={() => setZoom(z)}>{ZOOM_WORDS[z]}</button>)}
+          {ZOOMS.map((z) => <button key={z} type="button" className="plan-switch__one" aria-pressed={fit === undefined && zoom === z} onClick={() => { setFit(undefined); setZoom(z) }}>{ZOOM_WORDS[z]}</button>)}
+          <button type="button" className="plan-switch__one" aria-pressed={fit !== undefined} title="Show the whole plan" onClick={() => setFit(scroller.current?.clientWidth || 600)}>Fit</button>
         </div>
-        <button type="button" className="write__link" onClick={() => step('undo')}>Undo</button>
-        <button type="button" className="write__link" onClick={() => step('redo')}>Redo</button>
+        <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
+        <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
       </div>
       <p className="write__muted timeline__help">
         {cal ? 'Drag a bar to set "Not before", or its end to set the duration.' : 'Set a project start in Settings to see dates and move bars. Drag the end of a bar to set the duration.'}
         {' '}On a bar, ← and → move it and Shift with them changes the duration.
       </p>
       <p className="write__muted outline__said" role="status">{said}</p>
-      {!layout ? <p role="alert">The timeline cannot be worked out. Check the dates in Settings and on the tasks.</p> : !rows.length ? <p className="write__muted">No tasks yet. Add them in the outline.</p> : (
+      {!layout ? <p role="alert">The timeline cannot be worked out. Check the dates in Settings and on the tasks.</p> : !rows.length ? <p className="write__muted">{only ? 'No task matches.' : 'No tasks yet. Add them in the outline.'}</p> : (
         <div className="timeline__body">
           <ul className="timeline__names" aria-label="Tasks">
             {rows.map(({ item, depth, hasChildren, closed: shut }) => (
@@ -192,7 +210,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
           <div className="timeline__scroll" ref={scroller}>
             <div style={{ width: layout.width }}>
               <div className="timeline__axis" aria-hidden="true">
-                {layout.ticks.map((t) => <span key={t.day} style={{ left: t.x }}>{t.date === undefined ? t.day : zoom === 'day' ? Number(t.date.slice(8)) : shortDay(t.date)}</span>)}
+                {layout.ticks.map((t) => <span key={t.day} style={{ left: t.x }}>{t.date === undefined ? t.day : shownZoom === 'day' ? Number(t.date.slice(8)) : shortDay(t.date)}</span>)}
               </div>
               <div className="timeline__chart" style={{ height: layout.height }}>
                 <svg width={layout.width} height={layout.height} aria-hidden="true">
@@ -209,9 +227,11 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
                   const milestone = bar.kind === 'milestone'
                   const left = bar.x + (drag?.mode === 'move' ? moved : 0) - (milestone ? 7 : 0)
                   const width = milestone ? 14 : Math.max(bar.width + (drag?.mode === 'resize' ? moved : 0), layout.dayWidth)
-                  const marks = [bar.kind, s.critical && 'critical', s.lateBy !== undefined && 'late', s.overdueBy !== undefined && 'overdue', s.noEstimate && 'rough', s.finished && 'done', may.move && 'movable', selected === bar.id && 'selected']
+                  const marks = [bar.kind, chain.has(bar.id) && !s.finished && 'critical', s.lateBy !== undefined && 'late', s.overdueBy !== undefined && 'overdue', s.noEstimate && 'rough', s.finished && 'done', may.move && 'movable', selected === bar.id && 'selected']
                   return (
                     <div key={bar.id}>
+                      {bar.was && <span className="timeline__was" data-testid={`was-${bar.id}`} style={{ left: bar.was.x - (milestone ? 4 : 0), width: milestone ? 8 : bar.was.width, top: bar.row * ROW + 22 }} />}
+                      {compare?.tasks[bar.id]?.slipped ? <span className="timeline__slip" style={{ left: bar.x + Math.max(bar.width, 10) + 6, top: bar.row * ROW + 7 }}>{compare.tasks[bar.id]!.slipped > 0 ? '+' : '−'}{Math.abs(compare.tasks[bar.id]!.slipped)}d</span> : null}
                       {bar.slackWidth > 0 && <span className="timeline__slack" style={{ left: bar.x + bar.width, width: bar.slackWidth, top: bar.row * ROW + ROW / 2 }} />}
                       <button
                         type="button"

@@ -30,6 +30,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.batch_confirmation`](#partsbatch_confirmation) | code / helper | The stored confirmation of a batch turn: when the projection is large, the probed results wait under a key while the person decides, so approving resumes without probing again and declining can still show what was found. Stored unversioned as it always was, or through a versioned format when one is given. |
 | [`parts.brief_profile`](#partsbrief_profile) | code / wiring | A brief and a writing profile given to a model whenever it writes: fields trimmed and cut, empty ones dropped, terms de-duplicated and capped, the guide as plain lines in the order of the labels, and saved profiles in one settings key that skip unreadable entries and replace by id. |
 | [`parts.build_model_input`](#partsbuild_model_input) | code / helper | The one way an item becomes model input: the permission gate is asked, then the item is rendered and wrapped. |
+| [`parts.calendar_file`](#partscalendar_file) | code / wiring | Dates written as an iCalendar (.ics) file of all-day events, with escaped text, folded lines and stable ids. |
 | [`parts.call_support`](#partscall_support) | code / wiring | Small mechanics around the model calls and page reads of a service: a model client that remembers the message of the last error it raised, a wait that ends at once when a stop is signalled, reading the pages a message pointed to with each failure kept with its reason, and a saved text setting with a fallback. |
 | [`parts.capped_client`](#partscapped_client) | code / wiring | A model client with a spending cap in dollars and a record of what each type of call cost. |
 | [`parts.capture_turn`](#partscapture_turn) | code / wiring | One turn of chat-held state: what a message adds (comments, decisions, corrections) is read by the app's own step and stored per text; a message that cannot be placed is held until the person says which text; the system prompt gets the record, the text (clipped, wrapped as outside content when asked), the ideas, the style, the sources and what is still open, in a fixed order. A failure of any kind gives the not-captured note, so an assistant cannot claim something was saved that was not. Also a port backed by a key-value memory. |
@@ -1030,6 +1031,21 @@ if (input.ok) prompt.push(input.text)   // already wrapped
 ```
 
 A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
+
+## parts.calendar_file
+
+Dates written as an iCalendar (.ics) file of all-day events, with escaped text, folded lines and stable ids.
+
+- **Import:** `@buildaharness/runtime`: `writeCalendar`
+- **Types:** `CalendarDate`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: an entry without a real date is left out.
+- **Limits:** All-day events only: no times, time zones, repeats or alarms. Written, not read.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `writeCalendar` | The text of a calendar file for the dates given. | dates: array<object>, product: string, at: string | string |
 
 ## parts.call_support
 
@@ -7412,7 +7428,7 @@ Where the bars, dependency arrows, date marks and today and deadline lines of a 
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
-| `timelineLayout` | Positions of bars, arrows, marks and lines for the rows that show. | rows: array<string>, zoom: string, rowHeight: number, today?: string, deadline?: string, calendar?: object | none |
+| `timelineLayout` | Positions of bars, arrows, marks and lines for the rows that show. | rows: array<string>, zoom: string, rowHeight: number, dayWidth?: number, compare?: object, today?: string, deadline?: string, calendar?: object | none |
 | `timelineDrag` | The new start day or duration a drag asks for, or nothing. | task: object, mode: string, dx: number, dayWidth: number | none |
 
 ### Usage note
@@ -8611,7 +8627,7 @@ const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, us
 
 An ordered tree of items kept as a flat list, generic over the app's item type: add, move (refused under itself), indent, outdent, remove with everything below, outline numbering and a roll-up of values from the leaves.
 
-- **Import:** `@buildaharness/runtime`: `treeChildren`, `treeAncestors`, `treeSubtree`, `flattenTree`, `numberTree`, `treeProblems`, `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem`, `removeTreeItem`, `rollUpTree`
+- **Import:** `@buildaharness/runtime`: `treeChildren`, `treeAncestors`, `treeSubtree`, `flattenTree`, `numberTree`, `treeProblems`, `addTreeItem`, `moveTreeItem`, `indentTreeItem`, `outdentTreeItem`, `removeTreeItem`, `rollUpTree`, `keepWithAncestors`
 - **Types:** `TreeItem`, `TreeRefusal`, `TreeResult`, `TreePlace`, `TreeProblem`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure: a refusal is a result.

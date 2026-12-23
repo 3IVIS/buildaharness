@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { WORKPLAN_DEPENDENCY, workplanView, type Workplan, type WorkplanFinding, type WorkplanLink, type WorkplanOperation, type WorkplanStatus, type WorkplanTask, type WorkplanView } from '@buildaharness/aielia'
+import { planToday, WORKPLAN_DEPENDENCY, workplanView, type PlanToday, type Workplan, type WorkplanFinding, type WorkplanLink, type WorkplanOperation, type WorkplanStatus, type WorkplanTask, type WorkplanView } from '@buildaharness/aielia'
 import { checkDependency, outlineRows } from '@buildaharness/runtime'
 import { IconButton } from '../shared-ui/icons'
 import { localDay, shortDay, STATUS_WORDS } from './Outline'
@@ -20,8 +20,10 @@ export function headline(plan: Workplan, today = localDay()): string {
   if (plan.tasks.length === 0 || !view.schedule.ok) return ''
   const overdue = view.findings.filter((f) => f.check === 'overdue').length
   const late = view.findings.filter((f) => f.check === 'late').length
-  const { finish, finishDay, lateBy } = view.schedule
-  return [finish ? `ends ${shortDay(finish)}` : `ends day ${finishDay}`, lateBy !== undefined ? `${lateBy}d past the deadline` : '', overdue ? `${overdue} overdue` : '', late ? `${late} late` : '', `${view.ready.length} ready`].filter(Boolean).join(' · ')
+  const { finish, finishDay, lateBy, spare } = view.schedule
+  const the = plan.deadline ? `the ${shortDay(plan.deadline)} deadline` : ''
+  const room = lateBy !== undefined ? `${days(lateBy)} past ${the}` : spare === undefined ? '' : spare === 0 ? `on ${the}` : `${days(spare)} to spare before ${the}`
+  return [finish ? `ends ${shortDay(finish)}` : `ends day ${finishDay}`, room, overdue ? `${overdue} overdue` : '', late ? `${late} late` : '', `${view.ready.length} ready`].filter(Boolean).join(' · ')
 }
 
 /** Why `from` cannot be made a predecessor of `to`, or nothing when it can. */
@@ -174,13 +176,42 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
   )
 }
 
-/** The leaves that can be started today. */
-export function ReadyPanel({ plan, onShow, today = localDay() }: { plan: Workplan; onShow: (id: string) => void; today?: string }): React.JSX.Element {
+const TODAY_GROUPS: { key: keyof PlanToday; title: string }[] = [
+  { key: 'overdue', title: 'Overdue' },
+  { key: 'inProgress', title: 'In progress' },
+  { key: 'canStart', title: 'Can start' },
+  { key: 'thisWeek', title: 'Starting this week' },
+]
+
+/** What matters today, each task with its dates and a box to tick it off. */
+export function TodayPanel({ plan, onShow, edit, today = localDay() }: { plan: Workplan; onShow: (id: string) => void; edit: Edit; today?: string }): React.JSX.Element {
   const view = workplanView(plan, today)
-  return view.ready.length === 0 ? <p className="write__muted">Nothing can be started now.</p> : (
-    <ul className="write__rows" aria-label="Ready now">
-      {view.ready.map((id) => <li key={id}><button type="button" className="write__link plan-row__name" onClick={() => onShow(id)}>{nameOf(plan, view, id)}</button>{view.schedule.ok && view.schedule.tasks[id]?.overdueBy !== undefined && <span className="outline__mark outline__mark--late">overdue {view.schedule.tasks[id]!.overdueBy}d</span>}</li>)}
-    </ul>
+  const groups = planToday(plan, view, today)
+  const dates = (id: string): string => {
+    const s = view.schedule.ok ? view.schedule.tasks[id] : undefined
+    if (!s?.start || !s.finish) return ''
+    return s.start === s.finish ? shortDay(s.start) : `${shortDay(s.start)} – ${shortDay(s.finish)}`
+  }
+  if (TODAY_GROUPS.every((g) => groups[g.key].length === 0)) return <p className="write__muted">Nothing to do today.</p>
+  return (
+    <>
+      {TODAY_GROUPS.filter((g) => groups[g.key].length > 0).map((g) => (
+        <section key={g.key} aria-label={g.title}>
+          <h3>{g.title}</h3>
+          <ul className="write__rows">
+            {groups[g.key].map((id) => (
+              <li key={id} className="plan-row">
+                <input type="checkbox" checked={false} aria-label={`Mark ${nameOf(plan, view, id)} done`} title="Mark done" onChange={() => void edit('set status', [{ op: 'update_task', id, status: 'done' }])} />
+                <span className="plan-row__name">
+                  <button type="button" className="write__link plan-row__name" onClick={() => onShow(id)}>{nameOf(plan, view, id)}</button>
+                  <span className="write__muted plan-today__when">{dates(id)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
   )
 }
 

@@ -5365,6 +5365,98 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.calendar_file",
+      "description": "Dates written as an iCalendar (.ics) file of all-day events, with escaped text, folded lines and stable ids.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "writeCalendar"
+        ],
+        "types": [
+          "CalendarDate"
+        ]
+      },
+      "operations": [
+        {
+          "export": "writeCalendar",
+          "description": "The text of a calendar file for the dates given.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "date",
+                    "title"
+                  ]
+                }
+              },
+              "product": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dates",
+              "product",
+              "at"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: an entry without a real date is left out.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "All-day events only: no times, time zones, repeats or alarms. Written, not read.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Calendar file"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.call_support",
       "description": "Small mechanics around the model calls and page reads of a service: a model client that remembers the message of the last error it raised, a wait that ends at once when a stop is signalled, reading the pages a message pointed to with each failure kept with its reason, and a saved text setting with a fallback.",
       "kind": "code",
@@ -49353,6 +49445,13 @@
               "rowHeight": {
                 "type": "number"
               },
+              "dayWidth": {
+                "type": "number"
+              },
+              "compare": {
+                "type": "object",
+                "properties": {}
+              },
               "today": {
                 "type": "string"
               },
@@ -57294,7 +57393,8 @@
           "indentTreeItem",
           "outdentTreeItem",
           "removeTreeItem",
-          "rollUpTree"
+          "rollUpTree",
+          "keepWithAncestors"
         ],
         "types": [
           "TreeItem",

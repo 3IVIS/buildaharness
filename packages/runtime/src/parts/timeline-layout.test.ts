@@ -79,3 +79,17 @@ describe('timelineDrag and projectDays', () => {
     expect(projectDays('2027-03-01', { workingDays: [] })).toBeUndefined()
   })
 })
+
+describe('fitting and comparing', () => {
+  const tasks = { a: { startDay: 3, finishDay: 4, latestStartDay: 3, latestFinishDay: 4, duration: 2, slack: 0, critical: true, noEstimate: false, finished: false } }
+  const input = { rows: ['a'], items: [{ id: 'a', order: 0 }], tasks, links: [], zoom: 'day' as const, rowHeight: 30 }
+
+  it('takes a day width of its own', () => {
+    expect(timelineLayout({ ...input, dayWidth: 5 }).bars[0]).toMatchObject({ x: 10, width: 10 })
+  })
+
+  it('says where a bar was in an earlier version and makes room for it', () => {
+    const out = timelineLayout({ ...input, compare: { a: { startDay: 1, finishDay: 2 } } })
+    expect(out.bars[0]).toMatchObject({ x: 56, was: { x: 0, width: 56 } })
+  })
+})

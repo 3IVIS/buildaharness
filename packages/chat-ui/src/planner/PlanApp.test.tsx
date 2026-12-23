@@ -93,7 +93,7 @@ describe('the Plan connection', () => {
     render(<PlanApp services={s} />)
     expect(await screen.findByText('2 tasks should have finished by today.')).toBeTruthy()
     expect(screen.getByText(/2 overdue/)).toBeTruthy()
-    expect(screen.getAllByText(/^overdue \d+d$/)).toHaveLength(2)
+    expect(screen.getAllByTitle('Its planned finish has passed').map((e) => e.textContent)).toEqual([expect.stringMatching(/^overdue \d+d$/), expect.stringMatching(/^overdue \d+d$/)])
     fireEvent.click(screen.getByRole('button', { name: 'Move unfinished work to today' }))
     const proposal = await screen.findByRole('region', { name: 'Proposed changes' })
     expect(within(proposal).getByRole('checkbox', { name: /^Soup: .*2020.*2020 → / })).toBeTruthy()
@@ -116,5 +116,58 @@ describe('the Plan connection', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Timeline' }), { key: 'z', ctrlKey: true })
     await vi.waitFor(async () => expect(await count()).toBe(0))
     expect((await s.plans.history(id)).filter((h) => h.undone)).toHaveLength(1)
+  })
+})
+
+describe('an empty plan', () => {
+  it('offers to describe the project, and the description goes to the chat', async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-empty-${Math.random()}` }))
+    await s.plans.create('Alpha')
+    render(<PlanApp services={s} />)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Describe your project' }), { target: { value: 'A kitchen refit.' } })
+    fireEvent.click(within(document.querySelector('.plan-start') as HTMLElement).getByRole('button', { name: 'Draft a plan' }))
+    expect(await screen.findByText('A kitchen refit.')).toBeTruthy()
+    expect(await screen.findByText(/No AI key is set/)).toBeTruthy()
+  })
+
+  it('can also be started by hand', async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-empty-${Math.random()}` }))
+    await s.plans.create('Alpha')
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'or add the first task' }))
+    expect(await screen.findByLabelText('Title of task 1')).toBeTruthy()
+  })
+})
+
+describe('filtering and comparing', () => {
+  const seeded = async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-filter-${Math.random()}` }))
+    const { id } = await s.plans.create('Move')
+    await s.plans.apply(id, [{ op: 'set_calendar', projectStart: '2027-03-01' }, { op: 'add_task', id: 't1', title: 'Permit', duration: 2 }, { op: 'add_task', id: 't2', title: 'Build', duration: 3 }, { op: 'add_link', from: 't1', to: 't2' }], { by: 'person', label: 'seed' })
+    await s.plans.saveSnapshot(id, 'First draft')
+    await s.plans.apply(id, [{ op: 'update_task', id: 't1', duration: 6 }], { by: 'person', label: 'slip' })
+    render(<PlanApp services={s} />)
+    await screen.findByRole('list', { name: 'Tasks' })
+  }
+
+  it('shows only what matches the words', async () => {
+    await seeded()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter tasks' }), { target: { value: 'bui' } })
+    expect(screen.queryByDisplayValue('Permit')).toBeNull()
+    expect(screen.getByDisplayValue('Build')).toBeTruthy()
+  })
+
+  it('compares with a saved version, on the outline and the timeline', async () => {
+    await seeded()
+    fireEvent.click(screen.getByRole('button', { name: 'History' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Compare with First draft' }))
+    expect(screen.getByText(/Compared with First draft: ends 4 working days later/)).toBeTruthy()
+    expect(screen.getAllByTitle('Against the compared version').map((e) => e.textContent)).toEqual(['+4d', '+4d'])
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    expect(screen.getByTestId('was-t2')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }))
+    expect(screen.getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop comparing' }))
+    expect(screen.queryByTestId('was-t2')).toBeNull()
   })
 })

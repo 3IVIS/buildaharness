@@ -15,7 +15,7 @@ const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: tru
 async function newPlan(page: Page): Promise<void> {
   await page.goto(PAGE)
   await page.getByRole('button', { name: 'New plan' }).first().click()
-  await expect(page.getByRole('button', { name: 'Add task' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'or add the first task' })).toBeVisible()
 }
 async function name(page: Page, number: string, text: string): Promise<void> {
   await title(page, number).fill(text)
@@ -34,7 +34,7 @@ async function days(page: Page, task: string, value: string): Promise<void> {
 /** 1 Prepare › 1.1 Pack › 1.1.1 Boxes (2 days), and 2 Drive (1 day). */
 async function build(page: Page): Promise<void> {
   await newPlan(page)
-  await page.getByRole('button', { name: 'Add task' }).click()
+  await page.getByRole('button', { name: 'or add the first task' }).click()
   await name(page, '1', 'Prepare')
   await addSubtask(page, '1', '1.1', 'Pack')
   await addSubtask(page, '1.1', '1.1.1', 'Boxes')

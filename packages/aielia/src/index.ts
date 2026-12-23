@@ -345,6 +345,8 @@ export { reviewPlan, fixPlanIssue, PLAN_REVIEW_KINDS } from './planner/review.js
 export type { PlanReviewOutcome, PlanReviewKind } from './planner/review.js'
 export { readPlanIntent, PLAN_INTENTS } from './planner/intent.js'
 export type { PlanIntent, PlanIntentReading, PlanIntentInput } from './planner/intent.js'
+export { filterPlanTasks, planToday, planChain, planOwners, planCalendarDates, comparePlans, NO_PLAN_FILTER } from './planner/views.js'
+export type { PlanFilter, PlanToday, PlanComparison } from './planner/views.js'
 export { renderPlanContext, PLAN_CONTEXT_BUDGET_CHARS, PLAN_CONTEXT_MIN_CHARS } from './planner/context.js'
 export type { PlanContext, PlanContextOptions } from './planner/context.js'
 export { PLAN_TOOL_NAMES, PLAN_CALL_TYPES, PLAN_ACTIVITY_KEY, classifyPlanCall, planCallTypeLabel, planWorkPlan } from './planner/spend.js'

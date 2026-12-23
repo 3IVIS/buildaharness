@@ -201,3 +201,18 @@ describe('unfinished work in the past', () => {
     expect(unfinishedToToday([job('a', 0, { duration: 9 }), job('b', 1)], [link('a', 'b', -20)], SCOPE, { ...at, today: '2027-03-22' })).toEqual({ move: ['a', 'b'], started: [] })
   })
 })
+
+describe('the chain that sets the end', () => {
+  const jobs = [job('walls', 0, { duration: 5 }), job('paint', 1, { duration: 2 }), job('move_in', 2, { duration: 1 })]
+  const links = [link('walls', 'move_in'), link('paint', 'move_in')]
+
+  it('is named also when a later deadline leaves everything with slack, with the days to spare', () => {
+    const result = run(jobs, links, { deadline: '2027-03-12' })
+    expect(result.critical).toEqual([])
+    expect(result.driving).toEqual(['walls', 'move_in'])
+    expect(result.spare).toBe(4)
+    expect(run(jobs, links, { deadline: '2027-03-08' }).spare).toBe(0)
+    expect(run(jobs, links, { deadline: '2027-03-04' }).spare).toBeUndefined()
+    expect(run(jobs, links).spare).toBeUndefined()
+  })
+})

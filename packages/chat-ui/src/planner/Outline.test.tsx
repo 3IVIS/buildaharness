@@ -77,7 +77,7 @@ describe('Outline', () => {
 
   it('shows dependencies, dates and computed summaries, and remembers a closed branch', async () => {
     const { services, id } = await setUp([...soup, { op: 'set_calendar', projectStart: '2026-03-02' }, { op: 'update_task', id: 't3', due: '2026-03-03' }])
-    expect(screen.getByText('← 1.1')).toBeTruthy()
+    expect(screen.getByText('after 1.1')).toBeTruthy()
     expect(screen.queryByLabelText('Status of 1 Soup')).toBeNull()
     expect(screen.getByText(/\dd late/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Close 1 Soup' }))

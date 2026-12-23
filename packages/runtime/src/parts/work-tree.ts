@@ -209,3 +209,14 @@ export function rollUpTree<T extends TreeItem, V>(items: readonly T[], leaf: (it
   }
   return Object.fromEntries(values)
 }
+
+/** The ids of the items that match and of everything above them, so a filtered tree keeps each match in its place. */
+export function keepWithAncestors<T extends TreeItem>(items: readonly T[], match: (item: T) => boolean): Set<string> {
+  const parentOf = new Map(items.map((i) => [i.id, i.parentId]))
+  const kept = new Set<string>()
+  for (const item of items) {
+    if (!match(item)) continue
+    for (let at: string | undefined = item.id; at !== undefined && !kept.has(at); at = parentOf.get(at)) kept.add(at)
+  }
+  return kept
+}

@@ -66,8 +66,10 @@ describe('header, panels and calendar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Issues' }))
     fireEvent.click(screen.getByRole('button', { name: '3 Permit has no estimate.' }))
     expect(await screen.findByRole('region', { name: 'Task 3' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Ready now' }))
-    expect(screen.getByRole('list', { name: 'Ready now' }).textContent).toContain('2 Fit')
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }))
+    expect(screen.getByRole('region', { name: 'Overdue' }).textContent).toContain('2 Fit')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mark 2 Fit done' }))
+    await vi.waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Mark 2 Fit done' })).toBeNull())
   })
 
   it('keeps the keyboard in place when a link is removed', async () => {
