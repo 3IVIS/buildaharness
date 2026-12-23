@@ -1,4 +1,4 @@
-import type { ComponentType, LazyExoticComponent } from 'react'
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 import type { AssistantConfig } from '@buildaharness/aielia'
 import type { AppId } from './app-switch'
 
@@ -15,4 +15,4 @@ export interface NewAppScreenProps {
  * The desktop screens of Plan and Routines. An app is offered on the desktop only once it has an entry here
  * (`lazy(() => import('./plan/PlanHost'))`), so an unbuilt one never shows.
  */
-export const NEW_APP_SCREENS: Partial<Record<NewAppId, LazyExoticComponent<ComponentType<NewAppScreenProps>>>> = {}
+export const NEW_APP_SCREENS: Partial<Record<NewAppId, LazyExoticComponent<ComponentType<NewAppScreenProps>>>> = { plan: lazy(() => import('./planner/PlanHost')) }

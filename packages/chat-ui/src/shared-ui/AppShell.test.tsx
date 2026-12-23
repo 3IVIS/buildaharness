@@ -79,8 +79,8 @@ describe('ConnectionSpendSettings', () => {
 
 describe('new screens', () => {
   it('are hidden until a screen or an address exists', () => {
-    expect(availableApps('chat', { desktopApp: true })).toEqual(['chat', 'write', 'email'])
-    expect(availableApps('chat', { desktopApp: true, screens: ['plan'] })).toEqual(['chat', 'write', 'email', 'plan'])
+    expect(availableApps('chat', { desktopApp: true })).toEqual(['chat', 'write', 'email', 'plan'])
+    expect(availableApps('chat', { desktopApp: true, screens: ['routines'] })).toEqual(['chat', 'write', 'email', 'routines'])
     expect(availableApps('chat', { desktopApp: false, env: {} })).toEqual(['chat'])
     expect(availableApps('chat', { desktopApp: false, env: { VITE_APP_URL_ROUTINES: '/routines/' } })).toEqual(['chat', 'routines'])
   })

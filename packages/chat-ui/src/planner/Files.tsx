@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { exportWorkplanCsv, exportWorkplanJson, exportWorkplanMarkdown, PRIVACY_URL, type Workplan } from '@buildaharness/aielia'
+import { downloadBlob } from '../download-blob'
 import { useDialogs } from '../shared-ui/dialogs'
 import { localDay } from './Outline'
 
@@ -11,14 +12,6 @@ const FORMATS = [
   { label: 'JSON', ext: 'json', type: 'application/json', write: (p: Workplan) => exportWorkplanJson(p) },
   { label: 'CSV', ext: 'csv', type: 'text/csv', write: (p: Workplan) => exportWorkplanCsv(p, localDay()) },
 ]
-
-function download(name: string, type: string, text: string): void {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([text], { type }))
-  a.download = name
-  a.click()
-  URL.revokeObjectURL(a.href)
-}
 
 export type ImportTarget = 'new' | 'open'
 
@@ -49,7 +42,7 @@ export function PlanFiles({ plan, onImport, onError }: FilesProps): React.JSX.El
       <button type="button" className="write__link" onClick={() => pick('new')}>Import as a new plan</button>
       {plan && <button type="button" className="write__link" onClick={() => pick('open')}>Import into this plan</button>}
       {plan && FORMATS.map((f) => (
-        <button key={f.ext} type="button" className="write__link" onClick={() => download(`${plan.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'plan'}.${f.ext}`, f.type, f.write(plan))}>Export {f.label}</button>
+        <button key={f.ext} type="button" className="write__link" onClick={() => downloadBlob(new Blob([f.write(plan)], { type: f.type }), `${plan.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'plan'}.${f.ext}`)}>Export {f.label}</button>
       ))}
       <input ref={input} type="file" accept=".md,.markdown,.txt,.json" hidden aria-label="Plan file" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) read(file) }} />
     </details>

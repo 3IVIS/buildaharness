@@ -7,6 +7,7 @@ import { useDialogs } from '../shared-ui/dialogs'
 import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
 import { SpendBadge } from '../shared-ui/SpendBadge'
+import { useLayout } from '../shared-ui/useLayout'
 import { changedTasks, DecisionsPanel, ProposalPanel, ReviewIssues } from './ChatPanels'
 import { usePlanChat } from './usePlanChat'
 import type { WriteConnection } from '../write/write-config'
@@ -26,6 +27,7 @@ const DECISIONS_ICON = 'M6 4h12v16H6zM9 9h6M9 13h6'
 const ISSUES_ICON = 'M12 4l9 16H3zM12 10v4M12 17v.5'
 const HISTORY_ICON = 'M4 12a8 8 0 108-8 8 8 0 00-6 3M4 4v3h3M12 8v4l3 2'
 const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
+const TASK_ICON = 'M6 4h12v16H6zM9 12l2 2 4-4'
 const CHAT_ICON = 'M4 5h16v11H9l-5 4V5z'
 
 const nameOf = (title: string): string => title.trim() || 'Untitled plan'
@@ -50,6 +52,9 @@ export function PlanApp(props: PlanAppProps): React.JSX.Element {
 
 function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: PlanAppProps): React.JSX.Element {
   const { plans, settings } = services
+  // On a phone one pane shows at a time: the task's details have a tab of their own and the graph is only looked at.
+  const phone = useLayout() === 'phone'
+  const [goTo, setGoTo] = useState<{ tab: string } | undefined>()
   const conn = services.connection
   const [list, setList] = useState<PlanRef[] | undefined>()
   const [plan, setPlan] = useState<Workplan | undefined>()
@@ -115,6 +120,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     if (!plan) return
     setChosen({ plan: plan.id, id })
     setReveal({ id })
+    if (phone) setGoTo({ tab: 'task' })
   }
 
   function saveCap(usd: number | undefined): void {
@@ -179,18 +185,25 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
 
   const usage = conn.spend.snapshot()
 
+  const details = plan && selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} />
+
   return (
     <AppShell
       app="plan"
       notice={notice}
       appSwitch={appSwitch}
       store={window.localStorage}
-      tabs={[{ id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Ready now', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
+      tabs={[...(phone ? [{ id: 'task', label: 'Task', icon: TASK_ICON }] : []), { id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Ready now', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Plan', icon: PLANS_ICON }}
       chatIcon={CHAT_ICON}
+      chatLabel="Aielia"
+      phoneBar={['task']}
+      goTo={goTo}
       chat={{ ...chat, toolbar }}
       status={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
-      panel={(tab) => tab === 'plans'
+      panel={(tab) => tab === 'task'
+        ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)
+        : tab === 'plans'
         ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
         : tab === 'ready' ? (plan ? <ReadyPanel plan={plan} onShow={showTask} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">No plan is open.</p>)
@@ -225,9 +238,9 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             ) : view === 'timeline' ? (
               <Timeline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
             ) : (
-              <Graph key={plan.id} plan={plan} plans={plans} settings={settings} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
+              <Graph key={plan.id} readOnly={phone} plan={plan} plans={plans} settings={settings} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
             )}
-            {selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} />}
+            {!phone && details}
           </>
         )}
       </div>

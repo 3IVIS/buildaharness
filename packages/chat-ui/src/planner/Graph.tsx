@@ -23,6 +23,8 @@ export interface GraphProps {
   today?: string
   selected?: string
   onSelect?: (id: string) => void
+  /** Only looked at: boxes are chosen and closed, dependencies are not changed. */
+  readOnly?: boolean
 }
 
 const nameOf = (t: WorkplanTask | undefined): string => t?.title.trim() || 'Untitled task'
@@ -33,7 +35,7 @@ const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string =
 }
 
 /** The plan as boxes and dependency arrows, summaries as frames. Drag one box onto another to link them; pick an arrow to edit it. No model is called. */
-export function Graph({ plan, settings, edit, today = localDay(), selected, onSelect }: GraphProps): React.JSX.Element {
+export function Graph({ plan, settings, edit, today = localDay(), selected, onSelect, readOnly }: GraphProps): React.JSX.Element {
   const [scale, setScale] = useState(1)
   const [picked, setPicked] = useState<string | undefined>()
   const [connect, setConnect] = useState<Connect | undefined>()
@@ -96,7 +98,7 @@ export function Graph({ plan, settings, edit, today = localDay(), selected, onSe
   }
 
   function startConnect(e: React.PointerEvent, from: string): void {
-    if (e.button !== 0) return
+    if (readOnly || e.button !== 0) return
     e.stopPropagation()
     const [x0, y0] = [e.clientX, e.clientY]
     const far = (ev: PointerEvent): boolean => Math.hypot(ev.clientX - x0, ev.clientY - y0) >= SLOP
@@ -156,7 +158,7 @@ export function Graph({ plan, settings, edit, today = localDay(), selected, onSe
           <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
           <button type="button" className="plan-switch__one" onClick={fit}>Fit</button>
         </div>
-        <p className="write__muted graph__help">Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it.</p>
+        {!readOnly && <p className="write__muted graph__help">Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it.</p>}
       </div>
       {!view.schedule.ok && <p className="write__muted">The dates cannot be worked out, so the critical path is not marked.</p>}
       <p className="graph__said" role="status">{said}</p>
@@ -212,7 +214,7 @@ export function Graph({ plan, settings, edit, today = localDay(), selected, onSe
       {chosen && (
         <section className="graph__link" aria-label="Dependency">
           <ul>
-            {chosen.links.map((l) => <li key={l.id}><LinkFields link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} /></li>)}
+            {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} />}</li>)}
           </ul>
           <button type="button" className="write__link" onClick={() => setPicked(undefined)}>Close</button>
         </section>

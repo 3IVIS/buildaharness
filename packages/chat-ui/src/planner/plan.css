@@ -119,3 +119,13 @@
 
 .plan-files { margin-top: 12px; }
 .plan-files > button { display: block; }
+
+/* Phone: tighter edges and larger targets; the frame itself is write.css. */
+@media (max-width: 639px) {
+  .plan-main { padding: 8px 0; }
+  .outline__help, .timeline__help { display: none; }
+  .outline__title { min-width: 6rem; }
+  .outline__twist, .outline__menu summary { min-width: 32px; min-height: 32px; }
+  .plan-switch__one, .plan-toolbar button { min-height: 40px; }
+  .timeline__names { width: 35%; }
+}
