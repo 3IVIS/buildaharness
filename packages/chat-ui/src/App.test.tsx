@@ -507,6 +507,16 @@ describe('App', () => {
     expect(document.querySelector('.bubble--user')!.textContent).not.toContain('the budget is 40')
   })
 
+  it('files attached but not sent do not follow into a new chat, also from an empty one (CH-T10)', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByPlaceholderText('Message Aielia…')
+    await user.upload(screen.getByLabelText('Files to attach'), new File(['x'], 'budget.txt', { type: 'text/plain' }))
+    await screen.findByRole('button', { name: 'Remove budget.txt' })
+    await user.click(screen.getAllByRole('button', { name: 'New chat' })[0])
+    expect(screen.queryByRole('button', { name: 'Remove budget.txt' })).toBeNull()
+  })
+
   it('a message sent while the old conversation is still being ended stays, and is answered', async () => {
     let finish: () => void = () => {}
     const user = userEvent.setup()
@@ -647,6 +657,19 @@ describe('App', () => {
       expect(screen.queryByRole('button', { name: 'Deny' })).not.toBeInTheDocument()
       // Export/Undo still count it as an empty conversation.
       expect(screen.queryByRole('button', { name: 'Export transcript' })).toBeNull()
+    })
+
+    it('does not come back for someone with saved chats (CH-T12)', async () => {
+      const create = vi.mocked(PersonalAssistant.create)
+      const real = create.getMockImplementation()!
+      create.mockImplementationOnce(async (...args) => {
+        const assistant = await real(...args)
+        vi.mocked(assistant.listConversations).mockImplementation(async () => [{ id: 'old', title: 'An earlier chat', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }])
+        return assistant
+      })
+      render(<App />)
+      await waitFor(() => expect(screen.queryByText('Delete everything you remember about me.')).toBeNull())
+      await screen.findByPlaceholderText('Message Aielia…')
     })
 
     it('clears once the visitor sends their own first message', async () => {

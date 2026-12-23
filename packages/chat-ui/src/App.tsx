@@ -654,6 +654,8 @@ function ChatApp(): React.JSX.Element {
   const handleNewChat = (): void => {
     showMain()
     setShowDemo(false)
+    // Files waiting to be sent belong to the chat being left, also when that one is still empty.
+    takeFiles()
     if (entries.length === 0) return
     leaveConversation(sessionIdRef.current)
     startSession(newId())
@@ -1221,7 +1223,8 @@ function ChatApp(): React.JSX.Element {
         <h2 className="app__chat-title"><EditableText label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
       )}
       <div className="app__messages">
-        {showDemo && entries.length === 0 && (
+        {/* The example is for a first visit: someone with saved chats has had theirs. */}
+        {showDemo && entries.length === 0 && conversations.length === 0 && (
           <div className="app__demo">
             <div className="app__demo-note">{DEMO_NOTE}</div>
             <ChatMessageBubble role="user" content={DEMO_USER_MESSAGE} />
