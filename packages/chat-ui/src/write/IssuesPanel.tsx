@@ -31,6 +31,8 @@ interface Props {
   onJump(start: number): void
   /** The text the box under the text is about, when the issues are for that text alone: its title already says it, so rows do not repeat it. */
   scope?: string
+  /** About what an action will cost and take, said before it runs; undefined when it makes no model call. */
+  estimate?(what: IssueCategory | 'all'): string | undefined
   /** Groups to open, asked for from outside (a count in the status line). A new `n` asks again. */
   focus?: { categories: IssueCategory[]; n: number }
 }
@@ -85,7 +87,12 @@ export function IssuesPanel(p: Props): React.JSX.Element {
     <>
       <div className="write__resolvebar">
         <span className="write__muted">{total === 0 ? 'Nothing needs your attention.' : `${total} to deal with, in ${batches.length} group${batches.length === 1 ? '' : 's'}.`}</span>
-        {total > 0 && <button type="button" className="write__primary" onClick={p.onResolveAll} disabled={p.busy} title={`Does each group's action in turn. Text changes arrive as suggestions. Uses ${p.model}.`}>Resolve all</button>}
+        {total > 0 && (
+          <span className="write__costly">
+            {p.estimate?.('all') && <span className="write__muted write__estimate">{p.estimate('all')}</span>}
+            <button type="button" className="write__primary" onClick={p.onResolveAll} disabled={p.busy} title={`Does each group's action in turn. Text changes arrive as suggestions. Uses ${p.model}.`}>Resolve all</button>
+          </span>
+        )}
       </div>
       {p.notes.length > 0 && (
         <ul className="write__notes" aria-label="What just happened">
@@ -109,6 +116,7 @@ export function IssuesPanel(p: Props): React.JSX.Element {
         <section key={b.category} className="write__batch" aria-label={b.title}>
           <div className="write__batchhead">
             <span className="write__batchtitle">{b.title}</span>
+            {b.items.length > 0 && ACTION[b.category].asks && p.estimate?.(b.category) && <span className="write__muted write__estimate">{p.estimate(b.category)}</span>}
             {b.items.length > 0 && (
               <button type="button" className="write__batchbtn" disabled={p.busy} title={ACTION[b.category].asks ? `${ACTION[b.category].label} with ${p.model}` : ACTION[b.category].label} onClick={() => p.onResolve(b.category)}>{ACTION[b.category].label}</button>
             )}

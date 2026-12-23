@@ -117,6 +117,40 @@ export async function createSpendMeter(store: SpendStore, pricing: ModelPricing,
   }
 }
 
+/** Calls of one kind that a run is about to make, with a rough size for one of them, used while there is no history of that kind. */
+export interface PlannedCalls { callType: string; calls: number; inputTokens: number; outputTokens: number; seconds: number }
+
+/** Calls of one kind needed before its own average cost is used instead of the price table. */
+const MIN_CALLS_FOR_AVERAGE = 3
+
+/**
+ * About what a run will cost and how long it will take: the average of this person's earlier calls of each kind, or the price table and the
+ * rough size while there are too few. `usd` is absent when no price is known (and on the claude CLI without history), never zero for unknown.
+ */
+export function estimateRun(planned: readonly PlannedCalls[], history: { byType: Record<string, { usd: number; calls: number }>; msPerCall?: number }, pricing: ModelPricing): { usd?: number; seconds: number; calls: number } {
+  let usd: number | undefined = 0
+  let seconds = 0
+  let calls = 0
+  for (const p of planned) {
+    if (p.calls <= 0) continue
+    const past = history.byType[p.callType]
+    const each = past && past.calls >= MIN_CALLS_FOR_AVERAGE && past.usd > 0
+      ? past.usd / past.calls
+      : pricing.backend === 'claude-cli' ? undefined : withCostEstimate({ inputTokens: p.inputTokens, outputTokens: p.outputTokens }, pricing).costUsd
+    usd = usd === undefined || each === undefined ? undefined : usd + each * p.calls
+    seconds += (history.msPerCall ? history.msPerCall / 1000 : p.seconds) * p.calls
+    calls += p.calls
+  }
+  return { ...(usd !== undefined && calls > 0 ? { usd } : {}), seconds, calls }
+}
+
+/** "about $0.12, 1 min". */
+export function describeEstimate(e: { usd?: number; seconds: number }): string {
+  const time = e.seconds < 90 ? `${Math.max(5, Math.round(e.seconds / 5) * 5)} s` : `${Math.round(e.seconds / 60)} min`
+  const money = e.usd === undefined ? undefined : e.usd < 0.01 ? 'under $0.01' : `$${e.usd.toFixed(2)}`
+  return `about ${money ? `${money}, ` : ''}${time}`
+}
+
 export interface SpendCapOptions {
   /** Names the kind of call, for the per-kind totals. */
   classify?: (messages: readonly ChatMessage[]) => string

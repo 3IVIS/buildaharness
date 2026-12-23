@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
-import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
+import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
@@ -239,6 +239,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [chat, setChat] = useState<ChatLine[]>([])
   const [activityTick, setActivityTick] = useState(0)
   const [chatInput, setChatInput] = useState('')
+  // What earlier jobs took, for the estimate shown before "Check all" and "Resolve all".
+  const [jobRecords, setJobRecords] = useState<readonly JobRecord[]>([])
+  useEffect(() => { void services.activity.read().then(setJobRecords, () => undefined) }, [services.activity, activityTick])
   // Auto reads each message and decides; a mode the writer picks stays until they pick another (kept in this browser only).
   const [chatMode, setChatModeState] = useState<ChatMode>(() => {
     try { const v = localStorage.getItem(CHAT_MODE_KEY); return v === 'answer' || v === 'suggest' || v === 'edit' ? v : 'auto' } catch { return 'auto' }
@@ -731,6 +734,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const issuesNode = (m: typeof meta & object, scope?: string): React.JSX.Element => <IssuesPanel
                 scope={scope}
                 focus={scope === undefined ? issueFocus : undefined}
+                estimate={(what) => estimateResolve(what, m, draft.length, { byType: services.spendByType(), records: jobRecords }, { backend: services.backend, model: chatModel })}
                 meta={m}
                 busy={busy !== null}
                 model={chatModel}

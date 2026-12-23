@@ -20,9 +20,8 @@ export { withSideCallPolicy, isTransientFailure, SIDE_CALL_HEDGE_AFTER_MS, SIDE_
 export type { SideCallPolicyOptions } from './hedging'
 export {
   createSpendMeter, withSpendCap, SpendCapReachedError, estimateInputTokens, withEstimatedInput,
-  checkSpendCap, addTurnToSpend, EMPTY_SPEND_STATE, readSpendCap,
-} from './spend'
-export type { SpendMeter, SpendSnapshot, SpendStore, SpendStoreKeys, CountedUsage, SpendCapOptions, SpendCapConfig, SpendState, SpendCapCheck, SpendCapHints } from './spend'
+  checkSpendCap, addTurnToSpend, EMPTY_SPEND_STATE, readSpendCap, estimateRun, describeEstimate } from './spend'
+export type { SpendMeter, SpendSnapshot, SpendStore, SpendStoreKeys, CountedUsage, SpendCapOptions, SpendCapConfig, SpendState, SpendCapCheck, SpendCapHints, PlannedCalls } from './spend'
 export type { MappedItem } from './executors/map-nodes'
 export { EventBus } from './events'
 export type { RuntimeEvent, NodeStartEvent, NodeCompleteEvent, NodeErrorEvent, NodeEventEvent, TokenChunkEvent, FlowPausedEvent, FlowCompleteEvent, FlowErrorEvent } from './events'
