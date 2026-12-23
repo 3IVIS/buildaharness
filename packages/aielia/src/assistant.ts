@@ -393,6 +393,8 @@ export interface PersonalAssistantOptions {
   reminderStore?: ReminderStore
   /** Offer the reminder tools even when no other tool is configured (without the tool loop the model cannot set a reminder). */
   offerReminderTools?: boolean
+  /** For a surface that shows due reminders: `create_reminder` then takes the time, read by the model from what was said. */
+  reminderClock?: () => Date
   /** The key spending is counted under, whatever the conversation: an app with many conversations sets it, so a new one does not reset the ceiling. */
   spendScope?: string
   /** Advisor-adopted instruction fragments, already loaded once at session start (see instruction-fragments.ts). Absent or empty: every prompt is unchanged. */
@@ -672,6 +674,7 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    this.agentLoop.reminderClock = options.reminderClock
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
     this.agentLoop.toolAllowList = options.toolAllowList
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)

@@ -11,6 +11,7 @@ import { EditableText } from './shared-ui/EditableText'
 import { Icon, ICON_PATHS } from './shared-ui/icons'
 import { ChatList } from './components/ChatList'
 import { AttachmentChips } from './components/Attachments'
+import { useReminders } from './components/Reminders'
 import { attachFiles } from './attach-files'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import './write/write.css'
@@ -280,6 +281,10 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
  * run_shell_command call with a "forbidden path" error — see tauri-workspace-fs-backend.ts's
  * doc comment for the full story.
  */
+/** The reminders of the assistant last built, for the screen to show the due ones. */
+let reminders: InMemoryReminderStore | undefined
+const keepReminderStore = (store: InMemoryReminderStore): InMemoryReminderStore => (reminders = store)
+
 interface DesktopHost {
   workspace: WorkspaceInfo
   /** The settings have shell commands on and the user did not allow it. */
@@ -306,7 +311,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   const modelFetch = createTauriFetch({ modelEndpoint: true })
 
   return PersonalAssistant.create(
-    { spendScope: spendScope(), ...buildAssistantOptions(config, {
+    { spendScope: spendScope(), reminderClock: () => new Date(), ...buildAssistantOptions(config, {
       llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }),
       workspaceRoot,
       features: DESKTOP_FEATURES,
@@ -314,7 +319,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
       experienceStore: await FileSystemExperienceStore.create({ backend, baseDir, namespace: 'experience' }),
       checkpointStore: new FileSystemAdapter({ backend, baseDir, namespace: 'checkpoints' }),
       // The same folder name the terminal app uses, under this app's data folder.
-      reminderStore: new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir, namespace: 'reminders' })),
+      reminderStore: keepReminderStore(new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir, namespace: 'reminders' }))),
       fileTools: { backend: workspaceBackend, workspaceRoot },
       webTools: config.enableWeb ? await createWebTools(config, true) : undefined,
       shellTools: config.enableShell
@@ -334,11 +339,12 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
     // With web search off there is no other tool here, and reminders must still be settable.
     offerReminderTools: true,
     spendScope: spendScope(),
+    reminderClock: () => new Date(),
     ...buildAssistantOptions(config, {
       llmClient: createLlmClient(config, { isDesktop: false }),
       features: WEB_FEATURES,
       // Kept in this browser, so a reminder is still there after a reload.
-      reminderStore: new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' })),
+      reminderStore: keepReminderStore(new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' }))),
       // No fileTools/shellTools in a plain browser build (no filesystem/process access at all); the test hook injects an in-memory backend.
       fileTools: testFsBackend ? { backend: testFsBackend(), workspaceRoot: '/workspace' } : undefined,
       webTools: config.enableWeb ? await createWebTools(config, false) : undefined,
@@ -577,6 +583,8 @@ function ChatApp(): React.JSX.Element {
     showPanel('settings')
     void loadDiagnostics()
   }
+
+  const reminderBar = useReminders(() => reminders)
 
   /** The list of chats and the running total, read again. Neither is worth failing a turn or a screen over. */
   async function refreshSidebar(): Promise<void> {
@@ -867,7 +875,7 @@ function ChatApp(): React.JSX.Element {
       },
       message,
       { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits },
-    ).finally(() => void noteConversation(turnSession))
+    ).finally(() => { void noteConversation(turnSession); void reminderBar.refresh() })
   }
 
   async function drainSteeringChannel(): Promise<void> {
@@ -1208,6 +1216,7 @@ function ChatApp(): React.JSX.Element {
         />
       )}
       {keyMissing && <KeyNotice onAddKey={() => setNeedsSetup(true)} />}
+      {reminderBar.bar}
       {title !== undefined && entries.length > 0 && (
         <h2 className="app__chat-title"><EditableText label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
       )}

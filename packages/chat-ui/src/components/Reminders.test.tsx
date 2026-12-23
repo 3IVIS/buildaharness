@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import { render, screen, waitFor, act } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { InMemoryAdapter, InMemoryReminderStore } from '@buildaharness/runtime'
+import { useReminders } from './Reminders'
+
+const store = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-bar' }))
+let refresh: () => Promise<void>
+function Bar(): React.JSX.Element {
+  const reminders = useReminders(() => store)
+  refresh = reminders.refresh
+  return <>{reminders.bar}</>
+}
+
+describe('the reminder bar', () => {
+  it('announces one just set with Undo, and shows a due one until it is marked done', async () => {
+    const user = userEvent.setup()
+    await store.create('pay the rent', new Date(Date.now() - 1000).toISOString())
+    render(<Bar />)
+    await act(() => refresh())
+    await screen.findByText(/Reminder: pay the rent/)
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByText(/pay the rent/)).toBeNull())
+
+    await store.create('call the dentist', new Date(Date.now() + 3_600_000).toISOString())
+    await act(() => refresh())
+    await screen.findByText(/Reminder set for .*call the dentist/)
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.queryByText(/call the dentist/)).toBeNull())
+    expect((await store.list()).map((r) => r.rawText)).toEqual(['pay the rent'])
+  })
+})

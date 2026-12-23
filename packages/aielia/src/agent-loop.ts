@@ -38,6 +38,7 @@ import { WEB_TOOLS, executeWebTool, type WebToolsContext } from './web-tools.js'
 import { SHELL_TOOLS, executeShellTool, commandMayLeaveWorkspace, type ShellToolsContext } from './shell-tools.js'
 import { ACTION_TOOLS, executeActionTool, type ActionToolsContext } from './action-tools.js'
 import { formatEmailApprovalReason } from './email.js'
+import { reminderToolsWithClock } from '@buildaharness/runtime'
 import { REMINDER_TOOLS, executeReminderTool } from './reminder-tools.js'
 import { RECALL_TOOLS, executeRecallTool, recallToolEnabled, type DigestReader } from './recall-tool.js'
 
@@ -488,6 +489,9 @@ export class AgentLoop {
     return withSharedFallbackReply(result, actions, onToken)
   }
 
+  /** Set by a host that shows due reminders: the reminder tool then takes a time (see `reminderToolsWithClock`). */
+  reminderClock?: () => Date
+
   /** The tools offered to the model: each group of tools when its context is configured (reminders always), the recall tool when enabled. */
   private configuredTools(): ToolDefinition[] {
     const tools = toolsFromGroups<ToolDefinition>([
@@ -495,7 +499,7 @@ export class AgentLoop {
       [!!this.webTools, WEB_TOOLS],
       [!!this.shellTools, SHELL_TOOLS],
       [!!this.actionTools, ACTION_TOOLS],
-      [true, REMINDER_TOOLS],
+      [true, this.reminderClock ? reminderToolsWithClock(this.reminderClock()) : REMINDER_TOOLS],
       [true, this.recallTools()],
     ])
     return this.toolAllowList ? tools.filter((t) => this.toolAllowList!.includes(t.name)) : tools
@@ -951,7 +955,7 @@ export class AgentLoop {
         : await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), ctx.onUsage)
       return wrapUntrusted(withInjectionWarning(text, injection))
     }],
-    [['create_reminder', 'list_reminders'], (input, ctx, name) => executeReminderTool(this.reminderStore, name, input)],
+    [['create_reminder', 'list_reminders'], (input, ctx, name) => executeReminderTool(this.reminderStore, name, input, this.reminderClock)],
     [['recall_memory'], (input) => {
       // Digest text is the assistant's own stored state; the tool wraps it as untrusted itself.
       if (!this.digestReader || !recallToolEnabled()) throw new Error('Tool "recall_memory" called but recall is not enabled')

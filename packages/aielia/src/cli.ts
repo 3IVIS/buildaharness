@@ -55,6 +55,8 @@ import { runApprovedShellCommand } from './shell-executor.js'
 import { createResendSender, type SendEmail } from './email.js'
 import { createSmtpSender } from './email-smtp.js'
 import { braveSearch } from '@buildaharness/runtime/web'
+import { FileSystemAdapter, InMemoryReminderStore } from '@buildaharness/runtime'
+import { watchDueReminders } from './due-reminders.js'
 import { resolveConfig, validateConfig, ConfigValidationError, type AssistantConfig, type ConfigStore } from './config.js'
 import {
   appPaths,
@@ -217,8 +219,10 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   const llmClient = buildLlmClient(config, workspaceRoot, remindersFile)
 
   const stores = await createFileAppStores(backend, dataDir)
-  return PersonalAssistant.create(
-    buildAssistantOptions(config, {
+  return PersonalAssistant.create({
+    // Due reminders are printed here (see watchDueReminders), so the reminder tool takes a time.
+    reminderClock: () => new Date(),
+    ...buildAssistantOptions(config, {
       llmClient,
       workspaceRoot,
       features: CLI_FEATURES,
@@ -239,7 +243,7 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
       // Opt-in durable record of tool calls/results and approvals (see activity-log.ts).
       onDebugLog: activityLogEnabled(process.env) ? createActivityLogger(join(dataDir, 'activity-log.jsonl')) : undefined,
     }),
-  )
+  })
 }
 
 /** One choice of the approval selector: `key` is typed (or its number) and is what `askSelect` resolves with; the safe choice goes last. */
@@ -462,6 +466,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   )
   // M5: session start consolidates what earlier sessions left. Background, fail-open, a no-op unless AUDIT_MEMORY_CONSOLIDATION is on.
   void assistant.proposeMemoryConsolidation('cli').catch(() => undefined)
+  const stopReminders = watchDueReminders(new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'reminders' })), printSafe)
+  rl.on('close', stopReminders)
   rl.prompt()
 
   // What the last turn left behind (trace, sources, plan status, a plan awaiting approval, usage, tool steps, why there is no trace):
