@@ -5,6 +5,7 @@ import { graphBoxAt, graphLayout, type GraphArrow, type SpendStore } from '@buil
 import { LinkFields, refusal, type Edit } from './Details'
 import { localDay } from './Outline'
 import { useClosed } from './useClosed'
+import { useUndoKeys } from './useUndoKeys'
 
 const MIN_SCALE = 0.2
 const MAX_SCALE = 2
@@ -20,6 +21,7 @@ export interface GraphProps {
   /** Where the closed branches are remembered, shared with the outline. */
   settings: SpendStore
   edit: Edit
+  onPlan: (plan: Workplan) => void
   today?: string
   selected?: string
   onSelect?: (id: string) => void
@@ -35,7 +37,7 @@ const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string =
 }
 
 /** The plan as boxes and dependency arrows, summaries as frames. Drag one box onto another to link them; pick an arrow to edit it. No model is called. */
-export function Graph({ plan, settings, edit, today = localDay(), selected, onSelect, readOnly }: GraphProps): React.JSX.Element {
+export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(), selected, onSelect, readOnly }: GraphProps): React.JSX.Element {
   const [scale, setScale] = useState(1)
   const [picked, setPicked] = useState<string | undefined>()
   const [connect, setConnect] = useState<Connect | undefined>()
@@ -43,6 +45,14 @@ export function Graph({ plan, settings, edit, today = localDay(), selected, onSe
   const { closed, toggle } = useClosed(plan, settings, selected)
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
+
+  useUndoKeys((way) => {
+    plans[way](plan.id).then((done) => {
+      if (!done.ok) return setSaid(done.reason)
+      setSaid(`${way === 'undo' ? 'Undid' : 'Redid'}: ${done.label}`)
+      onPlan(done.plan)
+    }).catch((e) => setSaid(e instanceof Error ? e.message : String(e)))
+  })
 
   const view = workplanView(plan, today)
   const byId = new Map(plan.tasks.map((t) => [t.id, t]))
@@ -214,9 +224,9 @@ export function Graph({ plan, settings, edit, today = localDay(), selected, onSe
       {chosen && (
         <section className="graph__link" aria-label="Dependency">
           <ul>
-            {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} />}</li>)}
+            {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} onRemove={() => scroller.current?.focus()} />}</li>)}
           </ul>
-          <button type="button" className="write__link" onClick={() => setPicked(undefined)}>Close</button>
+          <button type="button" className="write__link" onClick={() => { scroller.current?.focus(); setPicked(undefined) }}>Close</button>
         </section>
       )}
     </div>

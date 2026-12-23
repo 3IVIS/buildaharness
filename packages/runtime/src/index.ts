@@ -693,7 +693,7 @@ export { outlineRows, outlineCommand, outlineStep, outlineAfter, dropZone, dropP
 export type { OutlineRow, OutlineKey, OutlineCommand, DropZone } from './parts/outline-edit'
 export { readMarkdownList, writeMarkdownList, treeFromDepths, freshIds, writeCsv, readJsonText } from './parts/tree-exchange'
 export type { ListField, ListEntry, MarkdownList, MarkdownListKeys, MarkdownListRefusal, MarkdownListRead, JsonTextRead } from './parts/tree-exchange'
-export { scheduleTree, projectDays, DEFAULT_CALENDAR } from './parts/schedule'
+export { scheduleTree, unfinishedToToday, projectDays, DEFAULT_CALENDAR } from './parts/schedule'
 export type { WorkingCalendar, ScheduleTask, ScheduleOptions, ScheduledTask, ScheduleRefusal, ScheduleResult } from './parts/schedule'
 export { recurrenceProblem, nextOccurrence, dueRun, recurrenceWords } from './parts/recurrence'
 export type { RecurrenceRule, RecurrenceProblem, MissedPolicy, DueRunInput, DueRun } from './parts/recurrence'

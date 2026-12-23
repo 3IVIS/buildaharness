@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { workplanView, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
+import { RowMenu } from './RowMenu'
+import { useUndoKeys } from './useUndoKeys'
 
 export const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
 
@@ -25,7 +27,8 @@ export const localDay = (): string => {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
-export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+/** A day in words; the year only when it is not the current one. */
+export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: day.slice(0, 4) === localDay().slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' })
 const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set(tasks.map((t) => t.id)), (n) => `t${n}`)
 
 type Change = (plan: Workplan) => WorkplanOperation[] | undefined
@@ -194,6 +197,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
     return true
   }
 
+  useUndoKeys(step)
+
   const view = workplanView(plan, today)
   const rows = outlineRows(plan.tasks, closed)
 
@@ -206,15 +211,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   }
 
   return (
-    <div className="outline" onKeyDown={(e) => {
-      // Undo and redo also work away from a title; a field with its own typing keeps them.
-      if (e.defaultPrevented || e.target instanceof HTMLInputElement) return
-      const cmd = outlineCommand(e)
-      if (cmd === 'undo' || cmd === 'redo') {
-        e.preventDefault()
-        step(cmd)
-      }
-    }}>
+    <div className="outline">
       <div className="outline__bar" role="toolbar" aria-label="Outline">
         <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
         <button type="button" className="write__link" onClick={() => step('undo')}>Undo</button>
@@ -319,20 +316,18 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     </>
                   )}
                   <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? `${shortDay(computed.start)} – ${shortDay(computed.finish)}` : `day ${computed.startDay}–${computed.finishDay}`}</span>
+                  {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed">overdue {computed.overdueBy}d</span>}
                   {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{computed.lateBy}d late</span>}
                   {computed?.critical && !computed.finished && <span className="outline__mark" title="Any slip moves the end of the plan">critical</span>}
-                  <details className="outline__menu">
-                    <summary aria-label={`Actions for ${name}`}>⋯</summary>
-                    <div onClick={(e) => e.currentTarget.parentElement?.removeAttribute('open')}>
-                      <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
-                      <button type="button" onClick={() => addInside(task.id)}>Add subtask</button>
-                      <button type="button" onClick={() => moveStep(task.id, -1)}>Move up</button>
-                      <button type="button" onClick={() => moveStep(task.id, 1)}>Move down</button>
-                      <button type="button" onClick={() => indent(task.id)}>Indent</button>
-                      <button type="button" onClick={() => outdent(task.id)}>Outdent</button>
-                      <button type="button" onClick={() => remove(task.id)}>{hasChildren ? 'Delete with subtasks' : 'Delete'}</button>
-                    </div>
-                  </details>
+                  <RowMenu label={`Actions for ${name}`}>
+                    <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
+                    <button type="button" onClick={() => addInside(task.id)}>Add subtask</button>
+                    <button type="button" onClick={() => moveStep(task.id, -1)}>Move up</button>
+                    <button type="button" onClick={() => moveStep(task.id, 1)}>Move down</button>
+                    <button type="button" onClick={() => indent(task.id)}>Indent</button>
+                    <button type="button" onClick={() => outdent(task.id)}>Outdent</button>
+                    <button type="button" onClick={() => remove(task.id)}>{hasChildren ? 'Delete with subtasks' : 'Delete'}</button>
+                  </RowMenu>
                 </li>
               )
             })}

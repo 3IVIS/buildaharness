@@ -25,6 +25,7 @@
 .outline__meta, .outline__chip, .outline__mark { font-size: 0.85rem; white-space: nowrap; }
 .outline__chip, .outline__mark { padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; opacity: 0.8; }
 .outline__mark--late { color: #c0392b; opacity: 1; font-weight: 600; }
+.plan-overdue { margin: 0 0 8px; color: #c0392b; }
 .outline__status { font: inherit; font-size: 0.85rem; background: transparent; color: inherit; border: 0; }
 .outline__menu { position: relative; }
 .outline__menu summary { list-style: none; cursor: pointer; padding: 0 6px; }
@@ -59,7 +60,7 @@
 .timeline__help { font-size: 0.8rem; }
 .timeline__body { display: flex; align-items: flex-start; }
 .timeline__names { list-style: none; margin: 0; padding: 24px 0 0; width: min(18rem, 40%); flex: none; }
-.timeline__name { display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; }
+.timeline__name { display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; padding-left: calc(var(--depth, 0) * 16px); }
 .timeline__name--selected { background: color-mix(in srgb, var(--accent-solid) 15%, transparent); }
 .timeline__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .timeline__scroll { flex: 1; min-width: 0; overflow-x: auto; }
@@ -78,6 +79,7 @@
 .timeline__item--milestone { width: 14px; height: 14px; transform: rotate(45deg); border-radius: 2px; }
 .timeline__item--critical { border-color: #c0392b; }
 .timeline__item--late { background: #c0392b; }
+.timeline__item--overdue { background: color-mix(in srgb, #c0392b 60%, transparent); }
 .timeline__item--rough { border-style: dashed; border-color: currentColor; }
 .timeline__item--done { opacity: 0.4; }
 .timeline__item--selected { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
@@ -127,5 +129,10 @@
   .outline__title { min-width: 6rem; }
   .outline__twist, .outline__menu summary { min-width: 32px; min-height: 32px; }
   .plan-switch__one, .plan-toolbar button { min-height: 40px; }
-  .timeline__names { width: 35%; }
+  /* The name needs the room: no outline numbers, and only a small indent. */
+  .timeline__names { width: 55%; }
+  .timeline__names .timeline__name { gap: 2px; padding-left: calc(var(--depth, 0) * 8px); font-size: 0.85rem; }
+  .timeline__name .outline__number { display: none; }
+  .timeline__name .outline__twist { width: 1.2em; min-width: 1.2em; min-height: 0; padding: 0; flex: none; }
+  .timeline__name .timeline__title { min-height: 30px; padding: 0 2px; }
 }

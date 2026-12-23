@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, planWorkPlan, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
+import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, planWorkPlan, proposeMoveToToday, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
 import { answerText } from '../shared-ui/answer-text'
@@ -116,6 +116,14 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     chat,
     proposal: proposal && proposal.planId === plan?.id ? proposal : undefined,
     dismissProposal: () => setProposal(undefined),
+    /** Puts "Move unfinished work to today" up as a proposal to accept. */
+    moveToToday: () => chat.act(async () => {
+      if (!current.current.plan) return undefined
+      const outcome = await proposeMoveToToday(plans, current.current.plan, localDay())
+      if (outcome.kind !== 'proposed') return { text: outcome.text }
+      setProposal(outcome.proposal)
+      return undefined
+    }),
     /** Applies the chosen operations of the waiting proposal; all of them by default. */
     accept: (ops?: WorkplanOperation[]) => chat.act(async () => {
       if (!proposal) return

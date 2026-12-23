@@ -78,4 +78,41 @@ describe('the Plan connection', () => {
     forgetPlanConnection()
     expect(loadOrSeedPlanConnection()).toBeUndefined()
   })
+
+  async function lateSoup(): Promise<{ s: PlanServices; id: string; notBefore: () => Promise<string | undefined> }> {
+    const s = await services()
+    const made = await s.plans.create('Alpha')
+    await s.plans.apply(made.id, [{ op: 'set_calendar', projectStart: '2020-01-06' }, { op: 'add_task', id: 't1', title: 'Soup', duration: 2 }, { op: 'add_task', id: 't2', title: 'Bread', duration: 1 }, { op: 'add_link', from: 't1', to: 't2' }], { by: 'person', label: 'seed' })
+    return { s, id: made.id, notBefore: async () => (await s.plans.load(made.id))!.tasks[0]!.notBefore }
+  }
+
+  it('says what is overdue and moves it to today only after a yes, as one undo step', async () => {
+    const { s, notBefore } = await lateSoup()
+    render(<PlanApp services={s} />)
+    expect(await screen.findByText('2 tasks should have finished by today.')).toBeTruthy()
+    expect(screen.getByText(/2 overdue/)).toBeTruthy()
+    expect(screen.getAllByText(/^overdue \d+d$/)).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Move unfinished work to today' }))
+    const proposal = await screen.findByRole('region', { name: 'Proposed changes' })
+    expect(within(proposal).getByRole('checkbox', { name: /^Soup: .*2020.*2020 → / })).toBeTruthy()
+    expect(within(proposal).getByText(/^Moving with them: Bread: /)).toBeTruthy()
+    expect(await notBefore()).toBeUndefined()
+    fireEvent.click(within(proposal).getByRole('button', { name: 'Accept' }))
+    await vi.waitFor(async () => expect(await notBefore()).toBeTruthy())
+    await vi.waitFor(() => expect(screen.queryByText(/should have finished/)).toBeNull())
+    // Undo from anywhere on the page, not only from inside the outline.
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    await vi.waitFor(async () => expect(await notBefore()).toBeUndefined())
+  })
+
+  it('leaves Ctrl+Z to a field being typed in, and takes it from the graph view', async () => {
+    const { s, id } = await lateSoup()
+    const count = async () => (await s.plans.load(id))!.tasks.length
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Graph' }))
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message' }), { key: 'z', ctrlKey: true })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Timeline' }), { key: 'z', ctrlKey: true })
+    await vi.waitFor(async () => expect(await count()).toBe(0))
+    expect((await s.plans.history(id)).filter((h) => h.undone)).toHaveLength(1)
+  })
 })

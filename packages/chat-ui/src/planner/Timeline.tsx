@@ -4,6 +4,7 @@ import { outlineRows, projectDays, timelineDrag, timelineLayout, TIMELINE_DAY_WI
 import type { Edit } from './Details'
 import { localDay, shortDay } from './Outline'
 import { useClosed } from './useClosed'
+import { useUndoKeys } from './useUndoKeys'
 
 const ROW = 30
 const ZOOMS: TimelineZoom[] = ['day', 'week', 'month']
@@ -135,6 +136,19 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     }).catch((e) => setSaid(e instanceof Error ? e.message : String(e)))
   }
 
+  useUndoKeys(step)
+
+  // Opens with today in sight, so a long plan does not start somewhere in its past.
+  const scroller = useRef<HTMLDivElement>(null)
+  const todayX = layout ? layout.todayX : undefined
+  const hasToday = todayX !== undefined
+  const todayNow = useRef(todayX)
+  todayNow.current = todayX
+  useEffect(() => {
+    const x = todayNow.current
+    if (scroller.current && hasToday && x !== undefined) scroller.current.scrollLeft = Math.max(0, x - scroller.current.clientWidth / 3)
+  }, [zoom, hasToday])
+
   function describe(bar: TimelineBar): string {
     const s = schedule!.tasks[bar.id]!
     const when = s.start && s.finish
@@ -144,6 +158,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
       `${view.numbers[bar.id]} ${nameOf(byId.get(bar.id)!)}: ${when}`,
       bar.kind === 'milestone' ? 'milestone' : days(s.duration),
       s.finished ? 'done' : s.critical ? 'critical' : `${days(s.slack)} of slack`,
+      ...(s.overdueBy === undefined ? [] : [`overdue by ${days(s.overdueBy)}`]),
       ...(s.lateBy === undefined ? [] : [`late by ${days(s.lateBy)}`]),
       ...(s.noEstimate ? ['no estimate'] : []),
     ].join(', ')
@@ -167,14 +182,14 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
         <div className="timeline__body">
           <ul className="timeline__names" aria-label="Tasks">
             {rows.map(({ item, depth, hasChildren, closed: shut }) => (
-              <li key={item.id} className={`timeline__name${selected === item.id ? ' timeline__name--selected' : ''}`} style={{ height: ROW, paddingLeft: depth * 16 }}>
+              <li key={item.id} className={`timeline__name${selected === item.id ? ' timeline__name--selected' : ''}`} style={{ height: ROW, '--depth': depth } as React.CSSProperties}>
                 {hasChildren ? <button type="button" className="outline__twist" aria-expanded={!shut} aria-label={`${shut ? 'Open' : 'Close'} ${nameOf(item)}`} onClick={() => toggle(item.id)}>{shut ? '▸' : '▾'}</button> : <span className="outline__twist" />}
                 <span className="outline__number">{view.numbers[item.id]}</span>
                 <button type="button" className="timeline__title" onClick={() => onSelect?.(item.id)}>{nameOf(item)}</button>
               </li>
             ))}
           </ul>
-          <div className="timeline__scroll">
+          <div className="timeline__scroll" ref={scroller}>
             <div style={{ width: layout.width }}>
               <div className="timeline__axis" aria-hidden="true">
                 {layout.ticks.map((t) => <span key={t.day} style={{ left: t.x }}>{t.date === undefined ? t.day : zoom === 'day' ? Number(t.date.slice(8)) : shortDay(t.date)}</span>)}
@@ -194,7 +209,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
                   const milestone = bar.kind === 'milestone'
                   const left = bar.x + (drag?.mode === 'move' ? moved : 0) - (milestone ? 7 : 0)
                   const width = milestone ? 14 : Math.max(bar.width + (drag?.mode === 'resize' ? moved : 0), layout.dayWidth)
-                  const marks = [bar.kind, s.critical && 'critical', s.lateBy !== undefined && 'late', s.noEstimate && 'rough', s.finished && 'done', may.move && 'movable', selected === bar.id && 'selected']
+                  const marks = [bar.kind, s.critical && 'critical', s.lateBy !== undefined && 'late', s.overdueBy !== undefined && 'overdue', s.noEstimate && 'rough', s.finished && 'done', may.move && 'movable', selected === bar.id && 'selected']
                   return (
                     <div key={bar.id}>
                       {bar.slackWidth > 0 && <span className="timeline__slack" style={{ left: bar.x + bar.width, width: bar.slackWidth, top: bar.row * ROW + ROW / 2 }} />}

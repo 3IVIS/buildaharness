@@ -78,7 +78,7 @@ function Harness({ services, start }: { services: PlanServices; start: Workplan 
     if (done.ok) setPlan(done.plan)
     return done.ok
   }
-  return <Graph plan={plan} plans={services.plans} settings={services.settings} edit={edit} today="2027-03-02" />
+  return <Graph plan={plan} plans={services.plans} settings={services.settings} edit={edit} onPlan={setPlan} today="2027-03-02" />
 }
 
 async function setUp(more: WorkplanOperation[] = []) {

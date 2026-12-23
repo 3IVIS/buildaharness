@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphLink } from './link-graph'
-import { scheduleTree } from './schedule'
+import { scheduleTree, unfinishedToToday } from './schedule'
 import type { ScheduleOptions, ScheduleResult, ScheduleTask } from './schedule'
 import type { TreeItem } from './work-tree'
 
@@ -172,5 +172,32 @@ describe('scheduleTree', () => {
     const result = run(jobs, links)
     expect(performance.now() - started).toBeLessThan(2000)
     expect(result.critical).toHaveLength(950)
+  })
+})
+
+describe('unfinished work in the past', () => {
+  // Monday 1 March is the project start; today is Monday 15 March.
+  const at: ScheduleOptions<Job> = { ...OPTIONS, today: '2027-03-15' }
+  const chain = [job('a', 0, { duration: 3 }), job('b', 1, { duration: 2 }), job('done', 2, { duration: 1, finished: true }), job('later', 3, { notBefore: '2027-03-22' })]
+
+  it('counts the working days since a computed finish, on unfinished work only', () => {
+    const got = run(chain, [link('a', 'b')], { today: at.today })
+    expect(got.tasks.a!.overdueBy).toBe(8) // finished Wed 3 March on paper
+    expect(got.tasks.b!.overdueBy).toBe(6)
+    expect(got.tasks.done!.overdueBy).toBeUndefined()
+    expect(got.tasks.later!.overdueBy).toBeUndefined()
+    // Ending today is not overdue; neither is anything without a project start.
+    expect(run([job('a', 0, { duration: 3 })], [], { today: '2027-03-03' }).tasks.a!.overdueBy).toBeUndefined()
+    expect(run(chain, [], { today: at.today, projectStart: undefined }).tasks.a!.overdueBy).toBeUndefined()
+    // A parent takes the most of what is below it.
+    expect(run([job('p', 0), job('a', 0, { duration: 1 }, 'p')], [], { today: at.today }).tasks.p!.overdueBy).toBe(10)
+  })
+
+  it('holds back only the first of each chain, and leaves started work', () => {
+    expect(unfinishedToToday(chain, [link('a', 'b')], SCOPE, at)).toEqual({ move: ['a'], started: [] })
+    const started = [job('s', 0, { duration: 2, actualStart: '2027-03-01' }), job('t', 1, { duration: 1 })]
+    expect(unfinishedToToday(started, [link('s', 't')], SCOPE, at)).toEqual({ move: ['t'], started: ['s'] })
+    // An overlap too long to carry the second task along moves it too.
+    expect(unfinishedToToday([job('a', 0, { duration: 9 }), job('b', 1)], [link('a', 'b', -20)], SCOPE, { ...at, today: '2027-03-22' })).toEqual({ move: ['a', 'b'], started: [] })
   })
 })

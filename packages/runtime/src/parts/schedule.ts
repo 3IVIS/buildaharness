@@ -63,6 +63,8 @@ export interface ScheduledTask {
   finished: boolean
   /** Working days past its own due date. */
   lateBy?: number
+  /** Unfinished, and its computed finish is before `today`: working days since then. For a parent, the most of anything below it. */
+  overdueBy?: number
 }
 
 export type ScheduleRefusal = 'bad_date' | 'bad_duration' | 'bad_lag' | 'no_working_days' | 'not_a_tree' | 'ancestor' | 'circle'
@@ -377,6 +379,11 @@ export function scheduleTree<T extends TreeItem>(items: readonly T[], links: rea
     // A finished task with no actual finish has only a computed date, which says nothing about when it was done.
     const lateBy = undated.has(id) ? undefined : late(finish, due(id))
     if (lateBy !== undefined) result.lateBy = lateBy
+    // The plan as computed says this is over; nothing says it was done.
+    if (dated && !n.finished && n.actualFinish === undefined && near(today)) {
+      const overdueBy = cal.indexOf(today) - finish
+      if (overdueBy > 0) result.overdueBy = overdueBy
+    }
     return result
   }
 
@@ -408,6 +415,8 @@ export function scheduleTree<T extends TreeItem>(items: readonly T[], links: rea
     }
     const lateBy = undated.has(item.id) ? undefined : late(last.finishDay - 1, due(item.id))
     if (lateBy !== undefined) result.lateBy = lateBy
+    const overdueBy = kids.reduce((max, k) => Math.max(max, k.overdueBy ?? 0), 0)
+    if (overdueBy > 0) result.overdueBy = overdueBy
     return result
   }
 
@@ -437,4 +446,30 @@ export function scheduleTree<T extends TreeItem>(items: readonly T[], links: rea
     if (lateBy !== undefined) result.lateBy = lateBy
   }
   return result
+}
+
+/**
+ * What must not start before `today` so that no unfinished work lies in the past. `move` are the leaves to give that date, as few as
+ * carry everything else along through the dependencies; `started` are overdue leaves with an actual start, which such a date does not
+ * move. Nothing when no schedule can be worked out. Nothing given is changed, and nothing is stored.
+ */
+export function unfinishedToToday<T extends TreeItem>(items: readonly T[], links: readonly GraphLink[], scope: DependencyScope, options: ScheduleOptions<T>): { move: string[]; started: string[] } | undefined {
+  const parents = new Set(items.map((i) => i.parentId))
+  const leaves = flattenTree(items).map((e) => e.item).filter((i) => !parents.has(i.id))
+  const moved = new Set<string>()
+  for (;;) {
+    const schedule = scheduleTree(items, links, scope, {
+      ...options,
+      task: (item) => (moved.has(item.id) ? { ...options.task(item), notBefore: options.today } : options.task(item)),
+    })
+    if (!schedule.ok) return undefined
+    const overdue = leaves.filter((i) => schedule.tasks[i.id]?.overdueBy !== undefined)
+    const started = new Set(overdue.filter((i) => options.task(i).actualStart !== undefined).map((i) => i.id))
+    const movable = new Set(overdue.filter((i) => !started.has(i.id) && !moved.has(i.id)).map((i) => i.id))
+    if (movable.size === 0) return { move: leaves.filter((i) => moved.has(i.id)).map((i) => i.id), started: [...started] }
+    // Only the first of each chain: what follows it may be carried along.
+    const held = new Set(leafDependencies(items, links, scope).filter((d) => movable.has(d.from)).map((d) => d.to))
+    const first = [...movable].filter((id) => !held.has(id))
+    for (const id of first.length ? first : movable) moved.add(id)
+  }
 }

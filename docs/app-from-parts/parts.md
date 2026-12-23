@@ -6150,7 +6150,7 @@ A nine-task plan with every task status (complete, running, pending, waiting for
 
 A schedule computed from a tree of tasks, their dependencies and a working calendar: earliest and latest dates, slack, the critical path, late flags and what can be started today.
 
-- **Import:** `@buildaharness/runtime`: `scheduleTree`, `projectDays`, `DEFAULT_CALENDAR`
+- **Import:** `@buildaharness/runtime`: `scheduleTree`, `unfinishedToToday`, `projectDays`, `DEFAULT_CALENDAR`
 - **Types:** `WorkingCalendar`, `ScheduleTask`, `ScheduleOptions`, `ScheduledTask`, `ScheduleRefusal`, `ScheduleResult`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure: a refusal is a result.

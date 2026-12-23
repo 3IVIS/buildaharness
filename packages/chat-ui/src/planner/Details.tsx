@@ -18,9 +18,10 @@ const days = (n: number): string => `${n} working day${n === 1 ? '' : 's'}`
 export function headline(plan: Workplan, today = localDay()): string {
   const view = workplanView(plan, today)
   if (plan.tasks.length === 0 || !view.schedule.ok) return ''
+  const overdue = view.findings.filter((f) => f.check === 'overdue').length
   const late = view.findings.filter((f) => f.check === 'late').length
   const { finish, finishDay, lateBy } = view.schedule
-  return [finish ? `ends ${shortDay(finish)}` : `ends day ${finishDay}`, lateBy !== undefined ? `${lateBy}d past the deadline` : '', `${late} late`, `${view.ready.length} ready`].filter(Boolean).join(' · ')
+  return [finish ? `ends ${shortDay(finish)}` : `ends day ${finishDay}`, lateBy !== undefined ? `${lateBy}d past the deadline` : '', overdue ? `${overdue} overdue` : '', late ? `${late} late` : '', `${view.ready.length} ready`].filter(Boolean).join(' · ')
 }
 
 /** Why `from` cannot be made a predecessor of `to`, or nothing when it can. */
@@ -110,14 +111,14 @@ export function TaskDetails({ plan, taskId, edit, onClose, today = localDay() }:
 
 /** The "Depends on" or "Blocks" list of one task, with its picker. */
 /** One dependency's lag, note, confirmation and removal. `other` names it in the labels. */
-export function LinkFields({ link: l, other, edit }: { link: WorkplanLink; other: string; edit: Edit }): React.JSX.Element {
+export function LinkFields({ link: l, other, edit, onRemove }: { link: WorkplanLink; other: string; edit: Edit; /** Moves the keyboard somewhere that stays: the button pressed goes with the link. */ onRemove: () => void }): React.JSX.Element {
   return (
     <>
       <span className="details__other">{other}</span>
       <Box type="number" label={`Lag in working days, ${other}`} value={String(l.lag)} onSave={(v) => { if (v.trim() !== '') void edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) }} />
       <Box label={`Why, ${other}`} value={l.reason ?? ''} onSave={(v) => void edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} />
       {l.origin === 'proposed' && <button type="button" className="write__link" onClick={() => void edit('confirm dependency', [{ op: 'add_link', from: l.from.id, to: l.to.id }])}>Proposed by Aielia: confirm</button>}
-      <IconButton label={`Remove the link with ${other}`} icon="close" onClick={() => void edit('remove dependency', [{ op: 'remove_link', id: l.id }])} />
+      <IconButton label={`Remove the link with ${other}`} icon="close" onClick={() => { onRemove(); void edit('remove dependency', [{ op: 'remove_link', id: l.id }]) }} />
     </>
   )
 }
@@ -146,7 +147,7 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
         {links.map((l) => {
           const other = nameOf(plan, view, way === 'before' ? l.from.id : l.to.id)
           return (
-            <li key={l.id}><LinkFields link={l} other={other} edit={edit} /></li>
+            <li key={l.id}><LinkFields link={l} other={other} edit={edit} onRemove={() => opener.current?.focus()} /></li>
           )
         })}
       </ul>
@@ -178,7 +179,7 @@ export function ReadyPanel({ plan, onShow, today = localDay() }: { plan: Workpla
   const view = workplanView(plan, today)
   return view.ready.length === 0 ? <p className="write__muted">Nothing can be started now.</p> : (
     <ul className="write__rows" aria-label="Ready now">
-      {view.ready.map((id) => <li key={id}><button type="button" className="write__link plan-row__name" onClick={() => onShow(id)}>{nameOf(plan, view, id)}</button></li>)}
+      {view.ready.map((id) => <li key={id}><button type="button" className="write__link plan-row__name" onClick={() => onShow(id)}>{nameOf(plan, view, id)}</button>{view.schedule.ok && view.schedule.tasks[id]?.overdueBy !== undefined && <span className="outline__mark outline__mark--late">overdue {view.schedule.tasks[id]!.overdueBy}d</span>}</li>)}
     </ul>
   )
 }
@@ -187,6 +188,7 @@ function findingText(plan: Workplan, view: WorkplanView, f: WorkplanFinding): st
   const task = f.taskId === undefined ? '' : nameOf(plan, view, f.taskId)
   const other = f.other === undefined ? '' : nameOf(plan, view, f.other)
   switch (f.check) {
+    case 'overdue': return `${task} should have finished ${days(f.days!)} ago.`
     case 'late': return `${task} is late by ${days(f.days!)}.`
     case 'deadline_missed': return `The plan ends ${days(f.days!)} after its deadline.`
     case 'no_estimate': return `${task} has no estimate.`

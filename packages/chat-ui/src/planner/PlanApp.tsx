@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { PlanRecordOp, PlanRef, Workplan } from '@buildaharness/aielia'
+import { workplanView, type PlanRecordOp, type PlanRef, type Workplan } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { AppShell } from '../shared-ui/AppShell'
 import { ConnectionSpendSettings } from '../shared-ui/ConnectionSpendSettings'
@@ -15,7 +15,7 @@ import { PlanFiles, YourData, type ImportTarget } from './Files'
 import { HistoryPanel } from './History'
 import { CalendarSettings, headline, IssuesPanel, ReadyPanel, TaskDetails, type Edit } from './Details'
 import { Graph } from './Graph'
-import { Outline } from './Outline'
+import { localDay, Outline } from './Outline'
 import { Timeline } from './Timeline'
 import type { PlanServices } from './plan-services'
 import './plan.css'
@@ -184,6 +184,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   )
 
   const usage = conn.spend.snapshot()
+  const overdue = plan ? workplanView(plan, localDay()).findings.filter((f) => f.check === 'overdue').length : 0
 
   const details = plan && selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} />
 
@@ -229,6 +230,12 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
           <>
             <h2 className="plan-title"><EditableText key={plan.id} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
             <p className="write__muted plan-headline">{headline(plan)}</p>
+            {!proposal && overdue > 0 && (
+              <p className="plan-overdue">
+                {overdue === 1 ? '1 task should have finished by today.' : `${overdue} tasks should have finished by today.`}{' '}
+                <button type="button" className="write__link" disabled={chat.busy} onClick={() => void plannerChat.moveToToday()}>Move unfinished work to today</button>
+              </p>
+            )}
             <div className="plan-switch" role="group" aria-label="View">
               {(['outline', 'timeline', 'graph'] as const).map((v) => <button key={v} type="button" className="plan-switch__one" aria-pressed={view === v} onClick={() => { setReveal(undefined); setView(v) }}>{v === 'outline' ? 'Outline' : v === 'timeline' ? 'Timeline' : 'Graph'}</button>)}
             </div>
@@ -238,7 +245,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             ) : view === 'timeline' ? (
               <Timeline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
             ) : (
-              <Graph key={plan.id} readOnly={phone} plan={plan} plans={plans} settings={settings} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
+              <Graph key={plan.id} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} readOnly={phone} plan={plan} plans={plans} settings={settings} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
             )}
             {!phone && details}
           </>
