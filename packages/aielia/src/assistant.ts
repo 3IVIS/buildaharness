@@ -970,8 +970,14 @@ export class PersonalAssistant {
 
   /** Deletes one conversation and its search entries, and takes it off the list. What was learned about the person is kept. */
   async deleteConversation(sessionId: string): Promise<void> {
+    // The messages and their search entries go first, with no model call in front of them: a digest or review of a chat being
+    // deleted takes seconds, and a reload in that window left the chat searchable and openable.
+    this.sourcesRead.clear(sessionId)
+    this.memoryReviewer.abort()
+    this.memoryReviewer.trigger.reset(sessionId)
+    await this.session.clearSession(sessionId)
+    await this.memoryService.endDigestConversation(sessionId)
     await this.conversations.remove(sessionId)
-    await this.clearSession(sessionId)
   }
 
   /**
