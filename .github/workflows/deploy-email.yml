@@ -2,13 +2,23 @@ name: Deploy Aielia Email to email.myaielia.com
 
 # Builds the Aielia Email page (packages/chat-ui, vite.email.config.ts, base '/') and publishes it to the root of the
 # 3IVIS/myaielia-email repo, which GitHub Pages serves at https://email.myaielia.com (its own subdomain: a Pages repo serves
-# one custom domain). MANUAL ONLY (workflow_dispatch): merging code never publishes the page by itself. Run it from the Actions
-# tab when the page is ready to be public. The mail itself never touches this build: the page talks to the mail provider from
+# one custom domain). Runs on every push to main that touches the packages the page is built from (the same trigger as
+# deploy-chat-ui.yml), and can still be run by hand from the Actions tab.
+# The mail itself never touches this build: the page talks to the mail provider from
 # the visitor's browser; nothing about a mailbox is baked in.
 #
 # Needs secrets.MYAIELIA_EMAIL_DEPLOY_KEY, a write-enabled deploy key on 3IVIS/myaielia-email.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/chat-ui/**'
+      - 'packages/aielia/**'
+      - 'packages/runtime/**'
+      - 'spec/**'
+      - 'packages/harness/**'
+      - '.github/workflows/deploy-email.yml'
   workflow_dispatch:
 
 concurrency:
@@ -43,8 +53,8 @@ jobs:
           # The app switcher: Chat and Write live on the main site, so they are full URLs (app-switch.ts accepts these origins only).
           VITE_APP_URL_CHAT: https://myaielia.com/chat/
           VITE_APP_URL_WRITE: https://myaielia.com/write/
-          # Plan is offered only once its page is published (deploy-plan.yml) and this repository variable is set.
-          VITE_APP_URL_PLAN: ${{ vars.PLAN_APP_FULL_URL }}
+          VITE_APP_URL_PLAN: https://myaielia.com/plan/
+          VITE_APP_URL_ROUTINES: https://myaielia.com/routines/
         run: npm run build:email --workspace=packages/chat-ui
 
       - name: Check deploy key is present
