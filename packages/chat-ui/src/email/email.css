@@ -428,3 +428,9 @@
   /* A link in a line of chat text stays a link; its row is what grows. */
   .write.email-sample .achat__cited button { min-height: 44px; min-width: 0; }
 }
+
+/* On a phone the notice has its own line, with its buttons under it: two buttons beside it would squeeze it to one word a line. */
+@media (max-width: 639px) {
+  .write.email-sample .write__sample { flex-wrap: wrap; gap: 6px; }
+  .write.email-sample .write__sample-text { flex: 1 1 100%; }
+}

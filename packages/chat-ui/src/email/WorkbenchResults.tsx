@@ -1,3 +1,4 @@
+import './workbench.css'
 import type { CatchUpView, EmailReplyDraft, RuleProposal, SendersView, SpamView } from '@buildaharness/aielia'
 
 /**
