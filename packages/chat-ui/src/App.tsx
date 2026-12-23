@@ -362,6 +362,8 @@ function ChatApp(): React.JSX.Element {
   // and its card never collides with a real approval card. See demo-seed.ts.
   const [showDemo, setShowDemo] = useState<boolean>(() => !isTauri())
   const [input, setInput] = useState('')
+  // Set while the latest message is being changed: sending replaces it and its reply.
+  const [editing, setEditing] = useState(false)
   // A short confirmation after Undo (the removed exchange just vanishes from the screen, which read as "nothing happened"); clears itself.
   const [undoNotice, setUndoNotice] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState<string | undefined>(undefined)
@@ -673,6 +675,7 @@ function ChatApp(): React.JSX.Element {
   /** Shows the conversation `id`: everything derived from the one on screen is reset. */
   function startSession(id: string): void {
     sessionIdRef.current = id
+    setEditing(false)
     setCurrentId(id)
     rememberSession(id)
     setShowDemo(false)
@@ -890,7 +893,38 @@ function ChatApp(): React.JSX.Element {
     })
   }
 
+  /** The latest exchange, when it can be replaced: your message followed by nothing but the replies to it. */
+  function latestExchange(): { at: number; message: string } | undefined {
+    let at = entries.length - 1
+    while (at >= 0 && (entries[at]!.kind === 'assistant' || entries[at]!.kind === 'explain')) at -= 1
+    const user = entries[at]
+    return user?.kind === 'user' && at < entries.length - 1 ? { at, message: user.content } : undefined
+  }
+
+  /** Takes the latest exchange back (the conversation only, never a file or command already carried out) and sends `message` in its place. */
+  async function replaceLatestExchange(message: string): Promise<void> {
+    const assistant = assistantRef.current
+    const latest = latestExchange()
+    if (!assistant || !latest || busy) return
+    if (!(await assistant.undoLastTurn(sessionIdRef.current)).undone) return
+    setEntries((prev) => [...prev.slice(0, latest.at), { id: newId(), kind: 'user', content: message }])
+    void runTurn(message, false)
+  }
+
+  function cancelEdit(): void {
+    setEditing(false)
+    setInput('')
+    if (composerRef.current) composerRef.current.style.height = 'auto'
+  }
+
   function submitMessage(): void {
+    if (editing) {
+      const message = input.trim()
+      if (!message || busy) return
+      cancelEdit()
+      void replaceLatestExchange(message)
+      return
+    }
     const resetComposer = (): void => {
       setInput('')
       // The composer's height was grown by handleComposerInput as the user typed several lines: reset it here rather than wait for the empty value to reflow.
@@ -1042,6 +1076,7 @@ function ChatApp(): React.JSX.Element {
   // The drop-down after "Aielia": on the desktop it opens the other screen inside the app, on the hosted pages it goes to that screen's page.
   const appSwitch = appSwitchHandler('chat', { desktop: (target) => setView(target) })
 
+  const latest = busy ? undefined : latestExchange()
   const title = conversations.find((c) => c.id === currentId)?.title
   const model = config.model ?? defaultModelForBackend(config.llmBackend) ?? ''
 
@@ -1149,7 +1184,7 @@ function ChatApp(): React.JSX.Element {
         {entries.map((entry, entryIndex) => {
           switch (entry.kind) {
             case 'user':
-              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} />
+              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { setEditing(true); setInput(entry.content); composerRef.current?.focus() } : undefined} />
             case 'explain':
               return <ExplainBubble key={entry.id} command={entry.command} lines={entry.lines} />
             case 'assistant':
@@ -1160,6 +1195,7 @@ function ChatApp(): React.JSX.Element {
                   content={entry.content}
                   riskLevel={entry.riskLevel}
                   proposerKind={entry.proposerKind}
+                  onRegenerate={latest && entryIndex === entries.length - 1 ? () => void replaceLatestExchange(latest.message) : undefined}
                 />
                 {entry.contradictionNotice && <p className="turn-notice" role="note">{entry.contradictionNotice}</p>}
                 {entry.reviewNotice && <p className="turn-notice" role="note">{entry.reviewNotice}</p>}
@@ -1289,6 +1325,11 @@ function ChatApp(): React.JSX.Element {
         </div>
       )}
       {undoNotice && <div className="app__notice" role="status">{undoNotice}</div>}
+      {editing && (
+        <div className="app__editing" role="status">
+          Editing your last message: sending replaces it and its reply. <button type="button" className="write__link" onClick={cancelEdit}>Cancel</button>
+        </div>
+      )}
       {commands.list}
       <form className="app__composer" onSubmit={handleSubmit}>
         <textarea

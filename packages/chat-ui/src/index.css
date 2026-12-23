@@ -1928,3 +1928,27 @@ body {
 .write .chat-list .chat-list__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; border: 0; }
 .write .chat-list .chat-list__delete { flex: none; background: none; border: 0; opacity: 0.5; }
 .write .chat-list li:hover .chat-list__delete, .write .chat-list li:focus-within .chat-list__delete { opacity: 1; }
+
+/* The actions of a message, together at its top right. */
+.bubble__actions { position: absolute; top: 6px; right: 8px; display: flex; gap: 4px; }
+.bubble__actions .bubble__copy { position: static; }
+.bubble__action {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0;
+}
+.bubble:hover .bubble__action, .bubble__action:focus-visible { opacity: 1; }
+.bubble__action:hover { color: var(--text); border-color: var(--accent); }
+.bubble--user .bubble__action { background: transparent; border-color: var(--on-accent-border); color: var(--on-accent-dim); }
+.bubble--user .bubble__action:hover { color: var(--on-accent); border-color: var(--on-accent); }
+/* Where there is no hover (a phone), the actions are always there. */
+@media (hover: none) {
+  .bubble__actions .bubble__copy, .bubble__action { opacity: 1; }
+  .bubble:has(.bubble__actions) .bubble__role { min-height: 22px; padding-right: 110px; }
+}
+.app__editing { padding: 4px max(20px, calc((100% - 760px) / 2)); font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); }

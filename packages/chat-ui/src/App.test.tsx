@@ -465,6 +465,31 @@ describe('App', () => {
     expect(screen.queryByRole('listbox', { name: 'Commands' })).toBeNull()
   })
 
+  it('regenerates the latest reply, and editing the latest message replaces it and its reply', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = (await screen.findByPlaceholderText('Message Aielia…')) as HTMLTextAreaElement
+    await user.type(box, 'first{Enter}')
+    await screen.findByText('echo: first')
+    await user.type(box, 'second{Enter}')
+    await screen.findByText('echo: second')
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    expect(screen.getAllByRole('button', { name: 'Regenerate reply' })).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Regenerate reply' }))
+    await waitFor(() => expect(assistant.turn).toHaveBeenCalledTimes(3))
+    expect(assistant.undoLastTurn).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getAllByText('echo: second')).toHaveLength(1))
+
+    await user.click(await screen.findByRole('button', { name: 'Edit and send again' }))
+    expect(box.value).toBe('second')
+    await user.clear(box)
+    await user.type(box, 'changed{Enter}')
+    await screen.findByText('echo: changed')
+    expect(screen.queryByText('echo: second')).toBeNull()
+    expect(screen.getByText('echo: first')).toBeInTheDocument()
+  })
+
   it('a message sent while the old conversation is still being ended stays, and is answered', async () => {
     let finish: () => void = () => {}
     const user = userEvent.setup()
