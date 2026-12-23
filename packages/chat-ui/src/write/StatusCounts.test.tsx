@@ -1,0 +1,39 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createArticleMeta } from '@buildaharness/aielia'
+import { IssuesPanel } from './IssuesPanel'
+import { StatusCounts } from './StatusCounts'
+
+afterEach(cleanup)
+
+const r = { unsourcedFactualClaims: 9, staleOrUnsupportedClaims: 0, openComments: 1, sectionsNeedingReview: 0 }
+
+describe('the status line counts', () => {
+  it('lists only what is left, and each count asks for its issue group', () => {
+    const open = vi.fn()
+    render(<StatusCounts readiness={r} hasClaims hasText onOpen={open} />)
+    expect(screen.queryByText(/stale/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '1 open comment: show in Issues' }))
+    expect(open).toHaveBeenCalledWith(['comments'])
+    fireEvent.click(screen.getByRole('button', { name: '9 unsourced: show in Issues' }))
+    expect(open).toHaveBeenLastCalledWith(['unsupported'])
+  })
+
+  it('says Ready when nothing is left, and not when claims were never looked for', () => {
+    const none = { unsourcedFactualClaims: 0, staleOrUnsupportedClaims: 0, openComments: 0, sectionsNeedingReview: 0 }
+    const { rerender } = render(<StatusCounts readiness={none} hasClaims hasText onOpen={() => undefined} />)
+    expect(screen.getByText('Ready')).toBeTruthy()
+    rerender(<StatusCounts readiness={none} hasClaims={false} hasText onOpen={() => undefined} />)
+    expect(screen.queryByText('Ready')).toBeNull()
+    expect(screen.getByText('claims not found yet')).toBeTruthy()
+  })
+
+  it('opens the asked group in the Issues list', () => {
+    const meta = { ...createArticleMeta('a', 'T'), comments: [{ id: 'wc1@a', articleId: 'a', text: 'Too long', state: 'open' as const, conflictsWith: [], origin: 'writer', capturedAt: '2026-01-01' }] }
+    const props = { meta: meta as never, busy: false, model: 'm', notes: [], onResolve: () => undefined, onResolveAll: () => undefined, onClearNotes: () => undefined, onAccept: () => undefined, onReject: () => undefined, onEditSuggestion: () => undefined, onCommentState: () => undefined, onEditComment: () => undefined, onClearSection: () => undefined, onConfirmLink: () => undefined, onRemoveLink: () => undefined, onEditCorrection: () => undefined, onJump: () => undefined }
+    const { rerender } = render(<IssuesPanel {...props} />)
+    expect(screen.queryByText('Too long')).toBeNull()
+    rerender(<IssuesPanel {...props} focus={{ categories: ['comments'], n: 1 }} />)
+    expect(screen.getByText('Too long')).toBeTruthy()
+  })
+})

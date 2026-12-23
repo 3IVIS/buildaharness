@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exportDocument, markdownToDocx, markdownToHtml, parseMarkdown } from './document-export'
+import { markdownBlocks, exportDocument, markdownToDocx, markdownToHtml, parseMarkdown } from './document-export'
 
 const MD = `# Title & <more>
 
@@ -107,5 +107,16 @@ describe('exportDocument', () => {
   })
   it('reads an unfinished construct as text', () => {
     expect(parseMarkdown('a ** b [c](')).toEqual([{ type: 'paragraph', content: [{ type: 'text', text: 'a ** b [c](' }] }])
+  })
+})
+
+describe('preview blocks', () => {
+  it('gives each block where it starts, keeping a fence and a spaced list in one block', () => {
+    const md = '# Title\n\nFirst.\n\n```\na\n\nb\n```\n\n1. one\n\n2. two\n'
+    const blocks = markdownBlocks(md)
+    expect(blocks.map((b) => md.slice(b.start, b.start + 5))).toEqual(['# Tit', 'First', '```\na', '1. on'])
+    expect(blocks[3].html).toContain('<li>two</li>')
+    expect(markdownBlocks('<script>x</script> [a](javascript:alert(1))')[0].html).not.toContain('<script>')
+    expect(markdownBlocks('[a](javascript:alert(1))')[0].html).not.toContain('javascript:')
   })
 })

@@ -247,7 +247,7 @@ export const modelParts = [
     role: 'wiring',
     implementation: {
       import: RUNTIME,
-      exports: ['createCapMeter', 'createCappedClient', 'textModelOf', 'withCallType', 'callTypeByOpening', 'UnpricedModelError', 'SpendCapReachedError', 'createSpendMeter', 'withSpendCap', 'estimateInputTokens', 'withEstimatedInput', 'readSpendCap'],
+      exports: ['createCapMeter', 'createCappedClient', 'textModelOf', 'withCallType', 'callTypeByOpening', 'UnpricedModelError', 'SpendCapReachedError', 'createSpendMeter', 'withSpendCap', 'estimateInputTokens', 'withEstimatedInput', 'readSpendCap', 'estimateRun', 'describeEstimate'],
       types: ['CapMeter', 'CallType', 'UnpricedPolicy', 'SpendMeter', 'TextModelOptions'],
     },
     operations: [

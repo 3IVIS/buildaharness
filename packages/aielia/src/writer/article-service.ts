@@ -1,6 +1,6 @@
 import { recordOpsTable } from './_article-ops-generated.js'
 import { summarizeSectionChange, type SectionChange } from './article-change-summary.js'
-import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
+import type { ILLMClient, TokenUsage, type WordComment } from '@buildaharness/runtime'
 import { TurnAbortedError, stoppableLlmClient } from '../turn-abort.js'
 import { AI_PROVENANCE_FILE } from '../terms-text.js'
 import { CLI_VERSION } from '../version.js'
@@ -8,7 +8,7 @@ import { dropLinksToMissingClaims, extractClaims, type ExtractionResult } from '
 import { serializeArticle, loadArticleFolder, type ArticleBundle, type ArticleFolder } from './article-folder.js'
 import { createArticleMeta, type ArticleMeta, type Claim, type Source } from './article-model.js'
 import { assessSourceChange, resolveChange, type ResolveResult, type SourceImpact } from './article-resolver.js'
-import { refreshComments } from './article-comments.js'
+import { addReviewerComments, refreshComments } from './article-comments.js'
 import { checkableClaims, renderIssuesForChat, unsupportedClaims, type IssueCategory } from './article-issues.js'
 import { applyProfile, renderStyleGuide, deleteProfile, loadProfiles, saveProfile } from './article-style.js'
 import type { Section, StyleProfile } from './article-model.js'
@@ -737,6 +737,12 @@ export class ArticleService {
 
   readiness(bundle: ArticleBundle): { readiness: Readiness; problems: Problem[] } {
     return { readiness: computeReadiness(bundle.meta), problems: checkIntegrity(bundle.meta) }
+  }
+
+  /** Puts the reviewers' comments that came with a Word file into the article. */
+  async addReviewerComments(id: string, comments: readonly WordComment[]): Promise<void> {
+    const b = await this.get(id)
+    await this.store.save(id, { ...b, meta: addReviewerComments(b.meta, b.markdown, comments, this.now()) })
   }
 
   async exportArticle(id: string): Promise<ArticleFolder> {

@@ -41,6 +41,28 @@
 @media (max-width: 700px) { .write__sample-more { display: none; } }
 .write .write__sample-add { flex: 0 0 auto; min-height: 0; line-height: 1.3; background: var(--accent-solid); color: #fff; border: 1px solid var(--accent-solid); border-radius: 5px; padding: 2px 10px; font: inherit; font-weight: 600; cursor: pointer; }
 .write__status { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0; padding: 6px 16px; color: var(--muted); font-size: 0.9rem; border-bottom: 1px solid var(--border); background: var(--tint-1); }
+.write__counts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-width: 0; }
+.write .write__count { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.write .write__count:hover { color: var(--text); }
+.write__count-short { display: none; }
+.write__cite label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 36px; font-size: 0.9rem; cursor: pointer; }
+.write__costly { display: inline-flex; flex-direction: column; flex: none; align-items: flex-end; gap: 2px; }
+.write__estimate { font-size: 0.8rem; white-space: nowrap; }
+.write__preview { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 8px max(8px, calc((100% - 44rem) / 2)); font-family: var(--write-serif); font-size: 1.0625rem; line-height: 1.75; overflow-wrap: anywhere; }
+.write__previewblock { cursor: text; border-radius: 6px; }
+.write__previewblock:hover { background: var(--tint-1); }
+.write__preview h1, .write__preview h2, .write__preview h3 { line-height: 1.3; margin: 1em 0 0.4em; }
+.write__preview p, .write__preview ul, .write__preview ol, .write__preview blockquote, .write__preview pre, .write__preview table { margin: 0.6em 0; }
+.write__preview pre { overflow: auto; padding: 10px; background: var(--tint-2); border-radius: 6px; font-size: 0.85em; }
+.write__preview blockquote { padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
+.write__preview table { border-collapse: collapse; display: block; overflow-x: auto; }
+.write__preview td, .write__preview th { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+.write__preview a { color: var(--accent); }
+.write .write__menu--right { width: min(300px, 90vw); }
+.write__ready { padding: 4px 8px 6px; border-bottom: 1px solid var(--border); margin-bottom: 4px; white-space: normal; }
+.write__ready p { margin: 0 0 6px; font-size: 0.88rem; }
+.write__ready p:last-child { margin: 6px 0 0; }
+.write .write__ready button.write__primary { width: auto; background: var(--accent-solid); color: var(--on-accent); padding: 0 16px; }
 
 /* The rail: one button per panel. */
 .write__rail button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; min-height: 52px; font-size: 0.72rem; line-height: 1.1; background: none; border: 1px solid transparent; border-radius: 8px; }
@@ -499,7 +521,13 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
   .write__export { order: 2; margin-left: auto; }
   .write__bar .write__export ~ .site-nav { margin-left: 0; }
   .write__switcher { order: 3; }
-  .write__status { padding: 4px 14px; font-size: 0.8rem; }
+  .write__status { padding: 2px 10px; gap: 8px; font-size: 0.75rem; }
+  .write__counts { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+  .write .write__count { flex: 0 0 auto; border: 1px solid var(--border); border-radius: 999px; padding: 4px 8px; text-decoration: none; }
+  .write__count-long { display: none; }
+  .write__count-short { display: inline; }
+  .write__sample { padding: 2px 14px; font-size: 0.78rem; }
+  .write__sample-long { display: none; }
 }
 
 /* Inside the desktop app: the way back is a slim strip, not a bar of its own. */

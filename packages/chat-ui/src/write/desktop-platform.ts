@@ -28,8 +28,22 @@ export async function desktopWritePlatform(config: AssistantConfig): Promise<Wri
     githubFetch: tauriFetch,
     pickFolder: () => pickDesktopFolder((root) => createTauriWorkspaceFsBackend(root)),
     keepGithubToken: true,
+    saveFile: (name, data) => saveWithDialog(name, data),
     hostName: 'app',
   }
+}
+
+/**
+ * Saves an export where the writer picks, with the system dialog (the webview does not do anything with a download link). The dialog gives
+ * the app leave to write that one file. `false` when the writer cancels.
+ */
+export async function saveWithDialog(name: string, data: string | Uint8Array): Promise<boolean> {
+  const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1]
+  const path = await invoke<string | null>('plugin:dialog|save', { options: { defaultPath: name, filters: extension ? [{ name: extension.toUpperCase(), extensions: [extension] }] : [] } })
+  if (!path) return false
+  const { writeFile } = await import('@tauri-apps/plugin-fs')
+  await writeFile(path, typeof data === 'string' ? new TextEncoder().encode(data) : data)
+  return true
 }
 
 const GITHUB_TOKEN_SETTING = 'writer:github-token'

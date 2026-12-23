@@ -9,6 +9,8 @@
     "core:default",
     "fs:allow-applocaldata-read-recursive",
     "fs:allow-applocaldata-write-recursive",
+    "dialog:allow-save",
+    "fs:allow-write-file",
     "log:default",
     "window-state:default"
   ]

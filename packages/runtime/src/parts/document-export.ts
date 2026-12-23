@@ -206,6 +206,43 @@ function blocksHtml(blocks: Block[]): string {
   }).join('\n')
 }
 
+export interface PreviewBlock {
+  /** Where the block starts in the Markdown, so a click on it can go there. */
+  start: number
+  /** The block as HTML: text is escaped and unsafe link schemes are dropped, as in `markdownToHtml`. */
+  html: string
+}
+
+/** The text cut into top-level blocks, each with its own HTML, for a formatted preview a reader can click back into. */
+export function markdownBlocks(markdown: string): PreviewBlock[] {
+  const chunks: { start: number; lines: string[] }[] = []
+  let at = 0
+  let open: { start: number; lines: string[] } | undefined
+  let fence: string | undefined
+  let blanks: string[] = []
+  for (const line of markdown.split('\n')) {
+    const start = at
+    at += line.length + 1
+    if (fence) {
+      open!.lines.push(line)
+      const close = FENCE.exec(line)
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length && !line.slice(close[0].length).trim()) fence = undefined
+      continue
+    }
+    if (!line.trim()) { if (open) blanks.push(line); continue }
+    // A blank line ends a block, except before an indented line (part of a list item) or the next item of the same list.
+    const carries = open && blanks.length > 0 && (/^[ \t]{2,}/.test(line) || (ITEM.test(line) && ITEM.test(open.lines[0])))
+    if (!open || (blanks.length > 0 && !carries) || (HEADING.test(line) && blanks.length === 0)) {
+      open = { start, lines: [] }
+      chunks.push(open)
+    } else open.lines.push(...blanks)
+    blanks = []
+    open.lines.push(line)
+    fence = FENCE.exec(line)?.[1]
+  }
+  return chunks.map((c) => ({ start: c.start, html: blocksHtml(parseMarkdown(c.lines.join('\n'))) }))
+}
+
 /** A whole HTML page with its own small stylesheet, readable on its own. */
 export function markdownToHtml(markdown: string, meta: DocumentMeta = {}): string {
   const head = [

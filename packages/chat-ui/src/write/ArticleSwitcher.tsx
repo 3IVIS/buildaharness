@@ -26,7 +26,7 @@ export function ArticleSwitcher({ articles, activeId, onSelect, onRename, onNew,
         <span className="write__switchname">{active ? shownName(active) : 'No articles yet'}</span>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
-      <input ref={picker} type="file" accept="application/json,.json,.md,.mdx,.markdown,.txt,.html,.htm" hidden aria-label="Choose an exported article" onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = '' }} />
+      <input ref={picker} type="file" accept="application/json,.json,.md,.mdx,.markdown,.txt,.html,.htm,.docx" hidden aria-label="Choose an exported article" onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = '' }} />
       {open && (
         <ul className="write__menu" role="listbox" aria-label="Articles">
           {articles.map((a) => (

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
-import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
+import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
 import { downloadBlob } from '../download-blob'
 import { readFileText } from './file-text'
+import { readWordFile } from './word-import'
 import { applyJobEvent, isStopped, jobStep, type Step } from './work-step'
 import { RailNav } from '../shared-ui/RailNav'
 import { ChatPane, type ChatLine, type ChatMode, type WorkProgress } from './ChatPane'
@@ -28,6 +29,8 @@ import { DialogProvider, useDialogs } from './dialogs'
 import type { WriteServices } from './write-services'
 import { SiteNav } from '../components/SiteNav'
 import { SampleNotice } from './SampleNotice'
+import { PreviewView } from './PreviewView'
+import { StatusCounts } from './StatusCounts'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
 import './write.css'
@@ -42,8 +45,8 @@ const BANNER_MS = 10_000
 
 type Tab = 'text' | 'style' | 'ideas' | 'issues' | 'sources' | 'history' | 'chat' | 'settings'
 
-/** What the text pane shows: the article, or its outline. */
-type TextView = 'text' | 'outline'
+/** What the text pane shows: the article, a formatted preview of it, or its outline. */
+type TextView = 'text' | 'preview' | 'outline'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'text', label: 'Text' },
@@ -87,6 +90,8 @@ function topOfPosition(ta: HTMLTextAreaElement, at: number): number {
 }
 
 export { textFingerprint, usageText, stepText }
+/** Money spent before the token counts were kept would read as "0 tokens" beside it, so the count is left out then. */
+const shownTokens = (s: { usd: number; inputTokens: number; outputTokens: number }): number | undefined => (s.inputTokens + s.outputTokens === 0 && s.usd > 0 ? undefined : s.inputTokens + s.outputTokens)
 export const failureText = (what: string, err: unknown, backend?: string): string => failureTextWith(modelFailureHint, what, err, backend)
 
 const isDesktop = (): boolean => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 960px)').matches === true
@@ -150,6 +155,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const draftShown = draft
   const [tab, setTab] = useState<Tab>(() => (isWide() ? 'style' : 'text'))
   const [view, setView] = useState<TextView>('text')
+  // The issue groups a count in the status line asked to see; `n` makes asking again count.
+  const [issueFocus, setIssueFocus] = useState<{ categories: IssueCategory[]; n: number } | undefined>()
   // Where to put the cursor once the text is on screen again (a section picked in the outline).
   const pendingJump = useRef<number | null>(null)
   // Desktop: the side panel opens when a rail button is clicked and closes when it is clicked again.
@@ -233,6 +240,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [chat, setChat] = useState<ChatLine[]>([])
   const [activityTick, setActivityTick] = useState(0)
   const [chatInput, setChatInput] = useState('')
+  // What earlier jobs took, for the estimate shown before "Check all" and "Resolve all".
+  const [jobRecords, setJobRecords] = useState<readonly JobRecord[]>([])
+  useEffect(() => { void services.activity.read().then(setJobRecords, () => undefined) }, [services.activity, activityTick])
   // Auto reads each message and decides; a mode the writer picks stays until they pick another (kept in this browser only).
   const [chatMode, setChatModeState] = useState<ChatMode>(() => {
     try { const v = localStorage.getItem(CHAT_MODE_KEY); return v === 'answer' || v === 'suggest' || v === 'edit' ? v : 'auto' } catch { return 'auto' }
@@ -493,15 +503,35 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     openItems: (b) => { const r = computeReadiness(b.meta); return r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview },
   })
 
-  const exportArticle = (format: ExportFormat): Promise<void> => exportArticleFlow({
-    activeId, format, sayInChat, run: (label, work) => run(label, work), flushDraft, service, meta: () => bundle?.meta, saveFile: services.saveFile,
+  const exportArticle = (format: ExportFormat, withSources = false): Promise<void> => exportArticleFlow({
+    activeId, format, prepare: withSources ? (markdown, as) => (meta ? markdownWithSources(markdown, meta, as === 'markdown') : markdown) : undefined, sayInChat, run: (label, work) => run(label, work), flushDraft, service, meta: () => bundle?.meta, saveFile: services.saveFile,
     // A browser tab gets a download link.
     download: (name, data, mime) => downloadBlob(new Blob([data as BlobPart], { type: mime }), name),
   })
 
   const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice, prepareFromText: (id, step, at) => prepareFromText(id, undefined, step as Step, at) })
   async function importArticle(file: File): Promise<void> {
-    await run('Importing', (step) => importArticleWork(importPorts(), file, step), true, '', 'import')
+    await run('Importing', (step) => (/\.docx$/i.test(file.name) ? importWordFile(file, step) : importArticleWork(importPorts(), file, step)), true, '', 'import')
+  }
+
+  /** A Word file becomes a copy like any other text file, and its reviewers' comments are listed in Issues. */
+  async function importWordFile(file: File, step: Step): Promise<void> {
+    const { html, comments } = await readWordFile(file)
+    const ports = importPorts()
+    const added = comments.length === 0 ? '' : ` ${comments.length} reviewer comment${comments.length === 1 ? ' is' : 's are'} in Issues.`
+    await importArticleWork({
+      ...ports,
+      setNotice: (text) => ports.setNotice(`${text}${added}`),
+      service: {
+        importArticle: (folder) => service.importArticle(folder),
+        importPage: (address) => service.importPage(address),
+        importTextFile: async (name, text) => {
+          const r = await service.importTextFile(name, text)
+          if (r.ok && comments.length > 0) await service.addReviewerComments(r.id, comments)
+          return r
+        },
+      },
+    }, { name: file.name.replace(/\.docx$/i, '.html'), text: async () => html }, step)
   }
 
   async function openPage(): Promise<void> {
@@ -704,7 +734,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       showCurrent: () => { setViewing(null); setShowHistory(false); setVersionsTick((t) => t + 1) },
       streamInto, typeInto, describeChange: describeSectionChange, summarizeChange: summarizeSectionChange,
       failureText: (what, e) => failureText(what, e, services.backend),
-    }, { draft: draftShown, chatInput, chat, mode: mode ?? effectiveMode, view, activeId }, { override, mode, base, textNow, nameOpen: NAME_OPEN, nameClose: NAME_CLOSE })
+    }, { draft: draftShown, chatInput, chat, mode: mode ?? effectiveMode, view: view === 'outline' ? 'outline' : 'text', activeId }, { override, mode, base, textNow, nameOpen: NAME_OPEN, nameClose: NAME_CLOSE })
   }
 
   const effectiveMode: ChatMode = chatMode
@@ -717,8 +747,15 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const unitMeta = meta && unit ? issuesInRange(meta, unit.range) : meta
   const unitIssues = unitMeta && unit ? issueCount(collectIssues(unitMeta)) : 0
 
+  const showIssues = (categories: IssueCategory[]): void => {
+    setTab('issues')
+    setRailOpen(true)
+    setIssueFocus((f) => ({ categories, n: (f?.n ?? 0) + 1 }))
+  }
   const issuesNode = (m: typeof meta & object, scope?: string): React.JSX.Element => <IssuesPanel
                 scope={scope}
+                focus={scope === undefined ? issueFocus : undefined}
+                estimate={(what) => estimateResolve(what, m, draft.length, { byType: services.spendByType(), records: jobRecords }, { backend: services.backend, model: chatModel })}
                 meta={m}
                 busy={busy !== null}
                 model={chatModel}
@@ -748,7 +785,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         <h1 className="write__title"><a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a> {appSwitch ? <AppSwitcher current="write" disabled={busy !== null} onSelect={(target) => void flushDraft().then(() => appSwitch(target))} /> : 'Write'}</h1>
         <span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>
         <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run('Opening the article', async () => { await select(id) }, true, ' It is open.')} onRename={() => void renameArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
-        <ExportMenu disabled={!activeId || busy !== null} onExport={(format) => void exportArticle(format)} />
+        <ExportMenu disabled={!activeId || busy !== null} open={meta ? openWork(meta) : []} sources={meta ? citedSourceCount(draft, meta) : 0} claimsUnknown={Boolean(meta && meta.claims.length === 0 && bundle?.markdown.trim())} onReview={() => { if (meta) showIssues(collectIssues(meta).map((b) => b.category).filter((c) => c !== 'links' && c !== 'stale')) }} onExport={(format, withSources) => void exportArticle(format, withSources)} />
         {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>Publish</button>}
         <SiteNav />
       </header>
@@ -756,8 +793,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
 
       <div className="write__status" role="group" aria-label="How close the article is to publishable, and what has been spent">
-        <span>{readiness && `${meta && meta.claims.length === 0 && bundle?.markdown.trim() ? 'claims not found yet' : `${readiness.unsourcedFactualClaims} unsourced · ${readiness.staleOrUnsupportedClaims} stale or unsupported`} · ${readiness.openComments} open comment${readiness.openComments === 1 ? '' : 's'} · ${readiness.sectionsNeedingReview} section${readiness.sectionsNeedingReview === 1 ? '' : 's'} to review`}</span>
-        <SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, services.spend.snapshot().inputTokens + services.spend.snapshot().outputTokens)} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />
+        {readiness && meta ? <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} onOpen={showIssues} /> : <span />}
+        <SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />
       </div>
 
       <main ref={mainRef} className="write__main" data-open={railOpen ? 'true' : 'false'} data-tab={tab} style={{ ...(layout.panel ? { '--panel-size': `${layout.panel}px` } : {}), ...(layout.chat ? { '--chat-size': `${layout.chat}px` } : {}) } as React.CSSProperties}>
@@ -809,6 +846,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
             )}
             <div className="write__seg write__viewtoggle" role="group" aria-label="Show">
               <button type="button" aria-label="Article view" aria-pressed={view === 'text'} className={view === 'text' ? 'is-on' : ''} onClick={() => setView('text')}>Article</button>
+              <button type="button" aria-label="Preview view" aria-pressed={view === 'preview'} className={view === 'preview' ? 'is-on' : ''} onClick={() => setView('preview')}>Preview</button>
               <button type="button" aria-label="Outline view" aria-pressed={view === 'outline'} className={view === 'outline' ? 'is-on' : ''} onClick={() => setView('outline')}>Outline</button>
             </div>
             </div>
@@ -818,7 +856,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
                 <OutlinePanel markdown={draft} onOpen={jumpTo} onChange={onType} onSelect={(start) => { setSelection({ start, end: start }); growth.current = []; grownTo.current = undefined; setGrownUnit(undefined) }} />
               </div>
             )}
-            <div className={`write__textview ${view === 'outline' || (viewing && showHistory) ? 'is-hidden' : ''}`}>
+            {view === 'preview' && !(viewing && showHistory) && <PreviewView markdown={draft} onEdit={jumpTo} />}
+            <div className={`write__textview ${view !== 'text' || (viewing && showHistory) ? 'is-hidden' : ''}`}>
             <MarkedText flash={flash} textRef={textRef} value={draft} pieces={textPieces(meta, draft)} onChange={onType} onSelection={(r) => { setSelection(r); const g = grownTo.current; if (!g || g.start !== r.start || g.end !== r.end) { growth.current = []; grownTo.current = undefined; setGrownUnit(undefined) } }} onGrow={growSelection} onShrink={shrinkSelection} onPress={pressText} onDoubleClick={doubleClickText} selection={selection} />
             </div>
             {!dockOn && <button type="button" className="write__dockchev write__dockchev--show" aria-label="Show the box under the text" title="Show the box under the text" onClick={toggleDock}>⌃</button>}
