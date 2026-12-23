@@ -3,6 +3,7 @@ import { workplanView, type PlanStoreService, type Workplan, type WorkplanOperat
 import { outlineRows, projectDays, timelineDrag, timelineLayout, TIMELINE_DAY_WIDTH, type SpendStore, type TimelineBar, type TimelineZoom } from '@buildaharness/runtime'
 import type { Edit } from './Details'
 import { localDay, shortDay } from './Outline'
+import { useClosed } from './useClosed'
 
 const ROW = 30
 const ZOOMS: TimelineZoom[] = ['day', 'week', 'month']
@@ -28,38 +29,12 @@ const days = (n: number): string => `${n} working day${n === 1 ? '' : 's'}`
 
 /** The plan as bars over working days, rows in the outline's order. Dragging sets "Not before" or the duration. No model is called. */
 export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay(), selected, onSelect }: TimelineProps): React.JSX.Element {
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [zoom, setZoom] = useState<TimelineZoom>('day')
   const [drag, setDrag] = useState<Drag | undefined>()
   const [said, setSaid] = useState('')
   const dragging = useRef<Drag | undefined>()
 
-  const closedKey = `collapsed:${plan.id}`
-  useEffect(() => {
-    void settings.getSetting(closedKey).then((ids) => {
-      if (Array.isArray(ids)) setClosed(new Set(ids as string[]))
-    })
-  }, [settings, closedKey])
-  const keepClosed = (next: ReadonlySet<string>): void => {
-    setClosed(next)
-    void settings.setSetting(closedKey, [...next])
-  }
-  const toggle = (id: string): void => {
-    const next = new Set(closed)
-    if (!next.delete(id)) next.add(id)
-    keepClosed(next)
-  }
-
-  // A task chosen elsewhere (the Ready now or Issues panel) is brought into view.
-  useEffect(() => {
-    if (selected === undefined) return
-    const parentOf = new Map(plan.tasks.map((t) => [t.id, t.parentId]))
-    const above: string[] = []
-    for (let at = parentOf.get(selected); at !== undefined; at = parentOf.get(at)) above.push(at)
-    if (above.some((id) => closed.has(id))) keepClosed(new Set([...closed].filter((id) => !above.includes(id))))
-    // Only a new choice opens branches: closing one by hand must not be undone.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected])
+  const { closed, toggle } = useClosed(plan, settings, selected)
 
   const view = workplanView(plan, today)
   const rows = outlineRows(plan.tasks, closed)

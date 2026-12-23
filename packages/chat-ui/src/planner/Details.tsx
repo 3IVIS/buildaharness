@@ -109,6 +109,19 @@ export function TaskDetails({ plan, taskId, edit, onClose, today = localDay() }:
 }
 
 /** The "Depends on" or "Blocks" list of one task, with its picker. */
+/** One dependency's lag, note, confirmation and removal. `other` names it in the labels. */
+export function LinkFields({ link: l, other, edit }: { link: WorkplanLink; other: string; edit: Edit }): React.JSX.Element {
+  return (
+    <>
+      <span className="details__other">{other}</span>
+      <Box type="number" label={`Lag in working days, ${other}`} value={String(l.lag)} onSave={(v) => { if (v.trim() !== '') void edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) }} />
+      <Box label={`Why, ${other}`} value={l.reason ?? ''} onSave={(v) => void edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} />
+      {l.origin === 'proposed' && <button type="button" className="write__link" onClick={() => void edit('confirm dependency', [{ op: 'add_link', from: l.from.id, to: l.to.id }])}>Proposed by Aielia: confirm</button>}
+      <IconButton label={`Remove the link with ${other}`} icon="close" onClick={() => void edit('remove dependency', [{ op: 'remove_link', id: l.id }])} />
+    </>
+  )
+}
+
 function Links({ plan, view, task, edit, way }: { plan: Workplan; view: WorkplanView; task: WorkplanTask; edit: Edit; way: 'before' | 'after' }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -133,13 +146,7 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
         {links.map((l) => {
           const other = nameOf(plan, view, way === 'before' ? l.from.id : l.to.id)
           return (
-            <li key={l.id}>
-              <span className="details__other">{other}</span>
-              <Box type="number" label={`Lag in working days, ${other}`} value={String(l.lag)} onSave={(v) => { if (v.trim() !== '') void edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) }} />
-              <Box label={`Why, ${other}`} value={l.reason ?? ''} onSave={(v) => void edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} />
-              {l.origin === 'proposed' && <button type="button" className="write__link" onClick={() => void edit('confirm dependency', [{ op: 'add_link', from: l.from.id, to: l.to.id }])}>Proposed by Aielia: confirm</button>}
-              <IconButton label={`Remove the link with ${other}`} icon="close" onClick={() => void edit('remove dependency', [{ op: 'remove_link', id: l.id }])} />
-            </li>
+            <li key={l.id}><LinkFields link={l} other={other} edit={edit} /></li>
           )
         })}
       </ul>

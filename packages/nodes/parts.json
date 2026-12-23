@@ -21803,6 +21803,116 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.graph_layout",
+      "description": "Where the boxes, parent frames and arrows of a dependency graph go, earlier work to the left, with closed parents as one box and no boxes overlapping.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "graphLayout",
+          "graphBoxAt",
+          "GRAPH_SIZES"
+        ],
+        "types": [
+          "GraphLayoutLink",
+          "GraphInput",
+          "GraphSizes",
+          "GraphBox",
+          "GraphArrow",
+          "GraphLayout"
+        ]
+      },
+      "operations": [
+        {
+          "export": "graphLayout",
+          "description": "Positions of boxes, frames and arrows for the items that show.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "engine",
+              "description": "The layered graph engine, such as dagre.",
+              "required": true
+            },
+            {
+              "name": "items",
+              "description": "The items (id, parentId, order, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "links",
+              "description": "The links (id, kind, from, to, and what the app adds).",
+              "required": true
+            },
+            {
+              "name": "closed",
+              "description": "The ids of the closed items.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "GraphLayout"
+        },
+        {
+          "export": "graphBoxAt",
+          "description": "The innermost box at a point.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "code": [
+            {
+              "name": "boxes",
+              "description": "The boxes of a layout.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "GraphBox"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a link to an item that is not there is not drawn.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Arrows run from box to box and may cross other boxes. The layered engine, drawing, pointer handling and the words are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Graph layout"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",

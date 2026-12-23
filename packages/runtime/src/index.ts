@@ -691,5 +691,7 @@ export { readMarkdownList, writeMarkdownList, treeFromDepths, freshIds, writeCsv
 export type { ListField, ListEntry, MarkdownList, MarkdownListKeys, MarkdownListRefusal, MarkdownListRead, JsonTextRead } from './parts/tree-exchange'
 export { scheduleTree, projectDays, DEFAULT_CALENDAR } from './parts/schedule'
 export type { WorkingCalendar, ScheduleTask, ScheduleOptions, ScheduledTask, ScheduleRefusal, ScheduleResult } from './parts/schedule'
+export { graphLayout, graphBoxAt, GRAPH_SIZES } from './parts/graph-layout'
+export type { GraphLayoutLink, GraphInput, GraphSizes, GraphBox, GraphArrow, GraphLayout } from './parts/graph-layout'
 export { timelineLayout, timelineDrag, TIMELINE_DAY_WIDTH } from './parts/timeline-layout'
 export type { TimelineZoom, TimelineLink, TimelineInput, TimelineBar, TimelineArrow, TimelineTick, TimelineLayout } from './parts/timeline-layout'

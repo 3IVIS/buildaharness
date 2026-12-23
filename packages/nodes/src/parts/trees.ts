@@ -94,6 +94,21 @@ export const treeParts = [
     docs: note('Outline edit'),
   }),
   part({
+    id: 'parts.graph_layout',
+    description: 'Where the boxes, parent frames and arrows of a dependency graph go, earlier work to the left, with closed parents as one box and no boxes overlapping.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['graphLayout', 'graphBoxAt', 'GRAPH_SIZES'], types: ['GraphLayoutLink', 'GraphInput', 'GraphSizes', 'GraphBox', 'GraphArrow', 'GraphLayout'] },
+    operations: [
+      { export: 'graphLayout', description: 'Positions of boxes, frames and arrows for the items that show.', input: obj(), code: [code('engine', 'The layered graph engine, such as dagre.'), items, links, code('closed', 'The ids of the closed items.')], output: anything, returns: 'GraphLayout' },
+      { export: 'graphBoxAt', description: 'The innermost box at a point.', input: obj({ x: num, y: num }, ['x', 'y']), code: [code('boxes', 'The boxes of a layout.')], output: anything, returns: 'GraphBox' },
+    ],
+    approval: 'none',
+    failure: never('Pure: a link to an item that is not there is not drawn.'),
+    limits: 'Arrows run from box to box and may cross other boxes. The layered engine, drawing, pointer handling and the words are the app\'s.',
+    docs: note('Graph layout'),
+  }),
+  part({
     id: 'parts.timeline_layout',
     description: 'Where the bars, dependency arrows, date marks and today and deadline lines of a timeline go, on an axis of working days, and what dragging a bar asks for.',
     kind: 'code',

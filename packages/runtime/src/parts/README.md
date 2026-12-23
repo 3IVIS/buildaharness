@@ -1929,3 +1929,10 @@ A tree of items in and out of text files (`tree-exchange.ts`). `readMarkdownList
 - `timelineDrag(task, 'move' | 'resize', dx, dayWidth)`: a new start day, a new duration of at least one day, or nothing.
 
 The app draws, handles the pointer and words the dates.
+
+## Graph layout
+
+`graph-layout.ts`: where the boxes, summary frames and arrows of a dependency graph go, earlier work to the left. Each frame is laid out on its own, inner frames first, so boxes never overlap. The layered engine (dagre) is passed in, as for `plan_viewer`.
+
+- `graphLayout(engine, { items, links, closed?, sizes? })`: boxes in reading order (a frame before its children), one arrow per pair of shown boxes carrying the links it stands for, and the size of the picture. A closed parent is one box.
+- `graphBoxAt(boxes, x, y)`: the innermost box at a point.

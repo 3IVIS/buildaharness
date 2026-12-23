@@ -83,3 +83,32 @@
 .timeline__item--selected { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
 .timeline__slack { position: absolute; border-top: 2px dotted color-mix(in srgb, currentColor 50%, transparent); pointer-events: none; }
 .timeline__grip { position: absolute; width: 8px; height: 16px; cursor: ew-resize; touch-action: none; }
+.graph__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.graph__bar > [role='group'] { display: flex; gap: 4px; }
+.graph__help { font-size: 0.8rem; }
+.graph__said { min-height: 1.2em; margin: 4px 0; font-size: 0.85rem; }
+.graph__scroll { overflow: auto; max-height: 65vh; cursor: grab; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 6px; }
+.graph__canvas { position: relative; transform-origin: 0 0; }
+.graph__canvas svg { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.graph__arrow { cursor: pointer; color: color-mix(in srgb, currentColor 55%, transparent); }
+.graph__hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.graph__line { fill: none; stroke: color-mix(in srgb, currentColor 55%, transparent); stroke-width: 1.5; }
+.graph__arrow--critical .graph__line { stroke: var(--accent-solid); stroke-width: 2.5; }
+.graph__arrow--proposed .graph__line { stroke-dasharray: 5 4; }
+.graph__arrow--picked .graph__line, .graph__arrow:focus-visible .graph__line { stroke-width: 4; }
+.graph-head { fill: color-mix(in srgb, currentColor 55%, transparent); }
+.graph-head-critical { fill: var(--accent-solid); }
+.graph__rubber { stroke: var(--accent-solid); stroke-width: 2; stroke-dasharray: 4 3; }
+.graph__box { position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 6px; }
+.graph__box--task, .graph__box--closed { z-index: 2; background: var(--bg, Canvas); }
+.graph__box--frame { align-items: flex-start; padding-top: 3px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.graph__box--closed { border-style: double; border-width: 3px; }
+.graph__box--critical { border-color: var(--accent-solid); border-width: 2px; }
+.graph__box--late { border-color: #c0392b; }
+.graph__box--rough { border-style: dashed; }
+.graph__box--done { opacity: 0.6; }
+.graph__box--selected { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
+.graph__toggle, .graph__name { position: relative; z-index: 2; font: inherit; font-size: 0.82rem; background: none; border: 0; color: inherit; padding: 2px; cursor: pointer; }
+.graph__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; touch-action: none; }
+.graph__link ul { list-style: none; padding: 0; }
+.graph__link li { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 8px; }

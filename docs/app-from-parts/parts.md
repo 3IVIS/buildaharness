@@ -89,6 +89,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.git_exclude`](#partsgit_exclude) | code / wiring | Keeps an app's own folders out of a workspace's git repository. |
 | [`parts.goal_thread_record`](#partsgoal_thread_record) | code / helper | The record of a new goal thread for the goal tree to mint: the goal text as success criteria and rationale, no tasks, not executing, in the stored key order. An app whose thread has more required fields spreads it and adds them. |
 | [`parts.goal_tree`](#partsgoal_tree) | code / helper | Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; a classifier judges a message's scope and urgency in one model call (an unusable answer queues the message instead of switching tasks, and a correction to the task in flight is always immediate), and its answer is what the steering function takes; when a goal is done, or a turn ends, one model call proposes up to three next steps, each with a confidence that decides whether it is kept, asked about or only shown, built from a bounded summary of the earlier conversation, the steps taken and every other goal. Whether suggestions are on is the app's flag. |
+| [`parts.graph_layout`](#partsgraph_layout) | code / wiring | Where the boxes, parent frames and arrows of a dependency graph go, earlier work to the left, with closed parents as one box and no boxes overlapping. |
 | [`parts.grounded_sketch`](#partsgrounded_sketch) | code / step | One lightweight plan sketch for a request, as advice and never a commitment: an optional bounded read-only investigation becomes a grounding text, one model call makes the sketch, the listener hears that one was made, and the result (or the lack of one) becomes the app's reply. It stores no plan and stages nothing for approval. |
 | [`parts.harness_checks`](#partsharness_checks) | code / wiring | The semantic checks of one harness run, by name: a contradiction check, a change reviewer, a failure matcher, a criterion-coverage check, a constraint judge, a task-completion check, competing hypotheses with their judge, a reviewer revision, standing constraints and a token budget. Each check is one port, typed from the harness's own options, with one gate; a check whose gate is off is never read and leaves its key present with undefined, a group of keys exists only while its gate holds. Returns the entries by name for the options builder, so the app keeps the order of the keys. |
 | [`parts.harness_options`](#partsharness_options) | code / wiring | Puts the options of one harness run together. The harness takes one object with dozens of hooks and switches that an app wires from its own flags; the part holds how the object is built: a switch that is off leaves its key present with undefined (the harness reads that as not wired), a hook is built only when its condition holds, a group of keys exists only while its condition holds, entries apply in order, and the harness's layer reports and the supervisor's lines are forwarded as layer-activity events to the app's one event channel (a line cut to 200 characters). Typed over the options type the caller gives, so each key must be given what the harness expects. |
@@ -2681,6 +2682,29 @@ const view = goalGraphView(record)                    // read-only: visibility b
 - **Store:** `createGoalTreeStore` keeps the record in memory and optionally as a file (the file wins on load; a corrupt file is logged and ignored); `migrateLegacy` builds a record from older state once.
 - **Effects:** the store writes memory and the file; everything else returns a new record and writes nothing. Time and ids come from `Date` and `crypto.randomUUID`.
 - **Not covered:** the plan record, the flag that switches suggestions on, and any screen.
+
+## parts.graph_layout
+
+Where the boxes, parent frames and arrows of a dependency graph go, earlier work to the left, with closed parents as one box and no boxes overlapping.
+
+- **Import:** `@buildaharness/runtime`: `graphLayout`, `graphBoxAt`, `GRAPH_SIZES`
+- **Types:** `GraphLayoutLink`, `GraphInput`, `GraphSizes`, `GraphBox`, `GraphArrow`, `GraphLayout`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a link to an item that is not there is not drawn.
+- **Limits:** Arrows run from box to box and may cross other boxes. The layered engine, drawing, pointer handling and the words are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `graphLayout` | Positions of boxes, frames and arrows for the items that show. |  | none |
+| `graphBoxAt` | The innermost box at a point. | x: number, y: number | none |
+
+### Usage note
+
+`graph-layout.ts`: where the boxes, summary frames and arrows of a dependency graph go, earlier work to the left. Each frame is laid out on its own, inner frames first, so boxes never overlap. The layered engine (dagre) is passed in, as for `plan_viewer`.
+
+- `graphLayout(engine, { items, links, closed?, sizes? })`: boxes in reading order (a frame before its children), one arrow per pair of shown boxes carrying the links it stands for, and the size of the picture. A closed parent is one box.
+- `graphBoxAt(boxes, x, y)`: the innermost box at a point.
 
 ## parts.grounded_sketch
 
