@@ -162,7 +162,7 @@ export class BudgetMeter {
   startCall(model?: string): ModelCallRecord {
     this.start()
     this.assertWithin()
-    const asked = model ?? this.pricing.model
+    const asked = model || this.pricing.model
     const record: ModelCallRecord = { ...(asked ? { model: asked } : {}), inputTokens: 0, outputTokens: 0 }
     for (const meter of this.chain()) {
       meter.budget = meter.budget.consume({ calls: 1 })

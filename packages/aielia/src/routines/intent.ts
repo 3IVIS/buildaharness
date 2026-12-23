@@ -27,6 +27,8 @@ export async function readRoutineIntent(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
   signal?: AbortSignal,
+  /** Told when the message could not be read at all, so the caller can say so instead of answering as if it had been. */
+  onFailed?: (error: unknown) => void,
 ): Promise<RoutineIntent> {
   if (!input.message.trim()) return 'answer'
   return classifyIntent<RoutineIntent>({
@@ -35,7 +37,10 @@ export async function readRoutineIntent(
     system: SYSTEM_PROMPT,
     schema: SCHEMA,
     read: (parsed) => ROUTINE_INTENTS.find((i) => i === (parsed as { intent?: unknown } | null | undefined)?.intent) ?? 'answer',
-    failSafe: () => 'answer',
+    failSafe: (error) => {
+      onFailed?.(error)
+      return 'answer'
+    },
     model,
     onUsage,
     signal,

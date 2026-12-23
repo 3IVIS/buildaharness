@@ -24,6 +24,32 @@ async function files() {
 }
 
 describe('routine runner', () => {
+  it('records what a run cost and stops it at its spend cap', async () => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const two = (perRunUsd: number): Routine => ({
+      ...hourly([
+        { id: 'a', order: 0, title: 'A', type: 'ask_model', task: 'summarise', instructions: 'Say.', inputs: [] },
+        { id: 'b', order: 1, title: 'B', type: 'ask_model', task: 'summarise', instructions: 'Say again.', inputs: ['a'] },
+      ]),
+      limits: { perRunUsd, perDayUsd: 5, runMinutes: 5 },
+    })
+    const client = {
+      callChatStructured: async (_m: unknown, _t: unknown, o?: { onUsage?: (u: unknown) => void }) => {
+        o?.onUsage?.({ inputTokens: 200, outputTokens: 100 })
+        return { content: '{"summary":"ok"}' }
+      },
+    } as unknown as ILLMClient
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state: new InMemoryAdapter(), steps: {}, model: { client, pricing: { backend: 'proxy', model: '' } } })
+    await store.update('r1', () => two(1))
+    const fine = await runner.runNow('r1', 'person')
+    expect(fine.ok && fine.run.state).toBe('done')
+    expect(fine.ok && fine.run.costUsd).toBeGreaterThan(0.001)
+    await store.update('r1', () => two(0.001))
+    const stopped = await runner.runNow('r1', 'person')
+    expect(stopped.ok && stopped.run.state).not.toBe('done')
+    expect(stopped.ok && stopped.run.reason).toMatch(/spending cap/)
+  })
+
   it('runs a due routine once when two runners share the files', async () => {
     const backend = await files()
     let time = START

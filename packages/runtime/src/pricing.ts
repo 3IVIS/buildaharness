@@ -78,7 +78,7 @@ export interface ModelPricing {
  */
 export function withCostEstimate(usage: TokenUsage, { backend, model }: ModelPricing): TokenUsage {
   if (backend === 'claude-cli' || usage.costUsd !== undefined) return usage
-  const priced = model ?? (backend ? defaultModelForBackend(backend) : undefined) ?? ANTHROPIC_DEFAULT_MODEL
+  const priced = model || (backend ? defaultModelForBackend(backend) : undefined) || ANTHROPIC_DEFAULT_MODEL
   const estimated = estimateCostUsd(priced, usage)
   return estimated !== undefined ? { ...usage, costUsd: estimated } : usage
 }
@@ -105,7 +105,7 @@ export function upperBoundCostUsd(usage: { inputTokens: number; outputTokens: nu
  * table cannot spend past a cap for free. The claude CLI is exempt: its cost is what it reports, and a subscription session has none.
  */
 export function costOfUsage(usage: TokenUsage, pricing: ModelPricing, model?: string): number {
-  const known = withCostEstimate(usage, { ...pricing, model: model ?? pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd
+  const known = withCostEstimate(usage, { ...pricing, model: model || pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd
   if (known !== undefined) return known
   return pricing.backend === 'claude-cli' ? 0 : upperBoundCostUsd(usage)
 }

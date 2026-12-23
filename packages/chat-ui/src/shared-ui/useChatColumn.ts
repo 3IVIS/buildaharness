@@ -6,6 +6,8 @@ export interface ChatReply {
   text: string
   model?: string
   usage?: string
+  /** The thread the reply belongs to when the job moved the screen elsewhere (a new item was added). */
+  thread?: string
 }
 
 export interface ChatTurn {
@@ -21,6 +23,8 @@ export interface ChatColumnOptions {
   model: string
   suggestions: string[]
   onModel: (model: string) => void
+  /** What the conversation is about, such as the open item's id: each has its own lines. */
+  thread?: string
   /** The chosen mode, when the host keeps it; otherwise the column does, starting at Auto. */
   mode?: ChatModeId
   onMode?: (mode: ChatModeId) => void
@@ -40,7 +44,11 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
   /** A job started by a button rather than a message: the same one-at-a-time, Stop, progress and error lines. */
   act: (job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>) => Promise<void>
 } {
-  const [lines, setLines] = useState<ChatLine[]>([])
+  const [threads, setThreads] = useState<Record<string, ChatLine[]>>({})
+  const thread = o.thread ?? ''
+  const lines = threads[thread] ?? []
+  const current = useRef(thread)
+  current.current = thread
   const [input, setInput] = useState('')
   const [ownMode, setOwnMode] = useState<ChatModeId>('auto')
   const mode = o.mode ?? ownMode
@@ -52,22 +60,27 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
   const [busy, setBusy] = useState(false)
   const running = useRef<AbortController | null>(null)
   const nextId = useRef(1)
-  const add = (line: Omit<ChatLine, 'id'>): void => {
+  const add = (line: Omit<ChatLine, 'id'>, to: string): void => {
     const id = nextId.current++
-    setLines((l) => [...l, { ...line, id }])
+    setThreads((all) => ({ ...all, [to]: [...(all[to] ?? []), { ...line, id }] }))
   }
 
   async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>): Promise<void> {
     if (running.current) return
     const controller = new AbortController()
     running.current = controller
+    // a reply goes where it was asked, also when another item was opened meanwhile
+    const at = current.current
     setBusy(true)
     const show = (label: string, plan: { steps: readonly string[] }): void => setProgress({ kind: 'answer', plan, label, stage: 0, startedAt: Date.now() })
     try {
       const reply = await job({ mode, signal: controller.signal, progress: show })
-      if (reply) add({ from: 'aielia', ...reply })
+      if (reply) {
+        const { thread: moved, ...line } = reply
+        add({ from: 'aielia', ...line }, moved ?? at)
+      }
     } catch (e) {
-      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: e instanceof Error ? e.message : String(e) })
+      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: e instanceof Error ? e.message : String(e) }, at)
     } finally {
       running.current = null
       setBusy(false)
@@ -79,7 +92,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     const message = input.trim()
     if (!message || running.current) return
     setInput('')
-    add({ from: 'you', text: message })
+    add({ from: 'you', text: message }, current.current)
     await act((turn) => o.send(message, turn))
   }
 

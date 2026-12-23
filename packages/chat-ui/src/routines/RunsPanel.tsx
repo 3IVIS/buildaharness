@@ -1,8 +1,8 @@
-import { ROUTINE_STEP_LABELS, stepOutputText, type Routine, type RoutineRun } from '@buildaharness/aielia'
+import { ROUTINE_STEP_LABELS, stepOutputText, usdText, type Routine, type RoutineRun } from '@buildaharness/aielia'
 
 export const runState = (run: RoutineRun): string => `${run.state.replace(/_/g, ' ')}${run.trigger === 'test' ? ' (test)' : ''}`
 export const runWhen = (run: RoutineRun): string => new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-const money = (usd: number | undefined): string => (usd ? ` · $${usd.toFixed(2)}` : '')
+const money = (usd: number | undefined): string => (usd ? ` · ${usdText(usd)}` : '')
 
 /** A routine's past runs, newest first; each opens to its steps. Run outputs can hold page text, so they are shown as text only. */
 export function RunsPanel({ routine, runs, onExplain }: { routine: Routine; runs: RoutineRun[]; /** Sends the run to chat; absent where there is no chat. */ onExplain?: (runId: string) => void }): React.JSX.Element {

@@ -36,8 +36,9 @@ const today = (): string => {
 /** The Routines chat column: messages, the change waiting to be accepted, and undo. Nothing here runs, sends or turns anything on. */
 export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }: Options) {
   const [mode, setMode] = useState<ChatModeId>(() => chatModeOf(window.localStorage.getItem(MODE_KEY) ?? 'auto') ?? 'auto')
-  const [proposal, setProposal] = useState<RoutineProposal | undefined>()
-  const pending = useRef<RoutinePending | undefined>(undefined)
+  const [proposal, setProposal] = useState<{ thread: string; value: RoutineProposal } | undefined>()
+  // each routine has its own conversation, and what it left open stays with it
+  const pending = useRef<{ thread: string; value: RoutinePending } | undefined>(undefined)
   const openId = useRef<string | undefined>(undefined)
   openId.current = routine?.id
 
@@ -59,9 +60,9 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
   }
 
   /** Keeps what a change left waiting or undoable, shows what was stored, and returns the words. */
-  async function take(done: Exclude<RoutineChatTurn, { kind: 'answer' }>, record = false): Promise<ChatReply & { record?: boolean }> {
-    pending.current = done.kind === 'question' ? done.pending : undefined
-    if (done.kind === 'proposed') setProposal(done.proposal)
+  async function take(done: Exclude<RoutineChatTurn, { kind: 'answer' }>, thread: string, record = false): Promise<ChatReply & { record?: boolean }> {
+    pending.current = done.kind === 'question' ? { thread, value: done.pending } : undefined
+    if (done.kind === 'proposed') setProposal({ thread, value: done.proposal })
     if (done.kind === 'applied') {
       onApplied(done.routineId, done.actionId)
       await refresh()
@@ -75,10 +76,10 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
     const routineId = openId.current
     turn.progress('Working on it', { steps: ['Reading your message', 'Writing the reply'] })
     setProposal(undefined)
-    const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: pending.current, port: portFor(routineId), llmClient: chat.llm, model: chat.model, signal: turn.signal })
+    const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: pending.current?.thread === (routineId ?? '') ? pending.current.value : undefined, port: portFor(routineId), llmClient: chat.llm, model: chat.model, signal: turn.signal })
     if (turn.signal.aborted) throw new Error('Stopped.')
     if (done.kind === 'answer') return answer(chat, message, routineId, turn.signal)
-    return { ...(await take(done)), model: chat.model }
+    return { ...(await take(done, routineId ?? '')), model: chat.model }
   }
 
   // read again after a pick, so the box shows the new choice at once
@@ -86,6 +87,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
   const connected = services.chat?.()
   const column = useChatColumn({
     send,
+    thread: routine?.id ?? '',
     mode,
     onMode: (m) => {
       setMode(m)
@@ -104,7 +106,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
   })
 
   // A preview of a change shows only beside the routine it would change.
-  const shown = proposal && (proposal.kind === 'new' || proposal.routineId === routine?.id) ? proposal : undefined
+  const shown = proposal && proposal.thread === (routine?.id ?? '') ? proposal.value : undefined
   const accept = (): void => void column.act(async () => {
     if (!shown) return undefined
     const done = await acceptRoutineProposal(portFor(openId.current), shown)
@@ -113,7 +115,9 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
       await refresh()
       onOpen(shown.routine.id)
     }
-    return done.kind === 'answer' ? undefined : take(done, true)
+    if (done.kind === 'answer') return undefined
+    const reply = await take(done, routine?.id ?? '', true)
+    return shown.kind === 'new' ? { ...reply, thread: shown.routine.id } : reply
   })
   const undo = (routineId: string, actionId: string): void => void column.act(async () => {
     const done = await undoRoutineChange(portFor(routineId), routineId, actionId)

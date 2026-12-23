@@ -91,7 +91,7 @@ export class ClaudeCliClient implements ILLMClient {
 
   async callChatSync(messages: ChatMessage[], options: ChatOptions = {}): Promise<string> {
     const { systemPrompt, prompt } = buildClaudePrompt(messages)
-    const args = buildClaudePlainArgs({ systemPrompt, prompt, model: options.model ?? this.options.model })
+    const args = buildClaudePlainArgs({ systemPrompt, prompt, model: options.model || this.options.model })
     const { reply, usage, model: resolved } = await this.invoke(args, undefined, options.signal)
     if (resolved) this.resolvedModelId = resolved
     if (usage) options.onUsage?.(usage)
@@ -126,7 +126,7 @@ export class ClaudeCliClient implements ILLMClient {
         args: server.args,
         env: { WORKSPACE_ROOT: workspaceRoot, TOOL_GATE_PORT: String(gate.port), ...surface.env({ workspaceRoot, lastUserMessage }) },
       })
-      const args = buildClaudeStreamArgs({ systemPrompt, prompt, mcpConfig, model: options.model ?? this.options.model })
+      const args = buildClaudeStreamArgs({ systemPrompt, prompt, mcpConfig, model: options.model || this.options.model })
       const startedAt = Date.now()
       const { reply, usage, model: resolved } = await this.invoke(args, { onToolStep: options.onToolStep }, options.signal)
       if (resolved) this.resolvedModelId = resolved

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createRoutine, routineChangeBatch, routineOverview, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineOverview, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
+import { createRoutine, routineChangeBatch, routineOverview, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineOverview, type RoutineRun, PRIVACY_URL, usdText } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
@@ -190,7 +190,7 @@ export function RoutinesApp({ services, appSwitch, connection, onDeleted, notice
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: LIST_ICON }}
       status={view && <>
-        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on} on · `)}{view.waiting} waiting for you · runs ${view.todayUsd.toFixed(2)} today</span>
+        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on} on · `)}{view.waiting} waiting for you · runs {usdText(view.todayUsd)} today</span>
         <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />
       </>}
       panel={(tab) => tab === 'routines'
