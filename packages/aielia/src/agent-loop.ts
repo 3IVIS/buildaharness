@@ -682,7 +682,10 @@ export class AgentLoop {
       keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
       // Phase 4c: this call's outcome feeds the same live ControlState checkToolPolicy reads at the next iteration: a short summary only,
       // never the full resultText (which can be large or come from untrusted web content).
-      recordOutcome: controlPlaneState ? ({ call, ok, negative, text }) => recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text })) : undefined,
+      recordOutcome: ({ call, ok, negative, text }) => {
+        this.noteToolAction(call, ok)
+        if (controlPlaneState) recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
+      },
     })
     const { reportStep } = wiring
 
@@ -716,7 +719,10 @@ export class AgentLoop {
         execute: (tool, input) => this.executeToolCall(tool, input, userMessage, onUsage),
         keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
         // A claude-cli turn's failures reach the state checkToolPolicy reads, exactly as the manual dispatch loop's do.
-        recordOutcome: controlPlaneState ? ({ call, ok, negative, text }) => recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text })) : undefined,
+        recordOutcome: ({ call, ok, negative, text }) => {
+        this.noteToolAction(call, ok)
+        if (controlPlaneState) recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
+      },
       }),
       isDeclared: isDeclaredTool,
       // Phase 4/4c: deterministic, harness-state-informed gate, checked before this call
@@ -929,6 +935,16 @@ export class AgentLoop {
    * that the session never read is refused (see unreadExistingFile), so the model cannot replace a file with contents it guessed.
    */
   sessionKnowsFile?: (sessionId: string, workspaceRelativePath: string) => boolean
+  /**
+   * Set by the assistant: a change a tool made without approval (a reminder) goes into the record the reply audit reads. Without it a
+   * true "reminder set" looks invented, and the audit's correction turn sets the same reminder a second time.
+   */
+  onToolAction?: (clause: string) => void
+  private noteToolAction(call: { name: string; input: Record<string, unknown> }, ok: boolean): void {
+    if (!ok || call.name !== 'create_reminder') return
+    const due = typeof call.input.due === 'string' && call.input.due ? `, due ${call.input.due}` : ''
+    this.onToolAction?.(`created a reminder "${String(call.input.text ?? '')}"${due}`)
+  }
   /** See PersonalAssistantOptions.toolAllowList. */
   toolAllowList?: readonly string[]
   private recallTools(): ToolDefinition[] {

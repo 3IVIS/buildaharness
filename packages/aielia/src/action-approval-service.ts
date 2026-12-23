@@ -70,6 +70,10 @@ export class ActionApprovalService {
   readonly appliedActionDetails: string[] = this.ledger.appliedActionDetails
   /** The command and the start/end of the output of each shell command run through an approval (for the reply audit). */
   readonly recentCommandOutputs: { command: string; output: string }[] = this.ledger.recentCommandOutputs
+  /** A change carried out without an approval (a reminder): recorded like the approved ones. */
+  recordAction(clause: string): void {
+    this.ledger.record(clause, clause)
+  }
   networkDenied(sessionId: string): boolean {
     return this.ledger.networkDenied(sessionId)
   }

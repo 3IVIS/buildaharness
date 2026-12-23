@@ -705,6 +705,7 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    this.agentLoop.onToolAction = (clause) => this.actionApproval.recordAction(clause)
     this.loopPause = createLoopPause({
       resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume),
       resumeOptions: (live, handleLoopPause) => ({ onToken: live.onToken, onToolStep: live.onToolStep, handleLoopPause: (result) => handleLoopPause(result) }),

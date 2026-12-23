@@ -2268,6 +2268,33 @@ describe('PersonalAssistant web + reminder tools', () => {
     expect((await reminderStore.list()).map((r) => r.rawText)).toEqual(['call the dentist on Friday'])
   })
 
+  it('a reminder the model set counts as recorded work: no correction turn, no second reminder, no false note (CH-T5)', async () => {
+    const audits: string[][] = []
+    let proposals = 0
+    class AuditedReminderLLM extends ScriptedToolLLMClient {
+      async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions): Promise<LLMStructuredResponse> {
+        const system = String(messages[0]?.content)
+        if (system.includes('You audit one reply')) {
+          const { actions } = JSON.parse(String(messages[1]?.content)) as { actions: string[] }
+          audits.push(actions)
+          return { content: JSON.stringify({ claimsUnrecordedWork: actions.length === 0, promisesWorkNotDone: false, unverifiedOutsideFacts: false }) }
+        }
+        return super.callChatStructured(messages, tools, options)
+      }
+    }
+    const llm = new AuditedReminderLLM(() => (proposals++ % 2 === 0
+      ? { content: '', toolCalls: [{ id: `t${proposals}`, name: 'create_reminder', input: { text: 'call the florist' } }] }
+      : { content: 'Reminder set.' }))
+    const reminderStore = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-audit' }))
+    const assistant = new PersonalAssistant({ llmClient: llm, reminderStore, offerReminderTools: true, replyAudit: true })
+
+    const result = await assistant.turn('Remind me to call the florist', { sessionId: 'ch-t5' })
+
+    expect(await reminderStore.list()).toHaveLength(1)
+    expect(result.auditNotice).toBeUndefined()
+    expect(audits[0]).toEqual(['created a reminder "call the florist"'])
+  })
+
   it('the model can create a reminder via the create_reminder tool once any tool loop is active', async () => {
     const llm = scriptedResponses([
       { content: '', toolCalls: [{ id: 'toolu_1', name: 'create_reminder', input: { text: 'water the plants' } }] },
