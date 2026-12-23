@@ -1,5 +1,7 @@
-import { classifyPlanCall, createLlmClient, createPlanStoreService, PLAN_ACTIVITY_KEY, defaultWriteModels, loadPermissions, savePermissions, suggestedModels, type AssistantConfig, type PlanStoreService, type WritePermissions } from '@buildaharness/aielia'
+import { buildPlanAssistantOptions, classifyPlanCall, createLlmClient, PersonalAssistant, WEB_FEATURES, type AssistantPlatform, type PlanChatPort, createPlanStoreService, PLAN_ACTIVITY_KEY, defaultWriteModels, loadPermissions, savePermissions, suggestedModels, type AssistantConfig, type PlanStoreService, type WritePermissions } from '@buildaharness/aielia'
 import { createActivityLog, createWriteConnection, IndexedDBAdapter, type ActivityLog, type ILLMClient, type MemoryAdapter, type SpendStore, type WriteConnection as ModelConnection } from '@buildaharness/runtime'
+
+import { createWebTools, pageReader } from '../web-context'
 
 /** What the Plan page needs from the outside: the plan store, and the model connection with its spending cap. */
 export interface PlanServices {
@@ -10,6 +12,10 @@ export interface PlanServices {
   /** One record per model job, kept only in this browser or app. */
   activity: ActivityLog
   hostName: 'browser' | 'app'
+  /** The usual assistant over the plan, for a message that is answered and not turned into a change. */
+  assistant(port: PlanChatPort, model: string): Promise<Pick<PersonalAssistant, 'turn'>>
+  /** Reads a page a message points to. Absent: this host cannot. */
+  readPage?: (url: string) => Promise<string>
 }
 
 export interface PlanPlatform {
@@ -17,6 +23,8 @@ export interface PlanPlatform {
   /** Absent when no model is set up yet: the plan can still be edited by hand. */
   llm?: ILLMClient
   hostName: 'browser' | 'app'
+  webTools?: AssistantPlatform['webTools']
+  readPage?: (url: string) => Promise<string>
 }
 
 const noModel = async (): Promise<never> => {
@@ -46,12 +54,15 @@ export async function createPlanServices(config: AssistantConfig, platform: Plan
     loadPermissions: () => loadPermissions(settings),
     savePermissions: (p) => savePermissions(settings, p),
   })
-  return { plans: createPlanStoreService({ memory }), connection, settings, activity: createActivityLog(settings, PLAN_ACTIVITY_KEY), hostName: platform.hostName }
+  const assistant: PlanServices['assistant'] = async (port, model) =>
+    PersonalAssistant.create(buildPlanAssistantOptions({ ...config, model }, { llmClient: connection.llm, memory, webTools: platform.webTools, features: WEB_FEATURES }, port))
+  return { plans: createPlanStoreService({ memory }), connection, settings, activity: createActivityLog(settings, PLAN_ACTIVITY_KEY), hostName: platform.hostName, assistant, readPage: platform.readPage }
 }
 
 export const planMemory = (): MemoryAdapter => new IndexedDBAdapter({ namespace: 'aielia-plan' })
 
 /** A plain browser tab: IndexedDB storage and the visitor's own key, when there is one. */
-export function webPlanServices(config: AssistantConfig, connected: boolean): Promise<PlanServices> {
-  return createPlanServices(config, { memory: planMemory(), llm: connected ? createLlmClient(config, { claudeCli: () => undefined }) : undefined, hostName: 'browser' })
+export async function webPlanServices(config: AssistantConfig, connected: boolean): Promise<PlanServices> {
+  const web = connected && config.enableWeb ? await createWebTools(config, false) : undefined
+  return createPlanServices(config, { webTools: web, readPage: web && pageReader(web), memory: planMemory(), llm: connected ? createLlmClient(config, { claudeCli: () => undefined }) : undefined, hostName: 'browser' })
 }

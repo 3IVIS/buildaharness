@@ -8,6 +8,8 @@ import { ICON_PATHS, Icon, IconButton } from './icons'
 /** A background model call as the chat shows it: its kind (which checklist), the stage it is at, and a finer step inside the stage. */
 export interface WorkProgress {
   kind: WorkKind
+  /** The stages of a job whose app has its own checklists; used instead of the kind's. */
+  plan?: { steps: readonly string[] }
   label: string
   stage: number
   detail?: string
@@ -189,7 +191,7 @@ function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () 
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
-  const plan = workPlan(progress.kind, progress.label)
+  const plan = progress.plan ?? workPlan(progress.kind, progress.label)
   const items = checklistAt(plan, progress.finishing ? plan.steps.length : progress.stage)
   const sentence = progress.finishing ? 'Done.' : progress.stopping ? 'Stopping after this step…' : stageSentence(plan, progress.stage) ?? `${progress.label}…`
   const elapsed = progress.finishing ? undefined : elapsedText(now - progress.startedAt)

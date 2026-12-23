@@ -13,6 +13,8 @@ export interface OutlineProps {
   /** A calendar day; the device's own when left out. */
   today?: string
   selected?: string
+  /** Tasks a waiting proposal would change or remove. */
+  marked?: ReadonlySet<string>
   /** The row the person is on. */
   onSelect?: (id: string) => void
   /** A task to open the way to and put the focus on; a new object asks again. */
@@ -29,7 +31,7 @@ const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set
 type Change = (plan: Workplan) => WorkplanOperation[] | undefined
 
 /** The plan as an outline: titles edited in place, the structure changed by keys, a row menu or dragging. No model is called. */
-export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, onSelect, reveal }: OutlineProps): React.JSX.Element {
+export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal }: OutlineProps): React.JSX.Element {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | undefined>()
   const [said, setSaid] = useState('')
@@ -233,7 +235,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
               return (
                 <li
                   key={task.id}
-                  className={`outline__row outline__row--${status}${selected === task.id ? ' outline__row--selected' : ''}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
+                  className={`outline__row outline__row--${status}${selected === task.id ? ' outline__row--selected' : ''}${marked?.has(task.id) ? ' outline__row--changed' : ''}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
                   style={{ marginLeft: `${depth * 24}px` }}
                   aria-level={depth + 1}
                   aria-current={selected === task.id ? 'true' : undefined}
