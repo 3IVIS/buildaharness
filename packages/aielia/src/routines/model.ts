@@ -3,7 +3,7 @@
 // field is ever filled from a model's run output. An incomplete step (no address yet) is a valid draft: checks.ts says why it cannot be
 // turned on. Pure: no node:* and no DOM imports.
 import { z } from 'zod'
-import { defineFormat } from '@buildaharness/runtime'
+import { allowedTargets, defineFormat } from '@buildaharness/runtime'
 import type { FormatRead, RecurrenceRule } from '@buildaharness/runtime'
 
 export const ROUTINE_VERSION = 1
@@ -90,7 +90,8 @@ export const RoutineSchema = z.object({
 export type Routine = z.infer<typeof RoutineSchema>
 
 export function unattendedRecipients(routine: Routine): string[] {
-  return routine.allowance && routine.allowance.revision === routine.revision ? routine.allowance.recipients : []
+  const { allowance } = routine
+  return allowedTargets(allowance && { targets: allowance.recipients, revision: allowance.revision }, routine.revision)
 }
 
 export const RoutineRunStateSchema = z.enum(['queued', 'running', 'waiting_for_approval', 'done', 'stopped', 'failed', 'skipped', 'missed'])

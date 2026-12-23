@@ -44979,6 +44979,126 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "the run record in the given store; whatever the steps do"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.step_run",
+      "description": "One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "advanceStepRun",
+          "stepRunFlow"
+        ],
+        "types": [
+          "RunStep",
+          "StepRunPlan",
+          "StepRecord",
+          "RunStepState",
+          "WaitingStep",
+          "StepRunOutcome",
+          "StepRunPorts",
+          "AdvanceOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "advanceStepRun",
+          "description": "Starts or carries on a run until it ends or waits; calling again is safe.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {},
+              "runId": {
+                "type": "string"
+              },
+              "ports": {},
+              "options": {}
+            },
+            "required": [
+              "plan",
+              "runId",
+              "ports"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "waiting_for_approval",
+                  "done",
+                  "failed",
+                  "stopped"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "maybeSent": {},
+              "waiting": {},
+              "steps": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "state",
+              "steps"
+            ]
+          },
+          "returns": "StepRunOutcome"
+        },
+        {
+          "export": "stepRunFlow",
+          "description": "The FlowSpec a plan runs as.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {},
+              "approvalSeconds": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "plan"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "A failed, stopped or interrupted run is returned with a reason; maybeSent says an action may have happened.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The yes it asks for covers the revision, targets, parameters and content shown. A crash between processes needs the claim port for a lock. The store holds whole step outputs until the caller deletes them; a deleted run id starts again, so keep ended records.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Step run"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "none",
         "network": [],
         "storage": []
@@ -53362,6 +53482,146 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "UI preferences"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.unattended_allowance",
+      "description": "A standing yes for named targets that holds only at the revision it was given for.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "grantAllowance",
+          "allowedTargets",
+          "allAllowed",
+          "carryAllowance"
+        ],
+        "types": [
+          "Allowance"
+        ]
+      },
+      "operations": [
+        {
+          "export": "grantAllowance",
+          "description": "An allowance for these targets at this revision.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "targets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "revision": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "targets",
+              "revision"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "allowedTargets",
+          "description": "Who may be acted on without asking.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "allowance": {},
+              "revision": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "revision"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "allAllowed",
+          "description": "True when there are targets and every one is named.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "allowance": {},
+              "revision": {
+                "type": "number"
+              },
+              "targets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "revision",
+              "targets"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "carryAllowance",
+          "description": "Moves a holding allowance to the next revision.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "allowance": {},
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Anything not named, or a different revision, is not allowed.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Granting and withdrawing are the person's own actions and the host's to offer; storing it is the host's. Targets are compared exactly.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Unattended allowance"
       }
     },
     {

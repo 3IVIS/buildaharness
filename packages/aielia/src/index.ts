@@ -352,3 +352,5 @@ export { RoutineOperationSchema, routineRules, routineItems, routineFromItems, a
 export type { RoutineOperation, RoutineHeader, RoutineItem, RoutineApplyResult } from './routines/operations.js'
 export { routineProblems } from './routines/checks.js'
 export type { RoutineProblem, RoutineProblemCode } from './routines/checks.js'
+export { routinePlan, routineNodeId, createRoutineRun, advanceRoutineRun } from './routines/compile.js'
+export type { RoutineRunPorts } from './routines/compile.js'

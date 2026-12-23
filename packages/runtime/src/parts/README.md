@@ -1951,6 +1951,14 @@ The app draws, handles the pointer and words the dates.
 
 A time the clock jumps over runs at the next minute that exists; a time that happens twice runs at the first only. A monthly day past the end of a month means its last day. After a change of zone, the new zone's wall clock applies, so a day already run in the old zone can run again. The app words the rule and keeps `since`.
 
+## Step run
+
+`step-run.ts`: one run of an ordered list of registered nodes, on `FlowRuntime` (not a second engine). `advanceStepRun(plan, runId, ports, options)` starts it or carries it on until it ends or waits, and returns the state and clipped per-step records. A step with `onlyIf` runs only when that earlier step answered `{ yes: true }`; a step with `targets` waits for `options.approve`, with the fingerprint of what was shown, unless `ports.allowed` says otherwise when the run reaches it. A change of revision stops the run. Whether a step may run again after a crash is its node's `rerunSafe`; one that acted on targets and was not confirmed is reported `maybeSent` and not repeated. Keep the ended record: the stored run may be deleted, and a deleted run id would start afresh.
+
+## Unattended allowance
+
+`unattended-allowance.ts`: a standing yes beside `approval`, for named targets at one revision. `grantAllowance`, `allowedTargets`, `allAllowed`, `carryAllowance` (a change that did not touch what was allowed). Pure.
+
 ## Step references
 
 `step-refs.ts`: references between the steps of an ordered list. `stepRefProblems(steps, { refs, gives })` returns every reference that is unset, points at a step that does not exist or does not come earlier, or at one that does not give a wanted kind of output. It checks only; running and wording stay with the caller.

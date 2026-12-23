@@ -3,7 +3,7 @@
 // rules in memory. No operation can turn a routine on or allow a send: those are the person's own actions. A step may be incomplete
 // (checks.ts says what is missing); it may not be malformed. Reasons are sent back to a model, so they are plain sentences. Pure.
 import { z } from 'zod'
-import { addTreeItem, applyOperations, moveTreeItem, recurrenceProblem, removeTreeItem } from '@buildaharness/runtime'
+import { addTreeItem, applyOperations, carryAllowance, moveTreeItem, recurrenceProblem, removeTreeItem } from '@buildaharness/runtime'
 import type { BatchDraft, OperationRules } from '@buildaharness/runtime'
 import { ROUTINE_STEP_PARAMS, RoutineLimitsSchema, RoutineScheduleSchema, RoutineStepSchema } from './model.js'
 import type { Routine, RoutineStep } from './model.js'
@@ -138,9 +138,9 @@ export const routineRules: OperationRules<RoutineItem, RoutineOperation> = {
 /** The revision after a change; an allowance that survived the change (steps untouched) carries over to it. */
 export function withNextRevision(before: Routine, after: Routine): Routine {
   const revision = before.revision + 1
-  const held = after.allowance && after.allowance.revision === before.revision
   const { allowance, ...rest } = after
-  return { ...rest, ...(held && { allowance: { ...allowance!, revision } }), revision }
+  const held = carryAllowance(allowance && { targets: allowance.recipients, revision: allowance.revision }, before.revision, revision)
+  return { ...rest, ...(held && { allowance: { recipients: held.targets, revision: held.revision } }), revision }
 }
 
 export type RoutineApplyResult =

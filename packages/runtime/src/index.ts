@@ -699,3 +699,7 @@ export { timelineLayout, timelineDrag, TIMELINE_DAY_WIDTH } from './parts/timeli
 export type { TimelineZoom, TimelineLink, TimelineInput, TimelineBar, TimelineArrow, TimelineTick, TimelineLayout } from './parts/timeline-layout'
 export { stepRefProblems } from './parts/step-refs'
 export type { StepRef, StepRefRules, StepRefCode, StepRefProblem } from './parts/step-refs'
+export { grantAllowance, allowedTargets, allAllowed, carryAllowance } from './parts/unattended-allowance'
+export type { Allowance } from './parts/unattended-allowance'
+export { advanceStepRun, stepRunFlow } from './parts/step-run'
+export type { RunStep, StepRunPlan, StepRecord, RunStepState, WaitingStep, StepRunOutcome, StepRunPorts, AdvanceOptions } from './parts/step-run'

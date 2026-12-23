@@ -235,6 +235,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.startup_checks`](#partsstartup_checks) | code / wiring | The checks a terminal app makes before it starts anything: a configuration problem is turned into one message with advice on where to fix it, and a required terminal that is not there is refused with the way out; the first problem found is returned (configuration first). Also a prompt that opens on first use and is closed once, shared by the first-run questions. |
 | [`parts.steering_notes`](#partssteering_notes) | code / wiring | The notes a run leaves for its proposer: a hint looked up by a strategy's name (with a fallback), and a revision note for a reviewer's verdict only when it is worth a second answer (the top severity always, the middle one only from one lens). The table, the prefix and the sentences are the app's. |
 | [`parts.step_refs`](#partsstep_refs) | code / step | Checks the references between the steps of an ordered list: each must point at an earlier step that gives a wanted kind of output. |
+| [`parts.step_run`](#partsstep_run) | code / step | One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated. |
 | [`parts.store_capture_port`](#partsstore_capture_port) | code / wiring | The capture port backed by a record store: each text's comments and corrections live in its own record, the active text and held changes in the settings; loading gathers every record; saving writes only the texts the message changed, each in its own turn. |
 | [`parts.streaming_json`](#partsstreaming_json) | code / wiring | Reading a JSON object while it is still being written: the text of a string value as far as it has arrived, escapes decoded and an escape cut in half left out, nothing until the value's opening quote is written. Used to show a draft as a model types it. |
 | [`parts.style_profile`](#partsstyle_profile) | code / step | How the owner writes, drawn from a capped sample of their own sent mail, separately for a colleague, a customer and a stranger: one model call describes the sample, fills only empty fields, and the profile is visible, editable and labelled as an observation when given to a model. Mail reaches the model only through the privacy gate. |
@@ -290,6 +291,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.turn_sequencer`](#partsturn_sequencer) | code / wiring | The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn, and puts together the system text of a turn from the app's instructions and short blocks that depend on the moment (a heading with one line per item, a block that follows a state, nothing when a block has nothing to say), and folds a long conversation (the oldest messages into one summary, the latest few kept whole, by the app's own summarizer or by a free preview of each). |
 | [`parts.turn_stages`](#partsturn_stages) | code / wiring | The stage bodies of a chat turn that need only ports. Classify: a plan cancel or a clarifying question is recorded as an ordinary exchange, an approval waits, each way traces its execution mode. Trivial fast path. Draft: a batch list or a flat tool loop, run to completion or handed to the harness as a proposer (not for a trivial turn), or one streamed answer after optional competing explanations; a loop that stopped becomes the result. Tasks: goal thread, decomposition or the active plan, step descriptions, shared answer. Harness: one run and the result for paused, finished, escalated with questions, escalated, or the tool loop stopping for approval (the cleanup runs last). Notes the harness hands back are collected and drained by a proposer; unconsumed steering goes back to the caller's channel. A tool loop that stopped is approved at once under the skip switch or for the running step of a trust-approved plan, never for a batch confirmation. Resume stages for a staged action, clarification and plan approval. Delivery: sources recorded and stripped, a forged action record removed, the reply logged, an audit that may correct it once, next steps, spend and the closing trace. |
 | [`parts.ui_prefs`](#partsui_prefs) | code / helper | Small helpers every screen of an app needs: a remembered on/off preference, an id remembered for the device (made and kept the first time), a fresh id, whether the person has ever chosen how to reach a model (nothing persisted, nothing pinned by a build value), and whole seconds as m:ss. The store is a key-value port that may throw; none of these throw. |
+| [`parts.unattended_allowance`](#partsunattended_allowance) | code / step | A standing yes for named targets that holds only at the revision it was given for. |
 | [`parts.undo_requests`](#partsundo_requests) | code / helper | Reads what an undo asks before anything is undone. `/undo-action` with no id lists the revertible effects, with an id stages a revert of that one through the ordinary approval. Before undoing the last turn, an empty transcript has nothing to undo, and a transcript whose last message is not the assistant's is a turn still waiting for approval. |
 | [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
 | [`parts.user_urls`](#partsuser_urls) | code / helper | The web addresses a person typed themselves, kept so that only these (and the ones a search returned) may be turned into a fetch capability through a signing proxy: the model cannot fetch an address it invented or lifted from untrusted page text. Remembers http and https addresses in a message without the sentence punctuation that trails them; keeps the newest 500. |
@@ -6730,6 +6732,26 @@ Checks the references between the steps of an ordered list: each must point at a
 
 `step-refs.ts`: references between the steps of an ordered list. `stepRefProblems(steps, { refs, gives })` returns every reference that is unset, points at a step that does not exist or does not come earlier, or at one that does not give a wanted kind of output. It checks only; running and wording stay with the caller.
 
+## parts.step_run
+
+One stored run of an ordered list of registered nodes on FlowRuntime: a step may be skipped on an earlier yes/no answer, a step that acts on named targets waits for a yes unless the host allows them, another process carries the run on, and a step interrupted while acting is never repeated.
+
+- **Import:** `@buildaharness/runtime`: `advanceStepRun`, `stepRunFlow`
+- **Types:** `RunStep`, `StepRunPlan`, `StepRecord`, `RunStepState`, `WaitingStep`, `StepRunOutcome`, `StepRunPorts`, `AdvanceOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: the run record in the given store; whatever the steps do
+- **Failure:** never. A failed, stopped or interrupted run is returned with a reason; maybeSent says an action may have happened.
+- **Limits:** The yes it asks for covers the revision, targets, parameters and content shown. A crash between processes needs the claim port for a lock. The store holds whole step outputs until the caller deletes them; a deleted run id starts again, so keep ended records.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `advanceStepRun` | Starts or carries on a run until it ends or waits; calling again is safe. | plan: any, runId: string, ports: any, options?: any | state: "waiting_for_approval" \| "done" \| "failed" \| "stopped", reason?: string, maybeSent?: any, waiting?: any, steps: array |
+| `stepRunFlow` | The FlowSpec a plan runs as. | plan: any, approvalSeconds?: number | none |
+
+### Usage note
+
+`step-run.ts`: one run of an ordered list of registered nodes, on `FlowRuntime` (not a second engine). `advanceStepRun(plan, runId, ports, options)` starts it or carries it on until it ends or waits, and returns the state and clipped per-step records. A step with `onlyIf` runs only when that earlier step answered `{ yes: true }`; a step with `targets` waits for `options.approve`, with the fingerprint of what was shown, unless `ports.allowed` says otherwise when the run reaches it. A change of revision stops the run. Whether a step may run again after a crash is its node's `rerunSafe`; one that acted on targets and was not confirmed is reported `maybeSent` and not repeated. Keep the ended record: the stored run may be deleted, and a deleted run id would start afresh.
+
 ## parts.store_capture_port
 
 The capture port backed by a record store: each text's comments and corrections live in its own record, the active text and held changes in the settings; loading gathers every record; saving writes only the texts the message changed, each in its own turn.
@@ -8060,6 +8082,28 @@ formatElapsed(65)                                        // '1:05'
 - **Outputs:** a boolean, an id, a clock text.
 - **Effects:** reads and writes the key-value store the app gives it.
 - **Failure:** none reaches the caller; a failing store reads as off, or gives a fresh id each time.
+
+## parts.unattended_allowance
+
+A standing yes for named targets that holds only at the revision it was given for.
+
+- **Import:** `@buildaharness/runtime`: `grantAllowance`, `allowedTargets`, `allAllowed`, `carryAllowance`
+- **Types:** `Allowance`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Anything not named, or a different revision, is not allowed.
+- **Limits:** Granting and withdrawing are the person's own actions and the host's to offer; storing it is the host's. Targets are compared exactly.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `grantAllowance` | An allowance for these targets at this revision. | targets: array<string>, revision: number | none |
+| `allowedTargets` | Who may be acted on without asking. | allowance?: any, revision: number | array |
+| `allAllowed` | True when there are targets and every one is named. | allowance?: any, revision: number, targets: array<string> | none |
+| `carryAllowance` | Moves a holding allowance to the next revision. | allowance?: any, from: number, to: number | none |
+
+### Usage note
+
+`unattended-allowance.ts`: a standing yes beside `approval`, for named targets at one revision. `grantAllowance`, `allowedTargets`, `allAllowed`, `carryAllowance` (a change that did not touch what was allowed). Pure.
 
 ## parts.undo_requests
 
