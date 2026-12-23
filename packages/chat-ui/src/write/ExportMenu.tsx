@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { DOCUMENT_FORMATS, type DocumentFormat } from '@buildaharness/runtime'
 
-export type ExportFormat = DocumentFormat | 'backup'
+/** `copy` puts the formatted article on the clipboard instead of making a file. */
+export type ExportFormat = DocumentFormat | 'copy' | 'backup'
 
 const CHOICES: { id: ExportFormat; label: string; hint: string }[] = [
   ...DOCUMENT_FORMATS.map((f) => ({ id: f.id as ExportFormat, label: f.label, hint: 'The article text only' })),
+  { id: 'copy', label: 'Copy formatted', hint: 'The article text with its headings and links, to paste elsewhere' },
   { id: 'backup', label: 'Aielia backup (.json)', hint: 'Everything, to open in Aielia Write again' },
 ]
 

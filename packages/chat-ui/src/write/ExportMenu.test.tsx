@@ -33,3 +33,11 @@ describe('the readiness check inside Export', () => {
     expect(out).toHaveBeenCalledWith('word', true)
   })
 })
+
+it('offers "Copy formatted" next to the file formats (WR-01)', () => {
+  const onExport = vi.fn()
+  render(<ExportMenu disabled={false} onExport={onExport} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copy formatted' }))
+  expect(onExport).toHaveBeenCalledWith('copy', false)
+})
