@@ -180,3 +180,15 @@
   .timeline__name .outline__twist { width: 1.2em; min-width: 1.2em; min-height: 0; padding: 0; flex: none; }
   .timeline__name .timeline__title { min-height: 30px; padding: 0 2px; }
 }
+
+/* Printing: the plan's title, its end date and the view that is open, over as many pages as it takes. */
+@media print {
+  html, body { background: #fff; }
+  .write--shell, .write--shell .write__main, .write--shell .write__pane--text, .plan-frame, .plan-cols, .plan-main { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; padding: 0 !important; container-type: normal; }
+  .write--shell { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .write--shell .write__bar, .write--shell .write__sample, .write--shell .write__status, .write--shell .write__rail, .write--shell .write__panel, .write--shell .write__pane--chat, .write--shell [role='separator'],
+  .plan-switch, .plan-filter, .plan-overdue, .plan-proposal, .plan-dock, .outline__bar, .outline__handle, .outline__menu, .timeline__bar, .timeline__help { display: none !important; }
+  .timeline__scroll { overflow: visible; }
+  .outline__status { appearance: none; }
+  .outline__row, .timeline__name { break-inside: avoid; }
+}

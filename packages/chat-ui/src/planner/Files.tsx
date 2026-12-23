@@ -1,5 +1,6 @@
 import { useRef } from 'react'
-import { exportWorkplanCsv, exportWorkplanJson, exportWorkplanMarkdown, PRIVACY_URL, type Workplan } from '@buildaharness/aielia'
+import { exportWorkplanCsv, exportWorkplanJson, exportWorkplanMarkdown, planCalendarDates, PRIVACY_URL, type Workplan } from '@buildaharness/aielia'
+import { writeCalendar } from '@buildaharness/runtime'
 import { downloadBlob } from '../download-blob'
 import { useDialogs } from '../shared-ui/dialogs'
 import { localDay } from './Outline'
@@ -12,6 +13,8 @@ const FORMATS = [
   { label: 'JSON', ext: 'json', type: 'application/json', write: (p: Workplan) => exportWorkplanJson(p) },
   { label: 'CSV', ext: 'csv', type: 'text/csv', write: (p: Workplan) => exportWorkplanCsv(p, localDay()) },
 ]
+
+const fileName = (plan: Workplan, ext: string): string => `${plan.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'plan'}.${ext}`
 
 export type ImportTarget = 'new' | 'open'
 
@@ -36,14 +39,23 @@ export function PlanFiles({ plan, onImport, onError }: FilesProps): React.JSX.El
     void file.text().then((text) => onImport(text, format, target.current), () => onError('That file could not be read.'))
   }
 
+  /** Milestones, due dates and the deadline as all-day events. */
+  function calendar(of: Workplan): void {
+    const dates = planCalendarDates(of, localDay())
+    if (dates.length === 0) return onError('There is nothing to put in a calendar yet. Give the plan a project start and a deadline, or a task a due date.')
+    downloadBlob(new Blob([writeCalendar(dates, { product: 'Aielia Plan', at: new Date().toISOString() })], { type: 'text/calendar' }), fileName(of, 'ics'))
+  }
+
   return (
     <details className="plan-files">
       <summary className="write__link">Import and export</summary>
       <button type="button" className="write__link" onClick={() => pick('new')}>Import as a new plan</button>
       {plan && <button type="button" className="write__link" onClick={() => pick('open')}>Import into this plan</button>}
       {plan && FORMATS.map((f) => (
-        <button key={f.ext} type="button" className="write__link" onClick={() => downloadBlob(new Blob([f.write(plan)], { type: f.type }), `${plan.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'plan'}.${f.ext}`)}>Export {f.label}</button>
+        <button key={f.ext} type="button" className="write__link" onClick={() => downloadBlob(new Blob([f.write(plan)], { type: f.type }), fileName(plan, f.ext))}>Export {f.label}</button>
       ))}
+      {plan && <button type="button" className="write__link" onClick={() => calendar(plan)}>Export calendar (.ics)</button>}
+      {plan && <button type="button" className="write__link" onClick={() => window.print()}>Print or save as PDF</button>}
       <input ref={input} type="file" accept=".md,.markdown,.txt,.json" hidden aria-label="Plan file" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) read(file) }} />
     </details>
   )

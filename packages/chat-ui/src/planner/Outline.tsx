@@ -35,6 +35,9 @@ export const localDay = (): string => {
 }
 /** A day in words; the year only when it is not the current one. */
 export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: day.slice(0, 4) === localDay().slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' })
+/** A run of days in words, with the year said once when both ends share it. */
+export const dayRange = (from: string, to: string): string =>
+  `${from.slice(0, 4) === to.slice(0, 4) ? new Date(`${from}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : shortDay(from)} – ${shortDay(to)}`
 const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set(tasks.map((t) => t.id)), (n) => `t${n}`)
 
 const HELP = 'Enter adds a task. Tab and Shift-Tab change the level (Escape first to Tab away). Alt with the up or down arrow moves a task. Ctrl or ⌘ with a period opens or closes it, with Z undoes.'
@@ -326,7 +329,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                       {Object.entries(STATUS_WORDS).map(([value, word]) => <option key={value} value={value}>{word}</option>)}
                     </select>
                   )}
-                  <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? `${shortDay(computed.start)} – ${shortDay(computed.finish)}` : `day ${computed.startDay}–${computed.finishDay}`}</span>
+                  <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? dayRange(computed.start, computed.finish) : `day ${computed.startDay}–${computed.finishDay}`}</span>
                   <span className="outline__marks">
                     {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed"><span className="outline__word">overdue </span>{computed.overdueBy}d</span>}
                     {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{computed.lateBy}d late</span>}
