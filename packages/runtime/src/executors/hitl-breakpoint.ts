@@ -5,8 +5,9 @@ import type { ExecutorOutput } from './index'
 import { resolveTemplate } from '../template'
 import { FlowExecutionError, HITLTimeoutError } from '../errors'
 import { untilStopped } from '../until-stopped'
+import { FlowPausedError } from '../checkpoint'
 
-function _validateResumePayload(payload: unknown, schema: object, nodeId: string): void {
+export function validateResumePayload(payload: unknown, schema: object, nodeId: string): void {
   const s = schema as Record<string, unknown>
   if (s.required && Array.isArray(s.required)) {
     if (typeof payload !== 'object' || payload === null) {
@@ -41,12 +42,26 @@ export async function hitlBreakpointExecutor(node: Node, state: FlowState, conte
   const resolvedPrompt = node.prompt ? resolveTemplate(node.prompt, state) : ''
   const resumeSchema = (node.resume_schema ?? {}) as object
 
+  const answer = context.run?.frame.answer
+  if (answer || context.breakpoints === 'suspend') {
+    if (context.run) delete context.run.frame.answer
+    if (!answer) {
+      context.eventBus.emit({ type: 'flow:paused', nodeId: path, prompt: resolvedPrompt, resumeSchema })
+      throw new FlowPausedError([{ path, prompt: resolvedPrompt, resumeSchema }])
+    }
+    validateResumePayload(answer.payload, resumeSchema, path)
+    const update: Record<string, unknown> = {}
+    if (node.output_key && answer.payload !== null && answer.payload !== undefined) update[node.output_key] = answer.payload
+    context.eventBus.emit({ type: 'node:complete', nodeId: node.id, nodeType: node.type, durationMs: Date.now() - start })
+    return { stateUpdate: update }
+  }
+
   let resolveWithPayload!: (payload: unknown) => void
   const resumePromise = new Promise<unknown>((resolve) => { resolveWithPayload = resolve })
 
   // Store validator+resolver — validation happens before resolution (so invalid payload doesn't resolve)
   context.hitlResolvers.set(path, (payload: unknown) => {
-    _validateResumePayload(payload, resumeSchema, path)
+    validateResumePayload(payload, resumeSchema, path)
     resolveWithPayload(payload)
   })
 

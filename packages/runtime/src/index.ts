@@ -56,8 +56,8 @@ export { InMemoryReminderStore } from './reminders/reminder-store'
 export type { ReminderStore, ReminderRecord } from './reminders/reminder-store'
 export { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, withRequestTimeout, isRequestTimeout } from './request-timeout'
 // Durable runs
-export { loadFlowRun, deleteFlowRun, pendingNodes, FlowResumeError, FlowInterruptedError } from './checkpoint'
-export type { FlowCheckpointing, FlowRunRecord, FlowRunStatus, InterruptedDecision, InterruptedNode, NodePhase } from './checkpoint'
+export { loadFlowRun, deleteFlowRun, pendingNodes, FlowResumeError, FlowInterruptedError, FlowPausedError } from './checkpoint'
+export type { FlowCheckpointing, FlowRunRecord, FlowRunStatus, InterruptedDecision, InterruptedNode, NodePhase, PausedBreakpoint } from './checkpoint'
 // Policy
 export type { PolicyDecision, ToolPolicy, ToolRequest } from './policy'
 // Running work under control: map over a list
