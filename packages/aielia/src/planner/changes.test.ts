@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHAT_MODES, InMemoryAdapter, type ChatModeId, type ILLMClient } from '@buildaharness/runtime'
 import { acceptPlanProposal, proposeMoveToToday } from './changes.js'
-import { acceptPlanProposal } from './changes.js'
 import { planContextSource, runPlanChatTurn, type PlanChatPort } from './chat.js'
 import { createPlanStoreService } from './plan-service.js'
 
