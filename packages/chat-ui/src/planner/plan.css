@@ -1,5 +1,6 @@
-/* The Plan page's own pieces; the frame and its narrow layouts are write.css, through AppShell. */
-.plan-main { padding: 24px max(20px, calc((100% - 70rem) / 2)); overflow-y: auto; }
+/* The Plan page's own pieces; the frame and its narrow layouts are write.css, through AppShell. The frame gives every button, box and
+   list the defaults of a form control; the small pieces below say where they want none (min-height, padding). */
+.plan-main { flex: 1; min-height: 0; padding: 24px max(20px, calc((100% - 70rem) / 2)); overflow-y: auto; }
 .plan-empty { text-align: center; margin-top: 12dvh; }
 .plan-title { margin: 0 0 8px; }
 .plan-primary { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--accent-solid); color: #fff; cursor: pointer; }
@@ -17,15 +18,15 @@
 .outline__row--drop-after { box-shadow: 0 3px 0 var(--accent-solid); }
 .outline__row--drop-inside { outline: 2px solid var(--accent-solid); }
 .outline__handle { cursor: grab; opacity: 0.5; }
-.outline__twist { width: 1.5em; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.outline__twist { width: 1.5em; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .outline__number { min-width: 2em; opacity: 0.6; font-variant-numeric: tabular-nums; }
 .outline__title, .outline__days { border: 0; background: transparent; color: inherit; font: inherit; border-radius: 4px; }
 .outline__title { flex: 1; min-width: 10rem; }
-.outline__days { width: 3ch; text-align: right; }
+.outline__days { box-sizing: content-box; width: 4ch; padding: 4px 2px; text-align: right; }
 .outline__meta, .outline__chip, .outline__mark { font-size: 0.85rem; white-space: nowrap; }
 .outline__chip, .outline__mark { padding: 0 6px; border: 1px solid currentColor; border-radius: 999px; opacity: 0.8; }
 .outline__mark--late { color: #c0392b; opacity: 1; font-weight: 600; }
-.outline__status { font: inherit; font-size: 0.85rem; background: transparent; color: inherit; border: 0; }
+.outline__status { font: inherit; font-size: 0.85rem; background: transparent; color: inherit; border: 0; padding: 4px; }
 .outline__menu { position: relative; }
 .outline__menu summary { list-style: none; cursor: pointer; padding: 0 6px; }
 .outline__menu div { position: absolute; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; padding: 4px; background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; }
@@ -61,7 +62,7 @@
 .timeline__names { list-style: none; margin: 0; padding: 24px 0 0; width: min(18rem, 40%); flex: none; }
 .timeline__name { display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; }
 .timeline__name--selected { background: color-mix(in srgb, var(--accent-solid) 15%, transparent); }
-.timeline__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.timeline__title { flex: 1; min-width: 0; min-height: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .timeline__scroll { flex: 1; min-width: 0; overflow-x: auto; }
 .timeline__axis { position: relative; height: 24px; overflow: hidden; font-size: 0.7rem; opacity: 0.7; }
 .timeline__axis span { position: absolute; white-space: nowrap; padding-left: 2px; }
@@ -72,7 +73,7 @@
 .timeline__arrow--proposed { stroke-dasharray: 4 3; }
 .timeline__today { stroke: var(--accent-solid); stroke-width: 2; }
 .timeline__deadline { stroke: #c0392b; stroke-width: 2; stroke-dasharray: 6 3; }
-.timeline__item { position: absolute; box-sizing: border-box; height: 16px; padding: 0; border: 2px solid transparent; border-radius: 4px; background: color-mix(in srgb, var(--accent-solid) 55%, transparent); cursor: pointer; touch-action: none; }
+.timeline__item { position: absolute; box-sizing: border-box; height: 16px; min-height: 0; padding: 0; border: 2px solid transparent; border-radius: 4px; background: color-mix(in srgb, var(--accent-solid) 55%, transparent); cursor: pointer; touch-action: none; }
 .timeline__item--movable { cursor: grab; }
 .timeline__item--summary { height: 8px; border-radius: 0; background: color-mix(in srgb, currentColor 60%, transparent); }
 .timeline__item--milestone { width: 14px; height: 14px; transform: rotate(45deg); border-radius: 2px; }
@@ -108,7 +109,7 @@
 .graph__box--rough { border-style: dashed; }
 .graph__box--done { opacity: 0.6; }
 .graph__box--selected { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
-.graph__toggle, .graph__name { position: relative; z-index: 2; font: inherit; font-size: 0.82rem; background: none; border: 0; color: inherit; padding: 2px; cursor: pointer; }
+.graph__toggle, .graph__name { position: relative; z-index: 2; min-height: 0; font: inherit; font-size: 0.82rem; background: none; border: 0; color: inherit; padding: 2px; cursor: pointer; }
 .graph__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; touch-action: none; }
 .graph__link ul { list-style: none; padding: 0; }
 .graph__link li { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
@@ -127,5 +128,9 @@
   .outline__title { min-width: 6rem; }
   .outline__twist, .outline__menu summary { min-width: 32px; min-height: 32px; }
   .plan-switch__one, .plan-toolbar button { min-height: 40px; }
-  .timeline__names { width: 35%; }
+  /* Room for the names: no outline numbers here, and a narrow opener (the rows are 30px, so no large target fits). */
+  .timeline__names { width: 42%; }
+  .timeline__name { gap: 2px; }
+  .timeline__names .outline__number { display: none; }
+  .timeline__names .outline__twist { width: 1.2em; min-width: 0; min-height: 0; }
 }

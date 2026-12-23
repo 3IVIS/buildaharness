@@ -108,7 +108,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
 
   return (
     <DialogProvider>
-      <div className="write">
+      <div className="write write--shell">
         {p.notice}
         <header className="write__bar">
           <h1 className="write__title">

@@ -22,14 +22,15 @@
 .write__spend > summary::-webkit-details-marker { display: none; }
 .write__spendpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; min-width: 240px; max-width: 90vw; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
 .write__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.write button, .write select, .write input, .write textarea, .write__import { font: inherit; color: var(--text); border-radius: 6px; padding: 6px 10px; }
-.write button, .write__import { background: var(--tint-2); border: 1px solid var(--border); }
+/* The element defaults. On a screen made of AppShell (.write--shell) they carry no class weight, so that screen's own classes always win. Write and Email keep the weight they had. */
+.write:where(:not(.write--shell)) button, :where(.write--shell) button, .write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea, .write__import { font: inherit; color: var(--text); border-radius: 6px; padding: 6px 10px; }
+.write:where(:not(.write--shell)) button, :where(.write--shell) button, .write__import { background: var(--tint-2); border: 1px solid var(--border); }
 /* Text boxes blend into the page: no grey fill, only a soft outline that sharpens when the box is in use. */
-.write select, .write input, .write textarea { background: transparent; border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
-.write select:focus, .write input:focus, .write textarea:focus { outline: none; border-color: var(--accent); }
-.write input::placeholder, .write textarea::placeholder { color: var(--muted); opacity: 0.8; }
-.write button { cursor: pointer; min-height: 40px; }
-.write button:disabled { opacity: 0.5; cursor: default; }
+.write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea { background: transparent; border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.write:where(:not(.write--shell)) select:focus, :where(.write--shell) select:focus, .write:where(:not(.write--shell)) input:focus, :where(.write--shell) input:focus, .write:where(:not(.write--shell)) textarea:focus, :where(.write--shell) textarea:focus { outline: none; border-color: var(--accent); }
+.write:where(:not(.write--shell)) input::placeholder, :where(.write--shell) input::placeholder, .write:where(:not(.write--shell)) textarea::placeholder, :where(.write--shell) textarea::placeholder { color: var(--muted); opacity: 0.8; }
+.write:where(:not(.write--shell)) button, :where(.write--shell) button { cursor: pointer; min-height: 40px; }
+.write:where(:not(.write--shell)) button:disabled, :where(.write--shell) button:disabled { opacity: 0.5; cursor: default; }
 .write__import { position: relative; cursor: pointer; min-height: 40px; display: inline-flex; align-items: center; }
 .write__import input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .write__notice { margin: 0; padding: 8px 16px; background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); }
@@ -200,6 +201,7 @@
 .write__compose { display: grid; gap: 8px; }
 /* The same line the chat shows under its composer. */
 .write__disclaimer a { color: var(--accent); }
+.write--shell .write__panel a { color: var(--accent); }
 .write__disclaimer { margin: 8px 0 0; font-size: 11px; line-height: 1.4; color: var(--muted); text-align: center; }
 .write .proxy-notice { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .write .proxy-notice a { color: var(--accent); }
@@ -240,6 +242,8 @@
   .write__empty { grid-column: 2; padding: 14px; }
   .write__pane--chat { display: flex; flex-direction: column; grid-column: 3; min-height: 0; padding: 14px; border-left: 1px solid var(--border); }
     .write__pane--chat .write__chat { flex: 1; overflow: auto; min-height: 0; }
+  /* AppShell marks the shown pane: keep it a column, or `.write__pane.is-shown` makes it a block that grows past the window and cannot be scrolled. */
+  .write--shell .write__pane--text.is-shown, .write--shell .write__pane--chat.is-shown { display: flex; }
 }
 
 /* Desktop: the open panel takes its own column beside the text. */
@@ -476,7 +480,7 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Finish: one corner radius for controls, softer chat bubbles, calmer headings and status bar. */
-.write button, .write select, .write input, .write textarea, .write__import { border-radius: 8px; }
+.write:where(:not(.write--shell)) button, :where(.write--shell) button, .write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea, .write__import { border-radius: 8px; }
 .write__line { border-radius: 12px; padding: 9px 13px; line-height: 1.55; }
 .write__panehead, .write__panel h2, .write__pane--chat h2 { font-size: 1.05rem; font-weight: 650; letter-spacing: -0.005em; }
 .write__status { font-size: 0.85rem; background: transparent; }
@@ -569,7 +573,7 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write__setupcard .write__muted a { font-weight: 600; }
 
 /* One size for form controls everywhere in Write: the same height and text size for a select, a text box and the like, so neighbours line up. */
-.write select, .write input:not([type='checkbox']):not([type='radio']):not([type='file']) { font-size: 0.9rem; min-height: 36px; box-sizing: border-box; }
+.write:where(:not(.write--shell)) select, .write:where(:not(.write--shell)) input:not([type='checkbox']):not([type='radio']):not([type='file']), :where(.write--shell) select, :where(.write--shell) input:where(:not([type='checkbox']):not([type='radio']):not([type='file'])) { font-size: 0.9rem; min-height: 36px; box-sizing: border-box; }
 .write__bar .write__title, .write--setup .write__title { margin: 0 8px 0 0; }
 .write .write__primary { white-space: nowrap; }
 .write .write__title, .write .write__title .app-switcher__button { line-height: normal; }

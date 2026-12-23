@@ -1,5 +1,5 @@
 import { buildPlanAssistantOptions, classifyPlanCall, createLlmClient, PersonalAssistant, WEB_FEATURES, type AssistantPlatform, type PlanChatPort, createPlanStoreService, PLAN_ACTIVITY_KEY, defaultWriteModels, loadPermissions, savePermissions, suggestedModels, type AssistantConfig, type PlanStoreService, type WritePermissions } from '@buildaharness/aielia'
-import { createActivityLog, createWriteConnection, IndexedDBAdapter, type ActivityLog, type ILLMClient, type MemoryAdapter, type SpendStore, type WriteConnection as ModelConnection } from '@buildaharness/runtime'
+import { createActivityLog, createRefusingClient, createWriteConnection, NO_KEY_MESSAGE, IndexedDBAdapter, type ActivityLog, type ILLMClient, type MemoryAdapter, type SpendStore, type WriteConnection as ModelConnection } from '@buildaharness/runtime'
 
 import { createWebTools, pageReader } from '../web-context'
 
@@ -29,10 +29,6 @@ export interface PlanPlatform {
   readPage?: (url: string) => Promise<string>
 }
 
-const noModel = async (): Promise<never> => {
-  throw new Error('No model is connected. Add a key in Settings.')
-}
-const NO_MODEL: ILLMClient = { callChat: noModel, callChatStructured: noModel, callChatStream: noModel } as unknown as ILLMClient
 
 export async function createPlanServices(config: AssistantConfig, platform: PlanPlatform): Promise<PlanServices> {
   const { memory } = platform
@@ -46,7 +42,7 @@ export async function createPlanServices(config: AssistantConfig, platform: Plan
   const backend = config.llmBackend
   const connection = await createWriteConnection({
     store: settings,
-    llm: platform.llm ?? NO_MODEL,
+    llm: platform.llm ?? createRefusingClient(NO_KEY_MESSAGE),
     backend,
     defaults: defaultWriteModels(backend, config.model),
     suggestions: suggestedModels(backend),
