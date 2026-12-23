@@ -1916,6 +1916,10 @@ Editing a tree of items (`work_tree`) as an outline, with no screen (`outline-ed
 
 A tree of items in and out of text files (`tree-exchange.ts`). `readMarkdownList(text, { header, item, text })` reads a nested Markdown list: an optional `# heading` and `key: value` lines above it, items (with an optional `[ ]` box), and `key: value` lines indented under each item; any other indented line is kept under the `text` key. A line it cannot place is refused with its line number (`unreadable_line`, `bad_indent`), never skipped. `writeMarkdownList` writes what reads back (line breaks and backslashes in titles and values are escaped). `treeFromDepths` turns the depths into `work_tree` parents and orders, `freshIds` maps imported ids to ids nothing else uses, `writeCsv` writes RFC 4180 and puts an apostrophe before a text a spreadsheet would run as a formula, and `readJsonText` gives the line where a text stops being JSON. The keys, columns and words are the app's. It does not use `markdown_outline`, which is about headings and the section text under them.
 
+## Calendar file
+
+`writeCalendar(dates, { product, at })` (`ics.ts`) writes dates as an iCalendar (.ics) file of all-day events (RFC 5545): text escaped, lines folded at 75 bytes, and the id of each date kept as its `UID`, so a second import can update instead of doubling. An entry without a real date is left out. No times, time zones, repeats or alarms, and nothing is read back.
+
 ## Schedule
 
 `scheduleTree(items, links, scope, options)` (`schedule.ts`) works a timeline out from a tree of tasks (`work_tree`), its dependencies (`link_graph`) and a working calendar. It is computed each time, never stored. `options.task(item)` reads `duration` (working days, 0 is a milestone), `notBefore`, `due`, `actualStart`, `actualFinish`, `finished` and `dropped`; `options.lag(link)` gives the working days to wait (negative overlaps). Dates are `YYYY-MM-DD` strings with no time zone, and `today` is a parameter.
