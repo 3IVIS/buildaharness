@@ -45,6 +45,41 @@ export function bulletLines(items: readonly string[]): string | undefined {
   return items.length > 0 ? items.map((t) => `- ${t}`).join('\n') : undefined
 }
 
+/** Typed text as one line of at most `max` characters, so it cannot pass for another line or a heading of what a model reads. */
+export function clipLine(text: string, max: number): string {
+  const flat = text.split(/\s+/).filter(Boolean).join(' ')
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+}
+
+export interface TextBudget {
+  /** Keeps room for text that must still get in, for example the ids of items that may never be left out. */
+  hold(chars: number): void
+  /** Counts text that is shown whatever the budget says. */
+  spend(chars: number): void
+  /**
+   * Takes a line when it fits beside what is held, and says whether it did. `release` is what was held for this very item and is
+   * given back when it gets in. `heading` must fit with it but is not counted here: `spend` it once for the section.
+   */
+  take(text: string, options?: { release?: number; heading?: string }): boolean
+}
+
+/** A character budget for text built in order of importance; every text costs its length and one line break. */
+export function createTextBudget(budgetChars: number): TextBudget {
+  let used = 0
+  let held = 0
+  return {
+    hold: (chars) => void (held += chars),
+    spend: (chars) => void (used += chars),
+    take(text, { release = 0, heading } = {}) {
+      const probe = heading === undefined ? text : `${heading}\n${text}`
+      if (used + probe.length + 1 + held - release > budgetChars) return false
+      used += text.length + 1
+      held -= release
+      return true
+    },
+  }
+}
+
 export interface OutlineRules<T> {
   /** One line for an item. Line breaks in it are removed. */
   label(item: T): string

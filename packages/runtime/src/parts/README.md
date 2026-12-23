@@ -175,6 +175,8 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
 
+`undoLatestWhole(log)` undoes the newest action only if every item of it can be restored. `redoRecorded(log, record)` makes an undone action again, as a new one with the same label, only if every item is still as that action found it. Both answer `done`, `nothing`, `changed` or `failed`. The order of redos, and dropping them after a new change, are the caller's.
+
 ## Operation batch
 
 `createOperationBatch({ log, read, rules })` applies several typed operations to a collection **all or none**. `log` is a change log
@@ -1166,7 +1168,7 @@ What a page shows inside a text, as pieces of it. `sentenceMarks(markdown, items
 
 ## Turn context
 
-`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. `renderOutline(items, { label, children, budgetChars, moreNote? })` writes records as an indented outline wrapped as outside content, taking whole top levels first and counting what did not fit. A `TurnContextSource` is an app's own context for a turn (`captureContextSource` makes one from a capture port); `joinContextSources` joins several. The notes say what the text is and that it is data, not instructions.
+`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. `renderOutline(items, { label, children, budgetChars, moreNote? })` writes records as an indented outline wrapped as outside content, taking whole top levels first and counting what did not fit. A `TurnContextSource` is an app's own context for a turn (`captureContextSource` makes one from a capture port); `joinContextSources` joins several. `clipLine(text, max)` flattens typed text to one line, and `createTextBudget(budgetChars)` builds text in order of importance: `hold` keeps room for what must get in, `take(line, { release, heading })` accepts a line only when it fits beside that. The notes say what the text is and that it is data, not instructions.
 
 ## Undo requests
 

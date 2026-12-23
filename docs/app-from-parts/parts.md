@@ -1106,8 +1106,8 @@ One turn of chat-held state: what a message adds (comments, decisions, correctio
 
 Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since.
 
-- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `fileLogStore`, `chatUndoCodec`, `undoKind`, `canonicalJson`
-- **Types:** `Subject`, `ChangeEntry`, `LogRecord`, `ChangeLogStore`, `ChangeLog`, `ChangePreview`, `ChangeResult`, `UndoPreview`, `UndoOutcome`, `UndoRefusal`, `FileLogOptions`, `ChatUndoCodecOptions`
+- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `fileLogStore`, `chatUndoCodec`, `undoKind`, `canonicalJson`, `undoLatestWhole`, `redoRecorded`
+- **Types:** `WholeStepResult`, `Subject`, `ChangeEntry`, `LogRecord`, `ChangeLogStore`, `ChangeLog`, `ChangePreview`, `ChangeResult`, `UndoPreview`, `UndoOutcome`, `UndoRefusal`, `FileLogOptions`, `ChatUndoCodecOptions`
 - **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the subject; the log, which holds their prior content
 - **Ports it needs:** `subject` (Subject, required): What an item is; parts.file_changes has one for text files.; `store` (ChangeLogStore, required): Keeps the log.; `adapter` (MemoryAdapter, optional): For adapterLogStore.; `fs` (FsBackend, optional): For fileLogStore.
 - **Failure:** reports. Refusals and conflicts are results. Nothing is written if the change cannot be logged. record throws if it cannot store. Statuses: `partial`, `nothing`, `needs_confirmation`, `over_ceiling`, `failed`, `changed_since`, `not_found`, `already_undone`, `in_progress`, `unsettled`.
@@ -1124,6 +1124,8 @@ Makes a change, logs it first, and undoes it. Undo never overwrites an item that
 | `createChangeLog` | Restore. | actionId: string | restored?: array<string>, conflicts?: array<object>, refused?: "not_found" \| "already_undone" \| "in_progress" \| "unsettled" |
 | `createChangeLog` | Records, newest first. |  | array |
 | `createChangeLog` | The newest record that can be undone. |  | actionId?: string, kind?: string, label?: string, at?: string, status?: string, entries?: array<object>, notUndoable?: array<object> |
+| `undoLatestWhole` | Undo the newest action, all of it or none. |  | none |
+| `redoRecorded` | Make an undone action again, only when its items are as it found them. |  | none |
 | `canonicalJson` | Sorted-key JSON, so equal values give equal text, for example to compare two states of an item. Throws on a value JSON would change. | value: any |  |
 | `adapterLogStore` | The log over a memory adapter. | prefix: string, retain: number | ChangeLogStore |
 | `fileLogStore` | The log as one JSON file per record, newest kept; encode and decode give it another shape. | dir: string, retain: number | ChangeLogStore |
@@ -1150,6 +1152,8 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **As an approved action:** `undoKind(log)`, payload `{actionId}`.
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
+
+`undoLatestWhole(log)` undoes the newest action only if every item of it can be restored. `redoRecorded(log, record)` makes an undone action again, as a new one with the same label, only if every item is still as that action found it. Both answer `done`, `nothing`, `changed` or `failed`. The order of redos, and dropping them after a new change, are the caller's.
 
 ## parts.chat_action_tools
 
@@ -2439,6 +2443,8 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **As an approved action:** `undoKind(log)`, payload `{actionId}`.
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
+
+`undoLatestWhole(log)` undoes the newest action only if every item of it can be restored. `redoRecorded(log, record)` makes an undone action again, as a new one with the same label, only if every item is still as that action found it. Both answer `done`, `nothing`, `changed` or `failed`. The order of redos, and dropping them after a new change, are the caller's.
 
 ## parts.file_consent_store
 
@@ -7580,8 +7586,8 @@ A tree of items in and out of text files (`tree-exchange.ts`). `readMarkdownList
 
 Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines. Records are written as an indented outline within a budget, top levels first, marked as outside content. An app's context sources for a turn are joined into one.
 
-- **Import:** `@buildaharness/runtime`: `contextBlock`, `clipWithNote`, `bulletLines`, `renderOutline`, `joinContextSources`
-- **Types:** `OutlineRules`, `TurnContextSource`, `TurnContextRequest`
+- **Import:** `@buildaharness/runtime`: `contextBlock`, `clipWithNote`, `bulletLines`, `renderOutline`, `joinContextSources`, `clipLine`, `createTextBudget`
+- **Types:** `OutlineRules`, `TextBudget`, `TurnContextSource`, `TurnContextRequest`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Pure.
 - **Limits:** Which blocks a turn has and what the notes say are the app's.
@@ -7593,11 +7599,13 @@ Blocks of context added to the system prompt of one turn: a note that says what 
 | `clipWithNote` | A text cut to a length with a line that says the rest is not shown. | text: string, max: number, note?: string | string |
 | `bulletLines` | A list as bullet lines, or nothing when empty. | items: array<string> | string |
 | `renderOutline` | Records as an indented outline within a budget, wrapped as outside content, with a line that counts what did not fit. | items: array | string |
+| `clipLine` | Typed text as one line of at most a length. | text: string, max: number | string |
+| `createTextBudget` | A character budget for text taken in order of importance, with room held for what must get in. | budgetChars: number | none |
 | `joinContextSources` | Several context sources as one; a failing one adds nothing. |  | none |
 
 ### Usage note
 
-`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. `renderOutline(items, { label, children, budgetChars, moreNote? })` writes records as an indented outline wrapped as outside content, taking whole top levels first and counting what did not fit. A `TurnContextSource` is an app's own context for a turn (`captureContextSource` makes one from a capture port); `joinContextSources` joins several. The notes say what the text is and that it is data, not instructions.
+`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. `renderOutline(items, { label, children, budgetChars, moreNote? })` writes records as an indented outline wrapped as outside content, taking whole top levels first and counting what did not fit. A `TurnContextSource` is an app's own context for a turn (`captureContextSource` makes one from a capture port); `joinContextSources` joins several. `clipLine(text, max)` flattens typed text to one line, and `createTextBudget(budgetChars)` builds text in order of importance: `hold` keeps room for what must get in, `take(line, { release, heading })` accepts a line only when it fits beside that. The notes say what the text is and that it is data, not instructions.
 
 ## parts.turn_delivery
 

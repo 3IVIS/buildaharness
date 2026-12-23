@@ -2,8 +2,8 @@
 // in the shared change log (so it is one undo step), and waits for the earlier writes to the same plan. The revision only goes up, also
 // through undo, so operations written against an older revision stay refused. Named `PlanStore…` because `PlanService` is the chat
 // assistant's own. Pure: no node:* and no DOM imports.
-import { adapterLogStore, addSnapshot, canonicalJson, createChangeLog, createOperationBatch, frozenCopy, nextNumberedId, restoreVersion, writeInTurn } from '@buildaharness/runtime'
-import type { ChangeLog, MemoryAdapter, OperationBatch, RetentionRule, UndoOutcome } from '@buildaharness/runtime'
+import { adapterLogStore, addSnapshot, canonicalJson, createChangeLog, createOperationBatch, redoRecorded, undoLatestWhole, frozenCopy, nextNumberedId, restoreVersion, writeInTurn } from '@buildaharness/runtime'
+import type { ChangeLog, LogRecord, MemoryAdapter, OperationBatch, RetentionRule } from '@buildaharness/runtime'
 import { appendWorkplan, importWorkplan } from './exchange.js'
 import { createWorkplan, readWorkplan } from './model.js'
 import type { WorkplanImportResult } from './exchange.js'
@@ -136,17 +136,13 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
 
   /** Call inside `inTurn`. */
   async function undoLatest(planId: string): Promise<PlanStepResult> {
-    const { log } = logFor(planId)
-    const last = await log.latestUndoable()
-    if (!last) return { ok: false, reason: 'There is nothing to undo.' }
-    // All or nothing: the log alone would restore the items it can and leave the rest.
-    const check = await log.previewUndo(last.actionId)
-    if (check.refused || check.conflicts.length > 0) return { ok: false, reason: 'The plan changed since; this cannot be undone.' }
-    const outcome: UndoOutcome = await log.undo(last.actionId)
-    if (outcome.conflicts.length > 0 || outcome.refused) return { ok: false, reason: 'The change could not be undone.' }
+    const step = await undoLatestWhole(logFor(planId).log)
+    if (step.status === 'nothing') return { ok: false, reason: 'There is nothing to undo.' }
+    if (step.status === 'changed') return { ok: false, reason: 'The plan changed since; this cannot be undone.' }
+    if (step.status === 'failed') return { ok: false, reason: 'The change could not be undone.' }
     const bundle = await load(planId)
-    await store.save(planId, { ...bundle, redo: [...bundle.redo, last.actionId] })
-    return { ok: true, plan: bundle.plan, label: last.label }
+    await store.save(planId, { ...bundle, redo: [...bundle.redo, step.record.actionId] })
+    return { ok: true, plan: bundle.plan, label: step.record.label }
   }
 
   return {
@@ -278,20 +274,14 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
       return inTurn(planId, async () => {
         const bundle = await load(planId)
         const actionId = bundle.redo.at(-1)
-        const record = actionId === undefined ? undefined : await logFor(planId).records.get(actionId)
-        if (!record) return { ok: false, reason: 'There is nothing to redo.' }
-        const items = new Map(workplanItems(bundle.plan).map((i) => [i.id, i.state]))
-        const entries = record.entries as { id: string; before: WorkplanItem | null; after: WorkplanItem | null }[]
-        if (entries.some((e) => canonicalJson(items.get(e.id) ?? null) !== canonicalJson(e.before))) return { ok: false, reason: 'The plan changed since; this cannot be redone.' }
-        for (const e of entries) {
-          if (e.after === null) items.delete(e.id)
-          else items.set(e.id, e.after)
-        }
-        const after = workplanFromItems([...items].map(([id, state]) => ({ id, state })), bundle.plan.revision)
-        const done = await write(planId, bundle.plan, after, record.label)
-        if (!done.ok) return { ok: false, reason: done.reasons[0]?.reason ?? 'The change could not be redone.' }
-        await store.save(planId, { ...(await load(planId)), redo: bundle.redo.slice(0, -1) })
-        return { ok: true, plan: done.plan, label: record.label }
+        const { log, records } = logFor(planId)
+        const step = await redoRecorded(log, actionId === undefined ? undefined : ((await records.get(actionId)) as LogRecord<WorkplanItem> | undefined))
+        if (step.status === 'nothing') return { ok: false, reason: 'There is nothing to redo.' }
+        if (step.status === 'changed') return { ok: false, reason: 'The plan changed since; this cannot be redone.' }
+        if (step.status === 'failed') return { ok: false, reason: step.reason ?? 'The change could not be redone.' }
+        const after = await load(planId)
+        await store.save(planId, { ...after, redo: bundle.redo.slice(0, -1) })
+        return { ok: true, plan: after.plan, label: step.record.label }
       })
     },
 

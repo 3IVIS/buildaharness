@@ -6018,9 +6018,12 @@
           "fileLogStore",
           "chatUndoCodec",
           "undoKind",
-          "canonicalJson"
+          "canonicalJson",
+          "undoLatestWhole",
+          "redoRecorded"
         ],
         "types": [
+          "WholeStepResult",
           "Subject",
           "ChangeEntry",
           "LogRecord",
@@ -6530,6 +6533,48 @@
             }
           },
           "returns": "LogRecord"
+        },
+        {
+          "export": "undoLatestWhole",
+          "description": "Undo the newest action, all of it or none.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "log",
+              "description": "The log.",
+              "required": true,
+              "type": "ChangeLog"
+            }
+          ],
+          "output": {},
+          "returns": "WholeStepResult"
+        },
+        {
+          "export": "redoRecorded",
+          "description": "Make an undone action again, only when its items are as it found them.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "log",
+              "description": "The log.",
+              "required": true,
+              "type": "ChangeLog"
+            },
+            {
+              "name": "record",
+              "description": "The record to make again.",
+              "required": true,
+              "type": "LogRecord"
+            }
+          ],
+          "output": {},
+          "returns": "WholeStepResult"
         },
         {
           "export": "canonicalJson",
@@ -50567,10 +50612,13 @@
           "clipWithNote",
           "bulletLines",
           "renderOutline",
-          "joinContextSources"
+          "joinContextSources",
+          "clipLine",
+          "createTextBudget"
         ],
         "types": [
           "OutlineRules",
+          "TextBudget",
           "TurnContextSource",
           "TurnContextRequest"
         ]
@@ -50672,6 +50720,47 @@
           "output": {
             "type": "string"
           }
+        },
+        {
+          "export": "clipLine",
+          "description": "Typed text as one line of at most a length.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "max"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createTextBudget",
+          "description": "A character budget for text taken in order of importance, with room held for what must get in.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "budgetChars": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "budgetChars"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "TextBudget"
         },
         {
           "export": "joinContextSources",

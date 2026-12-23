@@ -3,7 +3,7 @@
 // the ids the operations take. Everything a person or a file typed sits in one untrusted block; only counts and omissions stand outside it.
 // The budget is in characters. The selected and flagged tasks are never left out: when their lines do not fit, their ids are listed.
 // Pure: no node:* and no DOM imports.
-import { flattenTree, leafDependencies, wrapUntrusted } from '@buildaharness/runtime'
+import { createTextBudget, flattenTree, leafDependencies, clipLine, wrapUntrusted } from '@buildaharness/runtime'
 import { WORKPLAN_DEPENDENCY } from './model.js'
 import type { Workplan, WorkplanTask } from './model.js'
 import { workplanView } from './operations.js'
@@ -33,12 +33,6 @@ const SELECTED_TITLE_CHARS = 200
 const TEXT_CHARS = 600
 /** Held back for the lines that say what was left out, and the wrapper. */
 const NOTES_CHARS = 600
-
-/** One line, so typed text cannot pass for another task or a heading. */
-function line(text: string, max: number): string {
-  const flat = text.split(/\s+/).filter(Boolean).join(' ')
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
-}
 
 export function renderPlanContext(plan: Workplan, options: PlanContextOptions): PlanContext {
   const budget = Math.max(options.budgetChars ?? PLAN_CONTEXT_BUDGET_CHARS, PLAN_CONTEXT_MIN_CHARS)
@@ -89,65 +83,59 @@ export function renderPlanContext(plan: Workplan, options: PlanContextOptions): 
     else if (s) parts.push(`day ${s.startDay}..${s.finishDay}`)
     if (s && s.slack <= 0) parts.push('critical')
     parts.push(...(flags.get(t.id) ?? []))
-    const title = line(t.title, t === selected ? SELECTED_TITLE_CHARS : TITLE_CHARS)
+    const title = clipLine(t.title, t === selected ? SELECTED_TITLE_CHARS : TITLE_CHARS)
     return `${'  '.repeat(Math.min(depth, 8))}${view.numbers[t.id]} [${t.id}] ${title} (${parts.join('; ')})${t === selected ? ' <- selected' : ''}`
   }
 
   const detailBlock = (t: WorkplanTask): string => {
     const s = schedule?.tasks[t.id]
     const rows: (string | false | undefined)[] = [
-      `[${t.id}] ${line(t.title, SELECTED_TITLE_CHARS)}`,
-      t.notes.trim() !== '' && `  notes: ${line(t.notes, TEXT_CHARS)}`,
-      t.doneWhen.trim() !== '' && `  done when: ${line(t.doneWhen, TEXT_CHARS)}`,
-      t.owner !== undefined && `  owner: ${line(t.owner, TITLE_CHARS)}`,
-      t.status === 'blocked' && t.blockedReason !== undefined && `  blocked: ${line(t.blockedReason, TEXT_CHARS)}`,
+      `[${t.id}] ${clipLine(t.title, SELECTED_TITLE_CHARS)}`,
+      t.notes.trim() !== '' && `  notes: ${clipLine(t.notes, TEXT_CHARS)}`,
+      t.doneWhen.trim() !== '' && `  done when: ${clipLine(t.doneWhen, TEXT_CHARS)}`,
+      t.owner !== undefined && `  owner: ${clipLine(t.owner, TITLE_CHARS)}`,
+      t.status === 'blocked' && t.blockedReason !== undefined && `  blocked: ${clipLine(t.blockedReason, TEXT_CHARS)}`,
       (t.notBefore !== undefined || t.due !== undefined) && `  ${[t.notBefore && `not before ${t.notBefore}`, t.due && `due ${t.due}`].filter(Boolean).join(', ')}`,
       (t.actualStart !== undefined || t.actualFinish !== undefined) && `  ${[t.actualStart && `started ${t.actualStart}`, t.actualFinish && `finished ${t.actualFinish}`].filter(Boolean).join(', ')}`,
       s !== undefined && `  slack: ${s.slack}d`,
-      ...(before.get(t.id) ?? []).map((l) => `  depends on ${l.from.id} (link ${l.id}${l.lag ? `, lag ${l.lag}` : ''})${l.reason ? `: ${line(l.reason, TITLE_CHARS * 2)}` : ''}`),
+      ...(before.get(t.id) ?? []).map((l) => `  depends on ${l.from.id} (link ${l.id}${l.lag ? `, lag ${l.lag}` : ''})${l.reason ? `: ${clipLine(l.reason, TITLE_CHARS * 2)}` : ''}`),
       after.has(t.id) && `  blocks: ${after.get(t.id)!.join(', ')}`,
     ]
     return rows.filter(Boolean).join('\n')
   }
 
   const head = [
-    `title: ${line(plan.title, SELECTED_TITLE_CHARS)}`,
-    plan.goal.trim() !== '' && `goal: ${line(plan.goal, TEXT_CHARS)}`,
-    plan.doneMeans.trim() !== '' && `done means: ${line(plan.doneMeans, TEXT_CHARS)}`,
+    `title: ${clipLine(plan.title, SELECTED_TITLE_CHARS)}`,
+    plan.goal.trim() !== '' && `goal: ${clipLine(plan.goal, TEXT_CHARS)}`,
+    plan.doneMeans.trim() !== '' && `done means: ${clipLine(plan.doneMeans, TEXT_CHARS)}`,
     `today: ${options.today}; project start: ${plan.projectStart ?? 'not set'}; deadline: ${plan.deadline ?? 'none'}`,
-    `working days (0 = Sunday): ${plan.calendar.workingDays.join(',')}${plan.calendar.holidays.length > 0 ? `; holidays: ${line(plan.calendar.holidays.join(', '), TEXT_CHARS / 2)}` : ''}`,
+    `working days (0 = Sunday): ${plan.calendar.workingDays.join(',')}${plan.calendar.holidays.length > 0 ? `; holidays: ${clipLine(plan.calendar.holidays.join(', '), TEXT_CHARS / 2)}` : ''}`,
     schedule
-      ? `computed: ${schedule.finish ? `ends ${schedule.finish}` : `${schedule.finishDay} working days`}${schedule.lateBy !== undefined ? `; ${schedule.lateBy}d past the deadline` : ''}; ready now: ${line(view.ready.join(', ') || 'none', TEXT_CHARS / 2)}`
+      ? `computed: ${schedule.finish ? `ends ${schedule.finish}` : `${schedule.finishDay} working days`}${schedule.lateBy !== undefined ? `; ${schedule.lateBy}d past the deadline` : ''}; ready now: ${clipLine(view.ready.join(', ') || 'none', TEXT_CHARS / 2)}`
       : 'computed: no schedule',
     `tasks: ${plan.tasks.length}`,
   ].filter(Boolean) as string[]
 
-  const size = (text: string) => text.length + 1
+  const room = createTextBudget(budget)
   const lines = new Map<string, string>()
   const details = new Map<string, string>()
   const required = order.filter(({ item }) => item === selected || flags.has(item.id))
   // Every required task costs at least its id until it has a line of its own.
-  let pending = required.reduce((n, { item }) => n + item.id.length + 2, 0)
-  let used = head.reduce((n, l) => n + size(l), 0) + NOTES_CHARS
-  const fits = (text: string, freed = 0) => used + size(text) + pending - freed <= budget
+  room.hold(required.reduce((n, { item }) => n + item.id.length + 2, 0))
+  room.spend(head.reduce((n, l) => n + l.length + 1, 0) + NOTES_CHARS)
 
   const depthOf = new Map(order.map(({ item, depth }) => [item.id, depth]))
   const addLine = (t: WorkplanTask) => {
     if (lines.has(t.id)) return
     const text = outlineLine(t, depthOf.get(t.id)!)
-    const freed = t === selected || flags.has(t.id) ? t.id.length + 2 : 0
-    if (!fits(text, freed)) return
-    lines.set(t.id, text)
-    used += size(text)
-    pending -= freed
+    const release = t === selected || flags.has(t.id) ? t.id.length + 2 : 0
+    if (room.take(text, { release })) lines.set(t.id, text)
   }
   // A detail only for a task that has its line, so it can be placed in the outline.
   const addDetail = (t: WorkplanTask) => {
     if (details.has(t.id) || !lines.has(t.id)) return
     const text = detailBlock(t)
-    if (!fits(text)) return
-    details.set(t.id, text)
-    used += size(text)
+    if (room.take(text)) details.set(t.id, text)
   }
 
   if (selected) {
@@ -162,27 +150,21 @@ export function renderPlanContext(plan: Workplan, options: PlanContextOptions): 
   for (const name of ['constraints', 'decisions', 'assumptions', 'questions'] as const) {
     const kept: string[] = []
     for (const entry of [...plan.record[name]].reverse()) {
-      const text = `- [${entry.id}] ${line(entry.text, TEXT_CHARS / 2)}`
-      if (!fits(`${name}:\n${text}`)) recordOmitted += 1
-      else {
-        kept.unshift(text)
-        used += size(text)
-      }
+      const text = `- [${entry.id}] ${clipLine(entry.text, TEXT_CHARS / 2)}`
+      if (room.take(text, { heading: `${name}:` })) kept.unshift(text)
+      else recordOmitted += 1
     }
     if (kept.length > 0) {
       record.push(`${name}:`, ...kept)
-      used += name.length + 2
+      room.spend(name.length + 2)
     }
   }
   const issues: string[] = []
   let issuesOmitted = 0
   for (const issue of openIssues) {
-    const text = `- [${issue.id}] (${issue.taskIds.join(', ') || 'the plan'}) ${line(issue.text, TEXT_CHARS / 2)}`
-    if (!fits(text)) issuesOmitted += 1
-    else {
-      issues.push(text)
-      used += size(text)
-    }
+    const text = `- [${issue.id}] (${issue.taskIds.join(', ') || 'the plan'}) ${clipLine(issue.text, TEXT_CHARS / 2)}`
+    if (room.take(text)) issues.push(text)
+    else issuesOmitted += 1
   }
 
   const near = order.filter(({ item }) => neighbours.has(item.id)).map(({ item }) => item)
