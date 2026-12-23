@@ -30,8 +30,8 @@ tauri-plugin-window-state = "2"
 # Routines in the background (Routines, phase D2): system notifications and start at login. Both Apache-2.0 OR MIT, from the
 # Tauri project's plugins workspace (newest seen: notification 2.8.1, autostart 2.7.0).
 # The tray icon is tauri's own "tray-icon" feature (crate tray-icon, MIT OR Apache-2.0).
-tauri-plugin-notification = "2"
-tauri-plugin-autostart = "2"
+tauri-plugin-notification = "~2.3"
+tauri-plugin-autostart = "~2.5"
 
 # Mail sign-in and reads (phase R4). All MIT or Apache-2.0. reqwest 0.12: blocking client for mail,
 # async for http_bridge.rs; rustls, no system OpenSSL; http2, charset and the macOS system proxy as the HTTP plugin used
