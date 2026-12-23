@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { chatModeBox, chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import type { ChatLine, ChatPaneProps, WorkProgress } from './ChatPane'
 
@@ -53,7 +53,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
 } {
   const [threads, setThreads] = useState<Record<string, ChatLine[]>>({})
   const thread = o.thread ?? ''
-  const lines = threads[thread] ?? []
+  const lines = useMemo(() => threads[thread] ?? [], [threads, thread])
   const current = useRef(thread)
   current.current = thread
   const [input, setInput] = useState('')
@@ -94,7 +94,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
   }, [])
   useEffect(() => {
     if (read && lines.length > 0 && thread === keptThread.current) kept.current?.save(lines.slice(-KEPT_LINES))
-  }, [read, lines])
+  }, [read, lines, thread])
 
   async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string): Promise<void> {
     if (running.current) return
