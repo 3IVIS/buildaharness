@@ -76,6 +76,8 @@ jobs:
           VITE_APP_URL_WRITE: /write/
           # Email lives on its own subdomain; /email/ is a small redirect page on myaielia.com (the switcher takes same-site paths only).
           VITE_APP_URL_EMAIL: /email/
+          # Plan is offered only once its page is published (deploy-plan.yml) and this repository variable is set.
+          VITE_APP_URL_PLAN: ${{ vars.PLAN_APP_URL }}
           # The three web values above are defaults, not pins: a visitor can point /chat at a proxy of their own (a self-hosted one,
           # or the local Claude bridge) from Settings. Without this the proxy address and web backend are read-only on this build.
           VITE_ASSISTANT_DEFAULTS_ONLY: 'proxyUrl,enableWeb,webBackend'

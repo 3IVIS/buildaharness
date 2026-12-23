@@ -28,7 +28,7 @@ if (!existsSync(MAP)) {
 
 const AIELIA = 'packages/aielia/src/'
 const CHAT_UI = 'packages/chat-ui/src/'
-const appOf = (p) => (p.startsWith(AIELIA + 'email/') || p.startsWith(CHAT_UI + 'email/') ? 'Email' : p.startsWith(AIELIA + 'writer/') || p.startsWith(CHAT_UI + 'write/') ? 'Write' : 'Chat')
+const appOf = (p) => (p.startsWith(AIELIA + 'email/') || p.startsWith(CHAT_UI + 'email/') ? 'Email' : p.startsWith(AIELIA + 'writer/') || p.startsWith(CHAT_UI + 'write/') ? 'Write' : p.startsWith(AIELIA + 'planner/') || p.startsWith(CHAT_UI + 'planner/') ? 'Plan' : 'Chat')
 
 function walk(dir, out = []) {
   for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
@@ -124,7 +124,7 @@ if (problems.length) {
   process.exit(1)
 }
 
-const apps = ['Chat', 'Write', 'Email']
+const apps = ['Chat', 'Write', 'Email', 'Plan']
 const sumL = (rs, f) => rs.reduce((a, r) => a + f(r), 0)
 const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : '0%')
 const out = []

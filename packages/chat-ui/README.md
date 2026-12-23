@@ -270,22 +270,18 @@ npm run build:email --workspace=packages/chat-ui   # output: dist-email/
 
 ## Aielia Plan (in development)
 
-A further page: a plan of tasks with Aielia beside it. It has its own entry (`plan/index.html`) and build config (`vite.plan.config.ts`); the source is in `src/planner/`. It keeps its own connection, spending cap and IndexedDB storage, and starts from a copy of the chat page's connection when there is one. So far it has the frame: the plan list, the plan's title and settings. The task views and the plan chat are not built, and no deploy workflow publishes it.
+A further screen: a plan of tasks with Aielia beside it. It has its own entry (`plan/index.html`) and build config (`vite.plan.config.ts`); the sources are in `src/planner/`, and what is not rendering lives in `@buildaharness/aielia` and `@buildaharness/runtime`.
 
 ```bash
 npm run dev:plan --workspace=packages/chat-ui     # http://localhost:3013
 npm run build:plan --workspace=packages/chat-ui   # output: dist-plan/
 ```
 
-## Switching between Chat, Write and Email
-
-The page title has a small drop-down after "Aielia" (`src/components/AppSwitcher.tsx`) that lists Aielia Chat, Write and Email where there is a place to switch to.
-
-- **Desktop app:** switches the screen inside the app (`appSwitchHandler` in `src/app-switch.ts`). It is disabled while a turn or a Write command is running.
-- **Hosted web pages:** goes to the other page. The build says where it is: the chat build sets `VITE_APP_URL_WRITE=/write/` and the Write build sets `VITE_APP_URL_CHAT=/chat/` (set in `deploy-chat-ui.yml` and `deploy-write.yml`). Only a path on the same site is accepted. Write saves its draft before leaving. The two pages share the model connection through `src/shared-settings.ts`.
-- **Any other build** (dev, self-hosted): the variables are unset, there is no other page to go to, and the title is plain text.
-
-On myaielia.com, `/chat` is this chat build and `/write` the Write build; `/try` is a page in the myaielia repo that lets a visitor choose between them.
+- **What it does:** a tree of tasks with dependencies, seen as an outline, a timeline or a dependency graph; working-day dates, ready tasks and the critical path; versions, undo, and import and export (Markdown, JSON, CSV). By chat, Aielia drafts, changes and reviews the plan; larger changes are previewed before they are applied.
+- **Own key and storage:** its own connection and spending cap, started from a copy of the chat page's connection when there is one. Plans are kept in IndexedDB (`aielia-plan`). With no key and no plans it opens a sample plan; editing by hand needs no key.
+- **Screens:** on a phone one pane shows at a time and the graph is read-only. The desktop app offers Plan in its drop-down.
+- **Deploy:** `.github/workflows/deploy-plan.yml` publishes to `myaielia.com/plan`. It runs only when started by hand. The other pages list Plan only once the repository variables `PLAN_APP_URL` (`/plan/`) and, for Email, `PLAN_APP_FULL_URL` (`https://myaielia.com/plan/`) are set.
+- **Browser spec:** `e2e/planner.spec.ts` runs the real page over scripted model calls (no key).
 
 ## Plan graph (optional)
 

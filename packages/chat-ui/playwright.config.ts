@@ -50,5 +50,14 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
     },
+    // The real Plan page over scripted model calls (e2e/planner.spec.ts).
+    {
+      command: 'npx vite --config vite.plan-scripted.config.ts',
+      url: 'http://127.0.0.1:4175',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
   ],
 })
