@@ -57,7 +57,17 @@ export const WorkplanLinkSchema = z.object({
 
 const recordEntry = z.object({ id, text: z.string(), at: z.string().optional() })
 
-export const WorkplanIssueSchema = z.object({ id, text: z.string(), taskIds: z.array(id), dismissed: z.boolean().optional() })
+/** An issue of the judged review (6.4) also has its `kind`, what else it is `about`, a severity and the operations that would fix it. */
+export const WorkplanIssueSchema = z.object({
+  id,
+  text: z.string(),
+  taskIds: z.array(id),
+  dismissed: z.boolean().optional(),
+  kind: z.string().optional(),
+  about: z.string().optional(),
+  severity: z.string().optional(),
+  ops: z.array(z.unknown()).optional(),
+})
 
 export const WorkplanSchema = z
   .object({

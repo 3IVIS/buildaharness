@@ -338,6 +338,8 @@ export { changePlanByMessage, acceptPlanProposal, describePlanChange } from './p
 export type { PlanChangePort, PlanChangeOutcome, PlanProposal } from './planner/changes.js'
 export { draftPlanByMessage, PLAN_DRAFT_QUESTION_LIMIT } from './planner/drafting.js'
 export type { PlanDraftPending, PlanDraftOutcome } from './planner/drafting.js'
+export { reviewPlan, fixPlanIssue, PLAN_REVIEW_KINDS } from './planner/review.js'
+export type { PlanReviewOutcome, PlanReviewKind } from './planner/review.js'
 export { readPlanIntent, PLAN_INTENTS } from './planner/intent.js'
 export type { PlanIntent, PlanIntentReading, PlanIntentInput } from './planner/intent.js'
 export { renderPlanContext, PLAN_CONTEXT_BUDGET_CHARS, PLAN_CONTEXT_MIN_CHARS } from './planner/context.js'

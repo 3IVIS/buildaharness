@@ -35,6 +35,8 @@ export const WorkplanOperationSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('update_link'), id, lag: LagSchema.optional(), reason: clearable(z.string()) }).strict(),
   z.object({ op: z.literal('remove_link'), id }).strict(),
   z.object({ op: z.literal('set_calendar'), workingDays: z.array(z.number().int().min(0).max(6)).min(1).optional(), holidays: z.array(DaySchema).optional(), projectStart: clearable(DaySchema), deadline: clearable(DaySchema) }).strict(),
+  // Never asked of a model: added to a review's fix, so that the change and closing its issue are one undo step.
+  z.object({ op: z.literal('close_issue'), id }).strict(),
   z.object({ op: z.literal('update_plan'), title: z.string().optional(), goal: z.string().optional(), doneMeans: z.string().optional() }).strict(),
 ])
 export type WorkplanOperation = z.infer<typeof WorkplanOperationSchema>
@@ -172,6 +174,11 @@ export function workplanRules(by: WorkplanAuthor): OperationRules<WorkplanItem, 
             else if (value !== undefined) next[key] = value
           }
           return draft.set('plan', next)
+        }
+        case 'close_issue': {
+          const header = draft.get('plan') as WorkplanHeader
+          if (!header.issues.some((i) => i.id === op.id)) return `there is no issue ${op.id}`
+          return draft.set('plan', { ...header, issues: header.issues.filter((i) => i.id !== op.id) })
         }
         case 'update_plan': {
           const { op: _op, ...fields } = op

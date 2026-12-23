@@ -234,6 +234,6 @@ export function appendWorkplan(target: Workplan, source: Workplan): Workplan {
     ],
     links: [...target.links, ...source.links.map((l) => ({ ...l, id: links.get(l.id)!, from: { ...l.from, id: tasks.get(l.from.id)! }, to: { ...l.to, id: tasks.get(l.to.id)! } }))],
     record,
-    issues: [...target.issues, ...source.issues.map((i) => ({ ...i, id: issues.get(i.id)!, taskIds: i.taskIds.map((t) => tasks.get(t) ?? t) }))],
+    issues: [...target.issues, ...source.issues.map(({ ops: _ops, about: _about, ...i }) => ({ ...i, id: issues.get(i.id)!, taskIds: i.taskIds.map((t) => tasks.get(t) ?? t) }))],
   }
 }

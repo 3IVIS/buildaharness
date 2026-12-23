@@ -217,6 +217,11 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
       )
     },
 
+    /** What a review found, as one undo step. `merge` gets the plan as it is now, so what was dismissed meanwhile stays dismissed. */
+    setIssues(planId: string, merge: (plan: Workplan) => Workplan['issues'], label: string): Promise<PlanChangeResult> {
+      return inTurn(planId, () => change(planId, label, (plan) => ({ ok: true, plan: { ...plan, issues: merge(plan) } })))
+    },
+
     /** Written by hand: the declared operations have no kind that adds to a list. */
     addRecordEntry(planId: string, list: PlanRecordList, text: string): Promise<PlanChangeResult> {
       return inTurn(planId, () => change(planId, `add to ${list}`, (plan) => writeRecord(plan, [{ list, text }])))
