@@ -2,23 +2,57 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Routine, RoutineRun } from '@buildaharness/aielia'
 import type { WaitingStep } from '@buildaharness/runtime'
 import { mailStepPreview } from '@buildaharness/runtime/mail'
+import { plainReason } from './reasons'
 import type { RoutinesServices } from './routines-services'
-import { runWhen } from './RunsPanel'
+import { MAYBE_SENT, runWhen } from './RunsPanel'
+
+/** Why the last Approve, Edit or Discard of a run did not do what was asked. */
+export interface WaitingNote {
+  name: string
+  text: string
+}
 
 interface Props {
   services: RoutinesServices
   waiting: { run: RoutineRun; routine: Routine }[]
+  /** Kept above this panel, so that a run that stopped waiting by failing still says why. */
+  notes: Record<string, WaitingNote>
+  onNote: (runId: string, note: WaitingNote | undefined) => void
   /** Runs a change and reloads the screen. */
-  act: (task: () => Promise<void>) => void
+  act: (task: () => Promise<void>) => Promise<void>
 }
 
 /** What waits for a yes, each as the exact email that would be sent. */
-export function WaitingPanel({ services, waiting, act }: Props): React.JSX.Element {
-  if (!waiting.length) return <p className="write__muted">Nothing is waiting for you.</p>
+export function WaitingPanel({ services, waiting, notes, onNote, act }: Props): React.JSX.Element {
+  const root = useRef<HTMLDivElement>(null)
+  // the button just pressed is often gone afterwards: the keyboard goes to what was said, the next one, or the empty line
+  const [settled, setSettled] = useState<{ runId: string }>()
+  useEffect(() => {
+    const box = root.current
+    if (!settled || !box || (document.activeElement !== document.body && !box.contains(document.activeElement))) return
+    const own = box.querySelector(`[data-run="${CSS.escape(settled.runId)}"]`)
+    const to = own ? own.querySelector<HTMLElement>('[role="alert"]') : box.querySelector<HTMLElement>('li, p')
+    to?.focus()
+  }, [settled])
+
+  const gone = Object.entries(notes).filter(([id]) => !waiting.some((w) => w.run.id === id))
   return (
-    <ul className="write__rows" aria-label="Waiting">
-      {waiting.map(({ run, routine }) => <WaitingItem key={run.id} services={services} run={run} name={routine.name || 'Untitled routine'} act={act} />)}
-    </ul>
+    <div ref={root}>
+      {!waiting.length && !gone.length ? <p className="write__muted" tabIndex={-1}>Nothing is waiting for you.</p> : (
+        <ul className="write__rows" aria-label="Waiting">
+          {gone.map(([id, note]) => (
+            <li key={id} data-run={id} className="routine-waiting" tabIndex={-1}>
+              <strong>{note.name}</strong>
+              <p role="alert" tabIndex={-1}>{note.text}</p>
+              <button type="button" className="write__link" onClick={() => { onNote(id, undefined); setSettled({ runId: id }) }}>Dismiss</button>
+            </li>
+          ))}
+          {waiting.map(({ run, routine }) => (
+            <WaitingItem key={run.id} services={services} run={run} routine={routine} note={notes[run.id]} onNote={onNote} act={act} onDone={() => setSettled({ runId: run.id })} />
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -27,7 +61,16 @@ const draftFields = (content: Record<string, unknown>): { subject: string; body:
   return { subject: typeof draft.subject === 'string' ? draft.subject : '', body: typeof draft.body === 'string' ? draft.body : '' }
 }
 
-function WaitingItem({ services, run, name, act }: { services: RoutinesServices; run: RoutineRun; name: string; act: Props['act'] }): React.JSX.Element {
+interface ItemProps extends Pick<Props, 'services' | 'onNote' | 'act'> {
+  run: RoutineRun
+  routine: Routine
+  note?: WaitingNote
+  /** Approve or Discard was carried out, or refused, and the screen was read again. */
+  onDone: () => void
+}
+
+function WaitingItem({ services, run, routine, note, onNote, act, onDone }: ItemProps): React.JSX.Element {
+  const name = routine.name || 'Untitled routine'
   const [shown, setShown] = useState<WaitingStep | undefined>()
   const [draft, setDraft] = useState<{ subject: string; body: string } | undefined>()
   // leaving the editor gives the keyboard back to the button that opened it
@@ -42,25 +85,39 @@ function WaitingItem({ services, run, name, act }: { services: RoutinesServices;
   const load = useCallback(async () => setShown(await services.runner().waiting(run.id)), [services, run])
   useEffect(() => { load().catch(() => setShown(undefined)) }, [load])
 
-  const approve = (w: WaitingStep): void => act(async () => {
+  /** A refusal or failure is said here, on the item, not behind this panel. */
+  const attempt = (prefix: string, task: () => Promise<void>): Promise<void> => act(async () => {
+    onNote(run.id, undefined)
+    try {
+      await task()
+    } catch (e) {
+      onNote(run.id, { name, text: `${prefix}: ${e instanceof Error ? e.message : String(e)}` })
+    }
+  })
+  const approve = (w: WaitingStep): void => void attempt('Not sent', async () => {
     const answer = await services.runner().approve(run.id, { stepId: w.stepId, fingerprint: w.fingerprint })
     if (!answer.ok) throw new Error(answer.reason)
-    if (answer.run.state === 'failed') throw new Error(answer.run.reason ?? 'it failed')
-  })
-  const save = (w: WaitingStep, next: { subject: string; body: string }): void => act(async () => {
+    if (answer.run.state !== 'failed') return
+    const why = plainReason(routine, answer.run, answer.run.reason ?? 'it failed')
+    // after a send that may have gone out, "Not sent" would be a claim nobody can make
+    if (answer.run.maybeSent) onNote(run.id, { name, text: `${MAYBE_SENT} ${why}` })
+    else throw new Error(why)
+  }).then(onDone)
+  const save = (w: WaitingStep, next: { subject: string; body: string }): void => void attempt('Not saved', async () => {
     const answer = await services.runner().editDraft(run.id, { stepId: w.stepId, fingerprint: w.fingerprint }, next)
     if (!answer.ok) throw new Error(answer.reason)
     await load()
     leave()
   })
-  const discard = (): void => act(async () => {
+  const discard = (): void => void attempt('Not discarded', async () => {
     const answer = await services.runner().discard(run.id)
     if (!answer.ok) throw new Error(answer.reason)
-  })
+  }).then(onDone)
 
   return (
-    <li className="routine-waiting">
+    <li className="routine-waiting" data-run={run.id} tabIndex={-1}>
       <strong>{name}</strong> <span className="write__muted">{runWhen(run)}</span>
+      {note && <p role="alert" tabIndex={-1}>{note.text}</p>}
       {!shown ? <p className="write__muted">Nothing can be shown for this run.</p> : draft ? (
         <form className="write__form" onSubmit={(e) => { e.preventDefault(); save(shown, draft) }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); leave() } }}>
           <label>Subject<input autoFocus value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></label>

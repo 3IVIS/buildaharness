@@ -31,7 +31,8 @@
 
 /* A waiting email: the whole width of its panel, the buttons under it. */
 .write .write__rows > li.routine-waiting { display: block; }
-.routine-waiting .routine-text { margin: var(--sp-3) 0; }
+/* the whole email is shown before the yes; the panel does the scrolling */
+.routine-waiting .routine-text { margin: var(--sp-3) 0; max-height: none; }
 
 /* The steps: a flow down a line, one dot each. */
 .routine-steps { list-style: none; padding: 0; margin: var(--sp-4) 0; }
