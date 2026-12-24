@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { DOCUMENT_FORMATS, type DocumentFormat } from '@buildaharness/runtime'
+import { useButtonMenu } from '../shared-ui/menu'
 
 /** `copy` puts the formatted article on the clipboard instead of making a file. */
 export type ExportFormat = DocumentFormat | 'copy' | 'backup'
@@ -22,19 +23,10 @@ export function ExportMenu({ disabled, open: openItems = [], claimsUnknown = fal
   sources?: number
   onExport: (format: ExportFormat, withSources: boolean) => void
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+  const { open, setOpen, box, onKeyDown } = useButtonMenu()
   const [cite, setCite] = useState(false)
-  const box = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    if (!open) return
-    const away = (e: MouseEvent): void => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
-    const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', away)
-    document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
-  }, [open])
   return (
-    <div className="write__export" ref={box}>
+    <div className="write__export" ref={box} onKeyDown={onKeyDown}>
       <button type="button" aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}>Export</button>
       {open && (
         <ul className="write__menu write__menu--right" role="menu" aria-label="Export as">
