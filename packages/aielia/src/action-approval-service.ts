@@ -203,13 +203,14 @@ export class ActionApprovalService {
           build: async () => {
             // The next step waits for a yes: the first answer goes with what is asked, and into the conversation.
             if (external) await this.session.appendTranscriptMessage(loop.sessionId, transcriptKey, { role: 'assistant', content: external.marked })
-            const earlier = external ? `${external.plain}\n\n` : ''
+            // What is being asked leads the card; the earlier answer, another server's words, follows it.
+            const earlier = external ? `\n\n${external.plain}` : ''
             const paused: AssistantTurnResult = resume.handleLoopPause
               ? await resume.handleLoopPause(loopResult)
               : loopResult.kind === 'needs_approval'
                 ? { status: 'needs_approval', reply: null, reason: loopResult.reason, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
                 : { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: 'HIGH' }
-            return paused.status === 'needs_approval' ? { ...paused, reason: `${earlier}${paused.reason}` } : paused
+            return paused.status === 'needs_approval' ? { ...paused, reason: `${paused.reason}${earlier}` } : paused
           },
         }
       },
