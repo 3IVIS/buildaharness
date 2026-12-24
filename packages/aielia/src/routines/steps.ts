@@ -1,7 +1,8 @@
 // The step types of a routine as registered nodes, `routine.<type>`: a thin mapping onto the shared code and model steps. A step
 // type that is not here (or given in `more`) fails the run by name. No node:* and no DOM imports: the host gives the
 // ports (web, search, memory between runs, notifying, notes, a mailbox, and a model client, which the host caps).
-import { createCodeSteps, createFunctionNodes, createModelSteps } from '@buildaharness/runtime'
+import { createCodeSteps, createFunctionNodes, createModelSteps, createPartJudge } from '@buildaharness/runtime'
+import { usesModel } from './checks.js'
 import { createReadMailStep, createSendMailStep, notSentResult } from '@buildaharness/runtime/mail'
 import type { ReadMailStepPorts, SendMailStepPorts } from '@buildaharness/runtime/mail'
 import type { CodeStepPorts, FunctionNode, ModelStepPorts, NodeHost } from '@buildaharness/runtime'
@@ -44,7 +45,7 @@ export function routineStepsMissingHere(
     fetch_page: 'web', web_search: 'search', ask_model: 'model', write_email: 'model', read_mail: 'mailRead',
     ...(trigger !== 'test' && { send_email: 'send' as const }),
   }
-  const missing = new Set(routine.steps.flatMap((s) => { const need = needs[s.type]; return need && !can[need] ? [need] : [] }))
+  const missing = new Set(routine.steps.flatMap((s) => { const need = needs[s.type] ?? (usesModel(s) ? 'model' as const : undefined); return need && !can[need] ? [need] : [] }))
   return [...missing].map((need) => MISSING[need])
 }
 
@@ -61,7 +62,7 @@ export function createRoutineNodes(
   // a test run compares with what was seen and leaves it, so the next real run still reports the change
   // and, unless `assumeChanged: false`, it goes on as if something had changed, so that the steps after the question can be seen
   const test = run.trigger === 'test'
-  const code = createCodeSteps({ ...ports, runId: run.id, scope: run.routineId, remember: !test, assumeChanged: test && ports.assumeChanged !== false })
+  const code = createCodeSteps({ ...ports, ...(ports.model && { partChanged: createPartJudge(ports.model) }), runId: run.id, scope: run.routineId, remember: !test, assumeChanged: test && ports.assumeChanged !== false })
   const types: Partial<Record<RoutineStepType, FunctionNode>> = {
     fetch_page: code.fetchPage,
     changed_since_last: code.changedSince,

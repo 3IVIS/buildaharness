@@ -27,7 +27,7 @@ export function StepEditor({ step, card, last, onSave, onMove, onClose }: Props)
       if (key === 'to') set[key] = list(text(raw))
       else if (key === 'fields') set[key] = list(text(raw)).length ? list(text(raw)) : null
       else if (key === 'maxResults' || key === 'sinceHours') set[key] = raw === '' ? null : Number(raw)
-      else if (raw === '' && (key === 'onlyIf' || key === 'folder' || key === 'from')) set[key] = null
+      else if (raw === '' && (key === 'onlyIf' || key === 'folder' || key === 'from' || key === 'about')) set[key] = null
       else set[key] = raw
     }
     onSave(set)
@@ -71,7 +71,7 @@ export function StepEditor({ step, card, last, onSave, onMove, onClose }: Props)
   function fields(): React.ReactNode {
     switch (step.type) {
       case 'fetch_page': return input('url', 'Page address', 'url')
-      case 'changed_since_last': return pick('input', 'Compares the output of', card.choices.text, 'Choose a step')
+      case 'changed_since_last': return <>{pick('input', 'Compares the output of', card.choices.text, 'Choose a step')}{input('about', 'Watch only the part about (optional; a model reads it when the text differs)')}</>
       case 'web_search': return <>{input('query', 'Search for')}{input('maxResults', 'Results, at most (1 to 20)', 'number')}</>
       case 'read_mail': return <>{input('folder', 'Folder')}{input('from', 'Only from')}{input('sinceHours', 'Only the last hours', 'number')}</>
       case 'ask_model': return (

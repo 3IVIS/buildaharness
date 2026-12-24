@@ -321,7 +321,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
             {!phone && notHere.run.length > 0 && (
               <p className="write__muted">{notHere.test.length > 0 ? `It cannot be run or tested here: ${notHere.test.join('; ')}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}</p>
             )}
-            {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} steps={readers} busy={running} onRun={(given) => start(routine.id, () => services.tryOut(routine.id, given, { pretendChanged }))} />}
+            {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} steps={readers} compared={new Set(routine.steps.flatMap((s) => (s.type === 'changed_since_last' ? [s.input] : [])))} busy={running} onRun={(given, lastTime) => start(routine.id, () => services.tryOut(routine.id, given, { pretendChanged, ...(lastTime && { lastTime }) }))} />}
             {loaded.offReasons[routine.id] && <p role="alert">This routine was {loaded.offReasons[routine.id]}. See Runs for why.</p>}
             {open.problems.length > 0 && (
               <>

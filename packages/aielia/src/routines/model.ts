@@ -38,7 +38,7 @@ const inputs = z.array(id)
 /** The parameters of each step type, without what every step has. */
 export const ROUTINE_STEP_PARAMS = {
   fetch_page: { url: z.string() },
-  changed_since_last: { input: z.string() },
+  changed_since_last: { input: z.string(), about: z.string().optional() },
   web_search: { query: z.string(), maxResults: z.number().int().min(1).max(20).optional() },
   read_mail: { folder: z.string().optional(), from: z.string().optional(), sinceHours: z.number().int().min(1).max(8760).optional() },
   ask_model: { task: z.enum(['summarise', 'extract', 'judge']), instructions: z.string(), inputs, fields: z.array(z.string().min(1)).optional() },

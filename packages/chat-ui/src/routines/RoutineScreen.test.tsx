@@ -70,4 +70,23 @@ describe('the routine screen', () => {
     expect(changes.querySelector('del')?.textContent).toBe('49')
     expect(changes.querySelector('ins')?.textContent).toBe('42')
   })
+
+  it('takes what a page said last time in a try-out and shows the words that differ', async () => {
+    const services = make()
+    await services.store.update('r1', () => ({
+      ...createRoutine({ id: 'r1', name: 'Lamp' }),
+      steps: [
+        { id: 'page', order: 0, title: 'Page', type: 'fetch_page' as const, url: 'https://example.com/lamp' },
+        { id: 'c', order: 1, title: 'Changed', type: 'changed_since_last' as const, input: 'page' },
+      ],
+    }))
+    render(<RoutinesApp services={services} />)
+    fireEvent.click(await screen.findByText('Try it here with your own text'))
+    fireEvent.change(screen.getByLabelText(/What the page says/), { target: { value: 'Price: 42 EUR.' } })
+    fireEvent.change(screen.getByLabelText(/What it said last time/), { target: { value: 'Price: 49 EUR.' } })
+    await click('Try it (sends nothing)')
+    const changes = await screen.findByRole('list', { name: 'What changed' })
+    expect(changes.querySelector('del')?.textContent).toBe('49')
+    expect(changes.querySelector('ins')?.textContent).toBe('42')
+  })
 })

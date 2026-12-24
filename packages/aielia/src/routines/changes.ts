@@ -140,7 +140,7 @@ const OPERATION_GUIDE =
   'move_step {id, index}; remove_step {id}; set_schedule {schedule: {rule, missed: "run_once" | "skip"}}; set_limits {perRunUsd?, perDayUsd?, runMinutes?}; update_routine {name?, description?}. ' +
   'A "rule" is one of {kind:"manual"}, {kind:"once",date:"YYYY-MM-DD",time:"HH:MM",zone}, {kind:"hours",every}, {kind:"daily",time,zone}, {kind:"weekdays",time,zone}, ' +
   '{kind:"weekly",weekday (0 is Sunday),time,zone}, {kind:"monthly",day,time,zone}; "zone" is the given "timeZone" unless the person names another. ' +
-  'A step has "type", a short "title", optionally "onlyIf" (id of an earlier yes/no step) and, by type: fetch_page {url}; changed_since_last {input: id of an earlier step} (yes/no); ' +
+  'A step has "type", a short "title", optionally "onlyIf" (id of an earlier yes/no step) and, by type: fetch_page {url}; changed_since_last {input: id of an earlier step, about?: the one part of the text to watch, in plain words, only if the person cares about one part} (yes/no); ' +
   'web_search {query, maxResults?}; read_mail {folder?, from?, sinceHours?}; ask_model {task: "summarise"|"extract"|"judge" (yes/no), instructions, inputs: [earlier step ids], fields? (for extract)}; ' +
   'write_email {instructions, inputs} (when it should say what changed, give it the changed_since_last step as an input: that carries the earlier and the new text); send_email {draft: id of an earlier write_email step, to: [addresses]}; notify {message, inputs}; save_note {noteTitle, inputs}. '
 
