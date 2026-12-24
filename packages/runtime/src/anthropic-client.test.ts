@@ -1,3 +1,4 @@
+import { buildAnthropicMessages, withOpenAiImages } from './anthropic-message-shape'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { AnthropicLLMClient } from './anthropic-client'
 import { ANTHROPIC_DEFAULT_MODEL } from './model-defaults'
@@ -250,5 +251,15 @@ describe('prompt caching', () => {
     await new AnthropicLLMClient({ apiKey: API_KEY }).callChatStructured(msgs, undefined, { onUsage })
     expect(JSON.stringify(JSON.parse(f.mock.calls[0][1].body as string))).not.toContain('cache_control')
     expect(onUsage).toHaveBeenCalledWith({ inputTokens: 10, outputTokens: 5 })
+  })
+})
+
+describe('pictures on a user message', () => {
+  const message = { role: 'user' as const, content: 'what is this', images: [{ mediaType: 'image/png', data: 'AAAA' }] }
+
+  it('become image blocks for Anthropic and data URLs for OpenAI-shaped APIs', () => {
+    expect(buildAnthropicMessages([message]).messages[0]!.content).toEqual([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }, { type: 'text', text: 'what is this' }])
+    expect(withOpenAiImages(message).content).toEqual([{ type: 'text', text: 'what is this' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }])
+    expect(withOpenAiImages({ role: 'user', content: 'plain' })).toEqual({ role: 'user', content: 'plain' })
   })
 })

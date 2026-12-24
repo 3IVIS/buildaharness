@@ -1,6 +1,6 @@
 export { FlowExecutionError, NodeExecutionError, GraphCycleError, UnknownNodeTypeError, AbortedError, UnknownToolError, HITLTimeoutError, ToolRefusedError } from './errors'
 export { LLMClient } from './llm-client'
-export type { ILLMClient, ChatMessage, ChatOptions, ToolCallResult, LLMStructuredResponse, ToolDefinition, ToolStepEvent, ToolProposalDecision, TokenUsage } from './llm-client'
+export type { ILLMClient, ChatMessage, ChatImage, ChatOptions, ToolCallResult, LLMStructuredResponse, ToolDefinition, ToolStepEvent, ToolProposalDecision, TokenUsage } from './llm-client'
 export { AnthropicLLMClient } from './anthropic-client'
 export type { AnthropicLLMClientOptions } from './anthropic-client'
 export { OpenAICompatibleLLMClient, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL, OPENROUTER_BASE_URL, OPENROUTER_DEFAULT_MODEL, OPENROUTER_EXTRA_HEADERS, DEEPSEEK_BASE_URL, DEEPSEEK_DEFAULT_MODEL, DEEPSEEK_EXTRA_BODY } from './openai-compatible-client'

@@ -35,7 +35,7 @@ function UserContent({ content, plain }: { content: string; plain: boolean }): R
   return (
     <>
       {message.text && <div className="bubble__content">{message.text}</div>}
-      <AttachmentChips files={message.files} />
+      <AttachmentChips files={message.files} pictures={'pictures' in message ? message.pictures : undefined} />
     </>
   )
 }

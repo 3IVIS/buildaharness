@@ -70,6 +70,7 @@ import { joinContextSources, type TurnContextSource,
   type MemoryChangePorts,
   TRANSCRIPT_PREFIX,
 } from '@buildaharness/runtime'
+import { quotableRequest } from './attachments.js'
 import { exchangeVersionsKey, exchangeVersionPosition, switchExchangeVersion, versionsAfterReplacing } from './exchange-versions.js'
 import { gateLlmClient } from './turn-abort.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
@@ -964,7 +965,7 @@ export class PersonalAssistant {
   /** Notes that a conversation was used: a surface calls it after a turn. One with no message of the person's (all undone) leaves the list. */
   async noteConversation(sessionId: string): Promise<void> {
     const first = (await this.session.getTranscript(sessionId)).find((m) => m.role === 'user')
-    if (first) await this.conversations.touch(sessionId, first.content)
+    if (first) await this.conversations.touch(sessionId, quotableRequest(first.content))
     else await this.conversations.remove(sessionId)
   }
 

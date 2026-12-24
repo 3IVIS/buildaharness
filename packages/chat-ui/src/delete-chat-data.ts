@@ -4,6 +4,7 @@ export const CHAT_DATABASES = [
   'buildaharness-memory-personal-assistant-checkpoints',
   'buildaharness-experience-personal-assistant',
   'buildaharness-memory-personal-assistant-reminders',
+  'buildaharness-memory-personal-assistant-images',
 ]
 
 function deleteDatabase(factory: IDBFactory, name: string, timeoutMs: number): Promise<void> {

@@ -6,6 +6,20 @@ describe('attachFiles', () => {
     const files = [new File(['hi'], 'a.txt'), new File(['x'], 'p.png', { type: 'image/png' }), new File(['\u0000\u0001'], 'b.bin'), new File(['  '], 'empty.txt')]
     const { added, problems } = await attachFiles(files, [])
     expect(added).toEqual([{ name: 'a.txt', text: 'hi' }])
-    expect(problems).toEqual(['p.png: pictures cannot be read yet.', 'b.bin is not a text, PDF or Word file.', 'empty.txt has no text in it.'])
+    expect(problems).toEqual(['p.png: the model you picked cannot read pictures. Pick one that can, or attach a text file.', 'b.bin is not a text, PDF or Word file.', 'empty.txt has no text in it.'])
+  })
+})
+
+describe('attached pictures', () => {
+  it('keeps each picture for a model that reads them, up to four a message, and says when one cannot be read', async () => {
+    const png = (name: string): File => new File(['x'], name, { type: 'image/png' })
+    const keep = async (file: File): Promise<string> => {
+      if (file.name === 'broken.png') throw new Error('broken')
+      return `s.${file.name}`
+    }
+    const { pictures, problems } = await attachFiles([png('a.png'), png('broken.png'), png('b.png')], [], { accepted: true, already: 2, keep })
+    expect(pictures).toEqual([{ name: 'a.png', id: 's.a.png' }, { name: 'b.png', id: 's.b.png' }])
+    expect(problems).toEqual(['broken.png could not be read. PNG, JPEG, GIF and WebP pictures work.'])
+    expect((await attachFiles([png('c.png')], [], { accepted: true, already: 4, keep })).problems).toEqual(['c.png was left out: one message takes 4 pictures.'])
   })
 })

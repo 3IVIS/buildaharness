@@ -13,6 +13,7 @@ import { ChatList } from './components/ChatList'
 import { AttachmentChips } from './components/Attachments'
 import { useReminders } from './components/Reminders'
 import { attachFiles } from './attach-files'
+import { readPicture } from './read-picture'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import { DictationButton } from './shared-ui/Dictation'
 import './write/write.css'
@@ -72,7 +73,11 @@ import {
   composeAttachedMessage,
   parseAttachedMessage,
   type AttachedFile,
+  type AttachedPicture,
   type Conversation,
+  modelAcceptsImages,
+  PictureStore,
+  withAttachedImages,
 } from '@buildaharness/aielia'
 import {
   FileSystemAdapter,
@@ -292,6 +297,15 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
 let reminders: InMemoryReminderStore | undefined
 const keepReminderStore = (store: InMemoryReminderStore): InMemoryReminderStore => (reminders = store)
 
+/** The pictures attached to messages, kept beside the chats of the assistant last built. */
+let pictureStore: PictureStore | undefined
+
+/** `client`, sending the attached pictures along when the chosen model reads them; a model that does not is given only their names. */
+function sendingPictures(client: ILLMClient, config: AssistantConfig, store: PictureStore): ILLMClient {
+  pictureStore = store
+  return modelAcceptsImages(config.llmBackend, config.model) ? withAttachedImages(client, store) : client
+}
+
 interface DesktopHost {
   workspace: WorkspaceInfo
   /** The settings have shell commands on and the user did not allow it. */
@@ -319,7 +333,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
 
   return PersonalAssistant.create(
     { spendScope: spendScope(), reminderClock: () => new Date(), ...buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }),
+      llmClient: sendingPictures(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new PictureStore(new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' }))),
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
@@ -348,7 +362,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
     spendScope: spendScope(),
     reminderClock: () => new Date(),
     ...buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: false }),
+      llmClient: sendingPictures(createLlmClient(config, { isDesktop: false }), config, new PictureStore(new IndexedDBAdapter({ namespace: 'personal-assistant-images' }))),
       features: WEB_FEATURES,
       // Kept in this browser, so a reminder is still there after a reload.
       reminderStore: keepReminderStore(new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' }))),
@@ -396,6 +410,7 @@ function ChatApp(): React.JSX.Element {
   const [files, setFiles] = useState<AttachedFile[]>([])
   // The same box as in Write and Plan: whether a message may change something (a reminder, a file) or is only answered.
   const [chatMode, setChatMode] = useState<'auto' | 'answer'>(() => readChatMode())
+  const [pictures, setPictures] = useState<AttachedPicture[]>([])
   const [fileNotes, setFileNotes] = useState<string[]>([])
   const [reading, setReading] = useState(false)
   const filePickerRef = useRef<HTMLInputElement>(null)
@@ -717,6 +732,7 @@ function ChatApp(): React.JSX.Element {
     for (const id of ids) {
       try {
         await assistant.deleteConversation(id)
+        await pictureStore?.removeSession(id)
         localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
       } catch (error) {
         console.error('[could not delete the chat]', error)
@@ -1009,8 +1025,18 @@ function ChatApp(): React.JSX.Element {
     if (picked.length === 0) return
     setReading(true)
     try {
-      const { added, problems } = await attachFiles(picked, files)
+      const session = sessionIdRef.current
+      const intake = {
+        accepted: modelAcceptsImages(config.llmBackend, config.model),
+        already: pictures.length,
+        keep: async (file: File): Promise<string> => {
+          if (!pictureStore) throw new Error('the assistant is still starting')
+          return pictureStore.add(session, await readPicture(file))
+        },
+      }
+      const { added, pictures: taken, problems } = await attachFiles(picked, files, intake)
       setFiles((prev) => [...prev, ...added])
+      setPictures((prev) => [...prev, ...taken])
       setFileNotes(problems)
     } finally {
       setReading(false)
@@ -1019,6 +1045,7 @@ function ChatApp(): React.JSX.Element {
 
   function takeFiles(): void {
     setFiles([])
+    setPictures([])
     setFileNotes([])
   }
 
@@ -1027,6 +1054,7 @@ function ChatApp(): React.JSX.Element {
     const parsed = parseAttachedMessage(message)
     setInput((current) => current || parsed.text)
     setFiles((current) => (current.length > 0 ? current : parsed.files))
+    setPictures((current) => (current.length > 0 ? current : parsed.pictures ?? []))
   }
 
   function cancelEdit(): void {
@@ -1038,7 +1066,7 @@ function ChatApp(): React.JSX.Element {
 
   function submitMessage(): void {
     if (editing) {
-      const message = composeAttachedMessage(input, files)
+      const message = composeAttachedMessage(input, files, pictures)
       if (!message || busy) return
       cancelEdit()
       void replaceLatestExchange(message)
@@ -1081,7 +1109,7 @@ function ChatApp(): React.JSX.Element {
         },
       },
       // A command is for the app itself, so it goes as typed and the files stay for the next message.
-      input.trim().startsWith('/') ? input : composeAttachedMessage(input, files),
+      input.trim().startsWith('/') ? input : composeAttachedMessage(input, files, pictures),
     )
   }
 
@@ -1314,7 +1342,7 @@ function ChatApp(): React.JSX.Element {
         {entries.map((entry, entryIndex) => {
           switch (entry.kind) {
             case 'user':
-              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); composerRef.current?.focus() } : undefined} />
+              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); setPictures(sent.pictures ?? []); composerRef.current?.focus() } : undefined} />
             case 'explain':
               return <ExplainBubble key={entry.id} command={entry.command} lines={entry.lines} />
             case 'assistant':
@@ -1464,11 +1492,11 @@ function ChatApp(): React.JSX.Element {
         </div>
       )}
       {commands.list}
-      <AttachmentChips files={files} onRemove={(i) => setFiles((prev) => prev.filter((_, at) => at !== i))} />
+      <AttachmentChips files={files} pictures={pictures} onRemove={(i) => setFiles((prev) => prev.filter((_, at) => at !== i))} onRemovePicture={(i) => setPictures((prev) => prev.filter((_, at) => at !== i))} />
       {(reading || fileNotes.length > 0) && <div className="app__notice" role="status">{reading ? 'Reading the file…' : fileNotes.join(' ')}</div>}
       <form className="app__composer" onSubmit={handleSubmit}>
         <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
-        <button type="button" className="app__attach" aria-label="Attach files" title="Attach files (text, PDF or Word)" onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
+        <button type="button" className="app__attach" aria-label="Attach files" title={modelAcceptsImages(config.llmBackend, config.model) ? 'Attach files (text, PDF, Word or pictures)' : 'Attach files (text, PDF or Word)'} onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
         <DictationButton value={input} onText={setInput} disabled={!goalGraphModeEnabled && busy} />
         <textarea
           ref={composerRef}
@@ -1484,7 +1512,7 @@ function ChatApp(): React.JSX.Element {
           <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={() => turnAbortRef.current?.abort()}>Stop</button>
         )}
         {(!busy || !stoppable || goalGraphModeEnabled) && (
-          <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0))}>{keyMissing ? 'Add your key' : 'Send'}</button>
+          <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0 && pictures.length === 0))}>{keyMissing ? 'Add your key' : 'Send'}</button>
         )}
       </form>
       <div className="app__composer-bar">

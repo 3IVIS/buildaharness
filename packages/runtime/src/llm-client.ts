@@ -1,11 +1,19 @@
 import { FlowExecutionError } from './errors'
-import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks } from './anthropic-message-shape'
+import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks, withOpenAiImages } from './anthropic-message-shape'
 import { ANTHROPIC_DEFAULT_MODEL } from './model-defaults'
 import { modelHttpErrorMessage } from './model-error'
+
+/** A picture sent with a user message: its media type and its bytes in base64. */
+export interface ChatImage {
+  mediaType: string
+  data: string
+}
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
   content: string
+  /** Pictures sent with a 'user' message. Set only for a model that reads pictures; the clients turn them into the provider's own shape. */
+  images?: ChatImage[]
   /** Set on a 'tool' message: the id of the tool_use block this is the result for (Anthropic's tool_use_id). Required to round-trip a tool result back to the API. */
   toolCallId?: string
   /** Set on an 'assistant' message that made tool calls (content may be empty): the raw calls, needed to reconstruct the tool_use content blocks when this message is replayed in a later request. */
@@ -171,7 +179,7 @@ export class LLMClient implements ILLMClient {
       },
       body: JSON.stringify({
         model,
-        messages: shaped ? shaped.messages : messages,
+        messages: shaped ? shaped.messages : messages.map(withOpenAiImages),
         ...(shaped?.system ? { system: shaped.system } : {}),
         stream: true,
         ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),

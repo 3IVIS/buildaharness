@@ -1,4 +1,5 @@
 import { modelHttpErrorMessage } from './model-error'
+import { withOpenAiImages } from './anthropic-message-shape'
 import { FlowExecutionError } from './errors'
 import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, withRequestTimeout, linkAbortSignal } from './request-timeout'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolCallResult, ToolDefinition } from './llm-client'
@@ -206,7 +207,7 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
           })),
         }
       }
-      return { role: m.role, content: m.content }
+      return m.images?.length ? { ...withOpenAiImages(m) } : { role: m.role, content: m.content }
     })
   }
 
