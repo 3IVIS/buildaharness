@@ -1849,3 +1849,14 @@ body {
 /* Said by a screen reader, not shown. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bubble__copy, .bubble__action { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 24px; }
+
+.chat-list__projects { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.chat-list__projects select { flex: 1; min-width: 0; min-height: 32px; }
+.project-editor { display: flex; flex-direction: column; gap: 10px; }
+.project-editor label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.project-editor input, .project-editor textarea { font: inherit; color: var(--text); width: 100%; box-sizing: border-box; }
+.project-editor__actions { display: flex; align-items: center; gap: 10px; }
+.app__chat-project { align-self: flex-start; margin: 0 max(12px, calc((100% - 760px) / 2)); max-width: 220px; font-size: 12px; color: var(--muted); }
+@media (pointer: coarse) {
+  #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: 40px; min-width: 40px; }
+}

@@ -10,6 +10,8 @@ import { ModelPicker } from './shared-ui/ModelPicker'
 import { EditableText } from './shared-ui/EditableText'
 import { Icon, ICON_PATHS } from './shared-ui/icons'
 import { ChatList } from './components/ChatList'
+import { ProjectEditor, ProjectPicker } from './components/Projects'
+import { createProjectStore, fileChat, projectContext, projectOf, removeProject, saveProject, NO_PROJECTS, type Project, type Projects, type ProjectStore } from './projects'
 import { AttachmentChips } from './components/Attachments'
 import { useReminders, type MakeRoutine } from './components/Reminders'
 import { makeReminderRoutine } from './reminder-routine'
@@ -298,6 +300,11 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
 let reminders: InMemoryReminderStore | undefined
 const keepReminderStore = (store: InMemoryReminderStore): InMemoryReminderStore => (reminders = store)
 
+/** The projects of the chats, and the one the chat on screen is in: what its turns are told about. */
+let projectStore: ProjectStore | undefined
+let openProject: Project | undefined
+const openProjectContext = async (): Promise<string> => projectContext(openProject)
+
 /** The pictures attached to messages, kept beside the chats of the assistant last built. */
 let pictureStore: PictureStore | undefined
 
@@ -332,8 +339,10 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   // The webview's CSP blocks the global fetch to remote hosts, so LLM calls are made by the Rust side, which also adds the saved key.
   const modelFetch = createTauriFetch({ modelEndpoint: true })
 
+  projectStore = createProjectStore(new FileSystemAdapter({ backend, baseDir, namespace: 'projects' }))
+
   return PersonalAssistant.create(
-    { spendScope: spendScope(), reminderClock: () => new Date(), ...buildAssistantOptions(config, {
+    { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, ...buildAssistantOptions(config, {
       llmClient: sendingPictures(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new PictureStore(new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' }))),
       workspaceRoot,
       features: DESKTOP_FEATURES,
@@ -357,7 +366,9 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
   // Test-only (phase B1): an injected in-memory FsBackend so the tool loop actually runs in a
   // plain-browser E2E turn. `getAssistantTestHooks()` is null in any production build.
   const testFsBackend = getAssistantTestHooks()?.makeFsBackend
+  projectStore = createProjectStore(new IndexedDBAdapter({ namespace: 'personal-assistant-projects' }))
   return PersonalAssistant.create({
+    appContext: openProjectContext,
     // With web search off there is no other tool here, and reminders must still be settable.
     offerReminderTools: true,
     spendScope: spendScope(),
@@ -437,6 +448,10 @@ function ChatApp(): React.JSX.Element {
   const [goTo, setGoTo] = useState<{ tab: string } | undefined>(undefined)
   const [searching, setSearching] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [projects, setProjects] = useState<Projects>(NO_PROJECTS)
+  // Which project's chats are listed ('' for all), and the one being made or changed.
+  const [shownProject, setShownProject] = useState('')
+  const [editedProject, setEditedProject] = useState<Project | undefined>(undefined)
   const [spend, setSpend] = useState<{ usd: number; tokens: number; calls: number }>({ usd: 0, tokens: 0, calls: 0 })
   // First-launch setup wizard: true once the config load finds nothing configured (no persisted
   // backend/key and nothing pinned by a build-time var, so hosted/self-hosted builds skip it).
@@ -635,11 +650,28 @@ function ChatApp(): React.JSX.Element {
     if (!assistant) return
     try {
       setConversations(await assistant.listConversations())
+      if (projectStore) setProjects(await projectStore.load())
       const state = await assistant.getSpendState(sessionIdRef.current)
       setSpend({ usd: state.cumulativeCostUsd, tokens: state.cumulativeInputTokens + state.cumulativeOutputTokens, calls: state.cumulativeCalls })
     } catch (error) {
       console.error('[could not read the list of chats]', error)
     }
+  }
+
+  async function keepProjects(next: Projects): Promise<void> {
+    setProjects(next)
+    try {
+      await projectStore?.save(next)
+    } catch (error) {
+      console.error('[could not keep the projects]', error)
+    }
+  }
+
+  async function handleDeleteProject(project: Project): Promise<void> {
+    if (!(await dialogs.confirm(`Delete the project “${project.name}”? Its instructions and files are removed. Its chats are kept.`, { yes: 'Delete' }))) return
+    setEditedProject(undefined)
+    setShownProject('')
+    await keepProjects(removeProject(projects, project.id))
   }
 
   async function noteConversation(id: string): Promise<void> {
@@ -699,9 +731,12 @@ function ChatApp(): React.JSX.Element {
     setShowDemo(false)
     // Files waiting to be sent belong to the chat being left, also when that one is still empty.
     takeFiles()
+    const id = entries.length === 0 ? sessionIdRef.current : newId()
+    // A chat started while a project is shown belongs to it.
+    if (shownProject) void keepProjects(fileChat(projects, id, shownProject))
     if (entries.length === 0) return
     leaveConversation(sessionIdRef.current)
-    startSession(newId())
+    startSession(id)
     composerRef.current?.focus()
   }
 
@@ -738,6 +773,8 @@ function ChatApp(): React.JSX.Element {
       try {
         await assistant.deleteConversation(id)
         await pictureStore?.removeSession(id)
+        const kept = await projectStore?.load()
+        if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
         localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
       } catch (error) {
         console.error('[could not delete the chat]', error)
@@ -882,6 +919,9 @@ function ChatApp(): React.JSX.Element {
   ): Promise<void> {
     let connectFailure = false
     const turnSession = sessionIdRef.current
+    // What the chat's project adds to this turn, and the name its memory is filed under.
+    openProject = projectOf(projects, turnSession)
+    assistantRef.current?.setActiveProject?.(openProject?.name ?? config.activeProject ?? '')
     return runChatTurn<PersonalAssistant, AssistantTurnResult, AssistantToolStep, AssistantProgress, { id: string; content: string }, { message: string; reason: string }, AssistantConfig>(
       {
         assistant: () => assistantRef.current,
@@ -1269,7 +1309,28 @@ function ChatApp(): React.JSX.Element {
       )
     }
     if (searching) return <SearchPanel search={handleSearchTranscript} onCancel={() => setSearching(false)} onOpen={(id) => { setSearching(false); void handleOpenConversation(id) }} />
-    return <ChatList conversations={conversations} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
+    if (editedProject) {
+      const existing = projects.items.some((p) => p.id === editedProject.id)
+      return (
+        <ProjectEditor
+          project={editedProject}
+          onSave={(next) => { setEditedProject(undefined); setShownProject(next.id); void keepProjects(saveProject(projects, next)) }}
+          onDelete={existing ? () => void handleDeleteProject(editedProject) : undefined}
+          onCancel={() => setEditedProject(undefined)}
+        />
+      )
+    }
+    const listed = shownProject ? conversations.filter((c) => projects.of[c.id] === shownProject) : conversations
+    const filter = (
+      <ProjectPicker
+        projects={projects.items}
+        value={shownProject}
+        onPick={setShownProject}
+        onNew={() => setEditedProject({ id: newId(), name: '', instructions: '', files: [] })}
+        onEdit={() => setEditedProject(projects.items.find((p) => p.id === shownProject))}
+      />
+    )
+    return <ChatList filter={filter} conversations={listed} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
   }
 
   return (
@@ -1327,6 +1388,12 @@ function ChatApp(): React.JSX.Element {
       {reminderBar.bar}
       {title !== undefined && entries.length > 0 && (
         <h2 className="app__chat-title"><EditableText label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
+      )}
+      {projects.items.length > 0 && (
+        <select className="app__chat-project" aria-label="Project of this chat" title="Project of this chat" value={projects.of[currentId] ?? ''} disabled={busy} onChange={(e) => void keepProjects(fileChat(projects, currentId, e.target.value || undefined))}>
+          <option value="">No project</option>
+          {projects.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
       )}
       <div className="app__messages">
         {/* The example is for a first visit: someone with saved chats has had theirs. */}

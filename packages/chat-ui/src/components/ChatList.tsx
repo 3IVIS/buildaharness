@@ -9,16 +9,19 @@ interface Props {
   onOpen: (id: string) => void
   onDelete: (conversation: Conversation) => void
   onSearch: () => void
+  /** Drawn above the list (which project is shown). */
+  filter?: React.ReactNode
 }
 
 /** The saved conversations, newest first, grouped by day. A conversation is renamed by clicking its title above the messages. */
-export function ChatList({ conversations, currentId, busy, onNew, onOpen, onDelete, onSearch }: Props): React.JSX.Element {
+export function ChatList({ conversations, currentId, busy, onNew, onOpen, onDelete, onSearch, filter }: Props): React.JSX.Element {
   return (
     <div className="chat-list">
       <div className="chat-list__head">
         <h2 className="write__panehead">Chats</h2>
         <button type="button" className="write__link" onClick={onSearch}>Search</button>
       </div>
+      {filter}
       <button type="button" className="chat-list__new" disabled={busy} onClick={onNew}>New chat</button>
       {conversations.length === 0 && <p className="write__muted">Your chats are listed here.</p>}
       {groupConversationsByDay(conversations, new Date()).map((group) => (
