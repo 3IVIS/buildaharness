@@ -27,6 +27,7 @@ import type { ShellToolsContext } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
 import { checkSpendCap, type SpendCapConfig, type SpendState } from './spend-cap.js'
 import { AUDIT_NUDGE_PREFIX } from './reply-audit.js'
+import { exchangeVersionsKey } from './exchange-versions.js'
 
 // The session bookkeeping (transcript and its search index, standing rules, notices shown, spend, plan mode, checkpoints) is the shared
 // `SessionStore` part (@buildaharness/runtime, src/parts/session-store.ts); this class is the app's facade over it and keeps what is the
@@ -321,6 +322,7 @@ export class AssistantSession {
     // Under the memory write lock, so a fact write already in progress cannot put the list back afterwards.
     await withMemoryWriteLock(() => this.memory.delete(`facts:${sessionId}`))
     await this.memory.delete(`plan:${sessionId}`)
+    await this.memory.delete(exchangeVersionsKey(sessionId))
     const planFs = this.undoWorkspace()
     if (planFs) await deletePlanFiles(planFs, sessionId)
     await deleteGoalGraphRecord(this.memory, sessionId, planFs)
@@ -353,7 +355,9 @@ export class AssistantSession {
    * model remembers: a real `write_file`/`run_shell_command` effect from the undone turn is not
    * reversed. Returns `{ undone: false }` on an empty transcript instead of throwing.
    */
-  undoLastTurn(sessionId: string): Promise<{ undone: boolean }> {
+  async undoLastTurn(sessionId: string): Promise<{ undone: boolean }> {
+    // Versions belong to the exchange that goes.
+    await this.memory.delete(exchangeVersionsKey(sessionId))
     return this.store.undoLastTurn(sessionId)
   }
 

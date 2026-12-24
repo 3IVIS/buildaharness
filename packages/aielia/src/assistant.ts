@@ -68,7 +68,9 @@ import { joinContextSources, type TurnContextSource,
   readPlanGraph,
   type PendingFactPorts,
   type MemoryChangePorts,
+  TRANSCRIPT_PREFIX,
 } from '@buildaharness/runtime'
+import { exchangeVersionsKey, exchangeVersionPosition, switchExchangeVersion, versionsAfterReplacing } from './exchange-versions.js'
 import { gateLlmClient } from './turn-abort.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
 import { workspaceRelative, type FileToolsContext } from './file-tools.js'
@@ -1161,6 +1163,31 @@ export class PersonalAssistant {
   /** Read-only counterpart to clearCheckpoint — see AssistantSession.getCheckpointStatus's doc comment. */
   async getCheckpointStatus(sessionId: string): Promise<{ present: boolean; stepsUsed?: number; currentNode?: string; failedResumeAttempts: number }> {
     return this.session.getCheckpointStatus(sessionId)
+  }
+
+  /**
+   * Takes the latest exchange back so another can be made in its place (a changed message, another reply), keeping the replaced one as a
+   * version that `showExchangeVersion` can bring back (exchange-versions.ts).
+   */
+  async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean }> {
+    const versions = await versionsAfterReplacing(this.memory, sessionId, await this.session.getTranscript(sessionId))
+    const result = await this.undoLastTurn(sessionId, options)
+    if (result.undone && versions) await this.memory.set(exchangeVersionsKey(sessionId), versions)
+    return result
+  }
+
+  /** Which version of the latest exchange is the current one; undefined when there is only one. */
+  async getExchangeVersion(sessionId: string): Promise<{ index: number; count: number } | undefined> {
+    return exchangeVersionPosition(this.memory, sessionId, await this.session.getTranscript(sessionId))
+  }
+
+  /** Makes version `index` the latest exchange. Returns its messages, or undefined when it cannot be done. Files and reminders are left as they are. */
+  async showExchangeVersion(sessionId: string, index: number): Promise<ChatMessage[] | undefined> {
+    const switched = await switchExchangeVersion(this.memory, sessionId, await this.session.getTranscript(sessionId), index)
+    if (!switched) return undefined
+    await this.memory.set(`${TRANSCRIPT_PREFIX}${sessionId}`, switched.transcript)
+    await this.memory.set(exchangeVersionsKey(sessionId), switched.versions)
+    return switched.transcript.slice(switched.versions.at)
   }
 
   /** Removes the most recent exchange from conversation history — see AssistantSession.undoLastTurn's doc comment. */

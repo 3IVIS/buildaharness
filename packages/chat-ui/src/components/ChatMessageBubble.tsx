@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { parseAttachedMessage, type RiskLevel, type AssistantTurnResult } from '@buildaharness/aielia'
 import { AttachmentChips } from './Attachments'
+import { Icon, ICON_PATHS } from '../shared-ui/icons'
 
 // A <table> laid out at its natural (often wider-than-bubble) width needs its own scroll
 // container — putting overflow-x directly on the <table> element instead breaks browsers'
@@ -63,6 +64,11 @@ interface Props {
   onEdit?: () => void
   /** On the latest reply: ask for another one. */
   onRegenerate?: () => void
+  /** On a reply: how it was made, and what it drew on. */
+  onWhy?: () => void
+  onSources?: () => void
+  /** On the latest reply, when the exchange has earlier versions. */
+  version?: { index: number; count: number; onShow: (index: number) => void }
 }
 
 /** Your own message as typed, with the files sent with it shown by name (their text is not repeated on screen). */
@@ -81,7 +87,7 @@ const SHOW_E2E_AFFORDANCES = import.meta.env.DEV || import.meta.env.MODE === 'te
 
 // A bubble is just the message. The explanation of a turn (/why, /layers, /sources, /steps, /plan) is
 // shown only when the user asks for it, the same as in the CLI — see ExplainBubble and run-explain.ts.
-export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRetry, onConnect, onEdit, onRegenerate }: Props): React.JSX.Element {
+export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRetry, onConnect, onEdit, onRegenerate, onWhy, onSources, version }: Props): React.JSX.Element {
   const [copied, setCopied] = useState(false)
 
   async function handleCopy(): Promise<void> {
@@ -98,6 +104,8 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
       <div className="bubble__actions">
         {onEdit && <button type="button" className="bubble__action" onClick={onEdit} aria-label="Edit and send again" title="Edit and send again">✎</button>}
         {onRegenerate && <button type="button" className="bubble__action" onClick={onRegenerate} aria-label="Regenerate reply" title="Regenerate reply">↻</button>}
+        {onWhy && <button type="button" className="bubble__action" onClick={onWhy} aria-label="Why this answer" title="Why this answer"><Icon d={ICON_PATHS.why} size={16} /></button>}
+        {onSources && <button type="button" className="bubble__action" onClick={onSources} aria-label="Sources" title="Sources"><Icon d={ICON_PATHS.source} size={16} /></button>}
         <button type="button" className="bubble__copy" onClick={handleCopy} aria-label="Copy message">
           {copied ? 'Copied' : 'Copy'}
         </button>
@@ -118,6 +126,13 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
         </div>
       ) : (
         <UserContent content={content} plain={role !== 'user'} />
+      )}
+      {version && (
+        <div className="bubble__versions">
+          <button type="button" aria-label="Previous version" title="Previous version" disabled={version.index === 0} onClick={() => version.onShow(version.index - 1)}>‹</button>
+          <span aria-label={`Version ${version.index + 1} of ${version.count}`}>{version.index + 1}/{version.count}</span>
+          <button type="button" aria-label="Next version" title="Next version" disabled={version.index === version.count - 1} onClick={() => version.onShow(version.index + 1)}>›</button>
+        </div>
       )}
       {onConnect && (
         <button type="button" className="bubble__connect" onClick={onConnect}>Connect a model</button>
