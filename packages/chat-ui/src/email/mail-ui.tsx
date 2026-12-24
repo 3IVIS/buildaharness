@@ -3,6 +3,8 @@ import type { Folder, Message } from '@buildaharness/aielia'
 
 /** Icon paths for the mail screens, in the same 24-px outline style as the shared icons. */
 export const MAIL_ICONS = {
+  check: 'M5 12.5l4.5 4.5L19 7',
+  block: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M5.6 5.6l12.8 12.8',
   inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5',
   sent: 'M21 4L3 11l7 3 3 7zM10 14l11-10',
   drafts: 'M5 3h10l4 4v14H5zM14 3v5h5M8 13h8M8 17h5',

@@ -40,6 +40,7 @@ export const EMAIL_ACTION_INPUTS = {
   spam: period,
   rules: nothing,
   todo: nothing,
+  senderRecords: nothing,
   ask: z.object({
     question: z.string(),
     open: z.object({ messageId: z.string(), threadId: z.string() }).optional(),
@@ -115,6 +116,7 @@ export function workbenchActions<D>(wb: MailWorkbench<D>) {
     ask: action('ask', 'hard', (i, ctx) => watched(wb, ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}), ...(i.propose === false ? { propose: false } : {}) })), (i) => i.question),
     draft: action('draft', 'hard', (i, ctx) => watched(wb, ctx, () => wb.draft(i.threadId, i.told)), (i) => i.told),
     oneLine: action('oneLine', 'hard', (i, ctx) => watched(wb, ctx, () => wb.summaryLine(i.threadId))),
+    senderRecords: action('senderRecords', 'none', async () => ({ records: wb.senderStore.all() })),
     locate: action('locate', 'none', async (i) => wb.locate(i.threadId) ?? null),
     moveFiled: action('moveFiled', 'none', (plan, ctx) => ctx.stage(MOVE_KIND, plan)),
     undoMoves: action('undoMoves', 'none', (i) => wb.undoMoves(i.actionIds)),

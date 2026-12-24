@@ -448,3 +448,18 @@
 
 .email-todo__follow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--muted); }
 .email-todo__follow select, .email-todo__follow-up { min-height: 40px; }
+
+/* New senders group above the list. */
+.new-senders { margin: 0 12px 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.86rem; }
+.new-senders > summary { cursor: pointer; min-height: 28px; }
+.new-senders ul { margin: 6px 0 2px; padding: 0; list-style: none; display: grid; gap: 6px; max-height: 34vh; overflow: auto; }
+.new-senders li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; }
+.new-senders__open { grid-column: 1; text-align: left; background: none; border: 0; padding: 4px 0; min-height: 40px; min-width: 0; }
+.new-senders__who, .new-senders__subject { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.new-senders__subject, .new-senders__why, .new-senders__blocked { color: var(--muted); }
+.new-senders__why { grid-column: 1; }
+.new-senders__why:empty { display: none; }
+.new-senders__acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 4px; }
+.new-senders .email__iconbtn { min-width: 40px; min-height: 40px; }
+.new-senders .email__iconbtn.is-suggested { border: 1px solid var(--accent); color: var(--accent); }
+.new-senders__blocked button, .new-senders__last button { min-height: 40px; }

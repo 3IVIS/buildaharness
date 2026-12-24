@@ -10,10 +10,11 @@ import { ReaderEmpty } from './ReaderEmpty'
 import { AielaChat, type AielaChatLine, type TaskMenu } from './AielaChat'
 import { TodoView } from './TodoView'
 import { ProbablySpam } from './ProbablySpam'
+import { NewSenders } from './NewSenders'
 import { FilingReview } from './FilingReview'
 import { CatchUpResult, DraftResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
 import { FolderList, MailIcon } from './mail-ui'
-import { applyTodoCorrections, DEFAULT_FOLLOW_UP_DAYS, FOLLOW_UP_DAYS, forwardDraft, unansweredMail, withFollowUps, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type MailProposal, type StagedMessage } from '@buildaharness/runtime/mail'
+import { applyTodoCorrections, DEFAULT_FOLLOW_UP_DAYS, FOLLOW_UP_DAYS, forwardDraft, unansweredMail, withFollowUps, decideSender, forgetSender, readSenderDecisions, screenSenders, type ScreenedSender, type SenderDecision, type SenderKind, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type MailProposal, type StagedMessage } from '@buildaharness/runtime/mail'
 import { layoutNow } from './email-layout'
 import { buildItems } from './message-list'
 import { MailActionButtons, useMailActions } from './mail-actions'
@@ -132,11 +133,29 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   })
   const setFollowDays = (d: number | 'off'): void => { setFollowDaysState(d); try { localStorage.setItem(followKey, String(d)) } catch { /* no storage: kept until the app closes */ } }
   const ownAddresses = useMemo(() => [...new Set([sample.provider.account.address, ...allMail.map((m) => sample.actions.providerFor(m.accountId)?.account.address ?? '')])].filter(Boolean), [sample, allMail])
+  // New senders: the person's allow and block decisions are kept per mailbox.
+  const screenKey = `aielia-email-senders:${sample.provider.account.id}`
+  const [decisions, setDecisionsState] = useState<SenderDecision[]>(() => { try { return readSenderDecisions(localStorage.getItem(screenKey)) } catch { return [] } })
+  const setDecisions = (next: (d: SenderDecision[]) => SenderDecision[]): void => setDecisionsState((d) => {
+    const out = next(d)
+    try { localStorage.setItem(screenKey, JSON.stringify(out)) } catch { /* no storage: kept until the app closes */ }
+    return out
+  })
+  const blockedSenders = useMemo(() => new Set(decisions.filter((d) => d.decision === 'block').map((d) => d.sender)), [decisions])
   const todoItems = useMemo(() => {
     const listed = liveTodo ?? sample.todo
     const all = followDays === 'off' ? listed : withFollowUps(listed, unansweredMail(allMail, { folders: sample.folders, ownAddresses, afterDays: followDays, now: clock() }), { now: clock(), notWaiting, corrections })
-    return applyTodoCorrections(all, corrections).filter((t) => !t.threadId || !mail.gone.has(t.threadId))
-  }, [liveTodo, sample, corrections, mail.gone, followDays, allMail, ownAddresses, notWaiting]) // eslint-disable-line react-hooks/exhaustive-deps
+    const hidden = new Set(allMail.filter((m) => blockedSenders.has(m.from.address.toLowerCase())).map((m) => m.threadId))
+    return applyTodoCorrections(all, corrections).filter((t) => !t.threadId || (!mail.gone.has(t.threadId) && !(t.kind === 'reply' && hidden.has(t.threadId))))
+  }, [liveTodo, sample, corrections, mail.gone, followDays, allMail, ownAddresses, notWaiting, blockedSenders]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What Aielia suggests comes from the sender's kind as a task already judged it (the sample's from its own labels): nothing is asked here.
+  const [judged, setJudged] = useState<ReadonlyMap<string, { kind: SenderKind; reason: string }>>(() => new Map(sample.sample ? sample.spam.map((s) => [s.sender.toLowerCase(), { kind: 'suspicious' as const, reason: s.reason.replace(/^Sample mailbox: /, '') }]) : []))
+  const readJudged = async (): Promise<void> => {
+    if (!canRun) return
+    const { records } = await run('senderRecords')
+    setJudged((j) => new Map([...j, ...records.map((r) => [r.sender, { kind: r.kind, reason: r.reason }] as const)]))
+  }
+  const screened = useMemo(() => screenSenders(allMail.filter((m) => !mail.gone.has(m.threadId)), { folders: sample.folders, ownAddresses, decisions, records: judged, now: clock() }), [allMail, mail.gone, sample, ownAddresses, decisions, judged]) // eslint-disable-line react-hooks/exhaustive-deps
   const openTodo = todoItems.filter((t) => t.status === 'open')
   const spamItems = liveSpam ? liveSpam.rows.map((r) => ({ threadId: r.threadId, subject: r.subject, sender: r.sender, reason: r.reason })) : sample.spam.filter((s) => !spamKept.has(s.threadId) && !mail.gone.has(s.threadId))
   const inbox = sample.folders.find((f) => f.kind === 'inbox')
@@ -287,6 +306,21 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       else { say(`No draft: ${r.reason} A plain follow-up is in the reply instead.`); put(FOLLOW_UP_PLAIN) }
     })
   }
+  const [decided, setDecided] = useState<{ sender: string; text: string; action?: Awaited<ReturnType<typeof mail.apply>>; threads: string[] }>()
+  const allowSender = (s: ScreenedSender): void => { setDecisions((d) => decideSender(d, s.sender, 'allow', clock())); setDecided({ sender: s.sender, text: `Allowed ${s.sender}.`, threads: [] }) }
+  /** The person's own press: the block is kept, and where the mailbox allows it their inbox mail goes to Junk. */
+  const blockSender = async (s: ScreenedSender): Promise<void> => {
+    setDecisions((d) => decideSender(d, s.sender, 'block', clock()))
+    if (s.messages.some((m) => m.id === openId)) setOpenId(undefined)
+    const action = can.move && has('junk') ? await mail.apply({ type: 'junk' }, s.messages) : undefined
+    setDecided({ sender: s.sender, text: `Blocked ${s.sender}${action ? ' and moved their mail to Junk' : ''}.`, ...(action ? { action } : {}), threads: [...new Set(s.messages.map((m) => m.threadId))] })
+  }
+  const undoDecision = (): void => {
+    if (!decided) return
+    setDecisions((d) => forgetSender(d, decided.sender))
+    if (decided.action) void mail.takeBack({ action: decided.action, threads: decided.threads })
+    setDecided(undefined)
+  }
   const writing = composer()
   const [phone, setPhone] = useState(() => layoutNow() === 'phone')
   useEffect(() => {
@@ -359,9 +393,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       void runWb(what, fn)
     }
     if (kind === 'catchup') task('catch-up', `What needs a response? (last ${daysPhrase(days)})`, async () => { const v = await run('catchUp', { window: days }); say(v.note ?? v.summary.join(' '), <CatchUpResult view={v} onOpen={openThread} />); await refreshTodo() })
-    else if (kind === 'senders') task('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await run('senders', { days }); say(v.note ?? `${v.total} ${v.total === 1 ? 'sender' : 'senders'} sorted.`, <SendersResult view={v} />) })
+    else if (kind === 'senders') task('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await run('senders', { days }); await readJudged(); say(v.note ?? `${v.total} ${v.total === 1 ? 'sender' : 'senders'} sorted.`, <SendersResult view={v} />) })
     else if (kind === 'filing') task('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await run('filing', { days }); say(v.note ?? `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`, <FilingReview view={v} onOpen={openThread} {...(mover ? { mover } : {})} />) })
-    else if (kind === 'spam') task('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await run('spam', { days }); setLiveSpam(v); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, <SpamResult view={v} />); await refreshTodo() })
+    else if (kind === 'spam') task('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await run('spam', { days }); setLiveSpam(v); await readJudged(); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, <SpamResult view={v} />); await refreshTodo() })
     else if (kind === 'rules') task('rule proposals', 'Propose rules from how my mail is filed', async () => { const v = await run('rules'); say(`${v.proposals.length} rule proposals, none applied.`, <RulesResult view={v} />); await refreshTodo() })
     else if (kind === 'todo') task('to do', `Update my To do list (last ${daysPhrase(days)})`, async () => {
       // The list is built from reviewed mail, so what was not reviewed yet is reviewed first (what was is not read again).
@@ -494,6 +528,12 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             {query.trim() && (sample.live?.serverSearch ?? true) && serverHits?.query !== query.trim() && <button type="button" className="mailpane__server" disabled={serverBusy} onClick={() => void searchServer()}>{serverBusy ? 'Searching the server…' : 'Search the whole mailbox on the server too'}</button>}
             {serverHits?.error && serverHits.query === query.trim() && <p role="status" className="mailpane__none">The server could not be searched: {serverHits.error}</p>}
             {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(canRun ? { readOnlyNote: 'Spam is only listed: nothing is moved' } : {})} onMoveAll={() => void act({ type: 'junk' }, inFolder.filter((m) => spamItems.some((s) => s.threadId === m.threadId)))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
+            {folder?.kind === 'inbox' && <NewSenders
+              fresh={screened.fresh} blocked={screened.blocked} blockedList={[...blockedSenders].sort()} moves={can.move && folders.some((f) => f.kind === 'junk')}
+              onAllow={allowSender} onBlock={(s) => void blockSender(s)} onUnblock={(a) => setDecisions((d) => forgetSender(d, a))}
+              onOpen={(s) => { setSent(undefined); setOpenId(s.messages[0]!.id) }}
+              {...(decided ? { last: { text: decided.text, onUndo: undoDecision } } : {})}
+            />}
             <div className="mailpane__body" ref={listBox}>
               {shown.length > 0
                 ? <MessageList
