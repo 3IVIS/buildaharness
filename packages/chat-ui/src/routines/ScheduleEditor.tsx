@@ -24,15 +24,17 @@ function formOf({ schedule, limits }: Routine): Form {
   }
 }
 
-/** When the routine runs and what it may spend. Closed, it is one line. */
-export function ScheduleEditor({ routine, onChange }: { routine: Routine; onChange: (ops: RoutineOperation[]) => void }): React.JSX.Element {
+/** When the routine runs and what it may spend. Closed, it is one line. Without `onChange` it is only read. */
+export function ScheduleEditor({ routine, onChange }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => void }): React.JSX.Element {
   const [form, setForm] = useState<Form | undefined>()
   const { limits, schedule } = routine
   const caps = `${limits.perRunUsd === undefined ? 'no cap' : `$${limits.perRunUsd.toFixed(2)}`} a run, ${limits.perDayUsd === undefined ? 'no cap' : `$${limits.perDayUsd.toFixed(2)}`} a day`
 
+  if (!onChange) return <p className="routine-schedule">{recurrenceWords(schedule.rule)} · {caps}</p>
+
   if (!form) {
     return (
-      <button type="button" className="write__link routine-schedule" aria-label="Schedule and limits" onClick={() => setForm(formOf(routine))}>
+      <button type="button" className="routine-plain routine-schedule" aria-label="Schedule and limits" onClick={() => setForm(formOf(routine))}>
         {recurrenceWords(schedule.rule)} · {caps}
       </button>
     )
@@ -46,7 +48,7 @@ export function ScheduleEditor({ routine, onChange }: { routine: Routine; onChan
   function save(event: React.FormEvent): void {
     event.preventDefault()
     const f = form!
-    onChange([
+    onChange!([
       { op: 'set_schedule', schedule: { rule: ruleFromFields(f), missed: f.missed } },
       { op: 'set_limits', perRunUsd: cap(f.perRun), perDayUsd: cap(f.perDay), runMinutes: Number(f.minutes) },
     ])

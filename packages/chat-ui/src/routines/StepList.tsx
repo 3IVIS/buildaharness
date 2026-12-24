@@ -3,8 +3,8 @@ import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type R
 import { IconButton } from '../shared-ui/icons'
 import { StepEditor } from './StepEditor'
 
-/** The routine's steps as cards. Click a card to edit it; drag it, or press Alt with an arrow key on it, to move it. */
-export function StepList({ routine, onChange }: { routine: Routine; onChange: (ops: RoutineOperation[]) => void }): React.JSX.Element {
+/** The routine's steps as a flow. Click a step to edit it; drag it, or press Alt with an arrow key on it, to move it. Without `onChange` it is only read. */
+export function StepList({ routine, onChange }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => void }): React.JSX.Element {
   const [removed, setRemoved] = useState<{ id: string; title: string; users: string[] } | undefined>()
   const [editing, setEditing] = useState<string | undefined>()
   const [adding, setAdding] = useState(false)
@@ -14,19 +14,19 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
   const reveal = useCallback((list: HTMLUListElement | null) => list?.scrollIntoView?.({ block: 'nearest' }), [])
 
   const move = (id: string, index: number): void => {
-    if (index >= 0 && index < cards.length) onChange([{ op: 'move_step', id, index }])
+    if (index >= 0 && index < cards.length) onChange?.([{ op: 'move_step', id, index }])
   }
   const add = (type: RoutineStepType): void => {
     const id = crypto.randomUUID()
     setAdding(false)
     setEditing(id)
-    onChange([{ op: 'add_step', id, step: { type } }])
+    onChange?.([{ op: 'add_step', id, step: { type } }])
   }
   /** Removing never asks: undo brings the step back. What depended on it is said afterwards, with a way to point it elsewhere. */
   function remove(id: string, title: string): void {
     const users = stepsUsing(routine, id).map((n) => cards[n - 1]!.id)
     setRemoved(users.length ? { id, title, users } : undefined)
-    onChange([{ op: 'remove_step', id }])
+    onChange?.([{ op: 'remove_step', id }])
   }
   const gone = removed && !routine.steps.some((s) => s.id === removed.id) ? removed : undefined
   const left = cards.filter((c) => gone?.users.includes(c.id))
@@ -42,40 +42,42 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
       <ol aria-label="Steps" className="routine-steps">
         {cards.map((card, index) => {
           const step = routine.steps.find((s) => s.id === card.id)!
+          const words = <><strong>{card.number}. {card.title}</strong>{card.detail && <span>{card.detail}</span>}</>
           return (
             <li
               key={card.id}
-              className="routine-card"
-              draggable={editing !== card.id}
+              className="routine-step"
+              draggable={!!onChange && editing !== card.id}
               onDragStart={(e) => { setDragged(card.id); e.dataTransfer?.setData('text/plain', card.id) }}
               onDragEnd={() => setDragged(undefined)}
               onDragOver={(e) => { if (dragged) e.preventDefault() }}
               onDrop={(e) => { e.preventDefault(); if (dragged && dragged !== card.id) move(dragged, index); setDragged(undefined) }}
             >
-              <div className="routine-card__head">
-                <button
-                  type="button"
-                  className="write__link routine-card__main"
-                  aria-expanded={editing === card.id}
-                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  onClick={() => setEditing(editing === card.id ? undefined : card.id)}
-                  onKeyDown={(e) => {
-                    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
-                    e.preventDefault()
-                    move(card.id, e.key === 'ArrowUp' ? index - 1 : index + 1)
-                  }}
-                >
-                  <strong>{card.number}. {card.title}</strong>
-                  {card.detail && <span>{card.detail}</span>}
-                </button>
-                <IconButton label={`Remove step ${card.number}`} icon="close" onClick={() => remove(card.id, card.title)} />
+              <div className="routine-step__head">
+                {!onChange ? <div className="routine-step__main">{words}</div> : (
+                  <button
+                    type="button"
+                    className="routine-plain routine-step__main"
+                    aria-expanded={editing === card.id}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                    onClick={() => setEditing(editing === card.id ? undefined : card.id)}
+                    onKeyDown={(e) => {
+                      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+                      e.preventDefault()
+                      move(card.id, e.key === 'ArrowUp' ? index - 1 : index + 1)
+                    }}
+                  >
+                    {words}
+                  </button>
+                )}
+                {onChange && <IconButton label={`Remove step ${card.number}`} icon="close" onClick={() => remove(card.id, card.title)} />}
               </div>
-              <div className="write__muted routine-card__notes">
+              <div className="write__muted routine-step__notes">
                 {card.condition && <span>{card.condition}</span>}
                 {card.asksFirst && <span>Asks first</span>}
                 {card.leaves && <span>{card.leaves}</span>}
               </div>
-              {editing === card.id && (
+              {onChange && editing === card.id && (
                 <StepEditor
                   step={step}
                   card={card}
@@ -90,7 +92,7 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
         })}
       </ol>
       {cards.length === 0 && <p className="write__muted">No steps yet.</p>}
-      <button type="button" aria-expanded={adding} onClick={() => setAdding(!adding)}>+ Add step</button>
+      {onChange && <button type="button" className={cards.length === 0 ? 'plan-primary' : undefined} aria-expanded={adding} onClick={() => setAdding(!adding)}>{cards.length === 0 ? 'Add first step' : '+ Add step'}</button>}
       {adding && (
         <ul className="routine-add" aria-label="Kinds of step" ref={reveal}>
           {(Object.keys(ROUTINE_STEP_LABELS) as RoutineStepType[]).map((type) => (

@@ -18,8 +18,8 @@ describe('RoutinesApp', () => {
     expect((await services.store.list()).items.map((r) => r.on)).toEqual([false])
     fireEvent.click(screen.getByRole('button', { name: 'Routines' }))
     expect(within(screen.getByRole('list', { name: 'Routines' })).getByRole('button', { name: 'New routine' })).toBeTruthy()
-    // Nothing on, waiting or spent: the status line says nothing and is not drawn.
-    expect(screen.queryByText(/waiting for you · runs/)).toBeNull()
+    // nothing on, waiting or spent today: the status line says nothing, and the badge is the one spend figure
+    expect(screen.queryByText(/waiting for you|today/)).toBeNull()
   })
 
   it('imports a file switched off, and says why a file that is not routines adds nothing', async () => {

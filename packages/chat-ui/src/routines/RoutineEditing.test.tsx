@@ -14,7 +14,7 @@ async function open() {
   return { routine: async () => (await services.store.list()).items[0]! }
 }
 const addStep = async (kind: string) => {
-  fireEvent.click(screen.getByRole('button', { name: '+ Add step' }))
+  fireEvent.click(screen.getByRole('button', { name: /Add (first )?step/ }))
   fireEvent.click(screen.getByRole('button', { name: kind }))
   await screen.findByRole('button', { name: 'Save step' })
 }
