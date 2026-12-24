@@ -12,8 +12,15 @@ export function ModelPicker({ label, value, suggestions, onChange, placeholder }
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent): void => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
+    const escape = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      // Only the list closes, not a dialog or panel the picker sits in.
+      e.stopPropagation()
+      setOpen(false)
+    }
     document.addEventListener('mousedown', away)
-    return () => document.removeEventListener('mousedown', away)
+    document.addEventListener('keydown', escape, true)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', escape, true) }
   }, [open])
   const commit = (): void => {
     const m = text.trim()
