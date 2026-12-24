@@ -40,3 +40,24 @@ describe('the reminder bar', () => {
     await waitFor(() => expect(screen.queryByText(/water the plants/)).toBeNull())
   })
 })
+
+describe('making a reminder into a routine', () => {
+  it('offers the repeats on a dated reminder, says what happened, and takes the reminder away when the routine replaced it', async () => {
+    const user = userEvent.setup()
+    const kept = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-routine' }))
+    await kept.create('stretch', new Date(Date.now() - 1000).toISOString())
+    const asked: string[] = []
+    let again: () => Promise<void>
+    function WithRoutines(): React.JSX.Element {
+      const reminders = useReminders(() => kept, async (r, repeat) => { asked.push(`${r.rawText} ${repeat}`); return { said: 'Now a weekly routine.', replaced: true } })
+      again = reminders.refresh
+      return <>{reminders.bar}</>
+    }
+    render(<WithRoutines />)
+    await act(() => again())
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Make it a routine' }), 'weekly')
+    await screen.findByText('Now a weekly routine.')
+    await waitFor(async () => expect(await kept.list()).toEqual([]))
+    expect(asked).toEqual(['stretch weekly'])
+  })
+})

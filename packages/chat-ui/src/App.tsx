@@ -11,7 +11,8 @@ import { EditableText } from './shared-ui/EditableText'
 import { Icon, ICON_PATHS } from './shared-ui/icons'
 import { ChatList } from './components/ChatList'
 import { AttachmentChips } from './components/Attachments'
-import { useReminders } from './components/Reminders'
+import { useReminders, type MakeRoutine } from './components/Reminders'
+import { makeReminderRoutine } from './reminder-routine'
 import { attachFiles } from './attach-files'
 import { readPicture } from './read-picture'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
@@ -156,7 +157,7 @@ import { MemoryPanel, type MemoryPanelData } from './components/MemoryPanel'
 import { NextStepChips } from './components/NextStepChips'
 import { BrowserConfigStore } from './browser-config-store'
 import { seedChatFromWrite } from './shared-settings'
-import { appSwitchHandler } from './app-switch'
+import { appSwitchHandler, webSwitchUrl } from './app-switch'
 import { NEW_APP_SCREENS } from './app-screens'
 import { TauriConfigStore } from './tauri-config-store'
 import { envOverridesFromImportMetaEnv, llmBackendFromEnvValue, splitBuildDefaults } from './browser-config'
@@ -622,7 +623,11 @@ function ChatApp(): React.JSX.Element {
     void loadDiagnostics()
   }
 
-  const reminderBar = useReminders(() => reminders)
+  // Offered where Routines can be reached: inside the desktop app, or on hosted pages that have one.
+  const openRoutines = appSwitchHandler('chat', { desktop: (target) => setView(target) })
+  const routinesReachable = isTauri() || webSwitchUrl('routines') !== undefined
+  const makeRoutine: MakeRoutine = async (reminder, repeat) => ({ ...(await makeReminderRoutine(config, reminder, repeat)), open: () => openRoutines?.('routines') })
+  const reminderBar = useReminders(() => reminders, routinesReachable ? makeRoutine : undefined)
 
   /** The list of chats and the running total, read again. Neither is worth failing a turn or a screen over. */
   async function refreshSidebar(): Promise<void> {

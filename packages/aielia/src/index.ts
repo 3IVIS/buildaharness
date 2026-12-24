@@ -357,6 +357,7 @@ export type { Routine, RoutineStep, RoutineStepType, RoutineRun } from './routin
 export { RoutineOperationSchema, routineRules, routineItems, routineFromItems, applyRoutineOperations, withNextRevision } from './routines/operations.js'
 export type { RoutineOperation, RoutineHeader, RoutineItem, RoutineApplyResult } from './routines/operations.js'
 export { routineProblems } from './routines/checks.js'
+export { routineFromReminder, REMINDER_REPEATS, type ReminderRepeat } from './routines/from-reminder.js'
 export type { RoutineProblem, RoutineProblemCode } from './routines/checks.js'
 export { routinePlan, routineNodeId, createRoutineRun, advanceRoutineRun } from './routines/compile.js'
 export type { RoutineRunPorts } from './routines/compile.js'
