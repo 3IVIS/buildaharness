@@ -1,0 +1,76 @@
+import { useEffect, useState, type RefObject } from 'react'
+import type { SanitizedMail } from './reader-html'
+
+/**
+ * How the reader's frame looks and how tall it is. The frame stays `sandbox=""`, so nothing inside it can be measured or run:
+ * both are worked out here from the sanitised document, and the only thing added to it is a style block.
+ */
+
+/** `ownColours`: the mail sets colours or has pictures, so it keeps the white page it was made for. `fits`: simple enough to estimate its height. */
+export function frameTraits(srcdoc: string): { ownColours: boolean; fits: boolean } {
+  const body = srcdoc.slice(srcdoc.indexOf('<body>'))
+  return { ownColours: /<img\b|style="[^"]*(?:color|background)/.test(body), fits: !/<(?:img|table)\b/.test(body) }
+}
+
+const LINE = 24
+/** A little wider than the average letter of the frame's 15px type, so the estimate errs on the tall side. */
+const LETTER = 7.8
+
+/** Roughly how tall the text is at this width. Too small only means the frame scrolls. */
+export function frameHeight(text: string, view: Pick<SanitizedMail, 'srcdoc' | 'links'>, width: number): number {
+  const perLine = Math.max(20, Math.floor(((width || 560) - 34) / LETTER))
+  const written = text.replace(/\s+$/, '').split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0)
+  const blocks = (view.srcdoc.match(/<(?:p|div|li|h[1-6]|br|blockquote)\b/g) ?? []).length
+  const linked = Math.ceil(view.links.reduce((n, l) => n + l.href.length + 3, 0) / perLine)
+  return Math.min(1600, Math.max(72, (written + blocks + linked) * LINE + 36))
+}
+
+export interface FrameTheme { text: string; surface: string; muted: string; accent: string }
+
+/** Only plain hex colours are put into the document. */
+const HEX = /^#[0-9a-f]{3,8}$/i
+const isLight = (hex: string): boolean => {
+  const h = hex.length < 6 ? [...hex.slice(1, 4)].map((c) => c + c).join('') : hex.slice(1, 7)
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))
+  return 0.299 * r! + 0.587 * g! + 0.114 * b! > 128
+}
+
+function readTheme(el: Element): FrameTheme | undefined {
+  const css = getComputedStyle(el)
+  const [text, surface, muted, accent] = ['--text', '--surface', '--muted', '--accent'].map((v) => css.getPropertyValue(v).trim())
+  // Light text means a dark theme. The light theme needs nothing: the frame's own page is already white.
+  return [text, surface, muted, accent].every((c) => HEX.test(c!)) && isLight(text!) ? { text: text!, surface: surface!, muted: muted!, accent: accent! } : undefined
+}
+
+/** The dark theme's colours, or nothing in a light one; follows a change of theme. */
+export function useFrameTheme(ref: RefObject<Element>): FrameTheme | undefined {
+  const [theme, setTheme] = useState<FrameTheme>()
+  useEffect(() => {
+    const read = (): void => { if (ref.current) setTheme(readTheme(ref.current)) }
+    read()
+    const seen = new MutationObserver(read)
+    seen.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    const system = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: light)') : undefined
+    system?.addEventListener?.('change', read)
+    return () => { seen.disconnect(); system?.removeEventListener?.('change', read) }
+  }, [ref])
+  return theme
+}
+
+export function useWidth(ref: RefObject<HTMLElement>): number {
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    setWidth(el.clientWidth)
+    return () => ro.disconnect()
+  }, [ref])
+  return width
+}
+
+export function themeDocument(srcdoc: string, t: FrameTheme): string {
+  const style = `<style>:root{color-scheme:dark}html,body{background:${t.surface};color:${t.text}}.mail-link,.mail-link--mismatch{color:${t.accent};background:none}.mail-link--mismatch{text-decoration-style:wavy}.mail-link__dest,.img-blocked{color:${t.muted}}</style>`
+  return srcdoc.replace('</head>', () => `${style}</head>`)
+}

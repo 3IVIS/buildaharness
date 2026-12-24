@@ -32,6 +32,7 @@ export const MAIL_ICONS = {
   more: 'M5 12h.5M12 12h.5M19 12h.5',
   unread: 'M3 6h13M3 6v12h18v-7M3 7l9 7 4-3M19 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   stop: 'M7 7h10v10H7z',
+  settings: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
 } as const
 
 export function MailIcon({ name, size = 18 }: { name: keyof typeof MAIL_ICONS; size?: number }): React.JSX.Element {

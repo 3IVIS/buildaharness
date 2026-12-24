@@ -26,6 +26,8 @@ import { ImapSignInForm } from './ImapSignInForm'
 import { LocalMailSetup } from './LocalMailSetup'
 import { monitorLog, startEmailMonitor } from './monitor'
 import { SampleMailboxView } from './SampleMailboxView'
+import { SettingsSheet } from './SettingsSheet'
+import { MailIcon } from './mail-ui'
 import '../write/write.css'
 
 /** What the local-mail route needs from the desktop app. A test passes its own; the app builds it from Tauri's `invoke` when the user opens the setup. */
@@ -409,15 +411,24 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     try { meter.current?.assertWithinCap(permissionsRef.current.spendCapUsd) } catch (e) { return e instanceof Error ? e.message : String(e) }
     return undefined
   }
+  // The host's controls live in the page's header, after the search: no strip of their own.
+  const headerControls = (
+    <>
+      {chosen && chosen.ids.length > 1 && (
+        <select className="email-account" aria-label="Mail account" title="Mail account" value={chosen.active} disabled={busy} onChange={(e) => void openAccount(e.target.value)}>
+          {chosen.ids.map((id) => <option key={id} value={id}>{chosen.labels[id] ?? id.slice(0, 8)}</option>)}
+        </select>
+      )}
+      {chosen && chosen.ids.length > 1 && busy && <span role="status" className="write-host__working">Reading this account…</span>}
+      {working && <span role="status" className="write-host__working">{working}</span>}
+      <button type="button" className="email__iconbtn" aria-label="Email settings" title="Email settings" aria-expanded={showSettings} onClick={toggleSettings}><MailIcon name="settings" /></button>
+    </>
+  )
   return (
     <div className="write-host">
       {notice && <p role="status" className="write-host__notice">{notice}</p>}
-      <div className="write-host__bar">
-        <button type="button" aria-expanded={showSettings} onClick={toggleSettings}>Email settings</button>
-        {working && <span role="status" className="write-host__working">{working}</span>}
-      </div>
       {showSettings && (
-        <div className="email-settings-anchor"><div className="email-settings-panel">
+        <SettingsSheet>
           <MailSettings
             accounts={settingsAccounts} permissions={permissions} offerFactsCheck {...(meter.current ? { spentUsd: meter.current.spentUsd() } : {})}
             onPrivacy={(id, next) => void changePrivacy(id, next).catch(saveFailed)}
@@ -427,19 +438,9 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
             onDeleteAll={deleteAll}
           />
           {signedIn && <AccountSwitches key={signedIn.id} address={signedIn.address} permissions={signedIn.permissions} onChange={(next) => setPermissions(signedIn, next)} />}
-        </div></div>
+        </SettingsSheet>
       )}
-      {chosen && chosen.ids.length > 1 && (
-        <div className="write-host__bar write-host__accounts">
-          <label>Account{' '}
-            <select aria-label="Mail account" value={chosen.active} disabled={busy} onChange={(e) => void openAccount(e.target.value)}>
-              {chosen.ids.map((id) => <option key={id} value={id}>{chosen.labels[id] ?? id.slice(0, 8)}</option>)}
-            </select>
-          </label>
-          {busy && <span role="status"> Reading this account…</span>}
-        </div>
-      )}
-      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} onAllowRead={() => void allowReading().catch(saveFailed)} appSwitch={appSwitch} {...(onModel && llm ? { model: { value: config.model ?? '', suggestions: config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend), onChange: onModel } } : {})} />
+      <SampleMailboxView headerExtra={headerControls} key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} onAllowRead={() => void allowReading().catch(saveFailed)} appSwitch={appSwitch} {...(onModel && llm ? { model: { value: config.model ?? '', suggestions: config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend), onChange: onModel } } : {})} />
     </div>
   )
 }

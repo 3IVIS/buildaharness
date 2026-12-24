@@ -1,4 +1,5 @@
-import { IconButton } from '../shared-ui/icons'
+import { useDismiss } from '../shared-ui/useDismiss'
+import { MailIcon } from './mail-ui'
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
 import { FOLLOW_UP_DAYS } from '@buildaharness/runtime/mail'
 import { folderGroups, plainTodoReason, reasonFor, smartFolders, type SmartFolderId } from './todo-view'
@@ -50,19 +51,36 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
               <li key={i.id} draggable data-item={i.id} onDragStart={(e) => e.dataTransfer.setData('text/plain', i.id)}>
                 <button type="button" className="email-todo__title" onClick={() => i.threadId && onOpenThread?.(i.threadId)}>{i.title}</button>
                 <span className="email-todo__reason">{plainTodoReason(i.reason)}</span>
-                {onTask && <IconButton className="email-todo__task" label={`Turn into a task: ${i.title}`} icon="task" onClick={() => onTask(i)} />}
-                <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => onMove?.(i, e.target.value as TodoGroup)}>
-                  {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
-                </select>
-                {i.kind === 'waiting' && i.sentAt && onFollowUp && <button type="button" className="email-todo__follow-up" aria-label={`Draft a follow-up: ${i.title}`} onClick={() => onFollowUp(i)}>Draft follow-up</button>}
-                {i.kind === 'waiting' && i.sentAt && onNoReply && <button type="button" className="email__iconbtn" aria-label={`No reply needed: ${i.title}`} title="No reply needed" onClick={() => onNoReply(i)}>×</button>}
-                {!(i.kind === 'waiting' && i.sentAt) && i.group !== 'can_wait' && <button type="button" aria-label={`Not urgent: ${i.title}`} onClick={() => onNotUrgent?.(i)}>Not urgent</button>}
+                <TodoMenu item={i} {...{ onMove, onNotUrgent, onFollowUp, onNoReply, onTask }} />
               </li>
             ))}
           </ul>
         </section>
       ))}
     </div>
+  )
+}
+
+/** Everything that can be done with one item, behind one button. */
+function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask }: { item: ScoredTodo } & Pick<ViewProps, 'onMove' | 'onNotUrgent' | 'onFollowUp' | 'onNoReply' | 'onTask'>): React.JSX.Element {
+  const box = useDismiss()
+  const then = (run: (i: ScoredTodo) => void) => (): void => { box.current?.removeAttribute('open'); run(i) }
+  const waiting = i.kind === 'waiting' && !!i.sentAt
+  return (
+    <details className="email-todo__menu" ref={box}>
+      <summary aria-label={`Actions for ${i.title}`} title="Actions"><MailIcon name="more" /></summary>
+      <div className="email-todo__items">
+        <label>Group
+          <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => { box.current?.removeAttribute('open'); onMove?.(i, e.target.value as TodoGroup) }}>
+            {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
+          </select>
+        </label>
+        {waiting && onFollowUp && <button type="button" className="email-todo__follow-up" aria-label={`Draft a follow-up: ${i.title}`} onClick={then(onFollowUp)}>Draft follow-up</button>}
+        {waiting && onNoReply && <button type="button" aria-label={`No reply needed: ${i.title}`} onClick={then(onNoReply)}>No reply needed</button>}
+        {!waiting && i.group !== 'can_wait' && <button type="button" aria-label={`Not urgent: ${i.title}`} onClick={then((x) => onNotUrgent?.(x))}>Not urgent</button>}
+        {onTask && <button type="button" aria-label={`Turn into a task: ${i.title}`} onClick={then(onTask)}>Turn into a task</button>}
+      </div>
+    </details>
   )
 }
 
