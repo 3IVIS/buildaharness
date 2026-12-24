@@ -389,3 +389,4 @@ export type { RoutineChatPort, RoutineChatTurn, RoutinePending, RoutineProposal 
 export { groupConversationsByDay, type Conversation } from '@buildaharness/runtime'
 export { composeAttachedMessage, parseAttachedMessage, fitAttachment, ATTACHMENT_MAX_CHARS, type AttachedFile } from './attachments.js'
 export { localDateTime } from '@buildaharness/runtime'
+export { webSearchPatch, checkWebSearch, type WebSearchCheck } from './web-setup.js'

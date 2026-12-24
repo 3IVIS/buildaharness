@@ -1,11 +1,15 @@
 import { Hint } from './Hint'
 import { editedSecret, selectStored } from '../stored-secret'
-import { useReducer, useRef } from 'react'
+import { useReducer, useRef, useState } from 'react'
+import { createWebTools } from '../web-context'
 import {
   validateConfig,
   ConfigValidationError,
   CONFIG_KEYS,
   SETUP_GUIDES,
+  webSearchPatch,
+  checkWebSearch,
+  type WebSearchCheck,
   formatMemorySummary,
   PLAN_MODE_HELP,
   LAYER_SETTINGS,
@@ -163,6 +167,24 @@ export function SettingsScreen({
   const errorRef = useRef<HTMLDivElement>(null)
   const localModels = useServerModels(form.llmBackend === 'local' ? form.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
 
+  const [webCheck, setWebCheck] = useState<WebSearchCheck | 'running' | null>(null)
+
+  /** One step: switching web search on also picks the route that works here. */
+  function toggleWeb(on: boolean): void {
+    setWebCheck(null)
+    if (!on) return set('enableWeb', false)
+    const patch = webSearchPatch(!isDesktop)
+    set('enableWeb', true)
+    if (!pinned('webBackend')) set('webBackend', patch.webBackend)
+  }
+
+  /** A real search with what is on the screen, before anything is saved. */
+  async function testWeb(): Promise<void> {
+    setWebCheck('running')
+    const tools = await createWebTools(form, isDesktop)
+    setWebCheck(await checkWebSearch(tools.search, { proxyUrl: !isDesktop && form.webBackend === 'proxy' ? form.proxyUrl : undefined }))
+  }
+
   function set<K extends keyof AssistantConfig>(key: K, value: AssistantConfig[K]): void {
     dispatch({ type: 'set', key, value })
   }
@@ -312,7 +334,7 @@ export function SettingsScreen({
         <section className="settings__section">
           <h2>Web search</h2>
           <FieldRow hint="Lets Aielia search the web and read pages you point it to." label="Enable web search / fetch">
-            <input type="checkbox" checked={form.enableWeb} disabled={disabled} onChange={(e) => set('enableWeb', e.target.checked)} />
+            <input type="checkbox" checked={form.enableWeb} disabled={disabled} onChange={(e) => toggleWeb(e.target.checked)} />
           </FieldRow>
           {form.enableWeb && (
             <>
@@ -340,6 +362,11 @@ export function SettingsScreen({
                   search/fetch reliably in a plain browser tab.
                 </p>
               )}
+              {!isDesktop && form.webBackend === 'proxy' && form.llmBackend !== 'proxy' && (
+                <FieldRow hint="The server that runs searches and page reads for a browser tab." label="Search proxy address" pinnedBy={pinned('proxyUrl') ? ENV_VAR_FOR_CONFIG_KEY.proxyUrl : undefined}>
+                  <input aria-label="Search proxy address" value={form.proxyUrl} disabled={disabled || pinned('proxyUrl')} onChange={(e) => set('proxyUrl', e.target.value)} />
+                </FieldRow>
+              )}
               {!isDesktop && form.webBackend === 'proxy' && (
                 <p className="settings__hint">
                   Search and page fetches route through the proxy at {form.proxyUrl || '(no proxy URL set)'} —
@@ -359,6 +386,10 @@ export function SettingsScreen({
                 Need a Brave key? Step-by-step guide, with a monthly spending limit:{' '}
                 <a href={SETUP_GUIDES.braveSearch.url} target="_blank" rel="noopener noreferrer">{SETUP_GUIDES.braveSearch.label}</a>
               </p>
+              <button type="button" className="settings__test" disabled={disabled || webCheck === 'running'} onClick={() => void testWeb()}>
+                {webCheck === 'running' ? 'Testing…' : 'Test web search'}
+              </button>
+              {webCheck && webCheck !== 'running' && <p className={webCheck.ok ? 'settings__info' : 'settings__warning'} role="status">{webCheck.message}</p>}
             </>
           )}
         </section>

@@ -1982,3 +1982,5 @@ body {
   #root .bubble:has(.bubble__actions) .bubble__role { min-height: 46px; padding-right: 140px; }
   #root .app__chat-title .write__editable { display: inline-block; min-width: 40px; min-height: 40px; }
 }
+
+.settings__test { align-self: flex-start; min-height: 40px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
