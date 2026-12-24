@@ -420,7 +420,8 @@
 /* A change the chat proposes: the list, Apply and Cancel, then Undo. */
 .achat__proposed { margin: 8px 0 0; }
 .achat__proposedhead { margin: 0 0 4px; font-weight: 650; }
-.achat__proposed .write__rows { max-height: 200px; overflow-y: auto; margin: 0 0 8px; }
+.achat__proposed .write__rows { max-height: min(460px, 45dvh); overflow-y: auto; margin: 0 0 8px; }
+.achat__proposed .achat__from { overflow-wrap: break-word; }
 .write .achat__proposed .write__batch button { margin-right: 8px; }
 .write .achat__undo { padding: 2px 10px; }
 @media (pointer: coarse) { .write.email-shell .achat__proposed button, .write.email-shell .achat__undo { min-height: 44px; min-width: 44px; } }
