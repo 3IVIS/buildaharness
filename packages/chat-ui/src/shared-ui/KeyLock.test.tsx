@@ -12,6 +12,7 @@ async function page() {
 describe('the passphrase lock', () => {
   beforeEach(() => {
     localStorage.clear()
+    sessionStorage.clear()
     // jsdom has no SubtleCrypto; a browser does.
     if (!globalThis.crypto?.subtle) vi.stubGlobal('crypto', webcrypto)
   })
@@ -39,8 +40,17 @@ describe('the passphrase lock', () => {
     await waitFor(() => expect(localStorage.getItem(key)).not.toContain('sk-plain'))
     first.unmount()
 
+    // the same tab goes to another screen: not asked again
+    m = await page()
+    const same = render(<m.KeyLockGate><p>the app</p></m.KeyLockGate>)
+    await screen.findByText('the app', undefined, { timeout: 10_000 })
+    expect(screen.queryByLabelText('Passphrase')).toBeNull()
+    same.unmount()
+
+    sessionStorage.clear() // a new tab
     m = await page()
     render(<m.KeyLockGate><p>the app</p></m.KeyLockGate>)
+    await screen.findByLabelText('Passphrase')
     expect(screen.queryByText('the app')).toBeNull()
     fireEvent.change(screen.getByLabelText('Passphrase'), { target: { value: 'not it' } })
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
@@ -55,9 +65,10 @@ describe('the passphrase lock', () => {
     localStorage.setItem(key, JSON.stringify({ provider: 'openai', apiKey: 'sk-plain' }))
     let m = await page()
     await m.keyLock.enable('long enough')
+    sessionStorage.clear()
     m = await page()
     render(<m.KeyLockGate><p>the app</p></m.KeyLockGate>)
-    fireEvent.click(screen.getByRole('button', { name: /Forget the keys/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Forget the keys/ }))
     expect(screen.getByText(/Your articles, plans, chats/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Forget the keys' }))
     expect(screen.getByText('the app')).toBeInTheDocument()

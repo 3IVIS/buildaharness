@@ -2016,4 +2016,4 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 
 ## Key lock
 
-`key-lock.ts`: an optional passphrase lock over the stored keys and tokens (PBKDF2, AES-GCM), with "forget the keys" as the way out of a forgotten passphrase.
+`key-lock.ts`: an optional passphrase lock over the stored keys and tokens (PBKDF2, AES-GCM), with "forget the keys" as the way out of a forgotten passphrase. Given a `session` store (a tab's `sessionStorage`), `resume()` opens the lock on the next page without asking; the derived key is then held in that store.

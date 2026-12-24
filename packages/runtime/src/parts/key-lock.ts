@@ -15,6 +15,11 @@ export interface KeyLockOptions {
   records: readonly string[]
   /** The fields of those records that are secrets. */
   fields: readonly string[]
+  /**
+   * Where an opened lock is remembered so that the next page does not ask again: a browser tab's `sessionStorage`. The derived key is held
+   * there, so anyone who can read it can open the secrets until it is cleared. Without it the passphrase is asked for on every page.
+   */
+  session?: ConnectionStorage
   /** For tests; the platform's own by default. */
   crypto?: Crypto
   /** PBKDF2 rounds for a new lock. */
@@ -33,6 +38,8 @@ export interface KeyLock {
   enable(passphrase: string): Promise<void>
   /** False when the passphrase does not open the lock. */
   unlock(passphrase: string): Promise<boolean>
+  /** Opens with what `session` remembers. False when there is nothing remembered that still opens this lock. */
+  resume(): Promise<boolean>
   /** Removes the passphrase and puts the secrets back in their records. Only while unlocked. */
   disable(): Promise<void>
   /** Removes the lock and every saved secret. Works while locked. */
@@ -98,7 +105,7 @@ export function createKeyLock(o: KeyLockOptions): KeyLock {
 
   const derive = async (passphrase: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> => {
     const material = await crypto().subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey'])
-    return crypto().subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    return crypto().subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, Boolean(o.session), ['encrypt', 'decrypt'])
   }
   const seal = async (key: CryptoKey, salt: string, iterations: number, vault: Vault): Promise<void> => {
     const iv = crypto().getRandomValues(new Uint8Array(12))
@@ -109,6 +116,19 @@ export function createKeyLock(o: KeyLockOptions): KeyLock {
   const unseal = async (key: CryptoKey, lock: LockRecord): Promise<Vault> => {
     const plain = await crypto().subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(lock.iv) }, key, fromBase64(lock.data))
     return JSON.parse(new TextDecoder().decode(plain)) as Vault
+  }
+
+  const sessionKey = `${o.lockKey}.session`
+  // Remembering is a convenience: a store that is full, blocked or missing only means the passphrase is asked for again.
+  const remember = async (session: NonNullable<typeof open>): Promise<void> => {
+    if (!o.session) return
+    try {
+      const raw = await crypto().subtle.exportKey('raw', session.key)
+      o.session.setItem(sessionKey, JSON.stringify({ salt: session.salt, key: toBase64(new Uint8Array(raw)) }))
+    } catch { /* see above */ }
+  }
+  const forgetRemembered = (): void => {
+    try { o.session?.removeItem(sessionKey) } catch { /* see above */ }
   }
 
   /** Writes one record's secrets into the stored vault, keeping what another tab has put there for the others. */
@@ -192,6 +212,7 @@ export function createKeyLock(o: KeyLockOptions): KeyLock {
       await seal(session.key, session.salt, iterations, session.vault)
       open = session
       await sweep(session, iterations)
+      await remember(session)
     },
     async unlock(passphrase) {
       const lock = readLock()
@@ -201,6 +222,25 @@ export function createKeyLock(o: KeyLockOptions): KeyLock {
         const key = await derive(passphrase, fromBase64(lock.salt), lock.iterations)
         session = { salt: lock.salt, key, vault: await unseal(key, lock) }
       } catch {
+        return false
+      }
+      open = session
+      await sweep(session, lock.iterations)
+      await remember(session)
+      return true
+    },
+    async resume() {
+      const lock = readLock()
+      if (!lock) return true
+      let session: NonNullable<typeof open>
+      try {
+        const kept = parseObject(o.session?.getItem(sessionKey) ?? null)
+        // A lock set again since has another salt.
+        if (!kept || kept.salt !== lock.salt || typeof kept.key !== 'string') return false
+        const key = await crypto().subtle.importKey('raw', fromBase64(kept.key), { name: 'AES-GCM' }, true, ['encrypt', 'decrypt'])
+        session = { salt: lock.salt, key, vault: await unseal(key, lock) }
+      } catch {
+        forgetRemembered()
         return false
       }
       open = session
@@ -220,10 +260,12 @@ export function createKeyLock(o: KeyLockOptions): KeyLock {
         if (record) o.storage.setItem(name, JSON.stringify({ ...record, ...secrets }))
       }
       o.storage.removeItem(o.lockKey)
+      forgetRemembered()
       open = undefined
     },
     forget() {
       open = undefined
+      forgetRemembered()
       for (const name of o.records) {
         const record = parseObject(o.storage.getItem(name))
         if (record) o.storage.setItem(name, JSON.stringify(split(record).rest))

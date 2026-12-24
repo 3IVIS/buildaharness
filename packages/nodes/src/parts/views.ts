@@ -418,7 +418,7 @@ export const viewParts = [
   }),
   part({
     id: 'parts.key_lock',
-    description: 'A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only.',
+    description: 'A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only. An app may give it a per-tab store, where the derived key is then held so that the next page does not ask again.',
     kind: 'code',
     role: 'helper',
     implementation: { import: RUNTIME, exports: ['createKeyLock', 'KEY_LOCK_ITERATIONS'], types: ['KeyLock', 'KeyLockOptions', 'KeyLockState'] },

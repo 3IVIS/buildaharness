@@ -119,7 +119,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.judge_batch`](#partsjudge_batch) | code / step | Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged. |
 | [`parts.judge_injection`](#partsjudge_injection) | model / step | Asks a model whether outside text tries to steer an assistant. It only reports. |
 | [`parts.key_commands`](#partskey_commands) | code / helper | The commands of a screen in one table: which command a single key means (not while typing), Ctrl/Cmd+K for the command palette, and the commands left by a typed filter. The same table draws the "?" list and the palette. |
-| [`parts.key_lock`](#partskey_lock) | code / helper | A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only. |
+| [`parts.key_lock`](#partskey_lock) | code / helper | A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only. An app may give it a per-tab store, where the derived key is then held so that the next page does not ask again. |
 | [`parts.keyed_queue`](#partskeyed_queue) | code / wiring | Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked. |
 | [`parts.keyed_record`](#partskeyed_record) | code / wiring | Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is. |
 | [`parts.keyword_pick`](#partskeyword_pick) | code / helper | The safe lookup of a name that may come from model output: an own property of a table only, so a name such as `constructor` is not found. |
@@ -3504,7 +3504,7 @@ The commands of a screen in one table: which command a single key means (not whi
 
 ## parts.key_lock
 
-A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only.
+A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only. An app may give it a per-tab store, where the derived key is then held so that the next page does not ask again.
 
 - **Import:** `@buildaharness/runtime`: `createKeyLock`, `KEY_LOCK_ITERATIONS`
 - **Types:** `KeyLock`, `KeyLockOptions`, `KeyLockState`
@@ -3515,7 +3515,7 @@ A passphrase lock over the keys and tokens an app stores in the browser: turn it
 
 ### Usage note
 
-`key-lock.ts`: an optional passphrase lock over the stored keys and tokens (PBKDF2, AES-GCM), with "forget the keys" as the way out of a forgotten passphrase.
+`key-lock.ts`: an optional passphrase lock over the stored keys and tokens (PBKDF2, AES-GCM), with "forget the keys" as the way out of a forgotten passphrase. Given a `session` store (a tab's `sessionStorage`), `resume()` opens the lock on the next page without asking; the derived key is then held in that store.
 
 ## parts.keyed_queue
 

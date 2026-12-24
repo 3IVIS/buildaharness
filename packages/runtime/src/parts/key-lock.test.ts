@@ -101,4 +101,39 @@ describe('key lock', () => {
     expect(JSON.parse(s.data.get('a')!)).toEqual({ provider: 'openai' })
     expect(s.data.has('lock')).toBe(false)
   })
+
+  it('remembers an opened lock for the next page of the same tab, and only for that lock', async () => {
+    const s = store()
+    const tab = store()
+    const page = () => createKeyLock({ storage: s, session: tab, lockKey: 'lock', records: ['a'], fields: ['apiKey'], iterations: 10 })
+    s.setItem('a', '{"apiKey":"sk-secret-9"}')
+    await page().enable('pass phrase')
+    expect(stored(tab)).not.toMatch(/sk-secret-9|pass phrase/)
+
+    const next = page()
+    expect(next.state()).toBe('locked')
+    expect(await next.resume()).toBe(true)
+    expect(JSON.parse(next.storage.getItem('a')!)).toEqual({ apiKey: 'sk-secret-9' })
+
+    // another tab remembers nothing
+    expect(await createKeyLock({ storage: s, session: store(), lockKey: 'lock', records: ['a'], fields: ['apiKey'] }).resume()).toBe(false)
+
+    // the lock was set again elsewhere: what this tab remembers no longer opens it
+    const elsewhere = createKeyLock({ storage: s, lockKey: 'lock', records: ['a'], fields: ['apiKey'], iterations: 10 })
+    elsewhere.forget()
+    await elsewhere.enable('another one')
+    expect(await page().resume()).toBe(false)
+  })
+
+  it('forgets what a tab remembers when the lock is removed or the keys forgotten', async () => {
+    for (const leave of ['disable', 'forget'] as const) {
+      const s = store()
+      const tab = store()
+      const lock = createKeyLock({ storage: s, session: tab, lockKey: 'lock', records: ['a'], fields: ['apiKey'], iterations: 10 })
+      await lock.enable('pass phrase')
+      expect(tab.data.size).toBe(1)
+      await lock[leave]()
+      expect(tab.data.size).toBe(0)
+    }
+  })
 })

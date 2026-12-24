@@ -1,15 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { keyLock } from './key-lock'
 import './key-lock.css'
 
 /**
  * Stands before a page when its saved keys are locked: the page is not built until they are opened, or removed. There is always a way in
  * without the passphrase ("Forget the keys"), which drops the keys and nothing else.
+ * A tab that has already opened them is not asked again.
  */
-export function KeyLockGate({ children }: { children: React.ReactNode }): React.JSX.Element {
-  const [locked, setLocked] = useState(() => keyLock.state() === 'locked')
-  if (!locked) return <>{children}</>
-  return <Unlock onOpen={() => setLocked(false)} />
+export function KeyLockGate({ children }: { children: React.ReactNode }): React.JSX.Element | null {
+  const [gate, setGate] = useState<'open' | 'trying' | 'ask'>(() => (keyLock.state() === 'locked' ? 'trying' : 'open'))
+  useEffect(() => {
+    if (gate !== 'trying') return
+    void keyLock.resume().catch(() => false).then((opened) => setGate(opened ? 'open' : 'ask'))
+  }, [gate])
+  if (gate === 'open') return <>{children}</>
+  return gate === 'ask' ? <Unlock onOpen={() => setGate('open')} /> : null
 }
 
 function Unlock({ onOpen }: { onOpen: () => void }): React.JSX.Element {
