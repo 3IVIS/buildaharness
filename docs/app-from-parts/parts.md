@@ -119,6 +119,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.judge_batch`](#partsjudge_batch) | code / step | Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged. |
 | [`parts.judge_injection`](#partsjudge_injection) | model / step | Asks a model whether outside text tries to steer an assistant. It only reports. |
 | [`parts.key_commands`](#partskey_commands) | code / helper | The commands of a screen in one table: which command a single key means (not while typing), Ctrl/Cmd+K for the command palette, and the commands left by a typed filter. The same table draws the "?" list and the palette. |
+| [`parts.key_lock`](#partskey_lock) | code / helper | A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only. |
 | [`parts.keyed_queue`](#partskeyed_queue) | code / wiring | Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked. |
 | [`parts.keyed_record`](#partskeyed_record) | code / wiring | Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is. |
 | [`parts.keyword_pick`](#partskeyword_pick) | code / helper | The safe lookup of a name that may come from model output: an own property of a table only, so a name such as `constructor` is not found. |
@@ -162,6 +163,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.mailbox_assembly`](#partsmailbox_assembly) | code / wiring | The live mailbox an Email screen shows, from synced providers and caches: the folders of every account (with a suffix when there are several), the inbox newest first, one folder's messages, the app with its capabilities and the chat (the answer with the subjects it cites; a plain not-connected reply when no model is connected). Two routes end in it: mail already on this computer (one provider per chosen account, folder names the name table does not know resolved once with the names only, the owner's address inferred from Sent, the account's read switch decides whether the model is used at all) and a signed-in account (the review window synced into a cache; the account's read switch decides whether the model sees the mailbox). |
 | [`parts.map_list`](#partsmap_list) | code / helper | Runs a function over a list with bounded concurrency, per-item failure, stop, budget and partial results. |
 | [`parts.markdown_outline`](#partsmarkdown_outline) | code / wiring | The outline of a Markdown text as it is now: the headings with their numbers (the title left unnumbered), a heading renamed in place, the outline as editable text and that text applied back to the article (renames, moves, additions and removals of headings, with the section bodies carried along), and the selection grown to a heading or a section of the outline. |
+| [`parts.mcp_client`](#partsmcp_client) | code / helper | A small client of an MCP server over Streamable HTTP: list its tools and call one. The server is not trusted: https (or http on this machine) only, no redirect followed, and replies bounded in size and time. |
 | [`parts.memory_command`](#partsmemory_command) | code / wiring | The `/memory` command over ports: routes the words, asks the memory for what the request needs (confirm or reject a pending guess, forget a fact or the digests, history and events, the archive and its restore, the on/off switch, undo, consolidation proposals listed but not applied) and returns the text to show. The usage lines, the note that the audit log still holds a forgotten fact, and the proposal listing are worded here. |
 | [`parts.memory_panel_actions`](#partsmemory_panel_actions) | code / helper | The sequencing behind a memory panel and a diagnostics section: the reads that load together (status, summary, history, archive, proposals, digests, writers), what each panel action calls and the line it says (confirm, reject, forget, undo, restore, export, consolidate, switch saving or mode), and the diagnostics reads. Reached through a port, so any store with these methods works. |
 | [`parts.mode_flag`](#partsmode_flag) | code / helper | The readers of a mode-valued switch from one `mode` feature definition: the word a variable holds (unset or empty is the default; a word that is not one of the choices warns once on stderr and reads as the default), the value of an environment object, and whether the mode is `enabled`. An app's flag module is one line per switch. |
@@ -3500,6 +3502,21 @@ The commands of a screen in one table: which command a single key means (not whi
 
 `commandForKey(commands, press)` gives the command a single key means, `filterCommands(commands, typed)` what a filter leaves, and `opensPalette(press)` whether it was Ctrl+K or Cmd+K. One table of `{ id, label, key? }` drives a screen's shortcuts, its "?" list and its command palette. A screen says `typing: true` when the key was typed into a field or a dialog is up; modified keys ask for nothing. Draw it with `CommandPalette` from chat-ui's shared-ui.
 
+## parts.key_lock
+
+A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only.
+
+- **Import:** `@buildaharness/runtime`: `createKeyLock`, `KEY_LOCK_ITERATIONS`
+- **Types:** `KeyLock`, `KeyLockOptions`, `KeyLockState`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the stored settings named by the options, and the lock record beside them
+- **Failure:** never. A wrong passphrase is refused and nothing changes. A forgotten passphrase cannot be recovered: forgetting removes the keys.
+- **Limits:** The storage, the unlock screen and which values count as secrets are the app's. It guards what is stored, not a page that is already unlocked.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+### Usage note
+
+`key-lock.ts`: an optional passphrase lock over the stored keys and tokens (PBKDF2, AES-GCM), with "forget the keys" as the way out of a forgotten passphrase.
+
 ## parts.keyed_queue
 
 Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked.
@@ -4867,6 +4884,27 @@ The outline of a Markdown text as it is now: the headings with their numbers (th
 
 `outlineOf(markdown)` gives the headings with numbers (`1`, `1.2`; a single top-level heading at the start is the title and has none), depth, and where each section starts and ends, read from the text itself. `renameHeadingInText` changes one heading line and keeps its level. `outlineToText` writes the outline as editable lines and `applyOutlineText(markdown, outlineText)` applies an edited one back to the article (renames, moves, new and removed headings, each section keeping its own text). `expandOutlineSelection` grows a selection in the outline text to the heading, then the heading with its section. Pure.
 
+## parts.mcp_client
+
+A small client of an MCP server over Streamable HTTP: list its tools and call one. The server is not trusted: https (or http on this machine) only, no redirect followed, and replies bounded in size and time.
+
+- **Import:** `@buildaharness/runtime`: `listMcpTools`, `callMcpTool`, `mcpAddressProblem`, `MCP_PROTOCOL_VERSION`
+- **Types:** `McpTool`, `McpServerAddress`, `McpOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: whatever the server does with a call; the arguments leave this machine
+- **Failure:** reports. A bad address, an HTTP or protocol error, a reply too large or a tool that reports failure is thrown to the caller.
+- **Limits:** No OAuth, stdio servers, resources, prompts or sampling. It does not ask anyone: approval before a call and marking the result as outside data are the caller's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `mcpAddressProblem` | Why an address may not be used, or nothing when it may. | url: string | string |
+| `listMcpTools` | The tools a server offers: name, description, input schema and its own claim that the tool only reads. | server: object | array |
+| `callMcpTool` | Call one tool and give back its text; other content is only named. A tool that reports failure throws. | server: object, name: string, input: object | string |
+
+### Usage note
+
+`listMcpTools({ url, token? })` and `callMcpTool(server, name, input)` speak MCP over Streamable HTTP: initialize, then one request, as JSON or an event stream. `mcpAddressProblem(url)` allows https, or http on this machine, with no user name or password in the address. No redirect is followed, a reply is capped at 1,000,000 characters and a request at 30 s. A tool that reports failure throws; content other than text is only named. It asks no one: approval before a call and marking the result as outside data are the caller's.
+
 ## parts.memory_command
 
 The `/memory` command over ports: routes the words, asks the memory for what the request needs (confirm or reject a pending guess, forget a fact or the digests, history and events, the archive and its restore, the on/off switch, undo, consolidation proposals listed but not applied) and returns the text to show. The usage lines, the note that the audit log still holds a forgotten fact, and the proposal listing are worded here.
@@ -4965,7 +5003,7 @@ Builds the model client for a chosen backend, and puts hedging and a spending ca
 
 The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step.
 
-- **Import:** `@buildaharness/runtime`: `createModelSteps`, `DEFAULT_MODEL_STEP_PROMPTS`
+- **Import:** `@buildaharness/runtime`: `createModelSteps`, `DEFAULT_MODEL_STEP_PROMPTS`, `createPartJudge`
 - **Types:** `ModelStepPorts`, `ModelSteps`, `ModelStepPrompts`, `ModelTask`
 - **Model calls:** 0. **Approval:** none. **Effects:** none; network: the instructions and the earlier outputs, to the model provider
 - **Failure:** closed. A missing instruction, a failed call and an unreadable or wrongly shaped answer throw; a yes/no step never reads them as yes. Throws: `ModelAnswerError`, `Error`.
@@ -8756,7 +8794,7 @@ Small sequences of the Write screen over ports. `createArticleNamed` / `createAr
 
 The article jobs the Write chat starts, over ports for the screen's setters and the article service: verify the claims (web or only the attached repositories) with the chat's model, check the claims against their sources, fill in the style sheet and links from the text, publish a frozen snapshot (reading sources and the folder again when the writer allows it) and export the article (the host's save, else a download). Each says what came of it in the chat, tells a stop from a failure, and asks for an open article first.
 
-- **Import:** `@buildaharness/runtime`: `verifyFromChatFlow`, `checkFromChatFlow`, `prepareFromText`, `prepareFromChatFlow`, `publishFlow`, `exportArticleFlow`
+- **Import:** `@buildaharness/runtime`: `verifyFromChatFlow`, `checkFromChatFlow`, `prepareFromText`, `prepareFromChatFlow`, `publishFlow`, `exportArticleFlow`, `keepExportedVersion`
 - **Types:** `ArticleJobStep`, `ArticleJobScreen`, `VerifyChatPorts`, `VerifyReportShape`, `CheckChatPorts`, `CheckOutcomeShape`, `PrepareTextPorts`, `PrepareChatPorts`, `PrepareMetaShape`, `PublishPorts`, `ExportPorts`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: whatever the ports write: the article, its versions, the sources and the chat
 - **Failure:** never. A failure inside a chat job is said in the chat; a stop passes through as TurnAbortedError.
