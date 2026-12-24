@@ -1,9 +1,13 @@
+import { Fragment } from 'react'
 import type { MailProposal, ProposedMessage } from '@buildaharness/runtime/mail'
 import { BatchPreview } from '../shared-ui/BatchPreview'
 
 export type ProposalState = { status: 'applying' | 'cancelled' | 'nothing' } | { status: 'done'; actionId: string; count: number; threads: string[] }
 
 const count = (n: number): string => `${n} message${n === 1 ? '' : 's'}`
+
+/** An address may wrap after its @ and its dots, so it is not cut in the middle of a word. */
+const breakable = (address: string): React.ReactNode => address.split(/(?<=[@.])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)
 
 /**
  * A change the chat proposes, under its answer: every message it would touch, then Apply or Cancel (one message like twelve),
@@ -31,7 +35,7 @@ export function ProposalCard({ proposal, state, undone, onApply, onCancel, onUnd
       <p className="achat__proposedhead">{proposal.label}: {count(proposal.messages.length)}</p>
       <BatchPreview<ProposedMessage>
         preview={{ status: 'ready', revision: '', changes: { rows: proposal.messages.map((m) => ({ id: m.id, before: m, after: m })), unchanged: [], missing: [], overCeiling: false, needsConfirmation: true } }}
-        describe={(row) => <><span>{row.after!.subject || '(no subject)'}</span><div className="write__reason">{row.after!.from}</div></>}
+        describe={(row) => <><span>{row.after!.subject || '(no subject)'}</span><div className="write__reason achat__from">{breakable(row.after!.from)}</div></>}
         busy={state?.status === 'applying'} onApply={onApply} onCancel={onCancel}
       />
     </div>

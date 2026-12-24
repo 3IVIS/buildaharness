@@ -146,6 +146,11 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     }
   }, [active, dayWidth])
 
+  // Choosing a task can open its panel over the lower rows: the chosen bar, with the dot a link is drawn from, is brought back into sight.
+  useEffect(() => {
+    if (selected !== undefined) (chart.current?.querySelector('.timeline__link--on') ?? chart.current?.querySelector('.timeline__item--selected'))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [selected])
+
   function start(e: React.PointerEvent, id: string, mode: Mode): void {
     if (e.button !== 0) return
     e.preventDefault()
@@ -297,7 +302,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
                 {months.map((t, i) => <span key={`m${t.day}`} className="timeline__month" style={{ left: t.x, width: (months[i + 1]?.x ?? layout.width) - t.x }}><b>{monthName(t.date!)}</b></span>)}
                 {layout.ticks.map((t) => <span key={t.day} className="timeline__tick" style={{ left: t.x }}>{t.date === undefined ? t.day : shownZoom === 'day' ? Number(t.date.slice(8)) : shortDay(t.date)}</span>)}
               </div>
-              <div className="timeline__chart" ref={chart} style={{ height: layout.height }}>
+              <div className={`timeline__chart${linking ? ' timeline__chart--linking' : ''}`} ref={chart} style={{ height: layout.height }}>
                 <svg width={layout.width} height={layout.height} aria-hidden="true">
                   <defs><marker id="timeline-head" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L6 3L0 6z" fill="currentColor" /></marker></defs>
                   {layout.ticks.map((t) => <line key={t.day} className="timeline__grid" x1={t.x} x2={t.x} y1={0} y2={layout.height} />)}

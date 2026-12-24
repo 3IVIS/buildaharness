@@ -277,7 +277,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         {offered && list && (
           <div className="plan-offer" role="region" aria-label="Task from another app">
             <p>Add to {plan ? `“${nameOf(plan.title)}”` : 'a new plan'}? <strong>{offered.title}</strong></p>
-            {offered.notes && <p className="write__muted">{offered.notes}</p>}
+            {offered.notes && <p className="write__muted plan-offer__notes" tabIndex={0} aria-label="Notes">{offered.notes}</p>}
             <button type="button" className="plan-primary" onClick={addOffered}>Add task</button>{' '}
             <button type="button" className="write__link" onClick={dismissOffer}>Dismiss</button>
           </div>

@@ -6,6 +6,10 @@
 /* The chosen task stays in view: below the plan, or beside it where there is room. */
 .plan-dock { flex: none; max-height: 45%; overflow-y: auto; padding: 8px 16px 16px; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
 .plan-dock .details { margin: 0; padding: 0; border: 0; }
+/* While a link is drawn, the task panel below gets out of the way, so the rows under it can be seen and dropped on. */
+@container (max-width: 59.99rem) {
+  .plan-cols:has(.timeline__chart--linking) > .plan-dock { display: none; }
+}
 @container (min-width: 60rem) {
   .plan-cols { flex-direction: row; }
   .plan-dock { width: 19rem; max-height: none; border-top: 0; border-left: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
@@ -157,7 +161,7 @@
 .timeline__slack { position: absolute; border-top: 2px dotted color-mix(in srgb, currentColor 50%, transparent); pointer-events: none; }
 .timeline__grip { position: absolute; width: 8px; height: 16px; cursor: ew-resize; touch-action: none; }
 /* The dot a dependency is drawn from: under the mouse's bar, and on the selected one. */
-.timeline__link { position: absolute; z-index: 1; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--accent-solid); border-radius: 50%; background: Canvas; cursor: crosshair; touch-action: none; opacity: 0; pointer-events: none; }
+.timeline__link { position: absolute; z-index: 1; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--accent-solid); border-radius: 50%; background: Canvas; cursor: crosshair; touch-action: none; opacity: 0; pointer-events: none; scroll-margin: 16px 32px; }
 .timeline__row:hover .timeline__link, .timeline__link--on { opacity: 1; pointer-events: auto; }
 .timeline__linking { stroke: var(--accent-solid); stroke-width: 2; stroke-dasharray: 4 3; color: var(--accent-solid); }
 .timeline__item--target { outline: 2px dashed var(--accent-solid); outline-offset: 2px; }
@@ -267,4 +271,6 @@
 
 .plan-offer { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; overflow-wrap: anywhere; }
 .plan-offer p { margin: 0 0 8px; }
+/* Long notes scroll in their own box, so the buttons stay in sight and everything can still be read before adding. */
+.plan-offer p.plan-offer__notes { max-height: 30dvh; overflow-y: auto; }
 .plan-offer button, .write .details button.details__add { min-height: 40px; }

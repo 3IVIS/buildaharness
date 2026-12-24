@@ -12,7 +12,7 @@ async function open(): Promise<{ sample: SampleMailbox; asked: unknown[] }> {
   const sample = await createSampleMailbox()
   const asked: unknown[] = []
   const first = sample.inbox[0]!
-  const proposal: MailProposal = { verb: { type: 'archive' }, label: 'Archive', messages: [{ id: first.id, accountId: first.accountId, threadId: first.threadId, subject: first.subject, from: 'x', date: first.date }] }
+  const proposal: MailProposal = { verb: { type: 'archive' }, label: 'Archive', messages: [{ id: first.id, accountId: first.accountId, threadId: first.threadId, subject: first.subject, from: 'sam@example.com', date: first.date }] }
   sample.ask = async (_t, context) => { asked.push(context); return { reply: 'One message would be archived.', model: 'app', ...(context?.propose === false ? {} : { proposal }) } }
   render(<SampleMailboxView sample={sample} onConnect={() => undefined} />)
   return { sample, asked }
@@ -26,6 +26,8 @@ describe('a change proposed in the Email chat', () => {
     say('archive the first one')
     const card = await screen.findByRole('region', { name: 'Proposed changes', hidden: true })
     expect(card.textContent).toContain(sample.inbox[0]!.subject)
+    expect(card.querySelector('.achat__from')!.textContent).toBe('sam@example.com')
+    expect(card.querySelector('.achat__from wbr')).toBeTruthy()
     expect(await inInbox(sample, id)).toBe(true)
     fireEvent.click(within(card).getByRole('button', { name: 'Apply 1 change', hidden: true }))
     await waitFor(() => expect(screen.getByText(/Done: archive, 1 message/)).toBeTruthy())
