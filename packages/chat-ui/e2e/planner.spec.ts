@@ -22,7 +22,7 @@ async function name(page: Page, number: string, text: string): Promise<void> {
   await title(page, number).blur()
 }
 async function addSubtask(page: Page, of: string, number: string, text: string): Promise<void> {
-  await row(page, of).locator('summary').click()
+  await row(page, of).locator('summary[aria-label^="Actions for"]').click()
   await row(page, of).getByRole('button', { name: 'Add subtask' }).click()
   await name(page, number, text)
 }
@@ -111,4 +111,52 @@ test('on a phone width nothing overflows sideways', async ({ page }) => {
   await view(page, 'Graph')
   await expect(page.getByRole('region', { name: 'Dependency graph' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+})
+
+test('the drawn sizes hold: thin timeline bars, a narrow duration box, dependency chips in sight', async ({ page }) => {
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    if (width === 1280) {
+      await build(page)
+      await title(page, '2').click()
+      await page.getByRole('button', { name: 'Add to Depends on' }).click()
+      await page.getByRole('button', { name: '1.1.1 Boxes', exact: true }).click()
+    }
+    await expect(row(page, '2').getByText('after 1.1.1')).toBeVisible()
+  }
+  const days = await page.getByRole('textbox', { name: 'Working days for 2 Drive', exact: true }).boundingBox()
+  expect(days!.width).toBeGreaterThanOrEqual(20)
+  expect(days!.width).toBeLessThanOrEqual(64)
+
+  await view(page, 'Timeline')
+  const bar = await page.getByRole('button', { name: /^2 Drive/ }).and(page.locator('.timeline__item')).boundingBox()
+  expect(bar!.height).toBeLessThanOrEqual(18)
+})
+
+test('printing the outline keeps every status mark', async ({ page }) => {
+  await build(page)
+  await page.emulateMedia({ media: 'print' })
+  await expect(row(page, '2').locator('.outline__dot')).toBeVisible()
+  await expect(row(page, '2').locator('summary[aria-label^="Actions for"]')).toBeHidden()
+})
+
+test('the arrow keys move through a row menu, and a link is drawn between two bars', async ({ page }) => {
+  await build(page)
+  const opener = row(page, '2').locator('summary[aria-label^="Actions for"]')
+  await opener.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('button', { name: 'Add below' }).and(page.locator(':focus'))).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator(':focus')).toHaveText('Add subtask')
+  await page.keyboard.press('Escape')
+
+  await view(page, 'Timeline')
+  await page.locator('.timeline__row').filter({ has: page.getByRole('button', { name: /^1\.1\.1 Boxes/ }) }).locator('.timeline__item').hover()
+  const dot = await page.locator('.timeline__row').filter({ has: page.getByRole('button', { name: /^1\.1\.1 Boxes/ }) }).locator('.timeline__link').boundingBox()
+  const to = await page.getByRole('button', { name: /^2 Drive/ }).and(page.locator('.timeline__item')).boundingBox()
+  await page.mouse.move(dot!.x + dot!.width / 2, dot!.y + dot!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to!.x + 4, to!.y + to!.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await expect(page.getByText('Linked: "Drive" now waits for "Boxes".')).toBeVisible()
 })
