@@ -24,8 +24,14 @@ export interface TaskMenu {
 }
 
 // The answer is written after reading mail, which other people wrote: no image is loaded, and a link is shown with its address rather than made
-// something to click.
-const SAFE_MARKDOWN: Components = { a: ({ href, children }) => <span>{children}{href ? ` (${href})` : ''}</span> }
+// something to click. Where the words shown are the address itself (a bare one in the text), it is written once.
+const textOf = (node: React.ReactNode): string => (typeof node === 'string' ? node : Array.isArray(node) ? node.map(textOf).join('') : '')
+const SAFE_MARKDOWN: Components = {
+  a: ({ href, children }) => {
+    const said = textOf(children)
+    return <span>{children}{href && href !== said && href !== `mailto:${said}` ? ` (${href})` : ''}</span>
+  },
+}
 function AnswerText({ text }: { text: string }): React.JSX.Element {
   return <ReactMarkdown remarkPlugins={[remarkGfm]} components={SAFE_MARKDOWN} disallowedElements={['img']}>{text}</ReactMarkdown>
 }

@@ -1167,6 +1167,18 @@ describe('PersonalAssistant session management extras', () => {
     expect(await assistant.undoLastTurn('nobody')).toEqual({ undone: false })
   })
 
+  it('undoLastTurn removes the replaced reply\'s reminders only when asked, and only its own', async () => {
+    const reminderStore = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'undo-reminders' }))
+    await reminderStore.create('Kept from before', null)
+    const assistant = new PersonalAssistant({ llmClient: new FakeLLMClient('Set.'), reminderStore })
+    await assistant.turn('Remind me to call mom tomorrow.', { sessionId: 's' })
+    expect(await reminderStore.list()).toHaveLength(2)
+
+    await assistant.undoLastTurn('s', { removeReminders: true })
+
+    expect((await reminderStore.list()).map((r) => r.rawText)).toEqual(['Kept from before'])
+  })
+
   it('undoLastTurn drops the last user+assistant pair from a completed turn', async () => {
     const llm = new FakeLLMClient('Second reply.')
     const assistant = new PersonalAssistant({ llmClient: llm })

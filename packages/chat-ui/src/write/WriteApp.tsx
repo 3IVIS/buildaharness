@@ -524,7 +524,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     download: (name, data, mime) => downloadBlob(new Blob([data as BlobPart], { type: mime }), name),
   })
 
-  const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice, prepareFromText: (id, step, at) => prepareFromText(id, undefined, step as Step, at) })
+  const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice,
+    // With no key there is no model to read a style with, so the note says what a key adds instead of reporting a failed reading.
+    prepareFromText: (id, step, at) => (sample ? Promise.resolve('Add your AI key and Aielia can draft a style sheet from it.') : prepareFromText(id, undefined, step as Step, at)) })
   async function importArticle(file: File): Promise<void> {
     await run('Importing', (step) => (/\.docx$/i.test(file.name) ? importWordFile(file, step) : importArticleWork(importPorts(), file, step)), true, '', 'import')
   }

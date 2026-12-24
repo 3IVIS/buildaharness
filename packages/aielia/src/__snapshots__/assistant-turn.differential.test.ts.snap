@@ -3061,6 +3061,13 @@ exports[`turn order differential snapshots > a medium-risk reminder with no tool
    "mode": "__undefined__"
   },
   {
+   "key": "turn-reminders:default",
+   "value": [
+    "id-1"
+   ],
+   "mode": "__undefined__"
+  },
+  {
    "key": "spend:default",
    "value": {
     "cumulativeCostUsd": 0.000105,

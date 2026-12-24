@@ -585,6 +585,15 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Holiday' })).not.toBeInTheDocument()
   })
 
+  it('a delete cut short by a reload is finished on the next load', async () => {
+    localStorage.setItem('aielia.pendingDeletes', JSON.stringify(['cut-short']))
+    render(<App />)
+    await screen.findByPlaceholderText('Message Aielia…')
+    await waitFor(() => expect(localStorage.getItem('aielia.pendingDeletes')).toBe('[]'))
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    expect(assistant.deleteConversation).toHaveBeenCalledWith('cut-short')
+  })
+
   it('has no second "⋯" menu in its header: Undo is an ordinary button', async () => {
     render(<App />)
     expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()

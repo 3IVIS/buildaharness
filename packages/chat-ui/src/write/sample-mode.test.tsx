@@ -105,5 +105,7 @@ describe('a file of the visitor\'s own, opened without a key', () => {
     await screen.findByText('Not saved.')
     expect(screen.queryByText('Sample.')).toBeNull()
     expect(screen.queryByText(buildSampleChat()[0]!.text, { exact: false })).toBeNull()
+    expect(await screen.findByText(/Add your AI key and Aielia can draft a style sheet/)).toBeTruthy()
+    expect(screen.queryByText(/could not read a style/)).toBeNull()
   })
 })

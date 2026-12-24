@@ -535,6 +535,7 @@ export class PersonalAssistant {
   private memoryWriteMode: MemoryWriteMode
   private consolidateOnNewSession = false
   private readonly memory: MemoryAdapter
+  private readonly reminderStore: ReminderStore
   private readonly webTools?: WebToolsContext
   private readonly onTrace?: (event: TraceEvent) => void
   private readonly onDebugLog?: (entry: DebugLogEntry) => void
@@ -638,6 +639,7 @@ export class PersonalAssistant {
     const shellTools = options.shellTools
     const actionTools = options.actionTools
     const reminderStore = options.reminderStore ?? new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'personal-assistant-reminders' }))
+    this.reminderStore = reminderStore
     this.onTrace = options.onTrace
     this.instructionFragments = options.instructionFragments
     this.procedureLibrary = options.procedureLibrary
@@ -1162,8 +1164,14 @@ export class PersonalAssistant {
   }
 
   /** Removes the most recent exchange from conversation history — see AssistantSession.undoLastTurn's doc comment. */
-  async undoLastTurn(sessionId: string): Promise<{ undone: boolean }> {
-    return this.session.undoLastTurn(sessionId)
+  async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean }> {
+    const result = await this.session.undoLastTurn(sessionId)
+    // A reply made again sets its reminders again, so the ones the replaced reply set go with it. `/undo` leaves them, and says so.
+    if (result.undone && options.removeReminders) {
+      for (const id of ((await this.memory.get(`turn-reminders:${sessionId}`)) as string[] | undefined) ?? []) await this.reminderStore.remove?.(id)
+      await this.memory.set(`turn-reminders:${sessionId}`, [])
+    }
+    return result
   }
 
   /** Real filesystem effects still on record as revertible, newest first — see AssistantSession.listUndoLogEntries's doc comment. */
@@ -1309,8 +1317,16 @@ export class PersonalAssistant {
   private async runTurn(userMessage: string, options: TurnOptions, sessionId: string): Promise<AssistantTurnResult> {
     const state = this.newTurnState(userMessage, options, sessionId)
     // The order of the turn is data (TURN_DESIGN); each stage is a function below that either lets the next one run or finishes the turn.
-    const run = await runTurnStages(TURN_DESIGN, this.turnStageHandlers(), state)
-    return run.result
+    const before = new Set((await this.reminderStore.list()).map((r) => r.id))
+    try {
+      const run = await runTurnStages(TURN_DESIGN, this.turnStageHandlers(), state)
+      return run.result
+    } finally {
+      const added = (await this.reminderStore.list()).filter((r) => !before.has(r.id)).map((r) => r.id)
+      // Written only when there is something to record or to clear.
+      const key = `turn-reminders:${sessionId}`
+      if (added.length > 0 || ((await this.memory.get(key)) as string[] | undefined)?.length) await this.memory.set(key, added)
+    }
   }
 
   private newTurnState(userMessage: string, options: TurnOptions, sessionId: string): TurnState {

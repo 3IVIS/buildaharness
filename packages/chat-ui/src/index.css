@@ -1953,11 +1953,13 @@ body {
   .bubble__actions .bubble__copy, .bubble__action { opacity: 1; }
 }
 /* The role line keeps the buttons' room, so a short message's bubble is wide enough and they never lie over its text. */
-.bubble:has(.bubble__actions) .bubble__role { min-height: 22px; padding-right: 110px; }
+.bubble:has(.bubble__actions) .bubble__role { min-height: 34px; padding-right: 110px; }
 .app__editing { padding: 4px max(20px, calc((100% - 760px) / 2)); font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); }
 
 .app__composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.app__composer-bar .write__model { flex: 0 1 260px; }
+.app__composer-bar .write__model { position: relative; flex: 0 1 260px; }
+/* The composer is at the bottom of the window, so its list opens upwards, from the box's left edge. */
+.app__composer-bar .write__model .write__menu { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; }
 .app__mode { max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; padding: 6px 8px; }
 .app__composer .app__attach { flex: none; background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 9px 10px; display: inline-flex; }
 .app__files { list-style: none; margin: 0; padding: 4px max(20px, calc((100% - 760px) / 2)) 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1977,6 +1979,6 @@ body {
   #root .write__model input, #root .memory-panel__field select, #root .app__mode, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: 40px; }
   #root .write__spend summary, #root .settings__layer-group summary, #root .settings__layer-more summary { min-height: 40px; min-width: 40px; display: flex; align-items: center; }
   #root label:has(> input[type='checkbox']) { display: flex; min-height: 40px; align-items: center; }
-  #root .bubble:has(.bubble__actions) .bubble__role { min-height: 34px; padding-right: 140px; }
+  #root .bubble:has(.bubble__actions) .bubble__role { min-height: 46px; padding-right: 140px; }
   #root .app__chat-title .write__editable { display: inline-block; min-width: 40px; min-height: 40px; }
 }

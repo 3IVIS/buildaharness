@@ -7,7 +7,7 @@ import {
   PersonalAssistant,
   WEB_FEATURES,
   buildAssistantOptions,
-  modelFailureHint,
+  modelFailureHint, saysWhereToFix,
   recordWriterMessage,
   readWriterIntent,
   type WriterIntent,
@@ -140,7 +140,7 @@ export async function assembleWriteServices(parts: {
     store,
     port,
     chat: (message, activeArticleId, live) => writeChatTurn({
-      setActive: (id) => port.setActive(id), chatModel: models.chat, clearModelError: conn.clearModelError, modelError: conn.modelError, hint: modelFailureHint(backend),
+      setActive: (id) => port.setActive(id), chatModel: models.chat, clearModelError: conn.clearModelError, modelError: conn.modelError, hint: modelFailureHint(backend), advised: saysWhereToFix,
       turn: (m, o) => built.turn(m, { sessionId: SESSION_ID, ...o }),
     }, message, activeArticleId, live),
     record: (message, activeArticleId, live) => writeRecordTurn({

@@ -200,6 +200,7 @@ const SESSION_ID_KEY = 'aielia.sessionId'
 const rememberedSessionId = (): string => rememberedId(browserStore, SESSION_ID_KEY)
 
 const SPEND_SCOPE_KEY = 'aielia.spendScope'
+const PENDING_DELETE_KEY = 'aielia.pendingDeletes'
 /** What spending is counted under, whichever conversation is open. An install that had one conversation keeps its total. */
 const spendScope = (): string => {
   const kept = readPref(SPEND_SCOPE_KEY)
@@ -661,7 +662,7 @@ function ChatApp(): React.JSX.Element {
     deleteAllDataFlow({
       ...session,
       confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
-      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY] }),
+      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] }),
       reload: () => window.location.reload(),
     })
 
@@ -703,8 +704,22 @@ function ChatApp(): React.JSX.Element {
     if (!(await dialogs.confirm(`Delete “${conversation.title}”? Its messages are removed and cannot be reopened or searched. What Aielia remembers about you is kept.`, { yes: 'Delete' }))) return
     if (conversation.id === sessionIdRef.current) startSession(newId())
     setConversations((prev) => prev.filter((c) => c.id !== conversation.id))
-    await assistant.deleteConversation(conversation.id).catch((error: unknown) => console.error('[could not delete the chat]', error))
+    await finishDeletes(assistant, [conversation.id])
     await refreshSidebar()
+  }
+
+  /** Deletes chats, noting each one first: a reload before the store has finished leaves the note, and the next load finishes the job. */
+  async function finishDeletes(assistant: PersonalAssistant, ids: string[]): Promise<void> {
+    const noted = (): string[] => JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]
+    localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify([...new Set([...noted(), ...ids])]))
+    for (const id of ids) {
+      try {
+        await assistant.deleteConversation(id)
+        localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
+      } catch (error) {
+        console.error('[could not delete the chat]', error)
+      }
+    }
   }
 
   async function handleRename(title: string): Promise<void> {
@@ -764,7 +779,7 @@ function ChatApp(): React.JSX.Element {
       setAssistant: (assistant) => { assistantRef.current = assistant },
       getTranscript: (assistant) => {
         // A conversation kept by an earlier version is not on the list yet.
-        void (async () => { await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
+        void (async () => { await finishDeletes(assistant, JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]); await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
         return assistant.getTranscript(sessionIdRef.current)
       },
       restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content })),
@@ -947,7 +962,8 @@ function ChatApp(): React.JSX.Element {
     const assistant = assistantRef.current
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
-    if (!(await assistant.undoLastTurn(sessionIdRef.current)).undone) return
+    // The same message again (Regenerate) must not leave the first reply's reminder next to the new one.
+    if (!(await assistant.undoLastTurn(sessionIdRef.current, { removeReminders: message === latest.message })).undone) return
     setEntries((prev) => [...prev.slice(0, latest.at), { id: newId(), kind: 'user', content: message }])
     void runTurn(message, false)
   }

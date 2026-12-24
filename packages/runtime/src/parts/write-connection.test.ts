@@ -100,6 +100,9 @@ describe('unansweredReply', () => {
     expect(unansweredReply({ reason: 'stalled ', hint: 'Try X.' })).toBe('I could not answer: stalled. Try X.')
     expect(unansweredReply({ hint: 'Try X.' })).toBe('I could not answer, and the model gave no reason. Try X.')
   })
+  it('adds no hint after a reason that already says what to do', () => {
+    expect(unansweredReply({ reason: 'Fix it here.', hint: 'Try X.', advised: (why) => why === 'Fix it here.' })).toBe('I could not answer: Fix it here.')
+  })
 })
 
 import { writeChatTurn, writeRecordTurn } from './write-connection'

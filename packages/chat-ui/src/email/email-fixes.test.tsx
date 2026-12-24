@@ -84,12 +84,14 @@ describe('an answer in the chat', () => {
     const s = await open((x) => {
       x.ask = async (_t, context) => {
         asked = context
-        return { reply: 'The **report** is due. ![x](https://evil.example/p.png) [here](https://evil.example/q)', model: 'app', cited: [1, 2, 3, 4, 5].map((n) => ({ threadId: x.inbox[0]!.threadId + (n > 1 ? `-${n}` : ''), subject: `Mail ${n}` })) }
+        return { reply: 'The **report** is due. ![x](https://evil.example/p.png) [here](https://evil.example/q) Ask a@b.example today.', model: 'app', cited: [1, 2, 3, 4, 5].map((n) => ({ threadId: x.inbox[0]!.threadId + (n > 1 ? `-${n}` : ''), subject: `Mail ${n}` })) }
       }
     })
     fireEvent.change(screen.getByLabelText('Ask Aielia'), { target: { value: 'What is due?' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect((await screen.findByText('report')).tagName).toBe('STRONG')
+    // A bare address is written once; other words keep the address they lead to.
+    expect(document.querySelector('.achat')!.textContent).toContain('here (https://evil.example/q) Ask a@b.example today.')
     expect(document.querySelector('.achat img')).toBeNull()
     expect(document.querySelector('.achat__line a')).toBeNull()
     expect((asked as { abilities?: unknown }).abilities).toEqual(s.actions.abilities(s.inbox[0]!.accountId))

@@ -35,7 +35,7 @@ export { COMMAND_REGISTRY, CLI_ONLY_FEATURES, commandKey, dispatchKeysFor, type 
 export { explainWhy, explainLayers, explainSources, explainSteps, explainPlan, explainCommand, verificationHealthLabel, answerClaimLabel, batchBudgetSummaryLine, EXPLAIN_COMMANDS, NO_PLAN_TEXT, NO_DRAFTED_PLAN_BUT_GOAL_TASKS_TEXT, type TurnExplainInput, type ExplainCommand } from './run-explain.js'
 export { nodeDisplayName, nodeToLayer, buildWhyChain, LAYER_ORDER, LAYER_DISPLAY_NAME, LAYER_SHORT_CODE } from './node-display-names.js'
 export type { LayerSlug, WhyChainItem } from './node-display-names.js'
-export { classifyError, unreadMessage } from './error-classifier.js'
+export { classifyError, unreadMessage, saysWhereToFix } from './error-classifier.js'
 export type { ErrorClassification } from './error-classifier.js'
 export {
   FILE_TOOLS,

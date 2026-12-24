@@ -9,11 +9,15 @@ export type { ErrorClassification }
 /** Where the person changes their key or token: the apps have a Settings screen, the terminal app its environment variables and /config. */
 export type ErrorSurface = 'app' | 'terminal'
 
+const APP_ADVICE = 'Check it in Settings'
+/** Whether a classified message already says where to fix it, so that a chat does not add its own advice after it. */
+export const saysWhereToFix = (message: string): boolean => message.replace(/[.\s]+$/, '').endsWith(APP_ADVICE)
+
 const classifierFor = (surface: ErrorSurface) => createErrorClassifier({
   directApiBackends: ['anthropic', 'openai', 'openrouter', 'deepseek', 'local'],
   missingCommand: "Couldn't find the Claude CLI. Check that `claude` is on your PATH, or set CLAUDE_PATH.",
-  proxyRejected: surface === 'app' ? 'The model service did not accept your access token. Check it in Settings.' : 'The model service did not accept your access token. Check ASSISTANT_PROXY_TOKEN, or set it with /config.',
-  directRejected: (backend) => `The ${backend} API did not accept your key. ${surface === 'app' ? 'Check it in Settings.' : 'Check ASSISTANT_API_KEY, or set it with /config.'}`,
+  proxyRejected: surface === 'app' ? 'The model service did not accept your access token. ' + APP_ADVICE + '.' : 'The model service did not accept your access token. Check ASSISTANT_PROXY_TOKEN, or set it with /config.',
+  directRejected: (backend) => `The ${backend} API did not accept your key. ${surface === 'app' ? `${APP_ADVICE}.` : 'Check ASSISTANT_API_KEY, or set it with /config.'}`,
   busy: 'The model service is busy or you have reached its rate limit. Wait a moment and try again.',
   proxyUnavailable: 'The LLM proxy is temporarily unavailable. Try again in a moment.',
   proxyError: 'The LLM proxy returned an error. Try again in a moment.',

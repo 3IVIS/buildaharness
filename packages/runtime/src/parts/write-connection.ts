@@ -124,9 +124,10 @@ export async function createWriteConnection<P extends { spendCapUsd?: number }>(
 }
 
 /** What a chat turn says when it did not finish: the model's own error when a call failed, else the turn's reason, else that no reason was given; then the hint for this backend. */
-export function unansweredReply(args: { modelError?: string; reason?: string; hint: string }): string {
+export function unansweredReply(args: { modelError?: string; reason?: string; hint: string; advised?: (why: string) => boolean }): string {
   const why = args.modelError ?? args.reason
-  return why ? `I could not answer: ${why.replace(/[.\s]+$/, '')}. ${args.hint}` : `I could not answer, and the model gave no reason. ${args.hint}`
+  // A reason that already says what to do is not followed by the hint.
+  return why ? `I could not answer: ${why.replace(/[.\s]+$/, '')}.${args.advised?.(why) ? '' : ` ${args.hint}`}` : `I could not answer, and the model gave no reason. ${args.hint}`
 }
 
 // ---- the chat of a writing page
@@ -141,6 +142,8 @@ export interface WriteTurnPorts<R extends { status: string; reply?: string | nul
   turn(message: string, options: { signal?: AbortSignal; onToken?: (token: string) => void }): Promise<R>
   /** What a failed call tells the writer to try (by backend). */
   hint: string
+  /** Whether a failure's own words already say what to do. */
+  advised?(why: string): boolean
 }
 
 /** One chat turn about the article now open: the reply, the model that answered, and `stopped` when the writer stopped it. A turn with no reply says why (see `unansweredReply`). */
@@ -160,10 +163,10 @@ export async function writeChatTurn<R extends { status: string; reply?: string |
     // The assistant throws when the model cannot be reached at all. The writer is told why; anything that is not a failed call stays an error.
     const modelError = ports.modelError()
     if (!modelError || live?.signal?.aborted) throw err
-    return { reply: unansweredReply({ modelError, hint: ports.hint }), model: used }
+    return { reply: unansweredReply({ modelError, hint: ports.hint, advised: ports.advised }), model: used }
   }
   if (result.status === 'cancelled') return { reply: 'Stopped.', model: used, stopped: true }
-  return { reply: result.reply ?? unansweredReply({ modelError: ports.modelError(), reason: result.reason, hint: ports.hint }), model: used }
+  return { reply: result.reply ?? unansweredReply({ modelError: ports.modelError(), reason: result.reason, hint: ports.hint, advised: ports.advised }), model: used }
 }
 
 /**
