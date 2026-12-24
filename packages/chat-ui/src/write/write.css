@@ -92,7 +92,7 @@
 .write__editor { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .write__editbox { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .write__editor textarea, .write__backdrop { width: 100%; box-sizing: border-box; min-height: 48dvh; margin: 0; padding: 24px max(20px, calc((100% - 44rem) / 2)); border: 1px solid transparent; font-family: var(--write-serif); font-size: var(--fs-lg); line-height: 1.75; letter-spacing: 0.005em; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; overflow-y: scroll; }
-.write__editor textarea { position: relative; resize: vertical; background: transparent; border-color: color-mix(in srgb, var(--border) 55%, transparent); }
+.write__editor textarea { position: relative; resize: vertical; background: transparent; border-color: var(--border-control); }
 .write__backdrop { position: absolute; inset: 0 0 auto 0; height: 100%; color: transparent; pointer-events: none; overflow: hidden; overflow-y: scroll; scrollbar-color: transparent transparent; }
 .write__mark { color: transparent; background: none; border-radius: var(--r-item); }
 .write__mark--ok { background: rgba(46, 158, 91, 0.16); }
@@ -532,9 +532,8 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write__srcclaim .write__link { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .write__rows strong { font-weight: 500; }
 
-/* A claim in the issues list is one line, cut with … when there is no room; the full claim is the hover text. */
-.write__rowmain--line { overflow: hidden; overflow-wrap: normal; }
-.write .write__linkline { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A claim in the issues list is shown whole: cut to one line, claims that start alike cannot be told apart. */
+.write .write__linkline { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 .write__title { font-weight: 700; letter-spacing: -0.01em; }
 .write :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -670,4 +669,25 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
   #root .write select, #root .write input:not([type='checkbox']):not([type='radio']):not([type='file']) { min-height: var(--control-h); }
   #root .write label:has(> input[type='checkbox']) { display: inline-flex; min-height: var(--control-h); min-width: var(--control-h); align-items: center; justify-content: center; gap: 6px; }
   #root .write .write__editable, #root .write__disclaimer a { display: inline-flex; align-items: center; min-height: var(--control-h); min-width: var(--control-h); }
+}
+
+/* The article page on a phone: the header is one row (the article switcher takes what the buttons leave), the menus of the header open
+   against the header rather than their own button (which would put them off the screen), and the article starts higher up. The warning for a
+   visitor without a key wraps instead of being cut. */
+.write__sample-phone { display: none; }
+@media (max-width: 639px) {
+  .write--doc > .write__bar { position: relative; flex-wrap: wrap; gap: var(--sp-2); }
+  /* `#root` outweighs the touch rule in index.css that makes the link a box of its own. The ⋯ menu still leads to the website. */
+  #root .write--doc .write__title .brand-link { display: none; }
+  .write--doc .write__bar .write__title { margin: 0; }
+  .write--doc .write__bar .write__switcher { order: 1; flex: 1 1 0; min-width: 88px; position: static; }
+  .write--doc .write__bar .write__export { position: static; margin-left: 0; }
+  .write--doc .write__bar .write__switcher > .write__menu { left: var(--sp-4); right: var(--sp-4); min-width: 0; max-width: none; }
+  .write--doc .write__bar .write__export > .write__menu { left: auto; right: var(--sp-4); min-width: 0; max-width: min(320px, calc(100vw - 2 * var(--sp-4))); max-height: calc(100dvh - 120px); overflow-y: auto; }
+  .write--doc .write__bar .write__headerspend { margin-left: 0; }
+  .write--doc > .write__main[data-tab='text'] { padding-top: var(--sp-2); }
+  .write--doc .write__viewbar { margin-bottom: var(--sp-2); }
+  .write--doc .write__editor textarea, .write--doc .write__backdrop { padding-top: var(--sp-4); }
+  .write--doc .write__sample-phone { display: inline; }
+  .write--doc .write__sample--write .write__sample-text { white-space: normal; }
 }

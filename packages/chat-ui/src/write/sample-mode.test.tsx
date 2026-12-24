@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import { effectiveSourceStatus } from '@buildaharness/aielia'
 import { WriteApp, failureText, CHAT_LINES_KEY } from './WriteApp'
 import { createSampleServices, SAMPLE_MESSAGE, SAMPLE_BACKEND } from './sample-services'
@@ -103,6 +103,11 @@ describe('a file of the visitor\'s own, opened without a key', () => {
     const input = screen.getByLabelText<HTMLInputElement>('Choose an exported article')
     fireEvent.change(input, { target: { files: [new File(['# My own notes\n\nSome words.'], 'notes.md', { type: 'text/markdown' })] } })
     await screen.findByText('Not saved.')
+    // A phone hides the long sentences; what it keeps still says the article is lost and where to get a key.
+    const banner = screen.getByRole('note')
+    expect(banner.querySelector('.write__sample-phone')?.textContent).toMatch(/Lost when you close the page/)
+    const link = within(banner).getByRole('link', { name: 'How to get a key' })
+    expect(link.closest('.write__sample-long, .write__sample-more')).toBeNull()
     expect(screen.queryByText('Sample.')).toBeNull()
     expect(screen.queryByText(buildSampleChat()[0]!.text, { exact: false })).toBeNull()
     expect(await screen.findByText(/Add your AI key and Aielia can draft a style sheet/)).toBeTruthy()
