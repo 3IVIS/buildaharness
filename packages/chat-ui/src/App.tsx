@@ -964,8 +964,16 @@ function ChatApp(): React.JSX.Element {
     const assistant = assistantRef.current
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
-    // The same message again (Regenerate) must not leave the first reply's reminder next to the new one.
-    if (!(await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: message === latest.message })).undone) return
+    // The replaced exchange's reminders go with it: the new message or reply sets its own.
+    const replaced = await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: true })
+    if (!replaced.undone) return
+    // Asking again for the same message sets the same reminder again, so only a changed message is worth a word.
+    if (message !== latest.message && replaced.removedReminders?.length) {
+      const names = replaced.removedReminders.map((t) => `“${t}”`).join(', ')
+      setUndoNotice(`Removed the reminder your earlier message set: ${names}.`)
+      setTimeout(() => setUndoNotice(null), 10_000)
+    }
+    void reminderBar.refresh()
     setEntries((prev) => [...prev.slice(0, latest.at), { id: newId(), kind: 'user', content: message }])
     void runTurn(message, false)
   }

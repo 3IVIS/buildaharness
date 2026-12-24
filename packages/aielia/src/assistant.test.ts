@@ -1175,9 +1175,11 @@ describe('PersonalAssistant session management extras', () => {
     await assistant.turn('Remind me to call mom tomorrow.', { sessionId: 's' })
     expect(await reminderStore.list()).toHaveLength(2)
 
-    await assistant.undoLastTurn('s', { removeReminders: true })
+    const result = await assistant.undoLastTurn('s', { removeReminders: true })
 
     expect((await reminderStore.list()).map((r) => r.rawText)).toEqual(['Kept from before'])
+    // What went is named, so a surface can say so.
+    expect(result.removedReminders).toHaveLength(1)
   })
 
   it('undoLastTurn drops the last user+assistant pair from a completed turn', async () => {

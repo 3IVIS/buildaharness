@@ -1169,7 +1169,7 @@ export class PersonalAssistant {
    * Takes the latest exchange back so another can be made in its place (a changed message, another reply), keeping the replaced one as a
    * version that `showExchangeVersion` can bring back (exchange-versions.ts).
    */
-  async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean }> {
+  async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; removedReminders?: string[] }> {
     const versions = await versionsAfterReplacing(this.memory, sessionId, await this.session.getTranscript(sessionId))
     const result = await this.undoLastTurn(sessionId, options)
     if (result.undone && versions) await this.memory.set(exchangeVersionsKey(sessionId), versions)
@@ -1193,14 +1193,16 @@ export class PersonalAssistant {
   }
 
   /** Removes the most recent exchange from conversation history — see AssistantSession.undoLastTurn's doc comment. */
-  async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean }> {
+  async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; removedReminders?: string[] }> {
     const result = await this.session.undoLastTurn(sessionId)
-    // A reply made again sets its reminders again, so the ones the replaced reply set go with it. `/undo` leaves them, and says so.
-    if (result.undone && options.removeReminders) {
-      for (const id of ((await this.memory.get(`turn-reminders:${sessionId}`)) as string[] | undefined) ?? []) await this.reminderStore.remove?.(id)
-      await this.memory.set(`turn-reminders:${sessionId}`, [])
-    }
-    return result
+    // A replaced exchange takes the reminders it set with it (the new one sets its own), and their words are returned so the person can be
+    // told. `/undo` leaves them, and says so.
+    if (!result.undone || !options.removeReminders) return result
+    const ids = new Set(((await this.memory.get(`turn-reminders:${sessionId}`)) as string[] | undefined) ?? [])
+    const removed = this.reminderStore.remove ? (await this.reminderStore.list()).filter((r) => ids.has(r.id)) : []
+    for (const r of removed) await this.reminderStore.remove!(r.id)
+    await this.memory.set(`turn-reminders:${sessionId}`, [])
+    return { ...result, removedReminders: removed.map((r) => r.rawText) }
   }
 
   /** Real filesystem effects still on record as revertible, newest first — see AssistantSession.listUndoLogEntries's doc comment. */
