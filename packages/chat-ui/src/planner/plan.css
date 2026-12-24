@@ -222,6 +222,8 @@
   .outline__menu summary { display: flex; align-items: center; justify-content: center; }
   .write--shell .write__link { display: inline-flex; align-items: center; }
   .write--shell .write__disclaimer a { display: inline-block; padding: 12px 4px; }
+  /* write.css gives every touch button 40px; a bar keeps its drawn size and takes its touch area from ::after. */
+  #root .write--shell button.timeline__item { min-height: 0; min-width: 0; }
   .timeline__item::after { content: ''; position: absolute; inset: -12px -4px; }
   .timeline__item--summary::after { inset: -16px -4px; }
   .timeline__names .timeline__title, .timeline__names .outline__twist:is(button) { min-height: 40px; }
