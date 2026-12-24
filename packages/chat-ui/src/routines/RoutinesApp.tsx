@@ -3,7 +3,7 @@ import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, 
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
-import { useLayout } from '../shared-ui/useLayout'
+import { currentLayout, useLayout } from '../shared-ui/useLayout'
 import { useRoutineChat } from './useRoutineChat'
 import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
 import { RowMenu } from '../planner/RowMenu'
@@ -57,6 +57,22 @@ interface Loaded {
 }
 
 const nameOf = (name: string): string => name.trim() || 'Untitled routine'
+
+/** `base`, or `base 2`, `base 3`… : the first that no routine has. */
+function freeName(base: string, taken: ReadonlySet<string>): string {
+  let name = base
+  for (let n = 2; taken.has(name); n++) name = `${base} ${n}`
+  return name
+}
+const UNNAMED = /^New routine( \d+)?$/
+
+/** Saving or leaving a name or description with the keyboard puts it back on that text, not on nothing. */
+function keepFocus(e: React.KeyboardEvent<HTMLElement>): void {
+  const at = e.target as HTMLElement
+  if (!(e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) || !at.matches('input, textarea')) return
+  const box = e.currentTarget
+  setTimeout(() => box.querySelector<HTMLElement>('[role="button"]')?.focus())
+}
 
 /** The Routines screen's frame: the routine list, the open routine and settings. */
 export function RoutinesApp(props: RoutinesAppProps): React.JSX.Element {
@@ -122,11 +138,14 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const openRoutine = (id: string): void => {
     if (id !== routine?.id) setSection('steps')
     setOpenId(id)
+    // narrower than a desktop the list lies over the routine, so picking one puts the list away
+    if (currentLayout() !== 'desktop') setGoTo({ tab: 'main' })
   }
 
   // A phone shows the list, run records and approvals only: no chat and no editing.
   const phone = useLayout() === 'phone'
-  const [goTo, setGoTo] = useState<{ tab: string } | undefined>()
+  // beside the routine there is room for the list, so it starts open there
+  const [goTo, setGoTo] = useState<{ tab: string } | undefined>(() => (currentLayout() === 'desktop' ? { tab: 'routines' } : undefined))
   // What can be undone, newest last: the changes made here, by hand or in chat.
   const [undoable, setUndoable] = useState<{ routineId: string; actionId: string }[]>([])
   // What was undone and can be made again, newest last; a new change forgets it.
@@ -159,9 +178,11 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     void chat.explain(runId)
   }
 
+  const takenNames = async (): Promise<Set<string>> => new Set((await store.list()).items.map((r) => r.name))
   const create = (): void => run(async () => {
     const id = crypto.randomUUID()
-    await store.update(id, () => createRoutine({ id, name: 'New routine' }))
+    const name = freeName('New routine', await takenNames())
+    await store.update(id, () => createRoutine({ id, name }))
     openRoutine(id)
     await refresh()
   })
@@ -202,9 +223,15 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const addStarter = (starter: RoutineStarter): void => run(async () => {
     const id = crypto.randomUUID()
     const made = startRoutine(starter, id, Intl.DateTimeFormat().resolvedOptions().timeZone)
-    await store.update(id, () => made)
+    const name = freeName(starter.name, await takenNames())
+    await store.update(id, () => ({ ...made, name }))
     openRoutine(id)
     await refresh()
+  })
+  /** A starter picked on a routine with no steps fills that routine, so no empty one is left behind. */
+  const fill = (target: Routine, starter: RoutineStarter): void => run(async () => {
+    const rename = UNNAMED.test(target.name) ? [{ op: 'update_routine' as const, name: freeName(starter.name, await takenNames()) }] : []
+    change(target.id, [...rename, ...starter.ops(Intl.DateTimeFormat().resolvedOptions().timeZone)])
   })
   /** A change made on the Waiting panel; the screen is read again even when it was refused. */
   const act = (task: () => Promise<void>): void => run(async () => {
@@ -284,10 +311,11 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       spend={view && <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />}
       // nothing on, waiting or paused: the status line has nothing to say and is not drawn; the badge is the one spend figure
       status={view && (view.waiting > 0 || (desktop && (loaded!.paused || view.on > 0))) && (
-        <span className="write__muted">{[
-          ...(desktop ? [loaded!.paused ? 'All paused' : view.on ? `Running from this app · ${view.on} on` : ''] : []),
-          view.waiting > 0 ? `${view.waiting} waiting for you` : '',
-        ].filter(Boolean).join(' · ')}</span>
+        <span className="write__muted">
+          {desktop && (loaded!.paused ? 'All paused' : view.on ? `Running from this app · ${view.on} on` : '')}
+          {desktop && (loaded!.paused || view.on > 0) && view.waiting > 0 && ' · '}
+          {view.waiting > 0 && <button type="button" className="write__link routine-waiting-count" onClick={() => setGoTo({ tab: 'waiting' })}>{view.waiting} waiting for you</button>}
+        </span>
       )}
       panel={(tab) => tab === 'routines'
         ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={openRoutine} onNew={create} onImport={importFile} onExport={exportAll} />
@@ -310,10 +338,10 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
         ) : (
           <>
             {phone ? <><h2 className="plan-title">{nameOf(open.name)}</h2><p>{routine.description}</p></> : <>
-            <h2 className="plan-title">
+            <h2 className="plan-title" onKeyDown={keepFocus}>
               <EditableText label="Routine name" value={open.name} placeholder="Untitled routine" onSave={(name) => change(routine.id, [{ op: 'update_routine', name }])} />
             </h2>
-            <p>
+            <p onKeyDown={keepFocus}>
               <EditableText label="Description" value={routine.description} placeholder="Add a description" allowEmpty multiline onSave={(description) => change(routine.id, [{ op: 'update_routine', description }])} />
             </p>
             </>}
@@ -345,7 +373,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
               {running && <span role="status"> Running…</span>}
             </div>
             {blocked && (
-              <p className="write__muted routine-note" role="note">{notHere.test.length > 0 ? `It cannot be run or tested here: ${notHere.test.join('; ')}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}{!desktop && ' Aielia on your computer does more.'}</p>
+              <p className="write__muted routine-note" role="note">{notHere.test.length > 0 ? `${notHere.test.join('; ').replace(/^./, (c) => c.toUpperCase())}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}{!desktop && ' Aielia on your computer does more.'}</p>
             )}
             {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} steps={readers} compared={new Set(routine.steps.flatMap((s) => (s.type === 'changed_since_last' ? [s.input] : [])))} busy={running} onRun={(given, lastTime) => start(routine.id, () => services.tryOut(routine.id, given, { pretendChanged, ...(lastTime && { lastTime }) }))} />}
             {loaded.offReasons[routine.id] && <p role="alert">This routine was {loaded.offReasons[routine.id]}. See Runs for why.</p>}
@@ -382,7 +410,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
             ) : <>
             <ScheduleEditor key={`schedule-${routine.id}`} routine={routine} onChange={(ops) => change(routine.id, ops)} />
             <StepList key={routine.id} routine={routine} onChange={(ops) => change(routine.id, ops)} />
-            {routine.steps.length === 0 && <Starters onStarter={addStarter} />}
+            {routine.steps.length === 0 && <Starters onStarter={(s) => fill(routine, s)} />}
             </>}
             </>}
           </>
@@ -475,7 +503,7 @@ function Settings({ services, desktop, connection, onDeleteAll, appSettings }: {
           : 'Your routines, run records and AI key are kept in this browser. Test and Run now send the text of model steps to your model provider. This page reads no other sites and sends no email.'}
           {' '}Chat sends your message and the open routine to your model provider; asking about a run also sends its recent runs, which can include page or mail text. Editing by hand sends nothing. <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a></p>
       </section>
-      <button type="button" className="write__link" onClick={() => void remove()}>Delete all routines</button>
+      <button type="button" className="routine-delete-all" onClick={() => void remove()}>Delete all routines</button>
     </>
   )
 }

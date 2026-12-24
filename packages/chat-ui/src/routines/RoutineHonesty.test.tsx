@@ -18,7 +18,7 @@ describe('what the web page says it can do', () => {
     expect(screen.queryByText(/\d+ on ·/)).toBeNull()
     expect(button('Run now').disabled).toBe(true)
     expect(button('Test (sends nothing)').disabled).toBe(true)
-    expect(screen.getByText(/It cannot be run or tested here: reading web pages is not possible here; steps that use a model need your AI key\./)).toBeTruthy()
+    expect(screen.getByText(/Reading web pages is not possible here; steps that use a model need your AI key\./)).toBeTruthy()
   })
 
   it('does not promise an earlier value the steps never pass on', async () => {

@@ -1,5 +1,5 @@
 import { diffForDisplay } from '@buildaharness/runtime'
-import { ROUTINE_STEP_LABELS, runHeadline, stepChanges, stepOutputText, usdText, type Routine, type RoutineRun } from '@buildaharness/aielia'
+import { ROUTINE_STEP_LABELS, runHeadline, stepChanges, stepOutputText, usdText, type Routine, type RoutineRun, type RoutineStep } from '@buildaharness/aielia'
 
 export const runWhen = (run: RoutineRun): string => new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const money = (usd: number | undefined): string => (usd ? ` · ${usdText(usd)}` : '')
@@ -10,6 +10,39 @@ const took = (ms: number): string => (ms < 50 ? '<0.1 s' : `${(ms / 1000).toFixe
 const BADGES: Record<RoutineRun['state'], [label: string, tone: string]> = {
   queued: ['Queued', ''], running: ['Running', ''], waiting_for_approval: ['Waiting', 'warn'], done: ['Done', 'ok'],
   stopped: ['Stopped', ''], failed: ['Failed', 'danger'], skipped: ['Skipped', ''], missed: ['Missed', 'warn'],
+}
+
+/** A stored value as a person reads it: the words of a text, an email or a yes/no answer, never escaped JSON. */
+function plain(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (!value || typeof value !== 'object') return String(value)
+  const v = value as { subject?: unknown; body?: unknown; text?: unknown }
+  if (typeof v.subject === 'string' && typeof v.body === 'string') return `Subject: ${v.subject}\n\n${v.body}`
+  return typeof v.text === 'string' ? v.text : stepOutputText(JSON.stringify(value))
+}
+/** A record kept only the start of a long value, which no longer parses: the escapes are undone by hand. */
+const unescaped = (cut: string): string => cut.replace(/\\n/g, '\n').replace(/\\t/g, ' ').replace(/\\"/g, '"')
+const parsed = (stored: string): unknown => { try { return JSON.parse(stored) as unknown } catch { return undefined } }
+
+function outputWords(stored: string): string {
+  const value = parsed(stored)
+  if (value === undefined) return stored.startsWith('{') ? unescaped(stored) : stepOutputText(stored)
+  return typeof value === 'object' && value && 'yes' in value ? stepOutputText(stored) : plain(value)
+}
+
+/** What a step was given, each part under the name of the step it came from. */
+function givenWords(stored: string, step: RoutineStep | undefined, nameOf: (id: string) => string): string {
+  const value = parsed(stored)
+  if (!value || typeof value !== 'object') return unescaped(stored)
+  const source = (key: string): string | undefined => {
+    if (!step) return undefined
+    if (key === 'draft' && step.type === 'send_email') return step.draft
+    if (key === 'input' && step.type === 'changed_since_last') return step.input
+    const at = /^input_(\d+)$/.exec(key)?.[1]
+    return at !== undefined && 'inputs' in step ? step.inputs[Number(at)] : undefined
+  }
+  const parts = Object.entries(value).map(([key, v]) => ({ from: source(key), words: plain(v) }))
+  return parts.map((p) => (parts.length > 1 && p.from ? `${nameOf(p.from)}:\n${p.words}` : p.words)).join('\n\n')
 }
 
 interface Props {
@@ -49,8 +82,8 @@ export function RunsPanel({ routine, runs, onExplain, again, opened }: Props): R
                 return (
                   <li key={s.stepId}>
                     <strong>{nameOf(s.stepId)}</strong> · {s.state.replace(/_/g, ' ')}{s.ms === undefined ? '' : ` · ${took(s.ms)}`}{money(s.costUsd)}
-                    {s.input && <details><summary>Given</summary><pre className="routine-text">{s.input}</pre></details>}
-                    {changes ? <Changes lines={changes} /> : s.output && <pre className="routine-text">{stepOutputText(s.output)}</pre>}
+                    {s.input && <details><summary>Given</summary><pre className="routine-text">{givenWords(s.input, stepOf(s.stepId), nameOf)}</pre></details>}
+                    {changes ? <Changes lines={changes} /> : s.output && <pre className="routine-text">{outputWords(s.output)}</pre>}
                   </li>
                 )
               })}
