@@ -6,8 +6,11 @@ import {
 import {
   AppleMailActions, ImapSignInError, tauriLocalMailSource, tauriScriptRunner,
   suggestImapSettings, type AccountPermissions, type AccountRecord, type AccountSettings, type ImapSuggestion, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
+  suggestedModels,
 } from '@buildaharness/aielia'
 import { appSwitchHandler, type AppId } from '../app-switch'
+import { useServerModels } from '../server-models'
+import { LOCAL_SERVER_DEFAULT_URL } from '@buildaharness/runtime'
 import { desktopEmailPlatform, type Invoke } from './desktop-platform'
 import type { ILLMClient } from '@buildaharness/runtime'
 import type { WorkbenchEvent } from '@buildaharness/aielia'
@@ -70,7 +73,7 @@ async function tauriLocalKit(): Promise<LocalMailKit> {
  * (network and secrets behind the F7 interfaces). Loaded only when opened (see App.tsx). It opens on the sample mailbox. "Connect" offers the mail Apple Mail
  * already has on this computer (no second sign-in, read-only); the sign-in route is not wired in the desktop app yet and says so.
  */
-export default function EmailHost({ config, onClose, onSwitch, localKit, remoteKit }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void; localKit?: LocalMailKit; remoteKit?: RemoteMailKit }): React.JSX.Element {
+export default function EmailHost({ config, onClose, onSwitch, onModel, localKit, remoteKit }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void; /** Saves the model picked in the chat (the app's one setting, shared with Chat). Absent: no picker. */ onModel?: (model: string) => void; localKit?: LocalMailKit; remoteKit?: RemoteMailKit }): React.JSX.Element {
   const [mailbox, setMailbox] = useState<SampleMailbox | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [kit, setKit] = useState<LocalMailKit | undefined>()
@@ -100,6 +103,13 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const generation = useRef(0)
   const factsCheck = useCallback(() => permissionsRef.current.checkDraftFacts !== false, [])
   const [llm, setLlm] = useState<ILLMClient | undefined>()
+  // The client everything holds is one that always calls the current one, so another model can be picked without reading the mailbox again.
+  const currentLlm = useRef<ILLMClient>()
+  const [switching] = useState<ILLMClient>(() => new Proxy({} as ILLMClient, {
+    get: (_t, key) => { const now = currentLlm.current as unknown as Record<PropertyKey, unknown> | undefined; const v = now?.[key]; return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(now) : v },
+  }))
+  const opened = useRef(false)
+  const localModels = useServerModels(config.llmBackend === 'local' ? config.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
   // What is kept about accounts, the sign-in and the settings changes all run through the shared connect and settings app (aielia email/accounts-app).
   const accounts = useMemo(() => createEmailAccountsApp({
     settings, invoke: () => remoteRef.current?.invoke, spend: () => meter.current,
@@ -133,13 +143,15 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
           permissionsRef.current = saved
           setMailPermissions(saved)
           // Every model call of the Email screen goes through this one capped client: counted by type, and none starts past the cap.
-          setLlm(p.llm ? withMailSpendCap(p.llm, m, () => permissionsRef.current.spendCapUsd) : undefined)
+          currentLlm.current = p.llm ? withMailSpendCap(p.llm, m, () => permissionsRef.current.spendCapUsd) : undefined
+          setLlm(p.llm ? switching : undefined)
         }
-        return createSampleMailbox()
+        // A changed setting (another model) keeps the mailbox that is open.
+        return opened.current ? undefined : createSampleMailbox()
       })
-      .then((s) => { if (live) setMailbox(s) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
+      .then((s) => { if (live && s) { opened.current = true; setMailbox(s) } }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
-  }, [config, settings, run])
+  }, [config, settings, run, switching])
 
   const openSetup = useCallback(async () => {
     setNotice(undefined)
@@ -417,7 +429,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
           {busy && <span role="status"> Reading this account…</span>}
         </div>
       )}
-      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} onAllowRead={() => void allowReading().catch(saveFailed)} appSwitch={appSwitch} />
+      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} onAllowRead={() => void allowReading().catch(saveFailed)} appSwitch={appSwitch} {...(onModel && llm ? { model: { value: config.model ?? '', suggestions: config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend), onChange: onModel } } : {})} />
     </div>
   )
 }

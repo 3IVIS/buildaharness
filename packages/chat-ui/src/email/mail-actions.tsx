@@ -44,14 +44,15 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
   const [problem, setProblem] = useState<string>()
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  const [undone, setUndone] = useState<ReadonlySet<string>>(new Set())
 
   /** `quiet` is for marking read on open: no bar, since the person did not ask for a change. */
-  const apply = async (verb: MailboxVerb, on: readonly Message[], quiet = false): Promise<boolean> => {
-    if (on.length === 0) return false
+  const apply = async (verb: MailboxVerb, on: readonly Pick<Message, 'id' | 'accountId' | 'threadId'>[], quiet = false): Promise<MailAction | undefined> => {
+    if (on.length === 0) return undefined
     if (!quiet) setProblem(undefined)
     const r = await actions.apply(on[0]!.accountId, verb, on.map((m) => m.id))
     if (r.error && !quiet) setProblem(r.error)
-    if (!r.action) return false
+    if (!r.action) return undefined
     const action = r.action
     if (r.snoozed?.length) setSnoozed([...snoozes.current, ...r.snoozed])
     setUnread((u) => unreadDelta(u, action))
@@ -59,22 +60,27 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
     if (threads.length) setGone((g) => new Set([...g, ...threads]))
     if (!quiet) setUndo({ action, text: doneText(verb, action.entries.length, folders), threads })
     onChange()
-    return !r.error
+    return action
   }
   const undoLast = async (): Promise<void> => {
-    if (!undo) return
-    const last = undo
-    setUndo(undefined)
+    if (undo) await takeBack(undo)
+  }
+  /** Takes one change back, whether or not it is still the one the bar offers. */
+  const takeBack = async (last: { action: MailAction; threads: string[] }): Promise<boolean> => {
+    setUndo((u) => (u?.action.id === last.action.id ? undefined : u))
+    let done = true
     try {
       const all = await actions.undo(last.action.id)
+      setUndone((u) => new Set([...u, last.action.id]))
       const stayed = new Set(all.conflicts.map((c) => c.messageId))
       setSnoozed(snoozes.current.filter((s) => s.actionId !== last.action.id || stayed.has(s.messageId)))
       setGone((g) => new Set([...g].filter((t) => !last.threads.includes(t))))
       const left = new Set(all.conflicts.map((c) => c.messageId))
       setUnread((u) => unreadDelta(u, { ...last.action, entries: last.action.entries.filter((e) => !left.has(e.messageId)) }, -1))
       if (all.conflicts.length) setProblem(`${messages(all.conflicts.length)} changed since and ${all.conflicts.length === 1 ? 'was' : 'were'} left as ${all.conflicts.length === 1 ? 'it is' : 'they are'}.`)
-    } catch (e) { setProblem(`That could not be undone: ${e instanceof Error ? e.message : String(e)}`) }
+    } catch (e) { done = false; setProblem(`That could not be undone: ${e instanceof Error ? e.message : String(e)}`) }
     onChange()
+    return done
   }
   const waking = useRef(false)
   const wake = async (): Promise<void> => {
@@ -101,7 +107,7 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
   }, [actions])
 
   const hidden = new Set([...gone, ...snoozed.map((s) => s.threadId)])
-  return { apply, undoLast, undo, problem, say: setProblem, unread, gone: hidden }
+  return { apply, undoLast, takeBack, undone, undo, problem, say: setProblem, unread, gone: hidden }
 }
 
 interface BarProps {

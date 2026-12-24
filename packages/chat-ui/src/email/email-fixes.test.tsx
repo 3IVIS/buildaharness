@@ -93,7 +93,7 @@ describe('an answer in the chat', () => {
     // A bare address is written once; other words keep the address they lead to.
     expect(document.querySelector('.achat')!.textContent).toContain('here (https://evil.example/q) Ask a@b.example today.')
     expect(document.querySelector('.achat img')).toBeNull()
-    expect(document.querySelector('.achat__line a')).toBeNull()
+    expect(document.querySelector('.achat__md a')).toBeNull()
     expect((asked as { abilities?: unknown }).abilities).toEqual(s.actions.abilities(s.inbox[0]!.accountId))
     const used = screen.getByRole('list', { name: 'Mail this answer used' })
     expect(within(used).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mail 1', 'Mail 2', 'Mail 3', '2 more'])

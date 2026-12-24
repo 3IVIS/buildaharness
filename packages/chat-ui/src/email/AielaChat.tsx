@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { MailIcon } from './mail-ui'
 import { SpendBadge } from '../shared-ui/SpendBadge'
+import { ChatPane, type ChatLine, type WorkProgress } from '../shared-ui/ChatPane'
+import type { ChatModeBox } from '@buildaharness/runtime'
 import type { SpendMeter } from '@buildaharness/runtime'
 
 export interface AielaChatLine {
@@ -11,6 +13,8 @@ export interface AielaChatLine {
   text: string
   /** A richer answer (a list with links, say) drawn instead of the text. The text stays as the plain version. */
   node?: React.ReactNode
+  /** Drawn after the answer: a proposal to apply, or what was done with it. */
+  card?: React.ReactNode
   /** The conversations the answer rests on; each opens from the line. */
   cited?: ReadonlyArray<{ threadId: string; subject: string }>
 }
@@ -72,6 +76,10 @@ interface Props {
   emptyText?: string
   /** The task dropdown in the compose bar (the same place as Write's mode box). Choosing a task runs it. */
   tasks?: TaskMenu
+  /** The model picker: absent where there is no model to pick (the sample in a browser). */
+  model?: { value: string; suggestions: string[]; onChange: (model: string) => void }
+  /** What a request for a change does (Auto or Just answer), beside Send. */
+  mode?: ChatModeBox & { value: string; onChange: (value: string) => void }
   /** What Aielia is doing now (a short phrase), shown in the chat while a task runs. */
   working?: string
   /** How far the running task is ("Reviewing mail", 120 of 266), shown in the working line and updated as it goes; gone when the task ends. */
@@ -86,66 +94,29 @@ function Spent({ meter }: { meter: SpendMeter }): React.JSX.Element {
   return <div className="achat__spend"><SpendBadge usd={meter.spentUsd()} tokens={s.inputTokens + s.outputTokens} byType={byType} hostName="app" /></div>
 }
 
-/** The Aielia column of the Email page, drawn with the same chat look as Write: a header, the lines, the empty state with things to ask, and the composer. */
+/** The Aielia column of the Email page: the shared chat pane (model picker, mode, Stop, spend) with Email's tasks and the open message above the box. */
 export function AielaChat(p: Props): React.JSX.Element {
-  const list = useRef<HTMLUListElement | null>(null)
-  const atBottom = useRef(true)
-  useLayoutEffect(() => {
-    const el = list.current
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight
-  }, [p.lines.length])
-  const box = useRef<HTMLTextAreaElement | null>(null)
-  useEffect(() => {
-    const el = box.current
-    if (!el) return
-    el.style.height = 'auto'
-    // A hidden panel (the phone's other tabs) measures 0, so the box never goes below one line.
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, 36), 160)}px`
-  }, [p.input])
-  return (
-    <section className="achat" aria-label="Aielia">
-      <header className="achat__head">
-        <span className="achat__logo" aria-hidden="true"><MailIcon name="sparkle" size={16} /></span>
-        <div className="achat__who">
-          <h2>Aielia</h2>
-          {p.subtitle && <p>{p.subtitle}</p>}
-        </div>
-      </header>
-      <ul
-        className="achat__lines" aria-live="polite" ref={list}
-        onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}
-      >
-        {p.lines.map((l) => (
-          <li key={l.id} className={`achat__line achat__line--${l.from}${l.node ? ' achat__line--rich' : ''}${!l.node && l.from === 'aielia' ? ' achat__line--md' : ''}`} data-from={l.from}>
-            {l.node ?? (l.from === 'aielia' ? <AnswerText text={l.text} /> : l.text)}
-            {l.cited && <Cited cited={l.cited} onOpen={p.onOpenCited} />}
-          </li>
-        ))}
-        {p.working && (
-          <li className="achat__line achat__line--aielia achat__line--working" role="status">
-            {p.stopping ? 'Stopping after this step…' : `Aielia is working: ${p.working}…`}
-            {p.progress && p.progress.total > 0 && (
-              <div className="achat__count">
-                <span>{p.progress.label}: {Math.min(p.progress.done, p.progress.total)} of {p.progress.total}</span>
-                <div className="achat__countbar" role="progressbar" aria-label={p.progress.label} aria-valuemin={0} aria-valuemax={p.progress.total} aria-valuenow={Math.min(p.progress.done, p.progress.total)}>
-                  <div style={{ width: `${Math.min(100, (p.progress.done / p.progress.total) * 100)}%` }} />
-                </div>
-              </div>
-            )}
-          </li>
-        )}
-        {p.lines.length === 0 && !p.working && (
-          <li className="achat__empty">
-            <span className="achat__emptyicon" aria-hidden="true"><MailIcon name="sparkle" size={22} /></span>
-            <p>{p.emptyText ?? 'Ask about your mail, or have Aielia sort and draft for you.'}</p>
-            {p.suggestions && p.suggestions.length > 0 && (
-              <ul className="achat__chips" aria-label="Things to ask">
-                {p.suggestions.map((s) => <li key={s}><button type="button" onClick={() => p.onSend(s)} disabled={p.busy}>{s}</button></li>)}
-              </ul>
-            )}
-          </li>
-        )}
-      </ul>
+  const busy = !!p.busy || !!p.working
+  const started = useRef(0)
+  if (!busy) started.current = 0
+  else if (!started.current) started.current = Date.now()
+  const done = p.progress ? Math.min(p.progress.done, p.progress.total) : 0
+  const progress: WorkProgress | null = busy
+    ? {
+        kind: 'answer', plan: { steps: [] }, startedAt: started.current, stage: 0,
+        label: p.working ? `Aielia is working: ${p.working}` : 'Aielia is answering',
+        ...(p.working && p.progress && p.progress.total > 0 ? { detail: `${p.progress.label}: ${done} of ${p.progress.total}`, count: [done, p.progress.total] as const } : {}),
+        ...(p.stopping ? { stopping: true } : {}),
+        longNote: 'This one takes a while. You can keep reading your mail.',
+      }
+    : null
+  const lines: ChatLine[] = p.lines.map((l) => ({
+    id: l.id, from: l.from, text: l.text,
+    node: l.node ? <div className="achat__rich">{l.node}</div> : l.from === 'aielia' ? <div className="achat__md"><AnswerText text={l.text} /></div> : undefined,
+    extra: (l.card || l.cited) ? <>{l.card}{l.cited && <Cited cited={l.cited} onOpen={p.onOpenCited} />}</> : undefined,
+  }))
+  const toolbar = (
+    <>
       {p.tasks && (
         <div className="achat__tasks" role="group" aria-label="Tasks" title="Ask Aielia to do something with this mailbox. Everything here reads: nothing is moved, saved to Mail or sent.">
           {p.tasks.period && (
@@ -174,21 +145,28 @@ export function AielaChat(p: Props): React.JSX.Element {
       {p.about && (
         <p className="achat__about"><span>About: {p.about.label}</span><button type="button" className="email__iconbtn" aria-label="Ask without this message" title="Ask without this message" onClick={p.about.onRemove}>×</button></p>
       )}
-      <div className="achat__compose">
-        <textarea
-          ref={box}
-          aria-label="Ask Aielia"
-          rows={1}
-          value={p.input}
-          placeholder="Ask Aielia about your mail"
-          onChange={(e) => p.onInput(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!p.busy && p.input.trim()) p.onSend() } }}
-        />
-        {p.busy && p.onStop
-          ? <button type="button" className="achat__send" aria-label="Stop" title="Stop" onClick={p.onStop} disabled={p.stopping}><MailIcon name="stop" /></button>
-          : <button type="button" className="achat__send" aria-label="Send" title="Send" onClick={() => p.onSend()} disabled={p.busy || !p.input.trim()}><MailIcon name="send" /></button>}
-      </div>
-      {p.spend && <Spent meter={p.spend} />}
-    </section>
+    </>
+  )
+  return (
+    <ChatPane
+      className="achat" shown title="Aielia" {...(p.subtitle ? { subtitle: p.subtitle } : {})}
+      lines={lines} input={p.input} onInput={p.onInput} onSend={() => p.onSend()} busy={busy} progress={progress}
+      {...(p.onStop ? { onStop: p.onStop } : {})}
+      {...(p.model ? { model: p.model.value, suggestions: p.model.suggestions, onModel: p.model.onChange } : {})}
+      {...(p.mode ? { mode: p.mode } : {})}
+      inputLabel="Ask Aielia" inputPlaceholder="Ask Aielia about your mail" inputRows={2} toolbar={toolbar}
+      empty={
+        <div className="achat__empty">
+          <span className="achat__emptyicon" aria-hidden="true"><MailIcon name="sparkle" size={22} /></span>
+          <p>{p.emptyText ?? 'Ask about your mail, or have Aielia sort and draft for you.'}</p>
+          {p.suggestions && p.suggestions.length > 0 && (
+            <ul className="achat__chips" aria-label="Things to ask">
+              {p.suggestions.map((s) => <li key={s}><button type="button" onClick={() => p.onSend(s)} disabled={p.busy}>{s}</button></li>)}
+            </ul>
+          )}
+        </div>
+      }
+      footer={p.spend ? <Spent meter={p.spend} /> : undefined}
+    />
   )
 }

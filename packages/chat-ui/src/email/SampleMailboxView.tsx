@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type Folder, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
-import type { SpendMeter } from '@buildaharness/runtime'
+import { chatModeBox, type SpendMeter } from '@buildaharness/runtime'
+import { ProposalCard, type ProposalState } from './ProposalCard'
 import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
 import { MailReader } from './MailReader'
@@ -12,7 +13,7 @@ import { ProbablySpam } from './ProbablySpam'
 import { FilingReview } from './FilingReview'
 import { CatchUpResult, DraftResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
 import { FolderList, MailIcon } from './mail-ui'
-import { applyTodoCorrections, forwardDraft, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type StagedMessage } from '@buildaharness/runtime/mail'
+import { applyTodoCorrections, forwardDraft, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type MailProposal, type StagedMessage } from '@buildaharness/runtime/mail'
 import { layoutNow } from './email-layout'
 import { buildItems } from './message-list'
 import { MailActionButtons, useMailActions } from './mail-actions'
@@ -26,6 +27,11 @@ import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
 
 const SUGGESTIONS = ['Summarise my unread mail', 'What needs a reply this week?', 'Find the receipts']
+
+/** Auto: the chat may propose a change, which runs only on Apply. Just answer: it proposes none. */
+const CHAT_MODES = chatModeBox({ auto: 'Auto', answer: 'Just answer' }, { auto: 'A change you ask for is shown first. Nothing happens until you press Apply.', answer: 'Aielia only answers: it proposes no changes.' })
+const MODE_KEY = 'aielia-email-chat-mode'
+type ViewLine = AielaChatLine & { proposal?: MailProposal }
 
 /** The height of an element, kept up to date, so the windowed message list fills the pane it is in. */
 function useHeight(fallback: number): [React.RefObject<HTMLDivElement>, number] {
@@ -51,11 +57,14 @@ const matches = (m: Message, q: string): boolean => {
  * The sample mailbox: the Inbox of the invented mailbox, and a chat box whose every answer says this is a sample. It uses the same page shell as Write
  * (a title bar with the app switcher, the sample notice) around the three-column mail layout. No model is ever called.
  */
-export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, spendNotice, spend }: { sample: SampleMailbox; onConnect: () => void; /** Switches this account's read switch on: offered where the AI is refused because it is off. */ onAllowRead?: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined; /** The meter of the AI calls this screen makes. */ spend?: SpendMeter }): React.JSX.Element {
+export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, spendNotice, spend, model }: { sample: SampleMailbox; onConnect: () => void; /** Switches this account's read switch on: offered where the AI is refused because it is off. */ onAllowRead?: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined; /** The meter of the AI calls this screen makes. */ spend?: SpendMeter; /** The model the chat uses, picked in its header. */ model?: { value: string; suggestions: string[]; onChange: (model: string) => void } }): React.JSX.Element {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [period, setPeriod] = useState<TaskDays>(7)
-  const [lines, setLines] = useState<AielaChatLine[]>([])
+  const [lines, setLines] = useState<ViewLine[]>([])
+  const [proposals, setProposals] = useState<Record<number, ProposalState>>({})
+  const [chatMode, setChatMode] = useState(() => { try { return localStorage.getItem(MODE_KEY) === 'answer' ? 'answer' : 'auto' } catch { return 'auto' } })
+  const changeMode = (v: string): void => { setChatMode(v); try { localStorage.setItem(MODE_KEY, v) } catch { /* no storage */ } }
   const [openId, setOpenId] = useState<string | undefined>()
   const [query, setQuery] = useState('')
   const [threaded, setThreaded] = useState(true)
@@ -79,7 +88,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const allowRead = sample.readOff && onAllowRead ? <button type="button" className="write__sample-add email__allow" onClick={onAllowRead}>Let Aielia read this mail</button> : undefined
   const [liveTodo, setLiveTodo] = useState<ScoredTodo[] | undefined>()
   const [liveSpam, setLiveSpam] = useState<SpamView | undefined>()
-  const say = (text: string, node?: React.ReactNode, cited?: AielaChatLine['cited']): void => setLines((l) => [...l, { id: next.current++, from: 'aielia', text, ...(node ? { node } : {}), ...(cited?.length ? { cited } : {}) }])
+  const say = (text: string, node?: React.ReactNode, cited?: AielaChatLine['cited'], proposal?: MailProposal): void => setLines((l) => [...l, { id: next.current++, from: 'aielia', text, ...(node ? { node } : {}), ...(cited?.length ? { cited } : {}), ...(proposal ? { proposal } : {}) }])
   const youSay = (text: string): void => setLines((l) => [...l, { id: next.current++, from: 'you', text }])
   // A refused call is counted as a failed one deep inside a task, so the reason is said here.
   const sayIfCapped = (): void => { const why = spendNotice?.(); if (why) say(`${why} Anything that needed the AI after that is missing.`) }
@@ -152,6 +161,32 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (!open || open.flags.read || !can.move) return
     void mail.apply({ type: 'read', read: true }, openRow.filter((m) => !m.flags.read), true)
   }, [open?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- what the chat proposes
+  const applyProposal = async (lineId: number, p: MailProposal): Promise<void> => {
+    setProposals((s) => ({ ...s, [lineId]: { status: 'applying' } }))
+    if (p.verb.type !== 'read' && p.messages.some((m) => m.id === openId)) setOpenId(undefined)
+    const action = await mail.apply(p.verb, p.messages)
+    setProposals((s) => ({ ...s, [lineId]: action ? { status: 'done', actionId: action.id, count: action.entries.length, threads: p.verb.type === 'read' ? [] : [...new Set(p.messages.map((m) => m.threadId))] } : { status: 'nothing' } }))
+    undoActions.current.set(lineId, action)
+  }
+  const undoActions = useRef(new Map<number, Awaited<ReturnType<typeof mail.apply>>>())
+  const chatLines: AielaChatLine[] = lines.map((l) => {
+    if (!l.proposal) return l
+    const state = proposals[l.id]
+    const p = l.proposal
+    return {
+      ...l,
+      card: (
+        <ProposalCard
+          proposal={p} state={state} undone={state?.status === 'done' && mail.undone.has(state.actionId)}
+          onApply={() => void applyProposal(l.id, p)}
+          onCancel={() => setProposals((s) => ({ ...s, [l.id]: { status: 'cancelled' } }))}
+          onUndo={() => { const action = undoActions.current.get(l.id); if (action && state?.status === 'done') void mail.takeBack({ action, threads: state.threads }) }}
+        />
+      ),
+    }
+  })
 
   // ---- writing
   type Composing = { key: string; accountId: string; messageId?: string; draft: ComposerDraft; rev?: number }
@@ -244,9 +279,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const controller = new AbortController()
     abort.current = controller
     try {
-      const r = await sample.ask(t, { history, signal: controller.signal, abilities: sample.actions.abilities((open ?? inFolder[0] ?? sample.inbox[0])?.accountId ?? ''), ...(about ? { open: { messageId: about.id, threadId: about.threadId } } : {}) })
+      const r = await sample.ask(t, { history, signal: controller.signal, abilities: sample.actions.abilities((open ?? inFolder[0] ?? sample.inbox[0])?.accountId ?? ''), ...(chatMode === 'answer' ? { propose: false } : {}), ...(about ? { open: { messageId: about.id, threadId: about.threadId } } : {}) })
       if (controller.signal.aborted) say('Stopped.')
-      else say(r.reply, allowRead ? <><p>{r.reply}</p>{allowRead}</> : undefined, r.cited)
+      else say(r.reply, allowRead ? <><p>{r.reply}</p>{allowRead}</> : undefined, r.cited, r.proposal)
     } catch (e) {
       say(controller.signal.aborted ? 'Stopped.' : `That could not be answered: ${e instanceof Error ? e.message : String(e)}`)
     } finally { abort.current = undefined; setStopping(false); setBusy(false) }
@@ -468,7 +503,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             </>
           ) : writing ?? <ReaderEmpty unread={unread} />
         }
-        aielia={<AielaChat {...(spend && sample.live ? { spend } : {})} onOpenCited={openThread} lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} onStop={stop} stopping={stopping} {...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {})} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
+        aielia={<AielaChat {...(model && sample.live ? { model } : {})} {...(spend && sample.live ? { spend } : {})} onOpenCited={openThread} {...(can.move ? { mode: { ...CHAT_MODES, value: chatMode, onChange: changeMode } } : {})} lines={chatLines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} onStop={stop} stopping={stopping} {...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {})} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
       />
       {palette}
     </div>

@@ -127,26 +127,27 @@
 
 /* Aielia column: the chat look of Write. */
 .achat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.achat .write__chathead { flex: none; flex-wrap: wrap; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.achat .write__chathead h2 { font-size: 1rem; font-weight: 650; }
+.achat .write__panesub { display: block; font-size: 0.75rem; font-weight: 400; color: var(--muted); }
+.achat .write__chat { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 14px 16px; }
+.achat .write__line--you { justify-self: end; max-width: 88%; }
+.achat .write__compose { flex: none; margin: 0 12px; }
+.achat .write__compose textarea { min-width: 0; box-sizing: border-box; resize: none; }
+.achat .write__disclaimer { padding: 0 12px 6px; margin-top: 4px; }
+.achat__md > p { margin: 0 0 6px; white-space: pre-wrap; }
+.achat__md > p:last-of-type { margin-bottom: 0; }
+.achat__md > ul, .achat__md > ol { margin: 4px 0; padding-left: 20px; }
+.achat__md pre { overflow-x: auto; }
 .achat__head { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .achat__logo { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; background: var(--accent-solid); color: var(--on-accent); }
 .achat__who h2 { margin: 0; font-size: 1rem; font-weight: 650; }
-.achat__who p { margin: 0; font-size: 0.75rem; color: var(--muted); }
-.achat__lines { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-.achat__line { max-width: 88%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; line-height: 1.5; font-size: 0.93rem; }
-.achat__line--you { align-self: flex-end; background: var(--accent-a18); border-bottom-right-radius: 4px; }
-.achat__line--aielia { align-self: flex-start; background: var(--bg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
 .achat__empty { margin: auto 0; display: grid; justify-items: center; gap: 10px; text-align: center; color: var(--muted); }
 .achat__empty p { margin: 0; max-width: 18rem; font-size: 0.9rem; line-height: 1.5; }
 .achat__emptyicon { display: inline-flex; padding: 12px; border-radius: 50%; background: var(--accent-a10); color: var(--accent); }
 .achat__chips { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; width: 100%; }
 .write .achat__chips button { width: 100%; text-align: left; padding: 8px 12px; border-radius: 10px; background: var(--bg); color: var(--text); }
 .write .achat__chips button:hover:not(:disabled) { border-color: var(--accent); }
-.achat__compose { flex: none; display: flex; align-items: flex-end; gap: 8px; margin: 0 12px 12px; padding: 6px 6px 6px 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); }
-.achat__compose:focus-within { border-color: var(--accent); }
-.write .achat__compose textarea { min-height: 36px; flex: 1; min-width: 0; resize: none; border: 0; background: transparent; padding: 6px 0; max-height: 160px; line-height: 1.45; }
-.write .achat__compose textarea:focus { outline: none; }
-.write .achat__send { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 0; border-radius: 12px; background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); }
-.write .achat__send:disabled { opacity: 0.4; }
 
 /* Real-mail chat column (MailChatColumn): the same bubbles. */
 .email-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -210,7 +211,6 @@
   .email-search { max-width: none; }
   .mail-reader { padding: 14px 14px 20px; }
   .mail-reader__subject { font-size: 1.2rem; }
-  .achat__lines { padding: 12px; }
 }
 
 /* ---- Stage 2: To do, reply, settings, real-mail chat column ---- */
@@ -317,8 +317,9 @@
   .mail-reader { padding-top: 8px; gap: 6px; }
   .mail-reader__subject { font-size: 1.05rem; }
   .mail-reader__head { padding: 4px 0 8px; }
-  .achat__head { padding: 6px 14px; }
-  .achat__lines { padding: 8px 14px; }
+  .achat__head, .achat .write__chathead { padding: 6px 14px; }
+  .achat .write__chat { padding: 8px 14px; }
+  .achat .write__disclaimer { display: none; }
 }
 
 /* To do flow on a phone. */
@@ -349,8 +350,6 @@
 .write .achat__tasks select { width: 100%; min-width: 0; box-sizing: border-box; }
 .achat__tasks { display: grid; gap: 6px; }
 .achat__period { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
-.achat__line--rich { max-width: 100%; white-space: normal; }
-.achat__line--working { color: var(--muted); font-style: italic; }
 
 /* What Aielia may change on a signed-in account (AccountSwitches). */
 .email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
@@ -382,11 +381,6 @@
 .phone-swipe__row { user-select: none; -webkit-user-select: none; }
 
 /* An answer in the chat: markdown keeps its own spacing, and the mail it used is listed under it. */
-.achat__line--md { white-space: normal; }
-.achat__line--md > p { margin: 0 0 6px; white-space: pre-wrap; }
-.achat__line--md > p:last-of-type { margin-bottom: 0; }
-.achat__line--md > ul, .achat__line--md > ol { margin: 4px 0; padding-left: 20px; }
-.achat__line--md pre { overflow-x: auto; }
 .achat__cited { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .write .achat__cited button { min-height: 0; padding: 2px 0; border: 0; background: none; color: var(--accent); text-align: left; font-size: 0.85rem; text-decoration: underline; }
 .reply__approval { scroll-margin: 12px; }
@@ -418,7 +412,7 @@
 @media (pointer: coarse) {
   .write .email__iconbtn, .write-host .email__iconbtn { min-width: 44px; min-height: 44px; }
   /* `#root` outweighs write.css, which is loaded after this file. */
-  #root .write-host__bar button, #root .write .achat__compose textarea, #root .write.email-sample input[type='search'] { min-height: 44px; }
+  #root .write-host__bar button, #root .write .achat .write__compose textarea, #root .write.email-sample input[type='search'] { min-height: 44px; }
   .mail-actions__more { width: 44px; height: 44px; }
   .write.email-sample button:not(.email__iconbtn), .write-host__bar button, .write-host .email-settings button, .write-host .local-setup button, .write-host .email-switches button { min-height: 44px; min-width: 44px; }
   .write.email-sample .write__sample-add, .write .email-summary button { min-height: 44px; }
@@ -441,3 +435,13 @@
 }
 /* One main action in the notice: allowing the reading; the other way of connecting is the quiet one. */
 .write.email-sample .email__allow ~ .write__sample-add { background: transparent; color: var(--accent); border-color: transparent; }
+
+@media (pointer: coarse) { .achat .write__stop, .achat .write__chathead input, .achat .write__chev, .achat .write__composebar select, .achat .write__send { min-height: 40px; } .achat .write__send, .achat .write__chev { min-width: 40px; } }
+
+/* A change the chat proposes: the list, Apply and Cancel, then Undo. */
+.achat__proposed { margin: 8px 0 0; }
+.achat__proposedhead { margin: 0 0 4px; font-weight: 650; }
+.achat__proposed .write__rows { max-height: 200px; overflow-y: auto; margin: 0 0 8px; }
+.write .achat__proposed .write__batch button { margin-right: 8px; }
+.write .achat__undo { padding: 2px 10px; }
+@media (pointer: coarse) { .write.email-sample .achat__proposed button, .write.email-sample .achat__undo { min-height: 44px; min-width: 44px; } }

@@ -594,12 +594,12 @@ export function mailboxAbilities(backend: Account['provider'], switches: { move:
 }
 
 /** What the screen's own buttons can do, said to the chat model: it changes nothing itself, so it has to point at the button rather than at another mail program. */
-export function screenActionsText(can: MailboxAbilities): string {
+export function screenActionsText(can: MailboxAbilities, proposes = false): string {
   const have = [
     ...(can.send || can.saveDraft ? [`Reply, Reply all and Forward on the open message, and Write above the message list (${can.send ? 'sending always shows "Review and send" first' : 'here a message can only be saved to Drafts'})`] : []),
     ...(can.move ? [`Archive${can.trash ? ', Delete' : ''}, Snooze, Mark unread and Move (under More) on the open message and on selected rows, each with Undo`] : []),
   ]
-  return `This app has its own buttons for acting on mail. You cannot act from this chat; when asked to, say which button does it, and never send the user to another mail program or website. ${have.length ? `Available here: ${have.join('; ')}.` : 'This mailbox is read-only: nothing can be sent, moved or deleted from it in this app.'}`
+  return `This app has its own buttons for acting on mail. ${proposes ? 'You cannot act yourself: you may propose a change (below), or say which button does it' : 'You cannot act from this chat; when asked to, say which button does it'}, and never send the user to another mail program or website. ${have.length ? `Available here: ${have.join('; ')}.` : 'This mailbox is read-only: nothing can be sent, moved or deleted from it in this app.'}`
 }
 
 export type MailboxVerb = { type: 'archive' } | { type: 'trash' } | { type: 'junk' } | { type: 'move'; folderId: string } | { type: 'read'; read: boolean }

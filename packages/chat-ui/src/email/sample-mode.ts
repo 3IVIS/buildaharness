@@ -1,5 +1,5 @@
 import { createSampleMode, type ILLMClient } from '@buildaharness/runtime'
-import { createMailboxActions, type MailboxActions, type MailChatContext } from '@buildaharness/runtime/mail'
+import { createMailboxActions, type MailboxActions, type MailChatContext, type MailProposal } from '@buildaharness/runtime/mail'
 import { FakeEmailProvider, InMemoryEmailCache, OfflineEmailSession, createMailboxEmailApp, type MailboxEmailApp, type EmailProvider, generateSyntheticMailbox, type Folder, type Message, type ScoredTodo } from '@buildaharness/aielia'
 
 /** The backend name of the sample: what a failed step reads to say "this is a sample" rather than "check your key". */
@@ -44,7 +44,7 @@ export interface SampleMailbox {
   /** Whether confirmed moves may be made now (the account's move switch, and a way to carry them out). */
   canMove?: () => boolean
   /** A chat message is answered at once with the sample message; nothing is recorded. */
-  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string; cited?: Array<{ threadId: string; subject: string }> }>
+  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string; cited?: Array<{ threadId: string; subject: string }>; proposal?: MailProposal }>
 }
 
 /**
