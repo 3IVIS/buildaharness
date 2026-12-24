@@ -1,7 +1,7 @@
 // Tools of outside servers (MCP) as the assistant offers them. The person adds a server; its tool list is stored then and the model sees
 // that stored copy. Every call is staged for a yes, unless the person marked that one tool as only reading. What a server sends back is
 // outside data. See plans/aielia_external_tools_mcp_security.md. Pure: no node:* and no DOM imports.
-import { callMcpTool, type FsBackend, type MemoryAdapter, type McpOptions, type McpTool, type ToolDefinition } from '@buildaharness/runtime'
+import { callMcpTool, UNTRUSTED_TAG, type FsBackend, type MemoryAdapter, type McpOptions, type McpTool, type ToolDefinition } from '@buildaharness/runtime'
 import { stagePendingAction } from './file-tools.js'
 
 export interface ExternalTool extends McpTool {
@@ -82,6 +82,20 @@ export async function callApproved(context: ExternalToolsContext | undefined, ur
 export function fenced(text: string): string {
   const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)))
   return `${fence}text\n${text}\n${fence}`
+}
+
+export const externalSaid = (tool: string, server: string): string => `Called "${tool}" on ${server}. It answered:`
+
+/** A stored reply as the person reads it: a tool result kept marked as outside data is shown as a code block, without the marks. */
+export function shownExternal(content: string): string {
+  const open = `It answered:\n<${UNTRUSTED_TAG}>\n`
+  const close = `\n</${UNTRUSTED_TAG}>`
+  const start = content.indexOf(open)
+  if (start < 0) return content
+  const end = content.indexOf(close, start + open.length)
+  if (end < 0) return content
+  const body = content.slice(start + open.length, end)
+  return `${content.slice(0, start)}It answered:\n\n${fenced(body || '(nothing)')}${shownExternal(content.slice(end + close.length))}`
 }
 
 /** A place for staged calls where there is no file system (a browser page): files kept in a memory store. */

@@ -84,6 +84,7 @@ import {
   PictureStore,
   withAttachedImages,
   memoryFsBackend,
+  shownExternal,
   type ExternalServer,
   type ExternalToolsContext,
 } from '@buildaharness/aielia'
@@ -410,6 +411,11 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
       onDebugLog: debugLog,
     }),
   })
+}
+
+/** A kept message as the screen shows it: an outside tool's answer as a code block. */
+function storedEntry(kind: 'user' | 'assistant', content: string): ChatEntry {
+  return { id: newId(), kind, content: kind === 'assistant' ? shownExternal(content) : content }
 }
 
 /** The CLI refuses to start on a spend limit that is not a positive number (it would never be reached); the apps do the same. Returns the message, or undefined when the limits are usable. */
@@ -776,7 +782,7 @@ function ChatApp(): React.JSX.Element {
     const transcript = await assistant.getTranscript(id)
     // The person may have moved on while it was read.
     if (sessionIdRef.current !== id) return
-    const stored = restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content }))
+    const stored = restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry)
     setEntries((prev) => (prev.length > 0 ? prev : stored))
     setPlanState(await assistant.getPlanState(id))
     if (planGraphModeEnabled) void refreshPlanGraph()
@@ -869,7 +875,7 @@ function ChatApp(): React.JSX.Element {
         void (async () => { await finishDeletes(assistant, JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]); await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
         return assistant.getTranscript(sessionIdRef.current)
       },
-      restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content })),
+      restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry),
       showStored: (stored) => {
         setShowDemo(false)
         setEntries((prev) => (prev.length > 0 ? prev : stored))
@@ -1081,7 +1087,7 @@ function ChatApp(): React.JSX.Element {
     if (!assistant || !latest || busy) return
     const messages = await assistant.showExchangeVersion(sessionIdRef.current, index)
     if (!messages) return
-    const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content }))
+    const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], storedEntry)
     setEntries((prev) => [...prev.slice(0, latest.at), ...shown])
   }
 
