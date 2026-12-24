@@ -74,6 +74,23 @@ describe('runs and approvals', () => {
     await waitFor(() => expect(asked).toEqual([['r1', 'test', { pretendChanged: false }]]))
   })
 
+  it('offers "email me" in settings only where the own address is known, off until ticked', async () => {
+    await open()
+    click('Settings')
+    await screen.findByRole('heading', { name: 'Your data' })
+    expect(screen.queryByRole('checkbox', { name: /Email me/ })).toBeNull()
+    cleanup()
+    const services = createRoutinesServices({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() },
+      { canSend: true, ownAddress: 'me@example.org', steps: { mailSend: { provider: createTransportProvider(async () => ({ ok: true }) as never) } } })
+    render(<RoutinesApp desktop services={services} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    const box = await screen.findByRole('checkbox', { name: 'Email me at me@example.org' }) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    fireEvent.click(box)
+    await waitFor(() => expect(box.checked).toBe(true))
+    expect((await services.runner().emailMe()).on).toBe(true)
+  })
+
   it('allows sending without asking only after the dialog is confirmed', async () => {
     const { services } = await open()
     const allowance = async () => (await services.store.list()).items[0]!.allowance

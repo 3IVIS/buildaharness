@@ -8,6 +8,7 @@ import type { Routine, RoutineRun, RoutineStepType } from './model.js'
 import { createRoutineNodes, routineStepsMissingHere } from './steps.js'
 import type { RoutineStepPorts } from './steps.js'
 import type { RoutineStore } from './store.js'
+import { createEmailMe, type EmailMeStatus } from './email-me.js'
 
 export interface RoutineApproval {
   stepId: string
@@ -30,6 +31,10 @@ export interface RoutineRunnerPorts {
   now?: () => number
   newId?: () => string
   switchedOff?: (routine: Routine, reason: string) => void | Promise<void>
+  /** The person's own mail address, for "email me when something waits". Never typed in Routines and never from a model. */
+  ownAddress?: string
+  /** The note could not be sent. The run waits as before. */
+  emailMeFailed?: (reason: string) => void | Promise<void>
 }
 
 export interface RoutineTestOptions {
@@ -53,6 +58,10 @@ export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, Routin
   tryOut(itemId: string, given: Record<string, string>, options?: RoutineTestOptions): Promise<RoutineRunAnswer>
   /** Removes a routine with its run records and the page text kept to compare with. */
   remove(itemId: string): Promise<void>
+  /** "Email me when something waits": off unless the person switched it on. */
+  emailMe(): Promise<EmailMeStatus>
+  /** The person's own switch. False where it cannot be switched on here. */
+  setEmailMe(on: boolean): Promise<boolean>
 }
 export type RoutineTickResult = TickResult<RoutineRun>
 export type RoutineRunAnswer = RunAnswer<RoutineRun>
@@ -84,6 +93,8 @@ const NOT_SENT: Record<ActRefusal, string> = {
 export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
   const { store, flows, state, lock, model, now = Date.now } = ports
   const seen = (runId: string) => createStagedMemory(state, runId)
+  const canSend = ports.canSend ?? !!ports.steps.mailSend
+  const emailMe = createEmailMe({ state, provider: canSend ? ports.steps.mailSend?.provider : undefined, ownAddress: ports.ownAddress })
 
   const advance: ScheduledRunsPorts<Routine, RoutineRun, RoutineApproval>['advance'] = async (routine, run, context, approval) => {
     const settings = { getSetting: (key: string) => state.get(key), setSetting: (key: string, value: unknown) => state.set(key, value) }
@@ -132,6 +143,11 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
       { nodes, store: flows, ...(lock && { claim: lock.claim }), signal: context.signal, now, current: () => latest },
       { ...(approval && { approve: approval }) },
     )
+    // only for a run nobody is watching, and once: when it starts to wait
+    const unwatched = run.trigger === 'schedule' || run.trigger === 'catch_up'
+    if (unwatched && run.state !== 'waiting_for_approval' && result.run.state === 'waiting_for_approval' && (await context.held())) {
+      await emailMe.tell().catch((error) => ports.emailMeFailed?.(error instanceof Error ? error.message : String(error)))
+    }
     return { ...result.run, ...(meter && { costUsd: meter.spentUsd() }) }
   }
 
@@ -186,8 +202,8 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     return done.value ? { ok: true } : { ok: false, reason: 'that is not what is waiting any more' }
   }
   const missingHere: RoutineRunner['missingHere'] = (routine, trigger) => {
-    const { web, search, mailRead, mailSend } = ports.steps
-    return routineStepsMissingHere(routine, { web: !!web, search: !!search, model: !!model, mailRead: !!mailRead, send: ports.canSend ?? !!mailSend }, trigger)
+    const { web, search, mailRead } = ports.steps
+    return routineStepsMissingHere(routine, { web: !!web, search: !!search, model: !!model, mailRead: !!mailRead, send: canSend }, trigger)
   }
   // a person's run is refused up front; a scheduled one fails at the step, with the same words, so it is seen
   /** A test as the person set it up; what was set up is forgotten afterwards. */
@@ -213,5 +229,5 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     if (found.status === 'ok') for (const step of found.value.steps) if (step.type === 'changed_since_last') await state.delete(`seen:${id}/${step.id}`)
     await store.remove(id)
   }
-  return { ...runner, runNow, waiting, editDraft, missingHere, tryOut, remove }
+  return { ...runner, runNow, waiting, editDraft, missingHere, tryOut, remove, emailMe: emailMe.status, setEmailMe: emailMe.set }
 }

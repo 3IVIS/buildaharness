@@ -4,6 +4,8 @@ import type { RoutinesHost } from './routines-services'
 
 export type RoutineMail = Pick<NonNullable<RoutinesHost['steps']>, 'mailRead' | 'mailSend'> & {
   canSend: boolean
+  /** The connected account's own address. */
+  address?: string
   /** Why mail cannot be used, to be shown. */
   problem?: string
 }
@@ -32,6 +34,7 @@ export async function desktopRoutineMail(invoke: MailInvoke, settings: AccountSe
     if (!provider) return noSending(NO_ACCOUNT)
     return {
       canSend: true,
+      address: record.address,
       mailSend: { provider },
       mailRead: {
         source: provider,

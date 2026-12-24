@@ -18,6 +18,7 @@ export const ROUTINES_USAGE = [
   'routines discard <run>         drop a waiting run',
   'routines on|off <routine>      switch its schedule on or off',
   'routines pause | resume        stop or carry on all routines',
+  'routines email-me [on|off]     email yourself when a scheduled run waits for you (off at first)',
   'routines history [<routine>]   past runs',
   'routines export <file> [<routine>]',
   'routines import <file>         imported routines arrive switched off',
@@ -30,6 +31,7 @@ export type RoutinesCommand =
   | { kind: 'test'; routine: string; asIs?: true }
   | { kind: 'approve'; run?: string; code?: string }
   | { kind: 'discard'; run: string }
+  | { kind: 'email-me'; on?: boolean }
   | { kind: 'history'; routine?: string }
   | { kind: 'export'; file: string; routine?: string }
   | { kind: 'import'; file: string }
@@ -51,6 +53,9 @@ export function parseRoutinesCommand(words: readonly string[]): RoutinesCommand 
     }
     case 'approve':
       return rest.length > 2 ? wrong : { kind: 'approve', ...(rest[0] && { run: rest[0] }), ...(rest[1] && { code: rest[1] }) }
+    case 'email-me':
+      if (!rest.length) return { kind: verb }
+      return rest.length === 1 && (rest[0] === 'on' || rest[0] === 'off') ? { kind: verb, on: rest[0] === 'on' } : wrong
     case 'discard':
       return rest.length === 1 ? { kind: 'discard', run: rest[0]! } : wrong
     case 'history':
@@ -75,6 +80,7 @@ export interface RoutinesCommandPorts {
 
 export interface RoutinesReply { ok: boolean; text: string }
 
+const NO_EMAIL_ME = 'An email to you is not possible here: sending email with your own sender address has to be set up first (see /config).'
 const yes = (text: string): RoutinesReply => ({ ok: true, text })
 const no = (text: string): RoutinesReply => ({ ok: false, text })
 const when = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
@@ -176,6 +182,12 @@ export async function runRoutinesCommand(command: RoutinesCommand, ports: Routin
       await runner.pauseAll(command.kind === 'pause')
       return yes(command.kind === 'pause' ? 'All routines are paused.' : 'Routines carry on. Times passed while paused are not caught up.')
     case 'approve': return approve(command, ports)
+    case 'email-me': {
+      if (command.on !== undefined && !(await runner.setEmailMe(command.on))) return no(NO_EMAIL_ME)
+      const { address, on } = await runner.emailMe()
+      if (on) return yes(`On. When a scheduled run waits for you, a short note goes to ${address}. It holds no routine, page or mail text.`)
+      return yes(address ? `Off. "routines email-me on" sends a note to ${address} when a scheduled run waits for you.` : `Off. ${NO_EMAIL_ME}`)
+    }
     case 'discard': {
       const found = await findRun(store, command.run)
       if (typeof found === 'string') return no(found)

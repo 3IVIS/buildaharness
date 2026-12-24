@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type RoutineRun, PRIVACY_URL, usdText } from '@buildaharness/aielia'
+import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL, usdText } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
@@ -263,7 +263,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
         ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
-        : <Settings desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} paused={!!loaded?.paused} onPause={pause} />}
+        : <Settings services={services} desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} paused={!!loaded?.paused} onPause={pause} />}
     >
       <div className="plan-main">
         <p className="write__muted" role="note">{desktop
@@ -399,7 +399,32 @@ function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onDelete, o
   )
 }
 
-function Settings({ desktop, connection, onDeleteAll, paused, onPause }: { desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void; paused: boolean; onPause: (paused: boolean) => void }): React.JSX.Element {
+/** Shown only where the person's own address is known and mail can be sent. */
+function EmailMeSwitch({ services }: { services: RoutinesServices }): React.JSX.Element | null {
+  const [status, setStatus] = useState<EmailMeStatus | undefined>()
+  const [error, setError] = useState<string | undefined>()
+  useEffect(() => {
+    let live = true
+    services.runner().emailMe().then((s) => { if (live) setStatus(s) }, () => {})
+    return () => { live = false }
+  }, [services])
+  if (!status?.address) return null
+  const change = (on: boolean): void => {
+    setError(undefined)
+    const runner = services.runner()
+    runner.setEmailMe(on).then(() => runner.emailMe()).then(setStatus, (e) => setError(e instanceof Error ? e.message : String(e)))
+  }
+  return (
+    <section aria-label="When something waits">
+      <h3>When something waits</h3>
+      <label className="routine-emailme"><input type="checkbox" checked={status.on} onChange={(e) => change(e.target.checked)} /> Email me at {status.address}</label>
+      <p className="write__muted">A short note when a scheduled run waits for your yes. It holds no routine, page or mail text.</p>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  )
+}
+
+function Settings({ services, desktop, connection, onDeleteAll, paused, onPause }: { services: RoutinesServices; desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void; paused: boolean; onPause: (paused: boolean) => void }): React.JSX.Element {
   const dialogs = useDialogs()
   async function remove(): Promise<void> {
     if (await dialogs.confirm('Delete every routine and run record kept here? This cannot be undone.', { yes: 'Delete' })) onDeleteAll()
@@ -407,6 +432,7 @@ function Settings({ desktop, connection, onDeleteAll, paused, onPause }: { deskt
   return (
     <>
       {connection && <ConnectionSettings value={connection.value} onSave={connection.onSave} onForget={connection.onForget} showWeb={false} />}
+      <EmailMeSwitch services={services} />
       <section aria-label="Your data">
         <h3>Your data</h3>
         <p className="write__muted">{desktop

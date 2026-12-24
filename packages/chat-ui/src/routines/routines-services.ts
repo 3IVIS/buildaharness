@@ -44,6 +44,9 @@ export interface RoutinesHost {
   model?: () => RoutineRunnerPorts['model']
   steps?: RoutineRunnerPorts['steps']
   canSend?: boolean
+  /** The connected mail account's own address. */
+  ownAddress?: string
+  emailMeFailed?: RoutineRunnerPorts['emailMeFailed']
   /** `counted` adds what the client's calls cost to the header's total. */
   chat?: (counted: (client: ILLMClient) => ILLMClient) => RoutinesChat | undefined
   /** Where more than one process can run the same routines. */
@@ -86,7 +89,7 @@ export function createRoutinesServices(
     const model = host.model?.()
     if (!made || made.model !== model) {
       const own = model && { client: counted(model.client, model.pricing, 'Runs and tests'), pricing: model.pricing }
-      made = { model, runner: createRoutineRunner({ store, flows, state, canSend: host.canSend ?? false, ...(host.lock && { lock: host.lock }), ...(host.switchedOff && { switchedOff: host.switchedOff }), ...(own && { model: own }), steps: host.steps ?? tabSteps(state) }) }
+      made = { model, runner: createRoutineRunner({ store, flows, state, canSend: host.canSend ?? false, ...(host.lock && { lock: host.lock }), ...(host.switchedOff && { switchedOff: host.switchedOff }), ...(host.ownAddress && { ownAddress: host.ownAddress }), ...(host.emailMeFailed && { emailMeFailed: host.emailMeFailed }), ...(own && { model: own }), steps: host.steps ?? tabSteps(state) }) }
     }
     return made.runner
   }

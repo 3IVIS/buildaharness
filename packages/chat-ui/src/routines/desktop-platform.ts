@@ -44,6 +44,8 @@ export function desktopRoutinesServices(config: AssistantConfig, kit: RoutinesKi
       model: () => model,
       chat: (counted) => routinesChat(config, counted(kit.llm), DESKTOP_FEATURES),
       canSend: mail.canSend,
+      ...(mail.address && { ownAddress: mail.address }),
+      emailMeFailed: async (reason) => { await kit.notify?.('Aielia could not email you', reason).catch(() => {}) },
       steps: {
         ...(web.dns && { web: { resolve: web.dns, ...(web.fetchImpl && { fetch: web.fetchImpl }) } }),
         ...(config.enableWeb && config.braveApiKey && { search: web.search }),

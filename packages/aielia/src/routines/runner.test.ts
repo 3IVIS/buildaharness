@@ -8,6 +8,7 @@ import { createMemoryMailbox } from '@buildaharness/runtime/mail'
 import { createRoutine, type Routine } from './model.js'
 import { createFileRoutineStore, createRoutineStore } from './store.js'
 import { createRoutineRunner, type RoutineRunnerPorts } from './runner.js'
+import { EMAIL_ME_BODY, EMAIL_ME_SUBJECT } from './email-me.js'
 
 let dir: string | undefined
 afterEach(async () => { if (dir) await rm(dir, { recursive: true, force: true }); dir = undefined })
@@ -79,7 +80,7 @@ describe('routine runner', () => {
     { id: 'send', order: 3, title: 'Send', type: 'send_email', draft: 'draft', to: ['sam@example.org'], onlyIf: 'new' },
   ])
 
-  async function mailing(o: { routine?: Routine; badDrafts?: number } = {}) {
+  async function mailing(o: { routine?: Routine; badDrafts?: number; ownAddress?: string } = {}) {
     let bad = o.badDrafts ?? 0
     let time = START
     let text = 'beans'
@@ -98,11 +99,11 @@ describe('routine runner', () => {
       web: { resolve: async () => ['93.184.216.34'], fetch: (async () => new Response(text, { headers: { 'content-type': 'text/plain' } })) as typeof fetch },
       mailSend: { provider: box },
     }
-    const runner = createRoutineRunner({ store, state, flows: new InMemoryAdapter(), now: () => time, steps, model: { client, pricing: { backend: 'proxy', model: 'm' } } })
+    const runner = createRoutineRunner({ store, state, ...(o.ownAddress && { ownAddress: o.ownAddress }), flows: new InMemoryAdapter(), now: () => time, steps, model: { client, pricing: { backend: 'proxy', model: 'm' } } })
     await store.update('r1', () => o.routine ?? page)
     await runner.setOn('r1', true)
     const hour = async (change?: string) => { time += HOUR; if (change) text = change; return runner.tick() }
-    return { box, store, runner, hour }
+    return { box, store, runner, hour, state }
   }
 
   it('sends a corrected draft only after a yes to the corrected text', async () => {
@@ -121,6 +122,40 @@ describe('routine runner', () => {
     expect(await runner.approve(run!.id, { stepId: after.stepId, fingerprint: after.fingerprint })).toMatchObject({ ok: true, run: { state: 'done' } })
     expect(box.sent).toHaveLength(1)
     expect(JSON.stringify(box.sent[0])).toContain('Peas are in.')
+  })
+
+  it('emails only the own address, only when switched on, a fixed note and once for a waiting run', async () => {
+    const off = await mailing({ ownAddress: 'me@example.org' })
+    await off.hour()
+    await off.hour('beans, peas')
+    expect(off.box.sent).toEqual([])
+    expect(await off.runner.emailMe()).toEqual({ address: 'me@example.org', on: false })
+
+    const { box, runner, hour } = await mailing({ ownAddress: 'Me <me@example.org>' })
+    expect(await runner.setEmailMe(true)).toBe(true)
+    await hour()
+    await hour('beans, peas')
+    await hour()
+    expect(box.sent).toHaveLength(1)
+    const sent = JSON.stringify(box.sent[0])
+    expect(sent).toContain(EMAIL_ME_SUBJECT)
+    expect(sent).toContain(JSON.stringify(EMAIL_ME_BODY).slice(1, -1))
+    expect(sent).toContain('me@example.org')
+    // nothing of the routine, the page or the draft
+    for (const text of ['sam@example.org', 'peas', 'New seeds', 'Hourly']) expect(sent).not.toContain(text)
+  })
+
+  it('does not email for a run a person started, and the yes does not carry over to another address', async () => {
+    const { box, runner, hour, state } = await mailing({ ownAddress: 'me@example.org' })
+    await runner.setEmailMe(true)
+    await hour()
+    await runner.runNow('r1', 'test')
+    expect(box.sent).toEqual([])
+    const other = createRoutineRunner({ store: createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() }), flows: new InMemoryAdapter(), state, ownAddress: 'new@example.org', steps: { mailSend: { provider: box } } })
+    expect(await other.emailMe()).toEqual({ address: 'new@example.org', on: false })
+    const none = createRoutineRunner({ store: createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() }), flows: new InMemoryAdapter(), state, steps: {} })
+    expect(await none.setEmailMe(true)).toBe(false)
+    expect(await none.emailMe()).toEqual({ on: false })
   })
 
   it('does not report a discarded change again', async () => {
