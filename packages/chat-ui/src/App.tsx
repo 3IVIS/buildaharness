@@ -416,7 +416,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
 
 /** A kept message as the screen shows it: an outside tool's answer as a code block. */
 function storedEntry(kind: 'user' | 'assistant', content: string): ChatEntry {
-  return { id: newId(), kind, content: kind === 'assistant' ? shownExternal(content) : content }
+  return kind === 'assistant' ? { id: newId(), kind, content: shownExternal(content), restored: true } : { id: newId(), kind, content }
 }
 
 /** The CLI refuses to start on a spend limit that is not a positive number (it would never be reached); the apps do the same. Returns the message, or undefined when the limits are usable. */
@@ -1062,12 +1062,16 @@ function ChatApp(): React.JSX.Element {
     return user?.kind === 'user' && at < entries.length - 1 ? { at, message: user.content } : undefined
   }
 
+  const seenReplies = useRef(new Map<string, ChatEntry>())
+
   /** Takes the latest exchange back (the conversation only, never a file or command already carried out) and sends `message` in its place. */
   async function replaceLatestExchange(message: string): Promise<void> {
     const assistant = assistantRef.current
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
     // The replaced exchange's reminders go with it: the new message or reply sets its own.
+    // The reply that goes keeps its record of the run, for when its version is shown again.
+    for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
     const replaced = await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: true })
     if (!replaced.undone) return
     // Asking again for the same message sets the same reminder again, so only a changed message is worth a word.
@@ -1088,7 +1092,9 @@ function ChatApp(): React.JSX.Element {
     if (!assistant || !latest || busy) return
     const messages = await assistant.showExchangeVersion(sessionIdRef.current, index)
     if (!messages) return
-    const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], storedEntry)
+    for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
+    // A version seen in this visit comes back as it was, with its record of the run.
+    const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], storedEntry).map((e) => (e.kind === 'assistant' ? (seenReplies.current.get(e.content) ?? e) : e))
     setEntries((prev) => [...prev.slice(0, latest.at), ...shown])
   }
 

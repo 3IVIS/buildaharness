@@ -53,6 +53,7 @@ export const NO_TRACE = {
       ? `No harness trace — the last turn needed clarification (${unanswerableReason}) but had no answerable questions.`
       : 'No harness trace — the last turn needed clarification before the harness could run.',
   escalated: (reason: string | undefined): string => `No harness trace — the last turn escalated (${reason}) before completing.`,
+  restored: 'No harness trace — this reply was read back from the kept conversation, without the record of its run.',
   stopped: 'No harness trace — the last turn was stopped before it finished.',
   failed: 'No harness trace — the last turn failed with an error.',
 } as const
