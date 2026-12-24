@@ -1,4 +1,4 @@
-import { checkFromChatFlow, exportArticleFlow, prepareFromChatFlow, prepareFromText, publishFlow, verifyFromChatFlow, type ArticleJobStep } from './write-article-jobs'
+import { checkFromChatFlow, exportArticleFlow, keepExportedVersion, prepareFromChatFlow, prepareFromText, publishFlow, verifyFromChatFlow, type ArticleJobStep } from './write-article-jobs'
 
 const step = (): ArticleJobStep => Object.assign(vi.fn(), { quiet: vi.fn(), note: vi.fn(), stopped: () => false })
 
@@ -207,5 +207,38 @@ describe('exportArticleFlow', () => {
     expect(got[0][1]).toContain('<h1>Hi</h1>')
     expect(got[0][2]).toContain('text/html')
     expect(said[0]).toContain('Post.html')
+  })
+})
+
+describe('what an export leaves behind (WR-04)', () => {
+  const ports = (snapshots: { kind: string; markdown: string }[], on = true) => {
+    const bundle = { markdown: '# Hi', snapshots }
+    const service = {
+      get: vi.fn(async () => bundle),
+      recheckSources: vi.fn(async () => ({ changed: [], unreachable: [1] })),
+      recheckFolder: vi.fn(async () => ({ changed: [], missing: [] })),
+      publish: vi.fn(async () => ({ ...bundle, snapshots: [...snapshots, { kind: 'published', markdown: '# Hi' }] })),
+    }
+    return { service, p: { service, recheck: () => on, autoModel: () => 'auto', folder: () => undefined, setBundle: vi.fn(), openItems: () => 1 } as never }
+  }
+
+  it('reads the sources again and keeps the text once', async () => {
+    const first = ports([])
+    expect(await keepExportedVersion(first.p, 'a1')).toBe('A frozen copy of this version is in History. 1 item was still open; it is recorded with it. 1 could not be reached: see Issues.')
+    expect(first.service.publish).toHaveBeenCalledWith('a1', 'Exported')
+    const again = ports([{ kind: 'published', markdown: '# Hi' }], false)
+    expect(await keepExportedVersion(again.p, 'a1')).toBe('')
+    expect(again.service.publish).not.toHaveBeenCalled()
+    expect(again.service.recheckSources).not.toHaveBeenCalled()
+  })
+
+  it('runs after a text export only, and not when saving was cancelled', async () => {
+    const after = vi.fn(async () => {})
+    const base = { activeId: 'a1', sayInChat: () => {}, run: async (_l: string, w: () => Promise<void>) => { await w() }, service: { exportArticle: async () => ({}), get: async () => ({ markdown: '# Hi' }) }, meta: () => ({ name: 'Post' }), download: () => {}, after }
+    await exportArticleFlow({ ...base, format: 'backup' })
+    await exportArticleFlow({ ...base, format: 'markdown', saveFile: async () => false })
+    expect(after).not.toHaveBeenCalled()
+    await exportArticleFlow({ ...base, format: 'markdown' })
+    expect(after).toHaveBeenCalledTimes(1)
   })
 })

@@ -274,6 +274,9 @@ describe('header and article menu', () => {
     expect(saved[1].data).toContain('# Post')
     expect((saved[2].data as Uint8Array)[0]).toBe(0x50)
     expect(saved[3].data).toContain('<h1>Post</h1>')
+    // The text that went out is kept once, however many formats it went out in.
+    const [article] = await base.service.list()
+    await waitFor(async () => expect((await base.service.get(article!.id)).snapshots.filter((v) => v.kind === 'published')).toHaveLength(1))
   })
 
   it('switches between articles from the menu', async () => {
@@ -315,7 +318,7 @@ describe('header and article menu', () => {
     expect((await screen.findAllByText(/1 web source has changed since you read it/)).length).toBeGreaterThan(0)
     expect((await s.service.get(id)).snapshots).toHaveLength(1)
     await userEvent.click(rail('Settings'))
-    await userEvent.click(screen.getByLabelText(/Reread web sources before publishing/))
+    await userEvent.click(screen.getByLabelText(/Reread web sources when I export or publish/))
     await waitFor(async () => expect((await s.permissions.get()).recheckBeforePublish).toBe(false))
   })
 

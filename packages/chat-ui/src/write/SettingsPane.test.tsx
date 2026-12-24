@@ -29,10 +29,11 @@ describe('SettingsPane: how Write has been used', () => {
 })
 
 describe('SettingsPane publish settings', () => {
-  it('shows the reread-before-publishing switch only where there is a Publish button', () => {
+  it('shows the reread switch, which acts on export, and names publishing only where there is a Publish button', () => {
     const { rerender } = render(<SettingsPane {...base} />)
-    expect(screen.queryByRole('checkbox', { name: /Reread web sources before publishing/ })).toBeNull()
+    expect(screen.getByRole('checkbox', { name: /Reread web sources when I export/ })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /publish/ })).toBeNull()
     rerender(<SettingsPane {...base} showPublish />)
-    expect(screen.getByRole('checkbox', { name: /Reread web sources before publishing/ })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Reread web sources when I export or publish/ })).toBeInTheDocument()
   })
 })
