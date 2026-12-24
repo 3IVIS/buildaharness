@@ -75,7 +75,7 @@ export function IssuesPanel(p: Props): React.JSX.Element {
   }
   const claimItem = (i: { id: string; label: string; detail?: string }): React.JSX.Element => (
     <li key={i.id}>
-      <div className="write__rowmain write__rowmain--line">{(() => {
+      <div className="write__rowmain">{(() => {
         const quote = meta.claims.find((c) => c.id === i.id)?.quote
         const text = isScope(quote) ? 'This text' : (quote ?? i.label).replace(/\s+/g, ' ')
         return <button type="button" className="write__link write__linkline" title={text} onClick={() => p.onJump(claimStart(i.id))}>{text}</button>

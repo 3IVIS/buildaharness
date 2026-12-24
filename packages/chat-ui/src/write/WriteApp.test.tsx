@@ -1720,6 +1720,9 @@ describe('links, history', () => {
     expect(screen.queryByRole('group', { name: 'Which text' })).toBeNull() // back to the article, nothing left to toggle
     const restore = within(history).getAllByRole('button', { name: 'Restore' }).at(-1)!
     await userEvent.click(restore)
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Restore this version?' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     await answerDialog()
     await waitFor(() => expect(box.value).toContain('18 ms'))
     expect(await within(history).findByText('Before restoring an earlier version')).toBeInTheDocument()
