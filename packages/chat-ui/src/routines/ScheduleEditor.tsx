@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { recurrenceFields, recurrenceWords, ruleFromFields, type RecurrenceFields, type RecurrenceRule } from '@buildaharness/runtime'
 import type { Routine, RoutineOperation } from '@buildaharness/aielia'
 
@@ -28,13 +28,22 @@ function formOf({ schedule, limits }: Routine): Form {
 export function ScheduleEditor({ routine, onChange }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => void }): React.JSX.Element {
   const [form, setForm] = useState<Form | undefined>()
   const { limits, schedule } = routine
+  // closing the form gives the keyboard back to the line that opened it
+  const line = useRef<HTMLButtonElement>(null)
+  const left = useRef(false)
+  useEffect(() => {
+    if (form || !left.current) return
+    left.current = false
+    line.current?.focus()
+  }, [form])
+  const close = (): void => { left.current = true; setForm(undefined) }
   const caps = `${limits.perRunUsd === undefined ? 'no cap' : `$${limits.perRunUsd.toFixed(2)}`} a run, ${limits.perDayUsd === undefined ? 'no cap' : `$${limits.perDayUsd.toFixed(2)}`} a day`
 
   if (!onChange) return <p className="routine-schedule">{recurrenceWords(schedule.rule)} · {caps}</p>
 
   if (!form) {
     return (
-      <button type="button" className="routine-plain routine-schedule" aria-label="Schedule and limits" onClick={() => setForm(formOf(routine))}>
+      <button ref={line} type="button" className="routine-plain routine-schedule" aria-label="Schedule and limits" onClick={() => setForm(formOf(routine))}>
         {recurrenceWords(schedule.rule)} · {caps}
       </button>
     )
@@ -52,11 +61,11 @@ export function ScheduleEditor({ routine, onChange }: { routine: Routine; onChan
       { op: 'set_schedule', schedule: { rule: ruleFromFields(f), missed: f.missed } },
       { op: 'set_limits', perRunUsd: cap(f.perRun), perDayUsd: cap(f.perDay), runMinutes: Number(f.minutes) },
     ])
-    setForm(undefined)
+    close()
   }
 
   return (
-    <form className="write__form routine-card" aria-label="Schedule and limits" noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') setForm(undefined) }}>
+    <form className="write__form routine-card" aria-label="Schedule and limits" noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
       <label>Runs
         <select value={form.kind} onChange={(e) => put('kind', e.target.value as Kind)}>
           {KINDS.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
@@ -85,7 +94,7 @@ export function ScheduleEditor({ routine, onChange }: { routine: Routine; onChan
       {input('perDay', 'Spend cap per day, US dollars', 'number')}
       {input('minutes', 'Longest run, minutes', 'number')}
       <button type="submit" className="plan-primary">Save schedule</button>
-      <button type="button" className="write__link" onClick={() => setForm(undefined)}>Cancel</button>
+      <button type="button" className="write__link" onClick={close}>Cancel</button>
     </form>
   )
 }

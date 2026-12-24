@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Routine, RoutineRun } from '@buildaharness/aielia'
 import type { WaitingStep } from '@buildaharness/runtime'
 import { mailStepPreview } from '@buildaharness/runtime/mail'
@@ -30,6 +30,15 @@ const draftFields = (content: Record<string, unknown>): { subject: string; body:
 function WaitingItem({ services, run, name, act }: { services: RoutinesServices; run: RoutineRun; name: string; act: Props['act'] }): React.JSX.Element {
   const [shown, setShown] = useState<WaitingStep | undefined>()
   const [draft, setDraft] = useState<{ subject: string; body: string } | undefined>()
+  // leaving the editor gives the keyboard back to the button that opened it
+  const editButton = useRef<HTMLButtonElement>(null)
+  const left = useRef(false)
+  useEffect(() => {
+    if (draft || !left.current || !editButton.current) return
+    left.current = false
+    editButton.current.focus()
+  })
+  const leave = (): void => { left.current = true; setDraft(undefined) }
   const load = useCallback(async () => setShown(await services.runner().waiting(run.id)), [services, run])
   useEffect(() => { load().catch(() => setShown(undefined)) }, [load])
 
@@ -41,8 +50,8 @@ function WaitingItem({ services, run, name, act }: { services: RoutinesServices;
   const save = (w: WaitingStep, next: { subject: string; body: string }): void => act(async () => {
     const answer = await services.runner().editDraft(run.id, { stepId: w.stepId, fingerprint: w.fingerprint }, next)
     if (!answer.ok) throw new Error(answer.reason)
-    setDraft(undefined)
     await load()
+    leave()
   })
   const discard = (): void => act(async () => {
     const answer = await services.runner().discard(run.id)
@@ -50,21 +59,21 @@ function WaitingItem({ services, run, name, act }: { services: RoutinesServices;
   })
 
   return (
-    <li>
+    <li className="routine-waiting">
       <strong>{name}</strong> <span className="write__muted">{runWhen(run)}</span>
       {!shown ? <p className="write__muted">Nothing can be shown for this run.</p> : draft ? (
-        <form className="write__form" onSubmit={(e) => { e.preventDefault(); save(shown, draft) }}>
-          <label>Subject<input value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></label>
+        <form className="write__form" onSubmit={(e) => { e.preventDefault(); save(shown, draft) }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); leave() } }}>
+          <label>Subject<input autoFocus value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></label>
           <label>Message<textarea rows={8} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /></label>
           <button type="submit" className="plan-primary">Save changes</button>
-          <button type="button" className="write__link" onClick={() => setDraft(undefined)}>Cancel</button>
+          <button type="button" className="write__link" onClick={leave}>Cancel</button>
         </form>
       ) : (
         <>
           <pre className="routine-text">{mailStepPreview(shown) ?? JSON.stringify(shown.content, null, 2)}</pre>
           {!services.canSend && <p className="write__muted">Email cannot be sent from here, so it stays waiting.</p>}
           <button type="button" className="plan-primary" disabled={!services.canSend} onClick={() => approve(shown)}>Approve</button>{' '}
-          <button type="button" className="write__link" onClick={() => setDraft(draftFields(shown.content))}>Edit</button>{' '}
+          <button ref={editButton} type="button" className="write__link" onClick={() => setDraft(draftFields(shown.content))}>Edit</button>{' '}
         </>
       )}
       {!draft && <button type="button" className="write__link" onClick={discard}>Discard</button>}

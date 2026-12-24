@@ -25,7 +25,7 @@ describe('the routine screen', () => {
     await waitFor(async () => expect(await steps()).toBe(3))
     await click('Redo')
     await waitFor(async () => expect(await steps()).toBe(2))
-    expect(screen.getByText('Not run yet')).toBeTruthy()
+    expect(document.querySelector('.routine-status')!.textContent).toBe('Not run yet')
   })
 
   it('tries a routine on pasted page text and shows the whole email, with a status and history in words', async () => {

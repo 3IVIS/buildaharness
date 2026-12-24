@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ROUTINE_STEP_LABELS, type RoutineStep, type StepCard, type StepRefChoice } from '@buildaharness/aielia'
 
 interface Props {
@@ -8,15 +8,19 @@ interface Props {
   onSave: (set: Record<string, unknown>) => void
   onMove: (index: number) => void
   onClose: () => void
+  /** A step just added: the keyboard goes to its first field. */
+  takeFocus?: boolean
 }
 
 const list = (text: string): string[] => text.split(/[,;\n]/).map((t) => t.trim()).filter(Boolean)
 const text = (value: unknown): string => (value === undefined ? '' : Array.isArray(value) ? value.join(', ') : String(value))
 
 /** One step's parameters. Nothing is stored until Save; a field left empty that the step can do without is removed. */
-export function StepEditor({ step, card, last, onSave, onMove, onClose }: Props): React.JSX.Element {
+export function StepEditor({ step, card, last, onSave, onMove, onClose, takeFocus }: Props): React.JSX.Element {
   const values = step as unknown as Record<string, unknown>
   const [draft, setDraft] = useState<Record<string, unknown>>({})
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => { if (takeFocus) form.current?.querySelector<HTMLElement>('input, textarea, select')?.focus() }, [takeFocus])
   const value = (key: string): unknown => (key in draft ? draft[key] : values[key])
   const put = (key: string, next: unknown): void => setDraft((d) => ({ ...d, [key]: next }))
 
@@ -96,7 +100,7 @@ export function StepEditor({ step, card, last, onSave, onMove, onClose }: Props)
   }
 
   return (
-    <form className="write__form" aria-label={`Edit step ${card.number}`} noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
+    <form ref={form} className="write__form" aria-label={`Edit step ${card.number}`} noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
       {input('title', `Title (empty: ${ROUTINE_STEP_LABELS[step.type]})`)}
       {fields()}
       {pick('onlyIf', 'Only if', card.choices.yesNo, 'Always run')}
