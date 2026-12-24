@@ -1,4 +1,6 @@
 import { Hint } from './Hint'
+import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
+import { keyLock } from '../shared-ui/key-lock'
 import { editedSecret, selectStored } from '../stored-secret'
 import { useReducer, useRef } from 'react'
 import {
@@ -161,6 +163,8 @@ export function SettingsScreen({
 }: Props): React.JSX.Element {
   const [{ form, error, saving, pickedWorkspace }, dispatch] = useReducer(settingsFormReducer<AssistantConfig>, config, initialSettingsForm<AssistantConfig>)
   const errorRef = useRef<HTMLDivElement>(null)
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const keyState = keyLock.state()
   const localModels = useServerModels(form.llmBackend === 'local' ? form.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
 
   function set<K extends keyof AssistantConfig>(key: K, value: AssistantConfig[K]): void {
@@ -280,6 +284,8 @@ export function SettingsScreen({
                 <p className="settings__info">
                   Stored in your OS keychain, not in the plaintext settings file.
                 </p>
+              ) : keyState !== 'off' ? (
+                <p className="settings__info">Stored encrypted in this browser, behind your passphrase.</p>
               ) : (
                 <p className="settings__warning">
                   Stored in plain text on this device, not an OS keychain — same trust boundary as the other secret
@@ -307,6 +313,8 @@ export function SettingsScreen({
             />
             {localModels.length > 0 && <datalist id="settings-models">{localModels.map((m) => <option key={m} value={m} />)}</datalist>}
           </FieldRow>
+          {/* The desktop app keeps its keys in the OS keychain; only a browser has keys to lock. */}
+          {!isDesktop && <KeyLockSettings onChange={redraw} />}
         </section>
 
         <section className="settings__section">

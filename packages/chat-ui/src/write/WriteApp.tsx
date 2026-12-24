@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
+import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
@@ -504,8 +504,19 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     run: (label, work, kind) => run(label, work, true, '', kind as WorkKind),
     recheckBeforePublish: () => (permsRef.current ?? perms)?.recheckBeforePublish !== false, folder: () => folderRef.current?.reader,
     setBundle, setNotice: (text) => setNotice(text),
-    openItems: (b) => { const r = computeReadiness(b.meta); return r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview },
+    openItems: openItemsOf,
   })
+
+  const openItemsOf = (b: ArticleBundle): number => { const r = computeReadiness(b.meta); return r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview }
+
+  /** What went out is kept as a frozen version, after the web sources are read again when the setting allows it. */
+  async function keepExported(id: string): Promise<void> {
+    const line = await keepExportedVersion<ArticleBundle>({
+      service, recheck: () => (permsRef.current ?? perms)?.recheckBeforePublish !== false, autoModel: () => services.models.auto(),
+      folder: () => folderRef.current?.reader, setBundle, openItems: openItemsOf,
+    }, id)
+    if (line) setNotice(line)
+  }
 
   /** Asked for by a click, so it writes the text on screen at once: a browser refuses a clipboard write that waits for something else first. */
   async function copyFormatted(withSources: boolean): Promise<void> {
@@ -516,12 +527,16 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       sayInChat('The article was copied with its formatting. Paste it where you want it.')
     } catch {
       sayInChat('The browser did not allow copying. Export a web page or a Word file instead.')
+      return
     }
+    const id = activeId
+    if (id) await run('Keeping this version', async () => { await flushDraft(); await keepExported(id) })
   }
   const exportArticle = (format: ExportFormat, withSources = false): Promise<void> => format === 'copy' ? copyFormatted(withSources) : exportArticleFlow({
     activeId, format, prepare: withSources ? (markdown, as) => (meta ? markdownWithSources(markdown, meta, as === 'markdown') : markdown) : undefined, sayInChat, run: (label, work) => run(label, work), flushDraft, service, meta: () => bundle?.meta, saveFile: services.saveFile,
     // A browser tab gets a download link.
     download: (name, data, mime) => downloadBlob(new Blob([data as BlobPart], { type: mime }), name),
+    after: activeId ? () => keepExported(activeId) : undefined,
   })
 
   const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice,

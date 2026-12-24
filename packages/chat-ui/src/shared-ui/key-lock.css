@@ -1,0 +1,14 @@
+/* The passphrase lock: its line in the settings and the screen that asks for it. Self-contained, for pages with and without write.css. */
+.keylock { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 8px 0; min-width: 0; }
+.keylock p { margin: 0; }
+.keylock label { display: flex; flex-direction: column; gap: 4px; }
+.keylock input { box-sizing: border-box; width: 100%; min-height: 40px; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.keylock__row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.keylock button.keylock__primary { min-height: 40px; padding: 6px 16px; font: inherit; border: 1px solid var(--accent-solid); border-radius: 8px; background: var(--accent-solid); color: var(--on-accent); cursor: pointer; }
+.keylock button.keylock__link { min-height: 40px; min-width: 40px; padding: 0; font: inherit; border: none; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; text-align: left; }
+.keylock button:disabled { opacity: 0.5; cursor: default; }
+.keylock__muted { color: var(--muted); font-size: 0.85rem; }
+.keylock__error { color: var(--red); }
+.keylock-screen { box-sizing: border-box; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+.keylock-screen__card { width: min(420px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+.keylock-screen__card h1 { font-size: 1.15rem; margin: 0 0 8px; }

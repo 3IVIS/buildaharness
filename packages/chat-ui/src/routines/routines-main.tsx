@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { createLlmClient, WEB_FEATURES } from '@buildaharness/aielia'
 import { appSwitchHandler } from '../app-switch'
 import { envOverridesFromImportMetaEnv } from '../browser-config'
@@ -79,4 +80,4 @@ function Root(): React.JSX.Element {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><KeyLockGate><Root /></KeyLockGate></StrictMode>)
