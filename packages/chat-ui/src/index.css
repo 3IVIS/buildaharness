@@ -1830,6 +1830,7 @@ body {
 @media (pointer: coarse) {
   #root .brand-link, #root .app__composer-disclaimer a, #root .site-nav a { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
   #root button.site-nav__toggle, #root button.chat-list__delete, #root button.write__chev, #root button.bubble__action, #root button.bubble__copy, #root button.write__link, #root .app__reminder button, #root .app__repeat { display: inline-block; min-width: 40px; min-height: 40px; }
+  #root button.bubble__action, #root button.bubble__copy { display: inline-flex; }
   #root .write__model input, #root .memory-panel__field select, #root .app__mode, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: 40px; }
   #root .write__spend summary, #root .settings__layer-group summary, #root .settings__layer-more summary { min-height: 40px; min-width: 40px; display: flex; align-items: center; }
   #root label:has(> input[type='checkbox']) { display: flex; min-height: 40px; align-items: center; }
@@ -1844,3 +1845,7 @@ body {
 .bubble__versions { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--muted); }
 .bubble__versions button { min-width: 40px; min-height: 40px; border: 0; background: transparent; color: inherit; font-size: 18px; cursor: pointer; }
 .bubble__versions button:disabled { opacity: 0.35; cursor: default; }
+
+/* Said by a screen reader, not shown. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bubble__copy, .bubble__action { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 24px; }

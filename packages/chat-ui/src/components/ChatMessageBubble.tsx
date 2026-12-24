@@ -60,12 +60,14 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
         <span data-testid="proposer-kind" hidden>{proposerKind}</span>
       )}
       <div className="bubble__actions">
-        {onEdit && <button type="button" className="bubble__action" onClick={onEdit} aria-label="Edit and send again" title="Edit and send again">✎</button>}
-        {onRegenerate && <button type="button" className="bubble__action" onClick={onRegenerate} aria-label="Regenerate reply" title="Regenerate reply">↻</button>}
+        {onEdit && <button type="button" className="bubble__action" onClick={onEdit} aria-label="Edit and send again" title="Edit and send again"><Icon d={ICON_PATHS.rename} size={16} /></button>}
+        {onRegenerate && <button type="button" className="bubble__action" onClick={onRegenerate} aria-label="Regenerate reply" title="Regenerate reply"><Icon d={ICON_PATHS.refresh} size={16} /></button>}
         {onWhy && <button type="button" className="bubble__action" onClick={onWhy} aria-label="Why this answer" title="Why this answer"><Icon d={ICON_PATHS.why} size={16} /></button>}
         {onSources && <button type="button" className="bubble__action" onClick={onSources} aria-label="Sources" title="Sources"><Icon d={ICON_PATHS.source} size={16} /></button>}
-        <button type="button" className="bubble__copy" onClick={handleCopy} aria-label="Copy message">
-          {copied ? 'Copied' : 'Copy'}
+        <button type="button" className="bubble__copy" onClick={handleCopy} aria-label="Copy message" title={copied ? 'Copied' : 'Copy message'}>
+          <Icon d={copied ? ICON_PATHS.check : ICON_PATHS.copy} size={16} />
+          {/* The tick says it to the eye; this says it to a screen reader. */}
+          <span className="visually-hidden" aria-live="polite">{copied ? 'Copied' : ''}</span>
         </button>
       </div>
       <div className="bubble__role">
