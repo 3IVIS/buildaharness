@@ -30,6 +30,7 @@ export function HistoryPanel({ versions, working, busy, onSave, onView, onCompar
     <>
       <h2 className="write__panehead">History</h2>
       <ul className="write__legend" aria-label="What the icons do">
+        <li aria-hidden="true">Icons:</li>
         <li><Icon d={ICON_PATHS.view} /> View the text</li>
         <li><Icon d={ICON_PATHS.compare} /> Compare with now</li>
         <li><Icon d={ICON_PATHS.restore} /> Restore</li>
