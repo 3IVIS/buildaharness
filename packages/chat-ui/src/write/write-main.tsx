@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { envOverridesFromImportMetaEnv } from '../browser-config'
 import { applyBrowserLayerSettings } from '../layer-env'
 import { ConnectionSettings } from './ConnectionSettings'
@@ -94,4 +95,4 @@ function FirstRun({ onSave, onBack }: { onSave: (c: WriteConnection) => void; on
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><KeyLockGate><Root /></KeyLockGate></StrictMode>)

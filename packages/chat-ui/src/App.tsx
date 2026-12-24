@@ -135,6 +135,7 @@ import { EscalationBanner } from './components/EscalationBanner'
 import { deleteChatData } from './delete-chat-data'
 import { useServerModels } from './server-models'
 import { CHAT_KEY } from './shared-settings'
+import { keyStorage } from './shared-ui/key-lock'
 import { SettingsScreen } from './components/SettingsScreen'
 import { SetupWizard } from './components/SetupWizard'
 import { KeyNotice } from './components/KeyNotice'
@@ -662,7 +663,7 @@ function ChatApp(): React.JSX.Element {
     deleteAllDataFlow({
       ...session,
       confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
-      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] }),
+      deleteData: () => deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] }),
       reload: () => window.location.reload(),
     })
 

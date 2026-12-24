@@ -1,5 +1,6 @@
 import { resolveConfig, type AssistantConfig } from '@buildaharness/aielia'
 import { cleanConnection as clean, clearOwnConnection, connectionConfigKeys, loadOwnConnection, saveOwnConnection, webProxyOf as webProxy, type OwnConnection } from '@buildaharness/runtime'
+import { keyStorage } from '../shared-ui/key-lock'
 
 /**
  * What the Write page needs to reach a model and the web, and nothing more. It has its own storage and its own screen: it does not read or
@@ -13,15 +14,15 @@ export const cleanConnection = (raw: unknown): WriteConnection | undefined => cl
 
 /** Reads the saved connection; a missing, unreadable or incomplete one is undefined. Storage failures never throw. */
 export function loadConnection(): WriteConnection | undefined {
-  return loadOwnConnection(localStorage, STORAGE_KEY)
+  return loadOwnConnection(keyStorage, STORAGE_KEY)
 }
 
 export function saveConnection(c: WriteConnection): void {
-  saveOwnConnection(localStorage, STORAGE_KEY, c, (err) => console.warn('localStorage is unavailable — the connection will not persist.', err))
+  saveOwnConnection(keyStorage, STORAGE_KEY, c, (err) => console.warn('localStorage is unavailable — the connection will not persist.', err))
 }
 
 export function clearConnection(): void {
-  clearOwnConnection(localStorage, STORAGE_KEY)
+  clearOwnConnection(keyStorage, STORAGE_KEY)
 }
 
 /** The assistant configuration for a connection. Build-time settings are only defaults; what the writer saved wins. */

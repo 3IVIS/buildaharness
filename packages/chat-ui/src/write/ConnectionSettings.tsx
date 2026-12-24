@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { SETUP_GUIDES } from '@buildaharness/aielia'
 import { useDialogs } from './dialogs'
 import { Hint } from './Hint'
+import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
 import type { WriteConnection } from './write-config'
 
 interface Props {
@@ -68,6 +69,8 @@ export function ConnectionSettings({ value, onSave, onForget, showWeb = true }: 
         <button type="button" className="write__primary" disabled={!dirty || (draft.provider === 'proxy' ? !draft.modelUrl?.trim() : !draft.apiKey.trim())} onClick={() => onSave(draft)}>Save connection</button>
         {onForget && <button type="button" className="write__link" onClick={() => { void dialogs.confirm('Forget the key and the other connection settings from this browser? Your articles stay.', { yes: 'Forget' }).then((ok) => { if (ok) onForget() }) }}>Forget these</button>}
       </div>
+      {/* The desktop app keeps its keys in the OS keychain, so it never shows these fields. */}
+      <KeyLockSettings />
     </fieldset>
   )
 }

@@ -1,4 +1,5 @@
 import { createConnectionSharing } from '@buildaharness/runtime'
+import { keyStorage } from './shared-ui/key-lock'
 import type { AssistantConfig } from '@buildaharness/aielia'
 import type { WriteConnection } from './write/write-config'
 
@@ -14,9 +15,9 @@ export const WRITE_KEY = 'aielia-write.connection'
 /** Set once a copy was made, or the writer cleared Write's connection on purpose, so a cleared page does not fill itself again. */
 export const SEEDED_KEY = 'aielia.settings-shared'
 
-// `localStorage` is reached inside each call, so a missing or blocked one is the shared part's "nothing found", never a throw here.
+// `keyStorage` reaches `localStorage` inside each call (and applies the passphrase lock), so a missing or blocked one is the shared part's "nothing found", never a throw here.
 const sharing = createConnectionSharing({
-  store: { getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
+  store: keyStorage,
   chatKey: CHAT_KEY,
   otherKey: WRITE_KEY,
   seededKey: SEEDED_KEY,
@@ -38,7 +39,7 @@ export const PLAN_SEEDED_KEY = 'aielia-plan.settings-shared'
 
 /** Each later page's copying has its own marker, so having seeded or cleared one does not stop another from being seeded. */
 const pageSharing = (otherKey: string, seededKey: string) => createConnectionSharing({
-  store: { getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
+  store: keyStorage,
   chatKey: CHAT_KEY,
   otherKey,
   seededKey,

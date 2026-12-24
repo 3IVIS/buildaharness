@@ -1,19 +1,20 @@
 import { cleanConnection, clearOwnConnection, loadOwnConnection, saveOwnConnection } from '@buildaharness/runtime'
+import { keyStorage } from './key-lock'
 import type { WriteConnection } from '../write/write-config'
 
 /** A page's own model connection under its own key: seeded once from the chat page's, and not again after it was forgotten. */
 export function pageConnection(key: string, fromChat: () => WriteConnection | undefined, markShared: () => void) {
-  const load = (): WriteConnection | undefined => loadOwnConnection(localStorage, key)
+  const load = (): WriteConnection | undefined => loadOwnConnection(keyStorage, key)
   const save = (c: WriteConnection): void => {
     if (!cleanConnection(c)) return
-    saveOwnConnection(localStorage, key, c, (err) => console.warn('localStorage is unavailable — the connection will not persist.', err))
+    saveOwnConnection(keyStorage, key, c, (err) => console.warn('localStorage is unavailable — the connection will not persist.', err))
   }
   return {
     load,
     save,
     /** Forgetting on purpose also stops the page from copying the chat's connection again. */
     forget(): void {
-      clearOwnConnection(localStorage, key)
+      clearOwnConnection(keyStorage, key)
       markShared()
     },
     /** The saved connection, or on the first start a copy of the chat page's (saved, as if it had been entered here). */
