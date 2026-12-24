@@ -33,6 +33,8 @@ export function useReminders(store: () => ReminderStore | undefined): { bar: Rea
       const all = await current.list()
       const fresh = known.current ? all.filter((r) => !known.current!.has(r.id) && r.dueAt && !r.done) : []
       known.current = new Set(all.map((r) => r.id))
+      // One that is gone (a regenerated or edited reply takes its reminders with it) leaves the bar.
+      setAdded((prev) => (prev.every((r) => known.current!.has(r.id)) ? prev : prev.filter((r) => known.current!.has(r.id))))
       if (fresh.length > 0) {
         setAdded(fresh)
         // Asked only once there is something to notify about; a browser that wants a click for this says no, and the bar is enough.
