@@ -126,6 +126,15 @@ describe('linking by dragging', () => {
     expect(await links()).toEqual(['t2>t3', 't3>t4'])
   })
 
+  it('marks the chart while a link is drawn, so the task panel can get out of the way', async () => {
+    await setUp()
+    const chart = document.querySelector('.timeline__chart')!
+    at(screen.getByTestId('link-t3'), 'pointerdown', 0, 0)
+    expect(chart.classList.contains('timeline__chart--linking')).toBe(true)
+    at(window, 'pointerup', 5, 9999)
+    expect(chart.classList.contains('timeline__chart--linking')).toBe(false)
+  })
+
   it('lets go without a link on Escape or on an empty place', async () => {
     const { services } = await setUp()
     at(screen.getByTestId('link-t3'), 'pointerdown', 0, 0)
