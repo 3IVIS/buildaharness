@@ -26295,6 +26295,53 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the stored settings named by the options, and the lock record beside them"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.key_lock",
+      "description": "A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createKeyLock",
+          "KEY_LOCK_ITERATIONS"
+        ],
+        "types": [
+          "KeyLock",
+          "KeyLockOptions",
+          "KeyLockState"
+        ]
+      },
+      "operations": [],
+      "failure": {
+        "behaviour": "never",
+        "description": "A wrong passphrase is refused and nothing changes. A forgotten passphrase cannot be recovered: forgetting removes the keys.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The storage, the unlock screen and which values count as secrets are the app's. It guards what is stored, not a page that is already unlocked.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Key lock"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "none",
         "network": [],
         "storage": []
@@ -33303,7 +33350,8 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "createModelSteps",
-          "DEFAULT_MODEL_STEP_PROMPTS"
+          "DEFAULT_MODEL_STEP_PROMPTS",
+          "createPartJudge"
         ],
         "types": [
           "ModelStepPorts",
@@ -58290,7 +58338,8 @@
           "prepareFromText",
           "prepareFromChatFlow",
           "publishFlow",
-          "exportArticleFlow"
+          "exportArticleFlow",
+          "keepExportedVersion"
         ],
         "types": [
           "ArticleJobStep",
