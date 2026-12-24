@@ -1984,3 +1984,6 @@ body {
 }
 
 .settings__test { align-self: flex-start; min-height: 40px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
+.app__composer .dictation__button { flex: none; background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 9px 10px; }
+.app__composer .dictation__button.is-on { color: #b3261e; border-color: #b3261e; }
+.app__composer .dictation__choices button, .app__composer .dictation__button { font-weight: 500; }

@@ -14,6 +14,7 @@ import { AttachmentChips } from './components/Attachments'
 import { useReminders } from './components/Reminders'
 import { attachFiles } from './attach-files'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
+import { DictationButton } from './shared-ui/Dictation'
 import './write/write.css'
 import {
   PersonalAssistant,
@@ -1429,6 +1430,7 @@ function ChatApp(): React.JSX.Element {
       <form className="app__composer" onSubmit={handleSubmit}>
         <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
         <button type="button" className="app__attach" aria-label="Attach files" title="Attach files (text, PDF or Word)" onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
+        <DictationButton value={input} onText={setInput} disabled={!goalGraphModeEnabled && busy} />
         <textarea
           ref={composerRef}
           value={input}

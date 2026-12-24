@@ -14,6 +14,7 @@ export const ICON_PATHS = {
   shrink: 'M12 9v6M12 9L8 5M12 9l4-4M12 15l-4 4M12 15l4 4',
   lines: 'M4 7h16M4 12h9M4 17h16',
   write: 'M5 12h14M13 6l6 6-6 6',
+  mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
   attach: 'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7',
   comment: 'M4 5h16v11H9l-5 4z',
   source: 'M6 3h9l4 4v14H6zM15 3v4h4M9 12h6M9 16h6',

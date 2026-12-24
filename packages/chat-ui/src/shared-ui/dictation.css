@@ -1,0 +1,6 @@
+.dictation { position: relative; display: inline-flex; }
+.dictation__button { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; padding: 0; border: 1px solid var(--border, #d5dae3); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.dictation__button.is-on { border-color: #b3261e; color: #b3261e; }
+.dictation__note { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; display: flex; flex-direction: column; gap: 8px; width: min(300px, 80vw); padding: 10px 12px; border: 1px solid var(--border, #d5dae3); border-radius: 10px; background: var(--surface, #fff); color: var(--text, #1b1f27); font-size: 13px; line-height: 1.4; box-shadow: 0 4px 18px rgb(0 0 0 / 0.14); }
+.dictation__choices { display: flex; gap: 8px; }
+.dictation__choices button { min-height: 40px; padding: 4px 12px; border: 1px solid var(--border, #d5dae3); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
