@@ -1,3 +1,4 @@
+import { STALLED_RUN_REASON } from '@buildaharness/harness'
 import { describe, it, expect } from 'vitest'
 import type { AssistantTrace } from './assistant.js'
 import type { AnswerClaim } from './answer-claim.js'
@@ -68,6 +69,14 @@ describe('explainWhy', () => {
     // Everyday words: none of the harness's names or reasons (CH-6).
     expect(lines.filter((l) => l.startsWith('  '))).toEqual(['  Weighed what I found', '  Checked the result'])
     expect(lines.join('\n')).not.toMatch(/Evidence & Reasoning|read 2 files/)
+  })
+
+  it('does not rate an answer the run never gave, and never says "High confidence" above an unverified one', () => {
+    const gaveUp = explainWhy({ trace: trace({ layerActivity: [{ layer: 'recovery', fired: true, reason: STALLED_RUN_REASON }] }), answerClaim: claim({ verification_status: 'unverified_attempted' }) })
+    expect(gaveUp[0]).toContain('could not complete')
+    expect(gaveUp.join('\n')).not.toMatch(/confiden|verify/i)
+    expect(explainWhy({ trace: trace(), answerClaim: claim({ verification_status: 'unverified_attempted' }) })[0]).toBe('Reasonably confident')
+    expect(explainWhy({ trace: trace(), answerClaim: claim({ verification_status: 'contradicted' }) })[0]).toBe('Worth double-checking')
   })
 
   it('stays quiet about layers when none fired', () => {

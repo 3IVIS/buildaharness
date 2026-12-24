@@ -10,6 +10,8 @@ export interface AppliedActionFields {
   command?: string
   to?: string
   subject?: string
+  tool?: string
+  server?: string
   execution?: { exitCode?: number | null }
 }
 
@@ -18,6 +20,7 @@ export function describeAppliedAction(applied: AppliedActionFields): string | un
   if (applied.kind === 'write') return `wrote ${applied.path}`
   if (applied.kind === 'shell') return `ran \`${applied.command}\` (exit code ${applied.execution?.exitCode ?? 'n/a'})`
   if (applied.kind === 'email') return `sent an email to ${applied.to} ("${applied.subject}")`
+  if (applied.kind === 'external') return `called the tool "${applied.tool}" on ${applied.server}`
   return undefined
 }
 
@@ -181,7 +184,8 @@ export function shellStatusLine(applied: { command: string; execution: { exitCod
 }
 
 /** The tool call as the debug log names it, for any applied action. */
-export function appliedToolCallLabel(applied: { kind: string; path?: string; revertedEntryId?: string; to?: string; subject?: string; command?: string; cwd?: string }): string {
+export function appliedToolCallLabel(applied: { kind: string; path?: string; revertedEntryId?: string; to?: string; subject?: string; command?: string; cwd?: string; tool?: string; server?: string }): string {
+  if (applied.kind === 'external') return `${applied.tool}({"server":"${applied.server}"})`
   return applied.kind === 'write' ? `write_file({"path":"${applied.path}"})`
     : applied.kind === 'revert' ? `undo_action({"id":"${applied.revertedEntryId}"})`
     : applied.kind === 'email' ? `send_email({"to":"${applied.to}","subject":"${applied.subject}"})`

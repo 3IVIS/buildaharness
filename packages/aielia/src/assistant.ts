@@ -70,6 +70,8 @@ import { joinContextSources, type TurnContextSource,
   type MemoryChangePorts,
   TRANSCRIPT_PREFIX,
 } from '@buildaharness/runtime'
+import { quotableRequest } from './attachments.js'
+import type { ExternalToolsContext } from './external-tools.js'
 import { exchangeVersionsKey, exchangeVersionPosition, switchExchangeVersion, versionsAfterReplacing } from './exchange-versions.js'
 import { gateLlmClient } from './turn-abort.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
@@ -391,6 +393,8 @@ export interface PersonalAssistantOptions {
    * `fileTools`/`webTools`/`shellTools`. Absent by default — no `send_email` tool exists unless set.
    */
   actionTools?: ActionToolsContext
+  /** Tools of outside (MCP) servers the person added — see external-tools.ts. Absent by default: nothing outside is offered. */
+  externalTools?: ExternalToolsContext
   /** When set, the only tools (by name) the model is offered and may run, whatever contexts are configured. Unset: no restriction. */
   toolAllowList?: readonly string[]
   /** Stores reminders detected from "remind me"/"set a reminder"-shaped requests — defaults to an in-process store. See ReminderStore's `dueAt` doc: v1 stores raw text only, no time parsing, so `listDue()` won't return these yet. */
@@ -649,7 +653,7 @@ export class PersonalAssistant {
     this.dangerouslySkipPermissions = options.dangerouslySkipPermissions ?? false
     this.turnContext = joinContextSources([options.writerChat && writerContextSource(options.writerChat), options.appContext])
     const spendCap = options.spendCap
-    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools || options.offerReminderTools)
+    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools || options.externalTools || options.offerReminderTools)
     this.oneLoopMode = options.oneLoopMode ?? DEFAULT_ONE_LOOP_MODE
     this.batchListReader = options.batchListReader
     this.askMode = options.askMode ?? DEFAULT_ASK_MODE
@@ -683,6 +687,7 @@ export class PersonalAssistant {
       this.onDebugLog,
     )
     this.agentLoop.reminderClock = options.reminderClock
+    this.agentLoop.externalTools = options.externalTools
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
     this.agentLoop.toolAllowList = options.toolAllowList
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)
@@ -964,7 +969,7 @@ export class PersonalAssistant {
   /** Notes that a conversation was used: a surface calls it after a turn. One with no message of the person's (all undone) leaves the list. */
   async noteConversation(sessionId: string): Promise<void> {
     const first = (await this.session.getTranscript(sessionId)).find((m) => m.role === 'user')
-    if (first) await this.conversations.touch(sessionId, first.content)
+    if (first) await this.conversations.touch(sessionId, quotableRequest(first.content))
     else await this.conversations.remove(sessionId)
   }
 
@@ -1169,7 +1174,7 @@ export class PersonalAssistant {
    * Takes the latest exchange back so another can be made in its place (a changed message, another reply), keeping the replaced one as a
    * version that `showExchangeVersion` can bring back (exchange-versions.ts).
    */
-  async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean }> {
+  async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; removedReminders?: string[] }> {
     const versions = await versionsAfterReplacing(this.memory, sessionId, await this.session.getTranscript(sessionId))
     const result = await this.undoLastTurn(sessionId, options)
     if (result.undone && versions) await this.memory.set(exchangeVersionsKey(sessionId), versions)
@@ -1183,22 +1188,26 @@ export class PersonalAssistant {
 
   /** Makes version `index` the latest exchange. Returns its messages, or undefined when it cannot be done. Files and reminders are left as they are. */
   async showExchangeVersion(sessionId: string, index: number): Promise<ChatMessage[] | undefined> {
-    const switched = await switchExchangeVersion(this.memory, sessionId, await this.session.getTranscript(sessionId), index)
+    const transcript = await this.session.getTranscript(sessionId)
+    const switched = await switchExchangeVersion(this.memory, sessionId, transcript, index)
     if (!switched) return undefined
     await this.memory.set(`${TRANSCRIPT_PREFIX}${sessionId}`, switched.transcript)
     await this.memory.set(exchangeVersionsKey(sessionId), switched.versions)
+    await this.session.reindexReplaced(sessionId, transcript.slice(switched.versions.at), switched.transcript.slice(switched.versions.at))
     return switched.transcript.slice(switched.versions.at)
   }
 
   /** Removes the most recent exchange from conversation history — see AssistantSession.undoLastTurn's doc comment. */
-  async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean }> {
+  async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; removedReminders?: string[] }> {
     const result = await this.session.undoLastTurn(sessionId)
-    // A reply made again sets its reminders again, so the ones the replaced reply set go with it. `/undo` leaves them, and says so.
-    if (result.undone && options.removeReminders) {
-      for (const id of ((await this.memory.get(`turn-reminders:${sessionId}`)) as string[] | undefined) ?? []) await this.reminderStore.remove?.(id)
-      await this.memory.set(`turn-reminders:${sessionId}`, [])
-    }
-    return result
+    // A replaced exchange takes the reminders it set with it (the new one sets its own), and their words are returned so the person can be
+    // told. `/undo` leaves them, and says so.
+    if (!result.undone || !options.removeReminders) return result
+    const ids = new Set(((await this.memory.get(`turn-reminders:${sessionId}`)) as string[] | undefined) ?? [])
+    const removed = this.reminderStore.remove ? (await this.reminderStore.list()).filter((r) => ids.has(r.id)) : []
+    for (const r of removed) await this.reminderStore.remove!(r.id)
+    await this.memory.set(`turn-reminders:${sessionId}`, [])
+    return { ...result, removedReminders: removed.map((r) => r.rawText) }
   }
 
   /** Real filesystem effects still on record as revertible, newest first — see AssistantSession.listUndoLogEntries's doc comment. */

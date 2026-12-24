@@ -4,6 +4,7 @@ export type AnthropicContentBlock =
   | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown>; cache_control?: { type: 'ephemeral' } }
   | { type: 'tool_result'; tool_use_id: string; content: string; cache_control?: { type: 'ephemeral' } }
+  | { type: 'image'; source: { type: 'base64'; media_type: string; data: string }; cache_control?: { type: 'ephemeral' } }
 
 export interface AnthropicMessage {
   role: 'user' | 'assistant'
@@ -51,6 +52,12 @@ export function buildAnthropicMessages(messages: ChatMessage[]): { system?: stri
       continue
     }
 
+    if (m.role === 'user' && m.images && m.images.length > 0) {
+      const pictures: AnthropicContentBlock[] = m.images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } }))
+      anthropicMessages.push({ role: 'user', content: [...pictures, { type: 'text', text: m.content }] })
+      continue
+    }
+
     anthropicMessages.push({ role: m.role as 'user' | 'assistant', content: m.content })
   }
 
@@ -85,4 +92,10 @@ export function markLastBlockCacheable(messages: AnthropicMessage[]): void {
   } else if (last.content.length > 0) {
     last.content[last.content.length - 1] = { ...last.content[last.content.length - 1], cache_control: { type: 'ephemeral' } }
   }
+}
+
+/** A message in OpenAI's shape where it carries pictures (content parts with data URLs); any other message is returned as it is. */
+export function withOpenAiImages(m: ChatMessage): ChatMessage | { role: 'user'; content: Array<Record<string, unknown>> } {
+  if (m.role !== 'user' || !m.images?.length) return m
+  return { role: 'user', content: [{ type: 'text', text: m.content }, ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.data}` } }))] }
 }

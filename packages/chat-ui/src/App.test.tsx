@@ -484,11 +484,14 @@ describe('App', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Edit and send again' }))
     expect(box.value).toBe('second')
+    vi.mocked(assistant.replaceLatestExchange).mockImplementationOnce(async (id: string) => ({ ...(await assistant.undoLastTurn(id)), removedReminders: ['call mom'] }))
     await user.clear(box)
     await user.type(box, 'changed{Enter}')
     await screen.findByText('echo: changed')
     expect(screen.queryByText('echo: second')).toBeNull()
     expect(screen.getByText('echo: first')).toBeInTheDocument()
+    expect(assistant.replaceLatestExchange).toHaveBeenLastCalledWith(expect.any(String), { removeReminders: true })
+    expect(screen.getByText('Removed the reminder your earlier message set: “call mom”.')).toBeInTheDocument()
   })
 
   it('sends an attached file with the message and shows it by name, not by its text', async () => {

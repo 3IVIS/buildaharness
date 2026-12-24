@@ -640,6 +640,26 @@
       "batch": null,
       "rationale": "OOXML syntax",
       "class": "A"
+    },
+    {
+      "id": "picture-capable-model-id",
+      "file": "packages/aielia/src/attached-images.ts",
+      "line": 10,
+      "decides": "whether a model id names a family that reads pictures",
+      "inputs": "model id from the settings",
+      "batch": null,
+      "rationale": "provider model identifiers, not language",
+      "class": "A"
+    },
+    {
+      "id": "attached-picture-line",
+      "file": "packages/aielia/src/attachments.ts",
+      "line": 20,
+      "decides": "reads the picture line the app itself wrote at the end of a message",
+      "inputs": "stored message text",
+      "batch": null,
+      "rationale": "a format the app writes",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -685,6 +705,8 @@
     "packages/runtime/src/parts/document-export.ts": 8,
     "packages/runtime/src/parts/step-run.ts": 1,
     "packages/runtime/src/parts/tree-exchange.ts": 1,
-    "packages/runtime/src/word-comments.ts": 4
+    "packages/runtime/src/word-comments.ts": 4,
+    "packages/aielia/src/attached-images.ts": 1,
+    "packages/aielia/src/attachments.ts": 1
   }
 }

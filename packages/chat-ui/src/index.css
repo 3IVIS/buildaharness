@@ -418,154 +418,6 @@ body {
   white-space: pre-wrap;
 }
 
-.bubble__content--markdown {
-  white-space: normal;
-}
-
-.bubble__content--markdown > :first-child {
-  margin-top: 0;
-}
-
-.bubble__content--markdown > :last-child {
-  margin-bottom: 0;
-}
-
-.bubble__content--markdown h1,
-.bubble__content--markdown h2,
-.bubble__content--markdown h3 {
-  margin: 14px 0 6px;
-  line-height: 1.3;
-}
-
-.bubble__content--markdown h1 { font-size: 1.3em; }
-.bubble__content--markdown h2 { font-size: 1.15em; }
-.bubble__content--markdown h3 { font-size: 1.05em; }
-
-.bubble__content--markdown p,
-.bubble__content--markdown li {
-  max-width: 95ch;
-}
-
-.bubble__content--markdown p {
-  margin: 8px 0;
-  line-height: 1.5;
-}
-
-.bubble__content--markdown ul,
-.bubble__content--markdown ol {
-  margin: 8px 0;
-  padding-left: 22px;
-  line-height: 1.5;
-}
-
-.bubble__content--markdown li + li {
-  margin-top: 2px;
-}
-
-.bubble__content--markdown a {
-  color: var(--accent);
-}
-
-.bubble__content--markdown blockquote {
-  margin: 8px 0;
-  padding: 2px 12px;
-  border-left: 3px solid var(--border);
-  color: var(--muted);
-}
-
-.bubble__content--markdown hr {
-  border: none;
-  border-top: 1px solid var(--border);
-  margin: 12px 0;
-}
-
-.bubble__content--markdown code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9em;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
-}
-
-.bubble__code {
-  margin: 8px 0;
-}
-
-.bubble__code-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 3px 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: 8px 8px 0 0;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.bubble__code-lang {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  text-transform: lowercase;
-}
-
-.bubble__code-copy {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  padding: 0;
-  cursor: pointer;
-}
-
-.bubble__code-copy:hover {
-  color: var(--text);
-}
-
-.bubble__content--markdown pre {
-  margin: 0;
-  padding: 10px 12px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 0 0 8px 8px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-
-.bubble__content--markdown pre::-webkit-scrollbar { height: 8px; }
-.bubble__content--markdown pre::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
-
-.bubble__content--markdown pre code {
-  white-space: pre;
-  background: none;
-  border: none;
-  padding: 0;
-}
-
-.bubble__table-scroll {
-  margin: 8px 0;
-  overflow-x: auto;
-}
-
-.bubble__content--markdown table {
-  border-collapse: collapse;
-  font-size: 0.92em;
-}
-
-.bubble__content--markdown th,
-.bubble__content--markdown td {
-  border: 1px solid var(--border);
-  padding: 5px 10px;
-  text-align: left;
-}
-
-.bubble__content--markdown th {
-  background: var(--bg);
-  font-weight: 700;
-}
-
 .bubble__connect {
   margin: 8px 8px 0 0;
   border: 1px solid var(--accent, var(--red));
@@ -1971,11 +1823,14 @@ body {
 .app__reminder { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 14px; }
 .app__reminder span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .app__reminder.is-due { border-color: var(--amber); }
+.app__repeat { flex: none; max-width: 130px; padding: 4px 6px; font-size: 13px; }
+@media (max-width: 520px) { .app__reminder { flex-wrap: wrap; } .app__reminder span { flex-basis: 100%; } }
 
 /* On a touch screen every control is at least 40px to hit. `#root` outweighs the rules of the stylesheets loaded after this one. */
 @media (pointer: coarse) {
   #root .brand-link, #root .app__composer-disclaimer a, #root .site-nav a { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
-  #root button.site-nav__toggle, #root button.chat-list__delete, #root button.write__chev, #root button.bubble__action, #root button.bubble__copy, #root button.write__link, #root .app__reminder button { display: inline-block; min-width: 40px; min-height: 40px; }
+  #root button.site-nav__toggle, #root button.chat-list__delete, #root button.write__chev, #root button.bubble__action, #root button.bubble__copy, #root button.write__link, #root .app__reminder button, #root .app__repeat { display: inline-block; min-width: 40px; min-height: 40px; }
+  #root button.bubble__action, #root button.bubble__copy { display: inline-flex; }
   #root .write__model input, #root .memory-panel__field select, #root .app__mode, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: 40px; }
   #root .write__spend summary, #root .settings__layer-group summary, #root .settings__layer-more summary { min-height: 40px; min-width: 40px; display: flex; align-items: center; }
   #root label:has(> input[type='checkbox']) { display: flex; min-height: 40px; align-items: center; }
@@ -1990,3 +1845,30 @@ body {
 .bubble__versions { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--muted); }
 .bubble__versions button { min-width: 40px; min-height: 40px; border: 0; background: transparent; color: inherit; font-size: 18px; cursor: pointer; }
 .bubble__versions button:disabled { opacity: 0.35; cursor: default; }
+
+/* Said by a screen reader, not shown. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bubble__copy, .bubble__action { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 24px; }
+
+.chat-list__projects { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.chat-list__projects select { flex: 1; min-width: 0; min-height: 32px; }
+.project-editor { display: flex; flex-direction: column; gap: 10px; }
+.project-editor label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.project-editor input, .project-editor textarea { font: inherit; color: var(--text); width: 100%; box-sizing: border-box; }
+.project-editor__actions { display: flex; align-items: center; gap: 10px; }
+.app__chat-project { align-self: flex-start; margin: 0 max(12px, calc((100% - 760px) / 2)); max-width: 220px; font-size: 12px; color: var(--muted); }
+@media (pointer: coarse) {
+  #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: 40px; min-width: 40px; }
+}
+
+.tool-servers__head { display: flex; align-items: center; gap: 6px; }
+.tool-servers__head span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-servers ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.tool-servers li { padding: 6px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.tool-servers li label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.tool-servers__add { display: flex; flex-direction: column; gap: 8px; }
+.tool-servers__add label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.tool-servers__add input { font: inherit; width: 100%; box-sizing: border-box; }
+@media (pointer: coarse) {
+  #root .tool-servers button, #root .tool-servers summary, #root .tool-servers__add input, #root .tool-servers li label { min-height: 40px; min-width: 40px; }
+}

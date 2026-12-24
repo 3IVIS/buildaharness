@@ -53,7 +53,7 @@ export interface PendingResolutionPorts<W, Rec extends StagedShape, App extends 
   /** What a write, an undo or an email says it did. */
   receipt(applied: App): string
   /** The reply and the transcript text of a command's output (injection check, optional synthesis); `usage` takes the model calls' usage. */
-  explainShell(applied: App, ctx: { sessionId: string; transcriptKey: string; userMessage: string; durationMs: number | undefined; continuing: boolean; usage: (u: Usage) => void }): Promise<{ reply: string; transcriptContent: string; rawResult: string }>
+  explainShell(applied: App, ctx: { sessionId: string; transcriptKey: string; userMessage: string; durationMs: number | undefined; continuing: boolean; usage: (u: Usage) => void }): Promise<{ reply: string; transcriptContent: string; rawResult: string; toModel?: string }>
   /** The debug-log name of the applied action. */
   describe(applied: App): string
   /** Records the applied action (and a command's output) in the ledger; the clause it wrote, if any. */
@@ -122,6 +122,8 @@ export async function resolvePendingActionOnce<W, Rec extends StagedShape, App e
   let reply: string
   let transcriptContent: string
   let rawResult: string | undefined
+  /** What a resumed loop is told, where that is not what the person or the transcript is given (an outside tool's marked result). */
+  let toModel: string | undefined
   if (applied.kind === 'write' || applied.kind === 'revert' || applied.kind === 'email') {
     reply = ports.receipt(applied)
     transcriptContent = reply
@@ -131,6 +133,7 @@ export async function resolvePendingActionOnce<W, Rec extends StagedShape, App e
     reply = shell.reply
     transcriptContent = shell.transcriptContent
     rawResult = shell.rawResult
+    toModel = shell.toModel
   }
 
   ports.log('tool_call', sessionId, `${ports.describe(applied)} →\n${ports.logged(rawResult ?? reply)}`)
@@ -140,7 +143,7 @@ export async function resolvePendingActionOnce<W, Rec extends StagedShape, App e
   if (loop && applied.kind !== 'revert') {
     let continuation: LoopContinuation<Result> | undefined
     try {
-      continuation = await ports.continueLoop(loop, applied.kind === 'shell' ? transcriptContent : reply, actionsSoFar, accumulate)
+      continuation = await ports.continueLoop(loop, toModel ?? (applied.kind === 'shell' ? transcriptContent : reply), actionsSoFar, accumulate)
     } catch (err) {
       ports.reportError('[resume tool loop failed]', err)
     }

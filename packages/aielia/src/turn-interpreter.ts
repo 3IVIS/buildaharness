@@ -1,4 +1,5 @@
 import { planTasksForRun } from './plan-question.js'
+import { quotableRequest } from './attachments.js'
 import type { Task } from '@buildaharness/harness'
 import { interpretIntentWithPorts, resolveTasksWithPorts, type InterpretParams, type TurnInterpretationOf, type ResolvedTasksOf, type ILLMClient, type TokenUsage, type ReminderStore, type ChatMessage } from '@buildaharness/runtime'
 import { checkRequestAmbiguity } from './ambiguity-guard.js'
@@ -75,7 +76,8 @@ export class TurnInterpreter {
 
   /** Decomposition/plan-template resolution: only called for a turn known NOT to be trivial, so a trivial turn never pays for it. */
   resolveTasks(params: { userMessage: string; sessionId: string; classification: TurnIntentClassification; planForCancelCheck: PlanRecord | null; onUsage: (usage: TokenUsage) => void; planQuestion?: boolean }): Promise<ResolvedTasks> {
-    return resolveTasksWithPorts<Task, TurnIntentClassification, PlanRecord>(params, {
+    // The task is named by what was typed, not by the text of attached files: a turn that gives up quotes the task's name back.
+    return resolveTasksWithPorts<Task, TurnIntentClassification, PlanRecord>({ ...params, userMessage: quotableRequest(params.userMessage) }, {
       decompositionOn: () => decompositionEnabled(),
       tasksFromItems: (items, c) => toHarnessTasks(items, toTaskRiskLevel(c.riskLevel)),
       decomposedItems: (c) => c.decomposedTasks,

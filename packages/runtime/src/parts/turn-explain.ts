@@ -210,6 +210,8 @@ export interface TurnExplainPorts<C extends AnswerClaimLike = AnswerClaimLike> {
   summarizeSettledToolStep(tool: string, input: Record<string, unknown>): string
   /** Extra lines under the answer's confidence, for evidence the app judged less reliable. */
   lowerConfidenceSourceLines(claim: C): string[]
+  /** True when the run behind this trace ended without an answer. */
+  gaveUp?(trace: TraceLike): boolean
 }
 
 /** What a surface remembers about the last turn. All fields are optional: a staged, declined or fast-path turn has no trace. */
@@ -246,6 +248,15 @@ export function verificationHealthLabel({ strength, feasibility }: TraceLike['ve
   if (confidence >= 0.7) return 'High confidence'
   if (confidence >= 0.4) return 'Reasonably confident'
   return 'Worth double-checking'
+}
+
+export const GAVE_UP_TEXT = 'I could not complete that request, so there is no answer to rate.'
+
+/** The confidence line of `/why`: never "High confidence" above a line saying the reply could not be verified, or conflicts. */
+function confidenceLine(health: TraceLike['verificationHealth'], claim: AnswerClaimLike | undefined): string {
+  if (claim?.verification_status === 'contradicted') return 'Worth double-checking'
+  const label = verificationHealthLabel(health)
+  return claim?.verification_status === 'unverified_attempted' && label === 'High confidence' ? 'Reasonably confident' : label
 }
 
 /**
@@ -319,8 +330,10 @@ export function createTurnExplainer<C extends AnswerClaimLike = AnswerClaimLike>
     const memoryLine = formatMemoryInjection(input.memoryInjection)
     const trace = effectiveTrace(input)
     if (!trace) return [noTraceReason(input), memoryLine]
-    const lines = [verificationHealthLabel(trace.verificationHealth)]
-    if (input.answerClaim) {
+    // A run that gave up has no answer, so there is nothing to be confident about or to check.
+    const gaveUp = ports.gaveUp?.(trace) ?? false
+    const lines = [gaveUp ? GAVE_UP_TEXT : confidenceLine(trace.verificationHealth, input.answerClaim)]
+    if (input.answerClaim && !gaveUp) {
       lines.push(answerClaimLabel(input.answerClaim), ...ports.lowerConfidenceSourceLines(input.answerClaim))
     }
     // Only the layers that actually fired, each once and in the order they first fired — quiet otherwise, matching the "don't badge LOW risk" convention. /layers shows all 11.

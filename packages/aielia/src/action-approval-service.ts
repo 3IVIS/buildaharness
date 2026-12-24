@@ -6,6 +6,8 @@ import {
   type FileToolsContext,
 } from './file-tools.js'
 import type { ShellToolsContext } from './shell-tools.js'
+import { callApproved, fenced, offeredTools } from './external-tools.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import { commandLooksLikeNetworkRequest } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
 import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
@@ -80,8 +82,8 @@ export class ActionApprovalService {
 
   /** What "don't ask again" would cover for this staged action (approval-memory.ts), read from the staged record; undefined when unknown or never remembered. */
   async scopeOfPendingAction(pendingActionId: string): Promise<ApprovalScope | undefined> {
-    const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend
-    const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot
+    const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend ?? this.agentLoop.externalTools?.backend
+    const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot ?? this.agentLoop.externalTools?.workspaceRoot
     if (!backend || !root) return undefined
     return scopeOfRecord(await loadPendingAction(backend, root, pendingActionId).catch(() => undefined))
   }
@@ -104,8 +106,8 @@ export class ActionApprovalService {
       resolveBatch: (id, approved, state) => this.resolvePendingBatchConfirmation(transcriptKey, id, approved, state),
       workspace: () => {
         // A pending action is staged under whichever workspace it belongs to; fileTools, shellTools and actionTools are configured independently but in practice share one backend/workspaceRoot pair.
-        const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend
-        const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot
+        const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend ?? this.agentLoop.externalTools?.backend
+        const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot ?? this.agentLoop.externalTools?.workspaceRoot
         return backend && root ? { backend, root } : undefined
       },
       log: (kind, sessionId, content) => this.onDebugLog?.({ kind, sessionId, content }),
@@ -118,7 +120,7 @@ export class ActionApprovalService {
       loadRecord: (w, id) => loadPendingAction(w.backend, w.root, id),
       discard: (w, id) => discardPendingAction(w.backend, w.root, id),
       appendTranscript: (sessionId, key, message) => this.session.appendTranscriptMessage(sessionId, key, message),
-      earlierActionRan: (loop) => proposedAnyOf(loop?.messages, STAGED_TOOL_NAMES),
+      earlierActionRan: (loop) => proposedAnyOf(loop?.messages, new Set([...STAGED_TOOL_NAMES, ...offeredTools(this.agentLoop.externalTools).map((o) => o.name)])),
       declineReply,
       chained: (sessionId, w, nextId, previous) => this.loadChainedApproval(sessionId, w.backend, w.root, nextId, previous),
       beginRequest: (sessionId, chained) => this.ledger.beginRequest(sessionId, chained),
@@ -150,11 +152,18 @@ export class ActionApprovalService {
               }
             : undefined,
           sendEmail: this.actionTools?.sendEmail,
+          callExternal: (url, tool, input) => callApproved(this.agentLoop.externalTools, url, tool, input),
         })
         return { applied, durationMs }
       },
       receipt: (applied) => appliedActionReply(applied as Parameters<typeof appliedActionReply>[0]),
-      explainShell: (applied, ctx) => this.explainShellOutput(applied as Extract<Applied, { kind: 'shell' }>, ctx),
+      explainShell: async (applied, ctx) => {
+        if (applied.kind !== 'external') return this.explainShellOutput(applied as Extract<Applied, { kind: 'shell' }>, ctx)
+        const said = `Called "${applied.tool}" on ${applied.server}. It answered:`
+        // The person reads the result as it came; the model, now and in later turns, gets it marked as outside data.
+        const marked = `${said}\n${wrapUntrusted(applied.output)}`
+        return { reply: `${said}\n\n${fenced(applied.output || '(nothing)')}`, transcriptContent: marked, rawResult: applied.output, toModel: marked }
+      },
       describe: (applied) => appliedToolCallLabel(applied),
       record: (applied) => {
         const thisAction = describeAppliedAction(applied)

@@ -1,12 +1,32 @@
-import { fitAttachment, type AttachedFile } from '@buildaharness/aielia'
+import { fitAttachment, ATTACHMENT_MAX_PICTURES, type AttachedFile, type AttachedPicture } from '@buildaharness/aielia'
 import { readFileText } from './write/file-text'
 
+/** How a picture is taken in: whether the chosen model reads pictures, and where its bytes are kept (which gives the id it is known by). */
+export interface PictureIntake {
+  accepted: boolean
+  already: number
+  keep(file: File): Promise<string>
+}
+
 /** Reads dropped, picked or pasted files into attachments beside `already`; `problems` says, in plain words, what was left out and why. */
-export async function attachFiles(files: readonly File[], already: readonly AttachedFile[], read: (file: File) => Promise<string> = readFileText): Promise<{ added: AttachedFile[]; problems: string[] }> {
+export async function attachFiles(files: readonly File[], already: readonly AttachedFile[], intake?: PictureIntake, read: (file: File) => Promise<string> = readFileText): Promise<{ added: AttachedFile[]; pictures: AttachedPicture[]; problems: string[] }> {
   const added: AttachedFile[] = []
+  const pictures: AttachedPicture[] = []
   const problems: string[] = []
   for (const file of files) {
-    if (file.type.startsWith('image/')) { problems.push(`${file.name}: pictures cannot be read yet.`); continue }
+    if (file.type.startsWith('image/')) {
+      if (!intake?.accepted) problems.push(`${file.name}: the model you picked cannot read pictures. Pick one that can, or attach a text file.`)
+      else if (intake.already + pictures.length >= ATTACHMENT_MAX_PICTURES) problems.push(`${file.name} was left out: one message takes ${ATTACHMENT_MAX_PICTURES} pictures.`)
+      else {
+        try {
+          pictures.push({ name: file.name || 'picture', id: await intake.keep(file) })
+        } catch (error) {
+          console.error('[could not read a picture]', error)
+          problems.push(`${file.name} could not be read. PNG, JPEG, GIF and WebP pictures work.`)
+        }
+      }
+      continue
+    }
     let text: string
     try {
       text = await read(file)
@@ -23,5 +43,5 @@ export async function attachFiles(files: readonly File[], already: readonly Atta
     added.push(fitted.file)
     if (fitted.cut) problems.push(`Only the first ${fitted.file.text.length.toLocaleString('en-US')} characters of ${file.name} were attached.`)
   }
-  return { added, problems }
+  return { added, pictures, problems }
 }

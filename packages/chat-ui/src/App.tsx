@@ -10,9 +10,15 @@ import { ModelPicker } from './shared-ui/ModelPicker'
 import { EditableText } from './shared-ui/EditableText'
 import { Icon, ICON_PATHS } from './shared-ui/icons'
 import { ChatList } from './components/ChatList'
+import { ToolServers } from './components/ToolServers'
+import { loadToolServers, saveToolServers, TOOL_SERVERS_KEY } from './tool-servers'
+import { ProjectEditor, ProjectPicker } from './components/Projects'
+import { createProjectStore, fileChat, projectContext, projectOf, removeProject, saveProject, NO_PROJECTS, type Project, type Projects, type ProjectStore } from './projects'
 import { AttachmentChips } from './components/Attachments'
-import { useReminders } from './components/Reminders'
+import { useReminders, type MakeRoutine } from './components/Reminders'
+import { makeReminderRoutine } from './reminder-routine'
 import { attachFiles } from './attach-files'
+import { readPicture } from './read-picture'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import { DictationButton } from './shared-ui/Dictation'
 import './write/write.css'
@@ -72,7 +78,14 @@ import {
   composeAttachedMessage,
   parseAttachedMessage,
   type AttachedFile,
+  type AttachedPicture,
   type Conversation,
+  modelAcceptsImages,
+  PictureStore,
+  withAttachedImages,
+  memoryFsBackend,
+  type ExternalServer,
+  type ExternalToolsContext,
 } from '@buildaharness/aielia'
 import {
   FileSystemAdapter,
@@ -151,7 +164,7 @@ import { MemoryPanel, type MemoryPanelData } from './components/MemoryPanel'
 import { NextStepChips } from './components/NextStepChips'
 import { BrowserConfigStore } from './browser-config-store'
 import { seedChatFromWrite } from './shared-settings'
-import { appSwitchHandler } from './app-switch'
+import { appSwitchHandler, webSwitchUrl } from './app-switch'
 import { NEW_APP_SCREENS } from './app-screens'
 import { TauriConfigStore } from './tauri-config-store'
 import { envOverridesFromImportMetaEnv, llmBackendFromEnvValue, splitBuildDefaults } from './browser-config'
@@ -292,6 +305,36 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
 let reminders: InMemoryReminderStore | undefined
 const keepReminderStore = (store: InMemoryReminderStore): InMemoryReminderStore => (reminders = store)
 
+/**
+ * The tool servers the person added, as the assistant takes them; undefined with none, so nothing changes for anyone who added none. A call
+ * waiting for its yes is kept where the other staged actions of this build are. The Claude command line takes no outside tools.
+ */
+function externalTools(config: AssistantConfig, where: Pick<ExternalToolsContext, 'backend' | 'workspaceRoot' | 'fetch'>): ExternalToolsContext | undefined {
+  const servers = config.llmBackend === 'claude-cli' ? [] : loadToolServers()
+  return servers.length > 0 ? { servers, ...where } : undefined
+}
+
+/** How a tool server is reached: on desktop from Rust (the webview may not), following no redirect. */
+async function toolServerFetch(): Promise<typeof fetch | undefined> {
+  if (!isTauri()) return undefined
+  const viaHost = createTauriFetch()
+  return (input, init) => viaHost(input, { ...init, maxRedirections: 0 } as RequestInit)
+}
+
+/** The projects of the chats, and the one the chat on screen is in: what its turns are told about. */
+let projectStore: ProjectStore | undefined
+let openProject: Project | undefined
+const openProjectContext = async (): Promise<string> => projectContext(openProject)
+
+/** The pictures attached to messages, kept beside the chats of the assistant last built. */
+let pictureStore: PictureStore | undefined
+
+/** `client`, sending the attached pictures along when the chosen model reads them; a model that does not is given only their names. */
+function sendingPictures(client: ILLMClient, config: AssistantConfig, store: PictureStore): ILLMClient {
+  pictureStore = store
+  return modelAcceptsImages(config.llmBackend, config.model) ? withAttachedImages(client, store) : client
+}
+
 interface DesktopHost {
   workspace: WorkspaceInfo
   /** The settings have shell commands on and the user did not allow it. */
@@ -317,9 +360,12 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   // The webview's CSP blocks the global fetch to remote hosts, so LLM calls are made by the Rust side, which also adds the saved key.
   const modelFetch = createTauriFetch({ modelEndpoint: true })
 
+  projectStore = createProjectStore(new FileSystemAdapter({ backend, baseDir, namespace: 'projects' }))
+  const external = externalTools(config, { backend: workspaceBackend, workspaceRoot, fetch: await toolServerFetch() })
+
   return PersonalAssistant.create(
-    { spendScope: spendScope(), reminderClock: () => new Date(), ...buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }),
+    { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, externalTools: external, ...buildAssistantOptions(config, {
+      llmClient: sendingPictures(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new PictureStore(new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' }))),
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
@@ -342,18 +388,24 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
   // Test-only (phase B1): an injected in-memory FsBackend so the tool loop actually runs in a
   // plain-browser E2E turn. `getAssistantTestHooks()` is null in any production build.
   const testFsBackend = getAssistantTestHooks()?.makeFsBackend
+  projectStore = createProjectStore(new IndexedDBAdapter({ namespace: 'personal-assistant-projects' }))
+  const testBackend = testFsBackend?.()
   return PersonalAssistant.create({
+    appContext: openProjectContext,
+    externalTools: externalTools(config, testBackend
+      ? { backend: testBackend, workspaceRoot: '/workspace' }
+      : { backend: memoryFsBackend(new IndexedDBAdapter({ namespace: 'personal-assistant-external' })), workspaceRoot: '/tool-calls' }),
     // With web search off there is no other tool here, and reminders must still be settable.
     offerReminderTools: true,
     spendScope: spendScope(),
     reminderClock: () => new Date(),
     ...buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: false }),
+      llmClient: sendingPictures(createLlmClient(config, { isDesktop: false }), config, new PictureStore(new IndexedDBAdapter({ namespace: 'personal-assistant-images' }))),
       features: WEB_FEATURES,
       // Kept in this browser, so a reminder is still there after a reload.
       reminderStore: keepReminderStore(new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' }))),
       // No fileTools/shellTools in a plain browser build (no filesystem/process access at all); the test hook injects an in-memory backend.
-      fileTools: testFsBackend ? { backend: testFsBackend(), workspaceRoot: '/workspace' } : undefined,
+      fileTools: testBackend ? { backend: testBackend, workspaceRoot: '/workspace' } : undefined,
       webTools: config.enableWeb ? await createWebTools(config, false) : undefined,
       onDebugLog: debugLog,
     }),
@@ -396,6 +448,7 @@ function ChatApp(): React.JSX.Element {
   const [files, setFiles] = useState<AttachedFile[]>([])
   // The same box as in Write and Plan: whether a message may change something (a reminder, a file) or is only answered.
   const [chatMode, setChatMode] = useState<'auto' | 'answer'>(() => readChatMode())
+  const [pictures, setPictures] = useState<AttachedPicture[]>([])
   const [fileNotes, setFileNotes] = useState<string[]>([])
   const [reading, setReading] = useState(false)
   const filePickerRef = useRef<HTMLInputElement>(null)
@@ -421,6 +474,11 @@ function ChatApp(): React.JSX.Element {
   const [goTo, setGoTo] = useState<{ tab: string } | undefined>(undefined)
   const [searching, setSearching] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [toolServers, setToolServers] = useState<ExternalServer[]>(() => loadToolServers())
+  const [projects, setProjects] = useState<Projects>(NO_PROJECTS)
+  // Which project's chats are listed ('' for all), and the one being made or changed.
+  const [shownProject, setShownProject] = useState('')
+  const [editedProject, setEditedProject] = useState<Project | undefined>(undefined)
   const [spend, setSpend] = useState<{ usd: number; tokens: number; calls: number }>({ usd: 0, tokens: 0, calls: 0 })
   // First-launch setup wizard: true once the config load finds nothing configured (no persisted
   // backend/key and nothing pinned by a build-time var, so hosted/self-hosted builds skip it).
@@ -607,7 +665,11 @@ function ChatApp(): React.JSX.Element {
     void loadDiagnostics()
   }
 
-  const reminderBar = useReminders(() => reminders)
+  // Offered where Routines can be reached: inside the desktop app, or on hosted pages that have one.
+  const openRoutines = appSwitchHandler('chat', { desktop: (target) => setView(target) })
+  const routinesReachable = isTauri() || webSwitchUrl('routines') !== undefined
+  const makeRoutine: MakeRoutine = async (reminder, repeat) => ({ ...(await makeReminderRoutine(config, reminder, repeat)), open: () => openRoutines?.('routines') })
+  const reminderBar = useReminders(() => reminders, routinesReachable ? makeRoutine : undefined)
 
   /** The list of chats and the running total, read again. Neither is worth failing a turn or a screen over. */
   async function refreshSidebar(): Promise<void> {
@@ -615,11 +677,28 @@ function ChatApp(): React.JSX.Element {
     if (!assistant) return
     try {
       setConversations(await assistant.listConversations())
+      if (projectStore) setProjects(await projectStore.load())
       const state = await assistant.getSpendState(sessionIdRef.current)
       setSpend({ usd: state.cumulativeCostUsd, tokens: state.cumulativeInputTokens + state.cumulativeOutputTokens, calls: state.cumulativeCalls })
     } catch (error) {
       console.error('[could not read the list of chats]', error)
     }
+  }
+
+  async function keepProjects(next: Projects): Promise<void> {
+    setProjects(next)
+    try {
+      await projectStore?.save(next)
+    } catch (error) {
+      console.error('[could not keep the projects]', error)
+    }
+  }
+
+  async function handleDeleteProject(project: Project): Promise<void> {
+    if (!(await dialogs.confirm(`Delete the project “${project.name}”? Its instructions and files are removed. Its chats are kept.`, { yes: 'Delete' }))) return
+    setEditedProject(undefined)
+    setShownProject('')
+    await keepProjects(removeProject(projects, project.id))
   }
 
   async function noteConversation(id: string): Promise<void> {
@@ -664,7 +743,7 @@ function ChatApp(): React.JSX.Element {
     deleteAllDataFlow({
       ...session,
       confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
-      deleteData: () => deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] }),
+      deleteData: () => deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY, TOOL_SERVERS_KEY] }),
       reload: () => window.location.reload(),
     })
 
@@ -679,9 +758,12 @@ function ChatApp(): React.JSX.Element {
     setShowDemo(false)
     // Files waiting to be sent belong to the chat being left, also when that one is still empty.
     takeFiles()
+    const id = entries.length === 0 ? sessionIdRef.current : newId()
+    // A chat started while a project is shown belongs to it.
+    if (shownProject) void keepProjects(fileChat(projects, id, shownProject))
     if (entries.length === 0) return
     leaveConversation(sessionIdRef.current)
-    startSession(newId())
+    startSession(id)
     composerRef.current?.focus()
   }
 
@@ -717,6 +799,9 @@ function ChatApp(): React.JSX.Element {
     for (const id of ids) {
       try {
         await assistant.deleteConversation(id)
+        await pictureStore?.removeSession(id)
+        const kept = await projectStore?.load()
+        if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
         localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
       } catch (error) {
         console.error('[could not delete the chat]', error)
@@ -820,6 +905,14 @@ function ChatApp(): React.JSX.Element {
       patch,
     )
 
+  /** Keeps the tool servers and builds the assistant again with them. Settings stays open; the section is off while a turn runs. */
+  const handleToolServers = (next: ExternalServer[]): void => {
+    saveToolServers(next)
+    setToolServers(next)
+    if (configProblemRef.current) return
+    void buildAssistant(config, applyDesktopHost).then((assistant) => { assistantRef.current = assistant }, (error) => console.error('[could not apply the tool servers]', error))
+  }
+
   /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
   const applyDesktopHost = (host: DesktopHost): void =>
     applyHostAnswer<WorkspaceInfo>(
@@ -861,6 +954,9 @@ function ChatApp(): React.JSX.Element {
   ): Promise<void> {
     let connectFailure = false
     const turnSession = sessionIdRef.current
+    // What the chat's project adds to this turn, and the name its memory is filed under.
+    openProject = projectOf(projects, turnSession)
+    assistantRef.current?.setActiveProject?.(openProject?.name ?? config.activeProject ?? '')
     return runChatTurn<PersonalAssistant, AssistantTurnResult, AssistantToolStep, AssistantProgress, { id: string; content: string }, { message: string; reason: string }, AssistantConfig>(
       {
         assistant: () => assistantRef.current,
@@ -964,8 +1060,16 @@ function ChatApp(): React.JSX.Element {
     const assistant = assistantRef.current
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
-    // The same message again (Regenerate) must not leave the first reply's reminder next to the new one.
-    if (!(await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: message === latest.message })).undone) return
+    // The replaced exchange's reminders go with it: the new message or reply sets its own.
+    const replaced = await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: true })
+    if (!replaced.undone) return
+    // Asking again for the same message sets the same reminder again, so only a changed message is worth a word.
+    if (message !== latest.message && replaced.removedReminders?.length) {
+      const names = replaced.removedReminders.map((t) => `“${t}”`).join(', ')
+      setUndoNotice(`Removed the reminder your earlier message set: ${names}.`)
+      setTimeout(() => setUndoNotice(null), 10_000)
+    }
+    void reminderBar.refresh()
     setEntries((prev) => [...prev.slice(0, latest.at), { id: newId(), kind: 'user', content: message }])
     void runTurn(message, false)
   }
@@ -1001,8 +1105,18 @@ function ChatApp(): React.JSX.Element {
     if (picked.length === 0) return
     setReading(true)
     try {
-      const { added, problems } = await attachFiles(picked, files)
+      const session = sessionIdRef.current
+      const intake = {
+        accepted: modelAcceptsImages(config.llmBackend, config.model),
+        already: pictures.length,
+        keep: async (file: File): Promise<string> => {
+          if (!pictureStore) throw new Error('Aielia is still starting')
+          return pictureStore.add(session, await readPicture(file))
+        },
+      }
+      const { added, pictures: taken, problems } = await attachFiles(picked, files, intake)
       setFiles((prev) => [...prev, ...added])
+      setPictures((prev) => [...prev, ...taken])
       setFileNotes(problems)
     } finally {
       setReading(false)
@@ -1011,6 +1125,7 @@ function ChatApp(): React.JSX.Element {
 
   function takeFiles(): void {
     setFiles([])
+    setPictures([])
     setFileNotes([])
   }
 
@@ -1019,6 +1134,7 @@ function ChatApp(): React.JSX.Element {
     const parsed = parseAttachedMessage(message)
     setInput((current) => current || parsed.text)
     setFiles((current) => (current.length > 0 ? current : parsed.files))
+    setPictures((current) => (current.length > 0 ? current : parsed.pictures ?? []))
   }
 
   function cancelEdit(): void {
@@ -1030,7 +1146,7 @@ function ChatApp(): React.JSX.Element {
 
   function submitMessage(): void {
     if (editing) {
-      const message = composeAttachedMessage(input, files)
+      const message = composeAttachedMessage(input, files, pictures)
       if (!message || busy) return
       cancelEdit()
       void replaceLatestExchange(message)
@@ -1073,7 +1189,7 @@ function ChatApp(): React.JSX.Element {
         },
       },
       // A command is for the app itself, so it goes as typed and the files stay for the next message.
-      input.trim().startsWith('/') ? input : composeAttachedMessage(input, files),
+      input.trim().startsWith('/') ? input : composeAttachedMessage(input, files, pictures),
     )
   }
 
@@ -1201,6 +1317,7 @@ function ChatApp(): React.JSX.Element {
     if (tab === 'goals') return <GoalsPanel state={goalGraphState} onCancel={showMain} />
     if (tab === 'settings') {
       return (
+        <>
         <SettingsScreen
           config={config}
           overriddenKeys={overriddenKeys}
@@ -1225,10 +1342,33 @@ function ChatApp(): React.JSX.Element {
           onExport={() => void handleExportTranscript()}
           canExport={entries.length > 0}
         />
+        <ToolServers servers={toolServers} available={config.llmBackend !== 'claude-cli'} busy={busy} fetchImpl={toolServerFetch} onChange={handleToolServers} />
+        </>
       )
     }
     if (searching) return <SearchPanel search={handleSearchTranscript} onCancel={() => setSearching(false)} onOpen={(id) => { setSearching(false); void handleOpenConversation(id) }} />
-    return <ChatList conversations={conversations} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
+    if (editedProject) {
+      const existing = projects.items.some((p) => p.id === editedProject.id)
+      return (
+        <ProjectEditor
+          project={editedProject}
+          onSave={(next) => { setEditedProject(undefined); setShownProject(next.id); void keepProjects(saveProject(projects, next)) }}
+          onDelete={existing ? () => void handleDeleteProject(editedProject) : undefined}
+          onCancel={() => setEditedProject(undefined)}
+        />
+      )
+    }
+    const listed = shownProject ? conversations.filter((c) => projects.of[c.id] === shownProject) : conversations
+    const filter = (
+      <ProjectPicker
+        projects={projects.items}
+        value={shownProject}
+        onPick={setShownProject}
+        onNew={() => setEditedProject({ id: newId(), name: '', instructions: '', files: [] })}
+        onEdit={() => setEditedProject(projects.items.find((p) => p.id === shownProject))}
+      />
+    )
+    return <ChatList filter={filter} conversations={listed} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
   }
 
   return (
@@ -1287,6 +1427,12 @@ function ChatApp(): React.JSX.Element {
       {title !== undefined && entries.length > 0 && (
         <h2 className="app__chat-title"><EditableText label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
       )}
+      {projects.items.length > 0 && (
+        <select className="app__chat-project" aria-label="Project of this chat" title="Project of this chat" value={projects.of[currentId] ?? ''} disabled={busy} onChange={(e) => void keepProjects(fileChat(projects, currentId, e.target.value || undefined))}>
+          <option value="">No project</option>
+          {projects.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      )}
       <div className="app__messages">
         {/* The example is for a first visit: someone with saved chats has had theirs. */}
         {showDemo && entries.length === 0 && conversations.length === 0 && (
@@ -1306,7 +1452,7 @@ function ChatApp(): React.JSX.Element {
         {entries.map((entry, entryIndex) => {
           switch (entry.kind) {
             case 'user':
-              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); composerRef.current?.focus() } : undefined} />
+              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); setPictures(sent.pictures ?? []); composerRef.current?.focus() } : undefined} />
             case 'explain':
               return <ExplainBubble key={entry.id} command={entry.command} lines={entry.lines} />
             case 'assistant':
@@ -1456,11 +1602,11 @@ function ChatApp(): React.JSX.Element {
         </div>
       )}
       {commands.list}
-      <AttachmentChips files={files} onRemove={(i) => setFiles((prev) => prev.filter((_, at) => at !== i))} />
+      <AttachmentChips files={files} pictures={pictures} onRemove={(i) => setFiles((prev) => prev.filter((_, at) => at !== i))} onRemovePicture={(i) => setPictures((prev) => prev.filter((_, at) => at !== i))} />
       {(reading || fileNotes.length > 0) && <div className="app__notice" role="status">{reading ? 'Reading the file…' : fileNotes.join(' ')}</div>}
       <form className="app__composer" onSubmit={handleSubmit}>
         <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
-        <button type="button" className="app__attach" aria-label="Attach files" title="Attach files (text, PDF or Word)" onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
+        <button type="button" className="app__attach" aria-label="Attach files" title={modelAcceptsImages(config.llmBackend, config.model) ? 'Attach files (text, PDF, Word or pictures)' : 'Attach files (text, PDF or Word)'} onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
         <DictationButton value={input} onText={setInput} disabled={!goalGraphModeEnabled && busy} />
         <textarea
           ref={composerRef}
@@ -1476,7 +1622,7 @@ function ChatApp(): React.JSX.Element {
           <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={() => turnAbortRef.current?.abort()}>Stop</button>
         )}
         {(!busy || !stoppable || goalGraphModeEnabled) && (
-          <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0))}>{keyMissing ? 'Add your key' : 'Send'}</button>
+          <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0 && pictures.length === 0))}>{keyMissing ? 'Add your key' : 'Send'}</button>
         )}
       </form>
       <div className="app__composer-bar">
