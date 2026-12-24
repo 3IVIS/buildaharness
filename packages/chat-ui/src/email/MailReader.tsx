@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { Message } from '@buildaharness/aielia'
 import { Avatar, mailTime } from './mail-ui'
-import { frameHeight, frameTraits, themeDocument, useFrameTheme, useWidth } from './reader-frame'
+import { frameHeight, frameTraits, plainHeight, themeDocument, useFrameTheme, useReadingHeight, useWidth } from './reader-frame'
 import { sanitizeMailHtml, sanitizeMailText, senderMismatch } from './reader-html'
 
 const formatSize = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
@@ -33,7 +33,11 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
   const width = useWidth(frame)
   const traits = useMemo(() => frameTraits(view.srcdoc), [view.srcdoc])
   const themed = !traits.ownColours && theme !== undefined
-  const height = traits.fits ? frameHeight(message.htmlBody ? view.visibleText : message.textBody, view, width) : undefined
+  const reading = useReadingHeight(frame)
+  const height = useMemo(
+    () => (!traits.fits ? undefined : message.htmlBody ? frameHeight(view.visibleText, view, width) : plainHeight(message.textBody, width) ?? frameHeight(message.textBody, view, width)),
+    [traits.fits, message.htmlBody, message.textBody, view, width],
+  )
   const sender = senderMismatch(message.from)
   const mismatched = view.links.filter((l) => l.mismatch)
   return (
@@ -70,7 +74,7 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
         ref={frame} title="Message body" sandbox="" referrerPolicy="no-referrer"
         srcDoc={themed ? themeDocument(view.srcdoc, theme) : view.srcdoc}
         className={`mail-reader__frame${themed ? ' mail-reader__frame--themed' : ''}${height ? ' mail-reader__frame--fit' : ''}`}
-        {...(height ? { style: { height } } : {})}
+        {...(height ? { style: { height } } : reading ? { style: { minHeight: reading } } : {})}
       />
       {view.links.length > 0 && (
         <details className="mail-reader__links">
