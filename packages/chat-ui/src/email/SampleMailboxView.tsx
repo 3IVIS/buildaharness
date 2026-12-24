@@ -22,9 +22,10 @@ import { ConfirmBar, SwipeRow } from './PhoneParts'
 import { ReasonStrip } from './TodoView'
 import { SummaryLine } from './SummaryLine'
 import { useCommandPalette, type PaletteCommand } from '../shared-ui/CommandPalette'
-import { readTodoCorrections } from './todo-view'
+import { plainTodoReason, readTodoCorrections } from './todo-view'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
+import { canSend, sendToApp } from '../handoff'
 
 const SUGGESTIONS = ['Summarise my unread mail', 'What needs a reply this week?', 'Find the receipts']
 
@@ -416,6 +417,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
           <TodoView
             items={openTodo}
             onOpenThread={openThread}
+            onTask={appSwitch && canSend('email', 'plan') ? (item) => sendToApp('plan', { action: 'new_task', title: item.title, notes: `From the Email to-do list. ${plainTodoReason(item.reason)}` }, appSwitch) : undefined}
             onMove={(item, group) => setCorrections((c) => dropCorrection(c, item, group, new Date().toISOString()))}
             onNotUrgent={(item) => { if (item.threadId) setCorrections((c) => recordCorrection(c.filter((x) => x.threadId !== item.threadId), { threadId: item.threadId!, kind: 'not_urgent', at: new Date().toISOString() })) }}
           />

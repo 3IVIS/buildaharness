@@ -90,6 +90,16 @@ describe('the rules of the plan model', () => {
   })
 })
 
+describe('links to other apps', () => {
+  const ref = { app: 'write', kind: 'article', id: 'a-1' }
+
+  it('are set by the person and never by a model', () => {
+    const op: WorkplanOperation = { op: 'update_task', id: 'b', refs: [ref] }
+    expect(apply(base(), [op]).tasks.find((t) => t.id === 'b')?.refs).toEqual([ref])
+    expect(applyWorkplanOperations(base(), [op], { by: 'model' }).ok).toBe(false)
+  })
+})
+
 describe('when a batch must be previewed', () => {
   const reasons = (plan: Workplan, ops: WorkplanOperation[], suggest?: boolean) => previewWorkplanChange(plan, ops, apply(plan, ops, 'model'), { suggest }).reasons
 

@@ -2,7 +2,7 @@
 // record is refused with the reason, never loaded partly. "Planner"/"Workplan", because "plan" already means the agent's own execution plan.
 // Pure: no node:* and no DOM imports.
 import { z } from 'zod'
-import { defineFormat, dependencyProblem, treeProblems } from '@buildaharness/runtime'
+import { AppRefSchema, defineFormat, dependencyProblem, treeProblems } from '@buildaharness/runtime'
 import type { DependencyScope, FormatRead } from '@buildaharness/runtime'
 
 export const WORKPLAN_VERSION = 1
@@ -41,6 +41,8 @@ export const WorkplanTaskSchema = z.object({
   actualFinish: DaySchema.optional(),
   owner: z.string().optional(),
   origin: z.enum(['person', 'model']),
+  /** Things in other apps that belong to the task, such as its Write article. Set by the person, never by a model. */
+  refs: z.array(AppRefSchema).optional(),
 })
 
 export const WorkplanLinkSchema = z.object({

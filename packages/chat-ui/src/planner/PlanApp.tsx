@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { comparePlans, filterPlanTasks, NO_PLAN_FILTER, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot } from '@buildaharness/aielia'
+import { comparePlans, filterPlanTasks, NO_PLAN_FILTER, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
+import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
 import { AppShell } from '../shared-ui/AppShell'
 import { ConnectionSpendSettings } from '../shared-ui/ConnectionSpendSettings'
 import { useDialogs } from '../shared-ui/dialogs'
@@ -71,6 +72,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const [view, setView] = useState<'outline' | 'timeline' | 'graph'>('outline')
   const [filtering, setFiltering] = useState(NO_PLAN_FILTER)
   const [comparing, setComparing] = useState<{ plan: string; version: WorkplanSnapshot } | undefined>()
+  // A task another app asks for. It is outside text, so it is added only when the person says so.
+  const [offered, setOffered] = useState(() => incomingHandoff('new_task'))
 
   const run = useCallback((task: () => Promise<void>): void => {
     setError(undefined)
@@ -203,6 +206,30 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     void edit('add task', [{ op: 'add_task', id: 't1', title: '' }]).then((done) => { if (done) setReveal({ id: 't1' }) })
   }
 
+  const dismissOffer = (): void => { clearHandoff(); setOffered(undefined) }
+  const addOffered = (): void => {
+    if (!offered) return
+    const { title, notes } = offered
+    // Taken at once, so a second press does not add it twice.
+    dismissOffer()
+    run(async () => {
+      const into = plan?.id ?? (await plans.create()).id
+      const taskId = `t-${crypto.randomUUID().slice(0, 8)}`
+      const done = await plans.apply(into, [{ op: 'add_task', id: taskId, title, ...(notes && { notes }) }], { by: 'person', label: 'add task' })
+      if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
+      await show(into)
+      setChosen({ plan: into, id: taskId })
+      if (phone) setGoTo({ tab: 'task' })
+    })
+  }
+  const openArticle = appSwitch && canSend('plan', 'write') ? (task: WorkplanTask): void => {
+    const there = task.refs?.find((r) => r.app === 'write')
+    const ref = there ?? { app: 'write', kind: 'article', id: `a-${crypto.randomUUID().slice(0, 8)}` }
+    // The link is saved before leaving, so the task finds the same article again.
+    void (there ? Promise.resolve(true) : edit('link article', [{ op: 'update_task', id: task.id, refs: [...(task.refs ?? []), ref] }]))
+      .then((saved) => { if (saved) sendToApp('write', { action: 'open', ref, title: task.title }, appSwitch) })
+  } : undefined
+
   const usage = conn.spend.snapshot()
   const overdue = plan ? workplanView(plan, localDay()).findings.filter((f) => f.check === 'overdue').length : 0
 
@@ -211,7 +238,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const comparison = plan && against ? comparePlans(plan, against.plan, localDay()) : undefined
   const slip = comparison && (comparison.endSlip === 0 ? 'ends on the same day' : `ends ${Math.abs(comparison.endSlip)} working day${Math.abs(comparison.endSlip) === 1 ? '' : 's'} ${comparison.endSlip > 0 ? 'later' : 'earlier'}`)
 
-  const details = plan && selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} />
+  const details = plan && selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} onArticle={openArticle} />
 
   return (
     <AppShell
@@ -247,6 +274,14 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         <div className="plan-cols">
       <div className="plan-main">
         {error && <p role="alert">{error}</p>}
+        {offered && list && (
+          <div className="plan-offer" role="region" aria-label="Task from another app">
+            <p>Add to {plan ? `“${nameOf(plan.title)}”` : 'a new plan'}? <strong>{offered.title}</strong></p>
+            {offered.notes && <p className="write__muted">{offered.notes}</p>}
+            <button type="button" className="plan-primary" onClick={addOffered}>Add task</button>{' '}
+            <button type="button" className="write__link" onClick={dismissOffer}>Dismiss</button>
+          </div>
+        )}
         {!list ? <p className="write__muted">Opening your plans…</p> : !plan ? (
           <div className="plan-empty">
             <h2>No plan yet</h2>

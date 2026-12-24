@@ -182,8 +182,10 @@ export class ArticleService {
     return b
   }
 
-  async create(title: string, markdown = ''): Promise<string> {
-    const id = this.newId()
+  /** `wanted`: the id another app chose for this article; the article already there is left as it is. */
+  async create(title: string, markdown = '', wanted?: string): Promise<string> {
+    if (wanted && (await this.store.load(wanted))) return wanted
+    const id = wanted ?? this.newId()
     const meta = createArticleMeta(id, title)
     const sections = reconcileSections([], markdown, newSectionId).sections
     const heading = titleFromSections(sections)
