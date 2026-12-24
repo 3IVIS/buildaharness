@@ -29,7 +29,7 @@ export default function RoutinesHost({ config, onClose, onSwitch, kit }: NewAppS
   return (
     <div className="write-host">
       {opened ? (
-        <RoutinesApp desktop services={opened.services} appSwitch={appSwitch} notice={<><LoginItem />{opened.problem && <p role="alert">Email is not available: {opened.problem}</p>}</>} />
+        <RoutinesApp desktop services={opened.services} appSwitch={appSwitch} appSettings={<LoginItem />} notice={opened.problem ? <p role="alert" className="routine-hostnote">Email is not available: {opened.problem}</p> : undefined} />
       ) : (
         <>
           <div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div>

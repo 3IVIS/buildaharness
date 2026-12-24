@@ -2,6 +2,7 @@
 // The model, the pages and the mail account are only connected once a routine is on.
 import type { AssistantConfig } from '@buildaharness/aielia'
 import type { LockFiles } from '@buildaharness/runtime'
+import { announceRoutinesChanged } from './changes'
 import { anyRoutineOn, desktopRoutinesKit, desktopRoutinesServices, type RoutinesKit } from './desktop-platform'
 import type { RoutinesServices } from './routines-services'
 
@@ -50,6 +51,8 @@ export async function startRoutinesBackground(config: AssistantConfig, host: Bac
       host.onError?.(error)
     } finally {
       busy = false
+      // runs made here, and changes the command line made since the last tick
+      announceRoutinesChanged()
     }
   }
 

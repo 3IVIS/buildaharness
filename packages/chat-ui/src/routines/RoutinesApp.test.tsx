@@ -18,7 +18,8 @@ describe('RoutinesApp', () => {
     expect((await services.store.list()).items.map((r) => r.on)).toEqual([false])
     fireEvent.click(screen.getByRole('button', { name: 'Routines' }))
     expect(within(screen.getByRole('list', { name: 'Routines' })).getByRole('button', { name: 'New routine' })).toBeTruthy()
-    expect(screen.getByText(/0 waiting for you · runs \$0\.00 today/)).toBeTruthy()
+    // nothing waits, so the status line does not speak of it, and the badge is the one spend figure
+    expect(screen.queryByText(/waiting for you|today/)).toBeNull()
   })
 
   it('imports a file switched off, and says why a file that is not routines adds nothing', async () => {

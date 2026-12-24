@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL, usdText } from '@buildaharness/aielia'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
@@ -9,12 +9,12 @@ import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
 import { RowMenu } from '../planner/RowMenu'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { EditableText } from '../shared-ui/EditableText'
-import { IconButton } from '../shared-ui/icons'
 import { ConnectionSettings } from '../write/ConnectionSettings'
 import type { WriteConnection } from '../write/write-config'
 import type { RoutinesServices } from './routines-services'
 import { ScheduleEditor } from './ScheduleEditor'
 import { StepList } from './StepList'
+import { watchRoutineChanges } from './changes'
 import { RunsPanel } from './RunsPanel'
 import { WaitingPanel } from './WaitingPanel'
 import { TryOut } from './TryOut'
@@ -24,6 +24,8 @@ import './routines.css'
 
 const LIST_ICON = 'M4 5h16M4 12h10M4 19h13'
 const WAITING_ICON = 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18'
+/** The open routine's own icon, so that the phone's bar does not show the list's twice. */
+const ROUTINE_ICON = 'M6 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4M18 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4M6 7v8a4 4 0 0 0 4 4h6M11 5h9M11 9h6'
 const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 
 export interface RoutinesAppProps {
@@ -37,6 +39,8 @@ export interface RoutinesAppProps {
   notice?: React.ReactNode
   /** The screen is inside the desktop app, over the computer's own routines; otherwise it is the web page. */
   desktop?: boolean
+  /** The host's own settings, such as starting with the computer. */
+  appSettings?: React.ReactNode
 }
 
 interface Loaded {
@@ -60,7 +64,7 @@ export function RoutinesApp(props: RoutinesAppProps): React.JSX.Element {
   return <DialogProvider><RoutinesScreen {...props} /></DialogProvider>
 }
 
-function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: standing, desktop }: RoutinesAppProps): React.JSX.Element {
+function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: standing, desktop, appSettings }: RoutinesAppProps): React.JSX.Element {
   const { store } = services
   const dialogs = useDialogs()
   const [loaded, setLoaded] = useState<Loaded | undefined>()
@@ -74,7 +78,10 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   // the run a button just made is shown opened, so a test's email is in front of the person
   const [justRan, setJustRan] = useState<string | undefined>()
 
+  // only the newest read is shown: a tick, a focus and a change can each start one
+  const reads = useRef(0)
   const refresh = useCallback(async (): Promise<void> => {
+    const read = ++reads.current
     const { items, damaged } = await store.list()
     const runs: RoutineRun[] = (await Promise.all(items.map((r) => store.runsOf(r.id)))).flat()
     const runner = services.runner()
@@ -86,7 +93,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       const reason = r.on ? undefined : await runner.switchedOffReason(r.id)
       if (reason) offReasons[r.id] = reason
     }
-    setLoaded({ routines: items, runs, view: routineOverview(items, runs, Date.now()), damaged: damaged.length, spend: await services.spend(), offReasons, paused: await runner.paused(), next })
+    const state: Loaded = { routines: items, runs, view: routineOverview(items, runs, Date.now()), damaged: damaged.length, spend: await services.spend(), offReasons, paused: await runner.paused(), next }
+    if (read === reads.current) setLoaded(state)
   }, [store, services, desktop])
 
   const run = useCallback((task: () => Promise<void>): void => {
@@ -96,13 +104,24 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   }, [])
 
   useEffect(() => run(refresh), [run, refresh])
+  // a run in the background or a change on the command line shows without reopening the screen
+  useEffect(() => watchRoutineChanges(() => { refresh().catch(() => {}) }), [refresh])
 
   const view = loaded?.view
   const open = view?.rows.find((r) => r.id === openId) ?? view?.rows[0]
   const routine = loaded?.routines.find((r) => r.id === open?.id)
+  // the routine on screen stays on screen when a re-read brings another one that sorts before it
+  const shownId = open?.id
+  useEffect(() => { if (shownId) setOpenId(shownId) }, [shownId])
   const notHere = {
     run: routine ? services.runner().missingHere(routine, 'person') : [],
     test: routine ? services.runner().missingHere(routine, 'test') : [],
+  }
+
+  /** Another routine always opens at its steps. */
+  const openRoutine = (id: string): void => {
+    if (id !== routine?.id) setSection('steps')
+    setOpenId(id)
   }
 
   // A phone shows the list, run records and approvals only: no chat and no editing.
@@ -143,7 +162,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const create = (): void => run(async () => {
     const id = crypto.randomUUID()
     await store.update(id, () => createRoutine({ id, name: 'New routine' }))
-    setOpenId(id)
+    openRoutine(id)
     await refresh()
   })
   const remove = (id: string): void => run(async () => {
@@ -184,8 +203,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     const id = crypto.randomUUID()
     const made = startRoutine(starter, id, Intl.DateTimeFormat().resolvedOptions().timeZone)
     await store.update(id, () => made)
-    setOpenId(id)
-    setSection('steps')
+    openRoutine(id)
     await refresh()
   })
   /** A change made on the Waiting panel; the screen is read again even when it was refused. */
@@ -226,6 +244,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const tryable = readers.length > 0 && !!routine && services.runner().missingHere({ ...routine, steps: routine.steps.filter((s) => !readers.includes(s)) }, 'test').length === 0
   const canTest = notHere.test.length === 0
   const tested = !!routine && !!loaded?.runs.some((r) => r.routineId === routine.id && r.revision === routine.revision && r.trigger === 'test' && r.state === 'done')
+  const hasSteps = !!routine && routine.steps.length > 0
+  const blocked = !phone && notHere.run.length > 0
   const statusOf = (r: Routine): string =>
     routineStatusLine(r, loaded!.runs, { now: Date.now(), scheduled: !!desktop, paused: loaded!.paused, next: loaded!.next[r.id] })
   const waitingRuns = (loaded?.runs ?? [])
@@ -233,7 +253,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     .flatMap((r) => { const owner = loaded!.routines.find((x) => x.id === r.routineId); return owner ? [{ run: r, routine: owner }] : [] })
   const importFile = (file: File): void => run(async () => {
     const { added, refused } = await store.importItems(await file.text())
-    if (added[0]) setOpenId(added[0].id)
+    if (added[0]) openRoutine(added[0].id)
     await refresh()
     setNotice(`Imported ${added.length}, switched off.${refused.length ? ` Refused: ${refused.join('; ')}` : ''}`)
   })
@@ -259,21 +279,26 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       )}
       store={window.localStorage}
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
-      mainTab={{ label: 'Routine', icon: LIST_ICON }}
+      mainTab={{ label: 'Routine', icon: ROUTINE_ICON }}
+      className="routines"
       status={view && <>
-        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on ? 'Running from this app · ' : ''}${view.on} on · `)}{view.waiting} waiting for you · runs {usdText(view.todayUsd)} today</span>
+        <span className="write__muted">{[
+          ...(desktop ? [loaded!.paused ? 'All paused' : view.on ? `Running from this app · ${view.on} on` : ''] : []),
+          view.waiting > 0 ? `${view.waiting} waiting for you` : '',
+        ].filter(Boolean).join(' · ')}</span>
         <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />
       </>}
       panel={(tab) => tab === 'routines'
-        ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
+        ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={openRoutine} onNew={create} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
-        : <Settings services={services} desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} />}
+        : <Settings appSettings={appSettings} services={services} desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} />}
     >
       <div className="plan-main">
-        <p className="write__muted" role="note">{desktop
-          ? <>These are the same routines as <code>aielia routines</code> on this computer. The app starts them on their schedule while it runs; closing the window keeps it in the menu bar or tray while a routine is on.</>
-          : <>This page does not run routines on a schedule, read other sites or send email. Aielia on your computer does{phone ? '.' : <>: use Move to my computer (or Export all in the routine list), then <code>aielia routines import</code>.</>}</>}</p>
+        {/* one line about what this place does not do; a routine that cannot run here says why instead */}
+        {desktop
+          ? <p className="write__muted routine-note" role="note">The same routines as <code>aielia routines</code>, run on schedule while the app or its tray icon is open.</p>
+          : !blocked && <p className="write__muted routine-note" role="note">Schedules, other sites and email need Aielia on your computer.</p>}
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {!!loaded?.damaged && <p role="alert">{loaded.damaged} stored routine(s) cannot be read. They were left as they are.</p>}
@@ -295,7 +320,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
             <div className="routine-actions">
               {phone ? (desktop && open.on && <button type="button" onClick={() => switchOn(routine.id, false)}>Turn off</button>) : <>
                 {/* one button for the next step; the rest is in the menu */}
-                {desktop && open.on
+                {!hasSteps ? null : desktop && open.on
                   ? <button type="button" onClick={() => switchOn(routine.id, false)}>Turn off</button>
                   : !tested && canTest
                     ? <button type="button" className="plan-primary" disabled={running || open.problems.length > 0} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>
@@ -303,7 +328,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
                       ? <button type="button" className="plan-primary" disabled={open.problems.length > 0} onClick={() => switchOn(routine.id, true)}>Turn on</button>
                       : <button type="button" className="plan-primary" onClick={() => moveToComputer(routine.id)}>Move to my computer</button>}
                 <RowMenu label={`Actions for ${nameOf(open.name)}`}>
-                  {((desktop && open.on) || tested || !canTest) && <button type="button" disabled={running || open.problems.length > 0 || !canTest} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>}
+                  {hasSteps && ((desktop && open.on) || tested || !canTest) && <button type="button" disabled={running || open.problems.length > 0 || !canTest} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>}
                   <button type="button" disabled={running || open.problems.length > 0 || notHere.run.length > 0} onClick={() => runNow(routine.id, 'person')}>Run now</button>
                   {desktop && !open.on && !tested && canTest && <button type="button" disabled={open.problems.length > 0} onClick={() => switchOn(routine.id, true)}>Turn on</button>}
                   {desktop && routineRecipients(routine).length > 0 && (unattendedRecipients(routine).length
@@ -318,8 +343,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
               )}
               {running && <span role="status"> Running…</span>}
             </div>
-            {!phone && notHere.run.length > 0 && (
-              <p className="write__muted">{notHere.test.length > 0 ? `It cannot be run or tested here: ${notHere.test.join('; ')}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}</p>
+            {blocked && (
+              <p className="write__muted routine-note" role="note">{notHere.test.length > 0 ? `It cannot be run or tested here: ${notHere.test.join('; ')}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}{!desktop && ' Aielia on your computer does more.'}</p>
             )}
             {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} steps={readers} compared={new Set(routine.steps.flatMap((s) => (s.type === 'changed_since_last' ? [s.input] : [])))} busy={running} onRun={(given, lastTime) => start(routine.id, () => services.tryOut(routine.id, given, { pretendChanged, ...(lastTime && { lastTime }) }))} />}
             {loaded.offReasons[routine.id] && <p role="alert">This routine was {loaded.offReasons[routine.id]}. See Runs for why.</p>}
@@ -329,7 +354,12 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
                 <ul>{[...new Set(open.problems)].map((p) => <li key={p}>{p}</li>)}</ul>
               </>
             )}
-            {phone ? <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} /> : <>
+            {phone ? <>
+              <ScheduleEditor key={`schedule-${routine.id}`} routine={routine} />
+              <StepList key={routine.id} routine={routine} />
+              <h3 className="routine-heading">Runs</h3>
+              <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} />
+            </> : <>
             {desktop && routineRecipients(routine).length > 0 && <p>{unattendedRecipients(routine).length ? `Sends to ${unattendedRecipients(routine).join(', ')} without asking.` : 'Asks before it sends.'}</p>}
             <div role="group" aria-label="Show" className="routine-tabs">
               <button type="button" className="routine-tab" aria-pressed={section === 'steps'} onClick={() => setSection('steps')}>Steps</button>
@@ -369,37 +399,35 @@ interface ListProps {
   openId?: string
   onOpen: (id: string) => void
   onNew: () => void
-  onDelete: (id: string) => void
   onImport: (file: File) => void
   onExport: () => void
 }
 
-/** The side panel's list. Deleting asks first: a removed routine and its run records cannot be brought back. */
-function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onDelete, onImport, onExport }: ListProps): React.JSX.Element {
-  const dialogs = useDialogs()
-  async function remove(id: string, name: string): Promise<void> {
-    if (await dialogs.confirm(`Delete "${name}" with its run records? This cannot be undone.`, { yes: 'Delete' })) onDelete(id)
-  }
+/** The side panel's list. A routine's own actions are in its menu on the open screen; the list's are in one menu here. */
+function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onImport, onExport }: ListProps): React.JSX.Element {
+  const file = useRef<HTMLInputElement>(null)
   return (
     <>
-      {!phone && <button type="button" className="plan-primary" onClick={onNew}>New routine</button>}
+      {!phone && (
+        <div className="routine-listbar">
+          <button type="button" className="plan-primary" onClick={onNew}>New routine</button>
+          <RowMenu label="Import and export">
+            <button type="button" onClick={() => file.current?.click()}>Import routines</button>
+            {rows.length > 0 && <button type="button" onClick={onExport}>Export all</button>}
+          </RowMenu>
+          <input ref={file} type="file" hidden accept=".json,application/json" aria-label="Import routines" onChange={(e) => { const picked = e.target.files?.[0]; e.target.value = ''; if (picked) onImport(picked) }} />
+        </div>
+      )}
       <ul className="write__rows" aria-label="Routines">
         {rows.map((r) => (
-          <li key={r.id} className="plan-row">
+          <li key={r.id} className={`routine-row${r.id === openId ? ' is-open' : ''}`}>
             <div className="write__rowmain">
-              <button type="button" className="write__link plan-row__name" aria-current={r.id === openId ? 'true' : undefined} onClick={() => onOpen(r.id)}>{nameOf(r.name)}</button>
+              <button type="button" className="routine-plain routine-row__name" aria-current={r.id === openId ? 'true' : undefined} onClick={() => onOpen(r.id)}>{nameOf(r.name)}</button>
               <div className="write__reason">{statusOf(r.id)}{r.waiting > 0 ? ` · ${r.waiting} waiting` : ''}</div>
             </div>
-            {!phone && <IconButton label={`Delete ${nameOf(r.name)}`} icon="close" onClick={() => void remove(r.id, nameOf(r.name))} />}
           </li>
         ))}
       </ul>
-      {!phone && <>
-      <label className="write__form">Import routines
-        <input type="file" accept=".json,application/json" aria-label="Import routines" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onImport(file) }} />
-      </label>
-      {rows.length > 0 && <button type="button" className="write__link" onClick={onExport}>Export all</button>}
-      </>}
     </>
   )
 }
@@ -429,7 +457,7 @@ function EmailMeSwitch({ services }: { services: RoutinesServices }): React.JSX.
   )
 }
 
-function Settings({ services, desktop, connection, onDeleteAll }: { services: RoutinesServices; desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void }): React.JSX.Element {
+function Settings({ services, desktop, connection, onDeleteAll, appSettings }: { appSettings?: React.ReactNode; services: RoutinesServices; desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void }): React.JSX.Element {
   const dialogs = useDialogs()
   async function remove(): Promise<void> {
     if (await dialogs.confirm('Delete every routine and run record kept here? This cannot be undone.', { yes: 'Delete' })) onDeleteAll()
@@ -438,6 +466,7 @@ function Settings({ services, desktop, connection, onDeleteAll }: { services: Ro
     <>
       {connection && <ConnectionSettings value={connection.value} onSave={connection.onSave} onForget={connection.onForget} showWeb={false} />}
       <EmailMeSwitch services={services} />
+      {appSettings}
       <section aria-label="Your data">
         <h3>Your data</h3>
         <p className="write__muted">{desktop

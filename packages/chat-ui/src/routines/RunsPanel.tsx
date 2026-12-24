@@ -4,6 +4,14 @@ import { ROUTINE_STEP_LABELS, runHeadline, stepChanges, stepOutputText, usdText,
 export const runWhen = (run: RoutineRun): string => new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const money = (usd: number | undefined): string => (usd ? ` · ${usdText(usd)}` : '')
 
+/** How long a step took, in seconds. */
+const took = (ms: number): string => (ms < 50 ? '<0.1 s' : `${(ms / 1000).toFixed(1)} s`)
+
+const BADGES: Record<RoutineRun['state'], [label: string, tone: string]> = {
+  queued: ['Queued', ''], running: ['Running', ''], waiting_for_approval: ['Waiting', 'warn'], done: ['Done', 'ok'],
+  stopped: ['Stopped', ''], failed: ['Failed', 'danger'], skipped: ['Skipped', ''], missed: ['Missed', 'warn'],
+}
+
 interface Props {
   routine: Routine
   runs: RoutineRun[]
@@ -25,11 +33,11 @@ export function RunsPanel({ routine, runs, onExplain, again, opened }: Props): R
   }
   const over = (run: RoutineRun): boolean => !['queued', 'running', 'waiting_for_approval'].includes(run.state)
   return (
-    <ul className="write__rows" aria-label="Runs">
+    <ul className="write__rows routine-runs" aria-label="Runs">
       {[...runs].sort((a, b) => b.startedAt - a.startedAt).map((run) => (
         <li key={run.id}>
           <details open={run.id === opened || undefined}>
-            <summary>{runWhen(run)} · {runHeadline(routine, run)}{run.trigger === 'test' && run.state !== 'done' ? ' (test)' : ''}{money(run.costUsd)}</summary>
+            <summary><span className={`routine-badge ${BADGES[run.state][1]}`}>{BADGES[run.state][0]}</span> {runWhen(run)} · {runHeadline(routine, run)}{run.trigger === 'test' && run.state !== 'done' ? ' (test)' : ''}{money(run.costUsd)}</summary>
             <p className="routine-actions">
               {again && over(run) && <button type="button" className="write__link" disabled={!again.can(run)} onClick={() => again.run(run)}>Run again</button>}
               {onExplain && <button type="button" className="write__link" onClick={() => onExplain(run.id)}>Explain this run</button>}
@@ -40,7 +48,7 @@ export function RunsPanel({ routine, runs, onExplain, again, opened }: Props): R
                 const changes = stepOf(s.stepId)?.type === 'changed_since_last' && s.output ? stepChanges(s.output) : undefined
                 return (
                   <li key={s.stepId}>
-                    <strong>{nameOf(s.stepId)}</strong> · {s.state.replace(/_/g, ' ')}{s.ms === undefined ? '' : ` · ${Math.round(s.ms)} ms`}{money(s.costUsd)}
+                    <strong>{nameOf(s.stepId)}</strong> · {s.state.replace(/_/g, ' ')}{s.ms === undefined ? '' : ` · ${took(s.ms)}`}{money(s.costUsd)}
                     {s.input && <details><summary>Given</summary><pre className="routine-text">{s.input}</pre></details>}
                     {changes ? <Changes lines={changes} /> : s.output && <pre className="routine-text">{stepOutputText(s.output)}</pre>}
                   </li>

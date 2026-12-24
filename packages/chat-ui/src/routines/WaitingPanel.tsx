@@ -30,7 +30,7 @@ const draftFields = (content: Record<string, unknown>): { subject: string; body:
 function WaitingItem({ services, run, name, act }: { services: RoutinesServices; run: RoutineRun; name: string; act: Props['act'] }): React.JSX.Element {
   const [shown, setShown] = useState<WaitingStep | undefined>()
   const [draft, setDraft] = useState<{ subject: string; body: string } | undefined>()
-  const load = useCallback(async () => setShown(await services.runner().waiting(run.id)), [services, run.id])
+  const load = useCallback(async () => setShown(await services.runner().waiting(run.id)), [services, run])
   useEffect(() => { load().catch(() => setShown(undefined)) }, [load])
 
   const approve = (w: WaitingStep): void => act(async () => {
