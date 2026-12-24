@@ -158,7 +158,7 @@ describe('publishFlow', () => {
     expect(service.recheckFolder).toHaveBeenCalled()
     expect(service.publish).toHaveBeenCalledWith('a1', 'v1')
     expect((raw as { setBundle: ReturnType<typeof vi.fn> }).setBundle).toHaveBeenCalledWith({ label: 'v1' })
-    expect(notices[0]).toMatch(/^Published as a frozen snapshot\. 2 items were still open; they are recorded with it\. 1 web source has changed since you read it: see Issues\./)
+    expect(notices[0]).toMatch(/^Published as a frozen snapshot\. 2 items were still open; they are recorded with it\. 1 web source has changed since you read it: see Sources\./)
   })
 
   it('does not read again when the writer switched that off, and needs an open article', async () => {
@@ -224,7 +224,7 @@ describe('what an export leaves behind (WR-04)', () => {
 
   it('reads the sources again and keeps the text once', async () => {
     const first = ports([])
-    expect(await keepExportedVersion(first.p, 'a1')).toBe('A frozen copy of this version is in History. 1 item was still open; it is recorded with it. 1 could not be reached: see Issues.')
+    expect(await keepExportedVersion(first.p, 'a1')).toBe('A frozen copy of this version is in History. 1 item was still open; it is recorded with it. 1 could not be reached: see Sources.')
     expect(first.service.publish).toHaveBeenCalledWith('a1', 'Exported')
     const again = ports([{ kind: 'published', markdown: '# Hi' }], false)
     expect(await keepExportedVersion(again.p, 'a1')).toBe('')
