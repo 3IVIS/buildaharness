@@ -1,5 +1,6 @@
 import type { MemorySummary, MemoryStatus, AuditEntry, MemoryWriteMode, ConsolidationProposal, SessionDigest } from '@buildaharness/aielia'
-import { formatMemoryStatus, factStatusLabel } from '@buildaharness/aielia'
+import { factStatusLabel } from '@buildaharness/aielia'
+import { useButtonMenu } from '../shared-ui/menu'
 import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, listSelector, memoryPanelLists } from '@buildaharness/runtime'
 
 type Fact = MemorySummary['facts'][number]
@@ -49,6 +50,30 @@ interface Props {
 
 const MODE_OPTIONS = MEMORY_MODE_OPTIONS
 
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+
+/** The state of memory in one line. The CLI's `/memory status` has the rest (store size, history, last tidy-up). */
+function summaryLine(off: boolean, saved: number, listed: number, pending: number): string {
+  const saving = off ? 'Saving is off' : 'Saving is on'
+  if (!saved && !listed && !pending) return `${saving}. Nothing remembered yet.`
+  return [saving, `${count(saved, 'fact', 'facts')} saved`, ...(pending ? [`${pending} waiting for you`] : [])].join(' · ')
+}
+
+/** The rare actions, behind one button. */
+function MoreMenu({ busy, items }: { busy: boolean; items: { label: string; run: () => void }[] }): React.JSX.Element {
+  const { open, setOpen, box, onKeyDown } = useButtonMenu()
+  return (
+    <div className="memory-panel__menu" ref={box} onKeyDown={onKeyDown}>
+      <button type="button" className="memory-panel__more" aria-label="More memory actions" title="More memory actions" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((was) => !was)}>⋯</button>
+      {open && (
+        <ul className="memory-panel__menu-list">
+          {items.map((item) => <li key={item.label}><button type="button" disabled={busy} onClick={() => { setOpen(false); item.run() }}>{item.label}</button></li>)}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /**
  * The GUI counterpart of the CLI's `/memory` family (M6 of plans/agent_memory_framework_plan.html):
  * pending queue confirm/reject, forget, history + undo, archive, consolidate, write mode, and
@@ -72,29 +97,29 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
       <header className="memory-panel__header">
         <button type="button" className="memory-panel__back" aria-label="Back to chat" onClick={onClose}>← Back</button>
         <h2>Memory</h2>
+        <MoreMenu busy={busy} items={[
+          ...(onExport ? [{ label: 'Export memory', run: onExport }] : []),
+          ...(showTidyButton(data.writers) ? [{ label: 'Tidy memory', run: onConsolidate }] : []),
+          ...(status.off ? [] : [{ label: memorySavingLabel(false), run: () => onSetEnabled(false) }]),
+        ]} />
       </header>
 
       {message && <div className="memory-panel__message" role="status">{message}</div>}
 
       <section className="memory-panel__section" aria-label="Memory status">
-        <pre className="memory-panel__status">{formatMemoryStatus(status)}</pre>
+        <p className="memory-panel__summary">{summaryLine(status.off, summary.facts.filter((f) => !factStatusLabel(f, summary.pending)).length, summary.facts.length, summary.pending.length)}</p>
         <label className="memory-panel__field">
           <span>What may be saved</span>
           <select aria-label="Memory write mode" value={status.mode} disabled={busy} onChange={(e) => onSetMode(e.target.value as MemoryWriteMode)}>
             {MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
-        <div className="memory-panel__actions">
-          <button type="button" disabled={busy} onClick={() => onSetEnabled(status.off)}>
-            {memorySavingLabel(status.off)}
-          </button>
-          {showTidyButton(data.writers) && <button type="button" disabled={busy} onClick={onConsolidate}>Tidy memory</button>}
-        </div>
+        {status.off && <button type="button" disabled={busy} onClick={() => onSetEnabled(true)}>{memorySavingLabel(true)}</button>}
       </section>
 
-      <section className="memory-panel__section" aria-label="Waiting for your confirmation">
-        <h3>Waiting for your confirmation ({summary.pending.length})</h3>
-        {summary.pending.length === 0 ? <p>None.</p> : (
+      {summary.pending.length > 0 && (
+        <section className="memory-panel__section" aria-label="Waiting for your confirmation">
+          <h3>Waiting for your confirmation ({summary.pending.length})</h3>
           <ol className="memory-panel__list">
             {summary.pending.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
@@ -105,8 +130,8 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
               </li>
             ))}
           </ol>
-        )}
-      </section>
+        </section>
+      )}
 
       {proposals.length > 0 && (
         <section className="memory-panel__section" aria-label="Proposed tidy-ups">
@@ -123,10 +148,9 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
         </section>
       )}
 
-      <section className="memory-panel__section" aria-label="Facts I know">
-        <h3>Facts I know ({summary.facts.length})</h3>
-        {onExport && <button type="button" disabled={busy} onClick={onExport}>Export memory</button>}
-        {summary.facts.length === 0 ? <p>None yet.</p> : (
+      {summary.facts.length > 0 && (
+        <section className="memory-panel__section" aria-label="Facts I know">
+          <h3>Facts I know ({summary.facts.length})</h3>
           <ol className="memory-panel__list">
             {summary.facts.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
@@ -137,12 +161,12 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
               </li>
             ))}
           </ol>
-        )}
-      </section>
+        </section>
+      )}
 
-      <section className="memory-panel__section" aria-label="History">
-        <h3>History</h3>
-        {history.length === 0 ? <p>No memory changes recorded (the audit log is empty or switched off).</p> : (
+      {history.length > 0 && (
+        <section className="memory-panel__section" aria-label="History">
+          <h3>History</h3>
           <ol className="memory-panel__list" reversed>
             {historyRows(history).map((e) => (
               <li key={e.seq}>
@@ -153,12 +177,12 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
               </li>
             ))}
           </ol>
-        )}
-      </section>
+        </section>
+      )}
 
-      <section className="memory-panel__section" aria-label="Archive">
-        <h3>Set aside or replaced ({archive.length})</h3>
-        {archive.length === 0 ? <p>Empty.</p> : (
+      {archive.length > 0 && (
+        <section className="memory-panel__section" aria-label="Archive">
+          <h3>Set aside or replaced ({archive.length})</h3>
           <ol className="memory-panel__list">
             {archive.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
@@ -168,8 +192,8 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
               </li>
             ))}
           </ol>
-        )}
-      </section>
+        </section>
+      )}
 
       {digests.length > 0 && (
         <section className="memory-panel__section" aria-label="Session digests">

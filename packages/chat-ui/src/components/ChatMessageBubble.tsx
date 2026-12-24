@@ -59,37 +59,36 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
       {SHOW_E2E_AFFORDANCES && proposerKind && (
         <span data-testid="proposer-kind" hidden>{proposerKind}</span>
       )}
-      <div className="bubble__actions">
-        {onEdit && <button type="button" className="bubble__action" onClick={onEdit} aria-label="Edit and send again" title="Edit and send again"><Icon d={ICON_PATHS.rename} size={16} /></button>}
-        {onRegenerate && <button type="button" className="bubble__action" onClick={onRegenerate} aria-label="Regenerate reply" title="Regenerate reply"><Icon d={ICON_PATHS.refresh} size={16} /></button>}
-        {onWhy && <button type="button" className="bubble__action" onClick={onWhy} aria-label="Why this answer" title="Why this answer"><Icon d={ICON_PATHS.why} size={16} /></button>}
-        {onSources && <button type="button" className="bubble__action" onClick={onSources} aria-label="Sources" title="Sources"><Icon d={ICON_PATHS.source} size={16} /></button>}
+      {/* The side and colour of a bubble say who spoke; a screen reader is told in words. An error keeps its visible label. */}
+      <div className={role === 'error' ? 'bubble__role' : 'visually-hidden'}>{role === 'user' ? 'You' : role === 'assistant' ? 'Aielia' : 'Error'}</div>
+      {/* LOW is the common case — rendering nothing for it keeps the badge meaningful when it appears. */}
+      {riskLevel && riskLevel !== 'LOW' && (
+        <span className={`risk-badge risk-badge--${riskLevel.toLowerCase()}`}>{riskLevel}</span>
+      )}
+      {/* Only assistant replies are markdown — a user's own typed text and our own fixed error copy are shown verbatim. */}
+      {role === 'assistant' ? (
+        <Markdown text={content} links="open" keepLines className="bubble__content bubble__content--markdown" />
+      ) : (
+        <UserContent content={content} plain={role !== 'user'} />
+      )}
+      <div className="bubble__footer">
         <button type="button" className="bubble__copy" onClick={handleCopy} aria-label="Copy message" title={copied ? 'Copied' : 'Copy message'}>
           <Icon d={copied ? ICON_PATHS.check : ICON_PATHS.copy} size={16} />
           {/* The tick says it to the eye; this says it to a screen reader. */}
           <span className="visually-hidden" aria-live="polite">{copied ? 'Copied' : ''}</span>
         </button>
-      </div>
-      <div className="bubble__role">
-        {role === 'user' ? 'You' : role === 'assistant' ? 'Aielia' : 'Error'}
-        {/* LOW is the common case — rendering nothing for it keeps the badge meaningful when it appears. */}
-        {riskLevel && riskLevel !== 'LOW' && (
-          <span className={`risk-badge risk-badge--${riskLevel.toLowerCase()}`}>{riskLevel}</span>
+        {onEdit && <button type="button" className="bubble__action" onClick={onEdit} aria-label="Edit and send again" title="Edit and send again"><Icon d={ICON_PATHS.rename} size={16} /></button>}
+        {onRegenerate && <button type="button" className="bubble__action" onClick={onRegenerate} aria-label="Regenerate reply" title="Regenerate reply"><Icon d={ICON_PATHS.refresh} size={16} /></button>}
+        {onWhy && <button type="button" className="bubble__action" onClick={onWhy} aria-label="Why this answer" title="Why this answer"><Icon d={ICON_PATHS.why} size={16} /></button>}
+        {onSources && <button type="button" className="bubble__action" onClick={onSources} aria-label="Sources" title="Sources"><Icon d={ICON_PATHS.source} size={16} /></button>}
+        {version && (
+          <div className="bubble__versions">
+            <button type="button" aria-label="Previous version" title="Previous version" disabled={version.index === 0} onClick={() => version.onShow(version.index - 1)}>‹</button>
+            <span aria-label={`Version ${version.index + 1} of ${version.count}`}>{version.index + 1}/{version.count}</span>
+            <button type="button" aria-label="Next version" title="Next version" disabled={version.index === version.count - 1} onClick={() => version.onShow(version.index + 1)}>›</button>
+          </div>
         )}
       </div>
-      {/* Only assistant replies are markdown — a user's own typed text and our own fixed error copy are shown verbatim. */}
-      {role === 'assistant' ? (
-        <Markdown text={content} links="open" className="bubble__content bubble__content--markdown" />
-      ) : (
-        <UserContent content={content} plain={role !== 'user'} />
-      )}
-      {version && (
-        <div className="bubble__versions">
-          <button type="button" aria-label="Previous version" title="Previous version" disabled={version.index === 0} onClick={() => version.onShow(version.index - 1)}>‹</button>
-          <span aria-label={`Version ${version.index + 1} of ${version.count}`}>{version.index + 1}/{version.count}</span>
-          <button type="button" aria-label="Next version" title="Next version" disabled={version.index === version.count - 1} onClick={() => version.onShow(version.index + 1)}>›</button>
-        </div>
-      )}
       {onConnect && (
         <button type="button" className="bubble__connect" onClick={onConnect}>Connect a model</button>
       )}
