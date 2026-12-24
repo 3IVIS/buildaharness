@@ -20,7 +20,8 @@ export function RowMenu({ label, children, summary = '⋯', keepOpen, lazy, clas
   }
 
   return (
-    <details ref={box} className={`outline__menu${className ? ` ${className}` : ''}`} onKeyDown={onKeyDown}>
+    <details ref={box} className={`outline__menu${className ? ` ${className}` : ''}`} onKeyDown={onKeyDown} onToggle={(e) => { // A menu opened near the bottom of the screen is brought into view.
+      if (e.currentTarget.open) e.currentTarget.querySelector('div')?.scrollIntoView?.({ block: 'nearest' }) }}>
       <summary aria-label={label} onClick={() => setOpened(true)}>{summary}</summary>
       <div onClick={keepOpen ? undefined : () => box.current?.removeAttribute('open')}>{opened && children}</div>
     </details>

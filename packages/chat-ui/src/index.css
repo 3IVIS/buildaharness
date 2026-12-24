@@ -1872,3 +1872,6 @@ body {
 @media (pointer: coarse) {
   #root .tool-servers button, #root .tool-servers summary, #root .tool-servers__add input, #root .tool-servers li label { min-height: 40px; min-width: 40px; }
 }
+
+/* A reason can hold an earlier tool answer on its own lines. */
+.approval-card__reason { white-space: pre-wrap; overflow-wrap: anywhere; }

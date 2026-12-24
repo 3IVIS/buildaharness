@@ -181,7 +181,7 @@ export class ActionApprovalService {
         const said = externalSaid(applied.tool, applied.server)
         // The person reads the result as it came; the model, now and in later turns, gets it marked as outside data.
         const marked = `${said}\n${wrapUntrusted(applied.output)}`
-        external = { reply: `${said}\n\n${fenced(applied.output || '(nothing)')}`, marked }
+        external = { reply: `${said}\n\n${fenced(applied.output || '(nothing)')}`, plain: `${said}\n${applied.output || '(nothing)'}`, marked }
         return { reply: external.reply, transcriptContent: marked, rawResult: applied.output, toModel: marked }
       },
       describe: (applied) => appliedToolCallLabel(applied),
@@ -203,11 +203,13 @@ export class ActionApprovalService {
           build: async () => {
             // The next step waits for a yes: the first answer goes with what is asked, and into the conversation.
             if (external) await this.session.appendTranscriptMessage(loop.sessionId, transcriptKey, { role: 'assistant', content: external.marked })
-            const earlier = external ? `${external.reply}\n\n` : ''
-            if (resume.handleLoopPause) return resume.handleLoopPause(loopResult)
-            return loopResult.kind === 'needs_approval'
-              ? { status: 'needs_approval', reply: null, reason: `${earlier}${loopResult.reason}`, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
-              : { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: 'HIGH' }
+            const earlier = external ? `${external.plain}\n\n` : ''
+            const paused: AssistantTurnResult = resume.handleLoopPause
+              ? await resume.handleLoopPause(loopResult)
+              : loopResult.kind === 'needs_approval'
+                ? { status: 'needs_approval', reply: null, reason: loopResult.reason, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
+                : { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: 'HIGH' }
+            return paused.status === 'needs_approval' ? { ...paused, reason: `${earlier}${paused.reason}` } : paused
           },
         }
       },

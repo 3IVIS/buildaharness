@@ -329,7 +329,8 @@ export function createTurnExplainer<C extends AnswerClaimLike = AnswerClaimLike>
   function explainWhy(input: TurnExplainInput<C>): string[] {
     const memoryLine = formatMemoryInjection(input.memoryInjection)
     const trace = effectiveTrace(input)
-    if (!trace) return [noTraceReason(input), memoryLine]
+    // With a stated reason and nothing about memory (a reply read back after a reload), "no turn has run" would contradict it.
+    if (!trace) return input.noTraceReason && !input.memoryInjection ? [input.noTraceReason] : [noTraceReason(input), memoryLine]
     // A run that gave up has no answer, so there is nothing to be confident about or to check.
     const gaveUp = ports.gaveUp?.(trace) ?? false
     const lines = [gaveUp ? GAVE_UP_TEXT : confidenceLine(trace.verificationHealth, input.answerClaim)]

@@ -85,6 +85,7 @@ import {
   withAttachedImages,
   memoryFsBackend,
   shownExternal,
+  stripActionRecord,
   type ExternalServer,
   type ExternalToolsContext,
 } from '@buildaharness/aielia'
@@ -416,7 +417,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
 
 /** A kept message as the screen shows it: an outside tool's answer as a code block. */
 function storedEntry(kind: 'user' | 'assistant', content: string): ChatEntry {
-  return kind === 'assistant' ? { id: newId(), kind, content: shownExternal(content), restored: true } : { id: newId(), kind, content }
+  return kind === 'assistant' ? { id: newId(), kind, content: shownExternal(stripActionRecord(content)), restored: true } : { id: newId(), kind, content }
 }
 
 /** The CLI refuses to start on a spend limit that is not a positive number (it would never be reached); the apps do the same. Returns the message, or undefined when the limits are usable. */

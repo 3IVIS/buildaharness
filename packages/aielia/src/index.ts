@@ -395,3 +395,4 @@ export { ACCEPTED_PICTURE_TYPES, modelAcceptsImages, PictureStore, withAttachedI
 export { shownExternal, memoryFsBackend, offeredTools, type ExternalServer, type ExternalTool, type ExternalToolsContext } from './external-tools.js'
 export { localDateTime } from '@buildaharness/runtime'
 export { webSearchPatch, checkWebSearch, type WebSearchCheck } from './web-setup.js'
+export { stripActionRecord } from './action-record.js'
