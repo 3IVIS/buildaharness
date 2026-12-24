@@ -26,6 +26,21 @@ const MODE_HINTS: Record<ChatModeId, string> = {
   change: `${OFF}changes are applied, with a preview for the larger ones and undo.`,
 }
 
+/**
+ * A reply the client cannot parse comes out as a SyntaxError, whose words (a position in some JSON) mean nothing to a person and would be
+ * shown as they are. Said plainly instead, wherever the job's words put the reason.
+ */
+function readableReplies(client: PlanServices['connection']['llm']): PlanServices['connection']['llm'] {
+  const plain = (e: unknown): never => {
+    throw e instanceof SyntaxError ? new Error('The model sent a reply that could not be read. Try again, or choose another model') : e
+  }
+  return {
+    callChatStructured: (...args) => client.callChatStructured(...args).catch(plain),
+    callChatSync: (...args) => client.callChatSync(...args).catch(plain),
+    callChat: (...args) => client.callChat(...args),
+  }
+}
+
 export interface PlanChatOptions {
   services: PlanServices
   plan?: Workplan
@@ -43,6 +58,7 @@ export interface PlanChatOptions {
 /** The Plan screen's chat: messages, the toolbar's jobs, and the proposal waiting to be accepted. */
 export function usePlanChat({ services, plan, selected, model, onModel, createPlan, refresh, canAddKey }: PlanChatOptions) {
   const { plans, settings, connection: conn, activity } = services
+  const llm = readableReplies(conn.llm)
   const [mode, setMode] = useState<ChatModeId>('auto')
   const [proposal, setProposalState] = useState<PlanProposal | undefined>()
   const offered = useRef<PlanProposal | undefined>(undefined)
@@ -112,7 +128,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
   }
 
   async function review(port: PlanChatPort, signal: AbortSignal): Promise<string> {
-    const done = await reviewPlan({ port, llmClient: conn.llm, model: conn.models.chat(), signal })
+    const done = await reviewPlan({ port, llmClient: llm, model: conn.models.chat(), signal })
     return done.kind === 'reviewed' && done.open.length > 0 ? `${done.text} They are under Issues.` : done.text
   }
 
@@ -127,7 +143,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     send: (message, turn) => {
       const kind: PlanWorkKind = turn.mode === 'answer' ? 'answer' : 'change'
       return job(kind, turn, async (_id, port) => {
-        const done = await runPlanChatTurn({ message, mode: turn.mode, lastReply: lastReply.current, pendingDraft: pending.current, port, llmClient: conn.llm, model: conn.models.chat(), signal: turn.signal })
+        const done = await runPlanChatTurn({ message, mode: turn.mode, lastReply: lastReply.current, pendingDraft: pending.current, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal })
         // Only the two hand-back outcomes carry no words of their own.
         if ('text' in done) return take(done)
         if (done.kind === 'unread') return `${unreadMessage(done.error, services.backend)}${SKIP_READING}`
@@ -187,13 +203,13 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     /** A project described on the starting screen: recorded and drafted, as the same words in the chat would be. */
     describe: (text: string) => chat.act((turn) => job('draft', turn, async (_id, port) => {
       if (services.noModel) return services.noModel
-      await recordPlanMessage(text, port, conn.llm, conn.models.chat())
-      return take(await draftPlanByMessage({ message: text, port, llmClient: conn.llm, model: conn.models.chat(), signal: turn.signal }))
+      await recordPlanMessage(text, port, llm, conn.models.chat())
+      return take(await draftPlanByMessage({ message: text, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal }))
     }), text),
     review: () => chat.act((turn) => job('check', turn, (_id, port) => review(port, turn.signal))),
     breakDown: (taskId: string) => chat.act((turn) => job('draft', turn, async (_id, port) => {
       const title = plan?.tasks.find((t) => t.id === taskId)?.title ?? ''
-      return take(await draftPlanByMessage({ message: `Break down the task "${title}".`, taskId, port, llmClient: conn.llm, model: conn.models.chat(), signal: turn.signal }))
+      return take(await draftPlanByMessage({ message: `Break down the task "${title}".`, taskId, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal }))
     })),
     fix: (issueId: string) => chat.act((turn) => job('change', turn, async (_id, port) => take(await fixPlanIssue(port, issueId)))),
   }

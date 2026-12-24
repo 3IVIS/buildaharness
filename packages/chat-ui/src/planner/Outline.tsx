@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
-import { Hint } from '../components/Hint'
+import { PlanHint } from './PlanHint'
 import { IconButton } from '../shared-ui/icons'
 import { LinkFields, type Edit } from './Details'
 import { RowMenu } from './RowMenu'
@@ -106,7 +106,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   useEffect(() => {
     const id = wanted.current
     if (id === undefined) return
-    const box = Array.from(list.current?.querySelectorAll<HTMLInputElement>('[data-title]') ?? []).find((el) => el.dataset.title === id)
+    const box = Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === id)
     if (box) {
       wanted.current = undefined
       box.focus()
@@ -190,7 +190,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   function focusBeside(id: string, by: -1 | 1): void {
     const rows = outlineRows(latest.current.tasks, closedNow.current)
     const next = rows[rows.findIndex((r) => r.item.id === id) + by]
-    if (next) Array.from(list.current?.querySelectorAll<HTMLInputElement>('[data-title]') ?? []).find((el) => el.dataset.title === next.item.id)?.focus()
+    if (next) Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === next.item.id)?.focus()
   }
 
   /** Whether the command did something here; if not the key keeps its usual meaning. */
@@ -245,7 +245,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
           <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
           <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
           <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
-          <Hint text={HELP} />
+          <PlanHint text={HELP} />
         </div>
       ))}
       {error && <p role="alert">{error}</p>}
@@ -307,6 +307,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     : <span className="outline__twist" />}
                   <span className="outline__number">{number}</span>
                   <Field
+                    wraps
                     className="outline__title"
                     data-title={task.id}
                     label={`Title of task ${number}`}
@@ -325,7 +326,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                         <ul>
                           {before.map((l) => (
                             <li key={l.id}>
-                              <LinkFields link={l} other={`${view.numbers[l.from.id]} ${plan.tasks.find((t) => t.id === l.from.id)?.title.trim() || 'Untitled task'}`} edit={edit} onRemove={() => Array.from(list.current?.querySelectorAll<HTMLInputElement>('[data-title]') ?? []).find((el) => el.dataset.title === task.id)?.focus()} />
+                              <LinkFields link={l} other={`${view.numbers[l.from.id]} ${plan.tasks.find((t) => t.id === l.from.id)?.title.trim() || 'Untitled task'}`} edit={edit} onRemove={() => Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === task.id)?.focus()} />
                             </li>
                           ))}
                         </ul>
@@ -385,7 +386,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   )
 }
 
-type Press = React.KeyboardEvent<HTMLInputElement>
+type Press = React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
 
 interface FieldProps {
   value: string
@@ -393,6 +394,8 @@ interface FieldProps {
   placeholder: string
   className: string
   inputMode?: 'numeric'
+  /** A long text goes onto more lines instead of being cut; it still holds no line breaks. */
+  wraps?: boolean
   'data-title'?: string
   onSave: (text: string) => void
   onCommand?: (press: Press, field: { text: string; edited: boolean }) => { run: () => boolean; saveFirst: boolean } | undefined
@@ -400,7 +403,7 @@ interface FieldProps {
 }
 
 /** A borderless field edited in place, saved on leaving it, on Enter and before a command. Escape puts the saved value back. */
-function Field({ value, label, onSave, onCommand, onRelease, inputMode, ...rest }: FieldProps): React.JSX.Element {
+function Field({ value, label, onSave, onCommand, onRelease, inputMode, wraps, ...rest }: FieldProps): React.JSX.Element {
   const [text, setText] = useState(value)
   const sent = useRef(value)
   /** After Escape the next Tab moves the focus as usual, so the outline is not a trap for the keyboard. */
@@ -417,22 +420,26 @@ function Field({ value, label, onSave, onCommand, onRelease, inputMode, ...rest 
     onSave(text)
   }
 
-  return (
-    <input
+  const Box = wraps ? 'textarea' : 'input'
+  const box = (
+    <Box
       {...rest}
+      {...(wraps && { rows: 1 })}
       aria-label={label}
       inputMode={inputMode}
       value={text}
-      onChange={(e) => {
+      onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         released.current = false
-        setText(e.target.value)
+        setText(e.target.value.replace(/[\r\n]+/g, ' '))
       }}
       onBlur={() => {
         released.current = false
         save()
       }}
-      onKeyDown={(e) => {
+      onKeyDown={(e: Press) => {
         if (e.nativeEvent.isComposing) return
+        // A wrapping box would take Enter as a new line.
+        if (wraps && e.key === 'Enter') e.preventDefault()
         if (e.key === 'Escape') {
           e.preventDefault()
           setText(sent.current)
@@ -452,4 +459,6 @@ function Field({ value, label, onSave, onCommand, onRelease, inputMode, ...rest 
       }}
     />
   )
+  // The hidden copy of the text behind the box gives it its height (plan.css).
+  return wraps ? <span className="outline__name" data-text={text || rest.placeholder}>{box}</span> : box
 }

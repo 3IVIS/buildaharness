@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
 import { planChain, workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
 import { graphBoxAt, graphLayout, type GraphArrow, type SpendStore } from '@buildaharness/runtime'
-import { Hint } from '../components/Hint'
+import { PlanHint } from './PlanHint'
 import { inBar } from './bar-slot'
 import { LinkFields, refusal, type Edit } from './Details'
 import { localDay } from './Outline'
@@ -34,11 +34,19 @@ export interface GraphProps {
 }
 
 const nameOf = (t: WorkplanTask | undefined): string => t?.title.trim() || 'Untitled task'
+/** Taller than the shared default, so a task's name has two lines. */
+const SIZES = { boxHeight: 48 }
 /** A finger's targets are taller, so a group's name needs more room above its tasks. */
-const TOUCH_SIZES = { frameHeader: 46 }
+const TOUCH_SIZES = { ...SIZES, frameHeader: 46 }
+/** The layout engine told which way earlier work lies; the shared layout asks for left to right. */
+const downward = { layout: dagre.layout, graphlib: { Graph: class extends dagre.graphlib.Graph { setGraph(o: object): this { return super.setGraph({ ...o, rankdir: 'TB' }) as this } } } }
 const OPENING_MIN_SCALE = 0.7
 const clamp = (n: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n))
-const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string => {
+const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number], down: boolean): string => {
+  if (down) {
+    const dip = Math.max(24, Math.abs(y2 - y1) / 2)
+    return `M${x1} ${y1}C${x1} ${y1 + dip} ${x2} ${y2 - dip} ${x2} ${y2}`
+  }
   const bend = Math.max(24, Math.abs(x2 - x1) / 2)
   return `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`
 }
@@ -46,6 +54,8 @@ const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string =
 /** The plan as boxes and dependency arrows, summaries as frames. Drag one box onto another to link them; pick an arrow to edit it. No model is called. */
 export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(), selected, onSelect, readOnly, barSlot }: GraphProps): React.JSX.Element {
   const [scale, setScale] = useState(1)
+  // Earlier work is to the left, or above when that fits the pane better.
+  const [down, setDown] = useState(false)
   const [picked, setPicked] = useState<string | undefined>()
   const [connect, setConnect] = useState<Connect | undefined>()
   const [said, setSaid] = useState('')
@@ -65,12 +75,22 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const byId = new Map(plan.tasks.map((t) => [t.id, t]))
   const tasks = view.schedule.ok ? view.schedule.tasks : {}
   const chain = planChain(view)
-  const layout = graphLayout(dagre, {
-    items: plan.tasks,
-    links: plan.links.map((l) => ({ id: l.id, from: l.from.id, to: l.to.id, link: l })),
-    closed,
-    sizes: window.matchMedia?.('(pointer: coarse)').matches ? TOUCH_SIZES : undefined,
-  })
+  const layOut = (top: boolean) => {
+    const found = graphLayout(top ? downward : dagre, {
+      items: plan.tasks,
+      links: plan.links.map((l) => ({ id: l.id, from: l.from.id, to: l.to.id, link: l })),
+      closed,
+      sizes: window.matchMedia?.('(pointer: coarse)').matches ? TOUCH_SIZES : SIZES,
+    })
+    if (!top) return found
+    const boxes = new Map(found.boxes.map((b) => [b.id, b]))
+    return { ...found, arrows: found.arrows.map((a) => {
+      const from = boxes.get(a.from)!
+      const to = boxes.get(a.to)!
+      return { ...a, start: [from.x + from.width / 2, from.y + from.height] as [number, number], end: [to.x + to.width / 2, to.y] as [number, number] }
+    }) }
+  }
+  const layout = layOut(down)
   const name = (id: string): string => `${view.numbers[id]} ${nameOf(byId.get(id))}`
   const keyOf = (a: Arrow): string => `${a.from}>${a.to}`
   const chosen = layout.arrows.find((a) => keyOf(a) === picked)
@@ -144,7 +164,13 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const some = plan.tasks.length > 0
   const fit = (floor = MIN_SCALE): void => {
     const el = scroller.current
-    if (el?.clientWidth) setScale(clamp(Math.max(floor, Math.min(1, el.clientWidth / layout.width, el.clientHeight ? el.clientHeight / layout.height : 1))))
+    if (!el?.clientWidth) return
+    const fits = (l: { width: number; height: number }): number => Math.min(1, el.clientWidth / l.width, el.clientHeight ? el.clientHeight / l.height : 1)
+    const [across, stacked] = [fits(layOut(false)), fits(layOut(true))]
+    // Left to right is the usual reading; top to bottom only where it is clearly the larger picture.
+    const top = across < 1 && stacked > across * 1.15
+    setDown(top)
+    setScale(clamp(Math.max(floor, top ? stacked : across)))
   }
 
   // Opens fitted to its pane, but never so small that nothing can be read (a phone); Fit shows the whole plan. Once, when the graph
@@ -185,7 +211,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
             <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
             <button type="button" className="plan-switch__one" onClick={() => fit()}>Fit</button>
           </div>
-          {!readOnly && <Hint text="Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it. Drag the background to move around." />}
+          {!readOnly && <PlanHint text="Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it. Drag the background to move around." />}
         </div>
       ))}
       {!view.schedule.ok && <p className="write__muted">The dates cannot be worked out, so the critical path is not marked.</p>}
@@ -199,7 +225,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
               </defs>
               {layout.arrows.map((a) => {
                 const marks = [critical(a) && 'critical', a.links.every((l) => l.link.origin === 'proposed') && 'proposed', keyOf(a) === picked && 'picked'].filter(Boolean)
-                const d = curve(a.start, a.end)
+                const d = curve(a.start, a.end, down)
                 const pick = (): void => setPicked(keyOf(a))
                 return (
                   <g
@@ -221,7 +247,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
                   </g>
                 )
               })}
-              {source && <line className="graph__rubber" data-testid="graph-rubber" x1={source.x + source.width} y1={source.y + Math.min(source.height, 40) / 2} x2={connect!.x} y2={connect!.y} />}
+              {source && <line className="graph__rubber" data-testid="graph-rubber" x1={source.x + (down ? source.width / 2 : source.width)} y1={source.y + (down ? source.height : Math.min(source.height, 40) / 2)} x2={connect!.x} y2={connect!.y} />}
             </svg>
             {layout.boxes.map((box) => {
               const s = tasks[box.id]
