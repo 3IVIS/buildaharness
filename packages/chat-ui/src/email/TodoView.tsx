@@ -1,5 +1,6 @@
 import { IconButton } from '../shared-ui/icons'
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
+import { FOLLOW_UP_DAYS } from '@buildaharness/runtime/mail'
 import { folderGroups, plainTodoReason, reasonFor, smartFolders, type SmartFolderId } from './todo-view'
 
 interface ViewProps {
@@ -11,13 +12,27 @@ interface ViewProps {
   onNotUrgent?: (item: ScoredTodo) => void
   /** Hands the item to Plan as a task. Absent where Plan cannot be reached. */
   onTask?: (item: ScoredTodo) => void
+  /** How long unanswered mail waits before it is listed, or 'off'. */
+  followDays?: number | 'off'
+  onFollowDays?: (days: number | 'off') => void
+  /** Draft a follow-up on a waiting item; nothing is sent. */
+  onFollowUp?: (item: ScoredTodo) => void
+  onNoReply?: (item: ScoredTodo) => void
 }
 
 /** The to-do list as the four groups; each item shows its reason, and can be dragged (or moved with the select) to another group. */
-export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent, onTask }: ViewProps): React.JSX.Element {
+export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent, followDays, onFollowDays, onFollowUp, onNoReply, onTask }: ViewProps): React.JSX.Element {
   const groups = folderGroups(items, folder)
   return (
     <div className="email-todo">
+      {followDays !== undefined && onFollowDays && (
+        <label className="email-todo__follow">Bring back unanswered mail after
+          <select aria-label="Bring back unanswered mail after" value={String(followDays)} onChange={(e) => onFollowDays(e.target.value === 'off' ? 'off' : Number(e.target.value))}>
+            {FOLLOW_UP_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}
+            <option value="off">Off</option>
+          </select>
+        </label>
+      )}
       {items.length === 0 && <p className="email-todo__empty">Nothing on the list yet. It fills when Aielia has reviewed your mail: choose “Update my To do list” in the chat’s task box.</p>}
       {items.length > 0 && groups.map((g) => (
         <section
@@ -39,7 +54,9 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
                 <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => onMove?.(i, e.target.value as TodoGroup)}>
                   {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
                 </select>
-                {i.group !== 'can_wait' && <button type="button" aria-label={`Not urgent: ${i.title}`} onClick={() => onNotUrgent?.(i)}>Not urgent</button>}
+                {i.kind === 'waiting' && i.sentAt && onFollowUp && <button type="button" className="email-todo__follow-up" aria-label={`Draft a follow-up: ${i.title}`} onClick={() => onFollowUp(i)}>Draft follow-up</button>}
+                {i.kind === 'waiting' && i.sentAt && onNoReply && <button type="button" className="email__iconbtn" aria-label={`No reply needed: ${i.title}`} title="No reply needed" onClick={() => onNoReply(i)}>×</button>}
+                {!(i.kind === 'waiting' && i.sentAt) && i.group !== 'can_wait' && <button type="button" aria-label={`Not urgent: ${i.title}`} onClick={() => onNotUrgent?.(i)}>Not urgent</button>}
               </li>
             ))}
           </ul>

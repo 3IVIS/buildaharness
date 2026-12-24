@@ -20,6 +20,7 @@ import type { MailReadToolDeps, MailToolCitation } from './mail-read-tools'
 import { groupConversations } from './mail-conversation'
 import { InMemorySenderStore, SENDER_KINDS, SENDER_KIND_LABEL, buildSenderProfiles, classifySenders, type SenderKind } from './mail-senders'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
+import { deriveVoice, type DerivedVoice, type VoiceProfile } from './mail-voice'
 import { filingSummary, suggestFiling, type FilingView } from './mail-filing-suggestions'
 import { parseModelJson } from '../parts/model-json'
 import { chatHistoryMessages, type ChatTurn } from '../parts/chat-history'
@@ -92,6 +93,8 @@ export interface WorkbenchDraftInput {
   thread: readonly Message[]
   model: ModelFn
   told: string
+  /** How the owner writes, already rendered for the prompt; absent when they have no profile. */
+  voiceText?: string
   now: () => string
   factsCheck: 'off' | 'auto'
 }
@@ -316,6 +319,16 @@ export class MailWorkbench<D = unknown> {
     return view
   }
 
+  /** Conversations a review (made after their newest message) found nobody to be waiting on: they are not brought back as unanswered. */
+  async notWaiting(): Promise<string[]> {
+    const out: string[] = []
+    for (const i of this.items) {
+      const t = await this.triage.get(i.thread.id)
+      if (t && !t.waitingOn && !i.messages.some((m) => Date.parse(m.date) > Date.parse(t.triagedAt))) out.push(i.thread.id)
+    }
+    return out
+  }
+
   /** The to-do list from what has been reviewed. */
   async todo(): Promise<ScoredTodo[]> {
     const triage: Triage[] = []
@@ -537,13 +550,19 @@ export class MailWorkbench<D = unknown> {
     return line ? { ok: true, line: clip(line, 240) } : { ok: false, reason: 'The AI gave no summary. Try again.' }
   }
 
+  /** Describes how the owner writes from their sent mail (one model call), filling only what they have not written. The profile is returned, not saved. */
+  async learnVoice(profile: VoiceProfile): Promise<DerivedVoice> {
+    this.label = 'writing style'
+    return deriveVoice({ account: this.account, folders: this.folders, messages: this.all, profile, model: this.model, now: this.now })
+  }
+
   /** A reply draft for one thread, for the user to read. It is not saved or sent. */
-  async draft(threadId: string, told = 'Keep it short and polite.'): Promise<{ ok: true; draft: D } | { ok: false; reason: string }> {
+  async draft(threadId: string, told = 'Keep it short and polite.', voiceText?: string): Promise<{ ok: true; draft: D } | { ok: false; reason: string }> {
     const item = this.items.find((i) => i.thread.id === threadId)
     if (!item) return { ok: false, reason: 'That thread is not in the loaded mail.' }
     this.label = 'draft reply'
     return this.o.ports.draft({
-      account: this.account, folders: this.folders, thread: item.messages, model: this.model, told, now: this.now,
+      account: this.account, folders: this.folders, thread: item.messages, model: this.model, told, now: this.now, ...(voiceText ? { voiceText } : {}),
       factsCheck: this.o.factsCheck?.() === false ? 'off' : 'auto',
     })
   }

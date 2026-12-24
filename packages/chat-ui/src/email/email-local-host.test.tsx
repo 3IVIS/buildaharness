@@ -22,6 +22,7 @@ describe('Email host: the mail already on this computer', () => {
     expect(note.parentElement).toHaveTextContent('Read-only')
     expect(screen.queryByText(/These messages are invented/)).toBeNull()
     // Real folders from the account, including Junk, and a real message in the list.
+    fireEvent.click(screen.getByRole('button', { name: 'Folders' }))
     expect(screen.getAllByRole('button', { name: /Junk/, hidden: true }).length).toBeGreaterThan(0)
     expect(document.querySelector('.mailpane__body')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Connect another way' }))

@@ -6,6 +6,7 @@ import type { ActionSpec, AppActionContext, AppSession, Decision, StopSupport } 
 import { InMemoryEmailCache } from './mail-cache'
 import type { MovePlan } from './mail-filing-review'
 import { searchMail } from './mail-search'
+import { VoiceProfileSchema } from './mail-voice'
 import type { Message } from './model'
 import { filedMoveKind, junkMoveApprovalKind, organiseApprovalKind, type PendingChangePort } from './mail-change'
 import { MAIL_ORGANISE_TOOL_NAMES, confirmPending, runEmailUndo, type OrganiseDeps, type OrganiseResult, type PendingChange } from './mail-organise-tools'
@@ -40,6 +41,7 @@ export const EMAIL_ACTION_INPUTS = {
   spam: period,
   rules: nothing,
   todo: nothing,
+  senderRecords: nothing,
   ask: z.object({
     question: z.string(),
     open: z.object({ messageId: z.string(), threadId: z.string() }).optional(),
@@ -47,7 +49,8 @@ export const EMAIL_ACTION_INPUTS = {
     abilities: z.object({ move: z.boolean(), trash: z.boolean(), saveDraft: z.boolean(), send: z.boolean() }).optional(),
     propose: z.boolean().optional(),
   }),
-  draft: z.object({ threadId: z.string(), told: z.string().optional() }),
+  draft: z.object({ threadId: z.string(), told: z.string().optional(), voice: z.string().max(8000).optional() }),
+  learnVoice: z.object({ profile: VoiceProfileSchema }),
   reply: z.object({ threadId: z.string().optional() }),
   oneLine: z.object({ threadId: z.string() }),
   locate: z.object({ threadId: z.string() }),
@@ -111,10 +114,12 @@ export function workbenchActions<D>(wb: MailWorkbench<D>) {
     filing: action('filing', 'soft', (i, ctx) => watched(wb, ctx, () => wb.filing(i.days))),
     spam: action('spam', 'soft', (i, ctx) => watched(wb, ctx, () => wb.spam(i.days))),
     rules: action('rules', 'soft', (_i, ctx) => watched(wb, ctx, () => wb.ruleProposals())),
-    todo: action('todo', 'none', async () => ({ items: await wb.todo() })),
+    todo: action('todo', 'none', async () => ({ items: await wb.todo(), notWaiting: await wb.notWaiting() })),
     ask: action('ask', 'hard', (i, ctx) => watched(wb, ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}), ...(i.propose === false ? { propose: false } : {}) })), (i) => i.question),
-    draft: action('draft', 'hard', (i, ctx) => watched(wb, ctx, () => wb.draft(i.threadId, i.told)), (i) => i.told),
+    draft: action('draft', 'hard', (i, ctx) => watched(wb, ctx, () => wb.draft(i.threadId, i.told, i.voice)), (i) => i.told),
+    learnVoice: action('learnVoice', 'hard', (i, ctx) => watched(wb, ctx, () => wb.learnVoice(i.profile))),
     oneLine: action('oneLine', 'hard', (i, ctx) => watched(wb, ctx, () => wb.summaryLine(i.threadId))),
+    senderRecords: action('senderRecords', 'none', async () => ({ records: wb.senderStore.all() })),
     locate: action('locate', 'none', async (i) => wb.locate(i.threadId) ?? null),
     moveFiled: action('moveFiled', 'none', (plan, ctx) => ctx.stage(MOVE_KIND, plan)),
     undoMoves: action('undoMoves', 'none', (i) => wb.undoMoves(i.actionIds)),

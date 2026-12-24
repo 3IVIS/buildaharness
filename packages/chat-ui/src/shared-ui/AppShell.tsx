@@ -43,7 +43,9 @@ export interface AppShellProps {
   goTo?: { tab: string }
   children: React.ReactNode
   /** The chat column; what the shell owns (shown, onClose) is left out. A screen with no chat leaves it all out. */
-  chat?: Omit<ChatPaneProps, 'shown' | 'onClose' | 'className'>
+  chat?: Omit<ChatPaneProps, 'shown' | 'onClose'>
+  /** A class of the host's own on the frame. */
+  className?: string
   /** Where dragged column widths are remembered; left out, they last for the visit. */
   store?: KeyValuePort
 }
@@ -113,7 +115,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
 
   return (
     <DialogProvider>
-      <div className="write write--shell">
+      <div className={`write write--shell${p.className ? ` ${p.className}` : ''}`}>
         <header className="write__bar">
           <h1 className="write__title">
             <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}

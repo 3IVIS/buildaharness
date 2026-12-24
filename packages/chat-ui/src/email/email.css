@@ -1,16 +1,17 @@
 /* Email. Breakpoints match Write: 640 px (tablet) and 960 px (desktop). Colours, borders and type come from the shared tokens in index.css. */
 
 /* Page: the title bar, the sample notice, then the mail layout filling the rest. */
-.email-sample { height: 100dvh; min-height: 0; overflow: hidden; }
-.email-top { flex: none; flex-wrap: nowrap; }
-.email-top .write__title { flex: none; }
-.email-search { position: relative; display: flex; align-items: center; flex: 1 1 auto; max-width: 440px; margin-left: auto; color: var(--muted); }
+.email-shell { height: 100dvh; min-height: 0; overflow: hidden; }
+.email-shell .write__title { flex: none; }
+.email-shell .write__actions { flex: 1 1 240px; max-width: 440px; margin-left: auto; }
+.email-shell .write__main { flex: 1 1 0; min-height: 0; }
+.email-shell .write__pane--text { min-width: 0; min-height: 0; flex-direction: column; padding: 0; }
+.email-search { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; color: var(--muted); }
 .email-search svg { position: absolute; left: 10px; pointer-events: none; }
 .write .email-search input { width: 100%; box-sizing: border-box; padding: 7px 12px 7px 32px; border-radius: 999px; background: var(--tint-1); }
 .email { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--bg); }
-.email__body { position: relative; display: flex; flex: 1; min-height: 0; }
 .email__mail { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; }
-.email__mail[hidden], .email__aielia[hidden], .email__list[hidden], .email__reader[hidden], .email__tree[hidden], .email__drawer[hidden] { display: none; }
+.email__mail[hidden], .email__list[hidden], .email__reader[hidden], .email__tree[hidden] { display: none; }
 .email[data-reader='beside'] .email__mail { flex-direction: row; }
 .email[data-reader='beside'] .email__list { width: 360px; flex: none; border-right: 1px solid var(--border); }
 .email[data-reader='below'] .email__list { height: 40%; min-height: 250px; border-bottom: 1px solid var(--border); }
@@ -27,16 +28,6 @@
 .write .email__iconbtn[aria-pressed='true'] { color: var(--accent); background: var(--accent-a10); }
 
 /* Folder rail: icons only, wider with names when open. */
-.email__rail { flex: none; display: flex; flex-direction: column; width: 56px; overflow: hidden; border-right: 1px solid var(--border); background: var(--surface); transition: width 0.14s ease; }
-.email__rail.is-open { width: 232px; }
-.email__railbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px 4px; }
-.email__railicons { padding: 4px 8px; }
-.email__railtodo { padding: 2px 8px; }
-.email__todoentry { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
-.email__todoentry:hover, .email__todoentry.is-on { background: var(--surface-2, rgba(127,127,127,0.14)); }
-.email__todolabel { flex: 1; text-align: left; }
-.email__todocount { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent, #5b8dee); color: #fff; font-size: 0.72rem; line-height: 18px; text-align: center; }
-.email__rail:not(.is-open) .email__todocount { position: absolute; top: 2px; right: 2px; }
 .email__tree { padding: 4px 8px 8px; overflow-y: auto; }
 .folders ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .write .folders__item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 38px; padding: 6px 10px; text-align: left; background: transparent; border-color: transparent; color: var(--text); border-radius: 8px; }
@@ -44,23 +35,11 @@
 .write .folders__item.is-on { background: var(--accent-a18); color: var(--accent); font-weight: 600; }
 .folders__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folders__count { font-size: 0.75rem; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 999px; background: var(--accent-a18); color: var(--accent); }
-.folders--compact .folders__name, .folders--compact .folders__count { display: none; }
-.write .folders--compact .folders__item { justify-content: center; padding: 6px; }
 
 /* Tablet and phone bars. */
-.email__bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
-.email__bartitle { flex: 1; font-weight: 650; }
 .email__phonebar { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
-.email__drawer { position: absolute; top: 0; left: 0; bottom: 0; width: min(280px, 85vw); z-index: 7; padding: 8px; background: var(--surface); border-right: 1px solid var(--border); box-shadow: 8px 0 24px var(--shadow); overflow-y: auto; }
-.email__scrim { position: absolute; inset: 0; z-index: 6; background: rgb(0 0 0 / 0.4); }
 .email__split { flex: none; width: 6px; margin: 0 -3px; z-index: 2; cursor: col-resize; }
 .email__split:hover { background: var(--accent-a18); }
-.email__aielia { flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border); background: var(--surface); }
-.email--phone .email__aielia { flex: 1; border-left: 0; }
-.email__aielia.is-slide { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 92vw); z-index: 6; box-shadow: -8px 0 24px var(--shadow); }
-.email__tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--surface); }
-.write .email__tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; font-size: 0.7rem; background: none; border: 1px solid transparent; border-radius: 10px; color: var(--muted); }
-.write .email__tabs button.is-on { background: var(--accent-a18); color: var(--accent); font-weight: 600; }
 .email--phone button { min-height: 44px; }
 .email__todo { flex: 1; padding: 12px 16px; overflow-y: auto; }
 
@@ -126,7 +105,7 @@
 .mail-reader__attachments li { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 0.88rem; }
 
 /* Aielia column: the chat look of Write. */
-.achat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.achat { flex-direction: column; flex: 1; min-height: 0; }
 .achat .write__chathead { flex: none; flex-wrap: wrap; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--border); }
 .achat .write__chathead h2 { font-size: 1rem; font-weight: 650; }
 .achat .write__panesub { display: block; font-size: 0.75rem; font-weight: 400; color: var(--muted); }
@@ -201,14 +180,18 @@
 .phone-todo__actions button { flex: 1; padding: 14px 0; }
 
 @media (max-width: 639px) {
-  .email-top { padding: 8px 12px; }
-  .email-top .write__title { order: 0; flex: none; }
-  .email-top .write__title .brand-link { display: inline-flex; align-items: center; min-height: 44px; }
-  .email-top .app-switcher .app-switcher__button { min-height: 44px; padding: 2px 8px; }
-  .write.email-sample .write__sample-add { min-height: 36px; padding: 4px 14px; }
+  .email-shell .write__bar { padding: 8px 12px; }
+  .email-shell .write__title { order: 0; }
+  .email-shell .write__title .brand-link { display: inline-flex; align-items: center; min-height: 44px; }
+  .email-shell .app-switcher .app-switcher__button { min-height: 44px; padding: 2px 8px; }
+  .write.email-shell .write__sample-add { min-height: 36px; padding: 4px 14px; }
   .email__todo { display: flex; flex-direction: column; justify-content: center; }
-  .email-top .email-search { order: 1; }
-  .email-search { max-width: none; }
+  .email-shell .write__actions { order: 1; flex-basis: 100%; max-width: none; }
+  /* On a phone one pane shows at a time, filling the room above the bar. */
+  .email-shell .write__main { display: flex; flex-direction: column; padding: 0 0 calc(64px + env(safe-area-inset-bottom)); }
+  .email-shell .write__pane--text.is-shown { display: flex; flex: 1; }
+  .email-shell .write__panel-pane.is-shown { flex: 1; min-height: 0; overflow-y: auto; }
+  .email-shell .write__main[data-tab='folders'] .write__panel, .email-shell .write__main[data-tab='todo'] .write__panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .mail-reader { padding: 14px 14px 20px; }
   .mail-reader__subject { font-size: 1.2rem; }
 }
@@ -222,11 +205,11 @@
 .email-todo section[data-group='do_now'] li { border-left-color: var(--red); }
 .email-todo section[data-group='schedule'] li { border-left-color: var(--amber); }
 .email-todo section[data-group='quick'] li, .email-todo section[data-group='quick_answers'] li { border-left-color: var(--accent); }
-.write .email-todo__title { grid-column: 1 / -1; justify-self: start; min-height: 0; padding: 0; border: 0; background: none; font-weight: 650; font-size: 0.98rem; text-align: left; color: var(--text); }
+.write .email-todo__title { grid-column: 1 / -1; justify-self: start; min-height: 40px; padding: 0; border: 0; background: none; font-weight: 650; font-size: 0.98rem; text-align: left; color: var(--text); }
 .write .email-todo__title:hover { color: var(--accent); }
 .email-todo__reason { grid-column: 1 / -1; font-size: 0.84rem; line-height: 1.45; }
-.email-todo li select { grid-column: 2; min-height: 32px; font-size: 0.85rem; }
-.write .email-todo li button:not(.email-todo__title) { grid-column: 3; min-height: 32px; font-size: 0.85rem; background: transparent; color: var(--muted); }
+.email-todo li select { grid-column: 2; min-height: 40px; font-size: 0.85rem; }
+.write .email-todo li button:not(.email-todo__title) { grid-column: 3; min-height: 40px; min-width: 40px; font-size: 0.85rem; background: transparent; color: var(--muted); }
 .email-reason { display: block; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--accent-a35); border-radius: 10px; }
 .email__tree ul[aria-label='Smart folders'] { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .write .email__tree ul[aria-label='Smart folders'] button { width: 100%; text-align: left; min-height: 38px; background: transparent; border-color: transparent; border-radius: 8px; }
@@ -295,25 +278,20 @@
 .write .write__link { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 4px 0; }
 
 /* The tablet bar's back arrow only matters where the open message replaces the list (short screens, below). */
-.write .email__backbtn { display: none; }
 
 /* Short screens (a phone on its side): the page chrome shrinks so the mail keeps the room. */
 @media (max-height: 520px) {
   .email[data-reader='below'][data-open='true'] .email__list { display: none; }
-  .write .email[data-reader='below'][data-open='true'] .email__backbtn { display: inline-flex; }
-  .write.email-sample .email-top { padding: 4px 12px; }
-  .write.email-sample .email-top .write__title { font-size: 0.95rem; }
-  .write.email-sample .email-search input { padding-top: 4px; padding-bottom: 4px; }
-  .write.email-sample .write__sample { padding: 2px 12px; font-size: 0.78rem; }
-  .write.email-sample .write__sample-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .write.email-sample .write__sample-add { min-height: 28px; padding: 2px 12px; }
-  .email-top .write__title .brand-link, .email-top .app-switcher .app-switcher__button { min-height: 36px; }
-  .email__bar, .email__phonebar { padding-top: 2px; padding-bottom: 2px; }
+  .write.email-shell .email-top { padding: 4px 12px; }
+  .write.email-shell .email-top .write__title { font-size: 0.95rem; }
+  .write.email-shell .email-search input { padding-top: 4px; padding-bottom: 4px; }
+  .write.email-shell .write__sample { padding: 2px 12px; font-size: 0.78rem; }
+  .write.email-shell .write__sample-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .write.email-shell .write__sample-add { min-height: 28px; padding: 2px 12px; }
+  .email-shell .write__title .brand-link, .email-shell .app-switcher .app-switcher__button { min-height: 36px; }
+  .email__phonebar { padding-top: 2px; padding-bottom: 2px; }
   .write .email__iconbtn { min-height: 34px; }
   .mailpane__head { padding: 6px 16px 2px; }
-  .email__bar .email__bartitle { font-size: 0.9rem; }
-  .email--phone .email__tabs { padding-top: 2px; padding-bottom: calc(2px + env(safe-area-inset-bottom)); }
-  .write .email__tabs button { flex-direction: row; justify-content: center; gap: 8px; min-height: 40px; font-size: 0.8rem; }
   .mail-reader { padding-top: 8px; gap: 6px; }
   .mail-reader__subject { font-size: 1.05rem; }
   .mail-reader__head { padding: 4px 0 8px; }
@@ -407,35 +385,35 @@
 
 /* The desktop app's settings bar takes its height from the mailbox, so the bottom bar stays on the screen. */
 .write-host:has(> .email-sample) { height: 100dvh; min-height: 0; }
-.write-host > .write.email-sample { height: auto; flex: 1 1 0; min-height: 0; }
+.write-host > .write.email-shell { height: auto; flex: 1 1 0; min-height: 0; }
 
 /* Fingers need about 44px: everything that is pressed on the Email screen gets it where the pointer is coarse. */
 @media (pointer: coarse) {
   .write .email__iconbtn, .write-host .email__iconbtn { min-width: 44px; min-height: 44px; }
   /* `#root` outweighs write.css, which is loaded after this file. */
-  #root .write-host__bar button, #root .write .achat .write__compose textarea, #root .write.email-sample input[type='search'] { min-height: 44px; }
+  #root .write-host__bar button, #root .write .achat .write__compose textarea, #root .write.email-shell input[type='search'] { min-height: 44px; }
   .mail-actions__more { width: 44px; height: 44px; }
-  .write.email-sample button:not(.email__iconbtn), .write-host__bar button, .write-host .email-settings button, .write-host .local-setup button, .write-host .email-switches button { min-height: 44px; min-width: 44px; }
-  .write.email-sample .write__sample-add, .write .email-summary button { min-height: 44px; }
-  .write.email-sample select:not(.mail-actions__more select) { min-height: 44px; }
-  .email-folders button, .email__tree button, .email__drawer button { min-height: 44px; }
+  .write.email-shell button:not(.email__iconbtn), .write-host__bar button, .write-host .email-settings button, .write-host .local-setup button, .write-host .email-switches button { min-height: 44px; min-width: 44px; }
+  .write.email-shell .write__sample-add, .write .email-summary button { min-height: 44px; }
+  .write.email-shell select:not(.mail-actions__more select) { min-height: 44px; }
+  .email-folders button, .email__tree button { min-height: 44px; }
   .write-host .email-settings input[type='checkbox'], .write-host .local-setup input[type='checkbox'] { width: 22px; height: 22px; }
   .write-host .email-settings label:has(input[type='checkbox']), .write-host .local-setup label { min-height: 44px; }
   .write-host .email-settings input:not([type='checkbox']), .write-host .email-settings select { min-height: 44px; }
   /* A link in a line of chat text stays a link; its row is what grows. */
-  .write.email-sample .achat__cited button { min-height: 44px; min-width: 0; }
+  .write.email-shell .achat__cited button { min-height: 44px; min-width: 0; }
 }
 
 /* On a phone the notice has its own line, with its buttons under it: two buttons beside it would squeeze it to one word a line. */
 @media (max-width: 639px) {
-  .write.email-sample .write__sample { flex-wrap: wrap; gap: 6px; }
-  .write.email-sample .write__sample-text { flex: 1 1 100%; }
+  .write.email-shell .write__sample { flex-wrap: wrap; gap: 6px; }
+  .write.email-shell .write__sample-text { flex: 1 1 100%; }
   /* Both buttons share one row, so the notice leaves the mail its room on a small window. */
-  .write.email-sample .write__sample:has(.email__allow) .write__sample-add { flex: 1 1 0; padding: 2px 6px; }
+  .write.email-shell .write__sample:has(.email__allow) .write__sample-add { flex: 1 1 0; padding: 2px 6px; }
   #root .write-host__bar { padding-block: 0; }
 }
 /* One main action in the notice: allowing the reading; the other way of connecting is the quiet one. */
-.write.email-sample .email__allow ~ .write__sample-add { background: transparent; color: var(--accent); border-color: transparent; }
+.write.email-shell .email__allow ~ .write__sample-add { background: transparent; color: var(--accent); border-color: transparent; }
 
 @media (pointer: coarse) { .achat .write__stop, .achat .write__chathead input, .achat .write__chev, .achat .write__composebar select, .achat .write__send { min-height: 40px; } .achat .write__send, .achat .write__chev { min-width: 40px; } }
 
@@ -445,4 +423,50 @@
 .achat__proposed .write__rows { max-height: 200px; overflow-y: auto; margin: 0 0 8px; }
 .write .achat__proposed .write__batch button { margin-right: 8px; }
 .write .achat__undo { padding: 2px 10px; }
-@media (pointer: coarse) { .write.email-sample .achat__proposed button, .write.email-sample .achat__undo { min-height: 44px; min-width: 44px; } }
+@media (pointer: coarse) { .write.email-shell .achat__proposed button, .write.email-shell .achat__undo { min-height: 44px; min-width: 44px; } }
+
+.email-todo__follow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--muted); }
+.email-todo__follow select, .email-todo__follow-up { min-height: 40px; }
+
+/* New senders group above the list. */
+.new-senders { margin: 0 12px 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.86rem; }
+.new-senders > summary { cursor: pointer; min-height: 28px; }
+.new-senders ul { margin: 6px 0 2px; padding: 0; list-style: none; display: grid; gap: 6px; max-height: 34vh; overflow: auto; }
+.new-senders li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; }
+.new-senders__open { grid-column: 1; text-align: left; background: none; border: 0; padding: 4px 0; min-height: 40px; min-width: 0; }
+.new-senders__who, .new-senders__subject { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.new-senders__subject, .new-senders__why, .new-senders__blocked { color: var(--muted); }
+.new-senders__why { grid-column: 1; }
+.new-senders__why:empty { display: none; }
+.new-senders__acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 4px; }
+.new-senders .email__iconbtn { min-width: 40px; min-height: 40px; }
+.new-senders .email__iconbtn.is-suggested { border: 1px solid var(--accent); color: var(--accent); }
+.new-senders__blocked button, .new-senders__last button { min-height: 40px; }
+
+/* The writing style, under the composer and in settings. */
+.voice-fold > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--muted); }
+.voice-settings { display: grid; gap: 8px; min-width: 0; }
+.voice-settings fieldset { display: grid; gap: 6px; min-width: 0; }
+.voice-settings label { display: grid; gap: 2px; }
+.voice-settings input, .voice-settings button { min-height: 40px; min-width: 0; }
+
+/* Email on the app frame: every control is at least 40px, and on a phone the chat is a whole panel rather than a sheet over the list. */
+#root .write.email-shell .write__title .brand-link { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 44px; }
+#root .write.email-shell .app-switcher__button, #root .write.email-shell .write__sample-add { min-height: 40px; }
+#root .write.email-shell .email-search input { min-height: 40px; }
+#root .write.email-shell .email__iconbtn { min-width: 40px; min-height: 40px; }
+#root .write.email-shell .achat input, #root .write.email-shell .achat select, #root .write.email-shell .achat .write__chev, #root .write.email-shell .achat .write__send, #root .write.email-shell .achat .write__stop { min-height: 40px; }
+#root .write.email-shell .achat .write__chev, #root .write.email-shell .achat .write__send { min-width: 40px; }
+#root .write.email-shell summary { min-height: 40px; box-sizing: border-box; }
+#root .write.email-shell .new-senders > summary, #root .write.email-shell .probably-spam > summary { line-height: 40px; }
+#root .write.email-shell .new-senders, #root .write.email-shell .probably-spam { padding-top: 0; padding-bottom: 0; flex: none; }
+@media (max-width: 639px) {
+  #root .write.email-shell .write__pane--chat.is-shown { top: 0; height: auto; bottom: calc(64px + env(safe-area-inset-bottom)); border-radius: 0; z-index: 6; }
+  #root .write.email-shell .write__main[data-tab='chat'] { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+}
+#root .write.email-shell .folders__item, #root .write.email-shell .email-todo select, #root .write.email-shell .mail-actions select, #root .write.email-shell .email__reader button, #root .write.email-shell .email__reader input { min-height: 40px; }
+#root .write.email-shell .mail-actions select, #root .write.email-shell .email-todo .email__iconbtn { min-width: 40px; }
+/* In the panel an item's words take the whole width, and its few controls share one row under them. */
+.email-todo li { display: flex; }
+.email-todo__title, .email-todo__reason { flex: 1 0 100%; }
+#root .write.email-shell .achat__spend { margin-top: 4px; }
