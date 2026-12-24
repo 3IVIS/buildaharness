@@ -152,3 +152,15 @@ describe('writeRecordTurn', () => {
     expect(await writeRecordTurn(ports('stopped'), 'x', undefined)).toEqual({ model: 'm', recorded: false, stopped: true })
   })
 })
+
+describe('a chat turn whose model call was refused', () => {
+  it('says so to the page, which then writes no "no model call" line', async () => {
+    let error: string | undefined
+    const ports = {
+      setActive: async () => {}, chatModel: () => 'm', clearModelError: () => { error = undefined }, modelError: () => error, hint: 'Try X.',
+      turn: async () => { error = 'HTTP 401'; return { status: 'error', reply: null } },
+    }
+    expect(await writeChatTurn(ports, 'hi', undefined)).toEqual({ reply: 'I could not answer: HTTP 401. Try X.', model: 'm', failed: true })
+    expect(await writeChatTurn({ ...ports, turn: async () => { error = 'HTTP 401'; throw new Error('x') } }, 'hi', undefined)).toMatchObject({ failed: true })
+  })
+})
