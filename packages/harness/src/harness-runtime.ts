@@ -950,6 +950,9 @@ function reportLayer(ctx: LoopContext, layer: LayerActivityEvent['layer'], fired
 /** Opens the stranded-turn reply naming a step the completion check rejected; hosts test for it to avoid repeating that news. */
 export const NOT_ACCOMPLISHED_REPLY_PREFIX = "I didn't complete this step — "
 
+/** The reason on the recovery layer's activity when a run ends with the could-not-complete reply; a host tests for it to know there is no answer to rate. */
+export const STALLED_RUN_REASON = 'turn stalled with no answer — returning an explicit could-not-complete reply'
+
 function stalledTurnFallbackResult(ctx: LoopContext): string {
   // The completion check judged a task's output did not do the task: say which and why, rather than a
   // generic "ran into a problem" — that reason is what the user needs to steer the next step.
@@ -1393,7 +1396,7 @@ async function* driveMainLoop(ctx: LoopContext): AsyncGenerator<HarnessCheckpoin
         const fallback = stalledTurnFallbackResult(ctx)
         ctx.finalResult = fallback
         ctx.stalledFallbackText = typeof fallback === 'string' ? fallback : undefined
-        reportLayer(ctx, 'recovery', true, 'turn stalled with no answer — returning an explicit could-not-complete reply')
+        reportLayer(ctx, 'recovery', true, STALLED_RUN_REASON)
       }
       return
     }

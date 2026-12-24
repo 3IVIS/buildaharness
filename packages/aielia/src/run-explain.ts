@@ -4,6 +4,7 @@ import type { MemoryInjection } from './memory-service.js'
 import type { AssistantToolStep } from './tool-step.js'
 import { summarizeSettledToolStep } from './tool-step.js'
 import type { GoalGraphState } from './goal-graph-service.js'
+import { STALLED_RUN_REASON } from '@buildaharness/harness'
 import { lowerConfidenceSourceLines } from './source-reliability.js'
 import { createTurnExplainer, answerClaimLabel as answerClaimLabelOf, verificationHealthLabel as verificationHealthLabelOf, batchBudgetSummaryLine as batchBudgetSummaryLineOf } from '@buildaharness/runtime'
 
@@ -34,7 +35,11 @@ export interface TurnExplainInput {
   goalGraph?: GoalGraphState
 }
 
-const explainer = createTurnExplainer<AnswerClaim>({ summarizeSettledToolStep, lowerConfidenceSourceLines })
+const explainer = createTurnExplainer<AnswerClaim>({
+  summarizeSettledToolStep,
+  lowerConfidenceSourceLines,
+  gaveUp: (trace) => trace.layerActivity.some((e) => e.layer === 'recovery' && e.reason === STALLED_RUN_REASON),
+})
 
 // Buckets the harness's 0–1 verification scores into plain language rather than surfacing raw floats — this is a confidence readout, not a debug metric.
 export const verificationHealthLabel: (health: AssistantTrace['verificationHealth']) => string = verificationHealthLabelOf
