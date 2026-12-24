@@ -1152,7 +1152,7 @@ function ChatApp(): React.JSX.Element {
   }
 
   if (view === 'email') {
-    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
+    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => void handleSaveSettings({ model: m })} /></Suspense>
   }
 
   if (view === 'plan' || view === 'routines') {

@@ -137,8 +137,8 @@ describe('Email host: the settings screen', () => {
     await openHost(); await openLive()
     // Open a message through the catch-up result: a draft needs one.
     pick('catchup')
-    await waitFor(() => expect(document.querySelector('.achat__line--rich button.wb__link')).toBeTruthy())
-    fireEvent.click(document.querySelector('.achat__line--rich button.wb__link') as HTMLButtonElement)
+    await waitFor(() => expect(document.querySelector('.achat__rich button.wb__link')).toBeTruthy())
+    fireEvent.click(document.querySelector('.achat__rich button.wb__link') as HTMLButtonElement)
     await screen.findByRole('option', { name: 'Draft a reply to the open message' })
     pick('draft')
     expect(await screen.findByText(/Facts checked against the thread/)).toBeTruthy()
