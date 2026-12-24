@@ -398,6 +398,7 @@
 .mlist__row { -webkit-touch-callout: none; }
 @media (pointer: coarse) { .mlist__row { user-select: none; -webkit-user-select: none; } }
 
+.write .email-todo li button.email-todo__task { grid-column: 1; justify-self: start; min-width: 40px; min-height: 40px; }
 .email-todo__empty { margin: 0; padding: 32px 20px; text-align: center; color: var(--muted); }
 
 /* The settings open over the mailbox, rather than squeezing it. */

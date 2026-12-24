@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { appSwitchHandler } from '../app-switch'
+import { incomingHandoff } from '../handoff'
 import { envOverridesFromImportMetaEnv } from '../browser-config'
 import { applyBrowserLayerSettings } from '../layer-env'
 import { toAssistantConfig } from '../write/write-config'
@@ -17,7 +18,8 @@ const OWN_KEY = 'planner:own'
 async function open(connection: ReturnType<typeof loadPlanConnection>): Promise<{ services: PlanServices; sample: boolean }> {
   const config = toAssistantConfig(connection, envOverridesFromImportMetaEnv(import.meta.env))
   const own = await webPlanServices(config, Boolean(connection))
-  return chooseSample(own, config, Boolean(connection || localStorage.getItem(OWN_KEY)))
+  // A task handed over by another app must be kept, so it never goes to the sample.
+  return chooseSample(own, config, Boolean(connection || localStorage.getItem(OWN_KEY) || incomingHandoff('new_task')))
 }
 
 /**

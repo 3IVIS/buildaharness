@@ -63,7 +63,7 @@ function Box({ value, label, onSave, type = 'text', lines }: BoxProps): React.JS
 }
 
 /** Every field of one task, with what it depends on and what it blocks. */
-export function TaskDetails({ plan, taskId, edit, onClose, today = localDay() }: { plan: Workplan; taskId: string; edit: Edit; onClose: () => void; today?: string }): React.JSX.Element | null {
+export function TaskDetails({ plan, taskId, edit, onClose, onArticle, today = localDay() }: { plan: Workplan; taskId: string; edit: Edit; onClose: () => void; /** Opens the task's Write article, starting one if it has none. Absent where Write cannot be reached. */ onArticle?: (task: WorkplanTask) => void; today?: string }): React.JSX.Element | null {
   const task = plan.tasks.find((t) => t.id === taskId)
   // Empty optional fields wait behind one line until they are asked for.
   const [all, setAll] = useState(false)
@@ -113,6 +113,7 @@ export function TaskDetails({ plan, taskId, edit, onClose, today = localDay() }:
       {optional(task.doneWhen, <Box label="Done when" lines={2} value={task.doneWhen} onSave={(doneWhen) => set('set done when', { doneWhen })} />)}
       {optional(task.notes, <Box label="Notes" lines={3} value={task.notes} onSave={(notes) => set('set notes', { notes })} />)}
       {hidden && <button type="button" className="write__link details__add" onClick={() => setAll(true)}>+ add date / owner / note</button>}
+      {onArticle && <p><button type="button" className="write__link details__add" onClick={() => onArticle(task)}>{task.refs?.some((r) => r.app === 'write') ? 'Open article' : 'Write article'}</button></p>}
       {task.origin === 'model' && <p className="write__muted">Added by Aielia.</p>}
       <Links plan={plan} view={view} task={task} edit={edit} way="before" />
       {above.map((l) => <p key={l.id} className="write__muted">Through a task above it, also depends on {nameOf(plan, view, l.from.id)}.</p>)}

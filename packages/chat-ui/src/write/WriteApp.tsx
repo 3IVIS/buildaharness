@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
+import { clearHandoff, incomingHandoff } from '../handoff'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
@@ -260,6 +261,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const textRef = useRef<HTMLTextAreaElement | null>(null)
   const chatModel = services.models.chat()
+  const inSample = Boolean(sample)
 
   const refreshList = useCallback(async () => setArticles(await service.list()), [service])
   const reload = useCallback(
@@ -276,6 +278,15 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   useEffect(() => {
     void services.permissions.get().then((p) => { permsRef.current = p; setPerms(p) })
     void (async () => {
+      // Another app asked for one article. The sample keeps nothing, so there it waits until a key is added.
+      const asked = incomingHandoff('open')
+      const wanted = asked?.ref.app === 'write' && asked.ref.kind === 'article' ? asked : undefined
+      if (wanted && inSample) setNotice(`Add your AI key to open “${wanted.title || 'your article'}”.`)
+      else if (wanted) {
+        await service.create(wanted.title || 'Untitled article', '', wanted.ref.id)
+        clearHandoff()
+        await port.setActive(wanted.ref.id)
+      }
       await refreshList()
       const remembered = await port.getActive()
       const list = await service.list()
@@ -285,7 +296,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         await reload(first.id)
       }
     })().catch((err) => setNotice(String(err)))
-  }, [service, port, refreshList, reload, services.permissions, setNotice])
+  }, [service, port, refreshList, reload, services.permissions, setNotice, inSample])
 
   // The chat comes back after a reload. It is saved only once the saved one has been read, so the empty start never overwrites it.
   const chatRead = useRef(false)

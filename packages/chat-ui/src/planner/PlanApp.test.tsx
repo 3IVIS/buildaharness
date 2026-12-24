@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
-import { InMemoryAdapter } from '@buildaharness/runtime'
+import { handoffFragment, InMemoryAdapter } from '@buildaharness/runtime'
 import { resolveConfig } from '@buildaharness/aielia'
+import { clearHandoff } from '../handoff'
 import { CHAT_KEY, PLAN_KEY, WRITE_KEY } from '../shared-settings'
 import { forgetPlanConnection, loadOrSeedPlanConnection } from './plan-config'
 import { PlanApp } from './PlanApp'
@@ -169,5 +170,32 @@ describe('filtering and comparing', () => {
     expect(screen.getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Stop comparing' }))
     expect(screen.queryByTestId('was-t2')).toBeNull()
+  })
+})
+
+describe('handoffs between apps', () => {
+  afterEach(() => { clearHandoff(); window.history.replaceState(null, '', '/') })
+
+  it('asks before adding a task another app handed over', async () => {
+    window.history.replaceState(null, '', handoffFragment({ action: 'new_task', title: 'Reply: lease', notes: 'From Email' }))
+    const s = await services()
+    render(<PlanApp services={s} />)
+    const offer = await screen.findByRole('region', { name: 'Task from another app' })
+    expect(await s.plans.list()).toEqual([])
+    fireEvent.click(within(offer).getByRole('button', { name: 'Add task' }))
+    await vi.waitFor(async () => {
+      const [ref] = await s.plans.list()
+      expect((await s.plans.load(ref!.id))?.tasks).toMatchObject([{ title: 'Reply: lease', notes: 'From Email', origin: 'person' }])
+    })
+    expect(screen.queryByRole('region', { name: 'Task from another app' })).toBeNull()
+  })
+
+  it('adds nothing when the offer is dismissed', async () => {
+    window.history.replaceState(null, '', handoffFragment({ action: 'new_task', title: 'Reply: lease' }))
+    const s = await services()
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('region', { name: 'Task from another app' })).toBeNull()
+    expect(await s.plans.list()).toEqual([])
   })
 })

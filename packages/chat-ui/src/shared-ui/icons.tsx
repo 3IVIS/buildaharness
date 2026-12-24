@@ -21,6 +21,7 @@ export const ICON_PATHS = {
   source: 'M6 3h9l4 4v14H6zM15 3v4h4M9 12h6M9 16h6',
   rename: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
   check2: 'M4 12l4 4 6-8M12 16l2 2 6-9',
+  task: 'M6 4h12v16H6zM9 12l2 2 4-4',
 }
 
 export function Icon({ d, size = 18 }: { d: string; size?: number }): React.JSX.Element {

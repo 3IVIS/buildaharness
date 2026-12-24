@@ -264,3 +264,7 @@
 @media (pointer: coarse) {
   .outline__menu.outline__links summary { display: inline-flex; min-width: 40px; justify-content: center; }
 }
+
+.plan-offer { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.plan-offer p { margin: 0 0 8px; }
+.plan-offer button, .write .details button.details__add { min-height: 40px; }

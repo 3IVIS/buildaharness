@@ -1,3 +1,4 @@
+import { IconButton } from '../shared-ui/icons'
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
 import { folderGroups, plainTodoReason, reasonFor, smartFolders, type SmartFolderId } from './todo-view'
 
@@ -8,10 +9,12 @@ interface ViewProps {
   /** A drag to another group, or the keyboard move; the caller records the correction. */
   onMove?: (item: ScoredTodo, group: TodoGroup) => void
   onNotUrgent?: (item: ScoredTodo) => void
+  /** Hands the item to Plan as a task. Absent where Plan cannot be reached. */
+  onTask?: (item: ScoredTodo) => void
 }
 
 /** The to-do list as the four groups; each item shows its reason, and can be dragged (or moved with the select) to another group. */
-export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent }: ViewProps): React.JSX.Element {
+export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent, onTask }: ViewProps): React.JSX.Element {
   const groups = folderGroups(items, folder)
   return (
     <div className="email-todo">
@@ -32,6 +35,7 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
               <li key={i.id} draggable data-item={i.id} onDragStart={(e) => e.dataTransfer.setData('text/plain', i.id)}>
                 <button type="button" className="email-todo__title" onClick={() => i.threadId && onOpenThread?.(i.threadId)}>{i.title}</button>
                 <span className="email-todo__reason">{plainTodoReason(i.reason)}</span>
+                {onTask && <IconButton className="email-todo__task" label={`Turn into a task: ${i.title}`} icon="task" onClick={() => onTask(i)} />}
                 <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => onMove?.(i, e.target.value as TodoGroup)}>
                   {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
                 </select>

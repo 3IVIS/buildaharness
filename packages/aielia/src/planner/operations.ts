@@ -3,7 +3,7 @@
 // 6.4). The rules plug into the shared operation_batch part, and applyWorkplanOperations runs the same rules in memory.
 // Reasons are sent back to a model on its one retry, so they are plain English sentences. Pure: no node:* and no DOM imports.
 import { z } from 'zod'
-import { addTreeItem, applyOperations, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems, unfinishedToToday } from '@buildaharness/runtime'
+import { addTreeItem, AppRefSchema, applyOperations, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems, unfinishedToToday } from '@buildaharness/runtime'
 import type { BatchDraft, OperationRules, ScheduleOptions, ScheduleResult } from '@buildaharness/runtime'
 import { DaySchema, DurationSchema, LagSchema, WORKPLAN_DEPENDENCY, WorkplanStatusSchema } from './model.js'
 import type { Workplan, WorkplanLink, WorkplanStatus, WorkplanTask } from './model.js'
@@ -23,6 +23,7 @@ const taskFields = {
   actualStart: clearable(DaySchema),
   actualFinish: clearable(DaySchema),
   owner: clearable(z.string()),
+  refs: clearable(z.array(AppRefSchema)),
 }
 
 /** `null` clears a field. `set_calendar` also holds the project start and deadline. */
@@ -110,6 +111,7 @@ export function workplanRules(by: WorkplanAuthor): OperationRules<WorkplanItem, 
       const tasks = tasksIn(draft)
       const links = linksIn(draft)
       const task = (taskId: string) => tasks.find((t) => t.id === taskId)
+      if (by === 'model' && 'refs' in op) return 'links to other apps are made by the person'
 
       switch (op.op) {
         case 'add_task': {
