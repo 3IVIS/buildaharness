@@ -28,6 +28,42 @@ export function frameHeight(text: string, view: Pick<SanitizedMail, 'srcdoc' | '
   return Math.min(60000, Math.max(72, (written + blocks + linked + tall) * LINE + 36))
 }
 
+/**
+ * The height of a plain-text mail at this width, measured on a copy of its words laid out here (text only, never mail markup) with the frame
+ * document's type. An estimate from letter counts left blank space under long mail. Undefined where nothing can be laid out.
+ */
+export function plainHeight(text: string, width: number): number | undefined {
+  if (!width) return undefined
+  const box = document.createElement('div')
+  box.setAttribute('aria-hidden', 'true')
+  box.style.cssText = `position:absolute;left:-99999px;top:0;visibility:hidden;width:${width - 32}px;font:15px/1.55 system-ui,sans-serif;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere;letter-spacing:normal;margin:0;padding:0`
+  box.textContent = text
+  document.body.append(box)
+  const tall = box.scrollHeight
+  box.remove()
+  // The frame document's 16px margins, the frame's border and a pixel or two of rounding.
+  return tall > 0 ? Math.max(72, tall + 36) : undefined
+}
+
+/** How much of the reading pane a frame takes at least, when nothing can say how long its mail is (tables, pictures). */
+const PANE_SHARE = 0.85
+
+/** The least height of such a frame: most of the pane it is read in, kept up to date. */
+export function useReadingHeight(ref: RefObject<HTMLElement>): number | undefined {
+  const [height, setHeight] = useState<number>()
+  useEffect(() => {
+    const pane = ref.current?.closest('.email__reader')
+    if (!pane) return undefined
+    const read = (): void => { if (pane.clientHeight) setHeight(Math.round(pane.clientHeight * PANE_SHARE)) }
+    read()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(read)
+    ro.observe(pane)
+    return () => ro.disconnect()
+  }, [ref])
+  return height
+}
+
 export interface FrameTheme { text: string; surface: string; muted: string; accent: string }
 
 /** Only plain hex colours are put into the document. */

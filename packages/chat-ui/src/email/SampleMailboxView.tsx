@@ -536,6 +536,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
         }
         readerOpen={!!open || !!writing}
         showMail={openId ?? query.trim()}
+        search={query}
         todoCount={openTodo.length}
         todo={
           <TodoView

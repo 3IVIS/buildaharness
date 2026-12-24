@@ -1,5 +1,9 @@
 /* Email. Breakpoints match Write: 640 px (tablet) and 960 px (desktop). Colours, borders and type come from the shared tokens in index.css. */
 
+/* The least size of what is pressed. */
+:root { --email-h: 40px; }
+@media (pointer: coarse) { :root { --email-h: 44px; } }
+
 /* Page: the title bar, the sample notice, then the mail layout filling the rest. */
 .email-shell { height: 100dvh; min-height: 0; overflow: hidden; }
 .email-shell .write__title { flex: none; }
@@ -211,7 +215,7 @@
 .email-todo section[data-group='do_now'] li { border-left-color: var(--danger); }
 .email-todo section[data-group='schedule'] li { border-left-color: var(--warn); }
 .email-todo section[data-group='quick'] li, .email-todo section[data-group='quick_answers'] li { border-left-color: var(--accent); }
-.write .email-todo__title { min-height: 40px; padding: 0; border: 0; background: none; font-weight: 650; font-size: var(--fs-md); text-align: left; color: var(--text); }
+.write .email-todo__title { min-height: var(--email-h); padding: 0; border: 0; background: none; font-weight: 650; font-size: var(--fs-md); text-align: left; color: var(--text); }
 .write .email-todo__title:hover { color: var(--accent); }
 .email-todo__reason { line-height: 1.45; }
 .email-reason { display: block; margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--accent-a35); border-radius: var(--r-card); }
@@ -419,7 +423,8 @@
 /* On a phone the notice has its own line, with its buttons under it: two buttons beside it would squeeze it to one word a line. */
 @media (max-width: 639px) {
   .write.email-shell .write__sample { flex-wrap: wrap; gap: var(--sp-2); }
-  .write.email-shell .write__sample-text { flex: 1 1 100%; }
+  /* The whole notice is read: a mailbox's own words are not cut with an ellipsis. */
+  .write.email-shell .write__sample-text { flex: 1 1 100%; overflow: visible; white-space: normal; }
   /* Both buttons share one row, so the notice leaves the mail its room on a small window. */
   .write.email-shell .write__sample:has(.email__allow) .write__sample-add { flex: 1 1 0; padding: var(--sp-1) var(--sp-2); }
   #root .write-host__bar { padding-block: 0; }
@@ -427,7 +432,7 @@
 /* One main action in the notice: allowing the reading; the other way of connecting is the quiet one. */
 .write.email-shell .email__allow ~ .write__sample-add { background: transparent; color: var(--accent); border-color: transparent; }
 
-@media (pointer: coarse) { .achat .write__stop, .achat .write__chathead input, .achat .write__chev, .achat .write__composebar select, .achat .write__send { min-height: 40px; } .achat .write__send, .achat .write__chev { min-width: 40px; } }
+@media (pointer: coarse) { .achat .write__stop, .achat .write__chathead input, .achat .write__chev, .achat .write__composebar select, .achat .write__send { min-height: var(--email-h); } .achat .write__send, .achat .write__chev { min-width: var(--email-h); } }
 
 /* A change the chat proposes: the list, Apply and Cancel, then Undo. */
 .achat__proposed { margin: var(--sp-3) 0 0; }
@@ -439,46 +444,46 @@
 @media (pointer: coarse) { .write.email-shell .achat__proposed button, .write.email-shell .achat__undo { min-height: 44px; min-width: 44px; } }
 
 .email-todo__follow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: 0 0 var(--sp-3); color: var(--muted); }
-.email-todo__follow select { min-height: 40px; }
+.email-todo__follow select { min-height: var(--email-h); }
 
 /* New senders group above the list. */
 .new-senders { margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); font-size: var(--fs-sm); }
 .new-senders > summary { cursor: pointer; min-height: 28px; }
 .new-senders ul { margin: var(--sp-2) 0 var(--sp-1); padding: 0; list-style: none; display: grid; gap: var(--sp-2); max-height: 34vh; overflow: auto; }
 .new-senders li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); align-items: center; }
-.new-senders__open { grid-column: 1; text-align: left; background: none; border: 0; padding: var(--sp-2) 0; min-height: 40px; min-width: 0; }
+.new-senders__open { grid-column: 1; text-align: left; background: none; border: 0; padding: var(--sp-2) 0; min-height: var(--email-h); min-width: 0; }
 .new-senders__who, .new-senders__subject { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .new-senders__subject, .new-senders__why, .new-senders__blocked { color: var(--muted); }
 .new-senders__why { grid-column: 1; }
 .new-senders__why:empty { display: none; }
 .new-senders__acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: var(--sp-2); }
-.new-senders .email__iconbtn { min-width: 40px; min-height: 40px; }
+.new-senders .email__iconbtn { min-width: var(--email-h); min-height: var(--email-h); }
 .new-senders .email__iconbtn.is-suggested { border: 1px solid var(--accent); color: var(--accent); }
-.new-senders__blocked button, .new-senders__last button { min-height: 40px; }
+.new-senders__blocked button, .new-senders__last button { min-height: var(--email-h); }
 
 /* The writing style, under the composer and in settings. */
-.voice-fold > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--muted); }
+.voice-fold > summary { cursor: pointer; min-height: var(--email-h); display: flex; align-items: center; color: var(--muted); }
 .voice-settings { display: grid; gap: var(--sp-3); min-width: 0; }
 .voice-settings fieldset { display: grid; gap: var(--sp-2); min-width: 0; }
 .voice-settings label { display: grid; gap: var(--sp-1); }
-.voice-settings input, .voice-settings button { min-height: 40px; min-width: 0; }
+.voice-settings input, .voice-settings button { min-height: var(--email-h); min-width: 0; }
 
-/* Email on the app frame: every control is at least 40px, and on a phone the chat is a whole panel rather than a sheet over the list. */
-#root .write.email-shell .write__title .brand-link { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; min-width: 44px; }
-#root .write.email-shell .app-switcher__button, #root .write.email-shell .write__sample-add { min-height: 40px; }
-#root .write.email-shell .email-search input { min-height: 40px; }
-#root .write.email-shell .email__iconbtn { min-width: 40px; min-height: 40px; }
-#root .write.email-shell .achat input, #root .write.email-shell .achat select, #root .write.email-shell .achat .write__chev, #root .write.email-shell .achat .write__send, #root .write.email-shell .achat .write__stop { min-height: 40px; }
-#root .write.email-shell .achat .write__chev, #root .write.email-shell .achat .write__send { min-width: 40px; }
-#root .write.email-shell summary { min-height: 40px; box-sizing: border-box; }
+/* Email on the app frame: every control is at least --email-h (40px, and 44px where the pointer is coarse), and on a phone the chat is a whole panel rather than a sheet over the list. */
+#root .write.email-shell .write__title .brand-link { display: inline-flex; align-items: center; justify-content: center; min-height: var(--email-h); min-width: 44px; }
+#root .write.email-shell .app-switcher__button, #root .write.email-shell .write__sample-add { min-height: var(--email-h); }
+#root .write.email-shell .email-search input { min-height: var(--email-h); }
+#root .write.email-shell .email__iconbtn { min-width: var(--email-h); min-height: var(--email-h); }
+#root .write.email-shell .achat input, #root .write.email-shell .achat select, #root .write.email-shell .achat .write__chev, #root .write.email-shell .achat .write__send, #root .write.email-shell .achat .write__stop { min-height: var(--email-h); }
+#root .write.email-shell .achat .write__chev, #root .write.email-shell .achat .write__send { min-width: var(--email-h); }
+#root .write.email-shell summary { min-height: var(--email-h); box-sizing: border-box; }
 #root .write.email-shell .new-senders > summary, #root .write.email-shell .probably-spam > summary { line-height: 40px; }
 #root .write.email-shell .new-senders, #root .write.email-shell .probably-spam { padding-top: 0; padding-bottom: 0; flex: none; }
 @media (max-width: 639px) {
   #root .write.email-shell .write__pane--chat.is-shown { top: 0; height: auto; bottom: calc(64px + env(safe-area-inset-bottom)); border-radius: 0; z-index: 6; }
   #root .write.email-shell .write__main[data-tab='chat'] { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
-#root .write.email-shell .folders__item, #root .write.email-shell .email-todo select, #root .write.email-shell .mail-actions select, #root .write.email-shell .email__reader button, #root .write.email-shell .email__reader input { min-height: 40px; }
-#root .write.email-shell .mail-actions select, #root .write.email-shell .email-todo .email__iconbtn { min-width: 40px; }
+#root .write.email-shell .folders__item, #root .write.email-shell .email-todo select, #root .write.email-shell .mail-actions select, #root .write.email-shell .email__reader button, #root .write.email-shell .email__reader input { min-height: var(--email-h); }
+#root .write.email-shell .mail-actions select, #root .write.email-shell .email-todo .email__iconbtn { min-width: var(--email-h); }
 /* An item: its words, and one button holding everything that can be done with it. The menu opens inside the card, so the panel never cuts it off. */
 .email-todo li { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
 .write .email-todo__title { align-self: flex-start; padding-right: 44px; }
@@ -487,14 +492,14 @@
 .email-todo__menu > summary:hover { background: var(--tint-2); color: var(--text); }
 .email-todo__items { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); margin-top: var(--sp-2); border-top: 1px solid var(--border); }
 .email-todo__items label { display: flex; align-items: center; gap: var(--sp-3); color: var(--muted); }
-.email-todo__items select { flex: 1; min-width: 0; min-height: 40px; }
-.write .email-todo__items button { min-height: 40px; text-align: left; background: transparent; border-color: transparent; color: var(--text); }
+.email-todo__items select { flex: 1; min-width: 0; min-height: var(--email-h); }
+.write .email-todo__items button { min-height: var(--email-h); text-align: left; background: transparent; border-color: transparent; color: var(--text); }
 .write .email-todo__items button:hover { background: var(--tint-2); }
 #root .write.email-shell .achat__spend { margin-top: var(--sp-2); }
 
 /* The groups above the list: one row each, divided by a line, opening in place. */
 #root .write.email-shell .probably-spam, #root .write.email-shell .new-senders { margin: 0; padding: 0 var(--sp-5); border: 0; border-bottom: 1px solid var(--border); border-radius: 0; font-size: var(--fs-sm); }
-#root .write.email-shell .probably-spam > summary, #root .write.email-shell .new-senders > summary { display: flex; align-items: center; gap: var(--sp-3); min-height: 40px; line-height: 1.3; list-style: none; white-space: nowrap; }
+#root .write.email-shell .probably-spam > summary, #root .write.email-shell .new-senders > summary { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--email-h); line-height: 1.3; list-style: none; white-space: nowrap; }
 .probably-spam > summary::-webkit-details-marker, .new-senders > summary::-webkit-details-marker { display: none; }
 .probably-spam > summary::before, .new-senders > summary::before { content: '▸'; flex: none; color: var(--muted); }
 .probably-spam[open] > summary::before, .new-senders[open] > summary::before { content: '▾'; }
@@ -506,6 +511,6 @@
 
 /* The host's own controls in the header, after the search. */
 .email-shell .write__actions { flex-wrap: nowrap; align-items: center; }
-.write.email-shell .email-account { flex: 0 1 180px; min-width: 0; min-height: 40px; }
+.write.email-shell .email-account { flex: 0 1 180px; min-width: 0; min-height: var(--email-h); }
 .email-shell .write__actions .write-host__working { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .email-todo__menu > summary { width: 44px; min-height: 44px; } .email-todo__items select { min-height: 44px; } }

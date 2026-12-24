@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 
+/** Tab and Shift+Tab go round inside the sheet: from its last control to its first, and back. */
+function keepInside(e: KeyboardEvent, sheet: HTMLElement | null): void {
+  if (!sheet?.contains(document.activeElement)) return
+  const all = Array.from(sheet.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'))
+    .filter((el) => !el.matches(':disabled') && !el.closest('[hidden], details:not([open]) > :not(summary)'))
+  const edge = e.shiftKey ? all[0] : all[all.length - 1]
+  if (document.activeElement !== edge) return
+  e.preventDefault()
+  ;(e.shiftKey ? all[all.length - 1] : all[0])?.focus()
+}
+
 /**
  * The settings, over the mailbox and just under its header, so the button that opened them stays where it can be pressed again. The close button
  * and Escape close them, and the keyboard goes back to where it was.
@@ -24,6 +35,7 @@ export function SettingsSheet({ children, onClose }: { children: React.ReactNode
     const sheet = anchor.current
     close.current?.focus()
     const key = (e: KeyboardEvent): void => {
+      if (e.key === 'Tab') { keepInside(e, sheet); return }
       if (e.key !== 'Escape') return
       // Escape is the sheet's alone: the mail behind it stays open.
       e.preventDefault()

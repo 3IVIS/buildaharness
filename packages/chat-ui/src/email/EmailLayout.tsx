@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from '../shared-ui/AppShell'
 import type { ChatPaneProps } from '../shared-ui/ChatPane'
 import { Splitter } from '../shared-ui/Splitter'
@@ -29,8 +29,12 @@ interface Props {
   showMail?: string
   /** Closes the open message (the back arrow where the reader takes the list's place). */
   onBack?: () => void
+  /** What is typed in the search box: where the message has taken the list's place, typing closes it so the results are seen. */
+  search?: string
 }
 
+/** The controls of a To do item that open its message. */
+const TODO_OPENERS = '.email-todo__title, .email-todo__follow-up'
 const SIZES_KEY = 'aielia-email-layout'
 /** The list's size the person dragged it to, kept between sessions. A browser without storage just starts from the default. */
 function loadList(): number | undefined {
@@ -47,7 +51,7 @@ const store = { getItem: (k: string): string | null => { try { return localStora
  * The Email page on the shared app frame: header with the app switcher, a rail with Folders and To do, the mail (list and reader) in the middle and the
  * shared chat pane beside it. The reader sits beside the list where the mail pane is wide enough, and in its place where it is not.
  */
-export function EmailLayout({ appSwitch, actions, banner, folders, list, reader, todo, todoCount = 0, chat, readerOpen = false, showMail, onBack }: Props): React.JSX.Element {
+export function EmailLayout({ appSwitch, actions, banner, folders, list, reader, todo, todoCount = 0, chat, readerOpen = false, showMail, onBack, search }: Props): React.JSX.Element {
   const mode: LayoutMode = useLayout()
   const [listSize, setListState] = useState(loadList)
   const setListSize = (v: number | undefined): void => { const n = v === undefined ? undefined : Math.round(v); setListState(n); saveList(n) }
@@ -72,6 +76,60 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
   useEffect(() => { if (showMail) giveWay() }, [showMail]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = readerOpen && !beside
+  const backButton = useRef<HTMLButtonElement>(null)
+  /** The words of the To do item the open message was opened from, and of the one to give the keyboard back to. */
+  const fromTodo = useRef<string>()
+  const refocus = useRef<string>()
+
+  const searched = search?.trim() ?? ''
+  useEffect(() => {
+    if (!searched || !back) return
+    fromTodo.current = undefined
+    onBack?.()
+  }, [searched]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const todoPanel = useRef<HTMLDivElement | null>(null)
+  /** Gives the keyboard to the remembered To do item, once its panel is there. */
+  const focusItem = useCallback((): void => {
+    const item = refocus.current
+    const el = todoPanel.current
+    if (!item || !el?.isConnected) return
+    refocus.current = undefined
+    Array.from(el.querySelectorAll<HTMLElement>(TODO_OPENERS)).find((b) => b.textContent === item)?.focus()
+  }, [])
+  const todoShown = useCallback((el: HTMLDivElement | null): void => { todoPanel.current = el; focusItem() }, [focusItem])
+
+  // Where the message takes the list's place, what had the keyboard goes off the screen: it is handed to the back arrow, and on closing to the
+  // list, or to the To do item the message was opened from.
+  const wasBack = useRef(false)
+  useEffect(() => {
+    const was = wasBack.current
+    wasBack.current = back
+    if (back === was) return
+    const at = document.activeElement
+    const lost = !at || at === document.body || !!at.closest('[hidden]')
+    if (back) {
+      // Opened from To do, the item pressed is still there for a moment before its panel gives way.
+      if (!lost && !(mode !== 'desktop' && at.closest('.email__todo'))) return
+      // On a phone the mail is still behind the panel the message was opened from, for a frame or two.
+      const take = (frames: number): void => {
+        backButton.current?.focus({ preventScroll: true })
+        if (document.activeElement !== backButton.current && frames > 0) requestAnimationFrame(() => take(frames - 1))
+      }
+      take(10)
+      return
+    }
+    if (readerOpen) return
+    const item = fromTodo.current
+    fromTodo.current = undefined
+    if (item) {
+      refocus.current = item
+      setGoTo({ tab: 'todo' })
+      // Beside a desktop's mail the panel may never have left.
+      focusItem()
+    } else if (lost) listRef.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true })
+  }, [back]) // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <AppShell
       app="email" className="email-shell" {...(appSwitch ? { appSwitch } : {})} {...(actions ? { actions } : {})} notice={banner} {...(goTo ? { goTo } : {})} store={store}
@@ -81,16 +139,25 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
       ]}
       mainTab={{ label: 'Email', icon: MAIL_ICONS.mail }} chatIcon={MAIL_ICONS.chat} {...(chat ? { chat } : {})}
       panel={(tab) => tab === 'folders'
-        ? <div className="email__tree" onClick={giveWay}>{folders}</div>
-        : <div className="email__todo" onClickCapture={(e) => { if ((e.target as Element).closest('.email-todo__title, .email-todo__follow-up')) giveWay() }}>{todo ?? <EmptyState icon="todo" title="Nothing to do yet" text="Once Aielia has sorted your mail, the messages that need you show up here, with the reason for each." />}</div>}
+        ? <div className="email__tree" onClick={() => { fromTodo.current = undefined; giveWay() }}>{folders}</div>
+        : <div
+            className="email__todo" ref={todoShown}
+            onClickCapture={(e) => {
+              const opener = (e.target as Element).closest(TODO_OPENERS)
+              if (!opener) return
+              if (!beside) fromTodo.current = opener.textContent ?? undefined
+              giveWay()
+            }}
+          >{todo ?? <EmptyState icon="todo" title="Nothing to do yet" text="Once Aielia has sorted your mail, the messages that need you show up here, with the reason for each." />}</div>}
     >
       <div className={`email email--${mode}`} data-layout={mode} data-reader={placement} data-open={readerOpen}>
-        {back && <div className="email__phonebar"><button type="button" className="email__iconbtn" aria-label="Back to the list" title="Back" onClick={onBack}><MailIcon name="back" /></button></div>}
+        {back && <div className="email__phonebar"><button ref={backButton} type="button" className="email__iconbtn" aria-label="Back to the list" title="Back" onClick={onBack}><MailIcon name="back" /></button></div>}
         <div className="email__mail" ref={mail}>
           <div
             className="email__list"
             hidden={!beside && readerOpen}
             ref={listRef}
+            onClickCapture={() => { fromTodo.current = undefined }}
             style={beside && listSize ? { width: listSize } : undefined}
           >{list}</div>
           {beside && (
