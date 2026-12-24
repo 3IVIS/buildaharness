@@ -494,6 +494,17 @@ describe('App', () => {
     expect(screen.getByText('Removed the reminder your earlier message set: “call mom”.')).toBeInTheDocument()
   })
 
+  it('still offers Regenerate on the latest reply after "Why?" has added its lines', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(await screen.findByPlaceholderText('Message Aielia…'), 'first{Enter}')
+    await screen.findByText('echo: first')
+    await user.click(screen.getByRole('button', { name: /Why/ }))
+    await user.click(screen.getByRole('button', { name: 'Regenerate reply' }))
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    await waitFor(() => expect(assistant.turn).toHaveBeenCalledTimes(2))
+  })
+
   it('sends an attached file with the message and shows it by name, not by its text', async () => {
     const user = userEvent.setup()
     render(<App />)

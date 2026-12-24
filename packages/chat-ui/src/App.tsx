@@ -1476,7 +1476,7 @@ function ChatApp(): React.JSX.Element {
                   content={entry.content}
                   riskLevel={entry.riskLevel}
                   proposerKind={entry.proposerKind}
-                  onRegenerate={latest && entryIndex === entries.length - 1 ? () => void replaceLatestExchange(latest.message) : undefined}
+                  onRegenerate={latest && entryIndex > latest.at && entries.slice(entryIndex + 1).every((e) => e.kind === 'explain') ? () => void replaceLatestExchange(latest.message) : undefined}
                   onWhy={() => explainReply('/why', entryIndex)}
                   onSources={entry.sources?.length ? () => explainReply('/sources', entryIndex) : undefined}
                   version={latest && entryIndex > latest.at && !entries.slice(entryIndex + 1).some((e) => e.kind === 'assistant') && version ? { ...version, onShow: (i) => void showVersion(i) } : undefined}
