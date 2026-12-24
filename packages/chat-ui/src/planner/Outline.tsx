@@ -48,6 +48,8 @@ const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set
 
 const HELP = 'Enter adds a task. Tab and Shift-Tab change the level (Escape first to Tab away). Alt with the up or down arrow moves a task. Ctrl or ⌘ with a period opens or closes it, with Z undoes.'
 
+const inMenu = (target: EventTarget): boolean => (target as Element).closest('.outline__menu') !== null
+
 type Change = (plan: Workplan) => WorkplanOperation[] | undefined
 
 /** The plan as an outline: titles edited in place, the structure changed by keys, a row menu or dragging. No model is called. */
@@ -262,8 +264,9 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                   title={chain.has(task.id) ? 'Sets the end date: a slip here moves the end' : undefined}
                   aria-level={depth + 1}
                   aria-current={selected === task.id ? 'true' : undefined}
-                  onFocus={() => onSelect?.(task.id)}
-                  onClick={() => onSelect?.(task.id)}
+                  // Not from the row's chip and menus: choosing the task opens its panel, which would move the row from under the pointer and lose the press.
+                  onFocus={(e) => { if (!inMenu(e.target)) onSelect?.(task.id) }}
+                  onClick={(e) => { if (!inMenu(e.target)) onSelect?.(task.id) }}
                   onDragOver={(e) => {
                     const zone = zoneAt(e)
                     if (!placeAt(task.id, zone)) return setDrop(undefined)
