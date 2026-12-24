@@ -181,6 +181,8 @@ describe('handoffs between apps', () => {
     const s = await services()
     render(<PlanApp services={s} />)
     const offer = await screen.findByRole('region', { name: 'Task from another app' })
+    // The notes have a box of their own that scrolls, reachable by keyboard.
+    expect(within(offer).getByLabelText('Notes').getAttribute('tabindex')).toBe('0')
     expect(await s.plans.list()).toEqual([])
     fireEvent.click(within(offer).getByRole('button', { name: 'Add task' }))
     await vi.waitFor(async () => {

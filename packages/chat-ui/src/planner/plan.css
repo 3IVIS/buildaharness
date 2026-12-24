@@ -271,4 +271,6 @@
 
 .plan-offer { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; overflow-wrap: anywhere; }
 .plan-offer p { margin: 0 0 8px; }
+/* Long notes scroll in their own box, so the buttons stay in sight and everything can still be read before adding. */
+.plan-offer p.plan-offer__notes { max-height: 30dvh; overflow-y: auto; }
 .plan-offer button, .write .details button.details__add { min-height: 40px; }
