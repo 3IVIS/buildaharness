@@ -58,6 +58,27 @@ export async function indexMessage(memory: MemoryAdapter, sessionId: string, mes
   }
 }
 
+/**
+ * Forgets the search entries of messages taken out of a conversation (undone or replaced): for each, the newest entry with the same role
+ * and text. Other messages keep theirs, including older ones with the same text. Best effort, like indexing.
+ */
+export async function removeLatestIndexedMessages(memory: MemoryAdapter, sessionId: string, messages: readonly { role: string; content: unknown }[], options: TranscriptIndexOptions = {}): Promise<void> {
+  try {
+    const wanted = [...messages]
+    let at = ((await memory.get(transcriptCountKey(sessionId))) as number | undefined) ?? 0
+    while (wanted.length > 0 && --at >= 0) {
+      const key = transcriptMessageKey(sessionId, at)
+      const entry = (await memory.get(key)) as IndexedMessage | undefined
+      const match = entry ? wanted.findIndex((m) => m.role === entry.role && m.content === entry.content) : -1
+      if (match < 0) continue
+      await memory.delete(key)
+      wanted.splice(match, 1)
+    }
+  } catch (err) {
+    options.onError?.('index', err)
+  }
+}
+
 /** Forgets the search entries of one conversation, for when the conversation itself is deleted. Other conversations keep theirs. */
 export async function removeIndexedMessages(memory: MemoryAdapter, sessionId: string): Promise<void> {
   const counterKey = transcriptCountKey(sessionId)

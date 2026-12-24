@@ -1183,10 +1183,12 @@ export class PersonalAssistant {
 
   /** Makes version `index` the latest exchange. Returns its messages, or undefined when it cannot be done. Files and reminders are left as they are. */
   async showExchangeVersion(sessionId: string, index: number): Promise<ChatMessage[] | undefined> {
-    const switched = await switchExchangeVersion(this.memory, sessionId, await this.session.getTranscript(sessionId), index)
+    const transcript = await this.session.getTranscript(sessionId)
+    const switched = await switchExchangeVersion(this.memory, sessionId, transcript, index)
     if (!switched) return undefined
     await this.memory.set(`${TRANSCRIPT_PREFIX}${sessionId}`, switched.transcript)
     await this.memory.set(exchangeVersionsKey(sessionId), switched.versions)
+    await this.session.reindexReplaced(sessionId, transcript.slice(switched.versions.at), switched.transcript.slice(switched.versions.at))
     return switched.transcript.slice(switched.versions.at)
   }
 

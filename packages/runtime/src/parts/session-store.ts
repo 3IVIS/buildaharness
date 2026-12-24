@@ -10,7 +10,7 @@ import { addTurnToSpend, EMPTY_SPEND_STATE, type SpendCapCheck, type SpendCapCon
 import type { TokenUsage } from '../llm-client'
 import { applyConstraintJudgements, mergeStandingConstraints } from './intent-classifier'
 import { RESUME_ATTEMPT_CAP, resumeAttemptsKey } from './harness-turn'
-import { backfillMessageIndex, indexMessage, searchIndexedMessages, TRANSCRIPT_PREFIX, type TranscriptHit, removeIndexedMessages } from './transcript-index'
+import { backfillMessageIndex, indexMessage, searchIndexedMessages, TRANSCRIPT_PREFIX, type TranscriptHit, removeIndexedMessages, removeLatestIndexedMessages } from './transcript-index'
 
 /** Plan drafting as the session's exclusive mode. `draftId` is a fresh token per entry so a stale one is never taken for the current one. */
 export interface PlanModeState {
@@ -246,7 +246,17 @@ export class SessionStore {
     while (keep > 0 && transcript[keep - 1]!.role === 'user') keep -= 1
     if (endsWithReply && keep === afterReply) keep = Math.max(0, keep - 1)
     await this.memory.set(key, transcript.slice(0, keep))
+    await removeLatestIndexedMessages(this.memory, sessionId, transcript.slice(keep), { onError: (where, err) => this.options.onError?.(where, err, sessionId) })
     return { undone: true }
+  }
+
+  /** Makes search follow a conversation whose latest messages were swapped for others (another version of an exchange). The app writes the transcript. */
+  async reindexReplaced(sessionId: string, removed: readonly ChatMessage[], added: readonly ChatMessage[]): Promise<void> {
+    const onError = (where: 'index' | 'search' | 'backfill', err: unknown): void => this.options.onError?.(where, err, sessionId)
+    await removeLatestIndexedMessages(this.memory, sessionId, removed, { onError })
+    for (const m of added) {
+      if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') await indexMessage(this.memory, sessionId, { role: m.role, content: m.content }, { onError })
+    }
   }
 
   /** Ranked search over the message index, across every session. */

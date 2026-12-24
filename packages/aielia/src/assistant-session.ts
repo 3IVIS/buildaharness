@@ -361,6 +361,11 @@ export class AssistantSession {
     return this.store.undoLastTurn(sessionId)
   }
 
+  /** Search follows a switch between versions of the latest exchange. */
+  reindexReplaced(sessionId: string, removed: readonly ChatMessage[], added: readonly ChatMessage[]): Promise<void> {
+    return this.store.reindexReplaced(sessionId, removed, added)
+  }
+
   /** The workspace backend/root a staged write/shell/revert action lives under — `undefined` when neither fileTools nor shellTools is configured (e.g. a webTools-only assistant). Public: also used by ActionApprovalService for the same lookup. */
   undoWorkspace(): { backend: FsBackend; workspaceRoot: string } | undefined {
     const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend

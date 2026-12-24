@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse } from '../llm-client'
 import { InMemoryAdapter } from '../memory/in-memory'
 import { compactTranscriptSemantic } from './turn-sequencer'
-import { appendIndexedMessage, backfillMessageIndex, searchIndexedMessages, transcriptCountKey, transcriptKey, transcriptMessageKey } from './transcript-index'
+import { appendIndexedMessage, backfillMessageIndex, indexMessage, removeLatestIndexedMessages, searchIndexedMessages, transcriptCountKey, transcriptKey, transcriptMessageKey } from './transcript-index'
 import { createSemanticSummarizer, shortenMiddle, summarizeOlderMessages } from './transcript-summary'
 
 class Client implements ILLMClient {
@@ -76,5 +76,17 @@ describe('semantic summariser', () => {
     expect(ok.transcript[0]!.content).toBe('[Earlier conversation summary]\nS')
     const bad = await compactTranscriptSemantic(long, createSemanticSummarizer(new Client(new Error('x'))), { maxMessages: 12, maxChars: 100000, keepRecent: 4, previewChars: 20, maxSummaryChars: 1000 })
     expect(bad.transcript[0]!.content).toContain('user: message 0')
+  })
+})
+
+describe('removeLatestIndexedMessages', () => {
+  it('forgets the taken-back messages and keeps an older one with the same text', async () => {
+    const memory = new InMemoryAdapter({ scope: 'thread', namespace: 'remove-latest' })
+    for (const content of ['museum day', 'train times', 'museum day']) await indexMessage(memory, 's', { role: 'user', content })
+    await removeLatestIndexedMessages(memory, 's', [{ role: 'user', content: 'museum day' }])
+    expect((await searchIndexedMessages(memory, 'museum')).length).toBe(1)
+    await removeLatestIndexedMessages(memory, 's', [{ role: 'user', content: 'museum day' }])
+    expect(await searchIndexedMessages(memory, 'museum')).toEqual([])
+    expect((await searchIndexedMessages(memory, 'train')).length).toBe(1)
   })
 })
