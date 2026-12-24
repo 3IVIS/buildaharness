@@ -97,3 +97,15 @@ describe('header, panels and calendar', () => {
     expect(await screen.findByRole('button', { name: 'Remove holiday 2027-03-02' })).toBeTruthy()
   })
 })
+
+describe('the dependency chip in the outline', () => {
+  it('opens the link and edits it', async () => {
+    const { load } = await open([...tasks, { op: 'add_link', from: 't1', to: 't2' }])
+    fireEvent.click(screen.getByLabelText('What 2 Fit depends on'))
+    const box = within(screen.getByLabelText('What 2 Fit depends on').parentElement!)
+    leave(box.getByLabelText('Lag in working days, 1 Find'), '2')
+    await vi.waitFor(async () => expect((await load()).links[0]!.lag).toBe(2))
+    fireEvent.click(box.getByRole('button', { name: 'Remove the link with 1 Find' }))
+    await vi.waitFor(async () => expect((await load()).links).toEqual([]))
+  })
+})

@@ -3,6 +3,7 @@ import { planChain, workplanView, type PlanComparison, type PlanStoreService, ty
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
 import { Hint } from '../components/Hint'
 import { IconButton } from '../shared-ui/icons'
+import { LinkFields, type Edit } from './Details'
 import { RowMenu } from './RowMenu'
 import { useUndoKeys } from './useUndoKeys'
 
@@ -215,6 +216,11 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
 
   useUndoKeys(step)
 
+  const edit: Edit = (label, ops) => {
+    change(label, () => ops)
+    return Promise.resolve(true)
+  }
+
   const view = workplanView(plan, today)
   const rows = only ? outlineRows(plan.tasks, new Set()).filter((r) => only.has(r.item.id)) : outlineRows(plan.tasks, closed)
   const chain = planChain(view)
@@ -306,7 +312,17 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     onRelease={() => setSaid('Tab now leaves the field.')}
                   />
                   <span className="outline__after">
-                    {before.length > 0 && <span className="outline__chip" title={`Depends on ${before.map((l) => plan.tasks.find((t) => t.id === l.from.id)?.title ?? '').join(', ')}`}>after {before.map((l) => view.numbers[l.from.id]).join(', ')}</span>}
+                    {before.length > 0 && (
+                      <RowMenu keepOpen lazy className="outline__links" label={`What ${name} depends on`} summary={<span className="outline__chip" title={`Depends on ${before.map((l) => plan.tasks.find((t) => t.id === l.from.id)?.title ?? '').join(', ')}`}>after {before.map((l) => view.numbers[l.from.id]).join(', ')}</span>}>
+                        <ul>
+                          {before.map((l) => (
+                            <li key={l.id}>
+                              <LinkFields link={l} other={`${view.numbers[l.from.id]} ${plan.tasks.find((t) => t.id === l.from.id)?.title.trim() || 'Untitled task'}`} edit={edit} onRemove={() => Array.from(list.current?.querySelectorAll<HTMLInputElement>('[data-title]') ?? []).find((el) => el.dataset.title === task.id)?.focus()} />
+                            </li>
+                          ))}
+                        </ul>
+                      </RowMenu>
+                    )}
                   </span>
                   <span className="outline__meta outline__duration">
                     {hasChildren ? (computed ? `${computed.duration}d` : '') : (
