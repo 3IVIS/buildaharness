@@ -65,7 +65,7 @@ const matches = (m: Message, q: string): boolean => {
  * The sample mailbox: the Inbox of the invented mailbox, and a chat box whose every answer says this is a sample. It uses the same page shell as Write
  * (a title bar with the app switcher, the sample notice) around the three-column mail layout. No model is ever called.
  */
-export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, spendNotice, spend, model }: { sample: SampleMailbox; onConnect: () => void; /** Switches this account's read switch on: offered where the AI is refused because it is off. */ onAllowRead?: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined; /** The meter of the AI calls this screen makes. */ spend?: SpendMeter; /** The model the chat uses, picked in its header. */ model?: { value: string; suggestions: string[]; onChange: (model: string) => void } }): React.JSX.Element {
+export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, spendNotice, spend, model, headerExtra }: { /** The host's own controls in the header, after the search. */ headerExtra?: React.ReactNode; sample: SampleMailbox; onConnect: () => void; /** Switches this account's read switch on: offered where the AI is refused because it is off. */ onAllowRead?: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined; /** The meter of the AI calls this screen makes. */ spend?: SpendMeter; /** The model the chat uses, picked in its header. */ model?: { value: string; suggestions: string[]; onChange: (model: string) => void } }): React.JSX.Element {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [period, setPeriod] = useState<TaskDays>(7)
@@ -495,10 +495,13 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       <EmailLayout
         {...(appSwitch ? { appSwitch } : {})}
         actions={
-          <label className="email-search">
-            <MailIcon name="search" size={16} />
-            <input ref={searchBox} type="search" aria-label="Search mail" placeholder="Search mail" value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
+          <>
+            <label className="email-search">
+              <MailIcon name="search" size={16} />
+              <input ref={searchBox} type="search" aria-label="Search mail" placeholder="Search mail" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            {headerExtra}
+          </>
         }
         readerOpen={!!open || !!writing}
         showMail={openId ?? query.trim()}
@@ -580,22 +583,28 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
         reader={
           open ? (
             <>
-              <ReasonStrip items={openTodo} threadId={open.threadId} />
-              {canRun && <SummaryLine at={`${open.threadId}:${openRow[0]?.id}`} kept={summaries.current} run={() => resultOf(app.start('oneLine', { threadId: open.threadId }))} />}
               <MailReader
                 key={open.id}
                 message={open}
+                note={<>
+                  <ReasonStrip items={openTodo} threadId={open.threadId} />
+                  {canRun && <SummaryLine at={`${open.threadId}:${openRow[0]?.id}`} kept={summaries.current} run={() => resultOf(app.start('oneLine', { threadId: open.threadId }))} />}
+                </>}
                 {...(spamOfOpen ? { spamReason: spamOfOpen.reason } : {})}
                 actions={(can.move || can.send || can.saveDraft) ? (
                   <div className="mail-actions" role="toolbar" aria-label="Message actions">
                     {(can.send || can.saveDraft) && (
                       <>
                         <button type="button" className="reply__primary" onClick={() => reply(open)}>Reply</button>
-                        {everyone(open) && <button type="button" className="email__iconbtn" aria-label="Reply all" title="Reply all" onClick={() => replyAll(open)}><MailIcon name="replyAll" /></button>}
-                        <button type="button" className="email__iconbtn" aria-label="Forward" title="Forward" onClick={() => forward(open)}><MailIcon name="forward" /></button>
+                        {!(phone && can.move) && everyone(open) && <button type="button" className="email__iconbtn" aria-label="Reply all" title="Reply all" onClick={() => replyAll(open)}><MailIcon name="replyAll" /></button>}
+                        {!(phone && can.move) && <button type="button" className="email__iconbtn" aria-label="Forward" title="Forward" onClick={() => forward(open)}><MailIcon name="forward" /></button>}
                       </>
                     )}
-                    <MailActionButtons can={can} folders={folders} {...(folder ? { here: folder } : {})} onDo={(verb) => void act(verb, openRow)} />
+                    <MailActionButtons
+                      can={can} folders={folders} {...(folder ? { here: folder } : {})} onDo={(verb) => void act(verb, openRow)}
+                      compact={phone}
+                      extra={phone && (can.send || can.saveDraft) ? [...(everyone(open) ? [{ label: 'Reply all', run: () => replyAll(open) }] : []), { label: 'Forward', run: () => forward(open) }] : []}
+                    />
                   </div>
                 ) : undefined}
               />

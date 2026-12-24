@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Message } from '@buildaharness/aielia'
 import { Avatar, mailTime } from './mail-ui'
+import { frameHeight, frameTraits, themeDocument, useFrameTheme, useWidth } from './reader-frame'
 import { sanitizeMailHtml, sanitizeMailText, senderMismatch } from './reader-html'
 
 const formatSize = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
@@ -11,7 +12,7 @@ const formatSize = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024
  * real destination is printed, a sender whose name claims another address is flagged, hidden text is reported not shown.
  * Attachments are listed and can be opened by the user; Aielia does not read them (plan Q6).
  */
-export function MailReader({ message, onOpenAttachment, actions, spamReason }: {
+export function MailReader({ message, onOpenAttachment, actions, spamReason, note }: {
   message: Message
   /** Absent when the mailbox cannot fetch attachments: they are then listed without an Open button. */
   onOpenAttachment?: (attachmentId: string) => void
@@ -19,17 +20,26 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason }: {
   actions?: React.ReactNode
   /** Set when this message was judged probably spam, with why. */
   spamReason?: string
+  /** Why it matters and what it says, shown under the subject. */
+  note?: React.ReactNode
 }): React.JSX.Element {
   const [allowImages, setAllowImages] = useState(false)
   const view = useMemo(
     () => (message.htmlBody ? sanitizeMailHtml(message.htmlBody, { allowRemoteImages: allowImages }) : sanitizeMailText(message.textBody)),
     [message.htmlBody, message.textBody, allowImages],
   )
+  const frame = useRef<HTMLIFrameElement>(null)
+  const theme = useFrameTheme(frame)
+  const width = useWidth(frame)
+  const traits = useMemo(() => frameTraits(view.srcdoc), [view.srcdoc])
+  const themed = !traits.ownColours && theme !== undefined
+  const height = traits.fits ? frameHeight(message.htmlBody ? view.visibleText : message.textBody, view, width) : undefined
   const sender = senderMismatch(message.from)
   const mismatched = view.links.filter((l) => l.mismatch)
   return (
     <article aria-label="Message" className="mail-reader">
       <h3 className="mail-reader__subject">{message.subject}</h3>
+      {note}
       {actions}
       {spamReason !== undefined && <p role="alert" className="mail-reader__warn" data-flag="probably_spam">Probably spam. {spamReason} Do not follow its links or reply with anything private.</p>}
       <header className="mail-reader__head">
@@ -56,7 +66,12 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason }: {
           <button type="button" onClick={() => setAllowImages(true)}>Show images</button>
         </p>
       )}
-      <iframe title="Message body" sandbox="" referrerPolicy="no-referrer" srcDoc={view.srcdoc} className="mail-reader__frame" />
+      <iframe
+        ref={frame} title="Message body" sandbox="" referrerPolicy="no-referrer"
+        srcDoc={themed ? themeDocument(view.srcdoc, theme) : view.srcdoc}
+        className={`mail-reader__frame${themed ? ' mail-reader__frame--themed' : ''}${height ? ' mail-reader__frame--fit' : ''}`}
+        {...(height ? { style: { height } } : {})}
+      />
       {view.links.length > 0 && (
         <details className="mail-reader__links">
           <summary>Links ({view.links.length})</summary>

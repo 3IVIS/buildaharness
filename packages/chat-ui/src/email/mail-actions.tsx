@@ -116,21 +116,25 @@ interface BarProps {
   /** The folder the messages are in now: moving there is not offered. */
   here?: Folder
   onDo: (verb: MailboxVerb) => void
+  /** A phone's row: archive and delete stay, everything else is in the one menu, with `extra` first. */
+  compact?: boolean
+  extra?: ReadonlyArray<{ label: string; run: () => void }>
 }
 
 /** Archive, delete and the rest, as icons: the same for the open message and for selected rows. Only what the account can do is offered. */
-export function MailActionButtons({ can, folders, here, onDo }: BarProps): React.JSX.Element | null {
+export function MailActionButtons({ can, folders, here, onDo, compact = false, extra = [] }: BarProps): React.JSX.Element | null {
   const has = (kind: Folder['kind']): boolean => here?.kind !== kind && folders.some((f) => f.kind === kind && (!here || f.accountId === here.accountId))
   if (!can.move) return null
   const targets = folders.filter((f) => f.id !== here?.id && (!here || f.accountId === here.accountId) && (f.kind === 'custom' || f.kind === 'inbox'))
   const button = (icon: 'archive' | 'trash' | 'unread', label: string, verb: MailboxVerb): React.JSX.Element => (
     <button type="button" className="email__iconbtn" aria-label={label} title={label} onClick={() => onDo(verb)}><MailIcon name={icon} /></button>
   )
+  const canSnooze = has('archive') && here?.kind !== 'trash' && here?.kind !== 'junk'
   return (
     <span className="mail-actions__icons">
       {has('archive') && button('archive', 'Archive', { type: 'archive' })}
       {can.trash && has('trash') && button('trash', 'Delete (moves to Trash)', { type: 'trash' })}
-      {has('archive') && here?.kind !== 'trash' && here?.kind !== 'junk' && (
+      {!compact && canSnooze && (
         <span className="mail-actions__more" title="Snooze">
           <MailIcon name="snooze" />
           <select aria-label="Snooze" value="" onChange={(e) => { if (e.target.value) onDo({ type: 'snooze', until: e.target.value }) }}>
@@ -139,23 +143,33 @@ export function MailActionButtons({ can, folders, here, onDo }: BarProps): React
           </select>
         </span>
       )}
-      {button('unread', 'Mark unread', { type: 'read', read: false })}
-      {(has('junk') || targets.length > 0) && (
+      {!compact && button('unread', 'Mark unread', { type: 'read', read: false })}
+      {(compact || has('junk') || targets.length > 0) && (
         <span className="mail-actions__more" title="More">
           <MailIcon name="more" />
           <select
             aria-label="More actions" value=""
             onChange={(e) => {
               const v = e.target.value
-              if (v === 'junk') onDo({ type: 'junk' })
+              if (v.startsWith('extra:')) extra[Number(v.slice(6))]?.run()
+              else if (v.startsWith('snooze:')) onDo({ type: 'snooze', until: v.slice(7) })
+              else if (v === 'unread') onDo({ type: 'read', read: false })
+              else if (v === 'junk') onDo({ type: 'junk' })
               else if (v === 'read') onDo({ type: 'read', read: true })
               else if (v) onDo({ type: 'move', folderId: v })
             }}
           >
             <option value="">More…</option>
+            {extra.map((x, i) => <option key={x.label} value={`extra:${i}`}>{x.label}</option>)}
+            {compact && <option value="unread">Mark unread</option>}
             <option value="read">Mark read</option>
             {has('junk') && <option value="junk">Move to Junk</option>}
             {targets.map((f) => <option key={f.id} value={f.id}>Move to {f.name}</option>)}
+            {compact && canSnooze && (
+              <optgroup label="Snooze until">
+                {snoozeChoices(new Date()).map((c) => <option key={c.label} value={`snooze:${c.until}`}>{c.label}</option>)}
+              </optgroup>
+            )}
           </select>
         </span>
       )}
