@@ -463,3 +463,10 @@
 .new-senders .email__iconbtn { min-width: 40px; min-height: 40px; }
 .new-senders .email__iconbtn.is-suggested { border: 1px solid var(--accent); color: var(--accent); }
 .new-senders__blocked button, .new-senders__last button { min-height: 40px; }
+
+/* The writing style, under the composer and in settings. */
+.voice-fold > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--muted); }
+.voice-settings { display: grid; gap: 8px; min-width: 0; }
+.voice-settings fieldset { display: grid; gap: 6px; min-width: 0; }
+.voice-settings label { display: grid; gap: 2px; }
+.voice-settings input, .voice-settings button { min-height: 40px; min-width: 0; }

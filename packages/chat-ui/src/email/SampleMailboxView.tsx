@@ -11,10 +11,12 @@ import { AielaChat, type AielaChatLine, type TaskMenu } from './AielaChat'
 import { TodoView } from './TodoView'
 import { ProbablySpam } from './ProbablySpam'
 import { NewSenders } from './NewSenders'
+import { VoiceSettings } from './VoiceSettings'
+import { localStorageSettings } from './email-settings-store'
 import { FilingReview } from './FilingReview'
 import { CatchUpResult, DraftResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
 import { FolderList, MailIcon } from './mail-ui'
-import { applyTodoCorrections, DEFAULT_FOLLOW_UP_DAYS, FOLLOW_UP_DAYS, forwardDraft, unansweredMail, withFollowUps, decideSender, forgetSender, readSenderDecisions, screenSenders, type ScreenedSender, type SenderDecision, type SenderKind, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type MailProposal, type StagedMessage } from '@buildaharness/runtime/mail'
+import { applyTodoCorrections, DEFAULT_FOLLOW_UP_DAYS, FOLLOW_UP_DAYS, forwardDraft, unansweredMail, withFollowUps, loadVoiceProfile, renderWholeVoiceForPrompt, decideSender, forgetSender, readSenderDecisions, screenSenders, type ScreenedSender, type SenderDecision, type SenderKind, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type MailProposal, type StagedMessage } from '@buildaharness/runtime/mail'
 import { layoutNow } from './email-layout'
 import { buildItems } from './message-list'
 import { MailActionButtons, useMailActions } from './mail-actions'
@@ -301,7 +303,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const put = (body: string): void => startMessage(key, m.accountId, { ...base, body }, m.id)
     if (!canRun || running) { put(FOLLOW_UP_PLAIN); return }
     void runWb('drafting a follow-up', async () => {
-      const r = await run('draft', { threadId: m.threadId, told: FOLLOW_UP_TOLD })
+      const r = await run('draft', { threadId: m.threadId, told: FOLLOW_UP_TOLD, ...(await voiceFor(sample.provider.account.id)) })
       if (r.ok) put(r.draft.body)
       else { say(`No draft: ${r.reason} A plain follow-up is in the reply instead.`); put(FOLLOW_UP_PLAIN) }
     })
@@ -320,6 +322,11 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     setDecisions((d) => forgetSender(d, decided.sender))
     if (decided.action) void mail.takeBack({ action: decided.action, threads: decided.threads })
     setDecided(undefined)
+  }
+  /** The person's writing style as it is kept now, for the drafting model. */
+  const voiceFor = async (account: string): Promise<{ voice?: string }> => {
+    const voice = renderWholeVoiceForPrompt(await loadVoiceProfile(localStorageSettings(), account))
+    return voice ? { voice } : {}
   }
   const writing = composer()
   const [phone, setPhone] = useState(() => layoutNow() === 'phone')
@@ -406,7 +413,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     else if (kind === 'draft' && open) {
       const target = open
       task('drafting a reply', `Draft a reply to “${target.subject}”`, async () => {
-        const r = await run('draft', { threadId: target.threadId })
+        const r = await run('draft', { threadId: target.threadId, ...(await voiceFor(sample.provider.account.id)) })
         say(r.ok ? r.draft.body : `No draft: ${r.reason}`, <DraftResult subject={target.subject} {...(r.ok ? { draft: r.draft } : { refused: r.reason })} />)
         // The draft opens under the message, where it can be changed and then reviewed.
         if (!r.ok) return
@@ -583,6 +590,12 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                 ) : undefined}
               />
               {writing}
+              {writing && (
+                <details className="voice-fold">
+                  <summary>Your writing style</summary>
+                  <VoiceSettings accountId={sample.provider.account.id} {...(canRun ? { onLearn: (profile) => run('learnVoice', { profile }) } : {})} />
+                </details>
+              )}
               {sent && <p role="status" className="mail-done__sent">{sent}</p>}
             </>
           ) : writing ?? <ReaderEmpty unread={unread} />

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { VoiceSettings } from './VoiceSettings'
 import { REVIEW_WINDOWS, reviewWindowLabel, type DisconnectResult, type MailPermissions, type MailPrivacy, type ReviewWindow } from '@buildaharness/aielia'
 
 export interface SettingsAccount { id: string; address: string; provider: string; privacy: MailPrivacy; /** How far back Aielia syncs and reviews; absent when the host does not offer the choice. */ reviewWindow?: ReviewWindow; /** A short line next to the window choice: that the mailbox is reloading, or that it is done. Cleared by the host. */ windowStatus?: string }
@@ -49,6 +50,10 @@ export function MailSettings(p: Props): React.JSX.Element {
           <label>Never read mail from (addresses, or @domain)
             <input aria-label={`Excluded senders for ${a.address}`} defaultValue={a.privacy.excludedSenders.join(', ')} onBlur={(e) => p.onPrivacy(a.id, { ...a.privacy, excludedSenders: list(e.target.value) })} />
           </label>
+          <details className="voice-fold">
+            <summary>Writing style</summary>
+            <VoiceSettings accountId={a.id} />
+          </details>
           {confirm === a.id ? (
             <span role="alertdialog" aria-label="Confirm disconnect">
               Remove the sign-in and every stored message of {a.address} from this device?
