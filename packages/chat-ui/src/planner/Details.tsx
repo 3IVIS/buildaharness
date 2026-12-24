@@ -42,10 +42,12 @@ interface BoxProps {
   onSave: (text: string) => void
   type?: 'text' | 'date' | 'number'
   lines?: number
+  /** A shorter label to show; the full one still names the field. */
+  shown?: string
 }
 
 /** A labelled field saved on leaving it (or Enter in a one-line one). It starts again from the stored value whenever that changes. */
-function Box({ value, label, onSave, type = 'text', lines }: BoxProps): React.JSX.Element {
+function Box({ value, label, onSave, type = 'text', lines, shown = label }: BoxProps): React.JSX.Element {
   const [tries, setTries] = useState(0)
   const leave = (el: HTMLInputElement | HTMLTextAreaElement): void => {
     if (el.value === value) return
@@ -56,7 +58,7 @@ function Box({ value, label, onSave, type = 'text', lines }: BoxProps): React.JS
   const common = { defaultValue: value, 'aria-label': label, onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => leave(e.currentTarget) }
   return (
     <label className="details__field">
-      <span>{label}</span>
+      <span>{shown}</span>
       {lines ? <textarea key={key} rows={lines} {...common} /> : <input key={key} type={type} {...common} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />}
     </label>
   )
@@ -126,13 +128,13 @@ export function TaskDetails({ plan, taskId, edit, onClose, onArticle, today = lo
 /** One dependency's lag, note, confirmation and removal. `other` names it in the labels. */
 export function LinkFields({ link: l, other, edit, onRemove }: { link: WorkplanLink; other: string; edit: Edit; /** Moves the keyboard somewhere that stays: the button pressed goes with the link. */ onRemove: () => void }): React.JSX.Element {
   return (
-    <>
+    <div className="link-fields">
       <span className="details__other">{other}</span>
-      <Box type="number" label={`Lag in working days, ${other}`} value={String(l.lag)} onSave={(v) => { if (v.trim() !== '') void edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) }} />
-      <Box label={`Why, ${other}`} value={l.reason ?? ''} onSave={(v) => void edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} />
-      {l.origin === 'proposed' && <button type="button" className="write__link" onClick={() => void edit('confirm dependency', [{ op: 'add_link', from: l.from.id, to: l.to.id }])}>Proposed by Aielia: confirm</button>}
-      <IconButton label={`Remove the link with ${other}`} icon="close" onClick={() => { onRemove(); void edit('remove dependency', [{ op: 'remove_link', id: l.id }]) }} />
-    </>
+      <Box type="number" shown="Lag (days)" label={`Lag in working days, ${other}`} value={String(l.lag)} onSave={(v) => { if (v.trim() !== '') void edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) }} />
+      <Box shown="Why" label={`Why, ${other}`} value={l.reason ?? ''} onSave={(v) => void edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} />
+      {l.origin === 'proposed' && <button type="button" className="write__link link-fields__confirm" onClick={() => void edit('confirm dependency', [{ op: 'add_link', from: l.from.id, to: l.to.id }])}>Proposed by Aielia: confirm</button>}
+      <IconButton label={`Remove the link with ${other}`} icon="close" className="link-fields__remove" onClick={() => { onRemove(); void edit('remove dependency', [{ op: 'remove_link', id: l.id }]) }} />
+    </div>
   )
 }
 

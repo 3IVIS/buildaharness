@@ -71,6 +71,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
 
   const [view, setView] = useState<'outline' | 'timeline' | 'graph'>('outline')
   const [filtering, setFiltering] = useState(NO_PLAN_FILTER)
+  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null)
   const [comparing, setComparing] = useState<{ plan: string; version: WorkplanSnapshot } | undefined>()
   // A task another app asks for. It is outside text, so it is added only when the person says so.
   const [offered, setOffered] = useState(() => incomingHandoff('new_task'))
@@ -190,9 +191,9 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   })
   const toolbar = (
     <div className="plan-toolbar" role="toolbar" aria-label="Plan with Aielia">
-      <button type="button" className="write__link" disabled={chat.busy || !plan} onClick={() => void plannerChat.review()}>Review the plan</button>
-      <button type="button" className="write__link" disabled={chat.busy || !selected} onClick={() => void plannerChat.breakDown(selected!)}>Break down the selected task</button>
-      <button type="button" className="write__link" disabled={chat.busy} onClick={() => { if (!chat.input.trim()) chat.onInput('Draft a plan for ') }}>Draft a plan</button>
+      <button type="button" className="plan-chip" disabled={chat.busy || !plan} onClick={() => void plannerChat.review()}>Review the plan</button>
+      <button type="button" className="plan-chip" disabled={chat.busy || !selected} onClick={() => void plannerChat.breakDown(selected!)}>Break down the selected task</button>
+      <button type="button" className="plan-chip" disabled={chat.busy} onClick={() => { if (!chat.input.trim()) chat.onInput('Draft a plan for ') }}>Draft a plan</button>
     </div>
   )
 
@@ -260,7 +261,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
         : tab === 'ready' ? (plan ? <TodayPanel plan={plan} onShow={showTask} edit={edit} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">No plan is open.</p>)
-        : tab === 'issues' ? (plan ? <><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">No plan is open.</p>)
+        : tab === 'issues' ? (plan ? <><h3>Issues</h3><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">No plan is open.</p>)
         : tab === 'history' ? (plan ? <HistoryPanel key={plan.id} plan={plan} plans={plans} run={run} comparing={against?.at} onCompare={(version) => { setComparing(version && { plan: plan.id, version }); if (version && view === 'graph') setView('outline'); if (version && phone) setGoTo({ tab: 'main' }) }} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} /> : <p className="write__muted">No plan is open.</p>)
         : (
           <>
@@ -272,7 +273,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     >
       <div className="plan-frame">
         <div className="plan-cols">
-      <div className="plan-main">
+      <div className={`plan-main${plan && view === 'graph' ? ' plan-main--graph' : ''}`}>
         {error && <p role="alert">{error}</p>}
         {offered && list && (
           <div className="plan-offer" role="region" aria-label="Task from another app">
@@ -291,23 +292,23 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         ) : (
           <>
             <h2 className="plan-title"><EditableText key={plan.id} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
-            <p className="write__muted plan-headline">{headline(plan)}</p>
+            <p className="write__muted plan-headline">
+              {headline(plan)}
+              {!proposal && overdue > 0 && <>{' '}<span className="plan-headline__move">· <button type="button" className="write__link plan-overdue" title="Move unfinished work to today" disabled={chat.busy} onClick={() => void plannerChat.moveToToday()}>Move to today</button></span></>}
+            </p>
             {plan.tasks.length === 0 && !proposal ? (
               <div className="plan-empty">
                 <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={addFirst}>or add the first task</button>} />
               </div>
             ) : (
               <>
-            {!proposal && overdue > 0 && (
-              <p className="plan-overdue">
-                {overdue === 1 ? '1 task should have finished by today.' : `${overdue} tasks should have finished by today.`}{' '}
-                <button type="button" className="write__link" disabled={chat.busy} onClick={() => void plannerChat.moveToToday()}>Move unfinished work to today</button>
-              </p>
-            )}
-            <div className="plan-switch" role="group" aria-label="View">
-              {(['outline', 'timeline', 'graph'] as const).map((v) => <button key={v} type="button" className="plan-switch__one" aria-pressed={view === v} onClick={() => { setReveal(undefined); setView(v) }}>{v === 'outline' ? 'Outline' : v === 'timeline' ? 'Timeline' : 'Graph'}</button>)}
+            <div className="plan-bar">
+              <div className="plan-switch" role="group" aria-label="View">
+                {(['outline', 'timeline', 'graph'] as const).map((v) => <button key={v} type="button" className="plan-switch__one" aria-pressed={view === v} onClick={() => { setReveal(undefined); setView(v) }}>{v === 'outline' ? 'Outline' : v === 'timeline' ? 'Timeline' : 'Graph'}</button>)}
+              </div>
+              {view !== 'graph' && <FilterBar plan={plan} filter={filtering} onFilter={setFiltering} />}
+              <div className="plan-bar__view" ref={setBarSlot} />
             </div>
-            {view !== 'graph' && <FilterBar plan={plan} filter={filtering} onFilter={setFiltering} />}
             {comparison && against && (
               <p className="plan-compare">
                 Compared with {nameOfVersion(against)}: {slip}{comparison.added ? ` · ${comparison.added} added` : ''}{comparison.removed ? ` · ${comparison.removed} removed` : ''}{' '}
@@ -316,11 +317,11 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             )}
             {proposal && <ProposalPanel proposal={proposal} busy={chat.busy} onAccept={(ops) => void plannerChat.accept(ops)} onReject={plannerChat.dismissProposal} />}
             {view === 'outline' ? (
-              <Outline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} marked={proposal && changedTasks(proposal)} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} only={only} compare={comparison} />
+              <Outline key={plan.id} barSlot={barSlot} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} marked={proposal && changedTasks(proposal)} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} only={only} compare={comparison} />
             ) : view === 'timeline' ? (
-              <Timeline key={plan.id} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} only={only} compare={comparison} />
+              <Timeline key={plan.id} barSlot={barSlot} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} only={only} compare={comparison} />
             ) : (
-              <Graph key={plan.id} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} readOnly={phone} plan={plan} plans={plans} settings={settings} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
+              <Graph key={plan.id} barSlot={barSlot} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} readOnly={phone} plan={plan} plans={plans} settings={settings} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} />
             )}
               </>
             )}

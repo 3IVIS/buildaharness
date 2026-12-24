@@ -24,7 +24,7 @@ describe('History', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Restore With soup' }))
     expect(await screen.findByRole('button', { name: 'Restore Before a restore' })).toBeTruthy()
     expect((await s.plans.load(made.id))!.tasks.map((t) => t.title)).toEqual(['Soup'])
-    expect(within(screen.getByRole('list', { name: 'Changes' })).getByText('restore a version')).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Changes' })).getByText(/^Restored a version on /)).toBeTruthy()
   })
 })
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Workplan, WorkplanSnapshot } from '@buildaharness/aielia'
 import { useDialogs } from '../shared-ui/dialogs'
 import { Icon, ICON_PATHS, IconButton } from '../shared-ui/icons'
+import { changeSentence } from './history-words'
 import type { PlanServices } from './plan-services'
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -60,7 +61,7 @@ export function HistoryPanel({ plan, plans, onPlan, run, comparing, onCompare }:
       {changes.length === 0 ? <p className="write__muted">Nothing has changed yet.</p> : (
         <ol className="write__rows" aria-label="Changes">
           {changes.map((c, i) => (
-            <li key={i}>{c.label}{c.undone && ' (undone)'} <span className="write__muted"><time dateTime={c.at}>{when(c.at)}</time></span></li>
+            <li key={i}><span>{changeSentence(c.label)} on <time dateTime={c.at}>{when(c.at)}</time>{c.undone && ', then undone'}.</span></li>
           ))}
         </ol>
       )}
