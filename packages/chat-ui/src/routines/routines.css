@@ -38,3 +38,6 @@
   .routine-steps .write__iconbtn, .routine-actions .outline__menu summary { min-width: 40px; min-height: 40px; box-sizing: border-box; }
   .plan-main summary { min-height: 40px; box-sizing: border-box; padding-block: 8px; }
 }
+/* the header's menu sits at the right edge, so that it opens into the page */
+.write--shell .write__actions { margin-left: auto; }
+.write__actions .outline__menu summary { min-width: 40px; min-height: 40px; display: flex; align-items: center; justify-content: center; }

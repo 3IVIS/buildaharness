@@ -252,6 +252,11 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       goTo={goTo}
       chat={phone ? undefined : { ...chat.column, toolbar: chat.toolbar }}
       appSwitch={appSwitch}
+      actions={desktop && loaded && (
+        <RowMenu label="Routines menu">
+          <button type="button" onClick={() => pause(!loaded.paused)}>{loaded.paused ? 'Resume routines' : 'Pause all routines'}</button>
+        </RowMenu>
+      )}
       store={window.localStorage}
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: LIST_ICON }}
@@ -263,7 +268,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
         ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
-        : <Settings services={services} desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} paused={!!loaded?.paused} onPause={pause} />}
+        : <Settings services={services} desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} />}
     >
       <div className="plan-main">
         <p className="write__muted" role="note">{desktop
@@ -424,7 +429,7 @@ function EmailMeSwitch({ services }: { services: RoutinesServices }): React.JSX.
   )
 }
 
-function Settings({ services, desktop, connection, onDeleteAll, paused, onPause }: { services: RoutinesServices; desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void; paused: boolean; onPause: (paused: boolean) => void }): React.JSX.Element {
+function Settings({ services, desktop, connection, onDeleteAll }: { services: RoutinesServices; desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void }): React.JSX.Element {
   const dialogs = useDialogs()
   async function remove(): Promise<void> {
     if (await dialogs.confirm('Delete every routine and run record kept here? This cannot be undone.', { yes: 'Delete' })) onDeleteAll()
@@ -440,7 +445,6 @@ function Settings({ services, desktop, connection, onDeleteAll, paused, onPause 
           : 'Your routines, run records and AI key are kept in this browser. Test and Run now send the text of model steps to your model provider. This page reads no other sites and sends no email.'}
           {' '}Chat sends your message and the open routine to your model provider; asking about a run also sends its recent runs, which can include page or mail text. Editing by hand sends nothing. <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a></p>
       </section>
-      {desktop && <p><button type="button" className="write__link" onClick={() => onPause(!paused)}>{paused ? 'Resume routines' : 'Pause all routines'}</button></p>}
       <button type="button" className="write__link" onClick={() => void remove()}>Delete all routines</button>
     </>
   )

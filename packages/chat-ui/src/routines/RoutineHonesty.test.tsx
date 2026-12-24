@@ -55,9 +55,12 @@ describe('spend and switched-off routines', () => {
     await state.set('runner:off:r1', 'switched off after 3 failed runs in a row')
     render(<RoutinesApp desktop services={services} />)
     expect((await screen.findByRole('alert')).textContent).toMatch(/switched off after 3 failed runs/)
-    fireEvent.click(button('Settings'))
+    // one click in the header's menu, with no panel open
+    fireEvent.click(screen.getByLabelText('Routines menu'))
     fireEvent.click(button('Pause all routines'))
     await screen.findByText(/All paused/)
     expect(await services.runner().paused()).toBe(true)
+    fireEvent.click(button('Resume routines'))
+    await waitFor(async () => expect(await services.runner().paused()).toBe(false))
   })
 })
