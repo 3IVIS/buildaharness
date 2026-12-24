@@ -456,7 +456,7 @@ describe('rail and panels', () => {
     putCursor('The p99 was')
     await dockTab(/Issues/)
     const pane = screen.getByRole('tabpanel', { name: 'Issues' })
-    expect(await within(pane).findByText(/Nothing needs your attention/)).toBeInTheDocument()
+    expect(await within(pane).findByText(/^Not checked yet/)).toBeInTheDocument()
     putCursor('So p99 stays')
     expect(await within(pane).findByRole('button', { name: /^Reviewer comments/ })).toBeInTheDocument()
   })
@@ -1032,8 +1032,16 @@ describe('issues in batches', () => {
     await waitFor(async () => expect((await s.service.get(id)).meta.comments[0].state).toBe('addressed'))
   })
 
-  it('shows nothing to do for a clean article', async () => {
+  it('does not call an article clean that was never checked', async () => {
     const s = await services({}, MD)
+    await open(s)
+    expect(within(panel('Issues')).getByText(/^Not checked yet/)).toBeInTheDocument()
+    expect(within(panel('Issues')).queryByText(/Nothing needs your attention/)).toBeNull()
+  })
+
+  it('shows nothing to do for a checked, clean article', async () => {
+    const s = await services({ claims: { claims: [] }, links: { links: [] } }, MD)
+    await s.service.analyze((await s.service.list())[0].id)
     await open(s)
     expect(within(panel('Issues')).getByText(/Nothing needs your attention/)).toBeInTheDocument()
     expect(within(panel('Issues')).queryByRole('button', { name: 'Resolve all' })).toBeNull()

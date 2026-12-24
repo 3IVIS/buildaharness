@@ -121,6 +121,23 @@ describe('Graph', () => {
     width.mockRestore()
   })
 
+  it('draws slimmer boxes in a pane too narrow for the plan, so it is not cut at a size that can be read', async () => {
+    // Narrower than the usual drawing at the smallest opening size, however wide that drawing is.
+    let usual = 0
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      const canvas = this.querySelector<HTMLElement>('.graph__canvas')
+      if (!this.classList.contains('graph__scroll') || !canvas) return 0
+      usual ||= parseFloat(canvas.style.width)
+      return Math.floor(usual * 0.65)
+    })
+    await setUp([{ op: 'add_link', from: 't2', to: 't3' }])
+    const canvas = document.querySelector<HTMLElement>('.graph__canvas')!
+    const scale = Number(/scale\(([\d.]+)\)/.exec(canvas.style.transform)![1])
+    expect(parseFloat(canvas.style.width)).toBeLessThan(usual)
+    expect(parseFloat(canvas.style.width) * scale).toBeLessThanOrEqual(usual * 0.65 + 1)
+    width.mockRestore()
+  })
+
   it('links two tasks by dragging, edits the arrow and removes it', async () => {
     const { links } = await setUp()
     dragOnto('1.1', '2')

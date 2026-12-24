@@ -813,7 +813,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     setRailOpen(true)
     setIssueFocus((f) => ({ categories, n: (f?.n ?? 0) + 1 }))
   }
+  const unchecked = !meta || !bundle?.markdown.trim() || meta.claimsCheckedText === textFingerprint(bundle.markdown) ? undefined : meta.claimsCheckedText === undefined ? 'never' : 'changed'
   const issuesNode = (m: typeof meta & object, scope?: string): React.JSX.Element => <IssuesPanel
+                unchecked={unchecked}
                 scope={scope}
                 focus={scope === undefined ? issueFocus : undefined}
                 estimate={(what) => estimateResolve(what, m, draft.length, { byType: services.spendByType(), records: jobRecords }, { backend: services.backend, model: chatModel })}

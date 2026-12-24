@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
-import { PlanHint } from './PlanHint'
+import { Hint } from '../components/Hint'
 import { IconButton } from '../shared-ui/icons'
 import { LinkFields, type Edit } from './Details'
 import { RowMenu } from './RowMenu'
@@ -245,7 +245,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
           <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
           <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
           <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
-          <PlanHint text={HELP} />
+          <Hint text={HELP} />
         </div>
       ))}
       {error && <p role="alert">{error}</p>}

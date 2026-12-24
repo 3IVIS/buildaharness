@@ -5,7 +5,7 @@ import { IconButton } from '../shared-ui/icons'
 import { useLayout } from '../shared-ui/useLayout'
 import { refusal, type Edit } from './Details'
 import { localDay, shortDay } from './Outline'
-import { PlanHint } from './PlanHint'
+import { Hint } from '../components/Hint'
 import { inBar } from './bar-slot'
 import { useClosed } from './useClosed'
 import { useUndoKeys } from './useUndoKeys'
@@ -286,7 +286,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
           </div>
           <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
           <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
-          <PlanHint text={`${cal ? 'Drag a bar to set "Not before", or its end to set the duration.' : 'Set a project start in Settings to see dates and move bars. Drag the end of a bar to set the duration.'} Drag the dot after a bar onto another bar to make that one wait for it. On a bar, ← and → move it and Shift with them changes the duration.`} />
+          <Hint text={`${cal ? 'Drag a bar to set "Not before", or its end to set the duration.' : 'Set a project start in Settings to see dates and move bars. Drag the end of a bar to set the duration.'} Drag the dot after a bar onto another bar to make that one wait for it. On a bar, ← and → move it and Shift with them changes the duration.`} />
         </div>
       ))}
       <p className="write__muted outline__said" role="status">{said}</p>

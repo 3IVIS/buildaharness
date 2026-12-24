@@ -214,7 +214,9 @@
 .graph__box--done { opacity: 0.6; }
 .graph__box--selected { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
 .graph__toggle, .graph__name { position: relative; z-index: 2; min-height: 0; font: inherit; font-size: var(--fs-sm); background: none; border: 0; color: inherit; padding: var(--sp-1); cursor: pointer; }
-.graph__name { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.2; text-align: left; touch-action: none; }
+.graph__name { flex: 1; min-width: 0; line-height: 1.2; text-align: left; touch-action: none; }
+/* The clamp is on the text, not the button: a button made taller for a finger would show part of a third line. */
+.graph__label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .graph__link ul { list-style: none; padding: 0; }
 .graph__link li { max-width: 30rem; }
 .outline__row--changed { border-style: dashed; border-color: var(--accent-solid); }
@@ -262,7 +264,7 @@
   .write__spend > summary { display: flex; align-items: center; justify-content: center; }
   .outline__row input { min-height: 40px; }
   .outline__name::after, .outline__row textarea.outline__title { min-height: 40px; padding-block: var(--sp-4) var(--sp-3); }
-  .outline__row input.outline__days { box-sizing: border-box; min-width: 40px; }
+  .outline__row input.outline__days { box-sizing: border-box; min-width: var(--control-h); min-height: var(--control-h); }
   .write--shell .write__link, .write--shell .plan-switch__one, .write--shell summary, .write--shell select, .write--shell input:not([type='checkbox']):not([type='radio']), .plan-main button:not(.timeline__item, .timeline__title, .outline__twist) { min-height: 40px; }
   .outline__menu summary { display: flex; align-items: center; justify-content: center; }
   .write--shell .write__link { display: inline-flex; align-items: center; }
