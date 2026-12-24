@@ -1,6 +1,7 @@
 import { plainModelFailure } from './mail-failure'
 import { buildMailModelInput } from './mail-input'
 import { screenActionsText, type MailboxAbilities } from './mail-change'
+import { MAIL_PROPOSAL_PROMPT, readMailProposal, type MailProposal } from './mail-chat-proposal'
 import { OrganiseSession, SnoozeStore, type OrganiseDeps, type OrganiseActionContext, type MailToolDefinition } from './mail-organise-tools'
 import { EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
 import type { MovePlan } from './mail-filing-review'
@@ -118,9 +119,11 @@ export interface MailChatContext {
   abilities?: MailboxAbilities
   /** Aborting it stops the question before its next model call. */
   signal?: AbortSignal
+  /** False for "Just answer": the chat then proposes no change. */
+  propose?: boolean
 }
 
-export interface AskResult { reply: string; steps: number; cited: Array<{ threadId: string; subject: string }> }
+export interface AskResult { reply: string; steps: number; cited: Array<{ threadId: string; subject: string }>; /** A change to show and apply, or nothing. It has not been run. */ proposal?: MailProposal }
 
 /** What a confirmed filing move did. */
 export interface FilingMoveReport {
@@ -483,11 +486,12 @@ export class MailWorkbench<D = unknown> {
   }
 
   /** Answer a question about the mailbox. The model picks read-only mail tools; they run through the same gate and wrapping as everywhere else. */
-  async ask(question: string, about: Pick<MailChatContext, 'open' | 'history' | 'abilities'> = {}): Promise<AskResult> {
+  async ask(question: string, about: Pick<MailChatContext, 'open' | 'history' | 'abilities' | 'propose'> = {}): Promise<AskResult> {
     this.label = 'chat'
+    const mayPropose = about.propose !== false && !!about.abilities?.move
     const tools = this.o.ports.readTools.definitions.map((t) => `- ${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.input_schema.properties)}`).join('\n')
     const prompt = `${MAIL_ASK_SYSTEM_PROMPT}${tools}\n\n` +
-      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>","used":["<threadId of each mail the answer rests on>"]} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}${about.abilities ? `\n\n${screenActionsText(about.abilities)}` : ''}`
+      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>","used":["<threadId of each mail the answer rests on>"]} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}${about.abilities ? `\n\n${screenActionsText(about.abilities, mayPropose)}` : ''}${mayPropose ? `\n\n${MAIL_PROPOSAL_PROMPT}` : ''}`
     const { open } = about
     const chips: MailChip[] = open ? [{ kind: 'message', messageId: open.messageId, threadId: open.threadId }] : []
     const earlier = chatHistoryMessages(about.history).map((m) => `${m.role === 'user' ? 'User' : 'You'}: ${m.content}`)
@@ -499,12 +503,15 @@ export class MailWorkbench<D = unknown> {
     const cited = new Map<string, string>()
     for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
       const text = await this.model(prompt, transcript.join('\n\n'))
-      let j: { tool?: unknown; args?: unknown; answer?: unknown; used?: unknown }
+      let j: { tool?: unknown; args?: unknown; answer?: unknown; used?: unknown; propose?: unknown }
       try { j = (parseModelJson(text) ?? {}) as typeof j } catch { j = { answer: text } }
       if (typeof j.answer === 'string') {
         // The model says which of the mail it looked up the answer rests on; a search returns many it did not use. Without that, all are listed.
         const used = Array.isArray(j.used) ? new Set(j.used.map(String)) : undefined
-        return { reply: hideIds(j.answer, this.all), steps: step, cited: [...cited].filter(([id]) => !used || used.has(id)).map(([threadId, subject]) => ({ threadId, subject })) }
+        const proposal = mayPropose ? readMailProposal(j.propose, { abilities: about.abilities!, folders: this.folders, messages: this.all, excludedFolders: this.account.excludedFolders, now: this.now() }) : undefined
+        // A proposal that came to nothing is said, so the answer does not leave the person waiting for a button.
+        const lost = mayPropose && j.propose && !proposal ? '\n\nThere is nothing here I can apply for that.' : ''
+        return { reply: hideIds(j.answer, this.all) + lost, steps: step, cited: [...cited].filter(([id]) => !used || used.has(id)).map(([threadId, subject]) => ({ threadId, subject })), ...(proposal ? { proposal } : {}) }
       }
       const name = String(j.tool ?? '')
       if (!this.o.ports.readTools.isTool(name)) { transcript.push(`There is no tool ${JSON.stringify(name)}.`); continue }

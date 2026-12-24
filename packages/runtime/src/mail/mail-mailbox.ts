@@ -15,6 +15,7 @@ import type { ModelFn } from './mail-workbench'
 import type { MailPrivacy } from './privacy'
 import { createMailboxActions, type MailboxActions } from './mail-change'
 import type { MailChatContext } from './mail-workbench'
+import type { MailProposal } from './mail-chat-proposal'
 
 /** What the chat says for an account whose read switch is off. */
 export const READ_OFF_REPLY = 'Aielia is not allowed to read this account’s mail yet, so nothing was sent to the AI. Turn on “Let Aielia read this mail” to ask about it.'
@@ -60,7 +61,7 @@ export interface AssembledMailbox<App> {
   /** What the person does from the screen: archive, trash, mark read, undo. */
   actions: MailboxActions
   /** A chat message, with what it is about (the open message, the earlier turns) and a signal that stops it. */
-  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string; cited?: MailCitation[] }>
+  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string; cited?: MailCitation[]; proposal?: MailProposal }>
 }
 
 export interface MailboxAssemblyPorts<L, E, WB extends { refresh(): Promise<unknown> }, App> {
@@ -70,7 +71,7 @@ export interface MailboxAssemblyPorts<L, E, WB extends { refresh(): Promise<unkn
   createWorkbench(a: { provider: EmailProvider; cache: EmailCache; model: ModelFn; llm: L; factsCheck?: () => boolean; window: ReviewWindow; onEvent?: (e: E) => void; now?: () => string }): WB
   createApp(a: { provider: EmailProvider; workbench?: WB }): App
   /** Asks the app's `ask` capability; the answer's reply and the subjects it cites. */
-  askApp(app: App, question: string, context?: MailChatContext): Promise<{ reply: string; cited: readonly MailCitation[] }>
+  askApp(app: App, question: string, context?: MailChatContext): Promise<{ reply: string; cited: readonly MailCitation[]; proposal?: MailProposal }>
   /** What the chat says when no model is connected. */
   notConnectedReply: string
 }
@@ -118,7 +119,7 @@ export async function assembleMailboxWith<L, E, WB extends { refresh(): Promise<
     ask: wb
       ? async (text: string, context?: MailChatContext) => {
           const a = await ports.askApp(app, text, context)
-          return { reply: a.reply, model: 'app', ...(a.cited.length ? { cited: [...a.cited] } : {}) }
+          return { reply: a.reply, model: 'app', ...(a.cited.length ? { cited: [...a.cited] } : {}), ...(a.proposal ? { proposal: a.proposal } : {}) }
         }
       : async () => ({ reply: options.readOff ? READ_OFF_REPLY : ports.notConnectedReply, model: 'local' }),
   }

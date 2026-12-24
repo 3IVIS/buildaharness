@@ -437,3 +437,11 @@
 .write.email-sample .email__allow ~ .write__sample-add { background: transparent; color: var(--accent); border-color: transparent; }
 
 @media (pointer: coarse) { .achat .write__stop, .achat .write__chathead input, .achat .write__chev, .achat .write__composebar select, .achat .write__send { min-height: 40px; } .achat .write__send, .achat .write__chev { min-width: 40px; } }
+
+/* A change the chat proposes: the list, Apply and Cancel, then Undo. */
+.achat__proposed { margin: 8px 0 0; }
+.achat__proposedhead { margin: 0 0 4px; font-weight: 650; }
+.achat__proposed .write__rows { max-height: 200px; overflow-y: auto; margin: 0 0 8px; }
+.write .achat__proposed .write__batch button { margin-right: 8px; }
+.write .achat__undo { padding: 2px 10px; }
+@media (pointer: coarse) { .write.email-sample .achat__proposed button, .write.email-sample .achat__undo { min-height: 44px; min-width: 44px; } }

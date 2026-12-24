@@ -151,7 +151,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       })
       .then((s) => { if (live && s) { opened.current = true; setMailbox(s) } }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
-  }, [config, settings, run])
+  }, [config, settings, run, switching])
 
   const openSetup = useCallback(async () => {
     setNotice(undefined)
