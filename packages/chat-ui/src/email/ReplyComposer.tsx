@@ -104,10 +104,9 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
     <section aria-label={draft.forwarding ? 'Forward' : fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`}>
       <header className="reply__head"><strong>{draft.forwarding ? 'Forward' : fresh ? 'New message' : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? 'Close message' : 'Close reply'} title="Close" onClick={onClose}>×</button>}</header>
       {fresh ? field('To', 'toText') : <p className="reply__to"><span>To</span> {draft.to.map((a) => a.address).join(', ')}</p>}
-      {field('Cc', 'cc')}
-      {field('Bcc', 'bcc')}
+      <div className="reply__copies">{field('Cc', 'cc')}{field('Bcc', 'bcc')}</div>
       {fresh && <label className="reply__field"><span>Subject</span> <input value={draft.subject} onChange={(e) => change({ ...draft, subject: e.target.value })} /></label>}
-      <textarea aria-label={fresh ? 'Message text' : 'Reply text'} value={draft.body} onChange={(e) => change({ ...draft, body: e.target.value, savedAs: undefined })} rows={fullScreen ? 16 : 8} />
+      <textarea aria-label={fresh ? 'Message text' : 'Reply text'} value={draft.body} onChange={(e) => change({ ...draft, body: e.target.value, savedAs: undefined })} rows={fullScreen ? 16 : 5} />
       {pending.length > 0 && (
         <ul aria-label="Suggestions" className="reply__suggestions">
           {pending.map((s) => (

@@ -19,7 +19,9 @@ describe('new senders', () => {
     fireEvent.click(block)
     await waitFor(async () => expect(await inFolder(sample, 'junk')).toContain(spam))
     expect(screen.getByRole('list', { name: 'Blocked senders', hidden: true }).textContent).toContain(spam)
-    fireEvent.click(await waitFor(() => { const b = document.querySelector<HTMLButtonElement>('.new-senders__last button'); expect(b).not.toBeNull(); return b! }))
+    // One way back, not one in the group and another under the list.
+    expect(screen.getAllByRole('button', { name: 'Undo', hidden: true })).toHaveLength(1)
+    fireEvent.click(await waitFor(() => { const b = document.querySelector<HTMLButtonElement>('.mail-done .phone-confirm button'); expect(b).not.toBeNull(); return b! }))
     await waitFor(async () => expect(await inFolder(sample, 'inbox')).toContain(spam))
   })
 })

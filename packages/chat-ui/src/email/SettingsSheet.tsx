@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 
-/** The settings, over the mailbox and just under its header, so the button that opened them stays where it can be pressed again. */
-export function SettingsSheet({ children }: { children: React.ReactNode }): React.JSX.Element {
+/**
+ * The settings, over the mailbox and just under its header, so the button that opened them stays where it can be pressed again. The close button
+ * and Escape close them, and the keyboard goes back to where it was.
+ */
+export function SettingsSheet({ children, onClose }: { children: React.ReactNode; onClose: () => void }): React.JSX.Element {
   const anchor = useRef<HTMLDivElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
+  const latest = useRef(onClose)
+  latest.current = onClose
   const [top, setTop] = useState(0)
   useEffect(() => {
     const place = (): void => {
@@ -13,5 +19,33 @@ export function SettingsSheet({ children }: { children: React.ReactNode }): Reac
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)
   }, [])
-  return <div className="email-settings-anchor" ref={anchor}><div className="email-settings-panel" style={{ top }}>{children}</div></div>
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null
+    const sheet = anchor.current
+    close.current?.focus()
+    const key = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      // Escape is the sheet's alone: the mail behind it stays open.
+      e.preventDefault()
+      e.stopPropagation()
+      latest.current()
+    }
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('keydown', key, true)
+      // Unless the person has since moved somewhere else on the page.
+      const at = document.activeElement
+      if (!at || at === document.body || sheet?.contains(at)) opener?.focus()
+    }
+  }, [])
+  return (
+    <div className="email-settings-anchor" ref={anchor}>
+      <div className="email-settings-panel write" role="dialog" aria-label="Email settings" style={{ top }}>
+        <div className="email-settings__bar">
+          <button ref={close} type="button" className="email__iconbtn email-settings__close" aria-label="Close settings" title="Close" onClick={onClose}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
 }

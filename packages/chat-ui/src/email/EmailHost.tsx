@@ -428,7 +428,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     <div className="write-host">
       {notice && <p role="status" className="write-host__notice">{notice}</p>}
       {showSettings && (
-        <SettingsSheet>
+        <SettingsSheet onClose={toggleSettings}>
           <MailSettings
             accounts={settingsAccounts} permissions={permissions} offerFactsCheck {...(meter.current ? { spentUsd: meter.current.spentUsd() } : {})}
             onPrivacy={(id, next) => void changePrivacy(id, next).catch(saveFailed)}
