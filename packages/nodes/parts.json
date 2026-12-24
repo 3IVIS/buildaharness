@@ -32623,6 +32623,142 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "whatever the server does with a call; the arguments leave this machine"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mcp_client",
+      "description": "A small client of an MCP server over Streamable HTTP: list its tools and call one. The server is not trusted: https (or http on this machine) only, no redirect followed, and replies bounded in size and time.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "listMcpTools",
+          "callMcpTool",
+          "mcpAddressProblem",
+          "MCP_PROTOCOL_VERSION"
+        ],
+        "types": [
+          "McpTool",
+          "McpServerAddress",
+          "McpOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "mcpAddressProblem",
+          "description": "Why an address may not be used, or nothing when it may.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "listMcpTools",
+          "description": "The tools a server offers: name, description, input schema and its own claim that the tool only reads.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "server"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "fetch, timeout and a stop signal.",
+              "required": true,
+              "type": "McpOptions"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        },
+        {
+          "export": "callMcpTool",
+          "description": "Call one tool and give back its text; other content is only named. A tool that reports failure throws.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": "object",
+                "properties": {}
+              },
+              "name": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "server",
+              "name",
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "fetch, timeout and a stop signal.",
+              "required": true,
+              "type": "McpOptions"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A bad address, an HTTP or protocol error, a reply too large or a tool that reports failure is thrown to the caller.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "No OAuth, stdio servers, resources, prompts or sampling. It does not ask anyone: approval before a call and marking the result as outside data are the caller's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "MCP client"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",

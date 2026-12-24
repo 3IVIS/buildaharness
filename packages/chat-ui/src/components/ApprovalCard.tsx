@@ -7,7 +7,7 @@ interface Props {
   /** A staged write_file/run_shell_command/send_email/batch-research action's kind — see ChatEntry's
    * 'approval' doc comment. Takes precedence over riskLevel for the header label, the same
    * label the CLI prints (approvalLabels in turn-presentation.ts). */
-  pendingActionKind?: 'write' | 'shell' | 'email' | 'batch' | 'revert'
+  pendingActionKind?: 'write' | 'shell' | 'email' | 'batch' | 'revert' | 'external'
   resolution?: 'approved' | 'denied'
   /** Read-only sample (the /chat first-load demo): render an explanatory line instead of
    * live Approve/Deny buttons — a visitor with no key configured can't actually resolve it. */

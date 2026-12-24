@@ -4,7 +4,7 @@ import { createKeyLock } from '@buildaharness/runtime'
  * Aielia's records that can hold a key in the browser: the chat page's settings and each screen's own connection. One passphrase covers all
  * of them on an origin (Email is served from its own, so it has its own lock). The lock itself is the shared `key-lock` part.
  */
-export const KEY_RECORDS = ['buildaharness.personal-assistant.config', 'aielia-write.connection', 'aielia-plan.connection', 'aielia-routines.connection', 'aielia-email.connection']
+export const KEY_RECORDS = ['buildaharness.personal-assistant.config', 'aielia-write.connection', 'aielia-plan.connection', 'aielia-routines.connection', 'aielia-email.connection', 'aielia.tool-servers']
 export const KEY_FIELDS = ['apiKey', 'authToken', 'braveApiKey', 'githubToken', 'searchKey', 'pagesToken', 'resendApiKey', 'smtpPass']
 export const KEY_LOCK_KEY = 'aielia.key-lock'
 export const MIN_PASSPHRASE = 8

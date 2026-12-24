@@ -1,5 +1,6 @@
 import { deriveConsequentialTools } from '@buildaharness/harness'
 import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
+import { callServer, externalApprovalReason, externalDefinition, offeredTools, stageExternalCall, type ExternalToolsContext, type OfferedTool } from './external-tools.js'
 import { containsActionRecord, stripActionRecord } from './action-record.js'
 import {
   type ToolExecutorContext,
@@ -75,7 +76,7 @@ import { REVISION_NOTE_PREFIX, revisionContextMessage } from './reviewer-revisio
 
 export type ToolLoopResult =
   | { kind: 'final'; content: string; sources: AssistantSource[]; batchBudget?: BatchBudgetTrace }
-  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch'; resume?: StagedCallResume }
+  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch' | 'external'; resume?: StagedCallResume }
   | { kind: 'escalated'; reason: string }
 
 /**
@@ -452,6 +453,8 @@ export class AgentLoop {
     controlState?: TurnControlPlaneState['controlState'],
   ): ReturnType<typeof evaluateToolPolicy> {
     if (this.changesInAnswerOnly(toolName)) return { decision: 'DENY', reason: 'The person chose "Just answer", so nothing is changed now.' }
+    // A tool the person marked as only reading is judged as fetching a page is: outbound, reads only, and still refused when the turn denies actions.
+    if (this.external(toolName)?.tool.auto) toolName = 'fetch_url'
     return tracedToolPolicy<ReturnType<typeof evaluateToolPolicy>, TraceEvent>(
       evaluateToolPolicy as (i: { toolName: string; riskHint: string; controlState?: TurnControlPlaneState['controlState'] }) => ReturnType<typeof evaluateToolPolicy>,
       this.onTrace,
@@ -504,6 +507,7 @@ export class AgentLoop {
       [!!this.actionTools, ACTION_TOOLS],
       [true, this.reminderClock ? reminderToolsWithClock(this.reminderClock()) : REMINDER_TOOLS],
       [true, this.recallTools()],
+      [!!this.externalTools, offeredTools(this.externalTools).map(externalDefinition)],
     ])
     return tools.filter((t) => (!this.toolAllowList || this.toolAllowList.includes(t.name)) && !this.changesInAnswerOnly(t.name))
   }
@@ -765,6 +769,7 @@ export class AgentLoop {
       write: async (p) => `Proposes writing to "${p.path}":\n${formatWriteDiff(fileTools ? await readCurrentFileContent(fileTools.backend, fileTools.workspaceRoot, p.path as string) : undefined, p.content as string)}`,
       email: (p) => formatEmailApprovalReason(p as Parameters<typeof formatEmailApprovalReason>[0]),
       shell: (p) => shellApprovalReason(p.command as string, p.cwd as string),
+      external: (p) => externalApprovalReason(p as Parameters<typeof externalApprovalReason>[0]),
     }
     return stageProposedCalls<Paused>(response, {
       adoptedCallName: '__staged_action',
@@ -802,6 +807,13 @@ export class AgentLoop {
             return describeStagedResult('email', result, reasons)
           },
         },
+        // Every outside tool the person has not marked as only reading.
+        ...offeredTools(this.externalTools).filter((o) => !o.tool.auto).map((offered) => ({
+          name: offered.name, configured: true, missingConfig: 'externalTools',
+          preflight: async () => (this.changesInAnswerOnly(offered.name) ? 'The person chose "Just answer", so nothing is called now.' : undefined),
+          execute: (input: Record<string, unknown>) => stageExternalCall(this.externalTools as ExternalToolsContext, offered, input),
+          describe: (staged: unknown) => describeStagedResult('external', staged as Awaited<ReturnType<typeof stageExternalCall>>, reasons),
+        })),
       ],
     })
   }
@@ -950,7 +962,13 @@ export class AgentLoop {
   }
   /** Set by the assistant each turn: the person chose "Just answer", so no tool that changes anything is offered or run. */
   answerOnly = false
+  /** Set by the assistant: tools of outside servers the person added. */
+  externalTools?: ExternalToolsContext
+  private external(name: string): OfferedTool | undefined {
+    return name.startsWith('ext_') ? offeredTools(this.externalTools).find((o) => o.name === name) : undefined
+  }
   private changesInAnswerOnly(name: string): boolean {
+    if (this.external(name)?.tool.auto) return false
     return this.answerOnly && deriveConsequentialTools([name], TOOL_EFFECT_CLASS).has(name)
   }
   /** See PersonalAssistantOptions.toolAllowList. */
@@ -990,6 +1008,14 @@ export class AgentLoop {
   private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
     if (this.changesInAnswerOnly(name)) throw new Error(`Tool "${name}" is not available: the person chose "Just answer"`)
     if (this.toolAllowList && !this.toolAllowList.includes(name)) throw new Error(`Tool "${name}" is not available here`)
+    const external = this.external(name)
+    if (external) {
+      // Only a tool the person marked as only reading gets here; any other was staged for a yes before dispatch.
+      if (!external.tool.auto || !this.externalTools) throw new Error(`Tool "${name}" needs the person's approval`)
+      const text = await callServer(this.externalTools, external.server, external.tool.name, input)
+      const injection = await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), onUsage)
+      return wrapUntrusted(withInjectionWarning(text, injection))
+    }
     return this.toolRegistry.execute(name, input, { userMessage, onUsage })
   }
 

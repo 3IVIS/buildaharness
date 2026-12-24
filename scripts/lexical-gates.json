@@ -530,9 +530,31 @@
       "batch": null,
       "rationale": "URL syntax, not natural language",
       "class": "A"
+    },
+    {
+      "id": "picture-capable-model-id",
+      "file": "packages/aielia/src/attached-images.ts",
+      "line": 10,
+      "decides": "whether a model id names a family that reads pictures",
+      "inputs": "model id from the settings",
+      "batch": null,
+      "rationale": "provider model identifiers, not language",
+      "class": "A"
+    },
+    {
+      "id": "attached-picture-line",
+      "file": "packages/aielia/src/attachments.ts",
+      "line": 20,
+      "decides": "reads the picture line the app itself wrote at the end of a message",
+      "inputs": "stored message text",
+      "batch": null,
+      "rationale": "a format the app writes",
+      "class": "A"
     }
   ],
   "scanBaseline": {
+    "packages/aielia/src/attached-images.ts": 1,
+    "packages/aielia/src/attachments.ts": 1,
     "packages/aielia/src/activity-log.ts": 1,
     "packages/runtime/src/parts/tool-loop.ts": 1,
     "packages/aielia/src/assistant-session.ts": 1,

@@ -71,6 +71,7 @@ import { joinContextSources, type TurnContextSource,
   TRANSCRIPT_PREFIX,
 } from '@buildaharness/runtime'
 import { quotableRequest } from './attachments.js'
+import type { ExternalToolsContext } from './external-tools.js'
 import { exchangeVersionsKey, exchangeVersionPosition, switchExchangeVersion, versionsAfterReplacing } from './exchange-versions.js'
 import { gateLlmClient } from './turn-abort.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
@@ -392,6 +393,8 @@ export interface PersonalAssistantOptions {
    * `fileTools`/`webTools`/`shellTools`. Absent by default — no `send_email` tool exists unless set.
    */
   actionTools?: ActionToolsContext
+  /** Tools of outside (MCP) servers the person added — see external-tools.ts. Absent by default: nothing outside is offered. */
+  externalTools?: ExternalToolsContext
   /** When set, the only tools (by name) the model is offered and may run, whatever contexts are configured. Unset: no restriction. */
   toolAllowList?: readonly string[]
   /** Stores reminders detected from "remind me"/"set a reminder"-shaped requests — defaults to an in-process store. See ReminderStore's `dueAt` doc: v1 stores raw text only, no time parsing, so `listDue()` won't return these yet. */
@@ -650,7 +653,7 @@ export class PersonalAssistant {
     this.dangerouslySkipPermissions = options.dangerouslySkipPermissions ?? false
     this.turnContext = joinContextSources([options.writerChat && writerContextSource(options.writerChat), options.appContext])
     const spendCap = options.spendCap
-    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools || options.offerReminderTools)
+    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools || options.externalTools || options.offerReminderTools)
     this.oneLoopMode = options.oneLoopMode ?? DEFAULT_ONE_LOOP_MODE
     this.batchListReader = options.batchListReader
     this.askMode = options.askMode ?? DEFAULT_ASK_MODE
@@ -684,6 +687,7 @@ export class PersonalAssistant {
       this.onDebugLog,
     )
     this.agentLoop.reminderClock = options.reminderClock
+    this.agentLoop.externalTools = options.externalTools
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
     this.agentLoop.toolAllowList = options.toolAllowList
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)

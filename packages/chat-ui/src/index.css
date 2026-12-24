@@ -1860,3 +1860,15 @@ body {
 @media (pointer: coarse) {
   #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: 40px; min-width: 40px; }
 }
+
+.tool-servers__head { display: flex; align-items: center; gap: 6px; }
+.tool-servers__head span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-servers ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.tool-servers li { padding: 6px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.tool-servers li label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.tool-servers__add { display: flex; flex-direction: column; gap: 8px; }
+.tool-servers__add label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.tool-servers__add input { font: inherit; width: 100%; box-sizing: border-box; }
+@media (pointer: coarse) {
+  #root .tool-servers button, #root .tool-servers summary, #root .tool-servers__add input, #root .tool-servers li label { min-height: 40px; min-width: 40px; }
+}

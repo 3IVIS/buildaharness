@@ -10,6 +10,8 @@ import { ModelPicker } from './shared-ui/ModelPicker'
 import { EditableText } from './shared-ui/EditableText'
 import { Icon, ICON_PATHS } from './shared-ui/icons'
 import { ChatList } from './components/ChatList'
+import { ToolServers } from './components/ToolServers'
+import { loadToolServers, saveToolServers, TOOL_SERVERS_KEY } from './tool-servers'
 import { ProjectEditor, ProjectPicker } from './components/Projects'
 import { createProjectStore, fileChat, projectContext, projectOf, removeProject, saveProject, NO_PROJECTS, type Project, type Projects, type ProjectStore } from './projects'
 import { AttachmentChips } from './components/Attachments'
@@ -81,6 +83,9 @@ import {
   modelAcceptsImages,
   PictureStore,
   withAttachedImages,
+  memoryFsBackend,
+  type ExternalServer,
+  type ExternalToolsContext,
 } from '@buildaharness/aielia'
 import {
   FileSystemAdapter,
@@ -300,6 +305,22 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
 let reminders: InMemoryReminderStore | undefined
 const keepReminderStore = (store: InMemoryReminderStore): InMemoryReminderStore => (reminders = store)
 
+/**
+ * The tool servers the person added, as the assistant takes them; undefined with none, so nothing changes for anyone who added none. A call
+ * waiting for its yes is kept where the other staged actions of this build are. The Claude command line takes no outside tools.
+ */
+function externalTools(config: AssistantConfig, where: Pick<ExternalToolsContext, 'backend' | 'workspaceRoot' | 'fetch'>): ExternalToolsContext | undefined {
+  const servers = config.llmBackend === 'claude-cli' ? [] : loadToolServers()
+  return servers.length > 0 ? { servers, ...where } : undefined
+}
+
+/** How a tool server is reached: on desktop from Rust (the webview may not), following no redirect. */
+async function toolServerFetch(): Promise<typeof fetch | undefined> {
+  if (!isTauri()) return undefined
+  const viaHost = createTauriFetch()
+  return (input, init) => viaHost(input, { ...init, maxRedirections: 0 } as RequestInit)
+}
+
 /** The projects of the chats, and the one the chat on screen is in: what its turns are told about. */
 let projectStore: ProjectStore | undefined
 let openProject: Project | undefined
@@ -340,9 +361,10 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   const modelFetch = createTauriFetch({ modelEndpoint: true })
 
   projectStore = createProjectStore(new FileSystemAdapter({ backend, baseDir, namespace: 'projects' }))
+  const external = externalTools(config, { backend: workspaceBackend, workspaceRoot, fetch: await toolServerFetch() })
 
   return PersonalAssistant.create(
-    { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, ...buildAssistantOptions(config, {
+    { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, externalTools: external, ...buildAssistantOptions(config, {
       llmClient: sendingPictures(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new PictureStore(new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' }))),
       workspaceRoot,
       features: DESKTOP_FEATURES,
@@ -367,8 +389,12 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
   // plain-browser E2E turn. `getAssistantTestHooks()` is null in any production build.
   const testFsBackend = getAssistantTestHooks()?.makeFsBackend
   projectStore = createProjectStore(new IndexedDBAdapter({ namespace: 'personal-assistant-projects' }))
+  const testBackend = testFsBackend?.()
   return PersonalAssistant.create({
     appContext: openProjectContext,
+    externalTools: externalTools(config, testBackend
+      ? { backend: testBackend, workspaceRoot: '/workspace' }
+      : { backend: memoryFsBackend(new IndexedDBAdapter({ namespace: 'personal-assistant-external' })), workspaceRoot: '/tool-calls' }),
     // With web search off there is no other tool here, and reminders must still be settable.
     offerReminderTools: true,
     spendScope: spendScope(),
@@ -379,7 +405,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
       // Kept in this browser, so a reminder is still there after a reload.
       reminderStore: keepReminderStore(new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' }))),
       // No fileTools/shellTools in a plain browser build (no filesystem/process access at all); the test hook injects an in-memory backend.
-      fileTools: testFsBackend ? { backend: testFsBackend(), workspaceRoot: '/workspace' } : undefined,
+      fileTools: testBackend ? { backend: testBackend, workspaceRoot: '/workspace' } : undefined,
       webTools: config.enableWeb ? await createWebTools(config, false) : undefined,
       onDebugLog: debugLog,
     }),
@@ -448,6 +474,7 @@ function ChatApp(): React.JSX.Element {
   const [goTo, setGoTo] = useState<{ tab: string } | undefined>(undefined)
   const [searching, setSearching] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [toolServers, setToolServers] = useState<ExternalServer[]>(() => loadToolServers())
   const [projects, setProjects] = useState<Projects>(NO_PROJECTS)
   // Which project's chats are listed ('' for all), and the one being made or changed.
   const [shownProject, setShownProject] = useState('')
@@ -716,7 +743,7 @@ function ChatApp(): React.JSX.Element {
     deleteAllDataFlow({
       ...session,
       confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
-      deleteData: () => deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] }),
+      deleteData: () => deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY, TOOL_SERVERS_KEY] }),
       reload: () => window.location.reload(),
     })
 
@@ -877,6 +904,14 @@ function ChatApp(): React.JSX.Element {
       },
       patch,
     )
+
+  /** Keeps the tool servers and builds the assistant again with them. Settings stays open; the section is off while a turn runs. */
+  const handleToolServers = (next: ExternalServer[]): void => {
+    saveToolServers(next)
+    setToolServers(next)
+    if (configProblemRef.current) return
+    void buildAssistant(config, applyDesktopHost).then((assistant) => { assistantRef.current = assistant }, (error) => console.error('[could not apply the tool servers]', error))
+  }
 
   /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
   const applyDesktopHost = (host: DesktopHost): void =>
@@ -1075,7 +1110,7 @@ function ChatApp(): React.JSX.Element {
         accepted: modelAcceptsImages(config.llmBackend, config.model),
         already: pictures.length,
         keep: async (file: File): Promise<string> => {
-          if (!pictureStore) throw new Error('the assistant is still starting')
+          if (!pictureStore) throw new Error('Aielia is still starting')
           return pictureStore.add(session, await readPicture(file))
         },
       }
@@ -1282,6 +1317,7 @@ function ChatApp(): React.JSX.Element {
     if (tab === 'goals') return <GoalsPanel state={goalGraphState} onCancel={showMain} />
     if (tab === 'settings') {
       return (
+        <>
         <SettingsScreen
           config={config}
           overriddenKeys={overriddenKeys}
@@ -1306,6 +1342,8 @@ function ChatApp(): React.JSX.Element {
           onExport={() => void handleExportTranscript()}
           canExport={entries.length > 0}
         />
+        <ToolServers servers={toolServers} available={config.llmBackend !== 'claude-cli'} busy={busy} fetchImpl={toolServerFetch} onChange={handleToolServers} />
+        </>
       )
     }
     if (searching) return <SearchPanel search={handleSearchTranscript} onCancel={() => setSearching(false)} onOpen={(id) => { setSearching(false); void handleOpenConversation(id) }} />
