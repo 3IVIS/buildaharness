@@ -16,7 +16,7 @@ import { ProjectEditor, ProjectPicker } from './components/Projects'
 import { createProjectStore, fileChat, projectContext, projectOf, removeProject, saveProject, NO_PROJECTS, type Project, type Projects, type ProjectStore } from './projects'
 import { AttachmentChips } from './components/Attachments'
 import { useReminders, type MakeRoutine } from './components/Reminders'
-import { makeReminderRoutine } from './reminder-routine'
+import { hasReminderRoutine, makeReminderRoutine } from './reminder-routine'
 import { attachFiles } from './attach-files'
 import { readPicture } from './read-picture'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
@@ -84,6 +84,7 @@ import {
   PictureStore,
   withAttachedImages,
   memoryFsBackend,
+  shownExternal,
   type ExternalServer,
   type ExternalToolsContext,
 } from '@buildaharness/aielia'
@@ -311,7 +312,8 @@ const keepReminderStore = (store: InMemoryReminderStore): InMemoryReminderStore 
  */
 function externalTools(config: AssistantConfig, where: Pick<ExternalToolsContext, 'backend' | 'workspaceRoot' | 'fetch'>): ExternalToolsContext | undefined {
   const servers = config.llmBackend === 'claude-cli' ? [] : loadToolServers()
-  return servers.length > 0 ? { servers, ...where } : undefined
+  // Given even with no server left, so a call still waiting for a yes can be answered (and is not made).
+  return { servers, ...where }
 }
 
 /** How a tool server is reached: on desktop from Rust (the webview may not), following no redirect. */
@@ -410,6 +412,11 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
       onDebugLog: debugLog,
     }),
   })
+}
+
+/** A kept message as the screen shows it: an outside tool's answer as a code block. */
+function storedEntry(kind: 'user' | 'assistant', content: string): ChatEntry {
+  return kind === 'assistant' ? { id: newId(), kind, content: shownExternal(content), restored: true } : { id: newId(), kind, content }
 }
 
 /** The CLI refuses to start on a spend limit that is not a positive number (it would never be reached); the apps do the same. Returns the message, or undefined when the limits are usable. */
@@ -669,7 +676,7 @@ function ChatApp(): React.JSX.Element {
   const openRoutines = appSwitchHandler('chat', { desktop: (target) => setView(target) })
   const routinesReachable = isTauri() || webSwitchUrl('routines') !== undefined
   const makeRoutine: MakeRoutine = async (reminder, repeat) => ({ ...(await makeReminderRoutine(config, reminder, repeat)), open: () => openRoutines?.('routines') })
-  const reminderBar = useReminders(() => reminders, routinesReachable ? makeRoutine : undefined)
+  const reminderBar = useReminders(() => reminders, routinesReachable ? makeRoutine : undefined, hasReminderRoutine)
 
   /** The list of chats and the running total, read again. Neither is worth failing a turn or a screen over. */
   async function refreshSidebar(): Promise<void> {
@@ -776,7 +783,7 @@ function ChatApp(): React.JSX.Element {
     const transcript = await assistant.getTranscript(id)
     // The person may have moved on while it was read.
     if (sessionIdRef.current !== id) return
-    const stored = restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content }))
+    const stored = restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry)
     setEntries((prev) => (prev.length > 0 ? prev : stored))
     setPlanState(await assistant.getPlanState(id))
     if (planGraphModeEnabled) void refreshPlanGraph()
@@ -869,7 +876,7 @@ function ChatApp(): React.JSX.Element {
         void (async () => { await finishDeletes(assistant, JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]); await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
         return assistant.getTranscript(sessionIdRef.current)
       },
-      restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content })),
+      restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry),
       showStored: (stored) => {
         setShowDemo(false)
         setEntries((prev) => (prev.length > 0 ? prev : stored))
@@ -1055,12 +1062,16 @@ function ChatApp(): React.JSX.Element {
     return user?.kind === 'user' && at < entries.length - 1 ? { at, message: user.content } : undefined
   }
 
+  const seenReplies = useRef(new Map<string, ChatEntry>())
+
   /** Takes the latest exchange back (the conversation only, never a file or command already carried out) and sends `message` in its place. */
   async function replaceLatestExchange(message: string): Promise<void> {
     const assistant = assistantRef.current
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
     // The replaced exchange's reminders go with it: the new message or reply sets its own.
+    // The reply that goes keeps its record of the run, for when its version is shown again.
+    for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
     const replaced = await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: true })
     if (!replaced.undone) return
     // Asking again for the same message sets the same reminder again, so only a changed message is worth a word.
@@ -1081,7 +1092,9 @@ function ChatApp(): React.JSX.Element {
     if (!assistant || !latest || busy) return
     const messages = await assistant.showExchangeVersion(sessionIdRef.current, index)
     if (!messages) return
-    const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content }))
+    for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
+    // A version seen in this visit comes back as it was, with its record of the run.
+    const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], storedEntry).map((e) => (e.kind === 'assistant' ? (seenReplies.current.get(e.content) ?? e) : e))
     setEntries((prev) => [...prev.slice(0, latest.at), ...shown])
   }
 
@@ -1463,7 +1476,7 @@ function ChatApp(): React.JSX.Element {
                   content={entry.content}
                   riskLevel={entry.riskLevel}
                   proposerKind={entry.proposerKind}
-                  onRegenerate={latest && entryIndex === entries.length - 1 ? () => void replaceLatestExchange(latest.message) : undefined}
+                  onRegenerate={latest && entryIndex > latest.at && entries.slice(entryIndex + 1).every((e) => e.kind === 'explain') ? () => void replaceLatestExchange(latest.message) : undefined}
                   onWhy={() => explainReply('/why', entryIndex)}
                   onSources={entry.sources?.length ? () => explainReply('/sources', entryIndex) : undefined}
                   version={latest && entryIndex > latest.at && !entries.slice(entryIndex + 1).some((e) => e.kind === 'assistant') && version ? { ...version, onShow: (i) => void showVersion(i) } : undefined}

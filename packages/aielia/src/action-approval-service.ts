@@ -6,7 +6,7 @@ import {
   type FileToolsContext,
 } from './file-tools.js'
 import type { ShellToolsContext } from './shell-tools.js'
-import { callApproved, fenced, offeredTools } from './external-tools.js'
+import { callApproved, externalSaid, fenced, stillSetUp, offeredTools } from './external-tools.js'
 import { wrapUntrusted } from '@buildaharness/runtime'
 import { commandLooksLikeNetworkRequest } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
@@ -94,13 +94,32 @@ export class ActionApprovalService {
     return this.ledger.exclusive(pendingActionId, () => this.resolvePendingActionOnce(sessionId, transcriptKey, pendingActionId, approved, userMessage, resume))
   }
 
-  private resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
+  /** An approved outside call whose server was removed (or no longer offers the tool): discarded and said plainly, not an error to retry. */
+  private async resolveRemovedServerCall(sessionId: string, transcriptKey: string, pendingActionId: string): Promise<AssistantTurnResult | undefined> {
+    const ports = this.resolutionPorts({}, transcriptKey)
+    const workspace = ports.workspace()
+    if (!workspace) return undefined
+    const record = await loadPendingAction(workspace.backend, workspace.root, pendingActionId).catch(() => undefined)
+    if (record?.kind !== 'external' || stillSetUp(this.agentLoop.externalTools, record.url, record.tool)) return undefined
+    await ports.takeLoop(pendingActionId)
+    await ports.discard(workspace, pendingActionId)
+    const reply = `The tool server "${record.server}" is no longer set up, so "${record.tool}" was not called.`
+    ports.log('tool_call', sessionId, `external(${pendingActionId}) → ${reply}`)
+    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: reply })
+    return { status: 'ok', reply }
+  }
+
+  private async resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
+    const removed = approved ? await this.resolveRemovedServerCall(sessionId, transcriptKey, pendingActionId) : undefined
+    if (removed) return removed
     return resolvePendingActionOnce(this.resolutionPorts(resume, transcriptKey), { sessionId, transcriptKey, pendingActionId, approved, userMessage })
   }
 
   /** The ports of the shared resolution sequencer (parts.pending_resolution): where staged records live, how they are applied and worded, and the shapes of the results. */
   private resolutionPorts(resume: ResumeOptions, transcriptKey: string): PendingResolutionPorts<{ backend: FsBackend; root: string }, NonNullable<Awaited<ReturnType<typeof loadPendingAction>>>, Awaited<ReturnType<typeof applyPendingAction>>, ToolLoopPendingState, BatchPendingState, AssistantTurnResult> {
     type Applied = Awaited<ReturnType<typeof applyPendingAction>>
+    // An outside tool's answer of this resolution: a resumed loop's reply is led by it, so the person sees what the server said.
+    let external: { reply: string; marked: string } | undefined
     return {
       batchState: async (id) => (await this.memory.get(`batch-pending:${id}`)) as BatchPendingState | undefined,
       resolveBatch: (id, approved, state) => this.resolvePendingBatchConfirmation(transcriptKey, id, approved, state),
@@ -159,10 +178,11 @@ export class ActionApprovalService {
       receipt: (applied) => appliedActionReply(applied as Parameters<typeof appliedActionReply>[0]),
       explainShell: async (applied, ctx) => {
         if (applied.kind !== 'external') return this.explainShellOutput(applied as Extract<Applied, { kind: 'shell' }>, ctx)
-        const said = `Called "${applied.tool}" on ${applied.server}. It answered:`
+        const said = externalSaid(applied.tool, applied.server)
         // The person reads the result as it came; the model, now and in later turns, gets it marked as outside data.
         const marked = `${said}\n${wrapUntrusted(applied.output)}`
-        return { reply: `${said}\n\n${fenced(applied.output || '(nothing)')}`, transcriptContent: marked, rawResult: applied.output, toModel: marked }
+        external = { reply: `${said}\n\n${fenced(applied.output || '(nothing)')}`, marked }
+        return { reply: external.reply, transcriptContent: marked, rawResult: applied.output, toModel: marked }
       },
       describe: (applied) => appliedToolCallLabel(applied),
       record: (applied) => {
@@ -173,13 +193,20 @@ export class ActionApprovalService {
       },
       continueLoop: async (loop, toolResult, actionsSoFar, usage) => {
         const loopResult = await this.agentLoop.resumeToolLoop(loop, toolResult, resume.onToken, resume.onToolStep, usage, actionsSoFar)
-        if (loopResult.kind === 'final') return { kind: 'final', content: loopResult.content, build: (u) => ({ status: 'ok', reply: loopResult.content, usage: u, sources: loopResult.sources.length > 0 ? loopResult.sources : undefined }) }
+        if (loopResult.kind === 'final') {
+          const reply = external ? `${external.reply}\n\n${loopResult.content}` : loopResult.content
+          const kept = external ? `${external.marked}\n\n${loopResult.content}` : loopResult.content
+          return { kind: 'final', content: kept, build: (u) => ({ status: 'ok', reply, usage: u, sources: loopResult.sources.length > 0 ? loopResult.sources : undefined }) }
+        }
         return {
           kind: 'pause',
-          build: () => {
+          build: async () => {
+            // The next step waits for a yes: the first answer goes with what is asked, and into the conversation.
+            if (external) await this.session.appendTranscriptMessage(loop.sessionId, transcriptKey, { role: 'assistant', content: external.marked })
+            const earlier = external ? `${external.reply}\n\n` : ''
             if (resume.handleLoopPause) return resume.handleLoopPause(loopResult)
             return loopResult.kind === 'needs_approval'
-              ? { status: 'needs_approval', reply: null, reason: loopResult.reason, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
+              ? { status: 'needs_approval', reply: null, reason: `${earlier}${loopResult.reason}`, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
               : { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: 'HIGH' }
           },
         }

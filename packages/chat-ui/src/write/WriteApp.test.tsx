@@ -1757,3 +1757,16 @@ describe('an article asked for by a link', () => {
     expect(await s.service.list()).toEqual([])
   })
 })
+
+describe('the line under a refused call', () => {
+  it('does not say that no model call was made', async () => {
+    const s = await services({}, MD)
+    render(<WriteApp services={{ ...s, intent: async () => ({ intent: 'answer', scope: 'text', links: [] }) as never, chat: async () => ({ reply: 'I could not answer: HTTP 401.', model: 'm', failed: true }) }} />)
+    await waitForText()
+    await userEvent.type(screen.getByPlaceholderText(/Message Aielia/), 'hi there{Enter}')
+    const chat = document.querySelector('.write__chat') as HTMLElement
+    expect(await within(chat).findByText(/I could not answer: HTTP 401/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull())
+    expect(chat.textContent).not.toMatch(/no model call/)
+  })
+})

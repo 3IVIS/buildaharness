@@ -345,6 +345,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const callFailed = useRef(false)
   async function run(label: string, work: (step: Step) => Promise<void>, announce = true, doneNote = '', kind: WorkKind = 'other', saysDone = true): Promise<void> {
     callFailed.current = false
+    services.clearModelError?.()
     await runWriteJob<WorkKind, Step, ChatLine>({
       jobs, spend: services.spend, lastLineId: () => lineId,
       traceHolder: { get: () => jobTrace.current, set: (v) => { jobTrace.current = v } },
@@ -365,7 +366,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       end: () => setBusy(null),
       finishProgress: () => setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p)),
       clearProgress: (started) => setProgress((p) => (started === null ? null : p && p.startedAt === started ? null : p)),
-    }, label, work, { announce, doneNote, kind, saysDone, callFailed: () => callFailed.current })
+    }, label, work, { announce, doneNote, kind, saysDone, callFailed: () => callFailed.current || services.modelError?.() !== undefined })
   }
   /** Stop was pressed: the work ends at its next step boundary, and the chat turn itself is cancelled. */
   const stopWork = (): void => jobRef.current?.stop('hard')

@@ -152,7 +152,7 @@ export async function writeChatTurn<R extends { status: string; reply?: string |
   message: string,
   activeArticleId: string | undefined,
   live?: { onToken?: (token: string) => void; signal?: AbortSignal },
-): Promise<{ reply: string; model: string; stopped?: boolean }> {
+): Promise<{ reply: string; model: string; stopped?: boolean; /** A model call was made and failed. */ failed?: boolean }> {
   if (activeArticleId) await ports.setActive(activeArticleId)
   const used = ports.chatModel()
   ports.clearModelError()
@@ -163,10 +163,12 @@ export async function writeChatTurn<R extends { status: string; reply?: string |
     // The assistant throws when the model cannot be reached at all. The writer is told why; anything that is not a failed call stays an error.
     const modelError = ports.modelError()
     if (!modelError || live?.signal?.aborted) throw err
-    return { reply: unansweredReply({ modelError, hint: ports.hint, advised: ports.advised }), model: used }
+    return { reply: unansweredReply({ modelError, hint: ports.hint, advised: ports.advised }), model: used, failed: true }
   }
   if (result.status === 'cancelled') return { reply: 'Stopped.', model: used, stopped: true }
-  return { reply: result.reply ?? unansweredReply({ modelError: ports.modelError(), reason: result.reason, hint: ports.hint, advised: ports.advised }), model: used }
+  if (result.reply != null) return { reply: result.reply, model: used }
+  const modelError = ports.modelError()
+  return { reply: unansweredReply({ modelError, reason: result.reason, hint: ports.hint, advised: ports.advised }), model: used, ...(modelError ? { failed: true } : {}) }
 }
 
 /**

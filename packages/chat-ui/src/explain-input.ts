@@ -15,6 +15,7 @@ export function explainInputFromEntries(
   if (!last) return base
   switch (last.kind) {
     case 'assistant':
+      if (last.restored) return { ...base, noTraceReason: NO_TRACE.restored }
       return {
         trace: last.trace,
         harnessSkipped: last.harnessSkipped,

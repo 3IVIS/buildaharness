@@ -21,10 +21,14 @@ export type MakeRoutine = (reminder: ReminderRecord, repeat: ReminderRepeat) => 
  * The bar above the chat: reminders that are due (until marked done), and one just set, with Undo. `refresh` is called after a turn, which may
  * have set one.
  */
-export function useReminders(store: () => ReminderStore | undefined, makeRoutine?: MakeRoutine): { bar: React.JSX.Element | null; refresh: () => Promise<void> } {
+export function useReminders(store: () => ReminderStore | undefined, makeRoutine?: MakeRoutine, hasRoutine?: (reminderId: string) => Promise<boolean>): { bar: React.JSX.Element | null; refresh: () => Promise<void> } {
   const [due, setDue] = useState<ReminderRecord[]>([])
   const [added, setAdded] = useState<ReminderRecord[]>([])
   const [made, setMade] = useState<{ said: string; open?: () => void } | undefined>(undefined)
+  // Reminders already saved as a routine: "Repeat…" is not offered for them again.
+  const [repeated, setRepeated] = useState<ReadonlySet<string>>(new Set())
+  const hasRoutineRef = useRef(hasRoutine)
+  hasRoutineRef.current = hasRoutine
   const known = useRef<Set<string> | undefined>(undefined)
   const notified = useRef(new Set<string>())
   const storeRef = useRef(store)
@@ -35,6 +39,11 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
     if (!current) return
     try {
       const all = await current.list()
+      const check = hasRoutineRef.current
+      if (check) {
+        const made = await Promise.all(all.filter((r) => !r.done).map(async (r) => ((await check(r.id).catch(() => false)) ? r.id : undefined)))
+        setRepeated(new Set(made.filter((id): id is string => id !== undefined)))
+      }
       const fresh = known.current ? all.filter((r) => !known.current!.has(r.id) && r.dueAt && !r.done) : []
       known.current = new Set(all.map((r) => r.id))
       // One that is gone (a regenerated or edited reply takes its reminders with it) leaves the bar.
@@ -77,13 +86,14 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
     try {
       const result = await makeRoutine!(reminder, repeat)
       setMade(result)
+      setRepeated((prev) => new Set(prev).add(reminder.id))
       if (result.replaced) await undo(reminder.id)
     } catch (error) {
       console.error('[could not make the routine]', error)
       setMade({ said: 'The routine could not be made. The reminder is unchanged.' })
     }
   }
-  const repeatBox = (r: ReminderRecord): React.JSX.Element | null => (makeRoutine && r.dueAt ? (
+  const repeatBox = (r: ReminderRecord): React.JSX.Element | null => (makeRoutine && r.dueAt && !repeated.has(r.id) ? (
     <select className="app__repeat" aria-label="Make it a routine" title="Make it a routine that repeats" value="" onChange={(e) => { if (e.target.value) void repeatReminder(r, e.target.value as ReminderRepeat) }}>
       <option value="">Repeat…</option>
       {REMINDER_REPEATS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

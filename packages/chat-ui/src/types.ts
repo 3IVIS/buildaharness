@@ -5,6 +5,8 @@ export type ChatEntry =
   | {
       id: string
       kind: 'assistant'
+      /** Read back from the kept conversation: there is no record of its run to explain. */
+      restored?: boolean
       content: string
       riskLevel?: RiskLevel
       trace?: AssistantTrace

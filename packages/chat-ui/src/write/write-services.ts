@@ -47,7 +47,10 @@ export interface WriteServices {
   store: ArticleStore
   port: WriterChatPort
   /** One chat turn about the article currently open. `model` is the model that answered. */
-  chat(message: string, activeArticleId: string | undefined, live?: { onToken?: (token: string) => void; signal?: AbortSignal }): Promise<{ reply: string; model: string; stopped?: boolean }>
+  chat(message: string, activeArticleId: string | undefined, live?: { onToken?: (token: string) => void; signal?: AbortSignal }): Promise<{ reply: string; model: string; stopped?: boolean; failed?: boolean }>
+  /** The last model call that failed since this was cleared, if one did. */
+  modelError?(): string | undefined
+  clearModelError?(): void
   /**
    * Only the recording half of a chat turn, for a message that asks for an edit, a draft or suggestions: what the writer says (comments, decisions,
    * corrections) is kept in the article's record as in any turn, but no reply is written. One model call instead of the whole turn.
@@ -152,6 +155,8 @@ export async function assembleWriteServices(parts: {
         return recordWriterMessage({ message: m, port }, seen, models.chat())
       },
     }, message, activeArticleId, live),
+    modelError: conn.modelError,
+    clearModelError: conn.clearModelError,
     async undoLastTurn() { await built.undoLastTurn(SESSION_ID) },
     async intent(message, context, live) {
       const read = await readWriterIntent({ message, ...context }, llm, models.auto(), undefined, live?.signal)

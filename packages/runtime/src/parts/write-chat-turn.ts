@@ -128,7 +128,7 @@ export interface ChatTurnService<B extends TurnBundle, D extends ChatDraftOutcom
 export interface ChatTurnModels {
   intent(message: string, context: { articleHasText: boolean; lastReply?: string }, live?: { signal?: AbortSignal }): Promise<WriterReading>
   readReferences(urls: string[]): Promise<{ block: string; failed: { url: string; reason: string }[] }>
-  chat(message: string, activeArticleId: string | undefined, live?: { onToken?: (token: string) => void; signal?: AbortSignal }): Promise<{ reply: string; model: string; stopped?: boolean }>
+  chat(message: string, activeArticleId: string | undefined, live?: { onToken?: (token: string) => void; signal?: AbortSignal }): Promise<{ reply: string; model: string; stopped?: boolean; failed?: boolean }>
   record(message: string, activeArticleId: string | undefined, live?: { signal?: AbortSignal }): Promise<{ model: string; recorded: boolean; stopped?: boolean }>
   readonly canSearch: boolean
   readonly backend?: string
@@ -249,6 +249,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
       const r = await services.chat(text, id, { signal: step.signal, onToken: live?.push })
       live?.end()
       if (r.stopped) throw new TurnAbortedError()
+      if (r.failed) p.noteCallFailed?.()
       return r
     }
     // An edit, a draft or suggestions need only what the writer said kept in the article's record (one call), not a written reply (the rest of a turn).

@@ -392,6 +392,6 @@ export type { RoutineChatPort, RoutineChatTurn, RoutinePending, RoutineProposal 
 export { groupConversationsByDay, type Conversation } from '@buildaharness/runtime'
 export { composeAttachedMessage, parseAttachedMessage, quotableRequest, fitAttachment, ATTACHMENT_MAX_CHARS, ATTACHMENT_MAX_PICTURES, type AttachedFile, type AttachedPicture } from './attachments.js'
 export { ACCEPTED_PICTURE_TYPES, modelAcceptsImages, PictureStore, withAttachedImages } from './attached-images.js'
-export { memoryFsBackend, offeredTools, type ExternalServer, type ExternalTool, type ExternalToolsContext } from './external-tools.js'
+export { shownExternal, memoryFsBackend, offeredTools, type ExternalServer, type ExternalTool, type ExternalToolsContext } from './external-tools.js'
 export { localDateTime } from '@buildaharness/runtime'
 export { webSearchPatch, checkWebSearch, type WebSearchCheck } from './web-setup.js'
