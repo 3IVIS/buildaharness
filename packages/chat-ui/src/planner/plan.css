@@ -45,7 +45,12 @@
 .outline__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .outline__row input { min-height: 30px; }
 .outline__row > .outline__menu, .outline__handle, .outline__twist, .outline__number { flex: none; }
-@container (min-width: 40rem) and (max-width: 56rem) { .outline__after { display: none; } }
+/* In a middling outline (the chat open beside it) only a task with dependencies takes a second line, for its chip. */
+@container (min-width: 40rem) and (max-width: 56rem) {
+  .outline__after:empty { display: none; }
+  .outline__row:has(.outline__chip) { flex-wrap: wrap; }
+  .outline__row > .outline__after { order: 2; width: 100%; padding-left: 4rem; box-sizing: border-box; text-align: left; }
+}
 /* A narrow outline gives each task two lines, so its title is not cut and its dates and status stay. */
 @container (max-width: 40rem) {
   .outline__row { flex-wrap: wrap; justify-content: flex-end; }
@@ -151,6 +156,11 @@
 .timeline__item--selected { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
 .timeline__slack { position: absolute; border-top: 2px dotted color-mix(in srgb, currentColor 50%, transparent); pointer-events: none; }
 .timeline__grip { position: absolute; width: 8px; height: 16px; cursor: ew-resize; touch-action: none; }
+/* The dot a dependency is drawn from: under the mouse's bar, and on the selected one. */
+.timeline__link { position: absolute; z-index: 1; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--accent-solid); border-radius: 50%; background: Canvas; cursor: crosshair; touch-action: none; opacity: 0; pointer-events: none; }
+.timeline__row:hover .timeline__link, .timeline__link--on { opacity: 1; pointer-events: auto; }
+.timeline__linking { stroke: var(--accent-solid); stroke-width: 2; stroke-dasharray: 4 3; color: var(--accent-solid); }
+.timeline__item--target { outline: 2px dashed var(--accent-solid); outline-offset: 2px; }
 .graph__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .graph__bar > [role='group'] { display: flex; gap: 4px; }
 .graph__help, .graph__more { font-size: 0.8rem; }
@@ -207,7 +217,7 @@
   .write--shell, .write--shell .write__main, .write--shell .write__pane--text, .plan-frame, .plan-cols, .plan-main { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; padding: 0 !important; container-type: normal; }
   .write--shell { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .write--shell .write__bar, .write--shell .write__sample, .write--shell .write__status, .write--shell .write__rail, .write--shell .write__panel, .write--shell .write__pane--chat, .write--shell [role='separator'],
-  .plan-switch, .plan-filter, .plan-overdue, .plan-proposal, .plan-dock, .outline__bar, .outline__handle, .outline__menu, .timeline__bar, .timeline__help { display: none !important; }
+  .plan-switch, .plan-filter, .plan-overdue, .plan-proposal, .plan-dock, .outline__bar, .outline__handle, .outline__menu:not(.outline__status, .outline__links), .outline__menu > div, .timeline__bar, .timeline__help, .timeline__link { display: none !important; }
   .timeline__scroll { overflow: visible; }
   .outline__row, .timeline__name { break-inside: avoid; }
 }
@@ -226,9 +236,31 @@
   #root .write--shell button.timeline__item { min-height: 0; min-width: 0; }
   .timeline__item::after { content: ''; position: absolute; inset: -12px -4px; }
   .timeline__item--summary::after { inset: -16px -4px; }
+  /* 40px to hit, all of it to the right, so the bar's end stays free for resizing. */
+  .timeline__link { width: 14px; height: 14px; margin-top: -2px; }
+  .timeline__row:hover .timeline__link:not(.timeline__link--on) { opacity: 0; pointer-events: none; }
+  .timeline__link::after { content: ''; position: absolute; inset: -15px -28px -15px 0; }
   .timeline__names .timeline__title, .timeline__names .outline__twist:is(button) { min-height: 40px; }
+}
+@media (pointer: coarse) and (max-width: 639px) {
+  .timeline__over li, .timeline__over .timeline__name { height: 40px; }
 }
 
 /* The spend box opens into the page: a badge at the left edge would otherwise open off screen, or over the rail. */
 .write__status > .write__spend:first-child .write__spendpop { right: auto; left: 0; }
 @media (min-width: 640px) { .write__status > .write__spend:first-child .write__spendpop { left: 68px; } }
+
+/* The "after 1, 2" chip opens the links it stands for. The row must not cut its box off. */
+.outline__after:has(.outline__links[open]) { overflow: visible; }
+.outline__menu.outline__links summary { display: inline-block; max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.outline__links ul { list-style: none; margin: 0; padding: 4px; width: 17rem; max-width: 100%; text-align: left; }
+.outline__links li { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 8px; white-space: normal; }
+.outline__links .details__other { flex: 1 1 100%; }
+@media (max-width: 639px) {
+  /* A narrow screen has no room beside the chip: the box lies along the bottom. */
+  .outline__menu.outline__links > div { position: fixed; top: auto; left: 8px; right: 8px; bottom: 72px; max-height: 60vh; overflow: auto; }
+  .outline__links ul { width: auto; }
+}
+@media (pointer: coarse) {
+  .outline__menu.outline__links summary { display: inline-flex; min-width: 40px; justify-content: center; }
+}
