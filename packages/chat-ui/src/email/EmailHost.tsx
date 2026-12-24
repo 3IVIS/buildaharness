@@ -50,6 +50,14 @@ async function tauriRemoteKit(): Promise<RemoteMailKit | undefined> {
   return { invoke: core.invoke as MailInvoke, settings: localStorageSettings() }
 }
 
+/** What the screen itself keeps about an account (To do corrections, the follow-up wait, allowed and blocked senders); without an id, about all of them. */
+function forgetOnScreen(accountId?: string): void {
+  const kept = ['aielia-email-todo:', 'aielia-email-followup:', 'aielia-email-senders:']
+  try {
+    for (const k of Object.keys(localStorage)) if (kept.some((p) => k.startsWith(p) && (accountId === undefined || k === `${p}${accountId}`))) localStorage.removeItem(k)
+  } catch { /* no storage: nothing was kept */ }
+}
+
 /** A workbench event for the record: the long fields (what was sent to the model and what came back) are cut short. */
 const briefly = (e: WorkbenchEvent): Record<string, unknown> => (e.kind === 'model_end' ? { kind: e.kind, n: e.n, label: e.label, ms: e.ms, prompt: e.prompt.slice(0, 300), response: e.response.slice(0, 300) } : { ...e })
 
@@ -324,6 +332,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     const key = mailboxKey(accountId)
     const result = await run('disconnect', { id: accountId })
     remote.current.delete(key); loaded.current.delete(key)
+    forgetOnScreen(accountId)
     setSaved((a) => a.filter((x) => x.id !== accountId))
     setSettingsAccounts((a) => a.filter((x) => x.id !== accountId))
     const ids = chosen?.ids.filter((x) => x !== key) ?? []
@@ -341,6 +350,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
 
   const deleteAll = async (): Promise<void> => {
     await run('deleteAll')
+    forgetOnScreen()
     permissionsRef.current = DEFAULT_MAIL_PERMISSIONS
     setMailPermissions(DEFAULT_MAIL_PERMISSIONS)
     remote.current.clear(); loaded.current.clear()
