@@ -849,14 +849,16 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         <ExportMenu disabled={!activeId || busy !== null} open={meta ? openWork(meta) : []} sources={meta ? citedSourceCount(draft, meta) : 0} claimsUnknown={Boolean(meta && meta.claims.length === 0 && bundle?.markdown.trim() && meta.claimsCheckedText !== textFingerprint(bundle.markdown))} onReview={() => { if (meta) showIssues(collectIssues(meta).map((b) => b.category).filter((c) => c !== 'links' && c !== 'stale')) }} onExport={(format, withSources) => void exportArticle(format, withSources)} />
         {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>Publish</button>}
         <SiteNav />
+        <div className="write__headerspend"><SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} /></div>
       </header>
       {sample && <SampleNotice onAddKey={sample.onAddKey} own={ownInSample} />}
       {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
 
-      <div className="write__status" role="group" aria-label="How close the article is to publishable, and what has been spent">
-        {readiness && meta ? <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} checked={Boolean(bundle && meta.claimsCheckedText === textFingerprint(bundle.markdown))} onOpen={showIssues} /> : <span />}
-        <SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />
-      </div>
+      {readiness && meta && (
+        <div className="write__status" role="group" aria-label="How close the article is to publishable">
+          <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} checked={Boolean(bundle && meta.claimsCheckedText === textFingerprint(bundle.markdown))} onOpen={showIssues} />
+        </div>
+      )}
 
       <main ref={mainRef} className="write__main" data-open={railOpen ? 'true' : 'false'} data-tab={tab} style={{ ...(layout.panel ? { '--panel-size': `${layout.panel}px` } : {}), ...(layout.chat ? { '--chat-size': `${layout.chat}px` } : {}) } as React.CSSProperties}>
         <RailNav tabs={TABS.map((t) => ({ ...t, icon: RAIL_ICONS[t.id], badge: t.id === 'issues' ? issues : undefined, badgeLabel: `${issues} issues` }))} isOn={(id) => isOn(id as Tab)} onPick={(id) => pickTab(id as Tab)} />

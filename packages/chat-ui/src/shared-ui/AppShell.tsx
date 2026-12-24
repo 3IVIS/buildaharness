@@ -24,8 +24,12 @@ export interface AppShellProps {
   actions?: React.ReactNode
   /** A standing note under the header, such as "this is a sample". */
   notice?: React.ReactNode
-  /** The line under the header: what the screen is doing, spend badge. */
+  /** The line under the header, only when there is something to say. */
   status?: React.ReactNode
+  /** The spend badge, at the right end of the header. The chat column's own (`chat.spend`) is shown there too. */
+  spend?: React.ReactNode
+  /** A short mark beside the name, such as "Alpha". */
+  badge?: React.ReactNode
   /** The side panel's tabs. The main and chat tabs of the phone layout are added by the shell. */
   tabs: readonly RailTab[]
   panel: (tabId: string) => React.ReactNode
@@ -87,6 +91,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   }
 
   const phone = useLayout() === 'phone'
+  const spend = p.spend ?? p.chat?.spend
   const goTo = p.goTo
   useEffect(() => {
     if (!goTo) return
@@ -121,7 +126,9 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
             <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}
             {p.appSwitch ? <AppSwitcher current={p.app} onSelect={p.appSwitch} apps={availableApps(p.app)} disabled={p.chat?.busy ?? p.busy} /> : APP_LABEL[p.app]}
           </h1>
+          {p.badge}
           {p.actions && <div className="write__actions">{p.actions}</div>}
+          {spend && <div className="write__headerspend">{spend}</div>}
         </header>
         {p.notice}
         {p.status && <div className="write__status">{p.status}</div>}
@@ -148,7 +155,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
             ))}
           </aside>
           <section className={`write__pane write__pane--text ${current === 'main' || current === 'chat' ? 'is-shown' : ''}`} aria-label={p.mainTab.label}>{p.children}</section>
-          {p.chat && <ChatPane {...p.chat} shown={current === 'chat'} onClose={() => setTab('main')} />}
+          {p.chat && <ChatPane {...p.chat} spend={undefined} shown={current === 'chat'} onClose={() => setTab('main')} />}
         </main>
       </div>
     </DialogProvider>

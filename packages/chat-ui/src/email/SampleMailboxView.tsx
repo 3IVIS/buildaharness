@@ -526,7 +526,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             </div>
           ) : (
           <div className="write__sample" role="note">
-            <span className="write__sample-text"><strong>Sample.</strong> These messages are invented and nothing is really sent.</span>
+            <span className="write__sample-text"><strong>Sample.</strong><span className="write__sample-long"> These messages are invented and nothing is really sent.</span><span className="write__sample-short"> Invented mail.</span></span>
             <button type="button" className="write__sample-add" onClick={onConnect}>Connect</button>
           </div>
           )

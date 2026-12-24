@@ -77,7 +77,7 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
         { id: 'folders', label: 'Folders', icon: MAIL_ICONS.folder },
         { id: 'todo', label: 'To do', icon: MAIL_ICONS.todo, badge: todoCount, ...(todoCount > 0 ? { name: `To do, ${todoCount} open`, badgeLabel: `${todoCount} open` } : {}) },
       ]}
-      mainTab={{ label: 'Email', icon: MAIL_ICONS.mail }} chatIcon={MAIL_ICONS.chat} chatLabel="Aielia" {...(chat ? { chat } : {})}
+      mainTab={{ label: 'Email', icon: MAIL_ICONS.mail }} chatIcon={MAIL_ICONS.chat} {...(chat ? { chat } : {})}
       panel={(tab) => tab === 'folders'
         ? <div className="email__tree" onClick={giveWay}>{folders}</div>
         : <div className="email__todo" onClickCapture={(e) => { if ((e.target as Element).closest('.email-todo__title, .email-todo__follow-up')) giveWay() }}>{todo ?? <EmptyState icon="todo" title="Nothing to do yet" text="Once Aielia has sorted your mail, the messages that need you show up here, with the reason for each." />}</div>}

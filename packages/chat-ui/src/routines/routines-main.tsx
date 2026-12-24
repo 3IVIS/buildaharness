@@ -60,7 +60,7 @@ function Root(): React.JSX.Element {
   if (!opened) return <p>Opening your routines…</p>
   const note = opened.sample ? (
     <div className="write__sample" role="note">
-      <span className="write__sample-text"><strong>Sample.</strong> Changes here are not kept. Add your AI key in Settings to use Aielia on your own routines.</span>
+      <span className="write__sample-text"><strong>Sample.</strong><span className="write__sample-long"> Changes here are not kept. Add your AI key in Settings to use Aielia on your own routines.</span><span className="write__sample-short"> Not kept.</span></span>
       <button type="button" className="write__sample-add" onClick={() => { localStorage.setItem(OWN_KEY, '1'); setOpened(undefined); setGeneration((n) => n + 1) }}>Start my own routine</button>
     </div>
   ) : undefined

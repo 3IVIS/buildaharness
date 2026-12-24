@@ -44,7 +44,7 @@ export function ChatPane({ mode, onMode, editLabel, canAct, onAdjust, onAction, 
       emptyText="Talk to Aielia about the article, paste reviewer comments, or drop a file here to use it as a source."
       mode={{
         ...chatModeBox(
-          { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest edits', change: editLabel },
+          { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest edits', change: editLabel },
           { auto: MODE_HINT.auto, answer: MODE_HINT.answer, suggest: MODE_HINT.suggest, change: MODE_HINT.edit },
           { change: 'edit' },
         ),

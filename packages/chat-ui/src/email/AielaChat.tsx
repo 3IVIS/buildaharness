@@ -139,7 +139,7 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
     </>
   )
   return {
-    className: 'write__pane write__pane--chat achat', title: 'Aielia', ...(p.subtitle ? { subtitle: p.subtitle } : {}),
+    className: 'write__pane write__pane--chat achat', title: 'Chat', ...(p.subtitle ? { subtitle: p.subtitle } : {}),
     lines, input: p.input, onInput: p.onInput, onSend: () => p.onSend(), busy, progress,
     ...(p.onStop ? { onStop: p.onStop } : {}),
     ...(p.model ? { model: p.model.value, suggestions: p.model.suggestions, onModel: p.model.onChange } : {}),
@@ -156,6 +156,6 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
           )}
         </div>
     ),
-    footer: p.spend ? <Spent meter={p.spend} /> : undefined,
+    spend: p.spend ? <Spent meter={p.spend} /> : undefined,
   }
 }

@@ -260,10 +260,10 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       store={window.localStorage}
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: LIST_ICON }}
-      status={view && <>
+      spend={view && <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />}
+      status={view && (view.waiting > 0 || view.on > 0 || view.todayUsd > 0 || (desktop && loaded!.paused)) && (
         <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on ? 'Running from this app · ' : ''}${view.on} on · `)}{view.waiting} waiting for you · runs {usdText(view.todayUsd)} today</span>
-        <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />
-      </>}
+      )}
       panel={(tab) => tab === 'routines'
         ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
