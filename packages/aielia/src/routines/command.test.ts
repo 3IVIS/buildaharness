@@ -22,13 +22,13 @@ const mailing: Routine = {
 
 const client = { callChatStructured: async () => ({ content: JSON.stringify({ subject: 'Seeds', body: 'New seeds.' }) }) } as unknown as ILLMClient
 
-async function host(o: { sends?: boolean; now?: () => number } = {}) {
+async function host(o: { sends?: boolean; now?: () => number; emailFrom?: string } = {}) {
   dir ??= await mkdtemp(join(tmpdir(), 'routines-cli-'))
   const sent: EmailMessage[] = []
   const logged: string[] = []
   const made = createCliRoutines({
     dataDir: dir,
-    config: { ...DEFAULT_CONFIG, llmBackend: 'claude-cli' },
+    config: { ...DEFAULT_CONFIG, llmBackend: 'claude-cli', ...(o.emailFrom && { emailFrom: o.emailFrom }) },
     client,
     ...(o.sends !== false && { sendEmail: async (m: EmailMessage) => { sent.push(m); return { provider: 'smtp' as const } } }),
     log: (line) => logged.push(line),
@@ -39,9 +39,24 @@ async function host(o: { sends?: boolean; now?: () => number } = {}) {
 }
 
 describe('routines commands', () => {
+  it('switches "email me" on only where the own address is known, and keeps it for the next process', async () => {
+    const without = await host()
+    expect((await without.run('email-me on')).ok).toBe(false)
+    const first = await host({ emailFrom: 'me@example.org' })
+    expect((await first.run('email-me')).text).toMatch(/^Off\. .*me@example\.org/)
+    expect((await first.run('email-me on')).text).toMatch(/^On\. .*me@example\.org/)
+    expect((await (await host({ emailFrom: 'me@example.org' })).run('email-me')).text).toMatch(/^On\./)
+    expect((await first.run('email-me off')).text).toMatch(/^Off\./)
+    expect(first.sent).toEqual([])
+  })
+
   it('reads the words, and refuses what it does not know', () => {
     expect(parseRoutinesCommand([])).toEqual({ kind: 'list' })
     expect(parseRoutinesCommand(['run', 'Seed', 'news'])).toEqual({ kind: 'run', routine: 'Seed news' })
+    expect(parseRoutinesCommand(['test', '--as-is', 'Seed', 'news'])).toEqual({ kind: 'test', routine: 'Seed news', asIs: true })
+    expect(parseRoutinesCommand(['test', '--as-is']).kind).toBe('error')
+    expect(parseRoutinesCommand(['email-me', 'on'])).toEqual({ kind: 'email-me', on: true })
+    expect(parseRoutinesCommand(['email-me', 'someone@else.org']).kind).toBe('error')
     expect(parseRoutinesCommand(['approve', 'r1', 'abc'])).toEqual({ kind: 'approve', run: 'r1', code: 'abc' })
     for (const words of [['run'], ['send', 'r1'], ['pause', 'r1']]) expect(parseRoutinesCommand(words).kind).toBe('error')
   })

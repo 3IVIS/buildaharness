@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type RoutineRun, PRIVACY_URL, usdText } from '@buildaharness/aielia'
+import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL, usdText } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
 import { AppShell } from '../shared-ui/AppShell'
@@ -69,6 +69,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const [notice, setNotice] = useState<string | undefined>()
   const [section, setSection] = useState<'steps' | 'runs'>('steps')
   const [running, setRunning] = useState(false)
+  // a test goes on as if the watched page had changed, so that the steps after the question are seen
+  const [pretendChanged, setPretendChanged] = useState(true)
   // the run a button just made is shown opened, so a test's email is in front of the person
   const [justRan, setJustRan] = useState<string | undefined>()
 
@@ -177,7 +179,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       await refresh()
     }
   })
-  const runNow = (id: string, trigger: 'person' | 'test'): void => start(id, () => services.runNow(id, trigger))
+  const runNow = (id: string, trigger: 'person' | 'test'): void => start(id, () => services.runNow(id, trigger, { pretendChanged }))
   const addStarter = (starter: RoutineStarter): void => run(async () => {
     const id = crypto.randomUUID()
     const made = startRoutine(starter, id, Intl.DateTimeFormat().resolvedOptions().timeZone)
@@ -254,14 +256,14 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: LIST_ICON }}
       status={view && <>
-        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on} on · `)}{view.waiting} waiting for you · runs {usdText(view.todayUsd)} today</span>
+        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on ? 'Running from this app · ' : ''}${view.on} on · `)}{view.waiting} waiting for you · runs {usdText(view.todayUsd)} today</span>
         <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />
       </>}
       panel={(tab) => tab === 'routines'
         ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={setOpenId} onNew={create} onDelete={remove} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
-        : <Settings desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} paused={!!loaded?.paused} onPause={pause} />}
+        : <Settings services={services} desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} paused={!!loaded?.paused} onPause={pause} />}
     >
       <div className="plan-main">
         <p className="write__muted" role="note">{desktop
@@ -306,12 +308,15 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
                   <button type="button" onClick={() => void removeAsked(routine.id, nameOf(open.name))}>Delete</button>
                 </RowMenu>
               </>}
+              {!phone && (canTest || tryable) && routine.steps.some((s) => s.type === 'changed_since_last') && (
+                <label className="routine-pretend"><input type="checkbox" checked={pretendChanged} onChange={(e) => setPretendChanged(e.target.checked)} /> In a test, pretend the page changed</label>
+              )}
               {running && <span role="status"> Running…</span>}
             </div>
             {!phone && notHere.run.length > 0 && (
               <p className="write__muted">{notHere.test.length > 0 ? `It cannot be run or tested here: ${notHere.test.join('; ')}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}</p>
             )}
-            {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} steps={readers} busy={running} onRun={(given) => start(routine.id, () => services.tryOut(routine.id, given))} />}
+            {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} steps={readers} busy={running} onRun={(given) => start(routine.id, () => services.tryOut(routine.id, given, { pretendChanged }))} />}
             {loaded.offReasons[routine.id] && <p role="alert">This routine was {loaded.offReasons[routine.id]}. See Runs for why.</p>}
             {open.problems.length > 0 && (
               <>
@@ -394,7 +399,32 @@ function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onDelete, o
   )
 }
 
-function Settings({ desktop, connection, onDeleteAll, paused, onPause }: { desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void; paused: boolean; onPause: (paused: boolean) => void }): React.JSX.Element {
+/** Shown only where the person's own address is known and mail can be sent. */
+function EmailMeSwitch({ services }: { services: RoutinesServices }): React.JSX.Element | null {
+  const [status, setStatus] = useState<EmailMeStatus | undefined>()
+  const [error, setError] = useState<string | undefined>()
+  useEffect(() => {
+    let live = true
+    services.runner().emailMe().then((s) => { if (live) setStatus(s) }, () => {})
+    return () => { live = false }
+  }, [services])
+  if (!status?.address) return null
+  const change = (on: boolean): void => {
+    setError(undefined)
+    const runner = services.runner()
+    runner.setEmailMe(on).then(() => runner.emailMe()).then(setStatus, (e) => setError(e instanceof Error ? e.message : String(e)))
+  }
+  return (
+    <section aria-label="When something waits">
+      <h3>When something waits</h3>
+      <label className="routine-emailme"><input type="checkbox" checked={status.on} onChange={(e) => change(e.target.checked)} /> Email me at {status.address}</label>
+      <p className="write__muted">A short note when a scheduled run waits for your yes. It holds no routine, page or mail text.</p>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  )
+}
+
+function Settings({ services, desktop, connection, onDeleteAll, paused, onPause }: { services: RoutinesServices; desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void; paused: boolean; onPause: (paused: boolean) => void }): React.JSX.Element {
   const dialogs = useDialogs()
   async function remove(): Promise<void> {
     if (await dialogs.confirm('Delete every routine and run record kept here? This cannot be undone.', { yes: 'Delete' })) onDeleteAll()
@@ -402,6 +432,7 @@ function Settings({ desktop, connection, onDeleteAll, paused, onPause }: { deskt
   return (
     <>
       {connection && <ConnectionSettings value={connection.value} onSave={connection.onSave} onForget={connection.onForget} showWeb={false} />}
+      <EmailMeSwitch services={services} />
       <section aria-label="Your data">
         <h3>Your data</h3>
         <p className="write__muted">{desktop

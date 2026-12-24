@@ -59,9 +59,9 @@ export function createRoutineNodes(
   more: Partial<Record<RoutineStepType, FunctionNode>> = {},
 ): NodeHost {
   // a test run compares with what was seen and leaves it, so the next real run still reports the change
-  // and it goes on as if something had changed, so that the steps after the question can be seen
+  // and, unless `assumeChanged: false`, it goes on as if something had changed, so that the steps after the question can be seen
   const test = run.trigger === 'test'
-  const code = createCodeSteps({ ...ports, runId: run.id, scope: run.routineId, remember: !test, assumeChanged: test })
+  const code = createCodeSteps({ ...ports, runId: run.id, scope: run.routineId, remember: !test, assumeChanged: test && ports.assumeChanged !== false })
   const types: Partial<Record<RoutineStepType, FunctionNode>> = {
     fetch_page: code.fetchPage,
     changed_since_last: code.changedSince,
