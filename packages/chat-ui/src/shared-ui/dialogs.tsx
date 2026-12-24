@@ -4,7 +4,7 @@ export interface ConfirmOptions {
   yes?: string
   /** Something is lost for good: a title, a red button, and Cancel holds the focus. Left out, a "Delete…" button says so. */
   danger?: boolean
-  /** The heading of a destructive question (default: the button's words as a question). */
+  /** A heading; the other button then says "Cancel" and holds the focus. A destructive question has one anyway (the button's words as a question). */
   title?: string
 }
 
@@ -20,7 +20,7 @@ export interface Dialogs {
   confirm(message: string, options?: ConfirmOptions): Promise<boolean>
 }
 
-type Open = { kind: 'ask'; message: string; initial: string; done: (v: string | undefined) => void } | { kind: 'confirm'; message: string; yes: string; title: string | undefined; done: (v: boolean) => void }
+type Open = { kind: 'ask'; message: string; initial: string; done: (v: string | undefined) => void } | { kind: 'confirm'; message: string; yes: string; title: string | undefined; danger: boolean; done: (v: boolean) => void }
 
 const Ctx = createContext<Dialogs | undefined>(undefined)
 
@@ -59,7 +59,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }): Rea
     confirm: (message, options) => new Promise((resolve) => {
       const yes = options?.yes ?? 'Yes'
       const danger = options?.danger ?? yes.startsWith('Delete')
-      show({ kind: 'confirm', message, yes, title: danger ? options?.title ?? `${yes}?` : undefined, done: resolve })
+      show({ kind: 'confirm', message, yes, danger, title: options?.title ?? (danger ? `${yes}?` : undefined), done: resolve })
     }),
   }), [show])
   return (
@@ -116,7 +116,7 @@ function DialogBox({ open, onClose }: { open: Open; onClose: () => void }): Reac
           <p>{open.message}</p>
           {open.kind === 'ask' && <input ref={input} aria-label="Your answer" value={text} onChange={(e) => setText(e.target.value)} />}
           <div className="write__rowacts">
-            <button type="submit" ref={primary} className={title ? 'write__primary write__primary--danger' : 'write__primary'}>{open.kind === 'ask' ? 'OK' : open.yes}</button>
+            <button type="submit" ref={primary} className={open.kind === 'confirm' && open.danger ? 'write__primary write__primary--danger' : 'write__primary'}>{open.kind === 'ask' ? 'OK' : open.yes}</button>
             <button type="button" ref={cancel} onClick={() => finish(false)}>{open.kind === 'ask' || title ? 'Cancel' : 'No'}</button>
           </div>
         </form>

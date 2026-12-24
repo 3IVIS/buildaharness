@@ -608,7 +608,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     show: (v) => setViewing(v as Parameters<typeof setViewing>[0]), showHistory: () => setShowHistory(true), bringTextForward: () => { if (!isWide()) setTab('text') },
   }, index, mode)
   const restoreVersion = async (index: number): Promise<void> => {
-    if (!(await dialogs.confirm('Restore this version as your working article? The article as it is now is saved first, so nothing is lost.', { yes: 'Restore', danger: true, title: 'Restore this version?' }))) return
+    if (!(await dialogs.confirm('Restore this version as your working article? The article as it is now is saved first, so nothing is lost.', { yes: 'Restore', title: 'Restore this version?' }))) return
     change('Restoring', async (id) => { await service.restore(id, index); setNotice('Restored. The article as it was before is in History.') })
   }
 

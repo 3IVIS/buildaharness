@@ -1722,6 +1722,7 @@ describe('links, history', () => {
     await userEvent.click(restore)
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByRole('heading', { name: 'Restore this version?' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Restore' })).not.toHaveClass('write__primary--danger')
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     await answerDialog()
     await waitFor(() => expect(box.value).toContain('18 ms'))
