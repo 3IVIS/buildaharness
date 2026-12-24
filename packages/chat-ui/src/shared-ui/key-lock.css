@@ -5,10 +5,10 @@
 .keylock input { box-sizing: border-box; width: 100%; min-height: var(--control-h); font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border-control); border-radius: var(--r-control); padding: var(--sp-3) var(--sp-4); }
 .keylock__row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); align-items: center; }
 .keylock button.keylock__primary { min-height: var(--control-h); padding: var(--sp-3) var(--sp-5); font: inherit; border: 1px solid var(--accent-solid); border-radius: var(--r-control); background: var(--accent-solid); color: var(--on-accent); cursor: pointer; }
-.keylock button.keylock__link { min-height: var(--control-h); min-width: 40px; padding: 0; font: inherit; border: none; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; text-align: left; }
+.keylock button.keylock__link { min-height: var(--control-h); min-width: var(--control-h); padding: 0; font: inherit; border: none; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; text-align: left; }
 .keylock button:disabled { opacity: 0.5; cursor: default; }
 .keylock__muted { color: var(--muted); font-size: var(--fs-sm); }
 .keylock__error { color: var(--red); }
-.keylock-screen { box-sizing: border-box; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: var(--sp-5); background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+.keylock-screen { box-sizing: border-box; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: var(--sp-5); background: var(--bg); color: var(--text); font: var(--fs-md)/1.5 system-ui, sans-serif; }
 .keylock-screen__card { width: min(420px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: var(--sp-5); }
 .keylock-screen__card h1 { font-size: var(--fs-lg); margin: 0 0 var(--sp-3); }

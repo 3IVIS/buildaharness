@@ -75,6 +75,14 @@ describe('MemoryPanel', () => {
     expect(screen.queryByRole('button', { name: 'Undo change 3' })).toBeNull()
   })
 
+  it('history says in plain words what happened and when', () => {
+    const at = new Date().toISOString()
+    render(<MemoryPanel data={{ ...DATA, history: [{ seq: 2, at, op: 'add', factId: 'x', after: FACT, store: 'durable', writer: 'recordFacts', turn: 's' }] }} message={null} busy={false} {...handlers()} />)
+    const history = screen.getByRole('region', { name: 'History' })
+    expect(history).toHaveTextContent(/Saved today \d\d:\d\d: /)
+    expect(history).not.toHaveTextContent('[durable]')
+  })
+
   it('when writes are off the toggle offers to resume, and passes enabled=true', async () => {
     const user = userEvent.setup()
     const h = handlers()
