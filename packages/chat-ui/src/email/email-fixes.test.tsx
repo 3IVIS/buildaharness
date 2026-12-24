@@ -9,6 +9,7 @@ afterEach(() => { cleanup(); localStorage.clear() })
 
 async function open(change: (s: SampleMailbox) => void = () => undefined): Promise<SampleMailbox> {
   window.matchMedia = ((q: string) => ({ matches: Number(/min-width: (\d+)px/.exec(q)?.[1] ?? Infinity) <= 1400, media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
+  Object.defineProperty(window, 'innerWidth', { value: 1400, configurable: true }) // wide enough for the reader beside the list
   const s = await createSampleMailbox()
   change(s)
   render(<SampleMailboxView sample={s} onConnect={() => undefined} />)

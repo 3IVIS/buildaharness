@@ -14,13 +14,9 @@
 .email__mail[hidden], .email__list[hidden], .email__reader[hidden], .email__tree[hidden] { display: none; }
 .email[data-reader='beside'] .email__mail { flex-direction: row; }
 .email[data-reader='beside'] .email__list { width: 360px; flex: none; border-right: 1px solid var(--border); }
-.email[data-reader='below'] .email__list { height: 40%; min-height: 250px; border-bottom: 1px solid var(--border); }
-/* Reader below the list: with no message open there is nothing to show, so the list takes the whole height. */
-.email[data-reader='below']:not([data-open='true']) .email__reader { display: none; }
-.email[data-reader='below']:not([data-open='true']) .email__list { height: auto; flex: 1; border-bottom: 0; }
 .email__list { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); overflow: hidden; }
 .email__reader { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
-.email--phone .email__list { flex: 1; width: auto; border: 0; }
+.email[data-reader='replace'] .email__list { flex: 1; width: auto; border: 0; }
 
 /* Icon buttons in the layout (rail, bars, drawer). */
 .write .email__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: var(--sp-2); background: transparent; border-color: transparent; color: var(--muted); }
@@ -34,7 +30,7 @@
 .write .folders__item:hover { background: var(--tint-2); }
 .write .folders__item.is-on { background: var(--accent-a18); color: var(--accent); font-weight: 600; }
 .folders__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.folders__count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; padding: 1px var(--sp-3); border-radius: var(--r-pill); background: var(--accent-a18); color: var(--accent); }
+.folders__count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; padding: 1px var(--sp-3); border-radius: var(--r-pill); background: var(--accent-a18); color: var(--text); }
 
 /* Tablet and phone bars. */
 .email__phonebar { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -77,10 +73,10 @@
 .mlist__tag, .mlist__mark { font-size: var(--fs-2xs); padding: 1px var(--sp-3); border-radius: var(--r-pill); background: var(--tint-2); color: var(--muted); white-space: nowrap; }
 .mlist__mark button { margin-left: var(--sp-2); font-size: var(--fs-2xs); min-height: 0; }
 
-.avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 650; color: hsl(var(--avatar-hue) 55% 32%); background: hsl(var(--avatar-hue) 60% 86%); }
+.avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 650; color: hsl(var(--avatar-hue) 60% 24%); background: hsl(var(--avatar-hue) 60% 86%); }
 :root:not([data-theme='light']) .avatar { color: hsl(var(--avatar-hue) 70% 82%); background: hsl(var(--avatar-hue) 35% 26%); }
-@media (prefers-color-scheme: light) { :root:not([data-theme='dark']) .avatar { color: hsl(var(--avatar-hue) 55% 32%); background: hsl(var(--avatar-hue) 60% 86%); } }
-:root[data-theme='light'] .avatar { color: hsl(var(--avatar-hue) 55% 32%); background: hsl(var(--avatar-hue) 60% 86%); }
+@media (prefers-color-scheme: light) { :root:not([data-theme='dark']) .avatar { color: hsl(var(--avatar-hue) 60% 24%); background: hsl(var(--avatar-hue) 60% 86%); } }
+:root[data-theme='light'] .avatar { color: hsl(var(--avatar-hue) 60% 24%); background: hsl(var(--avatar-hue) 60% 86%); }
 
 /* Reader. */
 .reader-empty { display: grid; justify-items: center; align-content: center; gap: var(--sp-2); min-height: 60%; padding: 40px var(--sp-6); text-align: center; color: var(--muted); }
@@ -92,11 +88,12 @@
 .mail-reader__head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) 0 var(--sp-4); border-bottom: 1px solid var(--border); }
 .mail-reader__who { flex: 1; min-width: 0; }
 .mail-reader__who p { margin: 0; }
-.mail-reader__from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The sender is never cut: a look-alike domain is at the end of the address. */
+.mail-reader__from { overflow-wrap: anywhere; }
 .mail-reader__from span { color: var(--muted); font-size: var(--fs-sm); }
 .mail-reader__to { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mail-reader__date { flex: none; color: var(--muted); font-size: var(--fs-sm); }
-.mail-reader__frame { flex: 1; width: 100%; min-height: 360px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--r-card); background: #fff; }
+.mail-reader__frame { flex: 1; width: 100%; min-height: 210px; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--r-card); background: #fff; }
 .mail-reader__frame--themed { background: var(--surface); }
 .mail-reader__frame--fit { flex: none; min-height: 72px; }
 .mail-reader__warn, .mail-reader__note { margin: 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-control); font-size: var(--fs-sm); }
@@ -187,8 +184,15 @@
   .email-shell .write__title .brand-link { display: inline-flex; align-items: center; min-height: 44px; }
   .email-shell .app-switcher .app-switcher__button { min-height: 44px; padding: var(--sp-1) var(--sp-3); }
   .write.email-shell .write__sample-add { min-height: 36px; padding: var(--sp-2) var(--sp-4); }
-  .email__todo { display: flex; flex-direction: column; justify-content: center; }
-  .email-shell .write__actions { order: 1; flex-basis: 100%; max-width: none; }
+  .email__todo { display: flex; flex-direction: column; justify-content: safe center; }
+  /* One row: the search takes what is left beside the title, the account's controls and the spend badge, and the whole bar while typed in. */
+  .write.email-shell .write__bar { flex-wrap: nowrap; position: relative; gap: var(--sp-2); }
+  .write.email-shell .write__title { flex: 0 0 auto; }
+  .write.email-shell .write__actions { order: 2; flex: 1 1 0; min-width: 0; max-width: none; margin-left: 0; gap: var(--sp-2); }
+  .write.email-shell .write__headerspend { order: 3; flex: none; margin-left: 0; }
+  .write.email-shell .email-search { min-width: 44px; }
+  .write.email-shell .email-search:focus-within { position: absolute; inset: var(--sp-2) var(--sp-4); z-index: 40; background: var(--surface); }
+  .write.email-shell .email-account { flex: 0 1 96px; }
   /* On a phone one pane shows at a time, filling the room above the bar. */
   .email-shell .write__main { display: flex; flex-direction: column; padding: 0 0 calc(64px + env(safe-area-inset-bottom)); }
   .email-shell .write__pane--text.is-shown { display: flex; flex: 1; }
@@ -221,7 +225,9 @@
 .reply__to { margin: 0; color: var(--text); }
 .reply__to span, .reply__field span { display: inline-block; width: 2.4rem; color: var(--muted); font-size: var(--fs-sm); }
 .reply__field { display: flex; align-items: center; gap: var(--sp-2); }
-.reply__field input { flex: 1; min-width: 0; }
+.reply__field input { flex: 1; min-width: 0; width: 100%; }
+.reply__copies { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.reply__copies .reply__field { min-width: 0; }
 .write .reply textarea { padding: var(--sp-4) var(--sp-4); border-radius: var(--r-card); line-height: 1.55; font-size: var(--fs-md); }
 .reply__suggestions { display: grid; gap: var(--sp-3); margin: 0; }
 .reply__suggestions li { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
@@ -243,11 +249,16 @@
 .email-settings-panel { max-height: 70dvh; overflow: auto; border-bottom: 1px solid var(--border); }
 .email-settings { display: grid; gap: var(--sp-5); padding: var(--sp-5); }
 .email-settings h2 { margin: 0; font-size: var(--fs-lg); }
+/* The sheet sits outside the page's `.write`, and takes the class for the shared control styles only. */
+.write.email-settings-panel { min-height: 0; display: block; overflow-x: hidden; }
+/* A row of no height that stays put, so the button takes no width from what is under it. */
+.email-settings__bar { position: sticky; top: 0; height: 0; z-index: 1; display: flex; justify-content: flex-end; }
+.write .email-settings__close { flex: none; align-self: flex-start; margin: var(--sp-3) var(--sp-3) 0 0; background: var(--surface); }
 .email-settings fieldset { display: grid; gap: var(--sp-4); margin: 0; padding: var(--sp-5) var(--sp-5) var(--sp-5); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); }
 .email-settings legend { padding: 0 var(--sp-3); font-weight: 650; }
 .email-settings label { display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
 .email-settings label:has(input[type='checkbox']) { display: flex; align-items: flex-start; gap: var(--sp-3); }
-.email-settings input[type='checkbox'] { margin-top: var(--sp-1); accent-color: var(--accent-solid); width: 16px; height: 16px; }
+.email-settings input[type='checkbox'] { margin-top: var(--sp-1); accent-color: var(--accent-solid); flex: none; width: 20px; height: 20px; }
 .email-settings input:not([type='checkbox']) { width: 100%; box-sizing: border-box; }
 .email-settings__note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .email-settings__status { color: var(--muted); font-size: var(--fs-sm); margin-left: var(--sp-3); }
@@ -277,11 +288,8 @@
 .write .email-firstrun__providers button { min-height: 46px; justify-content: center; font-weight: 600; }
 .write .write__link { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: var(--sp-2) 0; }
 
-/* The tablet bar's back arrow only matters where the open message replaces the list (short screens, below). */
-
 /* Short screens (a phone on its side): the page chrome shrinks so the mail keeps the room. */
 @media (max-height: 520px) {
-  .email[data-reader='below'][data-open='true'] .email__list { display: none; }
   .write.email-shell .email-top { padding: var(--sp-2) var(--sp-4); }
   .write.email-shell .email-top .write__title { font-size: var(--fs-md); }
   .write.email-shell .email-search input { padding-top: var(--sp-2); padding-bottom: var(--sp-2); }
@@ -318,10 +326,9 @@
 
 /* Resizable panes. The shared handle style (Write's) makes a handle `position: absolute` at the top of its container, which put the list/reader handle at the
    top of the whole window. Here the handles sit in the flow between the two panes, with a visible hairline, and a wider area to grab. */
-.email .email__split--list, .email .email__split--listy { position: relative; flex: none; z-index: 6; touch-action: none; background-repeat: no-repeat; background-position: center; background-color: transparent; }
+.email .email__split--list { position: relative; flex: none; z-index: 6; touch-action: none; background-repeat: no-repeat; background-position: center; background-color: transparent; }
 .email .email__split--list { top: auto; bottom: auto; left: auto; right: auto; width: 9px; height: auto; align-self: stretch; margin: 0 -4px; cursor: col-resize; background-image: linear-gradient(var(--border), var(--border)); background-size: 1px 100%; }
-.email .email__split--listy { top: auto; left: auto; right: auto; width: auto; height: 9px; margin: -4px 0; cursor: row-resize; background-image: linear-gradient(var(--border), var(--border)); background-size: 100% 1px; }
-.email .email__split--list:hover, .email .email__split--listy:hover, .email .email__split--list:focus-visible, .email .email__split--listy:focus-visible, body.write--resizing .email__split--list, body.write--resizing .email__split--listy { background-color: var(--accent-a18); background-image: none; outline: none; }
+.email .email__split--list:hover, .email .email__split--list:focus-visible, body.write--resizing .email__split--list { background-color: var(--accent-a18); background-image: none; outline: none; }
 
 /* The task box above the text box, as in Write (its "Adjust or do…" box): a bordered row with one full-width dropdown. */
 .achat__tasks { flex: none; margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--tint-1, var(--bg)); }
@@ -330,6 +337,8 @@
 .achat__period { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
 
 /* What Aielia may change on a signed-in account (AccountSwitches). */
+.email-switches label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.email-switches input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: var(--accent-solid); }
 .email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); }
 .write-host__working { margin-left: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
 
@@ -347,7 +356,10 @@
 .mail-done__problem { color: var(--danger); }
 .reply__note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .reply__field span { min-width: 3.6rem; }
+.reply__copies .reply__field:last-child span { min-width: 0; width: auto; }
 .email__reader > .reply { flex: none; }
+/* While a reply is open the mail takes only its own height, so the composer starts right under it. */
+.email__reader:has(.reply) .mail-reader { min-height: 0; padding-bottom: var(--sp-4); }
 .mail-reader .email-reason { flex: none; margin: 0; }
 .mail-reader .email-summary { padding: 0; }
 .achat__about { display: flex; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-4) var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }

@@ -22,7 +22,10 @@ export function frameHeight(text: string, view: Pick<SanitizedMail, 'srcdoc' | '
   const written = text.replace(/\s+$/, '').split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0)
   const blocks = (view.srcdoc.match(/<(?:p|div|li|h[1-6]|br|blockquote)\b/g) ?? []).length
   const linked = Math.ceil(view.links.reduce((n, l) => n + l.href.length + 3, 0) / perLine)
-  return Math.min(1600, Math.max(72, (written + blocks + linked) * LINE + 36))
+  // The cap is only a bound on absurd mail: a low one gave long mail a second scrollbar inside the reader's.
+  // A heading is larger and has wider margins than a line, and a list has its own.
+  const tall = (view.srcdoc.match(/<h[1-3]\b/g) ?? []).length * ((width || 560) < 420 ? 3 : 2) + (view.srcdoc.match(/<(?:ul|ol)\b/g) ?? []).length
+  return Math.min(60000, Math.max(72, (written + blocks + linked + tall) * LINE + 36))
 }
 
 export interface FrameTheme { text: string; surface: string; muted: string; accent: string }

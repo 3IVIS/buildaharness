@@ -27,7 +27,7 @@ interface Props {
   readerOpen?: boolean
   /** Changes when something asks for the mail view (a search typed, a message opened): a panel over the mail then gives way. */
   showMail?: string
-  /** Closes the open message (the back arrow where the reader hides the list). */
+  /** Closes the open message (the back arrow where the reader takes the list's place). */
   onBack?: () => void
 }
 
@@ -45,7 +45,7 @@ const store = { getItem: (k: string): string | null => { try { return localStora
 
 /**
  * The Email page on the shared app frame: header with the app switcher, a rail with Folders and To do, the mail (list and reader) in the middle and the
- * shared chat pane beside it. The reader sits beside the list where the mail pane is wide enough, below it where it is not, and in its place on a phone.
+ * shared chat pane beside it. The reader sits beside the list where the mail pane is wide enough, and in its place where it is not.
  */
 export function EmailLayout({ appSwitch, actions, banner, folders, list, reader, todo, todoCount = 0, chat, readerOpen = false, showMail, onBack }: Props): React.JSX.Element {
   const mode: LayoutMode = useLayout()
@@ -62,14 +62,16 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
     ro.observe(el)
     return () => ro.disconnect()
   }, [mode])
-  const placement = mode === 'phone' ? 'replace' : width > 0 ? (width >= 720 ? 'beside' : 'below') : readerPlacement(mode, window.innerWidth, CHAT_DEFAULT, false)
+  // Too narrow for the two side by side: the open message takes the list's place (stacked, each got a short strip with its own scrolling).
+  const beside = mode !== 'phone' && (width > 0 ? width >= 720 : readerPlacement(mode, window.innerWidth, CHAT_DEFAULT, false) === 'beside')
+  const placement = beside ? 'beside' : 'replace'
 
   // Where a panel covers the mail (phone and tablet), asking for the mail closes it. On a desktop the panel stays beside it.
   const [goTo, setGoTo] = useState<{ tab: string }>()
   const giveWay = (): void => { if (mode !== 'desktop') setGoTo({ tab: 'main' }) }
   useEffect(() => { if (showMail) giveWay() }, [showMail]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const back = readerOpen && placement !== 'beside'
+  const back = readerOpen && !beside
   return (
     <AppShell
       app="email" className="email-shell" {...(appSwitch ? { appSwitch } : {})} {...(actions ? { actions } : {})} notice={banner} {...(goTo ? { goTo } : {})} store={store}
@@ -87,26 +89,23 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
         <div className="email__mail" ref={mail}>
           <div
             className="email__list"
-            hidden={mode === 'phone' && readerOpen}
+            hidden={!beside && readerOpen}
             ref={listRef}
-            style={placement === 'beside' && listSize ? { width: listSize } : placement === 'below' && readerOpen && listSize ? { height: listSize, minHeight: 0 } : undefined}
+            style={beside && listSize ? { width: listSize } : undefined}
           >{list}</div>
-          {(placement === 'beside' || (placement === 'below' && readerOpen)) && (
+          {beside && (
             <Splitter
-              label={placement === 'beside' ? 'Message list width' : 'Message list height'}
-              axis={placement === 'beside' ? 'x' : 'y'}
+              label="Message list width"
+              axis="x"
               grow={1}
-              className={placement === 'beside' ? 'email__split email__split--list' : 'email__split email__split--listy'}
-              measure={() => (placement === 'beside' ? listRef.current?.getBoundingClientRect().width : listRef.current?.getBoundingClientRect().height) || listSize || 360}
-              limits={() => {
-                const box = mail.current?.getBoundingClientRect()
-                return placement === 'beside' ? { min: 240, max: Math.max(240, (box?.width || 900) - 320) } : { min: 120, max: Math.max(120, (box?.height || 700) - 180) }
-              }}
+              className="email__split email__split--list"
+              measure={() => listRef.current?.getBoundingClientRect().width || listSize || 360}
+              limits={() => ({ min: 240, max: Math.max(240, (mail.current?.getBoundingClientRect().width || 900) - 320) })}
               onSize={setListSize}
               onReset={() => setListSize(undefined)}
             />
           )}
-          <div className="email__reader" hidden={mode === 'phone' && !readerOpen}>{reader}</div>
+          <div className="email__reader" hidden={!beside && !readerOpen}>{reader}</div>
         </div>
       </div>
     </AppShell>

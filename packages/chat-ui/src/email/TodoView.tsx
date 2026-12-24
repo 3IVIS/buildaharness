@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useDismiss } from '../shared-ui/useDismiss'
 import { MailIcon } from './mail-ui'
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
@@ -24,8 +25,22 @@ interface ViewProps {
 /** The to-do list as the four groups; each item shows its reason, and can be dragged (or moved with the select) to another group. */
 export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent, followDays, onFollowDays, onFollowUp, onNoReply, onTask }: ViewProps): React.JSX.Element {
   const groups = folderGroups(items, folder)
+  // A choice redraws the list and takes the menu with it: the keyboard goes to the same item's button, or to the one now in its place.
+  const root = useRef<HTMLDivElement>(null)
+  const chosen = useRef<{ id: string; at: number }>()
+  const summaries = (): HTMLElement[] => Array.from(root.current?.querySelectorAll<HTMLElement>('.email-todo__menu > summary') ?? [])
+  const remember = (id: string): void => { chosen.current = { id, at: summaries().findIndex((s) => s.closest('li')?.dataset.item === id) } }
+  useEffect(() => {
+    const was = chosen.current
+    if (!was) return
+    chosen.current = undefined
+    const all = summaries()
+    const next = all.find((s) => s.closest('li')?.dataset.item === was.id) ?? all[Math.min(was.at, all.length - 1)]
+    if (next) next.focus()
+    else root.current?.focus()
+  })
   return (
-    <div className="email-todo">
+    <div className="email-todo" ref={root} tabIndex={-1}>
       {followDays !== undefined && onFollowDays && (
         <label className="email-todo__follow">Bring back unanswered mail after
           <select aria-label="Bring back unanswered mail after" value={String(followDays)} onChange={(e) => onFollowDays(e.target.value === 'off' ? 'off' : Number(e.target.value))}>
@@ -51,7 +66,7 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
               <li key={i.id} draggable data-item={i.id} onDragStart={(e) => e.dataTransfer.setData('text/plain', i.id)}>
                 <button type="button" className="email-todo__title" onClick={() => i.threadId && onOpenThread?.(i.threadId)}>{i.title}</button>
                 <span className="email-todo__reason">{plainTodoReason(i.reason)}</span>
-                <TodoMenu item={i} {...{ onMove, onNotUrgent, onFollowUp, onNoReply, onTask }} />
+                <TodoMenu item={i} {...{ onMove, onNotUrgent, onFollowUp, onNoReply, onTask }} onChosen={() => remember(i.id)} />
               </li>
             ))}
           </ul>
@@ -62,23 +77,39 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
 }
 
 /** Everything that can be done with one item, behind one button. */
-function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask }: { item: ScoredTodo } & Pick<ViewProps, 'onMove' | 'onNotUrgent' | 'onFollowUp' | 'onNoReply' | 'onTask'>): React.JSX.Element {
+function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask, onChosen }: { item: ScoredTodo; onChosen: () => void } & Pick<ViewProps, 'onMove' | 'onNotUrgent' | 'onFollowUp' | 'onNoReply' | 'onTask'>): React.JSX.Element {
   const box = useDismiss()
-  const then = (run: (i: ScoredTodo) => void) => (): void => { box.current?.removeAttribute('open'); run(i) }
+  const then = (run: (i: ScoredTodo) => void, stays = true) => (): void => { box.current?.removeAttribute('open'); if (stays) onChosen(); run(i) }
+  /** Up, Down, Home and End walk the menu. On the group box they would otherwise change the group at once; Enter or Space opens it. */
+  const arrows = (e: React.KeyboardEvent): void => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || e.altKey) return
+    const d = box.current!
+    const items = Array.from(d.querySelectorAll<HTMLElement>('.email-todo__items select, .email-todo__items button'))
+    const here = items.indexOf(e.target as HTMLElement)
+    e.preventDefault()
+    e.stopPropagation()
+    d.open = true
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : here < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : (here + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+    items[to]?.focus()
+  }
   const waiting = i.kind === 'waiting' && !!i.sentAt
   return (
-    <details className="email-todo__menu" ref={box}>
+    <details
+      className="email-todo__menu" ref={box} onKeyDown={arrows}
+      // The last card's menu would open below the fold.
+      onToggle={(e) => { if (e.currentTarget.open) e.currentTarget.querySelector('.email-todo__items')?.scrollIntoView?.({ block: 'nearest' }) }}
+    >
       <summary aria-label={`Actions for ${i.title}`} title="Actions"><MailIcon name="more" /></summary>
       <div className="email-todo__items">
         <label>Group
-          <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => { box.current?.removeAttribute('open'); onMove?.(i, e.target.value as TodoGroup) }}>
+          <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => then((x) => onMove?.(x, e.target.value as TodoGroup))()}>
             {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
           </select>
         </label>
-        {waiting && onFollowUp && <button type="button" className="email-todo__follow-up" aria-label={`Draft a follow-up: ${i.title}`} onClick={then(onFollowUp)}>Draft follow-up</button>}
+        {waiting && onFollowUp && <button type="button" className="email-todo__follow-up" aria-label={`Draft a follow-up: ${i.title}`} onClick={then(onFollowUp, false)}>Draft follow-up</button>}
         {waiting && onNoReply && <button type="button" aria-label={`No reply needed: ${i.title}`} onClick={then(onNoReply)}>No reply needed</button>}
         {!waiting && i.group !== 'can_wait' && <button type="button" aria-label={`Not urgent: ${i.title}`} onClick={then((x) => onNotUrgent?.(x))}>Not urgent</button>}
-        {onTask && <button type="button" aria-label={`Turn into a task: ${i.title}`} onClick={then(onTask)}>Turn into a task</button>}
+        {onTask && <button type="button" aria-label={`Turn into a task: ${i.title}`} onClick={then(onTask, false)}>Turn into a task</button>}
       </div>
     </details>
   )

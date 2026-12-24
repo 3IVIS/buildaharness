@@ -41,6 +41,21 @@ const CHAT_MODES = chatModeBox({ auto: 'Auto', answer: 'Just answer' }, { auto: 
 const MODE_KEY = 'aielia-email-chat-mode'
 type ViewLine = AielaChatLine & { proposal?: MailProposal }
 
+/**
+ * Brings a composer into view without losing the mail it answers: where the two nearly fit, the scroll stops with the mail's text still all in view;
+ * a long mail is scrolled on to the composer, with the end of the mail above it.
+ */
+function showReply(at: HTMLElement): void {
+  const pane = at.closest('.email__reader')
+  const head = pane?.querySelector('.mail-reader__frame')
+  if (!pane || !head) { at.scrollIntoView?.({ block: 'nearest' }); return }
+  const box = pane.getBoundingClientRect()
+  const need = at.getBoundingClientRect().bottom - box.bottom
+  if (need <= 0) return
+  const keep = Math.max(0, head.getBoundingClientRect().top - box.top)
+  pane.scrollTop += need - keep < 120 ? Math.min(need, keep) : need
+}
+
 /** The height of an element, kept up to date, so the windowed message list fills the pane it is in. */
 function useHeight(fallback: number): [React.RefObject<HTMLDivElement>, number] {
   const ref = useRef<HTMLDivElement>(null)
@@ -197,6 +212,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const act = async (verb: MailboxVerb, on: readonly Message[]): Promise<void> => {
     const leaves = verb.type !== 'read' || !verb.read
     if (leaves && on.some((m) => m.id === openId)) setOpenId(undefined)
+    setDecided(undefined)
     await mail.apply(verb, on)
   }
   // Opening a message marks it read, as every mail program does.
@@ -209,6 +225,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const applyProposal = async (lineId: number, p: MailProposal): Promise<void> => {
     setProposals((s) => ({ ...s, [lineId]: { status: 'applying' } }))
     if (p.verb.type !== 'read' && p.messages.some((m) => m.id === openId)) setOpenId(undefined)
+    setDecided(undefined)
     const action = await mail.apply(p.verb, p.messages)
     setProposals((s) => ({ ...s, [lineId]: action ? { status: 'done', actionId: action.id, count: action.entries.length, threads: p.verb.type === 'read' ? [] : [...new Set(p.messages.map((m) => m.threadId))] } : { status: 'nothing' } }))
     undoActions.current.set(lineId, action)
@@ -296,6 +313,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (!m) return
     setFolderId(m.folderIds[0])
     setOpenId(m.id)
+    // The menu it was asked from is gone by then: the keyboard goes to the reply's text.
+    focusReply.current = true
     const own = ownAddress(m).toLowerCase()
     const others = (list: Message['to']): Message['to'] => list.filter((a) => a.address.toLowerCase() !== own)
     const base = { threadId: m.threadId, to: others(m.to), cc: others(m.cc).map((a) => a.address).join(', '), subject: replySubject(m.subject) }
@@ -323,6 +342,10 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (decided.action) void mail.takeBack({ action: decided.action, threads: decided.threads })
     setDecided(undefined)
   }
+  /** One bar offers the way back: a sender decision's own undo also takes the decision back, not only the move. */
+  const undoBar = decided && (!mail.undo || mail.undo.action.id === decided.action?.id)
+    ? { text: decided.text, run: undoDecision }
+    : mail.undo ? { text: mail.undo.text, run: () => void mail.undoLast() } : undefined
   /** The person's writing style as it is kept now, for the drafting model. */
   const voiceFor = async (account: string): Promise<{ voice?: string }> => {
     const voice = renderWholeVoiceForPrompt(await loadVoiceProfile(localStorageSettings(), account))
@@ -330,12 +353,20 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   }
   // A reply or follow-up that opens under a long message is brought into view.
   const writingAt = useRef<HTMLDivElement>(null)
+  const focusReply = useRef(false)
   const writing = composer()
   // It can open a moment after it was asked for (its folder is still being read), so this follows it appearing too.
   const writingShown = !!writing
   useEffect(() => {
     if (!writingShown) return undefined
-    const show = (): void => writingAt.current?.scrollIntoView?.({ block: 'nearest' })
+    const show = (): void => {
+      if (!writingAt.current) return
+      showReply(writingAt.current)
+      // On a narrow screen the mail pane comes back a moment later, so this is tried again until the text box takes it.
+      const box = focusReply.current ? writingAt.current.querySelector('textarea') : null
+      box?.focus({ preventScroll: true })
+      if (box && document.activeElement === box) focusReply.current = false
+    }
     show()
     // The message above it takes its height a moment later, which would push the reply out of sight again.
     const again = setTimeout(show, 400)
@@ -482,7 +513,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       ...(can.trash && has('trash') ? [{ id: 'delete', label: 'Delete (moves to Trash)', key: '#', run: () => void act({ type: 'trash' }, openRow) }] : []),
       { id: 'unread', label: 'Mark unread', key: 'u', run: () => void act({ type: 'read', read: false }, openRow) },
     ] : []),
-    ...(mail.undo ? [{ id: 'undo', label: 'Undo the last change', key: 'z', run: () => void mail.undoLast() }] : []),
+    ...(undoBar ? [{ id: 'undo', label: 'Undo the last change', key: 'z', run: undoBar.run }] : []),
     ...(open ? [{ id: 'back', label: 'Close the message', key: 'Escape', run: () => { setOpenId(undefined); setComposing(undefined) } }] : []),
     ...(writes ? [{ id: 'write', label: 'Write a message', key: 'c', run: write }] : []),
     { id: 'search', label: 'Search mail', key: '/', run: () => searchBox.current?.focus() },
@@ -498,7 +529,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
           <>
             <label className="email-search">
               <MailIcon name="search" size={16} />
-              <input ref={searchBox} type="search" aria-label="Search mail" placeholder="Search mail" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input ref={searchBox} type="search" aria-label="Search mail" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
             {headerExtra}
           </>
@@ -552,7 +583,6 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
               fresh={screened.fresh} blocked={screened.blocked} blockedList={[...blockedSenders].sort()} moves={can.move && folders.some((f) => f.kind === 'junk')}
               onAllow={allowSender} onBlock={(s) => void blockSender(s)} onUnblock={(a) => setDecisions((d) => forgetSender(d, a))}
               onOpen={(s) => { setSent(undefined); setOpenId(s.messages[0]!.id) }}
-              {...(decided ? { last: { text: decided.text, onUndo: undoDecision } } : {})}
             />}
             <div className="mailpane__body" ref={listBox}>
               {shown.length > 0
@@ -571,9 +601,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                   />
                 : <p className="mailpane__none">{query.trim() ? 'No message matches your search.' : `Nothing in ${folderTitle}${sample.sample ? ' in this sample' : ''}.`}</p>}
             </div>
-            {(mail.undo || mail.problem || (sent && !open)) && (
+            {(undoBar || mail.problem || (sent && !open)) && (
               <div className="mail-done">
-                {mail.undo && <ConfirmBar text={mail.undo.text} onUndo={() => void mail.undoLast()} />}
+                {undoBar && <ConfirmBar text={undoBar.text} onUndo={undoBar.run} />}
                 {mail.problem && <p role="alert" className="mail-done__problem">{mail.problem}</p>}
                 {sent && !open && <p role="status" className="mail-done__sent">{sent}</p>}
               </div>
