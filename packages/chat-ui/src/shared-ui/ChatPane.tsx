@@ -1,5 +1,6 @@
 import type { ChatModeBox as ModeOptions } from '@buildaharness/runtime'
 import { ModelPicker } from './ModelPicker'
+import { Markdown } from './Markdown'
 import { DictationButton } from './Dictation'
 import { PRIVACY_URL, TERMS_URL } from '@buildaharness/aielia'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -54,6 +55,13 @@ function LineText({ text, answer }: { text: string; answer?: boolean }): React.J
     </div>
   )
 }
+
+/**
+ * Whether a line is a reply written as Markdown. What the person typed stays as typed, and so does a report the app put together itself,
+ * which is recognised by its own marks: marked section names, or "• Label:" lines.
+ */
+const isAnswer = (l: { from: 'you' | 'aielia'; record?: boolean; text: string }): boolean =>
+  l.from === 'aielia' && !l.record && !l.text.includes(NAME_OPEN) && !/^• [A-Za-z ]{3,14}: /m.test(l.text)
 
 /** What hovering a record line says. */
 export const RECORD_HINT = 'A record of an action in the interface, not a chat message'
@@ -160,7 +168,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
       <ul className="write__chat" aria-live="polite" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {p.lines.map((l) => (
           <li key={l.id} className={`write__line write__line--${l.from}${l.record ? ' write__line--record' : ''}`} title={l.record ? RECORD_HINT : undefined}>
-            {l.node ?? <LineText text={l.text} answer={l.from === 'aielia'} />}
+            {l.node ?? (isAnswer(l) ? <Markdown text={l.text} links="shown" keepLines /> : <LineText text={l.text} answer={l.from === 'aielia'} />)}
             {l.extra}
             {l.id === lastYours && p.onResend && !p.busy && !working && (
               <IconButton label="Send again: this message and the replies after it leave the chat (if the reply changed the article, it is put back as it was before; the present text is kept in History)" icon="restore" className="write__resend" onClick={p.onResend} />

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { MailIcon } from './mail-ui'
 import { SpendBadge } from '../shared-ui/SpendBadge'
+import { Markdown } from '../shared-ui/Markdown'
 import { ChatPane, type ChatLine, type WorkProgress } from '../shared-ui/ChatPane'
 import type { ChatModeBox } from '@buildaharness/runtime'
 import type { SpendMeter } from '@buildaharness/runtime'
@@ -25,19 +24,6 @@ export interface TaskMenu {
   onPick: (value: string) => void
   /** A second, separate dropdown for how far back a task looks (as Write keeps its options in their own dropdown). Choosing a period runs nothing; the task uses it. */
   period?: { label: string; value: string; options: ReadonlyArray<{ value: string; label: string }>; onChange: (value: string) => void }
-}
-
-// The answer is written after reading mail, which other people wrote: no image is loaded, and a link is shown with its address rather than made
-// something to click. Where the words shown are the address itself (a bare one in the text), it is written once.
-const textOf = (node: React.ReactNode): string => (typeof node === 'string' ? node : Array.isArray(node) ? node.map(textOf).join('') : '')
-const SAFE_MARKDOWN: Components = {
-  a: ({ href, children }) => {
-    const said = textOf(children)
-    return <span>{children}{href && href !== said && href !== `mailto:${said}` ? ` (${href})` : ''}</span>
-  },
-}
-function AnswerText({ text }: { text: string }): React.JSX.Element {
-  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={SAFE_MARKDOWN} disallowedElements={['img']}>{text}</ReactMarkdown>
 }
 
 const CITED_SHOWN = 3
@@ -112,7 +98,7 @@ export function AielaChat(p: Props): React.JSX.Element {
     : null
   const lines: ChatLine[] = p.lines.map((l) => ({
     id: l.id, from: l.from, text: l.text,
-    node: l.node ? <div className="achat__rich">{l.node}</div> : l.from === 'aielia' ? <div className="achat__md"><AnswerText text={l.text} /></div> : undefined,
+    node: l.node ? <div className="achat__rich">{l.node}</div> : l.from === 'aielia' ? <Markdown text={l.text} links="shown" className="achat__md" /> : undefined,
     extra: (l.card || l.cited) ? <>{l.card}{l.cited && <Cited cited={l.cited} onOpen={p.onOpenCited} />}</> : undefined,
   }))
   const toolbar = (

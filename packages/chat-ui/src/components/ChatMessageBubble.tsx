@@ -1,50 +1,8 @@
-import { useRef, useState } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { useState } from 'react'
 import { parseAttachedMessage, type RiskLevel, type AssistantTurnResult } from '@buildaharness/aielia'
 import { AttachmentChips } from './Attachments'
 import { Icon, ICON_PATHS } from '../shared-ui/icons'
-
-// A <table> laid out at its natural (often wider-than-bubble) width needs its own scroll
-// container — putting overflow-x directly on the <table> element instead breaks browsers'
-// table column-width algorithm (columns render collapsed/skewed rather than content-sized).
-function CodeBlock({ children }: { children?: React.ReactNode }): React.JSX.Element {
-  const preRef = useRef<HTMLPreElement>(null)
-  const [copied, setCopied] = useState(false)
-  // react-markdown renders a fenced block as <pre><code class="language-x">; the label comes from that class.
-  const codeChild = Array.isArray(children) ? children[0] : children
-  const className = (codeChild as { props?: { className?: string } } | null)?.props?.className ?? ''
-  const language = /language-(\S+)/.exec(className)?.[1]
-
-  async function handleCopy(): Promise<void> {
-    await navigator.clipboard.writeText(preRef.current?.textContent ?? '')
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
-
-  return (
-    <div className="bubble__code">
-      <div className="bubble__code-bar">
-        <span className="bubble__code-lang">{language ?? 'code'}</span>
-        <button type="button" className="bubble__code-copy" onClick={handleCopy} aria-label="Copy code">
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-      <pre ref={preRef}>{children}</pre>
-    </div>
-  )
-}
-
-const MARKDOWN_COMPONENTS: Components = {
-  table: ({ children }) => <div className="bubble__table-scroll"><table>{children}</table></div>,
-  // Assistant replies can echo attacker-controlled text from fetched pages/files. An auto-loading
-  // <img> would let injected markdown exfiltrate conversation data through its URL query string with
-  // no click, so images are never fetched — shown as inert text instead.
-  img: ({ src, alt }) => <span className="bubble__blocked-image">[image not loaded{alt ? `: ${alt}` : ''}{typeof src === 'string' && src ? ` (${src})` : ''}]</span>,
-  // Never navigate the app window itself (desktop webview) away from the app.
-  a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
-  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-}
+import { Markdown } from '../shared-ui/Markdown'
 
 interface Props {
   role: 'user' | 'assistant' | 'error'
@@ -119,11 +77,7 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
       </div>
       {/* Only assistant replies are markdown — a user's own typed text and our own fixed error copy are shown verbatim. */}
       {role === 'assistant' ? (
-        <div className="bubble__content bubble__content--markdown">
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
-            {content}
-          </ReactMarkdown>
-        </div>
+        <Markdown text={content} links="open" className="bubble__content bubble__content--markdown" />
       ) : (
         <UserContent content={content} plain={role !== 'user'} />
       )}
