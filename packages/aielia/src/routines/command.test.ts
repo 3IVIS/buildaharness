@@ -42,6 +42,8 @@ describe('routines commands', () => {
   it('reads the words, and refuses what it does not know', () => {
     expect(parseRoutinesCommand([])).toEqual({ kind: 'list' })
     expect(parseRoutinesCommand(['run', 'Seed', 'news'])).toEqual({ kind: 'run', routine: 'Seed news' })
+    expect(parseRoutinesCommand(['test', '--as-is', 'Seed', 'news'])).toEqual({ kind: 'test', routine: 'Seed news', asIs: true })
+    expect(parseRoutinesCommand(['test', '--as-is']).kind).toBe('error')
     expect(parseRoutinesCommand(['approve', 'r1', 'abc'])).toEqual({ kind: 'approve', run: 'r1', code: 'abc' })
     for (const words of [['run'], ['send', 'r1'], ['pause', 'r1']]) expect(parseRoutinesCommand(words).kind).toBe('error')
   })

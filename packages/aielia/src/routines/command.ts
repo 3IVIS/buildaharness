@@ -12,7 +12,8 @@ export const ROUTINES_USAGE = [
   'routines list                  all routines',
   'routines show <routine>        steps, schedule, limits and what is missing',
   'routines run <routine>         run it now',
-  'routines test <routine>        run it now without sending anything',
+  'routines test <routine>        run it now without sending, as if a watched page had changed',
+  'routines test --as-is <routine>  the same, comparing with the page as it is',
   'routines approve [<run> [code]]  what waits for you; with the code, send it',
   'routines discard <run>         drop a waiting run',
   'routines on|off <routine>      switch its schedule on or off',
@@ -25,7 +26,8 @@ export const ROUTINES_USAGE = [
 
 export type RoutinesCommand =
   | { kind: 'list' | 'pause' | 'resume' | 'daemon' | 'help' }
-  | { kind: 'show' | 'run' | 'test' | 'on' | 'off'; routine: string }
+  | { kind: 'show' | 'run' | 'on' | 'off'; routine: string }
+  | { kind: 'test'; routine: string; asIs?: true }
   | { kind: 'approve'; run?: string; code?: string }
   | { kind: 'discard'; run: string }
   | { kind: 'history'; routine?: string }
@@ -41,8 +43,12 @@ export function parseRoutinesCommand(words: readonly string[]): RoutinesCommand 
   switch (verb) {
     case 'list': case 'pause': case 'resume': case 'daemon': case 'help':
       return rest.length ? wrong : { kind: verb }
-    case 'show': case 'run': case 'test': case 'on': case 'off':
+    case 'show': case 'run': case 'on': case 'off':
       return all ? { kind: verb, routine: all } : wrong
+    case 'test': {
+      const name = rest.filter((w) => w !== '--as-is').join(' ')
+      return name ? { kind: verb, routine: name, ...(name !== all && { asIs: true }) } : wrong
+    }
     case 'approve':
       return rest.length > 2 ? wrong : { kind: 'approve', ...(rest[0] && { run: rest[0] }), ...(rest[1] && { code: rest[1] }) }
     case 'discard':
@@ -211,7 +217,7 @@ export async function runRoutinesCommand(command: RoutinesCommand, ports: Routin
         await runner.setOn(routine.id, true)
         return yes(`"${routine.name}" is on (${recurrenceWords(routine.schedule.rule)}). Schedules run while "aielia routines daemon" or the desktop app is running.`)
       }
-      const answer = await runner.runNow(routine.id, command.kind === 'test' ? 'test' : 'person')
+      const answer = await runner.runNow(routine.id, command.kind === 'test' ? 'test' : 'person', { ...(command.kind === 'test' && command.asIs && { pretendChanged: false }) })
       if (!answer.ok) return no(answer.reason)
       return { ok: answer.run.state !== 'failed', text: routineRunLine(answer.run, routine.name) }
     }

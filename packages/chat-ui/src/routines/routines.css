@@ -10,6 +10,8 @@
 .routine-add { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .routine-add button { width: auto; }
 .routine-status { color: var(--muted); margin: 4px 0; }
+.routine-actions .routine-pretend { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0; }
+.routine-actions .routine-pretend input { width: auto; margin: 0; }
 .routine-actions .outline__menu summary { padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .routine-actions .outline__menu div { left: 0; right: auto; }
 .routine-removed { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }

@@ -1,4 +1,4 @@
-import { createRoutineRunner, createRoutineStore, routineProblems, type AssistantConfig, type PersonalAssistant, type RoutineContextPort, type RoutineRunner, type RoutineRunnerPorts, type RoutineStore } from '@buildaharness/aielia'
+import { createRoutineRunner, createRoutineStore, routineProblems, type AssistantConfig, type PersonalAssistant, type RoutineContextPort, type RoutineRunner, type RoutineRunnerPorts, type RoutineStore, type RoutineTestOptions } from '@buildaharness/aielia'
 import { createCappedClient, createSpendMeter, IndexedDBAdapter, InMemoryAdapter, type ILLMClient, type MemoryAdapter, type ModelPricing } from '@buildaharness/runtime'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
 
@@ -30,9 +30,9 @@ export interface RoutinesServices {
   /** False where email cannot be sent, so a waiting email stays waiting. */
   canSend: boolean
   /** A person's run now, or a test that never sends. Refuses a routine that does not pass the checks. */
-  runNow(id: string, trigger: 'person' | 'test'): Promise<void>
+  runNow(id: string, trigger: 'person' | 'test', options?: RoutineTestOptions): Promise<void>
   /** A test on text the person pasted in place of what a step would read (keyed by address, query or `mail`). Sends nothing. */
-  tryOut(id: string, given: Record<string, string>): Promise<void>
+  tryOut(id: string, given: Record<string, string>, options?: RoutineTestOptions): Promise<void>
   /** Turns a routine on or off; a host with a runner also starts or drops its schedule. */
   setOn(id: string, on: boolean): Promise<void>
   /** Removes every routine and run record this screen keeps. */
@@ -101,16 +101,16 @@ export function createRoutinesServices(
     },
     runner,
     canSend: host.canSend ?? false,
-    async runNow(id, trigger) {
+    async runNow(id, trigger, options) {
       const found = await store.get(id)
       if (found.status !== 'ok') throw new Error('there is no such routine')
       const problems = routineProblems(found.value)
       if (problems.length) throw new Error(`It cannot run yet: ${problems.map((p) => p.message).join('; ')}`)
-      const answer = await runner().runNow(id, trigger)
+      const answer = await runner().runNow(id, trigger, options)
       if (!answer.ok) throw new Error(answer.reason)
     },
-    async tryOut(id, given) {
-      const answer = await runner().tryOut(id, given)
+    async tryOut(id, given, options) {
+      const answer = await runner().tryOut(id, given, options)
       if (!answer.ok) throw new Error(answer.reason)
     },
     async setOn(id, on) {

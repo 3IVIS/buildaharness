@@ -32,7 +32,14 @@ export interface RoutineRunnerPorts {
   switchedOff?: (routine: Routine, reason: string) => void | Promise<void>
 }
 
+export interface RoutineTestOptions {
+  /** A test goes on as if a watched page had changed. Default true; false answers the question truthfully. */
+  pretendChanged?: boolean
+}
+
 export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, RoutineApproval> {
+  /** `options` count for a test only. */
+  runNow(itemId: string, trigger?: 'person' | 'test', options?: RoutineTestOptions): Promise<RoutineRunAnswer>
   /** What a run waits for, to be shown before `approve`. Undefined when it does not wait (any more). Changes nothing. */
   waiting(runId: string): Promise<WaitingStep | undefined>
   /** The person's correction of a waiting email. What then waits has a new fingerprint and still needs their yes. */
@@ -43,7 +50,7 @@ export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, Routin
    * A test in which the person's own text stands in for what a step would have read: by page address, by search query, or under `mail` for mail.
    * Nothing is sent, and the text is forgotten afterwards.
    */
-  tryOut(itemId: string, given: Record<string, string>): Promise<RoutineRunAnswer>
+  tryOut(itemId: string, given: Record<string, string>, options?: RoutineTestOptions): Promise<RoutineRunAnswer>
   /** Removes a routine with its run records and the page text kept to compare with. */
   remove(itemId: string): Promise<void>
 }
@@ -51,6 +58,7 @@ export type RoutineTickResult = TickResult<RoutineRun>
 export type RoutineRunAnswer = RunAnswer<RoutineRun>
 
 const givenKey = (routineId: string) => `given:${routineId}`
+const asItIsKey = (routineId: string) => `as-it-is:${routineId}`
 
 /** Steps that read the outside answer with what the person pasted. */
 function givenNodes(given: Record<string, string>): Partial<Record<RoutineStepType, FunctionNode>> {
@@ -91,8 +99,10 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     const allowedAtStart = unattendedRecipients(await readLatest())
     const { mailSend } = ports.steps
     const given = run.trigger === 'test' ? ((await state.get(givenKey(routine.id))) as Record<string, string> | null | undefined) : undefined
+    const asItIs = run.trigger === 'test' && (await state.get(asItIsKey(routine.id))) === true
     const nodes = createRoutineNodes(run, {
       ...ports.steps,
+      ...(asItIs && { assumeChanged: false }),
       seen: seen(run.id),
       ...(meter && { model: { client: createCappedClient(model.client, meter, { getCapUsd: () => context.capUsd }) } }),
       ...(mailSend && {
@@ -180,19 +190,24 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     return routineStepsMissingHere(routine, { web: !!web, search: !!search, model: !!model, mailRead: !!mailRead, send: ports.canSend ?? !!mailSend }, trigger)
   }
   // a person's run is refused up front; a scheduled one fails at the step, with the same words, so it is seen
-  const runNow: RoutineRunner['runNow'] = async (id, trigger = 'person') => {
-    const found = await store.get(id)
-    const missing = found.status === 'ok' ? missingHere(found.value, trigger) : []
-    return missing.length ? { ok: false, reason: `It cannot run here: ${missing.join('; ')}.` } : runner.runNow(id, trigger)
-  }
-  const tryOut: RoutineRunner['tryOut'] = async (id, given) => {
-    await state.set(givenKey(id), given)
+  /** A test as the person set it up; what was set up is forgotten afterwards. */
+  const test = async (id: string, options: RoutineTestOptions, given?: Record<string, string>): Promise<RoutineRunAnswer> => {
+    if (given) await state.set(givenKey(id), given)
+    if (options.pretendChanged === false) await state.set(asItIsKey(id), true)
     try {
       return await runner.runNow(id, 'test')
     } finally {
       await state.delete(givenKey(id))
+      await state.delete(asItIsKey(id))
     }
   }
+  const runNow: RoutineRunner['runNow'] = async (id, trigger = 'person', options = {}) => {
+    const found = await store.get(id)
+    const missing = found.status === 'ok' ? missingHere(found.value, trigger) : []
+    if (missing.length) return { ok: false, reason: `It cannot run here: ${missing.join('; ')}.` }
+    return trigger === 'test' ? test(id, options) : runner.runNow(id, trigger)
+  }
+  const tryOut: RoutineRunner['tryOut'] = (id, given, options = {}) => test(id, options, given)
   const remove: RoutineRunner['remove'] = async (id) => {
     const found = await store.get(id)
     if (found.status === 'ok') for (const step of found.value.steps) if (step.type === 'changed_since_last') await state.delete(`seen:${id}/${step.id}`)

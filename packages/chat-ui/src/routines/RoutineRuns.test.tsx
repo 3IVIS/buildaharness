@@ -53,6 +53,27 @@ describe('runs and approvals', () => {
     expect((await services.store.runsOf('r1')).map((r) => r.state).sort()).toEqual(['done', 'done'])
   })
 
+  it('offers the pretend-changed switch only where a step asks whether something changed, on by default, and passes it on', async () => {
+    await open()
+    expect(screen.queryByRole('checkbox', { name: /pretend the page changed/ })).toBeNull()
+    cleanup()
+    const services = createRoutinesServices({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() }, { steps: { web: { resolve: async () => ['93.184.216.34'] } } })
+    await services.store.update('r1', () => ({
+      ...createRoutine({ id: 'r1', name: 'Watch' }),
+      steps: [
+        { id: 'page', order: 0, title: 'Page', type: 'fetch_page' as const, url: 'https://seeds.example/p' },
+        { id: 'changed', order: 1, title: 'Changed', type: 'changed_since_last' as const, input: 'page' },
+      ],
+    }))
+    const asked: unknown[] = []
+    render(<RoutinesApp desktop services={{ ...services, runNow: async (...args) => { asked.push(args) } }} />)
+    const box = await screen.findByRole('checkbox', { name: /pretend the page changed/ }) as HTMLInputElement
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+    click('Test (sends nothing)')
+    await waitFor(() => expect(asked).toEqual([['r1', 'test', { pretendChanged: false }]]))
+  })
+
   it('allows sending without asking only after the dialog is confirmed', async () => {
     const { services } = await open()
     const allowance = async () => (await services.store.list()).items[0]!.allowance

@@ -165,6 +165,29 @@ describe('routine runner', () => {
   })
 })
 
+describe('the pretend-changed switch of a test', () => {
+  it('answers yes and says so by default, and compares truthfully when switched off', async () => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const state = new InMemoryAdapter()
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state, steps: {} })
+    await store.update('r1', () => ({
+      ...createRoutine({ id: 'r1', name: 'Watch' }),
+      steps: [
+        { id: 'page', order: 0, title: '', type: 'fetch_page', url: 'https://seeds.example/p' },
+        { id: 'new', order: 1, title: '', type: 'changed_since_last', input: 'page' },
+      ],
+    }))
+    const given = { 'https://seeds.example/p': 'Price: 42 EUR' }
+    const pretended = await runner.tryOut('r1', given)
+    expect(pretended.ok && pretended.run.steps[1]?.output).toMatch(/"yes":true,"assumed":true/)
+    const asItIs = await runner.tryOut('r1', given, { pretendChanged: false })
+    expect(asItIs.ok && asItIs.run.steps[1]?.output).toMatch(/"yes":false/)
+    // the choice is for that test only
+    const again = await runner.tryOut('r1', given)
+    expect(again.ok && again.run.steps[1]?.output).toMatch(/"assumed":true/)
+  })
+})
+
 describe('try-out with pasted text', () => {
   it('runs the model steps on what was pasted, sends nothing and shows the whole email', async () => {
     const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
