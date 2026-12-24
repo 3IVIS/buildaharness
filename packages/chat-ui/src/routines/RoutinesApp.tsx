@@ -16,7 +16,8 @@ import { ScheduleEditor } from './ScheduleEditor'
 import { StepList } from './StepList'
 import { watchRoutineChanges } from './changes'
 import { RunsPanel } from './RunsPanel'
-import { WaitingPanel } from './WaitingPanel'
+import { WaitingPanel, type WaitingNote } from './WaitingPanel'
+import { readableRun } from './reasons'
 import { TryOut } from './TryOut'
 import { EmptyState, Starters } from './EmptyState'
 import '../planner/plan.css'
@@ -91,6 +92,12 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const [running, setRunning] = useState(false)
   // a test goes on as if the watched page had changed, so that the steps after the question are seen
   const [pretendChanged, setPretendChanged] = useState(true)
+  // why an Approve, Edit or Discard failed, by run; kept while the Waiting panel is closed
+  const [waitingNotes, setWaitingNotes] = useState<Record<string, WaitingNote>>({})
+  const noteWaiting = useCallback((runId: string, note: WaitingNote | undefined): void => setWaitingNotes((all) => {
+    const { [runId]: _old, ...rest } = all
+    return note ? { ...rest, [runId]: note } : rest
+  }), [])
   // the run a button just made is shown opened, so a test's email is in front of the person
   const [justRan, setJustRan] = useState<string | undefined>()
 
@@ -99,7 +106,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const refresh = useCallback(async (): Promise<void> => {
     const read = ++reads.current
     const { items, damaged } = await store.list()
-    const runs: RoutineRun[] = (await Promise.all(items.map((r) => store.runsOf(r.id)))).flat()
+    // reasons are put into words here, once, for the status line, the list and the run records alike
+    const runs: RoutineRun[] = (await Promise.all(items.map(async (r) => (await store.runsOf(r.id)).map((made) => readableRun(r, made))))).flat()
     const runner = services.runner()
     const offReasons: Record<string, string> = {}
     const next: Record<string, number> = {}
@@ -113,11 +121,12 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     if (read === reads.current) setLoaded(state)
   }, [store, services, desktop])
 
-  const run = useCallback((task: () => Promise<void>): void => {
+  const settle = useCallback((task: () => Promise<void>): Promise<void> => {
     setError(undefined)
     setNotice(undefined)
-    task().catch((e) => setError(e instanceof Error ? e.message : String(e)))
+    return task().catch((e) => setError(e instanceof Error ? e.message : String(e)))
   }, [])
+  const run = useCallback((task: () => Promise<void>): void => void settle(task), [settle])
 
   useEffect(() => run(refresh), [run, refresh])
   // a run in the background or a change on the command line shows without reopening the screen
@@ -157,9 +166,15 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   // a redo is a new logged change, but the rest of what was undone stays redoable
   const redone = (routineId: string, actionId: string): void => setUndoable((all) => [...all, { routineId, actionId }])
   const chat = useRoutineChat({ services, routine, refresh, onOpen: (id) => { setOpenId(id); setSection('steps') }, onApplied: applied, onRedone: redone })
+  // Undo and Redo go away or wait while chat works, which drops the keyboard; it is given back afterwards
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const redoButton = useRef<HTMLButtonElement>(null)
+  const stepsTab = useRef<HTMLButtonElement>(null)
+  const refocus = useRef<'undo' | 'redo'>(undefined)
   const last = [...undoable].reverse().find((u) => u.routineId === routine?.id)
   const undo = (): void => {
     if (!last) return
+    refocus.current = 'undo'
     setUndoable((all) => all.filter((u) => u !== last))
     setRedoable((all) => [...all, last])
     chat.undo(last.routineId, last.actionId)
@@ -167,11 +182,20 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const again = [...redoable].reverse().find((u) => u.routineId === routine?.id)
   const redo = (): void => {
     if (!again) return
+    refocus.current = 'redo'
     setRedoable((all) => all.filter((u) => u !== again))
     chat.redo(again.routineId, again.actionId)
   }
   // the chat says what it did, so a chat reply also refreshes what was spent
   const replies = chat.column.busy
+  useEffect(() => {
+    if (replies || !refocus.current) return
+    const [same, other] = refocus.current === 'undo' ? [undoButton, redoButton] : [redoButton, undoButton]
+    // Undo leads to Redo and back: the one just pressed stays first only while there is more of it
+    const to = same.current ?? other.current ?? stepsTab.current
+    refocus.current = undefined
+    if (document.activeElement === document.body) to?.focus()
+  })
   useEffect(() => { if (!replies) refresh().catch(() => {}) }, [replies, refresh])
   const explain = (runId: string): void => {
     setGoTo({ tab: 'chat' })
@@ -225,16 +249,26 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     const made = startRoutine(starter, id, Intl.DateTimeFormat().resolvedOptions().timeZone)
     const name = freeName(starter.name, await takenNames())
     await store.update(id, () => ({ ...made, name }))
+    setPicked(id)
     openRoutine(id)
     await refresh()
   })
   /** A starter picked on a routine with no steps fills that routine, so no empty one is left behind. */
   const fill = (target: Routine, starter: RoutineStarter): void => run(async () => {
     const rename = UNNAMED.test(target.name) ? [{ op: 'update_routine' as const, name: freeName(starter.name, await takenNames()) }] : []
+    setPicked(target.id)
     change(target.id, [...rename, ...starter.ops(Intl.DateTimeFormat().resolvedOptions().timeZone)])
   })
+  /** A starter's buttons go once it is picked: the keyboard goes to the routine's name. */
+  const title = useRef<HTMLHeadingElement>(null)
+  const [picked, setPicked] = useState<string | undefined>()
+  useEffect(() => {
+    if (!picked || routine?.id !== picked || !routine.steps.length) return
+    setPicked(undefined)
+    title.current?.querySelector<HTMLElement>('[role="button"]')?.focus()
+  }, [picked, routine])
   /** A change made on the Waiting panel; the screen is read again even when it was refused. */
-  const act = (task: () => Promise<void>): void => run(async () => {
+  const act = (task: () => Promise<void>): Promise<void> => settle(async () => {
     try {
       await task()
     } finally {
@@ -245,7 +279,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     await services.runner().pauseAll(paused)
     await refresh()
   })
-  const setAllowance = (id: string, allow: boolean): void => act(async () => {
+  const setAllowance = (id: string, allow: boolean): void => void act(async () => {
     await store.update(id, (current) => current && allowSending(current, allow))
   })
   /** Whether the routine sends without asking. Allowing it is this click and its dialog, nothing else. */
@@ -320,7 +354,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       panel={(tab) => tab === 'routines'
         ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={openRoutine} onNew={create} onImport={importFile} onExport={exportAll} />
         : tab === 'waiting'
-        ? <WaitingPanel services={services} waiting={waitingRuns} act={act} />
+        ? <WaitingPanel services={services} waiting={waitingRuns} notes={waitingNotes} onNote={noteWaiting} act={act} />
         : <Settings appSettings={appSettings} services={services} desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} />}
     >
       <div className="plan-main">
@@ -338,7 +372,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
         ) : (
           <>
             {phone ? <><h2 className="plan-title">{nameOf(open.name)}</h2><p>{routine.description}</p></> : <>
-            <h2 className="plan-title" onKeyDown={keepFocus}>
+            <h2 ref={title} className="plan-title" onKeyDown={keepFocus}>
               <EditableText label="Routine name" value={open.name} placeholder="Untitled routine" onSave={(name) => change(routine.id, [{ op: 'update_routine', name }])} />
             </h2>
             <p onKeyDown={keepFocus}>
@@ -391,10 +425,10 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
             </> : <>
             {desktop && routineRecipients(routine).length > 0 && <p>{unattendedRecipients(routine).length ? `Sends to ${unattendedRecipients(routine).join(', ')} without asking.` : 'Asks before it sends.'}</p>}
             <div role="group" aria-label="Show" className="routine-tabs">
-              <button type="button" className="routine-tab" aria-pressed={section === 'steps'} onClick={() => setSection('steps')}>Steps</button>
+              <button ref={stepsTab} type="button" className="routine-tab" aria-pressed={section === 'steps'} onClick={() => setSection('steps')}>Steps</button>
               <button type="button" className="routine-tab" aria-pressed={section === 'runs'} onClick={() => setSection('runs')}>Runs</button>
-              {last && <button type="button" className="write__link" disabled={chat.column.busy} onClick={undo}>Undo last change</button>}
-              {again && <button type="button" className="write__link" disabled={chat.column.busy} onClick={redo}>Redo</button>}
+              {last && <button ref={undoButton} type="button" className="write__link" disabled={chat.column.busy} onClick={undo}>Undo last change</button>}
+              {again && <button ref={redoButton} type="button" className="write__link" disabled={chat.column.busy} onClick={redo}>Redo</button>}
             </div>
             {section === 'runs' ? (
               <RunsPanel

@@ -1,6 +1,8 @@
 import { diffForDisplay } from '@buildaharness/runtime'
-import { ROUTINE_STEP_LABELS, runHeadline, stepChanges, stepOutputText, usdText, type Routine, type RoutineRun, type RoutineStep } from '@buildaharness/aielia'
+import { runHeadline, stepChanges, stepOutputText, usdText, type Routine, type RoutineRun, type RoutineStep } from '@buildaharness/aielia'
+import { stepName } from './reasons'
 
+export const MAYBE_SENT = 'It may have been sent. Check before doing anything; it is not sent again by itself.'
 export const runWhen = (run: RoutineRun): string => new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const money = (usd: number | undefined): string => (usd ? ` · ${usdText(usd)}` : '')
 
@@ -45,6 +47,12 @@ function givenWords(stored: string, step: RoutineStep | undefined, nameOf: (id: 
   return parts.map((p) => (parts.length > 1 && p.from ? `${nameOf(p.from)}:\n${p.words}` : p.words)).join('\n\n')
 }
 
+/** A step's state as words. A run that is over waits for nothing, whatever its record says of the step it stopped at. */
+function stateWords(run: RoutineRun, state: RoutineRun['steps'][number]['state']): string {
+  if (state === 'waiting_for_approval' && run.state !== 'waiting_for_approval') return run.maybeSent ? 'may have been sent' : 'not sent'
+  return state.replace(/_/g, ' ')
+}
+
 interface Props {
   routine: Routine
   runs: RoutineRun[]
@@ -60,10 +68,7 @@ interface Props {
 export function RunsPanel({ routine, runs, onExplain, again, opened }: Props): React.JSX.Element {
   if (!runs.length) return <p className="write__muted">No runs yet. Test runs the steps without sending anything.</p>
   const stepOf = (stepId: string) => routine.steps.find((s) => s.id === stepId)
-  const nameOf = (stepId: string): string => {
-    const step = stepOf(stepId)
-    return step ? step.title || ROUTINE_STEP_LABELS[step.type] : 'A removed step'
-  }
+  const nameOf = (stepId: string): string => stepName(routine, stepId)
   const over = (run: RoutineRun): boolean => !['queued', 'running', 'waiting_for_approval'].includes(run.state)
   return (
     <ul className="write__rows routine-runs" aria-label="Runs">
@@ -75,13 +80,13 @@ export function RunsPanel({ routine, runs, onExplain, again, opened }: Props): R
               {again && over(run) && <button type="button" className="write__link" disabled={!again.can(run)} onClick={() => again.run(run)}>Run again</button>}
               {onExplain && <button type="button" className="write__link" onClick={() => onExplain(run.id)}>Explain this run</button>}
             </p>
-            {run.maybeSent && <p role="alert">It may have been sent. Check before doing anything; it is not sent again by itself.</p>}
+            {run.maybeSent && <p role="alert">{MAYBE_SENT}</p>}
             <ol>
               {run.steps.map((s) => {
                 const changes = stepOf(s.stepId)?.type === 'changed_since_last' && s.output ? stepChanges(s.output) : undefined
                 return (
                   <li key={s.stepId}>
-                    <strong>{nameOf(s.stepId)}</strong> · {s.state.replace(/_/g, ' ')}{s.ms === undefined ? '' : ` · ${took(s.ms)}`}{money(s.costUsd)}
+                    <strong>{nameOf(s.stepId)}</strong> · {stateWords(run, s.state)}{s.ms === undefined ? '' : ` · ${took(s.ms)}`}{money(s.costUsd)}
                     {s.input && <details><summary>Given</summary><pre className="routine-text">{givenWords(s.input, stepOf(s.stepId), nameOf)}</pre></details>}
                     {changes ? <Changes lines={changes} /> : s.output && <pre className="routine-text">{outputWords(s.output)}</pre>}
                   </li>
