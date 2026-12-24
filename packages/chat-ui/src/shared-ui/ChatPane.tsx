@@ -227,7 +227,7 @@ function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () 
   const [done, total] = progress.count ?? [0, 0]
   return (
     <li className={`write__line write__line--aielia write__line--progress write__work${progress.finishing ? ' is-finishing' : ''}`} role="status">
-      <div className="write__worklabel">{progress.label}</div>
+      {sentence !== `${progress.label}…` && <div className="write__worklabel">{progress.label}</div>}
       <div className="write__workhead">
         <span className="write__pulse" aria-hidden="true"><i /><i /><i /></span>
         <span key={sentence} className="write__worksentence">{sentence}</span>
