@@ -186,7 +186,7 @@ const openAtThatMoment = (open: number): string => (open > 0 ? ` ${open} item${o
 function rereadNotes(recheck?: SourcesReread, folder?: FolderReread): string {
   const sources = recheck ? [recheck.changed > 0 ? `${recheck.changed} web source${recheck.changed === 1 ? ' has' : 's have'} changed since you read ${recheck.changed === 1 ? 'it' : 'them'}` : '', recheck.unreachable > 0 ? `${recheck.unreachable} could not be reached` : ''].filter(Boolean).join(' and ') : ''
   const files = folder && (folder.changed > 0 || folder.missing > 0) ? [folder.changed > 0 ? `${plural(folder.changed, 'file')} from the folder ${folder.changed === 1 ? 'has' : 'have'} changed` : '', folder.missing > 0 ? `${folder.missing} could not be found` : ''].filter(Boolean).join(' and ') : ''
-  return `${sources ? ` ${sources}: see Issues.` : ''}${files ? ` ${files} since you read them: see the sources.` : ''}`
+  return `${sources ? ` ${sources}: see Sources.` : ''}${files ? ` ${files} since you read them: see the sources.` : ''}`
 }
 
 /** After an export: the frozen copy kept of what went out (none when that text was kept already) and what the sources showed; may be empty. */

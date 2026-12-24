@@ -521,34 +521,42 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const openItemsOf = (b: ArticleBundle): number => { const r = computeReadiness(b.meta); return r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview }
 
   /** What went out is kept as a frozen version, after the web sources are read again when the setting allows it. */
-  async function keepExported(id: string): Promise<void> {
+  async function keepExported(id: string, done: string): Promise<void> {
     const line = await keepExportedVersion<ArticleBundle>({
       service, recheck: () => (permsRef.current ?? perms)?.recheckBeforePublish !== false, autoModel: () => services.models.auto(),
       folder: () => folderRef.current?.reader, setBundle, openItems: openItemsOf,
     }, id)
-    if (line) setNotice(line)
+    if (!line) return
+    setNotice(line)
+    // The banner holds one message: without this the line above would take the place of what was just said about the file itself.
+    setBannerText({ text: `${done} ${line}`.trim(), inChat: false })
   }
 
   /** Asked for by a click, so it writes the text on screen at once: a browser refuses a clipboard write that waits for something else first. */
   async function copyFormatted(withSources: boolean): Promise<void> {
+    const copied = 'The article was copied with its formatting. Paste it where you want it.'
     const markdown = withSources && meta ? markdownWithSources(draft, meta, false) : draft
     try {
       const html = markdownToHtml(markdown, { title: meta?.title, generator: 'Aielia Write', aiGenerated: true })
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([markdown], { type: 'text/plain' }) })])
-      sayInChat('The article was copied with its formatting. Paste it where you want it.')
+      sayInChat(copied)
     } catch {
       sayInChat('The browser did not allow copying. Export a web page or a Word file instead.')
       return
     }
     const id = activeId
-    if (id) await run('Keeping this version', async () => { await flushDraft(); await keepExported(id) })
+    if (id) await run('Keeping this version', async () => { await flushDraft(); await keepExported(id, copied) })
   }
-  const exportArticle = (format: ExportFormat, withSources = false): Promise<void> => format === 'copy' ? copyFormatted(withSources) : exportArticleFlow({
-    activeId, format, prepare: withSources ? (markdown, as) => (meta ? markdownWithSources(markdown, meta, as === 'markdown') : markdown) : undefined, sayInChat, run: (label, work) => run(label, work), flushDraft, service, meta: () => bundle?.meta, saveFile: services.saveFile,
+  const exportArticle = (format: ExportFormat, withSources = false): Promise<void> => {
+    if (format === 'copy') return copyFormatted(withSources)
+    let done = ''
+    return exportArticleFlow({
+    activeId, format, prepare: withSources ? (markdown, as) => (meta ? markdownWithSources(markdown, meta, as === 'markdown') : markdown) : undefined, sayInChat: (text) => { done = text; sayInChat(text) }, run: (label, work) => run(label, work), flushDraft, service, meta: () => bundle?.meta, saveFile: services.saveFile,
     // A browser tab gets a download link.
     download: (name, data, mime) => downloadBlob(new Blob([data as BlobPart], { type: mime }), name),
-    after: activeId ? () => keepExported(activeId) : undefined,
-  })
+    after: activeId ? () => keepExported(activeId, done) : undefined,
+    })
+  }
 
   const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice,
     // With no key there is no model to read a style with, so the note says what a key adds instead of reporting a failed reading.

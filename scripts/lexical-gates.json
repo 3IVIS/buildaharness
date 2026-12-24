@@ -530,6 +530,116 @@
       "batch": null,
       "rationale": "URL syntax, not natural language",
       "class": "A"
+    },
+    {
+      "id": "workplan-duration-field",
+      "file": "packages/aielia/src/planner/exchange.ts",
+      "line": 142,
+      "decides": "reads a day count from the 'duration' field of the plan's outline file format",
+      "inputs": null,
+      "batch": null,
+      "rationale": "field value syntax of a documented file format; a line that does not fit is refused with its line number",
+      "class": "A"
+    },
+    {
+      "id": "workplan-after-field",
+      "file": "packages/aielia/src/planner/exchange.ts",
+      "line": 154,
+      "decides": "reads task number, lag and 'proposed' from the 'after' field of the same format",
+      "inputs": null,
+      "batch": null,
+      "rationale": "field grammar of a documented file format",
+      "class": "A"
+    },
+    {
+      "id": "routine-step-answer-json",
+      "file": "packages/aielia/src/routines/step-cards.ts",
+      "line": 82,
+      "decides": "reads the yes/no and diff from the start of a step's stored JSON output",
+      "inputs": null,
+      "batch": null,
+      "rationale": "JSON the step part writes itself, possibly clipped",
+      "class": "A"
+    },
+    {
+      "id": "article-cite-web-address",
+      "file": "packages/aielia/src/writer/article-cite.ts",
+      "line": 33,
+      "decides": "whether a source address is an http(s) URL",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax",
+      "class": "A"
+    },
+    {
+      "id": "mail-failure-network-error",
+      "file": "packages/runtime/src/mail/mail-failure.ts",
+      "line": 17,
+      "decides": "whether a thrown error is a failed model call, by the platform's fetch error messages",
+      "inputs": null,
+      "batch": null,
+      "rationale": "error strings written by the runtime, not by a person or a model",
+      "class": "A"
+    },
+    {
+      "id": "todo-reason-signals",
+      "file": "packages/runtime/src/mail/mail-todo-view.ts",
+      "line": 45,
+      "decides": "words the fixed signal strings of a to-do reason for the screen",
+      "inputs": null,
+      "batch": null,
+      "rationale": "exact strings and group prefix that mail-todo.ts writes; an unmatched part is shown unchanged",
+      "class": "A"
+    },
+    {
+      "id": "mail-hide-internal-ids",
+      "file": "packages/runtime/src/mail/mail-workbench.ts",
+      "line": 160,
+      "decides": "replaces an exact thread or message id in shown text with its subject, together with a 'thread/message id' label written before it",
+      "inputs": null,
+      "batch": null,
+      "rationale": "exact machine ids decide the match; the label words only say how much around the id is removed, for display",
+      "class": "A"
+    },
+    {
+      "id": "document-export-markup",
+      "file": "packages/runtime/src/parts/document-export.ts",
+      "line": 139,
+      "decides": "allowed link schemes, Markdown syntax and the XML of exported documents",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL and markup syntax",
+      "class": "A"
+    },
+    {
+      "id": "step-run-node-id",
+      "file": "packages/runtime/src/parts/step-run.ts",
+      "line": 150,
+      "decides": "the step number inside a flow node id",
+      "inputs": null,
+      "batch": null,
+      "rationale": "ids this part generates",
+      "class": "A"
+    },
+    {
+      "id": "tree-exchange-json-token",
+      "file": "packages/runtime/src/parts/tree-exchange.ts",
+      "line": 165,
+      "decides": "tokenises JSON to report the line of a fault",
+      "inputs": null,
+      "batch": null,
+      "rationale": "JSON syntax",
+      "class": "A"
+    },
+    {
+      "id": "word-comments-xml",
+      "file": "packages/runtime/src/word-comments.ts",
+      "line": 23,
+      "decides": "reads attributes, text runs and comment marks from Word XML",
+      "inputs": null,
+      "batch": null,
+      "rationale": "OOXML syntax",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -565,6 +675,16 @@
     "packages/runtime/src/parts/approval-file-store.ts": 1,
     "packages/runtime/src/parts/file-changes.ts": 1,
     "packages/runtime/src/parts/write-job-wording.ts": 2,
-    "packages/runtime/src/parts/mail-html-rules.ts": 10
+    "packages/runtime/src/parts/mail-html-rules.ts": 10,
+    "packages/aielia/src/planner/exchange.ts": 2,
+    "packages/aielia/src/routines/step-cards.ts": 2,
+    "packages/aielia/src/writer/article-cite.ts": 1,
+    "packages/runtime/src/mail/mail-failure.ts": 1,
+    "packages/runtime/src/mail/mail-todo-view.ts": 7,
+    "packages/runtime/src/mail/mail-workbench.ts": 2,
+    "packages/runtime/src/parts/document-export.ts": 8,
+    "packages/runtime/src/parts/step-run.ts": 1,
+    "packages/runtime/src/parts/tree-exchange.ts": 1,
+    "packages/runtime/src/word-comments.ts": 4
   }
 }
