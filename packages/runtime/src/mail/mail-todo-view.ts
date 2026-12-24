@@ -71,6 +71,6 @@ export function plainTodoReason(reason: string): string {
 export function readTodoCorrections(raw: string | null | undefined): TodoCorrection[] {
   try {
     const list: unknown = JSON.parse(raw ?? '[]')
-    return Array.isArray(list) ? list.filter((c): c is TodoCorrection => !!c && typeof c.threadId === 'string' && ['move', 'not_urgent', 'not_important'].includes(c.kind) && (c.kind !== 'move' || TODO_GROUPS.includes(c.group))) : []
+    return Array.isArray(list) ? list.filter((c): c is TodoCorrection => !!c && typeof c.threadId === 'string' && ['move', 'not_urgent', 'not_important', 'no_reply_needed'].includes(c.kind) && (c.kind !== 'move' || TODO_GROUPS.includes(c.group))) : []
   } catch { return [] }
 }

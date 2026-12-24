@@ -445,3 +445,6 @@
 .write .achat__proposed .write__batch button { margin-right: 8px; }
 .write .achat__undo { padding: 2px 10px; }
 @media (pointer: coarse) { .write.email-sample .achat__proposed button, .write.email-sample .achat__undo { min-height: 44px; min-width: 44px; } }
+
+.email-todo__follow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--muted); }
+.email-todo__follow select, .email-todo__follow-up { min-height: 40px; }

@@ -111,7 +111,7 @@ export function workbenchActions<D>(wb: MailWorkbench<D>) {
     filing: action('filing', 'soft', (i, ctx) => watched(wb, ctx, () => wb.filing(i.days))),
     spam: action('spam', 'soft', (i, ctx) => watched(wb, ctx, () => wb.spam(i.days))),
     rules: action('rules', 'soft', (_i, ctx) => watched(wb, ctx, () => wb.ruleProposals())),
-    todo: action('todo', 'none', async () => ({ items: await wb.todo() })),
+    todo: action('todo', 'none', async () => ({ items: await wb.todo(), notWaiting: await wb.notWaiting() })),
     ask: action('ask', 'hard', (i, ctx) => watched(wb, ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}), ...(i.propose === false ? { propose: false } : {}) })), (i) => i.question),
     draft: action('draft', 'hard', (i, ctx) => watched(wb, ctx, () => wb.draft(i.threadId, i.told)), (i) => i.told),
     oneLine: action('oneLine', 'hard', (i, ctx) => watched(wb, ctx, () => wb.summaryLine(i.threadId))),

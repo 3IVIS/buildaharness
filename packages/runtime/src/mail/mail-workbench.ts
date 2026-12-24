@@ -316,6 +316,16 @@ export class MailWorkbench<D = unknown> {
     return view
   }
 
+  /** Conversations a review (made after their newest message) found nobody to be waiting on: they are not brought back as unanswered. */
+  async notWaiting(): Promise<string[]> {
+    const out: string[] = []
+    for (const i of this.items) {
+      const t = await this.triage.get(i.thread.id)
+      if (t && !t.waitingOn && !i.messages.some((m) => Date.parse(m.date) > Date.parse(t.triagedAt))) out.push(i.thread.id)
+    }
+    return out
+  }
+
   /** The to-do list from what has been reviewed. */
   async todo(): Promise<ScoredTodo[]> {
     const triage: Triage[] = []

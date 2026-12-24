@@ -39,6 +39,8 @@ export interface SampleMailbox {
   app: MailboxEmailApp
   /** What the person does from the screen (archive, trash, mark read, undo), and what each account allows. */
   actions: MailboxActions
+  /** The time the invented mailbox stands at; a real mailbox uses the clock. */
+  now?: string
   /** Set only for the invented mailbox: nothing is ever really sent from it, and the screen says so. */
   sample?: boolean
   /** Whether confirmed moves may be made now (the account's move switch, and a way to carry them out). */
@@ -73,5 +75,5 @@ export async function createSampleMailbox(): Promise<SampleMailbox> {
   for (const f of folders) await cache.upsertMessages((await provider.listMessages(f.id, { limit: 500 })).items)
   const loadFolder = async (folderId: string): Promise<Message[]> => (await cache.queryMessages({ folderId }, { offset: 0, limit: 500 })).items
   const actions = createMailboxActions({ parts: [{ provider, cache }], switches: () => ({ move: true, send: true }) })
-  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, loadFolder, actions, sample: true, app: createMailboxEmailApp({ provider }), ask: async () => mode.answer() }
+  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, loadFolder, actions, sample: true, now: '2026-11-02T00:00:00.000Z', app: createMailboxEmailApp({ provider }), ask: async () => mode.answer() }
 }

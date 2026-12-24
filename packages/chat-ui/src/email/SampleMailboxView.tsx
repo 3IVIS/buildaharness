@@ -13,7 +13,7 @@ import { ProbablySpam } from './ProbablySpam'
 import { FilingReview } from './FilingReview'
 import { CatchUpResult, DraftResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
 import { FolderList, MailIcon } from './mail-ui'
-import { applyTodoCorrections, forwardDraft, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type MailProposal, type StagedMessage } from '@buildaharness/runtime/mail'
+import { applyTodoCorrections, DEFAULT_FOLLOW_UP_DAYS, FOLLOW_UP_DAYS, forwardDraft, unansweredMail, withFollowUps, snoozeChoices, replyAllRecipients, replyRecipients, replySubject, type MailboxVerb, type MailProposal, type StagedMessage } from '@buildaharness/runtime/mail'
 import { layoutNow } from './email-layout'
 import { buildItems } from './message-list'
 import { MailActionButtons, useMailActions } from './mail-actions'
@@ -25,6 +25,11 @@ import { useCommandPalette, type PaletteCommand } from '../shared-ui/CommandPale
 import { readTodoCorrections } from './todo-view'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
+
+/** What the drafting model is told for a follow-up; the draft is only put in the composer. */
+const FOLLOW_UP_TOLD = 'My last message in this conversation got no answer. Write a short, polite follow-up to the people I wrote to.'
+/** The follow-up text where no AI is connected. */
+const FOLLOW_UP_PLAIN = 'Hello,\n\nI wrote to you about this a little while ago and wanted to check whether you have had a chance to look at it.\n\nThank you'
 
 const SUGGESTIONS = ['Summarise my unread mail', 'What needs a reply this week?', 'Find the receipts']
 
@@ -100,7 +105,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     abort.current = controller
     try { await fn(); if (controller.signal.aborted) say('Stopped. What is shown covers only what was done before that.') } catch (e) { say(controller.signal.aborted ? 'Stopped.' : `${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { sayIfCapped(); abort.current = undefined; stopJob.current = undefined; setStopping(false); setRunning(undefined); setProgress(undefined) }
   }
-  const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!canRun) return undefined; const t = (await run('todo')).items; setLiveTodo(t); return t }
+  const [notWaiting, setNotWaiting] = useState<ReadonlySet<string>>(new Set())
+  const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!canRun) return undefined; const t = await run('todo'); setLiveTodo(t.items); setNotWaiting(new Set(t.notWaiting)); return t.items }
   // Corrections to To do are kept per mailbox, so they are still there after a restart.
   const correctionsKey = `aielia-email-todo:${sample.provider.account.id}`
   const [corrections, setCorrectionsState] = useState<TodoCorrection[]>(() => { try { return readTodoCorrections(localStorage.getItem(correctionsKey)) } catch { return [] } })
@@ -111,10 +117,26 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   })
   const [moved, setMoved] = useState(0) // counts moves and undos, so the open folder is read again
   const mail = useMailActions(sample.actions, sample.folders, () => setMoved((n) => n + 1), !sample.sample)
-  const todoItems = useMemo(
-    () => applyTodoCorrections(liveTodo ?? sample.todo, corrections).filter((t) => !t.threadId || !mail.gone.has(t.threadId)),
-    [liveTodo, sample.todo, corrections, mail.gone],
-  )
+  // Every folder's mail, for what needs the whole picture: what nobody answered.
+  const [allMail, setAllMail] = useState<Message[]>(sample.inbox)
+  useEffect(() => {
+    if (!sample.loadFolder) return undefined
+    let alive = true
+    void Promise.all(sample.folders.map((f) => sample.loadFolder!(f.id))).then((m) => { if (alive) setAllMail([...new Map(m.flat().map((x) => [x.id, x])).values()]) })
+    return () => { alive = false }
+  }, [sample, moved])
+  const clock = (): string => sample.now ?? new Date().toISOString()
+  const followKey = `aielia-email-followup:${sample.provider.account.id}`
+  const [followDays, setFollowDaysState] = useState<number | 'off'>(() => {
+    try { const v = localStorage.getItem(followKey); return v === 'off' ? 'off' : FOLLOW_UP_DAYS.find((d) => String(d) === v) ?? DEFAULT_FOLLOW_UP_DAYS } catch { return DEFAULT_FOLLOW_UP_DAYS }
+  })
+  const setFollowDays = (d: number | 'off'): void => { setFollowDaysState(d); try { localStorage.setItem(followKey, String(d)) } catch { /* no storage: kept until the app closes */ } }
+  const ownAddresses = useMemo(() => [...new Set([sample.provider.account.address, ...allMail.map((m) => sample.actions.providerFor(m.accountId)?.account.address ?? '')])].filter(Boolean), [sample, allMail])
+  const todoItems = useMemo(() => {
+    const listed = liveTodo ?? sample.todo
+    const all = followDays === 'off' ? listed : withFollowUps(listed, unansweredMail(allMail, { folders: sample.folders, ownAddresses, afterDays: followDays, now: clock() }), { now: clock(), notWaiting, corrections })
+    return applyTodoCorrections(all, corrections).filter((t) => !t.threadId || !mail.gone.has(t.threadId))
+  }, [liveTodo, sample, corrections, mail.gone, followDays, allMail, ownAddresses, notWaiting]) // eslint-disable-line react-hooks/exhaustive-deps
   const openTodo = todoItems.filter((t) => t.status === 'open')
   const spamItems = liveSpam ? liveSpam.rows.map((r) => ({ threadId: r.threadId, subject: r.subject, sender: r.sender, reason: r.reason })) : sample.spam.filter((s) => !spamKept.has(s.threadId) && !mail.gone.has(s.threadId))
   const inbox = sample.folders.find((f) => f.kind === 'inbox')
@@ -246,6 +268,24 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
         onClose={() => { forget(); setComposing(undefined); setClosed((n) => n + 1) }}
       />
     )
+  }
+  /** Opens what was sent and puts a follow-up under it for the person to change and review. Nothing is sent here. */
+  const followUp = (item: ScoredTodo): void => {
+    const m = allMail.find((x) => x.threadId === item.threadId && x.date === item.sentAt)
+    if (!m) return
+    setFolderId(m.folderIds[0])
+    setOpenId(m.id)
+    const own = ownAddress(m).toLowerCase()
+    const others = (list: Message['to']): Message['to'] => list.filter((a) => a.address.toLowerCase() !== own)
+    const base = { threadId: m.threadId, to: others(m.to), cc: others(m.cc).map((a) => a.address).join(', '), subject: replySubject(m.subject) }
+    const key = `followup:${m.id}`
+    const put = (body: string): void => startMessage(key, m.accountId, { ...base, body }, m.id)
+    if (!canRun || running) { put(FOLLOW_UP_PLAIN); return }
+    void runWb('drafting a follow-up', async () => {
+      const r = await run('draft', { threadId: m.threadId, told: FOLLOW_UP_TOLD })
+      if (r.ok) put(r.draft.body)
+      else { say(`No draft: ${r.reason} A plain follow-up is in the reply instead.`); put(FOLLOW_UP_PLAIN) }
+    })
   }
   const writing = composer()
   const [phone, setPhone] = useState(() => layoutNow() === 'phone')
@@ -417,6 +457,10 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             items={openTodo}
             onOpenThread={openThread}
             onMove={(item, group) => setCorrections((c) => dropCorrection(c, item, group, new Date().toISOString()))}
+            followDays={followDays}
+            onFollowDays={setFollowDays}
+            onFollowUp={followUp}
+            onNoReply={(item) => { if (item.threadId) setCorrections((c) => recordCorrection(c, { threadId: item.threadId!, kind: 'no_reply_needed', at: clock() })) }}
             onNotUrgent={(item) => { if (item.threadId) setCorrections((c) => recordCorrection(c.filter((x) => x.threadId !== item.threadId), { threadId: item.threadId!, kind: 'not_urgent', at: new Date().toISOString() })) }}
           />
         }
