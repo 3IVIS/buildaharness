@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, render, screen, waitFor, fireEvent, within, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { handoffFragment } from '@buildaharness/runtime'
 import { ArticleService, createMemoryArticleStore, type PersonalAssistant } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
 import { WriteApp } from './WriteApp'
@@ -1744,5 +1745,15 @@ describe('repositories on a host with its own network call', () => {
     await waitFor(() => expect(calls.some((u) => u.includes('/git/trees/'))).toBe(true))
     expect((pageFetch.mock.calls as unknown[][]).filter((c) => c[0] !== '/__mirror')).toEqual([])
     vi.unstubAllGlobals()
+  })
+})
+
+describe('an article asked for by a link', () => {
+  it('is created only after a yes', async () => {
+    const s = await servicesOn(createMemoryArticleStore(), {})
+    window.location.hash = handoffFragment({ action: 'open', ref: { app: 'write', kind: 'article', id: 'linked-1' }, title: 'From a link' })
+    render(<WriteApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'No' }))
+    expect(await s.service.list()).toEqual([])
   })
 })

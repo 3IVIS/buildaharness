@@ -283,9 +283,15 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       const wanted = asked?.ref.app === 'write' && asked.ref.kind === 'article' ? asked : undefined
       if (wanted && inSample) setNotice(`Add your AI key to open “${wanted.title || 'your article'}”.`)
       else if (wanted) {
-        await service.create(wanted.title || 'Untitled article', '', wanted.ref.id)
+        // Anyone can write such a link, so a new article is made only after a yes.
+        const title = wanted.title || 'Untitled article'
+        const exists = (await service.list()).some((a) => a.id === wanted.ref.id)
+        const yes = exists || (await dialogs.confirm(`Create a new article called “${title}”?`, { yes: 'Create' }))
         clearHandoff()
-        await port.setActive(wanted.ref.id)
+        if (yes) {
+          await service.create(title, '', wanted.ref.id)
+          await port.setActive(wanted.ref.id)
+        }
       }
       await refreshList()
       const remembered = await port.getActive()
@@ -296,7 +302,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         await reload(first.id)
       }
     })().catch((err) => setNotice(String(err)))
-  }, [service, port, refreshList, reload, services.permissions, setNotice, inSample])
+  }, [service, port, refreshList, reload, services.permissions, setNotice, inSample, dialogs])
 
   // The chat comes back after a reload. It is saved only once the saved one has been read, so the empty start never overwrites it.
   const chatRead = useRef(false)
