@@ -61,3 +61,28 @@ describe('making a reminder into a routine', () => {
     expect(asked).toEqual(['stretch weekly'])
   })
 })
+
+describe('a reminder that stays after becoming a routine', () => {
+  it('is not offered "Repeat…" again, at once or after a reload', async () => {
+    const user = userEvent.setup()
+    const kept = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-once' }))
+    await kept.create('drink water', new Date(Date.now() - 1000).toISOString())
+    const made = new Set<string>()
+    let again: () => Promise<void>
+    function Web(): React.JSX.Element {
+      const reminders = useReminders(() => kept, async (r) => { made.add(r.id); return { said: 'Saved to Routines.', replaced: false } }, async (id) => made.has(id))
+      again = reminders.refresh
+      return <>{reminders.bar}</>
+    }
+    const first = render(<Web />)
+    await act(() => again())
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Make it a routine' }), 'daily')
+    await screen.findByText('Saved to Routines.')
+    expect(screen.queryByRole('combobox', { name: 'Make it a routine' })).toBeNull()
+    first.unmount()
+    render(<Web />)
+    await act(() => again())
+    await screen.findByText(/Reminder: drink water/)
+    expect(screen.queryByRole('combobox', { name: 'Make it a routine' })).toBeNull()
+  })
+})

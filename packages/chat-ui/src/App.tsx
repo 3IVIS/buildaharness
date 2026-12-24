@@ -16,7 +16,7 @@ import { ProjectEditor, ProjectPicker } from './components/Projects'
 import { createProjectStore, fileChat, projectContext, projectOf, removeProject, saveProject, NO_PROJECTS, type Project, type Projects, type ProjectStore } from './projects'
 import { AttachmentChips } from './components/Attachments'
 import { useReminders, type MakeRoutine } from './components/Reminders'
-import { makeReminderRoutine } from './reminder-routine'
+import { hasReminderRoutine, makeReminderRoutine } from './reminder-routine'
 import { attachFiles } from './attach-files'
 import { readPicture } from './read-picture'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
@@ -669,7 +669,7 @@ function ChatApp(): React.JSX.Element {
   const openRoutines = appSwitchHandler('chat', { desktop: (target) => setView(target) })
   const routinesReachable = isTauri() || webSwitchUrl('routines') !== undefined
   const makeRoutine: MakeRoutine = async (reminder, repeat) => ({ ...(await makeReminderRoutine(config, reminder, repeat)), open: () => openRoutines?.('routines') })
-  const reminderBar = useReminders(() => reminders, routinesReachable ? makeRoutine : undefined)
+  const reminderBar = useReminders(() => reminders, routinesReachable ? makeRoutine : undefined, hasReminderRoutine)
 
   /** The list of chats and the running total, read again. Neither is worth failing a turn or a screen over. */
   async function refreshSidebar(): Promise<void> {
