@@ -1,7 +1,7 @@
 import type { MemorySummary, MemoryStatus, AuditEntry, MemoryWriteMode, ConsolidationProposal, SessionDigest } from '@buildaharness/aielia'
 import { factStatusLabel } from '@buildaharness/aielia'
 import { useButtonMenu } from '../shared-ui/menu'
-import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, listSelector, memoryPanelLists } from '@buildaharness/runtime'
+import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, listSelector, memoryPanelLists, formatTimestamp } from '@buildaharness/runtime'
 
 type Fact = MemorySummary['facts'][number]
 
@@ -49,6 +49,17 @@ interface Props {
 }
 
 const MODE_OPTIONS = MEMORY_MODE_OPTIONS
+
+const HISTORY_VERB: Record<AuditEntry['op'], string> = {
+  add: 'Saved', replace: 'Changed', retire: 'Set aside', remove: 'Forgot', confirm: 'Confirmed', reject: 'Rejected', undo: 'Undid a change', archive: 'Set aside', restore: 'Restored',
+}
+
+/** A history line in plain words: what happened, when, and to which fact. */
+function historyLine(e: AuditEntry): string {
+  const verb = e.op === 'add' && e.store === 'pending' ? 'Held for you to confirm' : HISTORY_VERB[e.op]
+  const what = e.erased ? '(erased by you)' : (e.after ?? e.before)?.text ?? e.factId
+  return `${verb} ${formatTimestamp(e.at)}: ${what}`
+}
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
@@ -111,8 +122,10 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
         <label className="memory-panel__field">
           <span>What may be saved</span>
           <select aria-label="Memory write mode" value={status.mode} disabled={busy} onChange={(e) => onSetMode(e.target.value as MemoryWriteMode)}>
-            {MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            {MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label.split(': ')[0]}</option>)}
           </select>
+          {/* The explanation is under the box, where it can wrap; inside it, it was cut off. */}
+          <span className="memory-panel__status">{MODE_OPTIONS.find((o) => o.value === status.mode)?.label.split(': ')[1]?.replace(/^./, (c) => c.toUpperCase())}</span>
         </label>
         {status.off && <button type="button" disabled={busy} onClick={() => onSetEnabled(true)}>{memorySavingLabel(true)}</button>}
       </section>
@@ -170,7 +183,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
           <ol className="memory-panel__list" reversed>
             {historyRows(history).map((e) => (
               <li key={e.seq}>
-                <span>{e.text}</span>
+                <span>{historyLine(history.find((h) => h.seq === e.seq)!)}</span>
                 {e.canUndo && (
                   <button type="button" disabled={busy} aria-label={`Undo change ${e.seq}`} onClick={() => onUndo(e.seq)}>Undo</button>
                 )}

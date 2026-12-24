@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from 'react'
+import { Fragment, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
 import { downloadBlob } from './download-blob'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
@@ -20,6 +20,7 @@ import { hasReminderRoutine, makeReminderRoutine } from './reminder-routine'
 import { attachFiles } from './attach-files'
 import { readPicture } from './read-picture'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
+import { Hint } from './components/Hint'
 import { DictationButton } from './shared-ui/Dictation'
 import './write/write.css'
 import {
@@ -747,13 +748,15 @@ function ChatApp(): React.JSX.Element {
   }
 
   /** Browser only: wipes everything the chat keeps in this browser, then reloads into a fresh start. */
-  const handleDeleteAllData = (): Promise<void> =>
-    deleteAllDataFlow({
+  const handleDeleteAllData = async (): Promise<void> => {
+    if (!(await dialogs.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.', { yes: 'Delete everything', danger: true }))) return
+    await deleteAllDataFlow({
       ...session,
-      confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
+      confirm: () => true,
       deleteData: () => deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY, TOOL_SERVERS_KEY] }),
       reload: () => window.location.reload(),
     })
+  }
 
   /** A conversation that is left gets its handoff digest, as the terminal app's does at its end; it is not waited for. */
   const leaveConversation = (id: string): void => {
@@ -941,7 +944,8 @@ function ChatApp(): React.JSX.Element {
   }, [turnStartedAt])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    // Not for an empty chat: on a phone it would scroll the first-visit example's caption out of view.
+    if (entries.length > 0) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [entries])
 
   /** A line in the chat that says what is wrong and offers no Retry. */
@@ -1027,11 +1031,18 @@ function ChatApp(): React.JSX.Element {
     }
   }
 
-  /** The composer is emptied (and shrunk back) once its text has been taken as a command or a message; the first-load illustration is done with. */
+  // The box grows with its text however the text got there (typing, "Edit and send again", a next-step chip, dictation); CSS caps it.
+  useLayoutEffect(() => {
+    const box = composerRef.current
+    if (!box) return
+    box.style.height = 'auto'
+    if (input && box.scrollHeight > 0) box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`
+  }, [input, view, needsSetup])
+
+  /** The composer is emptied once its text has been taken as a command or a message; the first-load illustration is done with. */
   function clearComposer(): void {
     setShowDemo(false)
     setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
   }
 
   /** The commands the screen answers itself (/why and its siblings, /project, /email, /undo-action): shared parsing and wording (run-explain.ts, project-command.ts, email-command.ts, undo-action-command.ts), sequenced by the runtime part. Returns whether `message` was one. */
@@ -1155,7 +1166,6 @@ function ChatApp(): React.JSX.Element {
     setEditing(false)
     takeFiles()
     setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
   }
 
   function submitMessage(): void {
@@ -1166,11 +1176,7 @@ function ChatApp(): React.JSX.Element {
       void replaceLatestExchange(message)
       return
     }
-    const resetComposer = (): void => {
-      setInput('')
-      // The composer's height was grown by handleComposerInput as the user typed several lines: reset it here rather than wait for the empty value to reflow.
-      if (composerRef.current) composerRef.current.style.height = 'auto'
-    }
+    const resetComposer = (): void => setInput('')
     submitChatMessage(
       {
         // A slash line the screen does not run is answered with a note, never sent to the model.
@@ -1221,11 +1227,8 @@ function ChatApp(): React.JSX.Element {
     }
   }
 
-  /** Auto-grows the composer with content (capped by CSS max-height, which then scrolls) instead of hiding wrapped/newline text in a fixed-height box. */
   function handleComposerInput(e: React.ChangeEvent<HTMLTextAreaElement>): void {
     setInput(e.target.value)
-    e.target.style.height = 'auto'
-    e.target.style.height = `${e.target.scrollHeight}px`
   }
 
   function handleApprove(entryId: string, pendingMessage: string, pendingActionId?: string): void {
@@ -1644,6 +1647,7 @@ function ChatApp(): React.JSX.Element {
         <select className="app__mode" aria-label="When I ask for a change" title={chatMode === 'answer' ? CHAT_MODES.hints.answer : CHAT_MODES.hints.auto} value={chatMode} onChange={(e) => { const next = chatModeOf(e.target.value) === 'answer' ? 'answer' : 'auto'; setChatMode(next); keepChatMode(next) }}>
           {CHAT_MODES.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
+        <Hint text={CHAT_MODES.hints[chatMode]!} />
       </div>
       <div className="app__composer-disclaimer">
         {AI_DISCLOSURE}{' '}

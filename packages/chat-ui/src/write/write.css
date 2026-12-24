@@ -1,6 +1,6 @@
 @import '../index.css';
 
-.write { --write-serif: 'Iowan Old Style', Charter, 'Palatino Linotype', Georgia, serif; display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; overflow-x: hidden; }
+.write { --write-serif: 'Iowan Old Style', Charter, 'Palatino Linotype', Georgia, serif; display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); color: var(--text); font: var(--fs-md)/1.5 system-ui, sans-serif; overflow-x: hidden; }
 
 /* Header: the name and the article switcher on the left, the actions on the right. */
 .write__bar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; box-sizing: border-box; min-height: var(--header-h); padding: var(--sp-2) var(--sp-5); border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -35,7 +35,7 @@
 .write:where(:not(.write--shell)) input::placeholder, :where(.write--shell) input::placeholder, .write:where(:not(.write--shell)) textarea::placeholder, :where(.write--shell) textarea::placeholder { color: var(--muted); opacity: 0.8; }
 .write:where(:not(.write--shell)) button, :where(.write--shell) button { cursor: pointer; min-height: var(--control-h); }
 .write:where(:not(.write--shell)) button:disabled, :where(.write--shell) button:disabled { opacity: 0.5; cursor: default; }
-.write__import { position: relative; cursor: pointer; min-height: 40px; display: inline-flex; align-items: center; }
+.write__import { position: relative; cursor: pointer; min-height: var(--control-h); display: inline-flex; align-items: center; }
 .write__import input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .write__notice { margin: 0; padding: var(--sp-3) var(--sp-5); background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); }
 .write__sample { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin: 0; padding: var(--sp-2) var(--sp-5); background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); font-size: var(--fs-sm); line-height: 1.35; }
@@ -55,7 +55,7 @@
   .write__sample-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .write__spendtokens { display: none; }
 }
-.write .write__sample-add { flex: 0 0 auto; min-height: 0; line-height: 1.3; background: var(--accent-solid); color: #fff; border: 1px solid var(--accent-solid); border-radius: var(--r-item); padding: var(--sp-1) var(--sp-4); font: inherit; font-weight: 600; cursor: pointer; }
+.write .write__sample-add { flex: 0 0 auto; min-height: 0; line-height: 1.3; background: var(--accent-solid); color: var(--on-accent); border: 1px solid var(--accent-solid); border-radius: var(--r-item); padding: var(--sp-1) var(--sp-4); font: inherit; font-weight: 600; cursor: pointer; }
 .write__status { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-4); margin: 0; padding: var(--sp-3) var(--sp-5); color: var(--muted); font-size: var(--fs-md); border-bottom: 1px solid var(--border); background: var(--tint-1); }
 .write__counts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-width: 0; }
 .write .write__count { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
@@ -339,7 +339,7 @@
 
 /* The rail badge counts what needs attention. */
 .write__rail button { position: relative; }
-.write__railbadge { position: absolute; top: 2px; right: 6px; min-width: 18px; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--danger-solid); color: #fff; font-size: var(--fs-2xs); line-height: 16px; text-align: center; }
+.write__railbadge { position: absolute; top: 2px; right: 6px; min-width: 18px; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--danger-solid); color: var(--on-accent); font-size: var(--fs-2xs); line-height: 16px; text-align: center; }
 
 /* The box under the text: comments and sources for the text under the cursor. */
 .write .write__dockhead { display: flex; align-items: baseline; gap: var(--sp-4); width: 100%; border: none; border-bottom: 1px solid var(--border); border-radius: var(--r-control) var(--r-control) 0 0; background: transparent; padding: var(--sp-3) var(--sp-4); text-align: left; min-height: 0; }
@@ -388,11 +388,11 @@
 
 /* Questions put to the writer from inside the page (dialogs.tsx) */
 .write.write__dialog-backdrop { position: fixed; inset: 0; min-height: 0; background: rgba(0, 0, 0, 0.35); flex-direction: row; align-items: center; justify-content: center; z-index: 50; padding: var(--sp-5); }
-.write__dialog { background: var(--bg, #fff); color: inherit; border: 1px solid var(--border); border-radius: var(--r-card); padding: var(--sp-5); width: min(440px, 100%); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); }
+.write__dialog { background: var(--bg); color: inherit; border: 1px solid var(--border); border-radius: var(--r-card); padding: var(--sp-5); width: min(440px, 100%); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); }
 .write__dialog p { margin: 0 0 var(--sp-4); }
 .write__dialog .write__dialog-title { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); }
 .write__dialog .write__rowacts { gap: var(--sp-3); }
-.write .write__primary.write__primary--danger { background: var(--danger-solid); border-color: var(--danger-solid); color: #fff; }
+.write .write__primary.write__primary--danger { background: var(--danger-solid); border-color: var(--danger-solid); color: var(--on-accent); }
 .write__dialog input { width: 100%; margin-bottom: var(--sp-4); }
 
 /* Write opened from the desktop app: a bar to go back, then the page itself */
@@ -582,7 +582,7 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write__form { gap: var(--sp-4); }
 .write__form > label, .write__field > label { font-weight: 500; font-size: var(--fs-sm); }
 .write .write__dangerbtn { background: transparent; color: var(--red); border-color: var(--red); font-weight: 500; }
-.write .write__dangerbtn:hover:not(:disabled) { background: var(--danger-solid); border-color: var(--danger-solid); color: #fff; }
+.write .write__dangerbtn:hover:not(:disabled) { background: var(--danger-solid); border-color: var(--danger-solid); color: var(--on-accent); }
 .write__danger { margin-top: 24px; }
 
 /* Settings forms: words and help on one line, the control under them at full width; ticks line up on the left. */
@@ -662,10 +662,12 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 /* A screen with no chat column (AppShell without `chat`): the column takes no room. */
 .write__main[data-chat='none'] { --chat-w: 0px; }
 
-/* On a touch screen every control is at least 40px to hit (`#root` outweighs the more exact rules above). */
+/* On a touch screen every control is at least var(--control-h) (44px) to hit (`#root` outweighs the more exact rules above). */
 @media (pointer: coarse) {
-  #root .write button, #root .write summary, #root .write [role='tab'], #root .write [role='menuitem'] { min-height: 40px; min-width: 40px; }
-  #root .write select, #root .write input:not([type='checkbox']):not([type='radio']):not([type='file']) { min-height: 40px; }
-  #root .write label:has(> input[type='checkbox']) { display: inline-flex; min-height: 40px; min-width: 40px; align-items: center; justify-content: center; gap: 6px; }
-  #root .write .write__editable, #root .write__disclaimer a { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
+  /* 44px controls still fit the header's height. */
+  #root .write__bar { padding-block: var(--sp-1); }
+  #root .write button, #root .write summary, #root .write [role='tab'], #root .write [role='menuitem'] { min-height: var(--control-h); min-width: var(--control-h); }
+  #root .write select, #root .write input:not([type='checkbox']):not([type='radio']):not([type='file']) { min-height: var(--control-h); }
+  #root .write label:has(> input[type='checkbox']) { display: inline-flex; min-height: var(--control-h); min-width: var(--control-h); align-items: center; justify-content: center; gap: 6px; }
+  #root .write .write__editable, #root .write__disclaimer a { display: inline-flex; align-items: center; min-height: var(--control-h); min-width: var(--control-h); }
 }

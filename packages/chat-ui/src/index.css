@@ -232,6 +232,10 @@ body {
   color: var(--on-accent);
 }
 
+.app__composer button { flex: none; white-space: nowrap; }
+
+.escalation-banner__retry { margin-top: var(--sp-3); }
+
 .bubble--error {
   border-color: var(--red);
 }
@@ -293,7 +297,7 @@ body {
   margin: var(--sp-3) var(--sp-3) 0 0;
   border: 1px solid var(--accent, var(--red));
   background: var(--accent, var(--red));
-  color: #fff;
+  color: var(--on-accent);
   border-radius: var(--r-item);
   padding: var(--sp-2) var(--sp-4);
   font-size: var(--fs-sm);
@@ -368,7 +372,6 @@ body {
   padding-bottom: var(--sp-4);
   margin-bottom: var(--sp-2);
   border-bottom: 1px dashed var(--border);
-  opacity: 0.92;
 }
 
 .app__demo-note {
@@ -408,7 +411,7 @@ body {
 .approval-card__detail {
   margin: var(--sp-3) 0 0;
   padding: var(--sp-3) var(--sp-4);
-  max-height: 260px;
+  max-height: min(260px, 28dvh);
   overflow: auto;
   background: var(--tint-2);
   border-radius: var(--r-item);
@@ -426,10 +429,15 @@ body {
   color: var(--red);
 }
 
+/* Approve and Deny stay in view while a long card is scrolled. */
 .approval-card__actions {
+  position: sticky;
+  bottom: 0;
   display: flex;
   gap: var(--sp-3);
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-3);
+  padding: var(--sp-2) 0;
+  background: linear-gradient(var(--amber-a08), var(--amber-a08)) var(--bg);
 }
 
 .approval-card__resolution {
@@ -1148,8 +1156,9 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
+/* The text has its own line; its buttons sit under it. */
 .memory-panel__list li > span:first-child {
-  flex: 1;
+  flex: 1 1 100%;
   min-width: 0;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -1267,11 +1276,11 @@ body {
 .settings__layer-group { margin-bottom: var(--sp-3); }
 .settings__layer-group > summary { cursor: pointer; font-size: var(--fs-sm); font-weight: 600; padding: var(--sp-2) 0; }
 .settings__layer { padding: var(--sp-2) 0 var(--sp-2) var(--sp-5); font-size: var(--fs-sm); }
-.settings__layer-row { display: flex; align-items: baseline; gap: var(--sp-3); cursor: pointer; }
+.settings__layer-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); cursor: pointer; }
 .settings__layer-row input[type='checkbox'] { margin: 0; align-self: center; }
-.settings__layer-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-xs); white-space: nowrap; }
+.settings__layer-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-xs); min-width: 0; overflow-wrap: anywhere; }
 .settings__layer-flag { color: var(--red); }
-.settings__layer-summary { color: var(--muted); font-size: var(--fs-xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings__layer-summary { flex: 1 1 100%; min-width: 0; padding-left: var(--sp-6); color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .settings__layer-need { margin: var(--sp-1) 0 0 var(--sp-6); font-size: var(--fs-xs); color: var(--red); }
 .settings__layer-more { margin: 0 0 0 var(--sp-6); font-size: var(--fs-xs); color: var(--muted); }
 .settings__layer-more > summary { cursor: pointer; width: max-content; font-size: var(--fs-xs); }
@@ -1350,7 +1359,7 @@ body {
 
 .brand-link { color: inherit; text-decoration: none; }
 
-.terms-gate { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: var(--sp-5); background: var(--bg); }
+.terms-gate { font-family: system-ui, sans-serif; position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: var(--sp-5); background: var(--bg); }
 .terms-gate__card { max-width: 460px; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-7); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); color: var(--text); font-size: var(--fs-sm); line-height: 1.5; }
 .terms-gate__card h1 { margin: 0; font-size: var(--fs-xl); }
 .terms-gate__card p { margin: 0; }
@@ -1453,20 +1462,27 @@ body {
 .app__repeat { flex: none; max-width: 130px; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
 @media (max-width: 520px) { .app__reminder { flex-wrap: wrap; } .app__reminder span { flex-basis: 100%; } }
 
-/* On a touch screen every control is at least 40px to hit. `#root` outweighs the rules of the stylesheets loaded after this one. */
+/* On a touch screen every control is at least var(--control-h) (44px) to hit. `#root` outweighs the rules of the stylesheets loaded after this one. */
 @media (pointer: coarse) {
-  #root .brand-link, #root .app__composer-disclaimer a, #root .site-nav a { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
-  #root button.site-nav__toggle, #root button.chat-list__delete, #root button.write__chev, #root button.bubble__action, #root button.bubble__copy, #root button.write__link, #root .app__reminder button, #root .app__repeat { display: inline-block; min-width: 40px; min-height: 40px; }
+  #root .brand-link, #root .site-nav a { display: inline-flex; align-items: center; min-height: var(--control-h); min-width: var(--control-h); }
+  #root button.site-nav__toggle, #root button.chat-list__delete, #root button.write__chev, #root button.bubble__action, #root button.bubble__copy, #root button.write__link, #root .app__reminder button, #root .app__repeat { display: inline-block; min-width: var(--control-h); min-height: var(--control-h); }
   #root button.bubble__action, #root button.bubble__copy { display: inline-flex; }
-  #root .write__model input, #root .memory-panel__field select, #root .app__mode, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: 40px; }
-  #root .write__spend summary, #root .settings__layer-group summary, #root .settings__layer-more summary { min-height: 40px; min-width: 40px; display: flex; align-items: center; }
-  #root label:has(> input[type='checkbox']) { display: flex; min-height: 40px; align-items: center; }
-  #root .app__chat-title .write__editable { display: inline-block; min-width: 40px; min-height: 40px; }
+  #root .write__model input, #root .memory-panel__field select, #root .app__mode, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: var(--control-h); }
+  #root .write__spend summary, #root .settings__layer-group summary, #root .settings__layer-more summary { min-height: var(--control-h); min-width: var(--control-h); display: flex; align-items: center; }
+  #root label:has(> input[type='checkbox']) { display: flex; min-height: var(--control-h); align-items: center; }
+  /* The layer rows read from the left (write.css centres a checkbox's label). */
+  #root .settings__body .settings__layer > label.settings__layer-row { justify-content: flex-start; }
+  #root .settings__layer-group summary { gap: var(--sp-2); }
+  /* A 44px target around the two legal links that does not make their lines taller. */
+  #root .app__composer-disclaimer a { display: inline-block; padding: var(--sp-5) var(--sp-3); margin: calc(-1 * var(--sp-5)) calc(-1 * var(--sp-3)); }
+  #root .app__composer-bar .hint { position: relative; }
+  #root .app__composer-bar .hint::after { content: ''; position: absolute; inset: -14px; }
+  #root .app__chat-title .write__editable { display: inline-block; min-width: var(--control-h); min-height: var(--control-h); }
 }
 
 .bubble__versions { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--muted); }
 .bubble__versions button { min-width: 28px; min-height: 28px; border: 0; border-radius: var(--r-item); background: transparent; color: inherit; font-size: var(--fs-lg); cursor: pointer; }
-@media (pointer: coarse) { .bubble__versions button { min-width: 40px; min-height: 40px; } }
+@media (pointer: coarse) { .bubble__versions button { min-width: var(--control-h); min-height: var(--control-h); } }
 .bubble__versions button:disabled { opacity: 0.35; cursor: default; }
 
 /* Said by a screen reader, not shown. */
@@ -1480,7 +1496,7 @@ body {
 .project-editor__actions { display: flex; align-items: center; gap: var(--sp-4); }
 .app__chat-project { align-self: flex-start; margin: 0 max(12px, calc((100% - 760px) / 2)); max-width: 220px; font-size: var(--fs-xs); color: var(--muted); }
 @media (pointer: coarse) {
-  #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: 40px; min-width: 40px; }
+  #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: var(--control-h); min-width: var(--control-h); }
 }
 
 .tool-servers__head { display: flex; align-items: center; gap: var(--sp-3); }
@@ -1492,7 +1508,7 @@ body {
 .tool-servers__add label { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
 .tool-servers__add input { font: inherit; width: 100%; box-sizing: border-box; }
 @media (pointer: coarse) {
-  #root .tool-servers button, #root .tool-servers summary, #root .tool-servers__add input, #root .tool-servers li label { min-height: 40px; min-width: 40px; }
+  #root .tool-servers button, #root .tool-servers summary, #root .tool-servers__add input, #root .tool-servers li label { min-height: var(--control-h); min-width: var(--control-h); }
 }
 
 /* A reason can hold an earlier tool answer on its own lines. */
@@ -1543,5 +1559,10 @@ body {
 @media (max-width: 639px) {
   .app__composer-bar { flex-wrap: nowrap; }
   .app__composer-bar .write__model { flex: 1 1 0; }
-  .app__composer-bar .app__mode { flex: none; }
+  .app__composer-bar .app__mode { flex: none; field-sizing: content; }
+  /* A shorter footer, and more of the row for the model's name. */
+  .app__composer { padding: var(--sp-3) var(--sp-3) var(--sp-2); gap: var(--sp-2); }
+  .app__composer-bar { padding: 0 var(--sp-3); gap: var(--sp-2); }
+  .app__composer-bar .hint { margin-left: var(--sp-2); margin-right: var(--sp-2); }
+  .app__composer-disclaimer { padding: var(--sp-2) var(--sp-3) var(--sp-2); }
 }

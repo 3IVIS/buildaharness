@@ -15,7 +15,7 @@ export function SpendBadge({ usd, tokens, byType, hostName = 'browser' }: Props)
   const box = useDismiss()
   return (
     <details ref={box} className="write__spend">
-      <summary title={`Spent so far in this ${hostName}`} aria-label={`Spent so far in this ${hostName}: $${usd.toFixed(2)}${tokens === undefined ? '' : `, ${tokens.toLocaleString('en-US')} tokens`}`}>{tokens !== undefined && <span className="write__spendtokens">{`${tokens.toLocaleString('en-US')} tokens · `}</span>}${usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}</summary>
+      <summary title={`Spent so far in this ${hostName}`} aria-label={`Spent so far in this ${hostName}: $${usd.toFixed(2)}${tokens === undefined ? '' : `, ${tokens.toLocaleString('en-US')} tokens`}`}><span>{tokens !== undefined && <span className="write__spendtokens">{`${tokens.toLocaleString('en-US')} tokens · `}</span>}${usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}</span></summary>
       <div className="write__spendpop">
         <div className="write__muted">Spent so far in this {hostName}: ${usd.toFixed(2)}</div>
         {tokens !== undefined && <div className="write__muted">{tokens.toLocaleString('en-US')} tokens used in total</div>}

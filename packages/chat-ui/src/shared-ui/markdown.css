@@ -150,4 +150,4 @@
 .md { overflow-wrap: anywhere; min-width: 0; }
 .md .bubble__code pre { white-space: pre; }
 .bubble__blocked-image { color: var(--muted); }
-@media (pointer: coarse) { .bubble__code-copy { min-height: 40px; min-width: 40px; } }
+@media (pointer: coarse) { .bubble__code-copy { min-height: var(--control-h); min-width: var(--control-h); } }
