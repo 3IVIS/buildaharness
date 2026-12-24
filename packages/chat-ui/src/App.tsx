@@ -14,6 +14,7 @@ import { AttachmentChips } from './components/Attachments'
 import { useReminders } from './components/Reminders'
 import { attachFiles } from './attach-files'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
+import { DictationButton } from './shared-ui/Dictation'
 import './write/write.css'
 import {
   PersonalAssistant,
@@ -964,10 +965,37 @@ function ChatApp(): React.JSX.Element {
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
     // The same message again (Regenerate) must not leave the first reply's reminder next to the new one.
-    if (!(await assistant.undoLastTurn(sessionIdRef.current, { removeReminders: message === latest.message })).undone) return
+    if (!(await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: message === latest.message })).undone) return
     setEntries((prev) => [...prev.slice(0, latest.at), { id: newId(), kind: 'user', content: message }])
     void runTurn(message, false)
   }
+
+  /** Shows another version of the latest exchange and goes on from it. */
+  async function showVersion(index: number): Promise<void> {
+    const assistant = assistantRef.current
+    const latest = latestExchange()
+    if (!assistant || !latest || busy) return
+    const messages = await assistant.showExchangeVersion(sessionIdRef.current, index)
+    if (!messages) return
+    const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content }))
+    setEntries((prev) => [...prev.slice(0, latest.at), ...shown])
+  }
+
+  /** The "Why?" and "Sources" icons of a reply: the same lines as /why and /sources, about that reply. */
+  function explainReply(command: '/why' | '/sources', entryIndex: number): void {
+    const input = explainInputFromEntries(entries.slice(0, entryIndex + 1), { planStatus: activePlanStatus })
+    setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command, lines: explainCommand(command, input) ?? [] }])
+  }
+
+  // Read again whenever the messages change; a screen with no assistant yet has none.
+  const [version, setVersion] = useState<{ index: number; count: number } | undefined>(undefined)
+  useEffect(() => {
+    let gone = false
+    setVersion(undefined)
+    if (busy) return
+    void assistantRef.current?.getExchangeVersion?.(sessionIdRef.current)?.then((v) => { if (!gone) setVersion(v) }, () => undefined)
+    return () => { gone = true }
+  }, [entries, busy])
 
   async function addFiles(picked: readonly File[]): Promise<void> {
     if (picked.length === 0) return
@@ -1290,6 +1318,9 @@ function ChatApp(): React.JSX.Element {
                   riskLevel={entry.riskLevel}
                   proposerKind={entry.proposerKind}
                   onRegenerate={latest && entryIndex === entries.length - 1 ? () => void replaceLatestExchange(latest.message) : undefined}
+                  onWhy={() => explainReply('/why', entryIndex)}
+                  onSources={entry.sources?.length ? () => explainReply('/sources', entryIndex) : undefined}
+                  version={latest && entryIndex > latest.at && !entries.slice(entryIndex + 1).some((e) => e.kind === 'assistant') && version ? { ...version, onShow: (i) => void showVersion(i) } : undefined}
                 />
                 {entry.contradictionNotice && <p className="turn-notice" role="note">{entry.contradictionNotice}</p>}
                 {entry.reviewNotice && <p className="turn-notice" role="note">{entry.reviewNotice}</p>}
@@ -1430,6 +1461,7 @@ function ChatApp(): React.JSX.Element {
       <form className="app__composer" onSubmit={handleSubmit}>
         <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
         <button type="button" className="app__attach" aria-label="Attach files" title="Attach files (text, PDF or Word)" onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
+        <DictationButton value={input} onText={setInput} disabled={!goalGraphModeEnabled && busy} />
         <textarea
           ref={composerRef}
           value={input}

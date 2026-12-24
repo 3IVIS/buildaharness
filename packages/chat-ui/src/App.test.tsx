@@ -120,6 +120,7 @@ vi.mock('@buildaharness/aielia', async () => {
             // The fake already holds the pending user message; the real one appends the pair here.
             transcript.push({ role: 'assistant', content: `(Declined — ${reason} No action was taken.)` })
           }),
+          replaceLatestExchange: vi.fn(async function (this: { undoLastTurn: (id: string) => Promise<{ undone: boolean }> }, id: string) { return this.undoLastTurn(id) }),
           undoLastTurn: vi.fn(async () => {
             if (transcript.length === 0) return { undone: false }
             const dropCount = transcript[transcript.length - 1].role === 'assistant' ? 2 : 1

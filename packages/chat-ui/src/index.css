@@ -1982,3 +1982,11 @@ body {
   #root .bubble:has(.bubble__actions) .bubble__role { min-height: 46px; padding-right: 140px; }
   #root .app__chat-title .write__editable { display: inline-block; min-width: 40px; min-height: 40px; }
 }
+
+.settings__test { align-self: flex-start; min-height: 40px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; }
+.app__composer .dictation__button { flex: none; background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 9px 10px; }
+.app__composer .dictation__button.is-on { color: #b3261e; border-color: #b3261e; }
+.app__composer .dictation__choices button, .app__composer .dictation__button { font-weight: 500; }
+.bubble__versions { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.bubble__versions button { min-width: 40px; min-height: 40px; border: 0; background: transparent; color: inherit; font-size: 18px; cursor: pointer; }
+.bubble__versions button:disabled { opacity: 0.35; cursor: default; }

@@ -141,7 +141,7 @@ describe('SettingsScreen', () => {
     renderSettings({ config: { ...DEFAULT_CONFIG, enableWeb: false } })
     expect(screen.queryByText(/Brave API key/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('checkbox', { name: /Enable web search/ }))
-    expect(screen.getByText(/Brave API key/)).toBeInTheDocument()
+    expect(screen.getByText('Brave API key')).toBeInTheDocument()
   })
 
   it('has no Shell section in a browser tab, which cannot run commands', () => {
@@ -250,6 +250,18 @@ describe('SettingsScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onSave).not.toHaveBeenCalled()
     expect(onCancel).toHaveBeenCalled()
+  })
+
+  describe('turning web search on', () => {
+    it('picks the proxy route in a browser tab', async () => {
+      const user = userEvent.setup()
+      const { onSave } = renderSettings({ isDesktop: false, config: { ...DEFAULT_CONFIG, enableWeb: false, braveApiKey: 'b' } })
+      await user.click(screen.getByRole('checkbox', { name: /Enable web search/ }))
+      expect(screen.getByLabelText('Web backend')).toHaveValue('proxy')
+      expect(screen.getByRole('button', { name: 'Test web search' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /^Save/ }))
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ enableWeb: true, webBackend: 'proxy' }))
+    })
   })
 
   describe('Web backend selection', () => {
