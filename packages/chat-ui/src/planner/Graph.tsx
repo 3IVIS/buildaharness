@@ -36,6 +36,7 @@ export interface GraphProps {
 const nameOf = (t: WorkplanTask | undefined): string => t?.title.trim() || 'Untitled task'
 /** A finger's targets are taller, so a group's name needs more room above its tasks. */
 const TOUCH_SIZES = { frameHeader: 46 }
+const OPENING_MIN_SCALE = 0.7
 const clamp = (n: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n))
 const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string => {
   const bend = Math.max(24, Math.abs(x2 - x1) / 2)
@@ -141,14 +142,15 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   }
 
   const some = plan.tasks.length > 0
-  const fit = (): void => {
+  const fit = (floor = MIN_SCALE): void => {
     const el = scroller.current
-    if (el?.clientWidth) setScale(clamp(Math.min(1, el.clientWidth / layout.width, el.clientHeight ? el.clientHeight / layout.height : 1)))
+    if (el?.clientWidth) setScale(clamp(Math.max(floor, Math.min(1, el.clientWidth / layout.width, el.clientHeight ? el.clientHeight / layout.height : 1))))
   }
 
-  // Opens fitted to its pane, so the whole plan is in sight. Once, when the graph first has tasks: later zooming is the person's.
+  // Opens fitted to its pane, but never so small that nothing can be read (a phone); Fit shows the whole plan. Once, when the graph
+  // first has tasks: later zooming is the person's.
   useLayoutEffect(() => {
-    fit()
+    fit(OPENING_MIN_SCALE)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [some])
 
@@ -181,7 +183,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
             <button type="button" className="plan-switch__one" aria-label="Zoom out" disabled={scale <= MIN_SCALE} onClick={() => setScale(clamp(scale / 1.25))}>−</button>
             <button type="button" className="plan-switch__one" aria-label="Actual size" onClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
             <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
-            <button type="button" className="plan-switch__one" onClick={fit}>Fit</button>
+            <button type="button" className="plan-switch__one" onClick={() => fit()}>Fit</button>
           </div>
           {!readOnly && <Hint text="Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it. Drag the background to move around." />}
         </div>
