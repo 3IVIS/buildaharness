@@ -16,6 +16,8 @@ interface Props {
   busy: boolean
   model: string
   notes: ResolveNote[]
+  /** The text on screen has not been looked at, so an empty list says nothing about it: never checked, or changed since. */
+  unchecked?: 'never' | 'changed'
   onResolve(category: IssueCategory): void
   onResolveAll(): void
   onClearNotes(): void
@@ -93,7 +95,7 @@ export function IssuesPanel(p: Props): React.JSX.Element {
   return (
     <>
       <div className="write__resolvebar">
-        <span className="write__muted">{total === 0 ? 'Nothing needs your attention.' : `${total} to deal with, in ${batches.length} group${batches.length === 1 ? '' : 's'}.`}</span>
+        <span className="write__muted">{total === 0 ? (p.unchecked === 'never' ? 'Not checked yet, so there may be issues.' : p.unchecked === 'changed' ? 'Not checked since the text changed.' : 'Nothing needs your attention.') : `${total} to deal with, in ${batches.length} group${batches.length === 1 ? '' : 's'}.`}</span>
         {total > 0 && (
           <span className="write__costly">
             <button type="button" className="write__primary" onClick={p.onResolveAll} disabled={p.busy} title={`Does each group's action in turn. Text changes arrive as suggestions. Uses ${p.model}.`}>Resolve all</button>

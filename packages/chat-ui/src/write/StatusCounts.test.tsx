@@ -44,3 +44,15 @@ it('says an article that was checked and has no factual claims has none, not tha
   expect(screen.getByText('no factual claims')).toBeTruthy()
   expect(screen.queryByText('claims not found yet')).toBeNull()
 })
+
+it('does not say nothing needs attention about an article that was not checked', () => {
+  const nothing = () => undefined
+  const props = { meta: createArticleMeta('a', 'T') as never, busy: false, model: 'm', notes: [], onResolve: nothing, onResolveAll: nothing, onClearNotes: nothing, onAccept: nothing, onReject: nothing, onEditSuggestion: nothing, onCommentState: nothing, onEditComment: nothing, onClearSection: nothing, onConfirmLink: nothing, onRemoveLink: nothing, onEditCorrection: nothing, onJump: nothing }
+  const { rerender } = render(<IssuesPanel {...props} unchecked="never" />)
+  expect(screen.getByText(/^Not checked yet/)).toBeTruthy()
+  rerender(<IssuesPanel {...props} unchecked="changed" />)
+  expect(screen.getByText('Not checked since the text changed.')).toBeTruthy()
+  expect(screen.queryByText(/Nothing needs your attention/)).toBeNull()
+  rerender(<IssuesPanel {...props} />)
+  expect(screen.getByText('Nothing needs your attention.')).toBeTruthy()
+})

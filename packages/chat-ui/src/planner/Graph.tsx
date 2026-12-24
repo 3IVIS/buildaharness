@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
 import { planChain, workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
 import { graphBoxAt, graphLayout, type GraphArrow, type SpendStore } from '@buildaharness/runtime'
-import { PlanHint } from './PlanHint'
+import { Hint } from '../components/Hint'
 import { inBar } from './bar-slot'
 import { LinkFields, refusal, type Edit } from './Details'
 import { localDay } from './Outline'
@@ -38,6 +38,8 @@ const nameOf = (t: WorkplanTask | undefined): string => t?.title.trim() || 'Unti
 const SIZES = { boxHeight: 48 }
 /** A finger's targets are taller, so a group's name needs more room above its tasks. */
 const TOUCH_SIZES = { ...SIZES, frameHeader: 46 }
+/** For a pane too narrow for the plan: slimmer boxes, closer together, so that nothing is cut at a size that can still be read. */
+const TIGHT = { boxWidth: 140, nodeGap: 10, padding: 8 }
 /** The layout engine told which way earlier work lies; the shared layout asks for left to right. */
 const downward = { layout: dagre.layout, graphlib: { Graph: class extends dagre.graphlib.Graph { setGraph(o: object): this { return super.setGraph({ ...o, rankdir: 'TB' }) as this } } } }
 const OPENING_MIN_SCALE = 0.7
@@ -56,6 +58,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const [scale, setScale] = useState(1)
   // Earlier work is to the left, or above when that fits the pane better.
   const [down, setDown] = useState(false)
+  const [tight, setTight] = useState(false)
   const [picked, setPicked] = useState<string | undefined>()
   const [connect, setConnect] = useState<Connect | undefined>()
   const [said, setSaid] = useState('')
@@ -75,12 +78,12 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const byId = new Map(plan.tasks.map((t) => [t.id, t]))
   const tasks = view.schedule.ok ? view.schedule.tasks : {}
   const chain = planChain(view)
-  const layOut = (top: boolean) => {
+  const layOut = (top: boolean, narrow = tight) => {
     const found = graphLayout(top ? downward : dagre, {
       items: plan.tasks,
       links: plan.links.map((l) => ({ id: l.id, from: l.from.id, to: l.to.id, link: l })),
       closed,
-      sizes: window.matchMedia?.('(pointer: coarse)').matches ? TOUCH_SIZES : SIZES,
+      sizes: { ...(window.matchMedia?.('(pointer: coarse)').matches ? TOUCH_SIZES : SIZES), ...(narrow ? TIGHT : {}) },
     })
     if (!top) return found
     const boxes = new Map(found.boxes.map((b) => [b.id, b]))
@@ -166,11 +169,19 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
     const el = scroller.current
     if (!el?.clientWidth) return
     const fits = (l: { width: number; height: number }): number => Math.min(1, el.clientWidth / l.width, el.clientHeight ? el.clientHeight / l.height : 1)
-    const [across, stacked] = [fits(layOut(false)), fits(layOut(true))]
-    // Left to right is the usual reading; top to bottom only where it is clearly the larger picture.
-    const top = across < 1 && stacked > across * 1.15
-    setDown(top)
-    setScale(clamp(Math.max(floor, top ? stacked : across)))
+    const choose = (narrow: boolean): { top: boolean; scale: number; cut: boolean } => {
+      const [across, stacked] = [fits(layOut(false, narrow)), fits(layOut(true, narrow))]
+      // Left to right is the usual reading; top to bottom only where it is clearly the larger picture.
+      const top = across < 1 && stacked > across * 1.15
+      const scale = clamp(Math.max(floor, top ? stacked : across))
+      return { top, scale, cut: layOut(top, narrow).width * scale > el.clientWidth + 1 }
+    }
+    let narrow = false
+    let chosen = choose(narrow)
+    if (chosen.cut) chosen = choose((narrow = true))
+    setTight(narrow)
+    setDown(chosen.top)
+    setScale(chosen.scale)
   }
 
   // Opens fitted to its pane, but never so small that nothing can be read (a phone); Fit shows the whole plan. Once, when the graph
@@ -211,7 +222,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
             <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
             <button type="button" className="plan-switch__one" onClick={() => fit()}>Fit</button>
           </div>
-          {!readOnly && <PlanHint text="Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it. Drag the background to move around." />}
+          {!readOnly && <Hint text="Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it. Drag the background to move around." />}
         </div>
       ))}
       {!view.schedule.ok && <p className="write__muted">The dates cannot be worked out, so the critical path is not marked.</p>}
@@ -258,7 +269,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
                   {box.kind !== 'task' && (
                     <button type="button" className="graph__toggle" aria-label={`${box.kind === 'closed' ? 'Open' : 'Close'} ${nameOf(byId.get(box.id))}`} aria-expanded={box.kind === 'frame'} onClick={() => toggle(box.id)}>{box.kind === 'closed' ? '▸' : '▾'}</button>
                   )}
-                  <button type="button" className="graph__name" aria-label={words} title={words} onPointerDown={(e) => startConnect(e, box.id)} onClick={() => onSelect?.(box.id)}>{name(box.id)}</button>
+                  <button type="button" className="graph__name" aria-label={words} title={words} onPointerDown={(e) => startConnect(e, box.id)} onClick={() => onSelect?.(box.id)}><span className="graph__label">{name(box.id)}</span></button>
                 </div>
               )
             })}

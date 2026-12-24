@@ -1555,10 +1555,11 @@ body {
 .settings__save:disabled, .settings__cancel:disabled, .settings__test:disabled, .settings__danger:disabled, .search-panel__form button:disabled,
 .memory-panel button:disabled, .app__header-actions button:disabled, .setup__primary:disabled { opacity: 0.5; cursor: default; }
 
-/* A phone: the model and the mode share one row under the message box. */
+/* A phone: the model and the mode share one row under the message box when the model's name leaves room. */
 @media (max-width: 639px) {
-  .app__composer-bar { flex-wrap: nowrap; }
-  .app__composer-bar .write__model { flex: 1 1 0; }
+  .app__composer-bar .write__model { flex: 1 0 auto; max-width: 100%; }
+  /* As wide as the model's name; a name too long to share the row gets one of its own rather than being cut. */
+  .app__composer-bar .write__model input { field-sizing: content; min-width: 8rem; }
   .app__composer-bar .app__mode { flex: none; field-sizing: content; }
   /* A shorter footer, and more of the row for the model's name. */
   .app__composer { padding: var(--sp-3) var(--sp-3) var(--sp-2); gap: var(--sp-2); }

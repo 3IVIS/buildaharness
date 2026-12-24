@@ -278,6 +278,8 @@
 @media (min-width: 640px) {
   .write { height: 100dvh; min-height: 0; }
   .write__switcher { flex: 0 1 280px; }
+  /* The article switcher gives way before the header takes a second row (a tablet, where the buttons are finger-sized). */
+  .write--doc .write__bar .write__switcher { flex: 1 1 120px; max-width: 280px; }
   .write__actions { margin-left: auto; }
   .write__main { position: relative; min-height: 0; padding: 0; display: grid; grid-template-columns: 76px minmax(0, 1fr) minmax(260px, 320px); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
   .write__rail { grid-column: 1; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) var(--sp-3); border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; }
@@ -691,3 +693,8 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
   .write--doc .write__sample-phone { display: inline; }
   .write--doc .write__sample--write .write__sample-text { white-space: normal; }
 }
+
+/* Settings inside a side panel: it is as long as its content (not the window), the panel scrolls, and Save and Cancel stay in view. */
+.write--shell .write__panel .settings { height: auto; max-width: none; }
+.write--shell .write__panel .settings__body { flex: none; overflow: visible; }
+.write--shell .write__panel .settings__footer { position: sticky; bottom: calc(-1 * var(--sp-5)); z-index: 1; background: var(--bg); }
