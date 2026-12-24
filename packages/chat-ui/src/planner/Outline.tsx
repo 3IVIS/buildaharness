@@ -5,13 +5,14 @@ import { Hint } from '../components/Hint'
 import { IconButton } from '../shared-ui/icons'
 import { LinkFields, type Edit } from './Details'
 import { RowMenu } from './RowMenu'
+import { inBar } from './bar-slot'
+import { StatusIcon } from './StatusIcon'
 import { useUndoKeys } from './useUndoKeys'
 
 export const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
-const STATUS_MARKS: Record<WorkplanStatus, string> = { todo: '○', doing: '◐', blocked: '⊘', done: '●', dropped: '✕' }
 
 function StatusMark({ status, title }: { status: WorkplanStatus; title: string }): React.JSX.Element {
-  return <span className={`outline__dot outline__dot--${status}`} title={title}>{STATUS_MARKS[status]}<span className="outline__sr">{title}</span></span>
+  return <span className="outline__dot" title={title}><StatusIcon status={status} /><span className="outline__sr">{title}</span></span>
 }
 
 export interface OutlineProps {
@@ -33,6 +34,8 @@ export interface OutlineProps {
   only?: ReadonlySet<string>
   /** A saved version being compared with. */
   compare?: PlanComparison
+  /** Where the Plan screen's toolbar takes this view's controls. */
+  barSlot?: HTMLElement | null
 }
 
 export const localDay = (): string => {
@@ -53,7 +56,7 @@ const inMenu = (target: EventTarget): boolean => (target as Element).closest('.o
 type Change = (plan: Workplan) => WorkplanOperation[] | undefined
 
 /** The plan as an outline: titles edited in place, the structure changed by keys, a row menu or dragging. No model is called. */
-export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal, only, compare }: OutlineProps): React.JSX.Element {
+export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal, only, compare, barSlot }: OutlineProps): React.JSX.Element {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | undefined>()
   const [said, setSaid] = useState('')
@@ -237,12 +240,14 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
 
   return (
     <div className="outline">
-      <div className="outline__bar" role="toolbar" aria-label="Outline">
-        <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
-        <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
-        <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
-        <Hint text={HELP} />
-      </div>
+      {inBar(barSlot, (
+        <div className="outline__bar" role="toolbar" aria-label="Outline">
+          <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
+          <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
+          <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
+          <Hint text={HELP} />
+        </div>
+      ))}
       {error && <p role="alert">{error}</p>}
       <p className="outline__said write__muted" role="status">{said}</p>
       {rows.length === 0 ? <p className="write__muted">{only ? 'No task matches.' : 'No tasks yet.'}</p> : (
@@ -349,7 +354,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     {hasChildren ? <StatusMark status={status} title={`${STATUS_WORDS[status]}, from its subtasks`} /> : (
                       <RowMenu className="outline__status" label={`Status of ${name}: ${STATUS_WORDS[task.status]}`} summary={<StatusMark status={task.status} title={STATUS_WORDS[task.status]} />}>
                         {(Object.keys(STATUS_WORDS) as WorkplanStatus[]).map((value) => (
-                          <button key={value} type="button" aria-pressed={value === task.status} onClick={() => change('set status', () => [{ op: 'update_task', id: task.id, status: value }])}>{STATUS_MARKS[value]} {STATUS_WORDS[value]}</button>
+                          <button key={value} type="button" aria-pressed={value === task.status} onClick={() => change('set status', () => [{ op: 'update_task', id: task.id, status: value }])}><StatusIcon status={value} /> {STATUS_WORDS[value]}</button>
                         ))}
                       </RowMenu>
                     )}

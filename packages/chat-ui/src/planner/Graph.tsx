@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
 import { planChain, workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
 import { graphBoxAt, graphLayout, type GraphArrow, type SpendStore } from '@buildaharness/runtime'
+import { Hint } from '../components/Hint'
+import { inBar } from './bar-slot'
 import { LinkFields, refusal, type Edit } from './Details'
 import { localDay } from './Outline'
 import { useClosed } from './useClosed'
@@ -27,9 +29,13 @@ export interface GraphProps {
   onSelect?: (id: string) => void
   /** Only looked at: boxes are chosen and closed, dependencies are not changed. */
   readOnly?: boolean
+  /** Where the Plan screen's toolbar takes the zoom controls. */
+  barSlot?: HTMLElement | null
 }
 
 const nameOf = (t: WorkplanTask | undefined): string => t?.title.trim() || 'Untitled task'
+/** A finger's targets are taller, so a group's name needs more room above its tasks. */
+const TOUCH_SIZES = { frameHeader: 46 }
 const clamp = (n: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n))
 const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string => {
   const bend = Math.max(24, Math.abs(x2 - x1) / 2)
@@ -37,13 +43,11 @@ const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string =
 }
 
 /** The plan as boxes and dependency arrows, summaries as frames. Drag one box onto another to link them; pick an arrow to edit it. No model is called. */
-export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(), selected, onSelect, readOnly }: GraphProps): React.JSX.Element {
+export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(), selected, onSelect, readOnly, barSlot }: GraphProps): React.JSX.Element {
   const [scale, setScale] = useState(1)
   const [picked, setPicked] = useState<string | undefined>()
   const [connect, setConnect] = useState<Connect | undefined>()
   const [said, setSaid] = useState('')
-  // True when the graph opened too wide to shrink readably: it says where the rest is.
-  const [more, setMore] = useState(false)
   const { closed, toggle } = useClosed(plan, settings, selected)
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
@@ -64,6 +68,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
     items: plan.tasks,
     links: plan.links.map((l) => ({ id: l.id, from: l.from.id, to: l.to.id, link: l })),
     closed,
+    sizes: window.matchMedia?.('(pointer: coarse)').matches ? TOUCH_SIZES : undefined,
   })
   const name = (id: string): string => `${view.numbers[id]} ${nameOf(byId.get(id))}`
   const keyOf = (a: Arrow): string => `${a.from}>${a.to}`
@@ -138,15 +143,12 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const some = plan.tasks.length > 0
   const fit = (): void => {
     const el = scroller.current
-    if (el?.clientWidth && el.clientHeight) setScale(clamp(Math.min(1, el.clientWidth / layout.width, el.clientHeight / layout.height)))
+    if (el?.clientWidth) setScale(clamp(Math.min(1, el.clientWidth / layout.width, el.clientHeight ? el.clientHeight / layout.height : 1)))
   }
 
-  // A graph that shrinks to its pane and stays readable opens shrunk to fit it, so no box is cut off at the edge; a much wider one stays readable and scrolls.
+  // Opens fitted to its pane, so the whole plan is in sight. Once, when the graph first has tasks: later zooming is the person's.
   useLayoutEffect(() => {
-    const room = scroller.current?.clientWidth
-    if (room && layout.width > room && room / layout.width >= 0.6) setScale(clamp(room / layout.width))
-    else setMore(Boolean(room && layout.width > room))
-    // Once, when the graph first has tasks: later zooming is the person's.
+    fit()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [some])
 
@@ -173,16 +175,17 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
 
   return (
     <div className="graph">
-      <div className="graph__bar">
-        <div role="group" aria-label="Zoom">
-          <button type="button" className="plan-switch__one" aria-label="Zoom out" disabled={scale <= MIN_SCALE} onClick={() => setScale(clamp(scale / 1.25))}>−</button>
-          <button type="button" className="plan-switch__one" aria-label="Actual size" onClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
-          <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
-          <button type="button" className="plan-switch__one" onClick={fit}>Fit</button>
+      {inBar(barSlot, (
+        <div className="graph__bar">
+          <div role="group" aria-label="Zoom">
+            <button type="button" className="plan-switch__one" aria-label="Zoom out" disabled={scale <= MIN_SCALE} onClick={() => setScale(clamp(scale / 1.25))}>−</button>
+            <button type="button" className="plan-switch__one" aria-label="Actual size" onClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
+            <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
+            <button type="button" className="plan-switch__one" onClick={fit}>Fit</button>
+          </div>
+          {!readOnly && <Hint text="Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it. Drag the background to move around." />}
         </div>
-        {more && <p className="write__muted graph__more">More to the right: drag the background or scroll, or press Fit.</p>}
-        {!readOnly && <p className="write__muted graph__help">Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it.</p>}
-      </div>
+      ))}
       {!view.schedule.ok && <p className="write__muted">The dates cannot be worked out, so the critical path is not marked.</p>}
       <p className="graph__said" role="status">{said}</p>
       <div ref={scroller} className="graph__scroll" tabIndex={0} role="region" aria-label="Dependency graph" onPointerDown={startPan}>

@@ -5,6 +5,8 @@ import { IconButton } from '../shared-ui/icons'
 import { useLayout } from '../shared-ui/useLayout'
 import { refusal, type Edit } from './Details'
 import { localDay, shortDay } from './Outline'
+import { Hint } from '../components/Hint'
+import { inBar } from './bar-slot'
 import { useClosed } from './useClosed'
 import { useUndoKeys } from './useUndoKeys'
 
@@ -33,13 +35,15 @@ export interface TimelineProps {
   only?: ReadonlySet<string>
   /** A saved version being compared with: its bars show faintly under the present ones. */
   compare?: PlanComparison
+  /** Where the Plan screen's toolbar takes this view's controls. */
+  barSlot?: HTMLElement | null
 }
 
 const nameOf = (t: WorkplanTask): string => t.title.trim() || 'Untitled task'
 const days = (n: number): string => `${n} working day${n === 1 ? '' : 's'}`
 
 /** The plan as bars over working days, rows in the outline's order. Dragging sets "Not before" or the duration. No model is called. */
-export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay(), selected, onSelect, only, compare }: TimelineProps): React.JSX.Element {
+export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay(), selected, onSelect, only, compare, barSlot }: TimelineProps): React.JSX.Element {
   // On a phone each name sits above its bar, so the bars have the whole width; a finger gets taller rows.
   const phone = useLayout() === 'phone'
   const coarse = window.matchMedia?.('(pointer: coarse)').matches
@@ -274,18 +278,17 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
 
   return (
     <div className="timeline">
-      <div className="timeline__bar">
-        <div role="group" aria-label="Zoom">
-          {ZOOMS.map((z) => <button key={z} type="button" className="plan-switch__one" aria-pressed={fit === undefined && zoom === z} onClick={() => { setFit(undefined); setZoom(z) }}>{ZOOM_WORDS[z]}</button>)}
-          <button type="button" className="plan-switch__one" aria-pressed={fit !== undefined} title="Show the whole plan" onClick={() => setFit(scroller.current?.clientWidth || 600)}>Fit</button>
+      {inBar(barSlot, (
+        <div className="timeline__bar">
+          <div role="group" aria-label="Zoom">
+            {ZOOMS.map((z) => <button key={z} type="button" className="plan-switch__one" aria-pressed={fit === undefined && zoom === z} onClick={() => { setFit(undefined); setZoom(z) }}>{ZOOM_WORDS[z]}</button>)}
+            <button type="button" className="plan-switch__one" aria-pressed={fit !== undefined} title="Show the whole plan" onClick={() => setFit(scroller.current?.clientWidth || 600)}>Fit</button>
+          </div>
+          <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
+          <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
+          <Hint text={`${cal ? 'Drag a bar to set "Not before", or its end to set the duration.' : 'Set a project start in Settings to see dates and move bars. Drag the end of a bar to set the duration.'} Drag the dot after a bar onto another bar to make that one wait for it. On a bar, ← and → move it and Shift with them changes the duration.`} />
         </div>
-        <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
-        <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
-      </div>
-      <p className="write__muted timeline__help">
-        {cal ? 'Drag a bar to set "Not before", or its end to set the duration.' : 'Set a project start in Settings to see dates and move bars. Drag the end of a bar to set the duration.'}
-        {' '}Drag the dot after a bar onto another bar to make that one wait for it. On a bar, ← and → move it and Shift with them changes the duration.
-      </p>
+      ))}
       <p className="write__muted outline__said" role="status">{said}</p>
       {!layout ? <p role="alert">The timeline cannot be worked out. Check the dates in Settings and on the tasks.</p> : !rows.length ? <p className="write__muted">{only ? 'No task matches.' : 'No tasks yet. Add them in the outline.'}</p> : (
         <div className="timeline__body">
