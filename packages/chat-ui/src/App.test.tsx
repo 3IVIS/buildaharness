@@ -591,7 +591,7 @@ describe('App', () => {
     await user.type(screen.getByRole('textbox', { name: 'Chat name' }), 'Holiday{Enter}')
     await user.click(screen.getByRole('button', { name: 'Chats' }))
     await user.click(await screen.findByRole('button', { name: 'Delete “Holiday”' }))
-    await user.click(await screen.findByRole('button', { name: 'No' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
     expect(screen.getByText('echo: trip plan')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Delete “Holiday”' }))
