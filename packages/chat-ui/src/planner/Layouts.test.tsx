@@ -38,7 +38,7 @@ const rail = () => within(screen.getByRole('navigation'))
 describe('Plan layouts', () => {
   it('on a phone keeps Plan, Task and Aielia in the bar and the rest under More', async () => {
     await open(390)
-    expect(rail().getAllByRole('button').map((b) => b.textContent)).toEqual(['Plan', 'Task', 'Aielia', 'More'])
+    expect(rail().getAllByRole('button').map((b) => b.textContent)).toEqual(['Plan', 'Task', 'Chat', 'More'])
     fireEvent.click(rail().getByRole('button', { name: 'Task' }))
     expect(screen.getByText('Choose a task in the plan to see its details.')).toBeTruthy()
     fireEvent.click(rail().getByRole('button', { name: 'More' }))

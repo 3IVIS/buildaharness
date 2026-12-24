@@ -249,11 +249,10 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       tabs={[...(phone ? [{ id: 'task', label: 'Task', icon: TASK_ICON }] : []), { id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Today', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Plan', icon: PLANS_ICON }}
       chatIcon={CHAT_ICON}
-      chatLabel="Aielia"
       phoneBar={['task']}
       goTo={goTo}
       chat={{ ...chat, toolbar, onLineAction: () => setGoTo({ tab: 'settings' }) }}
-      status={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
+      spend={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
       panel={(tab) => tab === 'task'
         ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)
         : tab === 'plans'

@@ -111,6 +111,8 @@ export interface ChatPaneProps {
   empty?: React.ReactNode
   /** Under the message box, above the disclaimer (a spend badge for a host with no status line). */
   footer?: React.ReactNode
+  /** The spend badge. A screen in AppShell shows it in its header; a pane on its own shows it under the message box. */
+  spend?: React.ReactNode
   /** A line's button was pressed. */
   onLineAction?: (id: string) => void
   input: string
@@ -207,6 +209,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
           <button type="button" className={`write__iconbtn write__send${p.progress && !p.progress.finishing ? ' is-working' : ''}`} aria-label="Send" title="Send" onClick={p.onSend} disabled={p.busy || !p.input.trim()}><Icon d={ICON_PATHS.write} /></button>
         </div>
       </div>
+      {p.spend}
       {p.footer}
       <p className="write__disclaimer">
         {AI_DISCLOSURE}{' '}

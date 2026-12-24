@@ -14,7 +14,7 @@
 .md h1,
 .md h2,
 .md h3 {
-  margin: 14px 0 6px;
+  margin: var(--sp-4) 0 var(--sp-3);
   line-height: 1.3;
 }
 
@@ -28,19 +28,19 @@
 }
 
 .md p {
-  margin: 8px 0;
+  margin: var(--sp-3) 0;
   line-height: 1.5;
 }
 
 .md ul,
 .md ol {
-  margin: 8px 0;
-  padding-left: 22px;
+  margin: var(--sp-3) 0;
+  padding-left: var(--sp-6);
   line-height: 1.5;
 }
 
 .md li + li {
-  margin-top: 2px;
+  margin-top: var(--sp-1);
 }
 
 .md a {
@@ -48,8 +48,8 @@
 }
 
 .md blockquote {
-  margin: 8px 0;
-  padding: 2px 12px;
+  margin: var(--sp-3) 0;
+  padding: var(--sp-1) var(--sp-4);
   border-left: 3px solid var(--border);
   color: var(--muted);
 }
@@ -57,7 +57,7 @@
 .md hr {
   border: none;
   border-top: 1px solid var(--border);
-  margin: 12px 0;
+  margin: var(--sp-4) 0;
 }
 
 .md code {
@@ -65,24 +65,24 @@
   font-size: 0.9em;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
+  border-radius: var(--r-item);
+  padding: var(--sp-1) var(--sp-2);
 }
 
 .bubble__code {
-  margin: 8px 0;
+  margin: var(--sp-3) 0;
 }
 
 .bubble__code-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 3px 10px;
+  padding: var(--sp-2) var(--sp-4);
   background: var(--surface);
   border: 1px solid var(--border);
   border-bottom: none;
-  border-radius: 8px 8px 0 0;
-  font-size: 11px;
+  border-radius: var(--r-control) var(--r-control) 0 0;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -95,7 +95,7 @@
   border: none;
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   padding: 0;
   cursor: pointer;
 }
@@ -106,17 +106,17 @@
 
 .md pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--sp-4) var(--sp-4);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 var(--r-control) var(--r-control);
   overflow-x: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
 
 .md pre::-webkit-scrollbar { height: 8px; }
-.md pre::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+.md pre::-webkit-scrollbar-thumb { background: var(--border); border-radius: var(--r-item); }
 
 .md pre code {
   white-space: pre;
@@ -126,7 +126,7 @@
 }
 
 .bubble__table-scroll {
-  margin: 8px 0;
+  margin: var(--sp-3) 0;
   overflow-x: auto;
 }
 
@@ -138,7 +138,7 @@
 .md th,
 .md td {
   border: 1px solid var(--border);
-  padding: 5px 10px;
+  padding: var(--sp-2) var(--sp-4);
   text-align: left;
 }
 

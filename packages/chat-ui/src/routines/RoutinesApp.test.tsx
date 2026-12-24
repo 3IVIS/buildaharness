@@ -18,7 +18,8 @@ describe('RoutinesApp', () => {
     expect((await services.store.list()).items.map((r) => r.on)).toEqual([false])
     fireEvent.click(screen.getByRole('button', { name: 'Routines' }))
     expect(within(screen.getByRole('list', { name: 'Routines' })).getByRole('button', { name: 'New routine' })).toBeTruthy()
-    expect(screen.getByText(/0 waiting for you · runs \$0\.00 today/)).toBeTruthy()
+    // Nothing on, waiting or spent: the status line says nothing and is not drawn.
+    expect(screen.queryByText(/waiting for you · runs/)).toBeNull()
   })
 
   it('imports a file switched off, and says why a file that is not routines adds nothing', async () => {
@@ -48,7 +49,7 @@ describe('RoutinesApp', () => {
     await screen.findByRole('heading', { name: 'New routine' })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete all routines' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'No' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
     expect((await services.store.list()).items).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Delete all routines' }))
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))

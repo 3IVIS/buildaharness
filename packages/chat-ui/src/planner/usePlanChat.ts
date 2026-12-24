@@ -17,7 +17,7 @@ interface Waiting { proposal?: PlanProposal; pending?: PlanDraftPending; lastRep
 const SKIP_READING = ' Send it again, or choose "Just answer" or "Change the plan" in the box below to skip the reading.'
 export const NEEDS_KEY = 'Aielia needs your model key to do this.'
 
-const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the plan' }
+const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the plan' }
 const OFF = 'Automatic detection is off until you choose Auto again: '
 const MODE_HINTS: Record<ChatModeId, string> = {
   auto: 'Auto: Aielia reads each message and decides whether to change the plan, propose changes, draft, review or only answer. Choosing any other mode turns this detection off.',

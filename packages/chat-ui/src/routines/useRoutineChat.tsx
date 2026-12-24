@@ -12,7 +12,7 @@ const WAITING_KEY = 'routines:chat-waiting'
 type Offered = { thread: string; value: RoutineProposal }
 export const NO_MODEL = 'Add your AI key in Settings to chat about your routines.'
 
-const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the routine' }
+const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the routine' }
 const OFF = 'Automatic detection is off until you choose Auto again: '
 const MODE_HINTS: Record<ChatModeId, string> = {
   auto: 'Auto: Aielia reads each message and decides whether to change the routine, propose changes, draft a new one, check it or only answer.',

@@ -428,8 +428,8 @@ function spendLimitProblem(config: AssistantConfig): string | undefined {
 
 const CHAT_MODE_KEY = 'aielia.chat-mode'
 const CHAT_MODES = chatModeBox(
-  { auto: 'Auto (from your message)', answer: 'Just answer' },
-  { auto: 'A message that asks for a change (a reminder, a file) makes it; a file or command still waits for your approval.', answer: 'Only answers: no reminder is set and nothing is changed.' },
+  { auto: 'Auto', answer: 'Just answer' },
+  { auto: 'Auto: read from your message. A message that asks for a change (a reminder, a file) makes it; a file or command still waits for your approval.', answer: 'Only answers: no reminder is set and nothing is changed.' },
 )
 function readChatMode(): 'auto' | 'answer' {
   try { return localStorage.getItem(CHAT_MODE_KEY) === 'answer' ? 'answer' : 'auto' } catch { return 'auto' }
@@ -1400,10 +1400,8 @@ function ChatApp(): React.JSX.Element {
       tabs={[{ id: 'chats', label: 'Chats', icon: ICON_PATHS.lines }, { id: 'memory', label: 'Memory', icon: ICON_PATHS.saved }, { id: 'goals', label: 'Goals', icon: ICON_PATHS.check2 }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Chat', icon: ICON_PATHS.comment }}
       panel={panel}
-      status={<>
-        <span className="write__muted">{busy ? 'Working…' : 'Ready'} <span className="app__header-badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span></span>
-        <SpendBadge usd={spend.usd} tokens={spend.tokens} byType={spend.calls ? [{ id: 'chat', usd: spend.usd, calls: spend.calls }] : []} hostName={isTauri() ? 'app' : 'browser'} />
-      </>}
+      badge={<span className="app__header-badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>}
+      spend={<SpendBadge usd={spend.usd} tokens={spend.tokens} byType={spend.calls ? [{ id: 'chat', usd: spend.usd, calls: spend.calls }] : []} hostName={isTauri() ? 'app' : 'browser'} />}
       actions={<div className="app__header-actions">
         {config.dangerouslySkipPermissions && (
           <button
@@ -1636,7 +1634,7 @@ function ChatApp(): React.JSX.Element {
           <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={() => turnAbortRef.current?.abort()}>Stop</button>
         )}
         {(!busy || !stoppable || goalGraphModeEnabled) && (
-          <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0 && pictures.length === 0))}>{keyMissing ? 'Add your key' : 'Send'}</button>
+          <button type="submit" aria-label={keyMissing ? undefined : 'Send'} title={keyMissing ? undefined : 'Send'} className={keyMissing ? undefined : 'app__send'} disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0 && pictures.length === 0))}>{keyMissing ? 'Add your key' : <Icon d={ICON_PATHS.write} />}</button>
         )}
       </form>
       <div className="app__composer-bar">

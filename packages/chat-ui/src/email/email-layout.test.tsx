@@ -42,7 +42,7 @@ describe('on the shared app frame', () => {
     width(1280)
     render(<EmailLayout {...parts} todoCount={3} />)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Email')
-    expect(within(rail()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Email', 'Folders', 'To do, 3 open', 'Aielia'])
+    expect(within(rail()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Email', 'Folders', 'To do, 3 open', 'Chat'])
     expect(tab('To do, 3 open').textContent).toContain('3')
     expect(screen.getByText('LIST')).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'Ask Aielia' })).toBeTruthy()
