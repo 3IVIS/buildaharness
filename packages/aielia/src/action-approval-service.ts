@@ -6,7 +6,7 @@ import {
   type FileToolsContext,
 } from './file-tools.js'
 import type { ShellToolsContext } from './shell-tools.js'
-import { callApproved, externalSaid, fenced, offeredTools } from './external-tools.js'
+import { callApproved, externalSaid, fenced, stillSetUp, offeredTools } from './external-tools.js'
 import { wrapUntrusted } from '@buildaharness/runtime'
 import { commandLooksLikeNetworkRequest } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
@@ -94,7 +94,24 @@ export class ActionApprovalService {
     return this.ledger.exclusive(pendingActionId, () => this.resolvePendingActionOnce(sessionId, transcriptKey, pendingActionId, approved, userMessage, resume))
   }
 
-  private resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
+  /** An approved outside call whose server was removed (or no longer offers the tool): discarded and said plainly, not an error to retry. */
+  private async resolveRemovedServerCall(sessionId: string, transcriptKey: string, pendingActionId: string): Promise<AssistantTurnResult | undefined> {
+    const ports = this.resolutionPorts({}, transcriptKey)
+    const workspace = ports.workspace()
+    if (!workspace) return undefined
+    const record = await loadPendingAction(workspace.backend, workspace.root, pendingActionId).catch(() => undefined)
+    if (record?.kind !== 'external' || stillSetUp(this.agentLoop.externalTools, record.url, record.tool)) return undefined
+    await ports.takeLoop(pendingActionId)
+    await ports.discard(workspace, pendingActionId)
+    const reply = `The tool server "${record.server}" is no longer set up, so "${record.tool}" was not called.`
+    ports.log('tool_call', sessionId, `external(${pendingActionId}) → ${reply}`)
+    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: reply })
+    return { status: 'ok', reply }
+  }
+
+  private async resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
+    const removed = approved ? await this.resolveRemovedServerCall(sessionId, transcriptKey, pendingActionId) : undefined
+    if (removed) return removed
     return resolvePendingActionOnce(this.resolutionPorts(resume, transcriptKey), { sessionId, transcriptKey, pendingActionId, approved, userMessage })
   }
 

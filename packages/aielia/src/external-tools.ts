@@ -86,6 +86,10 @@ export function fenced(text: string): string {
 
 export const externalSaid = (tool: string, server: string): string => `Called "${tool}" on ${server}. It answered:`
 
+/** Whether a server with that address still offers the tool: an approved call is only made then. */
+export const stillSetUp = (context: ExternalToolsContext | undefined, url: string, tool: string): boolean =>
+  Boolean(context?.servers.some((s) => s.url === url && s.tools.some((t) => t.name === tool)))
+
 /** A stored reply as the person reads it: a tool result kept marked as outside data is shown as a code block, without the marks. */
 export function shownExternal(content: string): string {
   const open = `It answered:\n<${UNTRUSTED_TAG}>\n`

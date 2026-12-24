@@ -312,7 +312,8 @@ const keepReminderStore = (store: InMemoryReminderStore): InMemoryReminderStore 
  */
 function externalTools(config: AssistantConfig, where: Pick<ExternalToolsContext, 'backend' | 'workspaceRoot' | 'fetch'>): ExternalToolsContext | undefined {
   const servers = config.llmBackend === 'claude-cli' ? [] : loadToolServers()
-  return servers.length > 0 ? { servers, ...where } : undefined
+  // Given even with no server left, so a call still waiting for a yes can be answered (and is not made).
+  return { servers, ...where }
 }
 
 /** How a tool server is reached: on desktop from Rust (the webview may not), following no redirect. */

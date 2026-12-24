@@ -84,4 +84,12 @@ describe('what the person sees of an approved call', () => {
     expect(shownExternal(kept)).not.toContain('untrusted_external_content')
   })
 
+  it('says a call was not made when its server was removed, without an error to retry', async () => {
+    const { assistant, called, servers } = build({})
+    const staged = await assistant.turn('about milk', { sessionId: 's' })
+    servers.length = 0
+    const after = await assistant.turn('about milk', { sessionId: 's', approved: true, pendingActionId: staged.pendingActionId })
+    expect(after).toMatchObject({ status: 'ok', reply: 'The tool server "Notes" is no longer set up, so "add_note" was not called.' })
+    expect(called).toEqual([])
+  })
 })
