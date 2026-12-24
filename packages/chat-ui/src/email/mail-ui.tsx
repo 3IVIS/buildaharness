@@ -3,6 +3,7 @@ import type { Folder, Message } from '@buildaharness/aielia'
 
 /** Icon paths for the mail screens, in the same 24-px outline style as the shared icons. */
 export const MAIL_ICONS = {
+  folder: 'M3 6h6l2 2h10v11H3z',
   check: 'M5 12.5l4.5 4.5L19 7',
   block: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M5.6 5.6l12.8 12.8',
   inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5',
@@ -64,11 +65,11 @@ export function mailSnippet(m: Pick<Message, 'textBody'>, max = 110): string {
 }
 
 /** The folders as a list: an icon, the name and the unread count. */
-export function FolderList({ folders, activeId, onSelect, compact }: { folders: readonly Folder[]; activeId?: string; onSelect?: (id: string) => void; /** Icons only (the collapsed rail). */ compact?: boolean }): React.JSX.Element {
+export function FolderList({ folders, activeId, onSelect }: { folders: readonly Folder[]; activeId?: string; onSelect?: (id: string) => void }): React.JSX.Element {
   const order = ['inbox', 'drafts', 'sent', 'archive', 'junk', 'trash', 'custom']
   const sorted = [...folders].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
   return (
-    <nav aria-label={compact ? 'Folder icons' : 'Folder list'} className={`folders${compact ? ' folders--compact' : ''}`}>
+    <nav aria-label="Folder list" className="folders">
       <ul>
         {sorted.map((f) => (
           <li key={f.id}>

@@ -102,7 +102,8 @@ describe('controls that did nothing', () => {
     fireEvent.click(screen.getByRole('button', { name: /^To do/ }))
     expect(screen.getByRole('region', { name: 'To do' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Search mail'), { target: { value: 'a' } })
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'To do' })).toBeNull())
+    // On a desktop To do is a panel beside the mail, so the results show next to it.
+    await waitFor(() => expect(document.querySelector('.mailpane__meta')!.textContent).toContain('found'))
   })
 
   it('Not urgent and the group dropdown move the item', async () => {

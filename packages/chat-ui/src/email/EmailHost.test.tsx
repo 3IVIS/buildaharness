@@ -22,6 +22,8 @@ describe('Email opened from the desktop app', () => {
     const { default: EmailHost } = await import('./EmailHost')
     const onClose = vi.fn()
     const onSwitch = vi.fn()
+    // The switcher offers every app inside the desktop app, which is where this host lives.
+    vi.stubGlobal('isTauri', true)
     render(<EmailHost config={config} onClose={onClose} onSwitch={onSwitch} />)
     expect(await screen.findByRole('button', { name: 'Email', expanded: false })).toBeInTheDocument()
     expect(platform).toHaveBeenCalledWith(config)
@@ -31,6 +33,7 @@ describe('Email opened from the desktop app', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Email', expanded: false }))
     await userEvent.click(screen.getByRole('menuitemradio', { name: /Aielia Chat/ }))
     expect(onClose).toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
   it('says why it could not start and offers the way back', async () => {
     platform.mockRejectedValue(new Error('no plugin'))

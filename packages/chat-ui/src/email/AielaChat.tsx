@@ -3,7 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { MailIcon } from './mail-ui'
 import { SpendBadge } from '../shared-ui/SpendBadge'
-import { ChatPane, type ChatLine, type WorkProgress } from '../shared-ui/ChatPane'
+import { ChatPane, type ChatLine, type ChatPaneProps, type WorkProgress } from '../shared-ui/ChatPane'
 import type { ChatModeBox } from '@buildaharness/runtime'
 import type { SpendMeter } from '@buildaharness/runtime'
 
@@ -96,6 +96,11 @@ function Spent({ meter }: { meter: SpendMeter }): React.JSX.Element {
 
 /** The Aielia column of the Email page: the shared chat pane (model picker, mode, Stop, spend) with Email's tasks and the open message above the box. */
 export function AielaChat(p: Props): React.JSX.Element {
+  return <ChatPane shown {...useAielaChat(p)} />
+}
+
+/** The same as props for the shared app frame, which places the pane itself. */
+export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'> {
   const busy = !!p.busy || !!p.working
   const started = useRef(0)
   if (!busy) started.current = 0
@@ -147,15 +152,14 @@ export function AielaChat(p: Props): React.JSX.Element {
       )}
     </>
   )
-  return (
-    <ChatPane
-      className="achat" shown title="Aielia" {...(p.subtitle ? { subtitle: p.subtitle } : {})}
-      lines={lines} input={p.input} onInput={p.onInput} onSend={() => p.onSend()} busy={busy} progress={progress}
-      {...(p.onStop ? { onStop: p.onStop } : {})}
-      {...(p.model ? { model: p.model.value, suggestions: p.model.suggestions, onModel: p.model.onChange } : {})}
-      {...(p.mode ? { mode: p.mode } : {})}
-      inputLabel="Ask Aielia" inputPlaceholder="Ask Aielia about your mail" inputRows={2} toolbar={toolbar}
-      empty={
+  return {
+    className: 'write__pane write__pane--chat achat', title: 'Aielia', ...(p.subtitle ? { subtitle: p.subtitle } : {}),
+    lines, input: p.input, onInput: p.onInput, onSend: () => p.onSend(), busy, progress,
+    ...(p.onStop ? { onStop: p.onStop } : {}),
+    ...(p.model ? { model: p.model.value, suggestions: p.model.suggestions, onModel: p.model.onChange } : {}),
+    ...(p.mode ? { mode: p.mode } : {}),
+    inputLabel: 'Ask Aielia', inputPlaceholder: 'Ask Aielia about your mail', inputRows: 2, toolbar,
+    empty: (
         <div className="achat__empty">
           <span className="achat__emptyicon" aria-hidden="true"><MailIcon name="sparkle" size={22} /></span>
           <p>{p.emptyText ?? 'Ask about your mail, or have Aielia sort and draft for you.'}</p>
@@ -165,8 +169,7 @@ export function AielaChat(p: Props): React.JSX.Element {
             </ul>
           )}
         </div>
-      }
-      footer={p.spend ? <Spent meter={p.spend} /> : undefined}
-    />
-  )
+    ),
+    footer: p.spend ? <Spent meter={p.spend} /> : undefined,
+  }
 }

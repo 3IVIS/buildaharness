@@ -8,6 +8,8 @@ export interface RailTab {
   /** A count shown on the tab when above zero (Write's open issues, Email's unread). */
   badge?: number
   badgeLabel?: string
+  /** What a screen reader calls the tab, where the label alone says too little (a count). */
+  name?: string
 }
 
 interface Props {
@@ -26,7 +28,7 @@ export function RailNav({ tabs, isOn, onPick, label = 'Panels', className = 'wri
   return (
     <nav className={className} aria-label={label}>
       {tabs.map((t) => (
-        <button key={t.id} type="button" data-tab={t.id} className={isOn(t.id) ? 'is-on' : ''} aria-pressed={isOn(t.id)} aria-label={t.label} onClick={() => onPick(t.id)}>
+        <button key={t.id} type="button" data-tab={t.id} className={isOn(t.id) ? 'is-on' : ''} aria-pressed={isOn(t.id)} aria-label={t.name ?? t.label} onClick={() => onPick(t.id)}>
           <Icon d={t.icon} size={22} />
           <span>{t.label}</span>
           {t.badge !== undefined && t.badge > 0 && <span className={badgeClassName} aria-label={t.badgeLabel ?? `${t.badge}`}>{t.badge}</span>}

@@ -7,7 +7,7 @@ import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
 import { MailReader } from './MailReader'
 import { ReaderEmpty } from './ReaderEmpty'
-import { AielaChat, type AielaChatLine, type TaskMenu } from './AielaChat'
+import { useAielaChat, type AielaChatLine, type TaskMenu } from './AielaChat'
 import { TodoView } from './TodoView'
 import { ProbablySpam } from './ProbablySpam'
 import { NewSenders } from './NewSenders'
@@ -26,7 +26,6 @@ import { ReasonStrip } from './TodoView'
 import { SummaryLine } from './SummaryLine'
 import { useCommandPalette, type PaletteCommand } from '../shared-ui/CommandPalette'
 import { readTodoCorrections } from './todo-view'
-import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
 
 /** What the drafting model is told for a follow-up; the draft is only put in the composer. */
@@ -328,7 +327,19 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const voice = renderWholeVoiceForPrompt(await loadVoiceProfile(localStorageSettings(), account))
     return voice ? { voice } : {}
   }
+  // A reply or follow-up that opens under a long message is brought into view.
+  const writingAt = useRef<HTMLDivElement>(null)
   const writing = composer()
+  // It can open a moment after it was asked for (its folder is still being read), so this follows it appearing too.
+  const writingShown = !!writing
+  useEffect(() => {
+    if (!writingShown) return undefined
+    const show = (): void => writingAt.current?.scrollIntoView?.({ block: 'nearest' })
+    show()
+    // The message above it takes its height a moment later, which would push the reply out of sight again.
+    const again = setTimeout(show, 400)
+    return () => clearTimeout(again)
+  }, [composing?.key, composing?.rev, writingShown])
   const [phone, setPhone] = useState(() => layoutNow() === 'phone')
   useEffect(() => {
     const on = (): void => setPhone(layoutNow() === 'phone')
@@ -477,21 +488,19 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     ...folders.map((f) => ({ id: `folder-${f.id}`, label: `Go to ${f.name}`, run: () => { setOpenId(undefined); setFolderId(f.id) } })),
   ]
   const palette = useCommandPalette(commands, { fallback: { label: (t) => `Ask Aielia: ${t}`, run: (t) => void send(t) } })
+  const chat = useAielaChat({ ...(model && sample.live ? { model } : {}), ...(spend && sample.live ? { spend } : {}), onOpenCited: openThread, ...(can.move ? { mode: { ...CHAT_MODES, value: chatMode, onChange: changeMode } } : {}), lines: chatLines, input: text, onInput: setText, onSend: (t) => void send(t), busy: busy || !!running, onStop: stop, stopping, ...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {}), suggestions: SUGGESTIONS, ...(tasks ? { tasks } : {}), ...(running ? { working: running } : {}), ...(running && progress ? { progress } : {}), subtitle: sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox' })
   return (
-    <div className="write email-sample">
-      <header className="write__bar email-top">
-        <h1 className="write__title">
-          <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}
-          {appSwitch ? <AppSwitcher current="email" onSelect={appSwitch} /> : 'Email'}
-        </h1>
-        <label className="email-search">
-          <MailIcon name="search" size={16} />
-          <input ref={searchBox} type="search" aria-label="Search mail" placeholder="Search mail" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-      </header>
+    <>
       <EmailLayout
+        {...(appSwitch ? { appSwitch } : {})}
+        actions={
+          <label className="email-search">
+            <MailIcon name="search" size={16} />
+            <input ref={searchBox} type="search" aria-label="Search mail" placeholder="Search mail" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+        }
         readerOpen={!!open || !!writing}
-        showMail={query.trim()}
+        showMail={openId ?? query.trim()}
         todoCount={openTodo.length}
         todo={
           <TodoView
@@ -520,7 +529,6 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
           </div>
           )
         }
-        railIcons={<FolderList folders={folders} activeId={folder?.id} onSelect={setFolderId} compact />}
         folders={<FolderList folders={folders} activeId={folder?.id} onSelect={setFolderId} />}
         list={
           <div className="mailpane">
@@ -589,7 +597,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                   </div>
                 ) : undefined}
               />
-              {writing}
+              <div ref={writingAt}>{writing}</div>
               {writing && (
                 <details className="voice-fold">
                   <summary>Your writing style</summary>
@@ -600,9 +608,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             </>
           ) : writing ?? <ReaderEmpty unread={unread} />
         }
-        aielia={<AielaChat {...(model && sample.live ? { model } : {})} {...(spend && sample.live ? { spend } : {})} onOpenCited={openThread} {...(can.move ? { mode: { ...CHAT_MODES, value: chatMode, onChange: changeMode } } : {})} lines={chatLines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} onStop={stop} stopping={stopping} {...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {})} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
+        chat={chat}
       />
       {palette}
-    </div>
+    </>
   )
 }
