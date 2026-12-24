@@ -83,6 +83,13 @@ export function IssuesPanel(p: Props): React.JSX.Element {
     </li>
   )
 
+  /** A group is one full-width row: its name, how many, and a chevron; its list opens right under it. */
+  const groupRow = (c: Open, title: string, count: number): React.JSX.Element => (
+    <button type="button" className="write__issuerow" aria-expanded={open.includes(c)} onClick={() => toggle(c)}>
+      <span className="write__issuerow-title">{title}</span> <span className="write__badge">{count}</span><span className="write__issuerow-chev" aria-hidden="true">›</span>
+    </button>
+  )
+
   return (
     <>
       <div className="write__resolvebar">
@@ -100,107 +107,105 @@ export function IssuesPanel(p: Props): React.JSX.Element {
           <li><button type="button" className="write__link" onClick={p.onClearNotes}>Dismiss</button></li>
         </ul>
       )}
-      <div className="write__chips" role="group" aria-label="Kinds of issue">
+      <div className="write__groups" role="group" aria-label="Kinds of issue">
         {batches.map((b) => (
-          <button key={b.category} type="button" className={`write__issuechip ${open.includes(b.category) ? 'is-on' : ''}`} aria-expanded={open.includes(b.category)} onClick={() => toggle(b.category)}>
-            {b.title} <span className="write__badge">{b.items.length + (b.needsYourChoice?.length ?? 0)}</span>
-          </button>
-        ))}
-        {meta.corrections.length > 0 && (
-          <button type="button" className={`write__issuechip ${open.includes('corrections') ? 'is-on' : ''}`} aria-expanded={open.includes('corrections')} onClick={() => toggle('corrections')}>
-            What you corrected <span className="write__badge">{meta.corrections.length}</span>
-          </button>
-        )}
-      </div>
-      {batches.filter((b) => open.includes(b.category)).map((b) => (
-        <section key={b.category} className="write__batch" aria-label={b.title}>
-          <div className="write__batchhead">
-            <span className="write__batchtitle">{b.title}</span>
-            {b.items.length > 0 && (
-              <span className="write__costly">
-                <button type="button" className="write__batchbtn" disabled={p.busy} title={ACTION[b.category].asks ? `${ACTION[b.category].label} with ${p.model}` : ACTION[b.category].label} onClick={() => p.onResolve(b.category)}>{ACTION[b.category].label}</button>
-                {ACTION[b.category].asks && p.estimate?.(b.category) && <span className="write__muted write__estimate">{p.estimate(b.category)}</span>}
-              </span>
+          <div key={b.category} className="write__group">
+            {groupRow(b.category, b.title, b.items.length + (b.needsYourChoice?.length ?? 0))}
+            {open.includes(b.category) && (
+              <section className="write__batch" aria-label={b.title}>
+                {b.items.length > 0 && (
+                  <div className="write__batchhead">
+                    <span className="write__costly">
+                      <button type="button" className="write__batchbtn" disabled={p.busy} title={ACTION[b.category].asks ? `${ACTION[b.category].label} with ${p.model}` : ACTION[b.category].label} onClick={() => p.onResolve(b.category)}>{ACTION[b.category].label}</button>
+                      {ACTION[b.category].asks && p.estimate?.(b.category) && <span className="write__muted write__estimate">{p.estimate(b.category)}</span>}
+                    </span>
+                  </div>
+                )}
+                <ul className="write__rows">
+                  {b.category === 'suggestions' && meta.suggestions.filter((s) => s.state === 'pending').map((s) => (
+                    <li key={s.id}>
+                      <div className="write__rowmain">
+                        <del>{s.span.quote}</del> → <ins><EditableText label={`Replacement text for ${s.span.quote}`} value={s.replacement} multiline allowEmpty onSave={(v) => p.onEditSuggestion(s.id, v)} /></ins>
+                        <div className="write__reason">{s.reason}{s.model ? ` · ${s.model}` : ''}</div>
+                      </div>
+                      <span className="write__rowacts"><IconButton label="Accept" icon="check" onClick={() => p.onAccept(s.id)} /><IconButton label="Reject" icon="close" onClick={() => p.onReject(s.id)} /></span>
+                    </li>
+                  ))}
+                  {b.category === 'comments' && b.items.map((i) => {
+                    const c = meta.comments.find((x) => x.id === i.id)
+                    if (!c) return null
+                    return (
+                      <li key={c.id}>
+                        <div className="write__rowmain">
+                          {c.label ? <strong>{c.label}{c.reviewer ? ` (${c.reviewer})` : ''}: </strong> : null}
+                          <EditableText label={`Comment ${c.label ?? c.id}`} value={c.text} multiline onSave={(v) => p.onEditComment(c.id, v)} />
+                          {c.span && !isScope(c.span.quote) && <div className="write__reason">on “{c.span.quote.length > 80 ? `${c.span.quote.slice(0, 80)}…` : c.span.quote}”</div>}
+                          {c.decision && <div className="write__reason">You decided: {c.decision}</div>}
+                        </div>
+                        <span className="write__rowacts"><IconButton label="Mark as dealt with" icon="check" onClick={() => p.onCommentState(c.id, 'addressed')} /><IconButton label="Dismiss the comment" icon="close" onClick={() => p.onCommentState(c.id, 'dismissed')} /></span>
+                      </li>
+                    )
+                  })}
+                  {b.category === 'comments' && (b.needsYourChoice ?? []).map((i) => {
+                    const c = meta.comments.find((x) => x.id === i.id)
+                    if (!c) return null
+                    const others = c.conflictsWith.map((id) => meta.comments.find((x) => x.id === id)?.label ?? id).join(', ')
+                    return (
+                      <li key={c.id} className="write__choice">
+                        <div className="write__rowmain">
+                          <strong>{c.label ?? c.id}: </strong>{c.text}
+                          <div className="write__warn">Conflicts with {others}. Aielia will not choose; decide in the chat or mark one as dealt with.</div>
+                        </div>
+                        <span className="write__rowacts"><IconButton label="Mark as dealt with" icon="check" onClick={() => p.onCommentState(c.id, 'addressed')} /><IconButton label="Dismiss the comment" icon="close" onClick={() => p.onCommentState(c.id, 'dismissed')} /></span>
+                      </li>
+                    )
+                  })}
+                  {b.category === 'sections' && b.items.map((i) => (
+                    <li key={i.id}>
+                      <div className="write__rowmain"><strong>{i.label}</strong>{i.detail && <div className="write__reason">{i.detail}</div>}</div>
+                      <span className="write__rowacts"><IconButton label="Mark as reviewed" icon="check" onClick={() => p.onClearSection(i.id)} /></span>
+                    </li>
+                  ))}
+                  {b.category === 'links' && b.items.map((i) => (
+                    <li key={i.id}>
+                      <div className="write__rowmain">{i.label}{i.detail && <div className="write__reason">{i.detail}</div>}</div>
+                      <span className="write__rowacts"><IconButton label="Confirm" icon="check" onClick={() => p.onConfirmLink(i.id)} /><IconButton label="Dismiss" icon="close" onClick={() => p.onRemoveLink(i.id)} /></span>
+                    </li>
+                  ))}
+                  {b.category === 'stale' && b.items.map((i) => (
+                    <li key={i.id}>
+                      <div className="write__rowmain">{i.label}</div>
+                      <span className="write__rowacts"><IconButton label="Dismiss" icon="close" onClick={() => p.onReject(i.id)} /></span>
+                    </li>
+                  ))}
+                </ul>
+                {(b.category === 'checkable' || b.category === 'unsupported') && groupByReason(b.items).map((g) => (
+                  <div key={g.reason} className="write__reasongroup">
+                    <h4 className="write__reasonhead">{sentence(g.reason || 'Other')} <span className="write__badge">{g.items.length}</span></h4>
+                    <ul className="write__rows">{g.items.map(claimItem)}</ul>
+                  </div>
+                ))}
+              </section>
             )}
           </div>
-          <ul className="write__rows">
-            {b.category === 'suggestions' && meta.suggestions.filter((s) => s.state === 'pending').map((s) => (
-              <li key={s.id}>
-                <div className="write__rowmain">
-                  <del>{s.span.quote}</del> → <ins><EditableText label={`Replacement text for ${s.span.quote}`} value={s.replacement} multiline allowEmpty onSave={(v) => p.onEditSuggestion(s.id, v)} /></ins>
-                  <div className="write__reason">{s.reason}{s.model ? ` · ${s.model}` : ''}</div>
-                </div>
-                <span className="write__rowacts"><IconButton label="Accept" icon="check" onClick={() => p.onAccept(s.id)} /><IconButton label="Reject" icon="close" onClick={() => p.onReject(s.id)} /></span>
-              </li>
-            ))}
-            {b.category === 'comments' && b.items.map((i) => {
-              const c = meta.comments.find((x) => x.id === i.id)
-              if (!c) return null
-              return (
-                <li key={c.id}>
-                  <div className="write__rowmain">
-                    {c.label ? <strong>{c.label}{c.reviewer ? ` (${c.reviewer})` : ''}: </strong> : null}
-                    <EditableText label={`Comment ${c.label ?? c.id}`} value={c.text} multiline onSave={(v) => p.onEditComment(c.id, v)} />
-                    {c.span && !isScope(c.span.quote) && <div className="write__reason">on “{c.span.quote.length > 80 ? `${c.span.quote.slice(0, 80)}…` : c.span.quote}”</div>}
-                    {c.decision && <div className="write__reason">You decided: {c.decision}</div>}
-                  </div>
-                  <span className="write__rowacts"><IconButton label="Mark as dealt with" icon="check" onClick={() => p.onCommentState(c.id, 'addressed')} /><IconButton label="Dismiss the comment" icon="close" onClick={() => p.onCommentState(c.id, 'dismissed')} /></span>
-                </li>
-              )
-            })}
-            {b.category === 'comments' && (b.needsYourChoice ?? []).map((i) => {
-              const c = meta.comments.find((x) => x.id === i.id)
-              if (!c) return null
-              const others = c.conflictsWith.map((id) => meta.comments.find((x) => x.id === id)?.label ?? id).join(', ')
-              return (
-                <li key={c.id} className="write__choice">
-                  <div className="write__rowmain">
-                    <strong>{c.label ?? c.id}: </strong>{c.text}
-                    <div className="write__warn">Conflicts with {others}. Aielia will not choose; decide in the chat or mark one as dealt with.</div>
-                  </div>
-                  <span className="write__rowacts"><IconButton label="Mark as dealt with" icon="check" onClick={() => p.onCommentState(c.id, 'addressed')} /><IconButton label="Dismiss the comment" icon="close" onClick={() => p.onCommentState(c.id, 'dismissed')} /></span>
-                </li>
-              )
-            })}
-            {b.category === 'sections' && b.items.map((i) => (
-              <li key={i.id}>
-                <div className="write__rowmain"><strong>{i.label}</strong>{i.detail && <div className="write__reason">{i.detail}</div>}</div>
-                <span className="write__rowacts"><IconButton label="Mark as reviewed" icon="check" onClick={() => p.onClearSection(i.id)} /></span>
-              </li>
-            ))}
-            {b.category === 'links' && b.items.map((i) => (
-              <li key={i.id}>
-                <div className="write__rowmain">{i.label}{i.detail && <div className="write__reason">{i.detail}</div>}</div>
-                <span className="write__rowacts"><IconButton label="Confirm" icon="check" onClick={() => p.onConfirmLink(i.id)} /><IconButton label="Dismiss" icon="close" onClick={() => p.onRemoveLink(i.id)} /></span>
-              </li>
-            ))}
-            {b.category === 'stale' && b.items.map((i) => (
-              <li key={i.id}>
-                <div className="write__rowmain">{i.label}</div>
-                <span className="write__rowacts"><IconButton label="Dismiss" icon="close" onClick={() => p.onReject(i.id)} /></span>
-              </li>
-            ))}
-          </ul>
-          {(b.category === 'checkable' || b.category === 'unsupported') && groupByReason(b.items).map((g) => (
-            <div key={g.reason} className="write__reasongroup">
-              <h4 className="write__reasonhead">{sentence(g.reason || 'Other')} <span className="write__badge">{g.items.length}</span></h4>
-              <ul className="write__rows">{g.items.map(claimItem)}</ul>
-            </div>
-          ))}
-        </section>
-      ))}
-      {open.includes('corrections') && meta.corrections.length > 0 && (
-        <section className="write__batch" aria-label="What you corrected">
-          <div className="write__batchhead"><span className="write__batchtitle">What you corrected</span></div>
-          <ul className="write__rows">
-            {meta.corrections.map((c) => (
-              <li key={c.id}>
-                <div className="write__rowmain"><EditableText label="Correction" value={c.note} multiline onSave={(v) => p.onEditCorrection(c.id, v)} />{c.supersedes && <div className="write__reason">replaces: {c.supersedes}</div>}</div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+        ))}
+        {meta.corrections.length > 0 && (
+          <div className="write__group">
+            {groupRow('corrections', 'What you corrected', meta.corrections.length)}
+          {open.includes('corrections') && (
+            <section className="write__batch" aria-label="What you corrected">
+              <ul className="write__rows">
+                {meta.corrections.map((c) => (
+                  <li key={c.id}>
+                    <div className="write__rowmain"><EditableText label="Correction" value={c.note} multiline onSave={(v) => p.onEditCorrection(c.id, v)} />{c.supersedes && <div className="write__reason">replaces: {c.supersedes}</div>}</div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          </div>
+        )}
+      </div>
     </>
   )
 }
