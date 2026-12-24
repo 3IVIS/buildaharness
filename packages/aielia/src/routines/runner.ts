@@ -1,6 +1,6 @@
 // The routine runner: the shared scheduled_runs part with this app's routines, steps and limits. The desktop app and
 // the command line give it the same file store and lock. No node:* and no DOM imports.
-import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, editWaitingStep, lastMomentRefusal, NotAppliedError } from '@buildaharness/runtime'
+import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, editWaitingStep, fingerprintPassage, lastMomentRefusal, NotAppliedError } from '@buildaharness/runtime'
 import type { FunctionNode, ActRefusal, WaitingStep, FileLock, ILLMClient, MemoryAdapter, ModelPricing, ScheduledRuns, ScheduledRunsPorts, TickResult, RunAnswer } from '@buildaharness/runtime'
 import { advanceRoutineRun, createRoutineRun, routinePlan } from './compile.js'
 import { unattendedRecipients } from './model.js'
@@ -40,6 +40,8 @@ export interface RoutineRunnerPorts {
 export interface RoutineTestOptions {
   /** A test goes on as if a watched page had changed. Default true; false answers the question truthfully. */
   pretendChanged?: boolean
+  /** Try-out only: what a step "said last time", by the same key as the pasted text. The comparison then answers truthfully. */
+  lastTime?: Record<string, string>
 }
 
 export interface RoutineRunner extends ScheduledRuns<Routine, RoutineRun, RoutineApproval> {
@@ -68,6 +70,29 @@ export type RoutineRunAnswer = RunAnswer<RoutineRun>
 
 const givenKey = (routineId: string) => `given:${routineId}`
 const asItIsKey = (routineId: string) => `as-it-is:${routineId}`
+const lastTimeKey = (routineId: string) => `last-time:${routineId}`
+/** What a step reads, as the key a pasted text is given under. */
+const readKey = (step: Routine['steps'][number]): string | undefined =>
+  step.type === 'fetch_page' ? step.url : step.type === 'web_search' ? step.query : step.type === 'read_mail' ? 'mail' : undefined
+
+/** What a comparison finds as "last time" in a try-out: the pasted earlier text of the step it compares. Nothing is written. */
+function lastTimeSeen(routine: Routine, texts: Record<string, string>, seen: RoutineStepPorts['seen']): RoutineStepPorts['seen'] {
+  const earlier = new Map<string, string>()
+  for (const step of routine.steps) {
+    if (step.type !== 'changed_since_last') continue
+    const source = routine.steps.find((s) => s.id === step.input)
+    const key = source && readKey(source)
+    const text = key === undefined ? undefined : texts[key]
+    if (text?.trim()) earlier.set(`seen:${routine.id}/${step.id}`, text)
+  }
+  return {
+    get: async (key) => {
+      const text = earlier.get(key)
+      return text === undefined ? seen!.get(key) : { runId: '', now: fingerprintPassage(text), text }
+    },
+    set: async () => {},
+  }
+}
 
 /** Steps that read the outside answer with what the person pasted. */
 function givenNodes(given: Record<string, string>): Partial<Record<RoutineStepType, FunctionNode>> {
@@ -111,10 +136,11 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     const { mailSend } = ports.steps
     const given = run.trigger === 'test' ? ((await state.get(givenKey(routine.id))) as Record<string, string> | null | undefined) : undefined
     const asItIs = run.trigger === 'test' && (await state.get(asItIsKey(routine.id))) === true
+    const lastTime = run.trigger === 'test' ? ((await state.get(lastTimeKey(routine.id))) as Record<string, string> | null | undefined) : undefined
     const nodes = createRoutineNodes(run, {
       ...ports.steps,
       ...(asItIs && { assumeChanged: false }),
-      seen: seen(run.id),
+      seen: lastTime ? lastTimeSeen(routine, lastTime, seen(run.id)) : seen(run.id),
       ...(meter && { model: { client: createCappedClient(model.client, meter, { getCapUsd: () => context.capUsd }) } }),
       ...(mailSend && {
         mailSend: {
@@ -209,12 +235,15 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
   /** A test as the person set it up; what was set up is forgotten afterwards. */
   const test = async (id: string, options: RoutineTestOptions, given?: Record<string, string>): Promise<RoutineRunAnswer> => {
     if (given) await state.set(givenKey(id), given)
-    if (options.pretendChanged === false) await state.set(asItIsKey(id), true)
+    if (options.lastTime) await state.set(lastTimeKey(id), options.lastTime)
+    // with an earlier text to compare with there is nothing to assume
+    if (options.pretendChanged === false || options.lastTime) await state.set(asItIsKey(id), true)
     try {
       return await runner.runNow(id, 'test')
     } finally {
       await state.delete(givenKey(id))
       await state.delete(asItIsKey(id))
+      await state.delete(lastTimeKey(id))
     }
   }
   const runNow: RoutineRunner['runNow'] = async (id, trigger = 'person', options = {}) => {

@@ -53,12 +53,13 @@ function detail(step: RoutineStep): string {
     case 'send_email': return step.to.length ? `to ${step.to.join(', ')}` : ''
     case 'notify': return step.message
     case 'save_note': return step.noteTitle
-    case 'changed_since_last': return ''
+    case 'changed_since_last': return step.about ? `only the part about ${step.about}` : ''
   }
 }
 
 function leaves(step: RoutineStep): string | undefined {
   switch (step.type) {
+    case 'changed_since_last': return step.about?.trim() ? 'When the text differs, the old and new text go to the model provider.' : undefined
     case 'fetch_page': return 'The address is requested from the web.'
     case 'web_search': return 'The query goes to the search service.'
     case 'ask_model':

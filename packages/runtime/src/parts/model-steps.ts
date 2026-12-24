@@ -41,6 +41,30 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
 
 const filled = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value : undefined)
 
+const PART_CHANGED_PROMPT =
+  'You are given an earlier and a newer version of a text, and the part of it the person watches. Say whether what the text says about ' +
+  'that part is different in the newer version. Changes elsewhere, and changes of wording or layout that leave its meaning the same, do not count. ' +
+  'Answer with JSON only: {"changed": boolean}.'
+
+/** For `changed_since_last` with `about`: whether the watched part differs. No usable answer throws, so it is never taken as yes or no. */
+export function createPartJudge(ports: ModelStepPorts): (question: { about: string; before: string; after: string }, signal: AbortSignal) => Promise<boolean> {
+  return ({ about, before, after }, signal) =>
+    askModel<boolean>({
+      client: ports.client,
+      model: ports.model,
+      onUsage: ports.onUsage,
+      signal,
+      schema: shape({ changed: { type: 'boolean' } }),
+      system: `${PART_CHANGED_PROMPT}\n\n${UNTRUSTED_CONTENT_PROMPT}\n\nThe part to watch:\n${about}`,
+      input: `Earlier version:\n${wrapUntrusted(before)}\n\nNow:\n${wrapUntrusted(after)}`,
+      read: (parsed) => {
+        const changed = record(parsed)?.changed
+        return typeof changed === 'boolean' ? changed : undefined
+      },
+      onUnusable: 'throw',
+    })
+}
+
 export function createModelSteps(ports: ModelStepPorts): ModelSteps {
   const prompts = { ...DEFAULT_MODEL_STEP_PROMPTS, ...ports.prompts }
   const max = ports.maxInputChars ?? DEFAULT_MAX_INPUT_CHARS

@@ -245,6 +245,49 @@ describe('try-out with pasted text', () => {
   })
 })
 
+describe('watching only one part of a page', () => {
+  const setUp = async (verdict: () => string) => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const asked: string[] = []
+    const client = {
+      callChatStructured: async (m: { content: string }[]) => {
+        asked.push(m.map((x) => x.content).join('\n'))
+        return { content: verdict() }
+      },
+    } as unknown as ILLMClient
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state: new InMemoryAdapter(), steps: {}, model: { client, pricing: { backend: 'proxy', model: '' } } })
+    await store.update('r1', () => hourly([
+      { id: 'page', order: 0, title: 'Read', type: 'fetch_page', url: 'https://seeds.example/p' },
+      { id: 'changed', order: 1, title: 'Changed?', type: 'changed_since_last', input: 'page', about: 'the price' },
+    ]))
+    const url = 'https://seeds.example/p'
+    const run = async (now: string, before?: string) => {
+      const done = await runner.tryOut('r1', { [url]: now }, before === undefined ? {} : { lastTime: { [url]: before } })
+      if (!done.ok) throw new Error(done.reason)
+      return done.run
+    }
+    return { run, asked }
+  }
+
+  it('asks the model only when the text differs, and takes its answer', async () => {
+    let changed = false
+    const { run, asked } = await setUp(() => JSON.stringify({ changed }))
+    expect((await run('Price: 42 EUR.', 'Price: 42 EUR.')).steps[1]?.output).toMatch(/^\{"yes":false/)
+    expect(asked).toHaveLength(0)
+    expect((await run('Price: 42 EUR. Updated today.', 'Price: 42 EUR.')).steps[1]?.output).toMatch(/^\{"yes":false/)
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('the price')
+    changed = true
+    expect((await run('Price: 39 EUR.', 'Price: 42 EUR.')).steps[1]?.output).toMatch(/^\{"yes":true,"first":false,"diff":"- Price: 42 EUR/)
+  })
+
+  it('does not take an unusable answer as yes or no', async () => {
+    const { run } = await setUp(() => 'perhaps')
+    const failed = await run('Price: 39 EUR.', 'Price: 42 EUR.')
+    expect(failed.state).toBe('failed')
+  })
+})
+
 describe('removing a routine', () => {
   it('forgets the page text it kept to compare with', async () => {
     const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })

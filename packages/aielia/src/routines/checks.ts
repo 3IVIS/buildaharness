@@ -14,7 +14,8 @@ export interface RoutineProblem {
   message: string
 }
 
-const MODEL_STEPS: ReadonlySet<RoutineStep['type']> = new Set(['ask_model', 'write_email'])
+export const usesModel = (step: RoutineStep): boolean =>
+  step.type === 'ask_model' || step.type === 'write_email' || (step.type === 'changed_since_last' && !!step.about?.trim())
 
 /** The shape of one address, not a test that it exists. */
 const isRecipient = (text: string): boolean => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(text)
@@ -88,7 +89,7 @@ export function routineProblems(routine: Routine): RoutineProblem[] {
     else add('bad_input', `${at} uses the output of a step that is not an earlier step with one`, p.stepId)
   }
 
-  if (steps.some((s) => MODEL_STEPS.has(s.type)) && (routine.limits.perRunUsd === undefined || routine.limits.perDayUsd === undefined)) {
+  if (steps.some(usesModel) && (routine.limits.perRunUsd === undefined || routine.limits.perDayUsd === undefined)) {
     add('no_spend_cap', 'a routine that uses a model needs a spend cap per run and per day')
   }
   return problems
