@@ -11,7 +11,8 @@ export type ErrorSurface = 'app' | 'terminal'
 
 const APP_ADVICE = 'Check it in Settings'
 /** Whether a classified message already says where to fix it, so that a chat does not add its own advice after it. */
-export const saysWhereToFix = (message: string): boolean => message.replace(/[.\s]+$/, '').endsWith(APP_ADVICE)
+// Looked for anywhere: the service's own words may be added after it.
+export const saysWhereToFix = (message: string): boolean => message.includes(APP_ADVICE)
 
 const classifierFor = (surface: ErrorSurface) => createErrorClassifier({
   directApiBackends: ['anthropic', 'openai', 'openrouter', 'deepseek', 'local'],
