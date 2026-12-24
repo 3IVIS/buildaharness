@@ -46,3 +46,13 @@ export function parseAttachedMessage(content: string): { text: string; files: At
   }
   return { text: rest, files }
 }
+
+/**
+ * The request in a form that may be quoted back (it names the harness task, which a give-up reply quotes): the typed text and the names of
+ * the files, never their text or the marks around it.
+ */
+export function quotableRequest(message: string): string {
+  const { text, files } = parseAttachedMessage(message)
+  if (files.length === 0) return message
+  return `${text || 'Read the attached file'} (attached: ${files.map((f) => f.name).join(', ')})`
+}

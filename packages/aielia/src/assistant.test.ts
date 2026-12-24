@@ -1,3 +1,4 @@
+import { composeAttachedMessage } from './attachments.js'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, ToolDefinition, LLMStructuredResponse, FsBackend, TokenUsage, MemoryAdapter } from '@buildaharness/runtime'
 import type { AssistantProgress } from './assistant-types.js'
@@ -2074,6 +2075,17 @@ describe('PersonalAssistant file tools', () => {
     expect(result.status).toBe('ok')
     expect(result.reply).toContain("I couldn't complete this")
     expect(result.trace?.layerActivity.some((e) => e.layer === 'recovery' && e.fired)).toBe(true)
+  })
+
+  it('a turn that gives up does not quote the attached file text or its marks back', async () => {
+    const llm = new ScriptedToolLLMClient(() => ({ content: '', toolCalls: [{ id: 'toolu_x', name: 'list_directory', input: { path: '.' } }] }))
+    const assistant = new PersonalAssistant({ llmClient: llm, fileTools: { backend: makeFakeBackend(), workspaceRoot: ROOT }, maxSteps: 5 })
+
+    const result = await assistant.turn(composeAttachedMessage('Sum these up', [{ name: 'notes.txt', text: 'the secret recipe' }]))
+
+    expect(result.reply).toContain("I couldn't complete this")
+    expect(result.reply).not.toContain('untrusted_external_content')
+    expect(result.reply).not.toContain('secret recipe')
   })
 })
 
