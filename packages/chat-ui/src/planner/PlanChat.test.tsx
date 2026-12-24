@@ -104,3 +104,16 @@ describe('Plan chat across visits', () => {
     expect(await screen.findByText(/could not read your message/)).toBeTruthy()
   })
 })
+
+describe('a model reply that cannot be read', () => {
+  it('is said plainly, without the parser\'s words', async () => {
+    const broken = async (): Promise<never> => { JSON.parse('<html>oops'); throw new Error('unreachable') }
+    const services = await createPlanServices(resolveConfig({}).config, { memory: new InMemoryAdapter({ scope: 'thread', namespace: `plan-bad-${Math.random()}` }), llm: { callChatStructured: broken, callChatSync: broken, callChat: () => { throw new Error('not used') } }, hostName: 'browser' })
+    const { id } = await services.plans.create('Move')
+    await services.plans.apply(id, [{ op: 'add_task', id: 't1', title: 'Permit' }], { by: 'person', label: 'start' })
+    render(<PlanApp services={services} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Review the plan' }))
+    expect(await screen.findByText(/sent a reply that could not be read/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('not valid JSON')
+  })
+})

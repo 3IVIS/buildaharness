@@ -166,6 +166,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     },
   })
   const { proposal } = plannerChat
+  // On a phone the chat covers the plan, so new proposed changes bring the plan to the front.
+  useEffect(() => { if (phone && proposal) setGoTo({ tab: 'main' }) }, [phone, proposal])
   const recordOp = (op: PlanRecordOp, ...args: string[]): void => run(async () => {
     if (!plan) return
     const done = await plans.applyRecordOp(plan.id, op, ...args)

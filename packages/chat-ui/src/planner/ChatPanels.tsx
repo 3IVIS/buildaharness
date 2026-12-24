@@ -96,8 +96,10 @@ export function ProposalPanel({ proposal, busy, onAccept, onReject }: { proposal
       </ul>
       {carried.length > 0 && <p className="write__muted">Moving with them: {carried.join('; ')}</p>}
       {!fits && <p className="write__muted">The ticked changes cannot be applied on their own.</p>}
-      <button type="button" className="plan-primary" disabled={busy || !fits} onClick={() => onAccept(chosen)}>Accept</button>
-      <button type="button" className="write__link" disabled={busy} onClick={onReject}>Reject</button>
+      <div className="plan-proposal__act">
+        <button type="button" className="plan-primary" disabled={busy || !fits} onClick={() => onAccept(chosen)}>Accept</button>
+        <button type="button" className="write__link" disabled={busy} onClick={onReject}>Reject</button>
+      </div>
     </section>
   )
 }

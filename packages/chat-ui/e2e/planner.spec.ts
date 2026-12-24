@@ -160,3 +160,32 @@ test('the arrow keys move through a row menu, and a link is drawn between two ba
   await page.mouse.up()
   await expect(page.getByText('Linked: "Drive" now waits for "Boxes".')).toBeVisible()
 })
+
+test('a dated, overdue plan: nothing in a row overlaps or is cut, the overdue mark keeps its word, and "?" opens on a tap', async ({ browser }) => {
+  for (const width of [1280, 768, 390]) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 800 })
+    const page = await context.newPage()
+    await build(page)
+    const long = 'Sort and give away the furniture we will not take with us to the new place'
+    await name(page, '2', long)
+    if (width < 640) await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByLabel('Project start').fill('2020-01-06')
+    await page.getByLabel('Project start').blur()
+    if (width < 640) await page.getByRole('button', { name: 'Plan', exact: true }).click()
+    await expect(row(page, '2').getByText(/^overdue \d+d$/)).toBeVisible()
+    const wrong = await page.evaluate(() => Array.from(document.querySelectorAll('.outline__row')).flatMap((r) => {
+      const parts = Array.from(r.children).map((e) => [e.getAttribute('class'), e.getBoundingClientRect()] as const).filter(([, box]) => box.width && box.height)
+      const over = parts.flatMap(([a, x], i) => parts.slice(i + 1).filter(([, y]) => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1).map(([b]) => `${a} over ${b}`))
+      const cut = Array.from(r.querySelectorAll('textarea, .outline__chip, .outline__marks')).filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => `cut ${e.className}`)
+      return [...over, ...cut]
+    }))
+    expect(wrong, `${width}px`).toEqual([])
+    if (width < 800) {
+      const hint = page.getByRole('img', { name: /^Enter adds a task/ })
+      await hint.tap()
+      await expect(page.getByRole('tooltip')).toBeVisible()
+    }
+    await context.close()
+  }
+})
