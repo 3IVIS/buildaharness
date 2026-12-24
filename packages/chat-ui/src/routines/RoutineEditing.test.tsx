@@ -32,6 +32,7 @@ describe('editing a routine', () => {
     await waitFor(() => expect(turnOn().disabled).toBe(false))
     fireEvent.click(turnOn())
     await screen.findByRole('button', { name: 'Turn off' })
+    await screen.findByText(/Running from this app · 1 on/)
     expect((await routine()).on).toBe(true)
 
     await addStep('Notify me')

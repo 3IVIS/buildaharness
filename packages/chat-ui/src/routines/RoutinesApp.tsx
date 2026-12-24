@@ -256,7 +256,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: LIST_ICON }}
       status={view && <>
-        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on} on · `)}{view.waiting} waiting for you · runs {usdText(view.todayUsd)} today</span>
+        <span className="write__muted">{desktop && (loaded!.paused ? 'All paused · ' : `${view.on ? 'Running from this app · ' : ''}${view.on} on · `)}{view.waiting} waiting for you · runs {usdText(view.todayUsd)} today</span>
         <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />
       </>}
       panel={(tab) => tab === 'routines'
