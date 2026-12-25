@@ -25,7 +25,7 @@ export function ArticleSwitcher({ articles, activeId, onSelect, onRename, onNew,
         <ul className="write__menu" role="listbox" aria-label="Articles">
           {articles.map((a) => (
             <li key={a.id} role="option" aria-selected={a.id === activeId}>
-              <button type="button" className={a.id === activeId ? 'is-on' : ''} title={shownName(a)} onClick={() => { setOpen(false); onSelect(a.id) }}><span className="write__switchname">{shownName(a)}</span></button>
+              <button type="button" className={a.id === activeId ? 'is-on' : ''} title={shownName(a)} onClick={() => { setOpen(false); box.current?.querySelector<HTMLElement>('.write__switch')?.focus(); onSelect(a.id) }}><span className="write__switchname">{shownName(a)}</span></button>
             </li>
           ))}
           <li role="presentation" className="write__menu-sep"><button type="button" onClick={() => { setOpen(false); onNew() }}>New article…</button></li>

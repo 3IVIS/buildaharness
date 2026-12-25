@@ -1,3 +1,4 @@
+import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { useEffect, useRef, useState } from 'react'
 
 /** Tab and Shift+Tab go round inside the sheet: from its last control to its first, and back. */
@@ -53,7 +54,7 @@ export function SettingsSheet({ children, onClose }: { children: React.ReactNode
       document.removeEventListener('keydown', key, true)
       // Unless the person has since moved somewhere else on the page.
       const at = document.activeElement
-      if (!at || at === document.body || sheet?.contains(at)) opener?.focus()
+      if (focusIsAdrift() || sheet?.contains(at)) opener?.focus()
     }
   }, [])
   return (

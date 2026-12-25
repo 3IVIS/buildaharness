@@ -530,6 +530,7 @@ export async function importArticleWork(p: ImportPorts, file: { name: string; te
   }
   let folder: Record<string, string>
   try { folder = JSON.parse(await file.text()) as Record<string, string> } catch { throw new Error('That file is not an exported article.') }
+  if (typeof folder !== 'object' || folder === null || typeof folder['article.md'] !== 'string') throw new Error('That file is not an exported article.')
   step('', 1)
   const r = await p.service.importArticle(folder)
   if (!r.ok) throw new Error(r.reason)

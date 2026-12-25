@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { IssueCategory } from '@buildaharness/aielia'
 import { collectIssues, effectiveSourceStatus, issueCount, type ArticleMeta } from '@buildaharness/aielia'
 import { claimWhy } from '@buildaharness/runtime'
@@ -71,6 +71,24 @@ export function IssuesPanel(p: Props): React.JSX.Element {
   const claimStart = (id: string): number => meta.claims.find((c) => c.id === id)?.position ?? 0
 
   const isScope = (quote: string | undefined): boolean => Boolean(p.scope && quote && quote.trim() === p.scope.trim())
+  // Acting on a row (accept, reject, dealt with) takes the row away with the button that had the focus: it goes to the row now in its place.
+  const groups = useRef<HTMLDivElement | null>(null)
+  const acted = useRef<{ row: Element; group: string; at: number } | null>(null)
+  const rememberRow = (e: React.MouseEvent): void => {
+    const row = (e.target as Element).closest('.write__rowacts')?.closest('li')
+    const group = row?.closest('section.write__batch')?.getAttribute('aria-label')
+    acted.current = row && group ? { row, group, at: [...row.parentElement!.children].indexOf(row) } : null
+  }
+  useLayoutEffect(() => {
+    const was = acted.current
+    if (!was || was.row.isConnected) return
+    acted.current = null
+    if (document.activeElement && document.activeElement !== document.body) return
+    const section = [...(groups.current?.querySelectorAll('section.write__batch') ?? [])].find((s) => s.getAttribute('aria-label') === was.group)
+    const rows = section?.querySelectorAll('.write__rows > li')
+    const next = rows?.[Math.min(was.at, rows.length - 1)]?.querySelector<HTMLElement>('.write__rowacts button')
+    ;(next ?? groups.current)?.focus({ preventScroll: true })
+  })
   const why = (id: string): string | undefined => {
     const claim = meta.claims.find((c) => c.id === id)
     return claim && claimWhy(claim, effectiveSourceStatus(claim, meta.sources))
@@ -109,7 +127,7 @@ export function IssuesPanel(p: Props): React.JSX.Element {
           <li><button type="button" className="write__link" onClick={p.onClearNotes}>Dismiss</button></li>
         </ul>
       )}
-      <div className="write__groups" role="group" aria-label="Kinds of issue">
+      <div ref={groups} className="write__groups" role="group" aria-label="Kinds of issue" tabIndex={-1} onClickCapture={rememberRow}>
         {batches.map((b) => (
           <div key={b.category} className="write__group">
             {groupRow(b.category, b.title, b.items.length + (b.needsYourChoice?.length ?? 0))}

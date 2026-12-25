@@ -52,7 +52,7 @@ describe('text typed while a job runs', () => {
     const typed = TEXT.replace('It is quick.', 'It is quick. And typed during the job.')
     type(b, typed)
     await act(async () => model.release())
-    await screen.findByText(/The article is updated/)
+    await screen.findAllByText(/done\. Nothing in the article changed/)
     await waitFor(() => expect(b.value).toBe(typed))
     await waitFor(async () => expect((await s.service.get(id)).markdown).toBe(typed), { timeout: 3000 })
   })

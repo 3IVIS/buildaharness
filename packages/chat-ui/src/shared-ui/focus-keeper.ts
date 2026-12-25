@@ -60,6 +60,15 @@ function start(): () => void {
   }
 }
 
+/**
+ * The keyboard is nowhere of the person's choosing: on the page, on something gone or hidden, or on the part this file parked it on. A screen
+ * that knows where it should go after an action may take it from there.
+ */
+export function focusIsAdrift(): boolean {
+  const at = document.activeElement
+  return !at || at === document.body || !at.isConnected || at.hasAttribute(MARK) || at.closest('[hidden]') !== null
+}
+
 /** Mounted once however many providers ask for it. */
 export function useKeepFocus(): void {
   useEffect(() => {

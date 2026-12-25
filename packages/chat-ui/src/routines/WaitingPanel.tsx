@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import type { Routine, RoutineRun } from '@buildaharness/aielia'
 import type { WaitingStep } from '@buildaharness/runtime'
 import { mailStepPreview } from '@buildaharness/runtime/mail'
@@ -30,7 +31,7 @@ export function WaitingPanel({ services, waiting, notes, onNote, act }: Props): 
   const [settled, setSettled] = useState<{ runId: string }>()
   useEffect(() => {
     const box = root.current
-    if (!settled || !box || (document.activeElement !== document.body && !box.contains(document.activeElement))) return
+    if (!settled || !box || (!focusIsAdrift() && !box.contains(document.activeElement))) return
     const own = box.querySelector(`[data-run="${CSS.escape(settled.runId)}"]`)
     const to = own ? own.querySelector<HTMLElement>('[role="alert"]') : box.querySelector<HTMLElement>('li, p')
     to?.focus()

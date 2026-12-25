@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { getKept, setKept, useKept } from './kept'
 import { VoiceSettings } from './VoiceSettings'
 import { REVIEW_WINDOWS, reviewWindowLabel, type DisconnectResult, type MailPermissions, type MailPrivacy, type ReviewWindow } from '@buildaharness/aielia'
@@ -36,7 +37,7 @@ export function MailSettings(p: Props): React.JSX.Element {
   const kept = useRef<string | null>(null)
   const keep = (what: string) => (): void => { kept.current = what; setConfirm(null) }
   const back = (what: string) => (el: HTMLElement | null): void => { if (el && kept.current === what) { kept.current = null; el.focus() } }
-  const done = (el: HTMLElement | null): void => { if (el && (!document.activeElement || document.activeElement === document.body)) el.focus() }
+  const done = (el: HTMLElement | null): void => { if (el && focusIsAdrift()) el.focus() }
   const once = async (what: string, run: () => Promise<void>): Promise<void> => {
     if (getKept('settings', 'busy', () => false)) return
     setKept('settings', 'busy', true, () => false)

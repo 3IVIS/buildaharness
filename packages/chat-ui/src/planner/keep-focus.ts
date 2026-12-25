@@ -1,11 +1,12 @@
+import { focusIsAdrift } from '../shared-ui/focus-keeper'
+
 /**
  * What had the keyboard is about to leave the page (a ticked row, a removed line, a closed panel): once it has, the first of `find` that
  * exists takes the focus, so it does not fall to the top of the page. Nothing happens while the focus is still somewhere.
  */
 export function keepFocus(...find: (() => Element | null | undefined)[]): void {
   setTimeout(() => {
-    const at = document.activeElement
-    if (at && at !== document.body && at.isConnected) return
+    if (!focusIsAdrift()) return
     for (const f of find) {
       const el = f() as HTMLElement | null | undefined
       if (el) return el.focus()

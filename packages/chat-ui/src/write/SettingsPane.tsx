@@ -50,6 +50,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
     void activity?.read().then((r) => { if (live) setReport(activityReport(summarizeActivity(r))) }, () => undefined)
     return () => { live = false }
   }, [activity, activityTick])
+  const [capRefused, setCapRefused] = useState(false)
   if (!perms) return <p className="write__muted">Loading…</p>
   const save = (next: Partial<WritePermissions>): Promise<void> => onSave({ ...perms, ...next })
   return (
@@ -76,8 +77,9 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       )}
       {autoModel === chatModel && <p className="write__warn">Same model as the chat<Hint text="A different, smaller model gives you a second opinion and costs less." /></p>}
       <label>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." />
-        <input aria-label="Spending cap" inputMode="decimal" value={cap.text} onChange={(e) => cap.set(e.target.value)} onBlur={cap.commit} />
+        <input aria-label="Spending cap" inputMode="decimal" value={cap.text} onChange={(e) => { setCapRefused(false); cap.set(e.target.value) }} onBlur={() => { setCapRefused(!readSpendCap(cap.text).ok); cap.commit() }} />
       </label>
+      {capRefused && <p className="write__warn" role="alert">That is not an amount, so the cap was not changed. Type a number above 0, like 5 or 0.50, or leave it empty for no limit.</p>}
       {cap.stale && <StaleDraft saved={savedCap || 'no limit'} focused typed={cap.text} onKeepMine={cap.keepMine} onUseSaved={cap.revert} />}
       <ProxyNotice bare />
       {onDeleteAll && (

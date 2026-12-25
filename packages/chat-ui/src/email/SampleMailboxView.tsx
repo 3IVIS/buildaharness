@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type Folder, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { chatModeBox, type SpendMeter } from '@buildaharness/runtime'
@@ -65,8 +66,7 @@ function showReply(at: HTMLElement): void {
  */
 function keepFocus(...to: string[]): void {
   setTimeout(() => {
-    const at = document.activeElement
-    if (at && at !== document.body && at.isConnected && !at.closest('[hidden]')) return
+    if (!focusIsAdrift()) return
     for (const where of [...to, '.email__list:not([hidden]) [role="listbox"]', '.email__list:not([hidden]) .mailpane']) {
       const all = document.querySelectorAll<HTMLElement>(where)
       const el = all[all.length - 1]

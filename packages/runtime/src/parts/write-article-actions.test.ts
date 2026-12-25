@@ -149,7 +149,8 @@ describe('openVersionFlow and deriveStyleFlow', () => {
       return log
     }
     expect(await run(['tone', 'voice'])).toEqual(['kind:style', 'reading:{"id":"a1","state":"idle"}', 'bundle:B', 'notice:Filled in: tone, voice. Edit anything that is off.'])
-    expect((await run([], 'no key'))).toEqual(['kind:style', 'reading:{"id":"a1","state":"failed","error":"no key"}', 'bundle:B', 'notice:I found nothing to add to the style.'])
+    expect((await run([], 'no key'))).toEqual(['kind:style', 'reading:{"id":"a1","state":"failed","error":"no key"}', 'bundle:B', 'notice:The style could not be read from the text: no key'])
+    expect((await run([]))).toContain('notice:I found nothing to add to the style.')
   })
 })
 

@@ -6,6 +6,7 @@ import type { ILLMClient } from '../llm-client'
 import { createSpendMeter, withSpendCap, type SpendMeter, type SpendSnapshot, type SpendStore, type SpendStoreKeys } from '../spend'
 import { createCappedClient, type CappedClientOptions } from './capped-client'
 import { rememberErrors, savedText } from './call-support'
+import { SPEND_CAP_ADVICE } from '../spend'
 
 export interface WriteConnectionOptions<P extends { spendCapUsd?: number }> {
   /** Where the settings are kept (the article store has these two methods). */
@@ -127,7 +128,7 @@ export async function createWriteConnection<P extends { spendCapUsd?: number }>(
 export function unansweredReply(args: { modelError?: string; reason?: string; hint: string; advised?: (why: string) => boolean }): string {
   const why = args.modelError ?? args.reason
   // A reason that already says what to do is not followed by the hint.
-  return why ? `I could not answer: ${why.replace(/[.\s]+$/, '')}.${args.advised?.(why) ? '' : ` ${args.hint}`}` : `I could not answer, and the model gave no reason. ${args.hint}`
+  return why ? `I could not answer: ${why.replace(/[.\s]+$/, '')}.${why.includes(SPEND_CAP_ADVICE) || args.advised?.(why) ? '' : ` ${args.hint}`}` : `I could not answer, and the model gave no reason. ${args.hint}`
 }
 
 // ---- the chat of a writing page

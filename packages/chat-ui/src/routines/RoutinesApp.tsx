@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { downloadBlob } from '../download-blob'
@@ -213,7 +214,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     // Undo leads to Redo and back: the one just pressed stays first only while there is more of it
     const to = same.current ?? other.current ?? stepsTab.current
     refocus.current = undefined
-    if (document.activeElement === document.body) to?.focus()
+    if (focusIsAdrift()) to?.focus()
   })
   useEffect(() => { if (!replies) refresh().catch(() => {}) }, [replies, refresh])
   /** Where the chat is a column of its own, going to it would only close the list beside the routine. */
@@ -261,7 +262,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     const summary = document.querySelector<HTMLElement>(`.routine-runs [data-run="${CSS.escape(toRun.current)}"] summary`)
     if (!summary) return
     toRun.current = undefined
-    if (focusLost()) summary.focus()
+    // a menu that closes hands the keyboard back to its own button: the run it asked for is still where to go
+    if (focusLost() || document.activeElement?.closest('.routine-actions')) summary.focus()
   })
   const start = (id: string, task: () => Promise<void>): void => run(async () => {
     setRunning((all) => new Set(all).add(id))
