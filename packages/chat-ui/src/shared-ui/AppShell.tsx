@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { clampSide, DEFAULT_LAYOUT_METRICS, pickSideTab, sideRoom, sideTabOn, type KeyValuePort } from '@buildaharness/runtime'
 import { AppSwitcher } from '../components/AppSwitcher'
 import { APP_LABEL, availableApps, type AppId } from '../app-switch'
+import { BackScope, useBackCloses } from './back-layers'
 import { ChatPane, type ChatPaneProps } from './ChatPane'
 import { DialogProvider } from './dialogs'
 import { RailNav, type RailTab } from './RailNav'
@@ -48,7 +49,7 @@ export interface AppShellProps {
    * A tab to go to, such as from a list to the thing it points at; a new object asks again. `focus` selects what then takes the keyboard;
    * `back` says a panel was closed from inside it (Cancel, Back), so the rail button that opened it takes it.
    */
-  goTo?: { tab: string; focus?: string; back?: boolean }
+  goTo?: { tab: string; focus?: string; back?: boolean; /** Shown so from the start, by nobody's asking: Back does not close it. */ rest?: boolean }
   children: React.ReactNode
   /** The chat column; what the shell owns (shown, onClose) is left out. A screen with no chat leaves it all out. */
   chat?: Omit<ChatPaneProps, 'shown' | 'onClose'>
@@ -99,12 +100,14 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   const phone = useLayout() === 'phone'
   const spend = p.spend ?? p.chat?.spend
   const goTo = p.goTo
+  const [resting, setResting] = useState(false)
   const toFocus = useRef<AppShellProps['goTo']>()
   useEffect(() => {
     if (!goTo) return
     toFocus.current = goTo.back && !FIXED_TABS.includes(tab) ? { tab: goTo.tab, focus: `.write__rail [data-tab="${tab}"]` } : goTo
     setTab(goTo.tab)
     setPanelOpen(true)
+    setResting(!!goTo.rest)
   }, [goTo]) // eslint-disable-line react-hooks/exhaustive-deps -- only a new request moves; the tab is read as it then is
   // Only once the tab is shown: before that the field is not on the page.
   useEffect(() => {
@@ -128,14 +131,18 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   const tabOf = (id: string): string => (id === 'text' ? 'main' : id)
   const on = (id: string): boolean => sideTabOn({ tab: current, open: panelOpen }, id, FIXED_TABS)
   const isOn = (id: string): boolean => on(tabOf(id)) || (id === MORE_TAB.id && more.some((t) => on(t.id)))
+  const closePanel = (): void => {
+    const inside = main.current?.querySelector('.write__panel')?.contains(document.activeElement)
+    setPanelOpen(false)
+    if (inside) main.current?.querySelector<HTMLElement>('.write__rail [aria-pressed="true"]')?.focus()
+  }
+  // Back: on a phone whatever took the main pane's place, on a wider screen the side panel.
+  const overMain = phone ? current !== 'main' : open
+  useBackCloses(overMain && !resting, () => (phone ? setTab('main') : closePanel()))
   // A side panel closes on Escape, and one lying over the page also on a press beside it.
   useEffect(() => {
     if (!open || !wide()) return
-    const close = (): void => {
-      const inside = main.current?.querySelector('.write__panel')?.contains(document.activeElement)
-      setPanelOpen(false)
-      if (inside) main.current?.querySelector<HTMLElement>('.write__rail [aria-pressed="true"]')?.focus()
-    }
+    const close = closePanel
     const escape = (e: KeyboardEvent): void => {
       // A field, a menu or a dialog that has a use for Escape keeps it.
       if (e.key !== 'Escape' || e.defaultPrevented) return
@@ -158,6 +165,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   }, [open])
   function pick(id: string): void {
     const next = pickSideTab({ tab: current, open: panelOpen }, tabOf(id), { wide: wide(), fixed: FIXED_TABS })
+    setResting(false)
     setTab(next.tab)
     setPanelOpen(next.open)
     if (next.open && !FIXED_TABS.includes(next.tab)) p.onTab?.(next.tab)
@@ -189,6 +197,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
           {open && <Splitter label="Side panel width" axis="x" grow={1} className="write__split--panel" measure={() => width('.write__panel')} limits={limits('.write__pane--chat')} onSize={(px) => resize('panel', px)} onReset={() => resize('panel', undefined)} />}
           {p.chat && <Splitter label="Chat width" axis="x" grow={-1} className="write__split--chat" measure={() => width('.write__pane--chat')} limits={limits(open ? '.write__panel' : undefined)} onSize={(px) => resize('chat', px)} onReset={() => resize('chat', undefined)} />}
           <aside className="write__panel" aria-label="Side panel">
+            <BackScope on={overMain}>
             {paneTabs.map((t) => (
               <section key={t.id} className={`write__pane write__panel-pane ${current === t.id ? 'is-shown' : ''}`} aria-label={t.label}>
                 {current !== t.id ? null : t.id !== MORE_TAB.id || !more.length ? p.panel(t.id) : (
@@ -198,6 +207,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
                 )}
               </section>
             ))}
+            </BackScope>
           </aside>
           <section className={`write__pane write__pane--text ${current === 'main' || current === 'chat' ? 'is-shown' : ''}`} aria-label={p.mainTab.label}>{p.children}</section>
           {p.chat && <ChatPane {...p.chat} spend={undefined} shown={current === 'chat'} onClose={() => setTab('main')} />}

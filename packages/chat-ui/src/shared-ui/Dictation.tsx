@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { BACK_DIALOG, useBackCloses } from './back-layers'
 import { placeBy } from './place-by'
 import { Icon, ICON_PATHS } from './icons'
 import './dictation.css'
@@ -79,6 +80,7 @@ export function DictationButton({ value, onText, disabled, className }: { value:
     document.addEventListener('keydown', escape, true)
     return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', escape, true) }
   }, [asking, problem])
+  useBackCloses(asking, () => setAsking(false), BACK_DIALOG)
   const Speech = recognitionClass()
   if (!Speech) return null
 

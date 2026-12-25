@@ -7,6 +7,7 @@ import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
 import { AppShell } from '../shared-ui/AppShell'
 import { ConnectionSpendSettings } from '../shared-ui/ConnectionSpendSettings'
+import { useBackCloses } from '../shared-ui/back-layers'
 import { useDialogs } from '../shared-ui/dialogs'
 import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
@@ -292,6 +293,9 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   // A chosen task that is gone (undone, deleted) leaves no empty box behind.
   const shown = plan?.tasks.some((t) => t.id === selected) ? selected : undefined
   const details = plan && shown !== undefined && <TaskDetails key={`${plan.id}:${shown}`} plan={plan} taskId={shown} edit={edit} onClose={closeDetails} onArticle={openArticle} />
+
+  // On a phone they are a tab of the shell, which Back already leaves.
+  useBackCloses(!phone && !!details, closeDetails)
 
   // Escape closes the details from a row's button, a bar or a box. A field, a list or an open menu keeps the key for itself.
   const escape = useRef<() => void>()

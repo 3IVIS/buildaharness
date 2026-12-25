@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { useDraft } from '../shared-ui/drafts'
 import type { AttachedFile } from '@buildaharness/aielia'
 import { AttachmentChips } from './Attachments'
@@ -30,6 +31,8 @@ export function ProjectEditor({ project, onSave, onDelete, onCancel }: { project
   const done = (): void => { clearName(); clearInstructions(); clearFiles() }
   const [notes, setNotes] = useState<string[]>([])
   const picker = useRef<HTMLInputElement>(null)
+  // Unlike Cancel, Back keeps what was typed.
+  useBackCloses(true, onCancel, BACK_VIEW)
 
   async function add(picked: readonly File[]): Promise<void> {
     const { added, problems } = await attachFiles(picked, [])

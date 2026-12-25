@@ -21,6 +21,7 @@ import { useReminders, type MakeRoutine } from './components/Reminders'
 import { hasReminderRoutine, makeReminderRoutine } from './reminder-routine'
 import { attachFiles } from './attach-files'
 import { readPicture } from './read-picture'
+import { BACK_VIEW, useBackCloses } from './shared-ui/back-layers'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import { keepFocus } from './planner/keep-focus'
 import { Hint } from './components/Hint'
@@ -524,6 +525,10 @@ function ChatApp(): React.JSX.Element {
   // First-launch setup wizard: true once the config load finds nothing configured (no persisted
   // backend/key and nothing pinned by a build-time var, so hosted/self-hosted builds skip it).
   const [needsSetup, setNeedsSetup] = useState(false)
+  // The setup asked for from the chat is closed by Back; the one a first visit opens on is where the person arrived, so Back leaves.
+  const [setupAsked, setSetupAsked] = useState(false)
+  const askSetup = (): void => { setSetupAsked(true); setNeedsSetup(true) }
+  useBackCloses(needsSetup && setupAsked, () => setNeedsSetup(false))
   // Optimistic default so Settings is usable immediately — refreshed to the real persisted
   // value once createConfigStore().load() resolves, a moment later (see the mount effect).
   // Build-time overrides, plus (desktop only) ASSISTANT_LLM_BACKEND once the mount effect has read it from the host process.
@@ -796,14 +801,22 @@ function ChatApp(): React.JSX.Element {
     setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current))
   }
 
+  // Only a graph opened on this visit is closed by Back: one remembered as open is how the screen starts.
+  const [vizAsked, setVizAsked] = useState(false)
+  const [vizWide, setVizWide] = useState(false)
+  useBackCloses(planGraphModeEnabled && planVizOpen && vizAsked, () => setPlanVizOpenPersisted(false))
+  useBackCloses(planGraphModeEnabled && planVizOpen && planVizFullscreen && vizWide, () => setPlanVizFullscreenPersisted(false), BACK_VIEW)
+
   function setPlanVizOpenPersisted(open: boolean): void {
     setPlanVizOpen(open)
+    setVizAsked(open)
     writePlanVizPref(PLAN_VIZ_OPEN_KEY, open)
     if (open) void refreshPlanGraph()
   }
 
   function setPlanVizFullscreenPersisted(fullscreen: boolean): void {
     setPlanVizFullscreen(fullscreen)
+    setVizWide(fullscreen)
     writePlanVizPref(PLAN_VIZ_FULLSCREEN_KEY, fullscreen)
   }
 
@@ -1299,7 +1312,7 @@ function ChatApp(): React.JSX.Element {
         keyMissing: () => keyMissing,
         busy: () => busy,
         steeringEnabled: () => goalGraphModeEnabled,
-        needSetup: () => setNeedsSetup(true),
+        needSetup: askSetup,
         queue: (message) => {
           takeFiles()
           // Composer/Send only stay enabled while busy when goalGraphModeEnabled (see the JSX below).
@@ -1557,7 +1570,7 @@ function ChatApp(): React.JSX.Element {
           onClose={() => { setPlanVizOpenPersisted(false); document.querySelector<HTMLElement>('.app__plan-graph-link')?.focus() }}
         />
       )}
-      {keyMissing && <KeyNotice onAddKey={() => setNeedsSetup(true)} />}
+      {keyMissing && <KeyNotice onAddKey={askSetup} />}
       {reminderBar.bar}
       {title !== undefined && entries.length > 0 && (
         <h2 className="app__chat-title"><EditableText draftKey={`chat:name:${currentId}`} label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
@@ -1628,7 +1641,7 @@ function ChatApp(): React.JSX.Element {
                   role="error"
                   content={entry.content}
                   onRetry={entry.retryable ? () => handleRetryEntry(entry) : undefined}
-                  onConnect={entry.connect ? () => setNeedsSetup(true) : undefined}
+                  onConnect={entry.connect ? askSetup : undefined}
                 />
               )
             case 'approval':

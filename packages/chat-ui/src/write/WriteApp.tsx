@@ -30,6 +30,8 @@ import type { WriteConnection } from './write-config'
 import { TextNotes, looksLikeLink, type NoteKind } from './TextNotes'
 import { DialogProvider, useDialogs } from './dialogs'
 import { useEscapeCloses } from '../shared-ui/useEscapeCloses'
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
+import { useLayout } from '../shared-ui/useLayout'
 import { applyStoredTheme } from '../shared-ui/theme'
 import { takeReturnToConnection } from '../shared-ui/connection-return'
 import type { WriteServices } from './write-services'
@@ -209,6 +211,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [layout, setLayout] = useState<Layout>(loadLayout)
   const mainRef = useRef<HTMLElement | null>(null)
   useEscapeCloses(railOpen, mainRef, () => setRailOpen(false))
+  // Back: on a phone whatever took the text's place, on a wider screen the side panel.
+  const phone = useLayout() === 'phone'
+  useBackCloses(phone ? tab !== 'text' : railOpen, () => (phone ? setTab('text') : setRailOpen(false)))
   useEffect(() => { if (!document.documentElement.dataset.theme) applyStoredTheme() }, [])
   // Back from saving or forgetting the connection, which built this screen anew.
   const toConnection = useRef(false)
@@ -441,6 +446,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, [service, activeId, bundle, versionsTick])
   // An earlier version stays on screen while the article is saved underneath it; only opening another article ends the view.
   useEffect(() => { setViewing(null); setShowHistory(false) }, [activeId])
+  useBackCloses(!!viewing && showHistory, () => { setShowHistory(false); setViewing(null) }, BACK_VIEW)
 
   /**
    * Every action is a short conversation in the chat: the writer's action as a line, the progress as the last line while it runs, then
