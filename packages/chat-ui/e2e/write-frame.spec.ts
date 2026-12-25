@@ -66,3 +66,23 @@ test('a chat made wider still leaves the article its room', async ({ page }) => 
   for (let i = 0; i < 40; i++) await line.press('ArrowLeft')
   expect((await box(page, '.write__pane--text')).width).toBeGreaterThanOrEqual(300)
 })
+
+test('a phone-width window made wide again keeps the article a column with the box under it', async ({ page }) => {
+  await open(page, 390, 800)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(async () => (await box(page, '.write__editor textarea')).height).toBeGreaterThanOrEqual(556)
+})
+
+test('a press beside a side panel lying over the article closes it on a tablet, and not where it has its own column', async ({ page }) => {
+  await open(page, 834, 1100)
+  await rail(page, 'History').click()
+  await expect(page.locator('.write__main')).toHaveAttribute('data-open', 'true')
+  await page.locator('.write__panel').click({ position: { x: 20, y: 500 } })
+  await expect(page.locator('.write__main')).toHaveAttribute('data-open', 'true')
+  await article(page).click({ position: { x: 420, y: 300 } })
+  await expect(page.locator('.write__main')).toHaveAttribute('data-open', 'false')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await rail(page, 'History').click()
+  await article(page).click({ position: { x: 300, y: 300 } })
+  await expect(page.locator('.write__main')).toHaveAttribute('data-open', 'true')
+})

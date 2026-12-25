@@ -292,11 +292,11 @@
   .write__backdrop { min-height: 120px; }
   .write__dock { flex: none; max-height: 52%; display: flex; flex-direction: column; }
   .write__dockbody { max-height: none; flex: 1 1 auto; }
-  .write__empty { grid-column: 2; padding: var(--sp-5); }
+  .write__empty { margin: auto; padding: var(--sp-5); }
   .write__pane--chat { display: flex; flex-direction: column; grid-column: 3; min-height: 0; padding: var(--sp-5); border-left: 1px solid var(--border); }
     .write__pane--chat .write__chat { flex: 1; overflow: auto; min-height: 0; }
   /* AppShell marks the shown pane: keep it a column, or `.write__pane.is-shown` makes it a block that grows past the window and cannot be scrolled. */
-  .write--shell .write__pane--text.is-shown, .write--shell .write__pane--chat.is-shown { display: flex; }
+  .write--shell .write__pane--text.is-shown, .write--shell .write__pane--chat.is-shown, .write--doc .write__pane--text.is-shown, .write--doc .write__pane--chat.is-shown { display: flex; }
 }
 
 /* Desktop: the open panel takes its own column beside the text. */
@@ -305,7 +305,6 @@
   .write__main[data-open='false'] { --panel-w: 0px; }
   .write__panel { position: static; grid-column: 2; width: auto; box-shadow: none; }
   .write__pane--text { grid-column: 3; }
-  .write__empty { grid-column: 3; }
   .write__pane--chat { grid-column: 4; }
 }
 

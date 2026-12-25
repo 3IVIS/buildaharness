@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { dropDraft, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { movedCursor, textKey } from './box-text'
-import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
+import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, CHANGED_WHILE_TYPING, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import { clearHandoff, incomingHandoff } from '../handoff'
@@ -12,7 +12,7 @@ import { saveFile } from '../save-file'
 import { readFileText } from './file-text'
 import { readWordFile } from './word-import'
 import { applyJobEvent, isStopped, jobStep, type Step } from './work-step'
-import { RailNav } from '../shared-ui/RailNav'
+import { AppShell } from '../shared-ui/AppShell'
 import { ChatPane, type ChatLine, type ChatMode, type WorkProgress } from './ChatPane'
 import { HistoryPanel, type VersionRow } from './HistoryPanel'
 import { VersionOutline, VersionView, type Viewing } from './VersionView'
@@ -25,15 +25,11 @@ import { LinksPanel } from './LinksPanel'
 import { SourcesPanel } from './SourcesPanel'
 import { OutlinePanel } from './OutlinePanel'
 import { SettingsPane } from './SettingsPane'
-import { Splitter } from '../shared-ui/Splitter'
 import type { Connection } from '../shared-ui/connection'
 import { forgetConnection } from './write-config'
 import { TextNotes, looksLikeLink, type NoteKind } from './TextNotes'
 import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
-import { useEscapeCloses } from '../shared-ui/useEscapeCloses'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
-import { useLayout } from '../shared-ui/useLayout'
-import { applyStoredTheme } from '../shared-ui/theme'
 import { takeReturnToConnection } from '../shared-ui/connection-return'
 import type { WriteServices } from './write-services'
 import { SiteNav } from '../components/SiteNav'
@@ -41,7 +37,6 @@ import { SampleNotice } from './SampleNotice'
 import { SAMPLE_ARTICLE_ID, buildSampleChat } from './sample-article'
 import { PreviewView } from './PreviewView'
 import { StatusCounts } from './StatusCounts'
-import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
 import './write.css'
 import { forgetScreen } from '../shared-ui/forget-screen'
@@ -59,14 +54,13 @@ type Tab = 'text' | 'style' | 'ideas' | 'issues' | 'sources' | 'history' | 'chat
 /** What the text pane shows: the article, a formatted preview of it, or its outline. */
 type TextView = 'text' | 'preview' | 'outline'
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'text', label: 'Text' },
+/** The tabs that open a side panel, in the rail's order; Text and Chat are panes of their own. */
+const SIDE_TABS: { id: Exclude<Tab, 'text' | 'chat'>; label: string }[] = [
   { id: 'style', label: 'Style' },
   { id: 'ideas', label: 'Ideas' },
   { id: 'issues', label: 'Issues' },
   { id: 'sources', label: 'Sources' },
   { id: 'history', label: 'History' },
-  { id: 'chat', label: 'Chat' },
   { id: 'settings', label: 'Settings' },
 ]
 
@@ -212,11 +206,6 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const toggleDock = (): void => { dockToggled.current = true; const next = !dockOn; setDockOn(next); try { localStorage.setItem('aielia-write.dock', next ? 'on' : 'off') } catch { /* the choice just is not remembered */ } }
   const [layout, setLayout] = useState<Layout>(loadLayout)
   const mainRef = useRef<HTMLElement | null>(null)
-  useEscapeCloses(railOpen, mainRef, () => setRailOpen(false))
-  // Back: on a phone whatever took the text's place, on a wider screen the side panel.
-  const phone = useLayout() === 'phone'
-  useBackCloses(phone ? tab !== 'text' : railOpen, () => (phone ? setTab('text') : setRailOpen(false)))
-  useEffect(() => { if (!document.documentElement.dataset.theme) applyStoredTheme() }, [])
   // Back from saving or forgetting the connection, which built this screen anew.
   const toConnection = useRef(false)
   useEffect(() => {
@@ -241,6 +230,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const roomFor = (other: number): number => sideRoom({ area: mainRef.current?.clientWidth ?? 1200, taken: [RAIL_WIDTH, other], keep: MIN_TEXT })
   /** On a tablet the side panel floats over the text, so it takes no room from it (and the chat may use all but the text's minimum). */
   const panelTakesRoom = (): boolean => railOpen && isDesktop()
+  /** The frame's column widths, kept where they have always been, beside the height of the box under the text. */
+  const paneOf = (key: string): 'panel' | 'chat' => (key.endsWith('.chatWidth') ? 'chat' : 'panel')
+  const layoutStore = { getItem: (key: string): string | null => String(loadLayout()[paneOf(key)] ?? ''), setItem: (key: string, value: string): void => resize(paneOf(key), Number(value) || undefined), removeItem: (key: string): void => resize(paneOf(key), undefined) }
   // Every message the app has for the writer goes into the chat; the banner only repeats the latest one where the chat is not on screen.
   const [banner, setBannerText] = useState<{ text: string; inChat: boolean } | null>(null)
   // The banner goes away on its own; a newer message is a new object, so it restarts the timer.
@@ -665,13 +657,6 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     if (view === 'text' && (isWide() || tab === 'text') && pendingJump.current !== null) { const at = pendingJump.current; pendingJump.current = null; jumpTo(at) }
   })
 
-  function pickTab(id: Tab): void {
-    const next = pickSideTab({ tab, open: railOpen }, id, { wide: isWide() })
-    setTab(next.tab as Tab)
-    setRailOpen(next.open)
-  }
-  const isOn = (id: Tab): boolean => sideTabOn({ tab, open: railOpen }, id, ['text', 'chat'])
-
   // ---- delete all data
   async function deleteAllData(): Promise<void> {
     await run('Deleting', async () => {
@@ -1032,71 +1017,114 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
                 onEditCorrection={(cid, t) => change('Saving', async (id) => { await service.editCorrection(id, cid, { note: t }) }, 'change', m.id)}
                 onJump={jumpTo}
               />
+  const panelOf = (id: string): React.ReactNode => {
+    if (id === 'settings') return (
+      <SettingsPane showPublish={showPublish} activity={services.activity} activityTick={activityTick} hostName={services.hostName} connection={connection && { value: connection.value, onSave: (c) => { try { connection.onSave(c); sayInChat('The connection is saved.') } catch (e) { sayInChat(`The connection could not be saved: ${e instanceof Error ? e.message : String(e)}`) } }, onForget: () => { try { connection.onForget(); sayInChat('The connection was forgotten.') } catch (e) { sayInChat(`The connection could not be forgotten: ${e instanceof Error ? e.message : String(e)}`) } } }} github={services.setGithubToken ? { token: services.githubToken, onSave: (t) => run('Saving the GitHub token', async () => { await services.setGithubToken?.(t); setModelTick((n) => n + 1); sayInChat(t?.trim() ? 'The GitHub token is saved.' : 'The GitHub token is removed.') }) } : undefined} perms={perms} busy={busy !== null} onDeleteAll={() => void deleteAllData()} autoModel={services.models.auto()} chatModel={chatModel} suggestions={services.models.suggestions} onAutoModel={(m) => void run(`Switching the automatic checks to ${m}`, async () => { await services.models.setAuto(m); setModelTick((t) => t + 1); sayInChat(`Automatic checks now use ${m}.`) })} onSave={(p) => run('Saving the settings', async () => { await services.permissions.set(p); permsRef.current = p; setPerms(p); sayInChat('Settings saved.') })} />
+    )
+    // Said once, in the panel that is shown.
+    if (!ready || !meta) return id === tab ? <p className="write__muted">Create or import an article to use the panels.</p> : null
+    switch (id) {
+      case 'style': return (
+        <StylePanel meta={meta} hasText={bundle.markdown.trim().length > 0} reading={styleReading && styleReading.id === activeId ? styleReading : undefined} busy={busy !== null} onBrief={(b) => change('Saving the brief', async (id) => { await service.setBrief(id, b) }, 'change', meta.id)} onDerive={deriveStyle} />
+      )
+      case 'ideas': return (
+        <IdeasPanel meta={meta} onSave={(text) => saveScratchpad(meta.id, text)} />
+      )
+      case 'issues': return (
+        <>
+          <h2 className="write__panehead">Issues</h2>
+          {issuesNode(meta)}
+        </>
+      )
+      case 'sources': return (
+        <>
+          <h2 className="write__panehead">Sources</h2>
+          <SourcesPanel
+            meta={meta}
+            busy={busy !== null}
+            onJump={jumpTo}
+            onRead={(sourceId) => readSourceNow(sourceId)}
+            onAcceptNew={(sourceId) => change('Saving', async (id) => { const r = await service.acceptSourceChange(id, sourceId); if (!r.ok && r.reason) setNotice(r.reason) })}
+          />
+        </>
+      )
+      case 'history': return (
+        <HistoryPanel articleId={meta.id} versions={versions} working={working} busy={busy !== null} onSave={saveVersion} onView={(i) => openVersion(i, 'view')} onCompare={(i) => openVersion(i, 'compare')} onRestore={restoreVersion} onRename={(i, l) => change('Saving', async (id) => { await service.renameVersion(id, i, l) }, 'change', meta.id)} />
+      )
+      default: return null
+    }
+  }
+
   return (
-    <div
-      className={`write write--doc${dropping ? ' is-dropping' : ''}${progress && !progress.finishing ? ' is-working' : ''}`}
-      onDragOver={(e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDropping(true) }}
-      onDragLeave={(e) => { if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false) }}
-      onDrop={(e) => { setDropping(false); const files = Array.from(e.dataTransfer.files); if (files.length === 0) return; e.preventDefault(); dropFiles(files, false) }}
-    >
-      <header className="write__bar">
-        <h1 className="write__title"><a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a> {appSwitch ? <AppSwitcher current="write" disabled={busy !== null} onSelect={(target) => void flushDraft().then(() => appSwitch(target))} /> : 'Write'}</h1>
-        <span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>
+    <AppShell
+      app="write"
+      frameClass=""
+      builtInApps
+      ownDialogs
+      className={`write--doc${dropping ? ' is-dropping' : ''}${progress && !progress.finishing ? ' is-working' : ''}`}
+      drag={{
+        onDragOver: (e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDropping(true) },
+        onDragLeave: (e) => { if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false) },
+        onDrop: (e) => { setDropping(false); const files = Array.from(e.dataTransfer.files); if (files.length === 0) return; e.preventDefault(); dropFiles(files, false) },
+      }}
+      appSwitch={appSwitch && ((target) => void flushDraft().then(() => appSwitch(target)))}
+      busy={busy !== null}
+      badge={<span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>}
+      headerItems={<>
         <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run('Opening the article', async () => { await select(id) }, true, ' It is open.').then(() => { switchedByWriter.current = true })} onRename={() => void renameArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
         <ExportMenu disabled={!activeId || busy !== null} open={meta ? openWork(meta) : []} sources={meta ? citedSourceCount(draft, meta) : 0} claimsUnknown={Boolean(meta && meta.claims.length === 0 && bundle?.markdown.trim() && meta.claimsCheckedText !== textFingerprint(bundle.markdown))} onReview={() => { if (meta) showIssues(collectIssues(meta).map((b) => b.category).filter((c) => c !== 'links' && c !== 'stale')) }} onExport={(format, withSources) => void exportArticle(format, withSources)} />
         {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>Publish</button>}
         <SiteNav />
-        <div className="write__headerspend"><SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} /></div>
-      </header>
-      {sample && <SampleNotice onAddKey={sample.onAddKey} own={ownInSample} />}
-      {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
-
-      {readiness && meta && (
-        <div className="write__status" role="group" aria-label="How close the article is to publishable">
-          <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} checked={Boolean(bundle && meta.claimsCheckedText === textFingerprint(bundle.markdown))} onOpen={showIssues} />
-        </div>
+      </>}
+      spend={<SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />}
+      notice={<>
+        {sample && <SampleNotice onAddKey={sample.onAddKey} own={ownInSample} />}
+        {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
+      </>}
+      statusLabel="How close the article is to publishable"
+      status={readiness && meta ? <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} checked={Boolean(bundle && meta.claimsCheckedText === textFingerprint(bundle.markdown))} onOpen={showIssues} /> : undefined}
+      tabs={SIDE_TABS.map((t) => ({ ...t, icon: RAIL_ICONS[t.id], badge: t.id === 'issues' ? issues : undefined, badgeLabel: `${issues} issues` }))}
+      panel={panelOf}
+      keepPanels
+      mainTab={{ label: 'Text', icon: RAIL_ICONS.text }}
+      chatIcon={RAIL_ICONS.chat}
+      chatBefore="settings"
+      view={{ tab: tab === 'text' ? 'main' : tab, open: railOpen, set: (change) => { if (change.tab !== undefined) setTab(change.tab === 'main' ? 'text' : change.tab as Tab); if (change.open !== undefined) setRailOpen(change.open) } }}
+      mainRef={mainRef}
+      store={layoutStore}
+      splits={{
+        panel: { measure: () => widthOf('.write__panel', 340), limits: () => ({ min: 260, max: isDesktop() ? Math.min(640, roomFor(widthOf('.write__pane--chat', 320))) : Math.min(640, Math.round(window.innerWidth * 0.6)) }) },
+        chat: { measure: () => widthOf('.write__pane--chat', 320), limits: () => ({ min: 260, max: Math.min(720, roomFor(panelTakesRoom() ? widthOf('.write__panel', 340) : 0)) }) },
+      }}
+      chatPane={({ shown, onClose }) => (
+        <ChatPane
+          onClose={onClose}
+          lines={chatShown}
+          model={chatModel}
+          suggestions={services.models.suggestions}
+          onModel={(m) => void run(`Switching the chat model to ${m}`, async () => { await services.models.setChat(m); setModelTick((t) => t + 1); sayInChat(`The chat now uses ${m}.`) })}
+          input={chatInput}
+          onInput={setChatInput}
+          mode={effectiveMode}
+          onMode={setChatMode}
+          editLabel={view === 'outline' ? 'Edit the outline' : 'Edit the article'}
+          busy={busy !== null}
+          canAct={Boolean(activeId)}
+          shown={shown}
+          onSend={() => void sendChat()} onResend={() => void resendLast()} onStop={stopWork}
+          onAdjust={(m) => { void sendChat(m, effectiveMode === 'edit' ? 'edit' : 'suggest') }}
+          onAction={(a: ChatAction) => { if (a === 'check') checkFromChat(); else if (a === 'prepare') prepareFromChat(); else verifyFromChat() }}
+          repos={activeId ? (void repoTick, service.attachedRepos(activeId)) : []}
+          progress={progress}
+          onRepoVerify={verifyInRepo}
+          onPickRepoFolder={services.pickFolder ? pickRepoFolderAndVerify : undefined}
+          onRemoveRepo={removeRepo}
+          onDropFiles={(files) => dropFiles(files, false, true)}
+        />
       )}
-
-      <main ref={mainRef} className="write__main" data-open={railOpen ? 'true' : 'false'} data-tab={tab} style={{ ...(layout.panel ? { '--panel-size': `${layout.panel}px` } : {}), ...(layout.chat ? { '--chat-size': `${layout.chat}px` } : {}) } as React.CSSProperties}>
-        <RailNav tabs={TABS.map((t) => ({ ...t, icon: RAIL_ICONS[t.id], badge: t.id === 'issues' ? issues : undefined, badgeLabel: `${issues} issues` }))} isOn={(id) => isOn(id as Tab)} onPick={(id) => pickTab(id as Tab)} />
-        {railOpen && <Splitter label="Side panel width" axis="x" grow={1} className="write__split--panel" measure={() => widthOf('.write__panel', 340)} limits={() => ({ min: 260, max: isDesktop() ? Math.min(640, roomFor(widthOf('.write__pane--chat', 320))) : Math.min(640, Math.round(window.innerWidth * 0.6)) })} onSize={(px) => resize('panel', px)} onReset={() => resize('panel', undefined)} />}
-        <Splitter label="Chat width" axis="x" grow={-1} className="write__split--chat" measure={() => widthOf('.write__pane--chat', 320)} limits={() => ({ min: 260, max: Math.min(720, roomFor(panelTakesRoom() ? widthOf('.write__panel', 340) : 0)) })} onSize={(px) => resize('chat', px)} onReset={() => resize('chat', undefined)} />
-        <aside className="write__panel" aria-label="Side panel">
-          {ready && meta ? (
-            <>
-              <section className={`write__pane write__panel-pane ${tab === 'style' ? 'is-shown' : ''}`} aria-label="Style">
-                <StylePanel meta={meta} hasText={bundle.markdown.trim().length > 0} reading={styleReading && styleReading.id === activeId ? styleReading : undefined} busy={busy !== null} onBrief={(b) => change('Saving the brief', async (id) => { await service.setBrief(id, b) }, 'change', meta.id)} onDerive={deriveStyle} />
-              </section>
-              <section className={`write__pane write__panel-pane ${tab === 'ideas' ? 'is-shown' : ''}`} aria-label="Ideas">
-                <IdeasPanel meta={meta} onSave={(text) => saveScratchpad(meta.id, text)} />
-              </section>
-              <section className={`write__pane write__panel-pane ${tab === 'issues' ? 'is-shown' : ''}`} aria-label="Issues">
-                <h2 className="write__panehead">Issues</h2>
-                {issuesNode(meta)}
-              </section>
-              <section className={`write__pane write__panel-pane ${tab === 'sources' ? 'is-shown' : ''}`} aria-label="Sources">
-                <h2 className="write__panehead">Sources</h2>
-                <SourcesPanel
-                  meta={meta}
-                  busy={busy !== null}
-                  onJump={jumpTo}
-                  onRead={(sourceId) => readSourceNow(sourceId)}
-                  onAcceptNew={(sourceId) => change('Saving', async (id) => { const r = await service.acceptSourceChange(id, sourceId); if (!r.ok && r.reason) setNotice(r.reason) })}
-                />
-              </section>
-              <section className={`write__pane write__panel-pane ${tab === 'history' ? 'is-shown' : ''}`} aria-label="History">
-                <HistoryPanel articleId={meta.id} versions={versions} working={working} busy={busy !== null} onSave={saveVersion} onView={(i) => openVersion(i, 'view')} onCompare={(i) => openVersion(i, 'compare')} onRestore={restoreVersion} onRename={(i, l) => change('Saving', async (id) => { await service.renameVersion(id, i, l) }, 'change', meta.id)} />
-              </section>
-            </>
-          ) : tab === 'settings' || tab === 'text' || tab === 'chat' ? null : (
-            <p className="write__muted">Create or import an article to use the panels.</p>
-          )}
-          <section className={`write__pane write__panel-pane ${tab === 'settings' ? 'is-shown' : ''}`} aria-label="Settings">
-            <SettingsPane showPublish={showPublish} activity={services.activity} activityTick={activityTick} hostName={services.hostName} connection={connection && { value: connection.value, onSave: (c) => { try { connection.onSave(c); sayInChat('The connection is saved.') } catch (e) { sayInChat(`The connection could not be saved: ${e instanceof Error ? e.message : String(e)}`) } }, onForget: () => { try { connection.onForget(); sayInChat('The connection was forgotten.') } catch (e) { sayInChat(`The connection could not be forgotten: ${e instanceof Error ? e.message : String(e)}`) } } }} github={services.setGithubToken ? { token: services.githubToken, onSave: (t) => run('Saving the GitHub token', async () => { await services.setGithubToken?.(t); setModelTick((n) => n + 1); sayInChat(t?.trim() ? 'The GitHub token is saved.' : 'The GitHub token is removed.') }) } : undefined} perms={perms} busy={busy !== null} onDeleteAll={() => void deleteAllData()} autoModel={services.models.auto()} chatModel={chatModel} suggestions={services.models.suggestions} onAutoModel={(m) => void run(`Switching the automatic checks to ${m}`, async () => { await services.models.setAuto(m); setModelTick((t) => t + 1); sayInChat(`Automatic checks now use ${m}.`) })} onSave={(p) => run('Saving the settings', async () => { await services.permissions.set(p); permsRef.current = p; setPerms(p); sayInChat('Settings saved.') })} />
-          </section>
-        </aside>
+    >
         {ready && meta ? (
-          <section className={`write__pane write__pane--text ${tab === 'text' || tab === 'chat' ? 'is-shown' : ''}`} aria-label="Text">
+          <>
             <div className="write__viewbar">
             {viewing && (
               <div className="write__seg write__viewtoggle" role="group" aria-label="Which text">
@@ -1175,36 +1203,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
               onVerify={(claimId) => change(`Looking for a source with ${modelLabel(chatModel)}`, async (id) => { const r = await service.verifyClaims(id, { claimIds: [claimId], model: chatModel }); setNotice(verifyText(r)) })}
               onCheck={(claimId) => change(`Checking with ${modelLabel(chatModel)}`, async (id) => { const r = await service.checkClaim(id, claimId, chatModel); setNotice(r.status === 'checked' ? `Checked with ${chatModel}: ${r.verdict.replace('_', ' ')}. ${r.reason}` : r.status === 'no_sources' ? 'There is no stored passage to check against.' : r.reason) })}
             />}
-          </section>
+          </>
         ) : (
           <p className="write__empty">Create an article, or import one, to begin.</p>
         )}
-        <ChatPane
-          onClose={() => setTab('text')}
-          lines={chatShown}
-          model={chatModel}
-          suggestions={services.models.suggestions}
-          onModel={(m) => void run(`Switching the chat model to ${m}`, async () => { await services.models.setChat(m); setModelTick((t) => t + 1); sayInChat(`The chat now uses ${m}.`) })}
-          input={chatInput}
-          onInput={setChatInput}
-          mode={effectiveMode}
-          onMode={setChatMode}
-          editLabel={view === 'outline' ? 'Edit the outline' : 'Edit the article'}
-          busy={busy !== null}
-          canAct={Boolean(activeId)}
-          shown={tab === 'chat'}
-          onSend={() => void sendChat()} onResend={() => void resendLast()} onStop={stopWork}
-          onAdjust={(m) => { void sendChat(m, effectiveMode === 'edit' ? 'edit' : 'suggest') }}
-          onAction={(a: ChatAction) => { if (a === 'check') checkFromChat(); else if (a === 'prepare') prepareFromChat(); else verifyFromChat() }}
-          repos={activeId ? (void repoTick, service.attachedRepos(activeId)) : []}
-          progress={progress}
-          onRepoVerify={verifyInRepo}
-          onPickRepoFolder={services.pickFolder ? pickRepoFolderAndVerify : undefined}
-          onRemoveRepo={removeRepo}
-          onDropFiles={(files) => dropFiles(files, false, true)}
-        />
-      </main>
-    </div>
+    </AppShell>
   )
 }
-
