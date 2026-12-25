@@ -255,7 +255,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     <>
       {hasChildren ? <button type="button" className="outline__twist" aria-expanded={!shut} aria-label={`${shut ? 'Open' : 'Close'} ${nameOf(item)}`} onClick={() => toggle(item.id)}>{shut ? '▸' : '▾'}</button> : <span className="outline__twist" />}
       <span className="outline__number">{view.numbers[item.id]}</span>
-      <button type="button" className="timeline__title" onClick={() => onSelect?.(item.id)}>{nameOf(item)}</button>
+      <button type="button" className="timeline__title" data-task={item.id} title={nameOf(item)} onClick={() => onSelect?.(item.id)}>{nameOf(item)}</button>
     </>
   )
 

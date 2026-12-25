@@ -65,6 +65,15 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const { closed, toggle } = useClosed(plan, settings, selected)
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
+  const editor = useRef<HTMLElement>(null)
+  // The editor is below the picture: it is brought into sight, or picking an arrow would seem to do nothing.
+  useEffect(() => {
+    editor.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [picked])
+  const unpick = (): void => {
+    scroller.current?.focus()
+    setPicked(undefined)
+  }
 
   useUndoKeys((way) => {
     plans[way](plan.id).then((done) => {
@@ -213,7 +222,11 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const source = connect && layout.boxes.find((b) => b.id === connect.from)
 
   return (
-    <div className="graph">
+    <div className="graph" onKeyDown={(e) => {
+      if (e.key !== 'Escape' || !chosen) return
+      e.preventDefault()
+      unpick()
+    }}>
       {inBar(barSlot, (
         <div className="graph__bar">
           <div role="group" aria-label="Zoom">
@@ -277,11 +290,11 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
         </div>
       </div>
       {chosen && (
-        <section className="graph__link" aria-label="Dependency">
+        <section ref={editor} className="graph__link" aria-label="Dependency">
           <ul>
             {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields planId={plan.id} link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} onRemove={() => scroller.current?.focus()} />}</li>)}
           </ul>
-          <button type="button" className="write__link" onClick={() => { scroller.current?.focus(); setPicked(undefined) }}>Close</button>
+          <button type="button" className="write__link" onClick={unpick}>Close</button>
         </section>
       )}
     </div>

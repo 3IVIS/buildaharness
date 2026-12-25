@@ -214,3 +214,56 @@ test('what was typed for a removed task does not turn up in the next one', async
   await page.getByRole('button', { name: '+ add date / owner / note' }).click()
   await expect(page.getByRole('textbox', { name: 'Notes' })).toHaveValue('')
 })
+
+test('the dependency chip’s box holds every link where it can be pressed, at every width', async ({ page }) => {
+  await build(page)
+  for (const on of ['1.1.1 Boxes', '1.1 Pack']) {
+    await title(page, '2').click()
+    await page.getByRole('button', { name: 'Add to Depends on' }).click()
+    await page.getByRole('button', { name: on, exact: true }).click().catch(() => undefined)
+  }
+  await page.getByRole('button', { name: 'Close details' }).click()
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    const chip = row(page, '2').locator('.outline__links summary')
+    await chip.click()
+    for (const remove of await row(page, '2').locator('.link-fields__remove').all()) await remove.click({ trial: true })
+    const box = await row(page, '2').locator('.outline__links > div').boundingBox()
+    expect(box!.x, `${width}px`).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width, `${width}px`).toBeLessThanOrEqual(width)
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('print keeps the columns, and on a phone the chat keeps room and the file buttons stand apart', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  let page = await context.newPage()
+  await build(page)
+  await page.emulateMedia({ media: 'print' })
+  await page.setViewportSize({ width: 800, height: 1100 })
+  expect((await title(page, '1').boundingBox())!.width).toBeGreaterThan(200)
+  await context.close()
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 667 }, hasTouch: true, isMobile: true })
+  page = await phone.newPage()
+  await newPlan(page)
+  await page.getByRole('button', { name: 'Chat', exact: true }).click()
+  expect(await page.locator('.write__chat').evaluate((e) => e.clientHeight)).toBeGreaterThan(200)
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'Plans', exact: true }).click()
+  await page.getByText('Import and export').click()
+  const tops = await page.locator('.plan-files button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)))
+  expect(new Set(tops).size).toBe(tops.length)
+  await phone.close()
+})
+
+test('an arrow picked in the graph brings its editor into sight', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await build(page)
+  await title(page, '2').click()
+  await page.getByRole('button', { name: 'Add to Depends on' }).click()
+  await page.getByRole('button', { name: '1.1.1 Boxes', exact: true }).click()
+  await view(page, 'Graph')
+  await page.getByRole('region', { name: 'Dependency graph' }).getByRole('button', { name: /^2 Drive depends on/ }).press('Enter')
+  await expect(page.getByRole('region', { name: 'Dependency', exact: true })).toBeInViewport()
+})

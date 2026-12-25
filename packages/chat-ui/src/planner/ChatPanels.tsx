@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { applyWorkplanOperations, MOVE_TO_TODAY_LABEL, workplanView, type PlanProposal, type PlanRecordList, type PlanRecordOp, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
 import { localDay, shortDay, STATUS_WORDS } from './Outline'
+import { keepFocus } from './keep-focus'
 
 const FIELD_WORDS: Record<string, string> = { title: 'title', notes: 'notes', doneWhen: 'done when', status: 'status', blockedReason: 'blocked because', duration: 'working days', notBefore: 'not before', due: 'due', actualStart: 'started', actualFinish: 'finished', owner: 'owner' }
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -113,9 +114,15 @@ const LISTS: { list: PlanRecordList; title: string; one: string }[] = [
 
 /** The plan's record: click a line to change it, or remove it. */
 export function DecisionsPanel({ plan, onOp }: { plan: Workplan; onOp: (op: PlanRecordOp, ...args: string[]) => unknown }): React.JSX.Element {
-  if (LISTS.every(({ list }) => plan.record[list].length === 0)) return <p className="write__muted">Nothing recorded yet. What you decide in the chat is kept here.</p>
+  const root = useRef<HTMLDivElement>(null)
+  const remove = (op: PlanRecordOp, id: string): void => {
+    const at = LISTS.flatMap(({ list }) => plan.record[list]).findIndex((e) => e.id === id)
+    const left = (): Element[] => Array.from(root.current?.querySelectorAll('[aria-label^="Remove "]') ?? [])
+    void Promise.resolve(onOp(op, id)).then(() => keepFocus(() => left()[at], () => left()[at - 1], () => root.current))
+  }
+  if (LISTS.every(({ list }) => plan.record[list].length === 0)) return <div ref={root} tabIndex={-1}><p className="write__muted">Nothing recorded yet. What you decide in the chat is kept here.</p></div>
   return (
-    <>
+    <div ref={root} tabIndex={-1}>
       {LISTS.filter(({ list }) => plan.record[list].length > 0).map(({ list, title, one }) => (
         <section key={list} aria-label={title}>
           <h3>{title}</h3>
@@ -123,20 +130,25 @@ export function DecisionsPanel({ plan, onOp }: { plan: Workplan; onOp: (op: Plan
             {plan.record[list].map((e) => (
               <li key={e.id} className="plan-row">
                 <EditableText key={e.id} draftKey={`plan:${plan.id}:${list}:${e.id}`} value={e.text} label={one} onSave={(text) => onOp(`edit${one}` as PlanRecordOp, e.id, text)} />
-                <IconButton label={`Remove ${one.toLowerCase()}: ${e.text}`} icon="close" onClick={() => onOp(`delete${one}` as PlanRecordOp, e.id)} />
+                <IconButton label={`Remove ${one.toLowerCase()}: ${e.text}`} icon="close" onClick={() => remove(`delete${one}` as PlanRecordOp, e.id)} />
               </li>
             ))}
           </ul>
         </section>
       ))}
-    </>
+    </div>
   )
 }
 
 /** What a review by the model found: fix it, dismiss it, or bring a dismissed one back. */
-export function ReviewIssues({ plan, busy, onShow, onFix, onOp }: { plan: Workplan; busy: boolean; onShow: (id: string) => void; onFix: (issueId: string) => void; onOp: (op: PlanRecordOp, ...args: string[]) => void }): React.JSX.Element | null {
+export function ReviewIssues({ plan, busy, onShow, onFix, onOp }: { plan: Workplan; busy: boolean; onShow: (id: string) => void; onFix: (issueId: string) => void; onOp: (op: PlanRecordOp, ...args: string[]) => unknown }): React.JSX.Element | null {
   const found = plan.issues.filter((i) => i.kind !== undefined)
   if (found.length === 0) return null
+  /** Dismiss and Reopen replace the button pressed: the keyboard stays on the same finding. */
+  const act = (button: HTMLElement, op: PlanRecordOp, id: string): void => {
+    const line = button.closest('li')
+    void Promise.resolve(onOp(op, id)).then(() => keepFocus(() => line?.querySelector('button.write__link:not(.plan-row__name)')))
+  }
   return (
     <section aria-label="Review findings">
       <h3>From the review</h3>
@@ -145,11 +157,11 @@ export function ReviewIssues({ plan, busy, onShow, onFix, onOp }: { plan: Workpl
           <li key={i.id}>
             {i.taskIds[0] && plan.tasks.some((t) => t.id === i.taskIds[0]) ? <button type="button" className="write__link plan-row__name" onClick={() => onShow(i.taskIds[0]!)}>{i.text}</button> : <span className={i.dismissed ? 'write__muted' : undefined}>{i.text}</span>}
             {i.dismissed ? (
-              <button type="button" className="write__link" onClick={() => onOp('reopenIssue', i.id)}>Reopen</button>
+              <button type="button" className="write__link" onClick={(e) => act(e.currentTarget, 'reopenIssue', i.id)}>Reopen</button>
             ) : (
               <>
                 {i.ops?.length ? <button type="button" className="write__link" disabled={busy} onClick={() => onFix(i.id)}>Fix</button> : null}
-                <button type="button" className="write__link" onClick={() => onOp('dismissIssue', i.id)}>Dismiss</button>
+                <button type="button" className="write__link" onClick={(e) => act(e.currentTarget, 'dismissIssue', i.id)}>Dismiss</button>
               </>
             )}
           </li>

@@ -25,7 +25,10 @@ export function FilterBar({ plan, filter, onFilter }: { plan: Workplan; filter: 
             </select>
           </label>
         )}
-        <button type="button" disabled={!picked && !filter.text} onClick={() => onFilter(NO_PLAN_FILTER)}>Show everything</button>
+        <button type="button" disabled={!picked && !filter.text} onClick={(e) => {
+          e.currentTarget.closest('.plan-filter')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+          onFilter(NO_PLAN_FILTER)
+        }}>Show everything</button>
       </RowMenu>
     </div>
   )

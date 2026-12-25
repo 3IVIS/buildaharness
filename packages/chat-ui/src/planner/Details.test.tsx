@@ -39,7 +39,7 @@ describe('task details', () => {
     leave(box.getByLabelText('Notes'), 'ring first')
     await vi.waitFor(async () => expect((await load()).tasks[0]!.notes).toBe('ring first'))
     leave(box.getByLabelText('Working days'), '-4')
-    expect((await screen.findByRole('alert')).textContent).toContain('duration')
+    expect((await screen.findByRole('alert')).textContent).toBe('Working days must be a whole number from 0 to 36600.')
     expect((box.getByLabelText('Working days') as HTMLInputElement).value).toBe('2')
   })
 

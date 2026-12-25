@@ -4,6 +4,7 @@ import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
 import type { ChatLine } from '../shared-ui/ChatPane'
 import { answerText } from '../shared-ui/answer-text'
+import { writeDraft } from '../shared-ui/drafts'
 import { localDay } from './Outline'
 import type { PlanServices } from './plan-services'
 
@@ -173,9 +174,19 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
   })
 
   useEffect(() => setJobRunning(chat.busy), [chat.busy])
+  // Stop takes effect at the job's next step; until then the chat says it was heard.
+  const [stopping, setStopping] = useState(false)
+  useEffect(() => { if (!chat.busy) setStopping(false) }, [chat.busy])
 
   return {
-    chat,
+    chat: {
+      ...chat,
+      onStop: () => {
+        setStopping(true)
+        chat.onStop?.()
+      },
+      progress: chat.progress && { ...chat.progress, stopping, longNote: 'This one takes a while. You can keep working on the plan.' },
+    },
     proposal: proposal && proposal.planId === plan?.id ? proposal : undefined,
     dismissProposal: () => setProposal(undefined),
     /** A removed plan takes what waited for it along; a later plan may get its id. */
@@ -207,11 +218,23 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
       return { text: done.text, record: true }
     }),
     /** A project described on the starting screen: recorded and drafted, as the same words in the chat would be. */
-    describe: (text: string) => chat.act((turn) => job('draft', turn, async (_id, port) => {
-      if (services.noModel) return services.noModel
-      await recordPlanMessage(text, port, llm, conn.models.chat())
-      return take(await draftPlanByMessage({ message: text, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal }))
-    }), text),
+    describe: (text: string) => chat.act(async (turn) => {
+      // A description that led to nothing goes back into its box.
+      const back = (): void => writeDraft('plan:start', text, '')
+      try {
+        if (services.noModel) back()
+        return await job('draft', turn, async (_id, port) => {
+          await recordPlanMessage(text, port, llm, conn.models.chat())
+          const outcome = await draftPlanByMessage({ message: text, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal })
+          // A failure can come back as words rather than an error: nothing drafted and nothing asked.
+          if (outcome.kind !== 'proposed' && outcome.kind !== 'questions') back()
+          return take(outcome)
+        })
+      } catch (e) {
+        back()
+        throw e
+      }
+    }, text),
     review: () => chat.act((turn) => job('check', turn, (_id, port) => review(port, turn.signal))),
     breakDown: (taskId: string) => chat.act((turn) => job('draft', turn, async (_id, port) => {
       const title = plan?.tasks.find((t) => t.id === taskId)?.title ?? ''
