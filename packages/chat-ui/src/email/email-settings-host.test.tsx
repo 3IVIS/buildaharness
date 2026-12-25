@@ -2,6 +2,10 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox } from '@buildaharness/aielia'
 import type { ChatMessage, ChatOptions, ILLMClient } from '@buildaharness/runtime'
+import { resetKept } from './kept'
+
+// What is kept outside the screens would otherwise carry from one case into the next.
+beforeEach(() => { resetKept() })
 
 const config = resolveConfig({ llmBackend: 'anthropic', apiKey: 'k' }).config
 const seen: Array<{ system: string; user: string }> = []
@@ -35,10 +39,16 @@ async function openHost() {
   render(<EmailHost config={config} onClose={() => undefined} localKit={{ source }} />)
   await screen.findByText(/These messages are invented/)
 }
-async function openLive() {
+async function openLive(o: { allow?: boolean } = {}) {
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Use these accounts' }))
   await screen.findByText(/Apple Mail on this computer\./)
+  if (o.allow === false) return
+  // Choosing the account is not consent for the AI: nothing has been sent, and reading is switched on with the button.
+  expect(seen).toEqual([])
+  fireEvent.click(await screen.findByRole('button', { name: 'Let Aielia read this mail' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Let Aielia read this mail' })).toBeNull())
+  await screen.findByRole('option', { name: /Catch up/ })
 }
 const openSettings = async () => { fireEvent.click(screen.getByRole('button', { name: 'Email settings' })); await screen.findByRole('heading', { name: 'Email settings' }) }
 const pick = (task: string): void => { fireEvent.change(screen.getByLabelText('Aielia task'), { target: { value: task } }) }
@@ -92,8 +102,13 @@ describe('Email host: the settings screen', () => {
     await waitFor(() => expect(screen.queryByLabelText('Aielia task')).toBeNull())
     expect(Object.keys(localStorage).some((k) => k.startsWith('aielia-email.email:privacy:local:'))).toBe(true)
     cleanup(); seen.length = 0
-    await openHost(); await openLive()
+    await openHost(); await openLive({ allow: false })
     expect(screen.queryByLabelText('Aielia task')).toBeNull()
+    // Refused, with the way to turn it on beside it.
+    fireEvent.change(screen.getByRole('textbox', { name: /Ask/i }), { target: { value: 'what is new?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText(/not allowed to read this account/)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Let Aielia read this mail' }).length).toBe(2)
     expect(seen).toEqual([])
   })
 
@@ -120,14 +135,16 @@ describe('Email host: the settings screen', () => {
     await waitFor(() => expect(document.querySelector('.email-settings__status')?.textContent ?? '').toMatch(/Done\.|Saved\./), { timeout: 4000 })
     // The same is said beside the settings button, so it stays visible when the panel is closed.
     expect(document.querySelector('.write-host__working')?.textContent ?? '').toMatch(/Done:|Saved for/)
+    // On a line of its own, not in the header's controls, where it squeezed the search box away (M2).
+    expect(document.querySelector('.write__bar .write-host__working')).toBeNull()
   })
 
   it('a draft is checked for facts by default, and not when switched off', async () => {
     await openHost(); await openLive()
     // Open a message through the catch-up result: a draft needs one.
     pick('catchup')
-    await waitFor(() => expect(document.querySelector('.achat__line--rich button.wb__link')).toBeTruthy())
-    fireEvent.click(document.querySelector('.achat__line--rich button.wb__link') as HTMLButtonElement)
+    await waitFor(() => expect(document.querySelector('.achat__rich button.wb__link')).toBeTruthy())
+    fireEvent.click(document.querySelector('.achat__rich button.wb__link') as HTMLButtonElement)
     await screen.findByRole('option', { name: 'Draft a reply to the open message' })
     pick('draft')
     expect(await screen.findByText(/Facts checked against the thread/)).toBeTruthy()

@@ -79,7 +79,7 @@ export function applyPendingAction(
   backend: FsBackend,
   workspaceRoot: string,
   id: string,
-  options: { executeShell?: (command: string, cwd: string) => Promise<ShellExecutionResult>; sendEmail?: SendEmail; host?: StagedActionHost } = {},
+  options: { executeShell?: (command: string, cwd: string) => Promise<ShellExecutionResult>; sendEmail?: SendEmail; host?: StagedActionHost; callExternal?: (url: string, tool: string, input: Record<string, unknown>) => Promise<string> } = {},
 ): Promise<ApplyPendingActionResult> {
   // A backend whose host owns approval (the desktop app) is carried out by that host unless the caller names another.
   const host = options.host ?? (backend as HostedFsBackend).actionHost

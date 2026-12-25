@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, render, screen, waitFor, fireEvent, within, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { handoffFragment } from '@buildaharness/runtime'
 import { ArticleService, createMemoryArticleStore, type PersonalAssistant } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
 import { WriteApp } from './WriteApp'
@@ -274,6 +275,9 @@ describe('header and article menu', () => {
     expect(saved[1].data).toContain('# Post')
     expect((saved[2].data as Uint8Array)[0]).toBe(0x50)
     expect(saved[3].data).toContain('<h1>Post</h1>')
+    // The text that went out is kept once, however many formats it went out in.
+    const [article] = await base.service.list()
+    await waitFor(async () => expect((await base.service.get(article!.id)).snapshots.filter((v) => v.kind === 'published')).toHaveLength(1))
   })
 
   it('switches between articles from the menu', async () => {
@@ -315,7 +319,7 @@ describe('header and article menu', () => {
     expect((await screen.findAllByText(/1 web source has changed since you read it/)).length).toBeGreaterThan(0)
     expect((await s.service.get(id)).snapshots).toHaveLength(1)
     await userEvent.click(rail('Settings'))
-    await userEvent.click(screen.getByLabelText(/Reread web sources before publishing/))
+    await userEvent.click(screen.getByLabelText(/Reread web sources when I export or publish/))
     await waitFor(async () => expect((await s.permissions.get()).recheckBeforePublish).toBe(false))
   })
 
@@ -448,11 +452,11 @@ describe('rail and panels', () => {
     render(<WriteApp services={s} />)
     await waitForText()
     expect(within(rail('Issues')).getByLabelText(/1 issue/)).toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: 'What to show about this text' })).toBeNull()
+    putCursor('The p99 was')
     await dockTab(/Issues/)
     const pane = screen.getByRole('tabpanel', { name: 'Issues' })
-    expect(within(pane).getByText(/Click in the text/)).toBeInTheDocument()
-    putCursor('The p99 was')
-    expect(await within(pane).findByText(/Nothing needs your attention/)).toBeInTheDocument()
+    expect(await within(pane).findByText(/^Not checked yet/)).toBeInTheDocument()
     putCursor('So p99 stays')
     expect(await within(pane).findByRole('button', { name: /^Reviewer comments/ })).toBeInTheDocument()
   })
@@ -542,6 +546,9 @@ describe('a failing model call is said in the chat', () => {
     await userEvent.type(screen.getByLabelText('Message'), 'Tighten the intro')
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText(/The model call failed: 401 invalid x-api-key\. Check your key and the model in Settings/)).toBeInTheDocument()
+    // WR-T3: a refused call is not "no model call".
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByText(/no model call/)).toBeNull()
   })
 })
 
@@ -648,6 +655,63 @@ describe('chat: model, check and adjust', () => {
     expect(b.markdown).toContain('It is very quick.')
     expect(b.snapshots.find((x) => x.label === 'Before a chat edit: Make it stronger')?.markdown).toBe(MD2) // the text as it was
     expect(b.meta.suggestions.filter((x) => x.state === 'pending')).toHaveLength(0) // nothing is left waiting to accept
+  })
+  it('a chat edit that finishes after another article is opened changes its own article, and leaves the open one alone', async () => {
+    let finish = (): void => undefined
+    const gate = new Promise<void>((resolve) => { finish = resolve })
+    const base = llm({ capture: { articleId: null, ops: [] }, edits: { suggestions: [{ quote: 'It is quick.', replacement: 'It is very quick.', reason: 'stronger' }] } })
+    const slow = { ...base, callChatStructured: async (...args: Parameters<ILLMClient['callChatStructured']>) => { if (args[0].some((m) => typeof m.content === 'string' && m.content.includes(MARK.edits))) await gate; return base.callChatStructured(...args) } } as ILLMClient
+    const s = await assembleWriteServices({ store: createMemoryArticleStore(), llm: slow, buildAssistant: async () => ({ turn: async () => ({ reply: 'Noted.' }), setModel: () => undefined }) as unknown as PersonalAssistant })
+    await s.service.create('Holiday notes', 'Pack the tent.')
+    await s.service.create('Latency', MD2)
+    const list = await s.service.list()
+    const idOf = async (needle: string): Promise<string> => (await Promise.all(list.map(async (a) => ((await s.service.get(a.id)).markdown.includes(needle) ? a.id : '')))).join('')
+    const holiday = await idOf('tent')
+    const latency = await idOf('p99')
+    await s.port.setActive(latency)
+    render(<WriteApp services={s} />)
+    const box = await waitForText()
+    await waitFor(() => expect(box.value).toBe(MD2))
+    await userEvent.click(rail('Chat'))
+    await userEvent.selectOptions(screen.getByLabelText('When I ask for a change'), 'edit')
+    await userEvent.type(screen.getByLabelText('Message'), 'Make it stronger{Enter}')
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: /Holiday notes/ }))
+    await waitFor(() => expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).toBe('Pack the tent.'))
+    finish()
+    await waitFor(async () => expect((await s.service.get(latency)).markdown).toContain('It is very quick.'))
+    await screen.findByText(/Made 1 change/)
+    expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).toBe('Pack the tent.')
+    await userEvent.type(screen.getByLabelText('Article text'), ' Book the ferry.')
+    await waitFor(async () => expect((await s.service.get(holiday)).markdown).toBe('Pack the tent. Book the ferry.'))
+    expect((await s.service.get(latency)).markdown).toContain('It is very quick.')
+  })
+  it('a first draft still being written is not typed into another article that is opened meanwhile', async () => {
+    let finish = (): void => undefined
+    const gate = new Promise<void>((resolve) => { finish = resolve })
+    const base = llm({ capture: { articleId: null, ops: [] }, draft: { name: 'Quick post', markdown: '# Post\n## Intro\nIt is quick.' } })
+    let asked = false
+    const slow = { ...base, callChat: async function* (...args: Parameters<ILLMClient['callChat']>) { asked = true; await gate; yield* base.callChat(...args) } } as ILLMClient
+    const s = await assembleWriteServices({ store: createMemoryArticleStore(), llm: slow, buildAssistant: async () => ({ turn: async () => ({ reply: 'Noted.' }), setModel: () => undefined }) as unknown as PersonalAssistant })
+    await s.service.create('Holiday notes', 'Pack the tent.')
+    await s.service.create('Empty', '')
+    const list = await s.service.list()
+    const bundles = await Promise.all(list.map(async (a) => ({ id: a.id, text: (await s.service.get(a.id)).markdown })))
+    const empty = bundles.find((b) => !b.text.includes('tent'))!.id
+    await s.port.setActive(empty)
+    render(<WriteApp services={s} />)
+    await waitForText()
+    await userEvent.click(rail('Chat'))
+    await userEvent.selectOptions(screen.getByLabelText('When I ask for a change'), 'edit')
+    await userEvent.type(screen.getByLabelText('Message'), 'Write a quick post{Enter}')
+    await waitFor(() => expect(asked).toBe(true))
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: /Holiday notes/ }))
+    await waitFor(() => expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).toBe('Pack the tent.'))
+    finish()
+    await waitFor(async () => expect((await s.service.get(empty)).markdown).toContain('It is quick.'))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).toBe('Pack the tent.')
   })
   it('"Edit the article" on an empty article writes the draft into the article, not into the chat', async () => {
     const s = await services({ capture: { articleId: null, ops: [] }, draft: { name: 'Quick post', markdown: '# Post\n## Intro\nIt is quick.' } }, MD2)
@@ -860,6 +924,22 @@ describe('chat: model, check and adjust', () => {
     expect(screen.getByText('Create an article, or import one, to begin.')).toBeInTheDocument()
   })
 
+  it('Delete all my data forgets the key this page keeps for Write, and leaves the chat page\'s', async () => {
+    localStorage.setItem('aielia-write.connection', JSON.stringify({ provider: 'openrouter', apiKey: 'sk-write', githubToken: 'ghp_x' }))
+    localStorage.setItem('buildaharness.personal-assistant.config', JSON.stringify({ apiKey: 'sk-chat' }))
+    const onDeleted = vi.fn()
+    render(<WriteApp services={await services({}, MD)} onDeleted={onDeleted} connection={{ value: { provider: 'openrouter', apiKey: 'sk-write' }, onSave: () => undefined, onForget: () => undefined }} />)
+    await waitForText()
+    await userEvent.click(rail('Settings'))
+    await userEvent.click(await within(panel('Settings')).findByRole('button', { name: 'Delete all my data' }))
+    await answerDialog()
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled())
+    expect(localStorage.getItem('aielia-write.connection')).toBeNull()
+    expect(localStorage.getItem('aielia.settings-shared')).not.toBeNull()
+    expect(localStorage.getItem('buildaharness.personal-assistant.config')).toContain('sk-chat')
+    localStorage.clear()
+  })
+
   it('the lines between the panes can be moved (arrow keys here, the mouse in a browser), are remembered, and double-click puts them back', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1400)
     try {
@@ -870,6 +950,7 @@ describe('chat: model, check and adjust', () => {
       const chatLine = screen.getByRole('separator', { name: 'Chat width' })
       fireEvent.keyDown(chatLine, { key: 'ArrowLeft' }) // toward the text: the chat gets wider
       expect(main.style.getPropertyValue('--chat-size')).toBe('336px')
+      putCursor('18 ms')
       const dockLine = screen.getByRole('separator', { name: 'Height of the box under the text' })
       fireEvent.keyDown(dockLine, { key: 'ArrowUp' })
       expect(JSON.parse(localStorage.getItem('aielia-write.layout') ?? '{}')).toMatchObject({ chat: 336 })
@@ -1024,8 +1105,16 @@ describe('issues in batches', () => {
     await waitFor(async () => expect((await s.service.get(id)).meta.comments[0].state).toBe('addressed'))
   })
 
-  it('shows nothing to do for a clean article', async () => {
+  it('does not call an article clean that was never checked', async () => {
     const s = await services({}, MD)
+    await open(s)
+    expect(within(panel('Issues')).getByText(/^Not checked yet/)).toBeInTheDocument()
+    expect(within(panel('Issues')).queryByText(/Nothing needs your attention/)).toBeNull()
+  })
+
+  it('shows nothing to do for a checked, clean article', async () => {
+    const s = await services({ claims: { claims: [] }, links: { links: [] } }, MD)
+    await s.service.analyze((await s.service.list())[0].id)
     await open(s)
     expect(within(panel('Issues')).getByText(/Nothing needs your attention/)).toBeInTheDocument()
     expect(within(panel('Issues')).queryByRole('button', { name: 'Resolve all' })).toBeNull()
@@ -1084,12 +1173,9 @@ describe('comments and sources under the text', () => {
     render(<WriteApp services={s} />)
     await waitForText()
     const dock = screen.getByLabelText('Comments and sources for this text')
-    expect(within(dock).getByText(/to see the comments on it and to add one/)).toBeInTheDocument() // like Issues, Links and History: nothing to show or add until some text is picked
+    expect(within(dock).getByText(/Click in the text to comment or add a source/)).toBeInTheDocument() // one line: nothing to show or add until some text is picked
+    expect(within(dock).queryByRole('tab')).toBeNull()
     expect(screen.queryByLabelText('Comments on this text')).toBeNull()
-    await dockTab('Sources')
-    expect(within(dock).getByText(/to see the sources for it and to add one/)).toBeInTheDocument()
-    expect(within(dock).queryByLabelText('Add to this text')).toBeNull()
-    await dockTab('Comments')
     putCursor('18 ms')
     expect(screen.getByLabelText('Comments on this text')).toBeEnabled()
     expect(within(screen.getByLabelText('Comments and sources for this text')).getByText(/The p99 was 18 ms\./)).toBeInTheDocument()
@@ -1258,6 +1344,7 @@ describe('the box under the text', () => {
     const s = await services({}, MD)
     render(<WriteApp services={s} />)
     await waitForText()
+    putCursor('18 ms')
     expect(within(screen.getByRole('tablist')).getAllByRole('tab').map((t) => t.textContent?.replace(/\d+$/, ''))).toEqual(['Comments', 'Sources', 'Issues', 'Links', 'History'])
   })
 })
@@ -1275,6 +1362,8 @@ describe('finding sources', () => {
     await userEvent.click(await within(dock).findByRole('button', { name: 'Find sources for this claim' }))
     const found = await within(dock).findByRole('group', { name: 'Pages that may back this claim' })
     expect(within(found).getByText('Benchmark report')).toBeInTheDocument()
+    expect((await screen.findAllByText(/The search found 1 page, listed under the claim/)).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Nothing in the article changed/)).toBeNull()
     await userEvent.click(within(found).getByRole('button', { name: /Use Benchmark report as a source/ }))
     await waitFor(async () => expect((await s.service.get(id)).meta.sources[0]).toMatchObject({ address: 'https://example.com/report', passage: 'p99 was 18 ms in the benchmark.' }))
     expect(screen.queryByRole('group', { name: 'Pages that may back this claim' })).toBeNull()
@@ -1637,9 +1726,9 @@ describe('links, history', () => {
     render(<WriteApp services={s} />)
     await waitForText()
     expect(screen.queryByRole('button', { name: 'Links' })).toBeNull() // not in the rail
+    putCursor('So p99 stays')
     await dockTab('Links')
     const links = panel('Links')
-    expect(within(links).getByText(/Click in the text/)).toBeInTheDocument()
     expect(within(links).queryByRole('button', { name: /Look for links between sections/ })).toBeNull() // found from the chat menu, not here
     await userEvent.click(rail('Chat'))
     await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:prepare')
@@ -1714,6 +1803,10 @@ describe('links, history', () => {
     expect(screen.queryByRole('group', { name: 'Which text' })).toBeNull() // back to the article, nothing left to toggle
     const restore = within(history).getAllByRole('button', { name: 'Restore' }).at(-1)!
     await userEvent.click(restore)
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Restore this version?' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Restore' })).not.toHaveClass('write__primary--danger')
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     await answerDialog()
     await waitFor(() => expect(box.value).toContain('18 ms'))
     expect(await within(history).findByText('Before restoring an earlier version')).toBeInTheDocument()
@@ -1738,5 +1831,28 @@ describe('repositories on a host with its own network call', () => {
     await waitFor(() => expect(calls.some((u) => u.includes('/git/trees/'))).toBe(true))
     expect((pageFetch.mock.calls as unknown[][]).filter((c) => c[0] !== '/__mirror')).toEqual([])
     vi.unstubAllGlobals()
+  })
+})
+
+describe('an article asked for by a link', () => {
+  it('is created only after a yes', async () => {
+    const s = await servicesOn(createMemoryArticleStore(), {})
+    window.location.hash = handoffFragment({ action: 'open', ref: { app: 'write', kind: 'article', id: 'linked-1' }, title: 'From a link' })
+    render(<WriteApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(await s.service.list()).toEqual([])
+  })
+})
+
+describe('the line under a refused call', () => {
+  it('does not say that no model call was made', async () => {
+    const s = await services({}, MD)
+    render(<WriteApp services={{ ...s, intent: async () => ({ intent: 'answer', scope: 'text', links: [] }) as never, chat: async () => ({ reply: 'I could not answer: HTTP 401.', model: 'm', failed: true }) }} />)
+    await waitForText()
+    await userEvent.type(screen.getByPlaceholderText(/Message Aielia/), 'hi there{Enter}')
+    const chat = document.querySelector('.write__chat') as HTMLElement
+    expect(await within(chat).findByText(/I could not answer: HTTP 401/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull())
+    expect(chat.textContent).not.toMatch(/no model call/)
   })
 })

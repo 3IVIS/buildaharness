@@ -15,7 +15,7 @@ export const TODO_GROUP_LABEL: Record<TodoGroup, string> = {
   do_now: 'Do now', schedule: 'Schedule', quick_answers: 'Quick answers', can_wait: 'Can wait',
 }
 
-export type TodoCorrectionKind = 'move' | 'not_urgent' | 'not_important'
+export type TodoCorrectionKind = 'move' | 'not_urgent' | 'not_important' | 'no_reply_needed'
 export interface TodoCorrection {
   threadId: string
   kind: TodoCorrectionKind
@@ -31,6 +31,8 @@ export interface ScoredTodo extends TodoItem {
   urgencyScore: number
   /** True when the user's own correction, not the automatic placement, decided the group. */
   corrected: boolean
+  /** For a waiting item: when the owner's unanswered message was sent. */
+  sentAt?: string
 }
 
 export interface TodoThread { thread: Thread; messages: readonly Message[] }

@@ -7,7 +7,12 @@
 
 const DROPPED = ['script', 'style', 'noscript', 'template', 'svg', 'iframe', 'canvas', 'form', 'select', 'button', 'head']
 const CHROME = ['nav', 'footer', 'aside']
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '—', ndash: '–', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', copy: '©', times: '×' }
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '—', ndash: '–', euro: '€', trade: '™', bull: '•', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', copy: '©', times: '×' }
+// The named codes of the accented letters and signs (U+00A1 to U+00FF, in order); case matters for these.
+const LATIN1 = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
+LATIN1.split(' ').forEach((name, i) => {
+  if (i > 0) ENTITIES[name] = String.fromCodePoint(160 + i)
+})
 
 function decode(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
@@ -15,7 +20,7 @@ function decode(s: string): string {
       const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
       return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : m
     }
-    return ENTITIES[e.toLowerCase()] ?? m
+    return ENTITIES[e] ?? ENTITIES[e.toLowerCase()] ?? m
   })
 }
 
@@ -109,8 +114,24 @@ function tagCount(html: string): number {
   return n
 }
 
-/** Text of a page without its markup, in one pass over the string: used for a page too dense in tags for the structured reader. */
-function plainText(html: string): string {
+/** Tags that sit inside a word or a line: nothing is put where they were. */
+const INLINE_TAGS = new Set(['a', 'abbr', 'b', 'em', 'font', 'i', 'mark', 'small', 'span', 'strong', 'sub', 'sup', 'u'])
+/** Tags whose end (or, for a line break, the tag itself) ends a line. */
+const LINE_TAGS = new Set(['div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'p', 'tr'])
+
+/** What stands in the text where a tag was (`tag` is what follows its `<`, up to the `>`). */
+function gapFor(tag: string): string {
+  const closing = tag.startsWith('/')
+  const name = (closing ? tag.slice(1) : tag).split(/[\s/]/, 1)[0]!.toLowerCase()
+  if (name === 'br' || (closing && LINE_TAGS.has(name))) return '\n'
+  return INLINE_TAGS.has(name) ? '' : ' '
+}
+
+/**
+ * Text of HTML without its markup, entity codes decoded, in one pass over the string: for HTML that is read rather than edited (a mail
+ * with no text part, a page too dense in tags for the structured reader). Nothing is left out but scripts, styles and comments.
+ */
+export function htmlToPlainText(html: string): string {
   const out: string[] = []
   const lowered = html.toLowerCase()
   let i = 0
@@ -126,15 +147,49 @@ function plainText(html: string): string {
       continue
     }
     const close = html.indexOf('>', open)
-    out.push(' ')
+    out.push(close === -1 ? ' ' : gapFor(html.slice(open + 1, close)))
     i = close === -1 ? open + 1 : close + 1
   }
-  const text = decode(out.join('')).replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
-  return text ? `${text}\n` : ''
+  return decode(out.join('')).replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim()
+}
+
+/**
+ * A table of data becomes a Markdown table. One used to lay a page out (a single column or row, long cells, lists or tables inside) is left
+ * to be read as the text it holds.
+ */
+function dataTables(html: string): string {
+  return html.replace(/<table\b[^>]*>((?:(?!<table\b)[\s\S])*?)<\/table\s*>/gi, (table: string, body: string) => {
+    if (/<(ul|ol|h[1-6]|pre)\b/i.test(body) || body.includes('\u0000')) return table
+    const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi)].map((row) =>
+      [...row[1]!.matchAll(/<(td|th)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].map((cell) => cell[2]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|')),
+    ).filter((cells) => cells.length > 0)
+    const width = Math.max(0, ...rows.map((r) => r.length))
+    if (rows.length < 2 || width < 2 || rows.some((r) => r.length < 2 || r.some((c) => c.length > 200))) return table
+    const line = (cells: string[]): string => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`
+    return `\n\n${[line(rows[0]!), line(Array<string>(width).fill('---')), ...rows.slice(1).map(line)].join('\n')}\n\n`
+  })
+}
+
+/** Marks each list item: numbered in a numbered list, a dash otherwise. */
+function listItems(html: string): string {
+  const lists: { numbered: boolean; next: number }[] = []
+  return html.replace(/<(\/?)(ol|ul|li)\b([^>]*)>(\s*)/gi, (tag: string, closing: string, name: string, attrs: string, space: string) => {
+    if (name.toLowerCase() === 'li') {
+      if (closing) return tag
+      const list = lists[lists.length - 1]
+      return list?.numbered ? `\n${list.next++}. ` : '\n- '
+    }
+    if (closing) lists.pop()
+    else lists.push({ numbered: name.toLowerCase() === 'ol', next: Number(attr(attrs, 'start') ?? 1) || 1 })
+    return tag.slice(0, tag.length - space.length) + space
+  })
 }
 
 export function htmlToMarkdown(html: string): string {
-  if (tagCount(html) > MAX_TAGS) return plainText(html)
+  if (tagCount(html) > MAX_TAGS) {
+    const flat = htmlToPlainText(html)
+    return flat ? `${flat}\n` : ''
+  }
   let h = quoteSafe(html.replace(/<!--[\s\S]*?-->/g, ''))
   h = dropElements(h, DROPPED)
   const main = inner(h, 'main') ?? inner(h, 'article')
@@ -153,7 +208,7 @@ export function htmlToMarkdown(html: string): string {
 
   // HTML treats line breaks and runs of spaces in the source as one space; real breaks come from tags. (Code blocks were taken out above.)
   h = h.replace(/\s+/g, ' ')
-  h = h
+  h = listItems(h)
     .replace(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, (_m, a: string, text: string) => {
       const href = attr(a, 'href')
       const label = text.replace(/<[^>]+>/g, '').trim()
@@ -163,7 +218,7 @@ export function htmlToMarkdown(html: string): string {
     .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, (_m, _t: string, x: string) => (x.trim() ? `*${x.trim()}*` : ''))
     .replace(/<code\b[^>]*>([\s\S]*?)<\/code\s*>/gi, (_m, x: string) => (x.trim() ? `\`${x.replace(/<[^>]+>/g, '')}\`` : ''))
     .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_m, n: string, x: string) => `\n\n${'#'.repeat(Number(n))} ${x.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}\n\n`)
-    .replace(/<li\b[^>]*>\s*/gi, '\n- ')
+    .replace(/^[\s\S]*$/, dataTables)
     .replace(/<blockquote\b[^>]*>/gi, '\n\n> ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|section|ul|ol|table|tr|blockquote|figure|figcaption|dd|dt|dl)\s*>/gi, '\n\n')
@@ -179,6 +234,7 @@ export function htmlToMarkdown(html: string): string {
     .replace(/^(- ?)+$/gm, '')
     .replace(/^\|( \|)*$/gm, '')
     .replace(/(^- .*)\n\n(?=- )/gm, '$1\n')
+    .replace(/(^\d+\. .*)\n\n(?=\d+\. )/gm, '$1\n')
     .trim()
     .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => blocks[Number(i)])
     .replace(/\n{3,}/g, '\n\n')

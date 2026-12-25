@@ -171,6 +171,22 @@ export const toolParts = [
     docs: note('Tool gate client'),
   }),
   part({
+    id: 'parts.mcp_client',
+    description: 'A small client of an MCP server over Streamable HTTP: list its tools and call one. The server is not trusted: https (or http on this machine) only, no redirect followed, and replies bounded in size and time.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['listMcpTools', 'callMcpTool', 'mcpAddressProblem', 'MCP_PROTOCOL_VERSION'], types: ['McpTool', 'McpServerAddress', 'McpOptions'] },
+    operations: [
+      { export: 'mcpAddressProblem', description: 'Why an address may not be used, or nothing when it may.', input: obj({ url: str }, ['url']), code: [], output: str },
+      { export: 'listMcpTools', description: 'The tools a server offers: name, description, input schema and its own claim that the tool only reads.', input: obj({ server: obj() }, ['server']), code: [code('options', 'fetch, timeout and a stop signal.', 'McpOptions')], output: list(obj()) },
+      { export: 'callMcpTool', description: 'Call one tool and give back its text; other content is only named. A tool that reports failure throws.', input: obj({ server: obj(), name: str, input: obj() }, ['server', 'name', 'input']), code: [code('options', 'fetch, timeout and a stop signal.', 'McpOptions')], output: str },
+    ],
+    effects: effects('irreversible', ['whatever the server does with a call; the arguments leave this machine']),
+    failure: reports('A bad address, an HTTP or protocol error, a reply too large or a tool that reports failure is thrown to the caller.', []),
+    limits: 'No OAuth, stdio servers, resources, prompts or sampling. It does not ask anyone: approval before a call and marking the result as outside data are the caller\'s.',
+    docs: note('MCP client'),
+  }),
+  part({
     id: 'parts.tool_server_staging',
     description: 'Stages a proposal from a tool server in its own process as a pending-action file in Chat\'s record shape, for the parent to approve or decline. It never applies the action. Proposals of one process are chained so none is dropped; staging is serialized.',
     kind: 'code',

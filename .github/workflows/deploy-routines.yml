@@ -1,0 +1,100 @@
+name: Deploy Aielia Routines to /routines
+
+# Builds the Aielia Routines page (packages/chat-ui, vite.routines.config.ts) and publishes it to the myaielia repo under
+# /routines/, which GitHub Pages serves at https://myaielia.com/routines. Bring-your-own-key, like /chat: the visitor's key stays in
+# their browser, and with no key the page opens a sample routine. Runs on every push to main that touches the packages the
+# page is built from (the same trigger as deploy-chat-ui.yml), and can still be run by hand from the Actions tab.
+#
+# Needs secrets.MYAIELIA_DEPLOY_KEY, the same write-enabled deploy key deploy-chat-ui.yml uses.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/chat-ui/**'
+      - 'packages/aielia/**'
+      - 'packages/runtime/**'
+      - 'spec/**'
+      - 'packages/harness/**'
+      - '.github/workflows/deploy-routines.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-routines
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    name: Build and publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout buildaharness
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Build workspace deps
+        run: |
+          npm run build --workspace=packages/harness
+          npm run build --workspace=packages/runtime
+          npm run build --workspace=packages/aielia
+
+      - name: Build the Routines page
+        env:
+          CHAT_UI_BASE: /routines/
+          # Same default as deploy-chat-ui.yml: pages are read through the deployed proxy Worker without the visitor setting
+          # anything up (a visitor can still give their own address). No search key is baked in; each visitor brings theirs.
+          VITE_ASSISTANT_PROXY_URL: https://buildaharness-proxy.buildaharness.workers.dev
+          VITE_ASSISTANT_ENABLE_WEB: 'true'
+          VITE_ASSISTANT_WEB_BACKEND: proxy
+          # The drop-down in the page title goes to the other pages on the same site.
+          VITE_APP_URL_CHAT: /chat/
+          VITE_APP_URL_WRITE: /write/
+          VITE_APP_URL_EMAIL: /email/
+          VITE_APP_URL_PLAN: /plan/
+        run: npm run build:routines --workspace=packages/chat-ui
+
+      - name: Check deploy key is present
+        run: |
+          if [ -z "${{ secrets.MYAIELIA_DEPLOY_KEY }}" ]; then
+            echo "❌  secrets.MYAIELIA_DEPLOY_KEY is not set — cannot push to 3IVIS/myaielia."
+            exit 1
+          fi
+
+      - name: Checkout myaielia
+        uses: actions/checkout@v4
+        with:
+          repository: 3IVIS/myaielia
+          ssh-key: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
+          path: pages
+
+      - name: Sync build into pages/routines
+        run: |
+          rm -rf pages/routines
+          mkdir -p pages/routines
+          cp -R packages/chat-ui/dist-routines/. pages/routines/
+
+      - name: Commit and push if changed
+        working-directory: pages
+        run: |
+          git config user.name  "buildaharness-ci"
+          git config user.email "ci@buildaharness.com"
+          git add routines
+          if git diff --cached --quiet; then
+            echo "No changes to /routines — nothing to deploy."
+            exit 0
+          fi
+          git commit -m "deploy: Aielia Routines build from ${GITHUB_SHA::7}"
+          for attempt in 1 2 3; do
+            if git push; then exit 0; fi
+            echo "push failed (attempt $attempt) — rebasing onto origin and retrying"
+            git pull --rebase origin main
+          done
+          echo "❌  Could not push after 3 attempts"
+          exit 1

@@ -1,6 +1,6 @@
 import { recordOpsTable } from './_article-ops-generated.js'
 import { summarizeSectionChange, type SectionChange } from './article-change-summary.js'
-import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
+import type { ILLMClient, TokenUsage, WordComment } from '@buildaharness/runtime'
 import { TurnAbortedError, stoppableLlmClient } from '../turn-abort.js'
 import { AI_PROVENANCE_FILE } from '../terms-text.js'
 import { CLI_VERSION } from '../version.js'
@@ -8,7 +8,7 @@ import { dropLinksToMissingClaims, extractClaims, type ExtractionResult } from '
 import { serializeArticle, loadArticleFolder, type ArticleBundle, type ArticleFolder } from './article-folder.js'
 import { createArticleMeta, type ArticleMeta, type Claim, type Source } from './article-model.js'
 import { assessSourceChange, resolveChange, type ResolveResult, type SourceImpact } from './article-resolver.js'
-import { refreshComments } from './article-comments.js'
+import { addReviewerComments, refreshComments } from './article-comments.js'
 import { checkableClaims, renderIssuesForChat, unsupportedClaims, type IssueCategory } from './article-issues.js'
 import { applyProfile, renderStyleGuide, deleteProfile, loadProfiles, saveProfile } from './article-style.js'
 import type { Section, StyleProfile } from './article-model.js'
@@ -16,7 +16,7 @@ import { suggestIdeas } from './article-ideas.js'
 import { proposeSourceLinks, textUnitAt, type TextRange } from './article-source-links.js'
 import { proposeDependencies, type DependencyProposal } from './article-dependencies.js'
 import { type ChatTurn } from './writer-chat-history.js'
-import { acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, restoreApproved, restoreVersion } from '@buildaharness/runtime'
+import { textFingerprint, acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, restoreApproved, restoreVersion, mergeText } from '@buildaharness/runtime'
 import { addSnapshot, writeRetention, AUTOSAVE_LABEL, isLargeChange } from './article-history.js'
 import { checkIntegrity, computeReadiness, createSnapshot, restoreSnapshot, type Problem, type Readiness, type Snapshot } from './article-rules.js'
 import { applyOutlineText, outlineToText } from './article-outline.js'
@@ -33,7 +33,7 @@ import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '@buildaharness/runtime/web'
 import { nextSectionId, titleFromSections, renameSectionHeading, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, followQuotedRecords, wrapUntrusted, fetchSourceText, receiveSourceText, updateById, runVerification, verifyClaimOnWeb, createRepoSessions, repoSearchPorts, repoRecordPorts, webVerifyPorts, createRecordOps, saves, gives, resolveCategoryFlow, type IssueRules, type RecordOps } from '@buildaharness/runtime'
-import { acceptNewPassage, applyRecheck, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
+import { acceptNewPassage, applyRecheck, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, documentFormatForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
 import { createWriteExtraFeatures, loadPermissions } from './write-permissions.js'
@@ -77,7 +77,12 @@ export interface ArticleServiceOptions {
   wrapArticleText?: () => Promise<boolean>
 }
 
+/** The label of the version that keeps what was stored when typed text took the place of the same words. */
+export const CHANGED_WHILE_TYPING = 'Changed while you were typing'
+
 export interface UpdateOutcome {
+  /** The typed text and a change stored meanwhile touched the same words; the typed words stayed and the stored text was kept as a version. */
+  conflict?: boolean
   bundle: ArticleBundle
   changedSectionIds: string[]
   removedSections: string[]
@@ -182,8 +187,10 @@ export class ArticleService {
     return b
   }
 
-  async create(title: string, markdown = ''): Promise<string> {
-    const id = this.newId()
+  /** `wanted`: the id another app chose for this article; the article already there is left as it is. */
+  async create(title: string, markdown = '', wanted?: string): Promise<string> {
+    if (wanted && (await this.store.load(wanted))) return wanted
+    const id = wanted ?? this.newId()
     const meta = createArticleMeta(id, title)
     const sections = reconcileSections([], markdown, newSectionId).sections
     const heading = titleFromSections(sections)
@@ -204,11 +211,23 @@ export class ArticleService {
    * `analyze` is false, the model judgements: extract claims, run the automatic checks on text the model wrote, and judge what
    * the edit means for the other sections. A failed model step leaves its part as it was and is reported in the outcome.
    */
-  async updateText(id: string, markdown: string, options: { analyze?: boolean; model?: string } = {}): Promise<UpdateOutcome> {
-    const before = await this.get(id)
+  async updateText(id: string, typed: string, options: { analyze?: boolean; model?: string; /** The text `typed` was written over. When the stored text has moved on since (a job changed it), both changes are kept. */ base?: string } = {}): Promise<UpdateOutcome> {
+    let before = await this.get(id)
+    let markdown = typed
+    let conflict = false
+    if (options.base !== undefined && options.base !== before.markdown) {
+      const merged = mergeText(options.base, typed, before.markdown)
+      markdown = merged.text
+      conflict = merged.conflict
+      // Where both changed the same words the typed ones stay, and the stored text is kept as a version first.
+      if (conflict) {
+        before = { ...before, snapshots: addSnapshot(before.snapshots, createSnapshot('checkpoint', before.markdown, before.meta, this.now(), CHANGED_WHILE_TYPING)) }
+        await this.store.save(id, before)
+      }
+    }
     const oldById = new Map(before.meta.sections.map((s) => [s.id, s]))
     // The order of the steps (structure and save first, then the model judgements and a second save) is the runtime `text-update-flow` part's.
-    return runTextUpdate<ArticleBundle, ArticleMeta, ArticleBundle['snapshots'], Section, UpdateOutcome, NonNullable<UpdateOutcome['resolution']>>(before, markdown, options, {
+    const outcome = await runTextUpdate<ArticleBundle, ArticleMeta, ArticleBundle['snapshots'], Section, UpdateOutcome, NonNullable<UpdateOutcome['resolution']>>(before, markdown, options, {
       reconcile: (b, md) => {
         const rec = reconcileSections(b.meta.sections, md, newSectionId)
         const changedSectionIds = changedSectionIdsOf({ markdown: b.markdown, sections: b.meta.sections }, { markdown: md, sections: rec.sections })
@@ -242,6 +261,7 @@ export class ArticleService {
       },
       finishOutcome: (outcome, bundle, resolution) => { outcome.resolution = resolution; outcome.bundle = bundle },
     })
+    return conflict ? { ...outcome, conflict } : outcome
   }
 
   /** Claim extraction and the automatic checks over the whole article: the first pass for a new article, or on request. Model steps that fail are reported and leave their part as it was. */
@@ -268,7 +288,7 @@ export class ArticleService {
     outcome.extraction = done.extraction
     outcome.autoChecks.push(...(done.autoChecks as UpdateOutcome['autoChecks']))
     if (done.consistency) outcome.consistency = done.consistency
-    return done.meta
+    return done.extraction && done.extraction.status !== 'not_extracted' ? { ...done.meta, claimsCheckedText: textFingerprint(markdown) } : done.meta
   }
 
   /**
@@ -287,7 +307,7 @@ export class ArticleService {
       // A web page comes back as its HTML; the passage is the readable text of it, not the markup (a code file is kept exactly as it is).
       toReadable: (raw, s) => (s.kind === 'web' && looksLikeHtml(raw) ? pageToArticle(raw.slice(0, MAX_PAGE_HTML_CHARS), s.address as string).markdown : raw),
       maxChars: MAX_SOURCE_CHARS,
-      messages: { notReadable: 'Only a web link or a link to a repository file can be read.', unavailable: 'This browser cannot read web pages. Paste the passage instead.', noText: 'The page had no text.' },
+      messages: { notReadable: 'Only a web link or a link to a repository file can be read.', unavailable: 'This browser cannot read web pages on its own. Set a page proxy in Settings, or paste the passage instead.', noText: 'The page had no text.' },
     })
     if (got.status === 'unreachable') await this.saveSource(id, b, applyRecheck(src, { unreachable: true }, this.now()))
     if (got.status !== 'text') return { status: got.status, impacts: [], reason: got.reason }
@@ -338,20 +358,20 @@ export class ArticleService {
       maxPassageChars: MAX_SOURCE_CHARS,
       create: (title, markdown) => this.create(title, markdown),
       addSource: (id, source) => this.addSource(id, { kind: 'web', ...source, note: 'The page this article was imported from.' }),
-      words: { badAddress: 'Type a web address that starts with http:// or https://.', noReader: 'This browser cannot read web pages. Paste the text into a new article instead.', couldNotRead: (m) => `The page could not be read: ${m}`, noText: 'The page had no text.' },
+      words: { badAddress: 'Type a web address that starts with http:// or https://.', noReader: 'This browser cannot read web pages on its own. Set a page proxy in Settings, or paste the text into a new article.', couldNotRead: (m) => `The page could not be read: ${m}`, noText: 'The page had no text.' },
     })
   }
 
   /** A text, markdown, MDX or HTML file the writer opens to edit becomes a new article (HTML is turned into markdown). */
   async importTextFile(name: string, text: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
     return importFileAsText(name, text, {
-      supported: (n) => !!sourceKindForFile({ name: n }),
+      supported: (n) => !!sourceKindForFile({ name: n }) && documentFormatForFile({ name: n }) !== 'pdf',
       toArticle: pageToArticle,
       maxHtmlChars: MAX_PAGE_HTML_CHARS,
       maxTextChars: MAX_SOURCE_CHARS * 4,
       maxTitleChars: 120,
       create: (title, markdown) => this.create(title, markdown),
-      words: { unsupported: 'Only text, markdown, MDX, HTML and code files can be opened to edit.', noText: 'The file had no text.' },
+      words: { unsupported: 'Only text, markdown, MDX, HTML, Word and code files can be opened to edit. Add a PDF as a source instead.', noText: 'The file had no text.' },
     })
   }
 
@@ -399,7 +419,7 @@ export class ArticleService {
       maxChars: MAX_SOURCE_CHARS,
       slice: sliceLines,
       take: (next, passage) => this.saveSource(id, b, acceptNewPassage(next, passage, this.now())),
-      words: { wrongKind: 'Lines can be kept only from a file or a page.', noReader: 'This browser cannot read web pages, so the lines cannot be taken again.', dropAgain: 'Drop the file again to change which lines are kept.', notInText: 'Those lines are not in the text.' },
+      words: { wrongKind: 'Lines can be kept only from a file or a page.', noReader: 'This browser cannot read web pages on its own, so the lines cannot be taken again. A page proxy in Settings makes it work.', dropAgain: 'Drop the file again to change which lines are kept.', notInText: 'Those lines are not in the text.' },
     })
   }
 
@@ -624,8 +644,8 @@ export class ArticleService {
    * A version the page saves by itself (a sentence finished, a section started, the writer moved on to another sentence). The working text is set to
    * `markdown` first so the version's text and its sections agree; nothing is saved when it is the same text as the latest version.
    */
-  async autosave(id: string, markdown: string): Promise<boolean> {
-    const b = (await this.updateText(id, markdown, { analyze: false })).bundle
+  async autosave(id: string, markdown: string, base?: string): Promise<boolean> {
+    const b = (await this.updateText(id, markdown, { analyze: false, base })).bundle
     if (b.snapshots.at(-1)?.markdown === b.markdown) return false
     await this.store.save(id, { ...b, snapshots: addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), AUTOSAVE_LABEL)) })
     return true
@@ -739,6 +759,12 @@ export class ArticleService {
     return { readiness: computeReadiness(bundle.meta), problems: checkIntegrity(bundle.meta) }
   }
 
+  /** Puts the reviewers' comments that came with a Word file into the article. */
+  async addReviewerComments(id: string, comments: readonly WordComment[]): Promise<void> {
+    const b = await this.get(id)
+    await this.store.save(id, { ...b, meta: addReviewerComments(b.meta, b.markdown, comments, this.now()) })
+  }
+
   async exportArticle(id: string): Promise<ArticleFolder> {
     const folder = serializeArticle(await this.get(id))
     // Machine-readable mark that the text was generated in part by an AI system (EU AI Act Art. 50(2)). A separate file, so
@@ -752,7 +778,8 @@ export class ArticleService {
     const loaded = loadArticleFolder(folder)
     if (!loaded.ok) return loaded
     const id = loaded.bundle.meta.id
-    if (await this.store.load(id)) return { ok: false, reason: `An article with id ${id} already exists here.` }
+    const here = await this.store.load(id)
+    if (here) return { ok: false, reason: `“${here.meta.name ?? here.meta.title}” is already here, so nothing was imported.` }
     await this.store.save(id, loaded.bundle)
     return { ok: true, id }
   }

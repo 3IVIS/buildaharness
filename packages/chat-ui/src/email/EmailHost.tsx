@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, createMailSpendMeter, resultOf, reviewWindowLabel, withMailSpendCap,
+  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, localAccountId, createMailSpendMeter, resultOf, reviewWindowLabel, withMailSpendCap,
   type DisconnectResult, type MailPermissions, type MailPrivacy, type RemovableSettings, type ReviewWindow, type SpendMeter,
 } from '@buildaharness/aielia'
 import {
   AppleMailActions, ImapSignInError, tauriLocalMailSource, tauriScriptRunner,
   suggestImapSettings, type AccountPermissions, type AccountRecord, type AccountSettings, type ImapSuggestion, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
+  suggestedModels,
 } from '@buildaharness/aielia'
 import { appSwitchHandler, type AppId } from '../app-switch'
+import { useServerModels } from '../server-models'
+import { LOCAL_SERVER_DEFAULT_URL } from '@buildaharness/runtime'
 import { desktopEmailPlatform, type Invoke } from './desktop-platform'
 import type { ILLMClient } from '@buildaharness/runtime'
 import type { WorkbenchEvent } from '@buildaharness/aielia'
@@ -23,6 +26,9 @@ import { ImapSignInForm } from './ImapSignInForm'
 import { LocalMailSetup } from './LocalMailSetup'
 import { monitorLog, startEmailMonitor } from './monitor'
 import { SampleMailboxView } from './SampleMailboxView'
+import { SettingsSheet } from './SettingsSheet'
+import { forgetKept, privacyChanged, useKept } from './kept'
+import { MailIcon } from './mail-ui'
 import '../write/write.css'
 
 /** What the local-mail route needs from the desktop app. A test passes its own; the app builds it from Tauri's `invoke` when the user opens the setup. */
@@ -45,6 +51,14 @@ async function tauriRemoteKit(): Promise<RemoteMailKit | undefined> {
   if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return undefined
   const core = await import('@tauri-apps/api/core')
   return { invoke: core.invoke as MailInvoke, settings: localStorageSettings() }
+}
+
+/** What the screen itself keeps about an account (To do corrections, the follow-up wait, allowed and blocked senders); without an id, about all of them. */
+function forgetOnScreen(accountId?: string): void {
+  const kept = ['aielia-email-todo:', 'aielia-email-followup:', 'aielia-email-senders:']
+  try {
+    for (const k of Object.keys(localStorage)) if (kept.some((p) => k.startsWith(p) && (accountId === undefined || k === `${p}${accountId}`))) localStorage.removeItem(k)
+  } catch { /* no storage: nothing was kept */ }
 }
 
 /** A workbench event for the record: the long fields (what was sent to the model and what came back) are cut short. */
@@ -70,7 +84,7 @@ async function tauriLocalKit(): Promise<LocalMailKit> {
  * (network and secrets behind the F7 interfaces). Loaded only when opened (see App.tsx). It opens on the sample mailbox. "Connect" offers the mail Apple Mail
  * already has on this computer (no second sign-in, read-only); the sign-in route is not wired in the desktop app yet and says so.
  */
-export default function EmailHost({ config, onClose, onSwitch, localKit, remoteKit }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void; localKit?: LocalMailKit; remoteKit?: RemoteMailKit }): React.JSX.Element {
+export default function EmailHost({ config, onClose, onSwitch, onModel, localKit, remoteKit }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void; /** Saves the model picked in the chat (the app's one setting, shared with Chat). Absent: no picker. */ onModel?: (model: string) => void; localKit?: LocalMailKit; remoteKit?: RemoteMailKit }): React.JSX.Element {
   const [mailbox, setMailbox] = useState<SampleMailbox | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [kit, setKit] = useState<LocalMailKit | undefined>()
@@ -82,7 +96,8 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const [saved, setSaved] = useState<AccountRecord[]>([])
   const remote = useRef(new Map<string, { rec: AccountRecord; provider: EmailProvider }>())
   const loaded = useRef(new Map<string, SampleMailbox>())
-  const [notice, setNotice] = useState<string | undefined>()
+  // Kept outside the screen: a setting that could not be saved is still said after another app was opened and Email again.
+  const [notice, setNotice] = useKept<string | undefined>('host', 'notice', () => undefined)
   /** What the host is doing in the background, shown beside the settings button so it stays visible when the settings panel is closed. */
   const [working, setWorking] = useState<string | undefined>()
   const workingToken = useRef(0)
@@ -100,6 +115,13 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const generation = useRef(0)
   const factsCheck = useCallback(() => permissionsRef.current.checkDraftFacts !== false, [])
   const [llm, setLlm] = useState<ILLMClient | undefined>()
+  // The client everything holds is one that always calls the current one, so another model can be picked without reading the mailbox again.
+  const currentLlm = useRef<ILLMClient>()
+  const [switching] = useState<ILLMClient>(() => new Proxy({} as ILLMClient, {
+    get: (_t, key) => { const now = currentLlm.current as unknown as Record<PropertyKey, unknown> | undefined; const v = now?.[key]; return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(now) : v },
+  }))
+  const opened = useRef(false)
+  const localModels = useServerModels(config.llmBackend === 'local' ? config.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
   // What is kept about accounts, the sign-in and the settings changes all run through the shared connect and settings app (aielia email/accounts-app).
   const accounts = useMemo(() => createEmailAccountsApp({
     settings, invoke: () => remoteRef.current?.invoke, spend: () => meter.current,
@@ -133,13 +155,15 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
           permissionsRef.current = saved
           setMailPermissions(saved)
           // Every model call of the Email screen goes through this one capped client: counted by type, and none starts past the cap.
-          setLlm(p.llm ? withMailSpendCap(p.llm, m, () => permissionsRef.current.spendCapUsd) : undefined)
+          currentLlm.current = p.llm ? withMailSpendCap(p.llm, m, () => permissionsRef.current.spendCapUsd) : undefined
+          setLlm(p.llm ? switching : undefined)
         }
-        return createSampleMailbox()
+        // A changed setting (another model) keeps the mailbox that is open.
+        return opened.current ? undefined : createSampleMailbox()
       })
-      .then((s) => { if (live) setMailbox(s) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
+      .then((s) => { if (live && s) { opened.current = true; setMailbox(s) } }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
-  }, [config, settings, run])
+  }, [config, settings, run, switching])
 
   const openSetup = useCallback(async () => {
     setNotice(undefined)
@@ -154,7 +178,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       }
       setKit(localKit ?? (await tauriLocalKit())); setSetup(true)
     } catch (e) { setNotice(`Reading the mail on this computer is not available: ${e instanceof Error ? e.message : String(e)}`) }
-  }, [localKit, remoteKitState, run])
+  }, [localKit, remoteKitState, run, setNotice])
 
   const [chosen, setChosen] = useState<{ ids: string[]; labels: Record<string, string>; active: string } | undefined>()
 
@@ -194,7 +218,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     try {
       let box = loaded.current.get(rec.id)
       if (!box) {
-        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, canMove: () => rec.permissions.move, canSend: () => rec.permissions.send, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
+        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, canMove: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.move, canSend: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.send, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(rec.id, box)
       }
@@ -224,7 +248,8 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     const rec = saved.find((a) => a.id === id)
     if (!rec || !remoteKitState) return
     setBusy(true)
-    try { await run('reopenImap', { id }); await openRemote(rec, accounts.providerOf(id)!) }
+    // The record as it is stored now: the one in the list may be older than a switch set since.
+    try { const { record } = await run('reopenImap', { id }); await openRemote(record, accounts.providerOf(id)!) }
     catch (e) { setNotice(`Could not open ${rec.displayName}: ${e instanceof Error ? e.message : String(e)}`); setBusy(false) }
   }
 
@@ -263,9 +288,19 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     if (JSON.stringify(before) === JSON.stringify(next)) return
     showAccount(id, { privacy: next })
     // The open provider's own account record is changed first (the app's `onPrivacy` above), so a task already running stops reading what was just excluded.
+    const boxId = loaded.current.get(mailboxKey(id))?.provider.account.id
     const { record: updated } = await run('setPrivacy', { id, privacy: next })
+    for (const b of new Set([id, mailboxKey(id), boxId])) if (b) privacyChanged(`box:${b}`)
     if (updated) setSaved((all) => all.map((a) => (a.id === id ? updated : a)))
     await reload(id)
+  }
+
+  /** The button offered where the AI is refused: the same switch as "may read" in Email settings, for the account on screen. */
+  const allowReading = async (): Promise<void> => {
+    if (!chosen) return
+    const id = remote.current.has(chosen.active) ? chosen.active : localAccountId(chosen.active)
+    const privacy = (await run('accounts')).accounts.find((a) => a.id === id)?.privacy
+    if (privacy) await changePrivacy(id, { ...privacy, aieliaMayRead: true })
   }
 
   const changeWindow = async (id: string, next: ReviewWindow): Promise<void> => {
@@ -302,8 +337,11 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   /** Sign out (or stop using a local account) and forget what was stored for it. */
   const disconnect = async (accountId: string): Promise<DisconnectResult> => {
     const key = mailboxKey(accountId)
+    const boxId = loaded.current.get(key)?.provider.account.id
     const result = await run('disconnect', { id: accountId })
     remote.current.delete(key); loaded.current.delete(key)
+    forgetOnScreen(accountId)
+    for (const id of new Set([accountId, key, boxId])) if (id) forgetKept(`box:${id}`)
     setSaved((a) => a.filter((x) => x.id !== accountId))
     setSettingsAccounts((a) => a.filter((x) => x.id !== accountId))
     const ids = chosen?.ids.filter((x) => x !== key) ?? []
@@ -321,6 +359,8 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
 
   const deleteAll = async (): Promise<void> => {
     await run('deleteAll')
+    forgetOnScreen()
+    forgetKept()
     permissionsRef.current = DEFAULT_MAIL_PERMISSIONS
     setMailPermissions(DEFAULT_MAIL_PERMISSIONS)
     remote.current.clear(); loaded.current.clear()
@@ -328,11 +368,16 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     await backToSample()
   }
 
-  // The provider reads its switches from this very record object on every call, so it is changed in place: a switch takes effect at once.
+  // The live provider and what the screen offers both follow the switches. One turned off stops at once, before it is saved (and stays off if
+  // saving fails); one turned on counts only once it is saved.
   const setPermissions = async (rec: AccountRecord, next: AccountPermissions): Promise<void> => {
     if (!remoteKitState) return
+    accounts.restrictSwitches(rec.id, next)
+    for (const k of ['move', 'send', 'delete'] as const) if (!next[k]) rec.permissions[k] = false
+    setSwitchVersion((v) => v + 1)
     const { record: saved } = await run('setSwitches', { id: rec.id, permissions: next })
     Object.assign(rec.permissions, saved.permissions)
+    setSaved((all) => all.map((a) => (a.id === rec.id ? saved : a)))
     setSwitchVersion((v) => v + 1)
   }
 
@@ -346,11 +391,11 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
 
   const appSwitch = appSwitchHandler('email', { desktop: (target) => (target === 'chat' ? onClose() : onSwitch?.(target)), desktopApp: true })
 
-  if (error) return <div className="write-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p role="alert">Email could not start: {error}</p></div>
-  if (!mailbox) return <div className="write-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p>Opening Email…</p></div>
+  if (error) return <div className="write-host email-host write local-setup-page"><div className="local-setup"><h2>Email could not start</h2><p role="alert">Email could not start: {error}</p><div className="local-setup__actions"><button type="button" onClick={onClose}>← Back to chat</button></div></div></div>
+  if (!mailbox) return <div className="write-host email-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p>Opening Email…</p></div>
   if (setup && connect === 'chooser') {
     return (
-      <div className="write-host write local-setup-page">
+      <div className="write-host email-host write local-setup-page">
         <ConnectChooser saved={saved} appleMailAvailable={kit !== undefined} onPick={(r: ConnectRoute) => { monitorLog('route_picked', { route: r }); setNotice(undefined); setConnect(r === 'imap' ? 'imap' : 'none') }} onOpenSaved={(id) => void openSaved(id)} onCancel={() => { setSetup(false); setConnect('none') }} />
         {busy && <p role="status">Reading your mail…</p>}
         {notice && <p role="alert">{notice}</p>}
@@ -358,14 +403,20 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     )
   }
   if (setup && connect === 'imap') {
-    return <div className="write-host write local-setup-page"><ImapSignInForm onSubmit={signInWithImap} onCancel={() => setConnect('chooser')} {...(kit?.listImapSuggestions ? { loadSuggestions: kit.listImapSuggestions } : {})} /></div>
+    return (
+      <div className="write-host email-host write local-setup-page">
+        <ImapSignInForm onSubmit={signInWithImap} onCancel={() => setConnect('chooser')} {...(kit?.listImapSuggestions ? { loadSuggestions: kit.listImapSuggestions } : {})} />
+        {/* Signed in, and then the mail could not be read. */}
+        {notice && <p role="alert">{notice}</p>}
+      </div>
+    )
   }
   if (setup && kit) {
     return (
-      <div className="write-host write local-setup-page">
+      <div className="write-host email-host write local-setup-page">
         <LocalMailSetup
           source={kit.source} {...(kit.listAccountNames ? { listAccountNames: kit.listAccountNames } : {})} {...(kit.openFullDiskAccessSettings ? { openFullDiskAccessSettings: kit.openFullDiskAccessSettings } : {})} {...(kit.appName ? { appName: kit.appName } : {})} {...(kit.revealApp ? { revealApp: kit.revealApp } : {})} {...(kit.restartApp ? { restartApp: kit.restartApp } : {})}
-          onUse={(ids, labels) => void chooseAccounts(ids, labels)}
+          onUse={(ids, labels) => void chooseAccounts(ids, labels).catch((e: unknown) => setNotice(`Those accounts could not be used: ${e instanceof Error ? e.message : String(e)}`))}
           onSignIn={() => { if (remoteKitState) setConnect('chooser'); else { setSetup(false); setNotice('Signing in to an account is not available in the desktop app yet. Reading the mail Apple Mail already has works without it.') } }}
           onCancel={() => setSetup(false)}
         />
@@ -379,37 +430,37 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     try { meter.current?.assertWithinCap(permissionsRef.current.spendCapUsd) } catch (e) { return e instanceof Error ? e.message : String(e) }
     return undefined
   }
+  // The host's controls live in the page's header, after the search. What it is doing has a line of its own: beside them it squeezed the search.
+  const headerControls = (
+    <>
+      {chosen && chosen.ids.length > 1 && (
+        <select className="email-account" aria-label="Mail account" title="Mail account" value={chosen.active} disabled={busy} onChange={(e) => void openAccount(e.target.value)}>
+          {chosen.ids.map((id) => <option key={id} value={id}>{chosen.labels[id] ?? id.slice(0, 8)}</option>)}
+        </select>
+      )}
+      <button type="button" className="email__iconbtn" aria-label="Email settings" title="Email settings" aria-expanded={showSettings} onClick={toggleSettings}><MailIcon name="settings" /></button>
+    </>
+  )
   return (
-    <div className="write-host">
-      {notice && <p role="status" className="write-host__notice">{notice}</p>}
-      <div className="write-host__bar">
-        <button type="button" aria-expanded={showSettings} onClick={toggleSettings}>Email settings</button>
-        {working && <span role="status" className="write-host__working">{working}</span>}
-      </div>
+    <div className="write-host email-host">
+      {notice && <div role="status" className="write-host__notice"><span>{notice}</span><button type="button" className="email__iconbtn" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(undefined)}>×</button></div>}
+      {chosen && chosen.ids.length > 1 && busy && <p role="status" className="write-host__working">Reading this account…</p>}
+      {working && <p role="status" className="write-host__working">{working}</p>}
       {showSettings && (
-        <div className="email-settings-panel">
+        <SettingsSheet onClose={toggleSettings}>
           <MailSettings
             accounts={settingsAccounts} permissions={permissions} offerFactsCheck {...(meter.current ? { spentUsd: meter.current.spentUsd() } : {})}
             onPrivacy={(id, next) => void changePrivacy(id, next).catch(saveFailed)}
             onPermissions={(next) => void changePermissions(next).catch(saveFailed)}
-            onReviewWindow={(id, next) => void changeWindow(id, next).catch(saveFailed)}
+            onReviewWindow={(id, next) => void changeWindow(id, next).catch((e: unknown) => { saveFailed(e); showAccount(id, { windowStatus: 'Could not save.' }); setWorking(undefined) })}
             onDisconnect={disconnect}
             onDeleteAll={deleteAll}
           />
           {signedIn && <AccountSwitches key={signedIn.id} address={signedIn.address} permissions={signedIn.permissions} onChange={(next) => setPermissions(signedIn, next)} />}
-        </div>
+        </SettingsSheet>
       )}
-      {chosen && chosen.ids.length > 1 && (
-        <div className="write-host__bar write-host__accounts">
-          <label>Account{' '}
-            <select aria-label="Mail account" value={chosen.active} disabled={busy} onChange={(e) => void openAccount(e.target.value)}>
-              {chosen.ids.map((id) => <option key={id} value={id}>{chosen.labels[id] ?? id.slice(0, 8)}</option>)}
-            </select>
-          </label>
-          {busy && <span role="status"> Reading this account…</span>}
-        </div>
-      )}
-      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} onConnect={() => void openSetup()} appSwitch={appSwitch} />
+      {/* One screen per account: nothing typed or chosen for one is shown for, or saved to, another. */}
+      <SampleMailboxView headerExtra={headerControls} key={`${mailbox.provider.account.id}:${mailboxVersion}`} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} onAllowRead={() => void allowReading().catch(saveFailed)} appSwitch={appSwitch} {...(onModel && llm ? { model: { value: config.model ?? '', suggestions: config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend), onChange: onModel } } : {})} />
     </div>
   )
 }

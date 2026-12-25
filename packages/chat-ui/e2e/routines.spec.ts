@@ -13,7 +13,7 @@ const runs = (page: Page) => page.getByRole('list', { name: 'Runs' })
 async function build(page: Page): Promise<void> {
   await page.goto(PAGE)
   await page.getByRole('button', { name: 'New routine' }).first().click()
-  await page.getByRole('button', { name: '+ Add step' }).click()
+  await page.getByRole('button', { name: /Add (first )?step/ }).click()
   await page.getByRole('list', { name: 'Kinds of step' }).getByRole('button', { name: 'Save a note' }).click()
   await page.getByRole('textbox', { name: 'Note title' }).fill('Water the plants')
   await page.getByRole('button', { name: 'Save step' }).click()
@@ -23,7 +23,7 @@ async function build(page: Page): Promise<void> {
 test('a routine made by hand is tested and kept across a reload', async ({ page }) => {
   await build(page)
   await page.getByRole('button', { name: 'Test (sends nothing)' }).click()
-  await expect(runs(page)).toContainText('done (test)')
+  await expect(runs(page)).toContainText('Test, nothing sent')
   // a tab runs no schedule, so it offers no switch
   await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0)
 
@@ -53,6 +53,6 @@ test('on a phone width there is no chat or editing, and nothing overflows sidewa
   await page.reload()
   await expect(page.getByRole('list', { name: 'Runs' }).or(page.getByText(/No runs yet/))).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '+ Add step' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Add (first )?step/ })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
 })

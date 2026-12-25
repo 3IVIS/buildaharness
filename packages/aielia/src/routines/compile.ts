@@ -40,6 +40,9 @@ export function createRoutineRun(routine: Routine, o: { id: string; trigger: Rou
   return { formatVersion: ROUTINE_VERSION, id: o.id, routineId: routine.id, revision: routine.revision, trigger: o.trigger, state: 'queued', startedAt: o.now, steps }
 }
 
+/** How much of a step's input and output a run record keeps: room for a whole email. */
+const RECORD_CHARS = 8000
+
 const ENDED: ReadonlySet<RoutineRun['state']> = new Set(['done', 'stopped', 'failed', 'skipped', 'missed'])
 
 export interface RoutineRunPorts extends Omit<StepRunPorts, 'allowed'> {
@@ -68,7 +71,7 @@ export async function advanceRoutineRun(
     const named = grantAllowance(unattendedRecipients(latest), latest.revision)
     return allAllowed(named, run.revision, step.targets ?? [])
   }
-  const outcome = await advanceStepRun(routinePlan(routine, run.trigger), run.id, { ...ports, allowed }, { ...options, previous: run.steps })
+  const outcome = await advanceStepRun(routinePlan(routine, run.trigger), run.id, { ...ports, allowed }, { ...options, previous: run.steps, clip: RECORD_CHARS })
   const { state, reason, maybeSent, waiting, steps } = outcome
   return {
     run: {

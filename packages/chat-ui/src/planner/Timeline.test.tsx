@@ -45,6 +45,21 @@ function drag(el: Element, dx: number) {
 }
 
 describe('Timeline', () => {
+  it('names the month and year over the days, and on a phone puts each name in the chart above its bar', async () => {
+    await setUp()
+    expect(document.querySelector('.timeline__month')?.textContent).toMatch(/Mar 2027/)
+    expect(screen.getByRole('list', { name: 'Tasks' }).className).toBe('timeline__names')
+    cleanup()
+    const before = window.matchMedia
+    window.matchMedia = ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia
+    try {
+      await setUp()
+      expect(screen.getByRole('list', { name: 'Tasks' }).className).toBe('timeline__over')
+    } finally {
+      window.matchMedia = before
+    }
+  })
+
   it('shows a bar for each row, with the deadline and today', async () => {
     await setUp()
     expect(bar('1\\.1').getAttribute('aria-label')).toContain('2 working days')
@@ -88,5 +103,45 @@ describe('Timeline', () => {
     drag(screen.getByTestId('grip-t3'), 28)
     await vi.waitFor(async () => expect((await task('t3')).duration).toBe(2))
     expect((await task('t3')).notBefore).toBeUndefined()
+  })
+})
+
+describe('linking by dragging', () => {
+  const at = (el: Element | Window, type: string, x: number, y: number) => fireEvent(el, new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }))
+  /** The middle of a bar, from where it is drawn (the chart's box is all zeros here). */
+  const middle = (el: HTMLElement): [number, number] => [parseFloat(el.style.left) + parseFloat(el.style.width) / 2, parseFloat(el.style.top) + 8]
+
+  it('draws a dependency from the end of one bar onto another, and says why when it cannot', async () => {
+    const { services } = await setUp([{ op: 'add_task', id: 't4', title: 'Wine', duration: 1 }])
+    const links = async () => (await services.plans.load((await services.plans.list())[0]!.id))!.links.map((l) => `${l.from.id}>${l.to.id}`)
+    at(screen.getByTestId('link-t3'), 'pointerdown', 0, 0)
+    at(window, 'pointermove', ...middle(bar('3')))
+    at(window, 'pointerup', ...middle(bar('3')))
+    await vi.waitFor(async () => expect(await links()).toEqual(['t2>t3', 't3>t4']))
+    expect(await screen.findByText('Linked: "Wine" now waits for "Bread".')).toBeTruthy()
+
+    at(screen.getByTestId('link-t4'), 'pointerdown', 0, 0)
+    at(window, 'pointerup', ...middle(bar('1.1')))
+    expect(screen.getByRole('status').textContent).toContain('would make a circle')
+    expect(await links()).toEqual(['t2>t3', 't3>t4'])
+  })
+
+  it('marks the chart while a link is drawn, so the task panel can get out of the way', async () => {
+    await setUp()
+    const chart = document.querySelector('.timeline__chart')!
+    at(screen.getByTestId('link-t3'), 'pointerdown', 0, 0)
+    expect(chart.classList.contains('timeline__chart--linking')).toBe(true)
+    at(window, 'pointerup', 5, 9999)
+    expect(chart.classList.contains('timeline__chart--linking')).toBe(false)
+  })
+
+  it('lets go without a link on Escape or on an empty place', async () => {
+    const { services } = await setUp()
+    at(screen.getByTestId('link-t3'), 'pointerdown', 0, 0)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    at(window, 'pointerup', ...middle(bar('1.1')))
+    at(screen.getByTestId('link-t3'), 'pointerdown', 0, 0)
+    at(window, 'pointerup', 5, 9999)
+    expect((await services.plans.load((await services.plans.list())[0]!.id))!.links).toHaveLength(1)
   })
 })

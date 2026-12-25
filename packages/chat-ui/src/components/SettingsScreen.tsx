@@ -1,11 +1,18 @@
 import { Hint } from './Hint'
+import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
+import { keyLock } from '../shared-ui/key-lock'
 import { editedSecret, selectStored } from '../stored-secret'
-import { useReducer, useRef } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { useDraft } from '../shared-ui/drafts'
+import { createWebTools } from '../web-context'
 import {
   validateConfig,
   ConfigValidationError,
   CONFIG_KEYS,
   SETUP_GUIDES,
+  webSearchPatch,
+  checkWebSearch,
+  type WebSearchCheck,
   formatMemorySummary,
   PLAN_MODE_HELP,
   LAYER_SETTINGS,
@@ -17,8 +24,9 @@ import {
   type MemorySummary,
   type DoctorCheck,
 } from '@buildaharness/aielia'
-import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, positiveIntegerOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
+import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, LOCAL_SERVER_DEFAULT_URL, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
+import { useServerModels } from '../server-models'
 
 const LAYER_GROUPS: readonly [LayerGroup, string][] = [
   ['escalation', 'Checks, on by default'],
@@ -26,6 +34,10 @@ const LAYER_GROUPS: readonly [LayerGroup, string][] = [
   ['opt_in', 'Off by default'],
   ['floor', 'Safety floor'],
 ]
+
+type Unsaved = Record<string, { from: unknown; to: unknown }>
+const NONE_UNSAVED: Unsaved = {}
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 const BACKEND_LABEL = LLM_BACKEND_LABEL
 const MODEL_PLACEHOLDER = LLM_MODEL_PLACEHOLDER
@@ -66,6 +78,8 @@ interface Props {
   /** Download this conversation as a Markdown file. */
   onExport?: () => void
   canExport?: boolean
+  /** Sections of the screen's owner that apply at once (the tool servers), drawn with the others, above Save and Cancel. */
+  children?: React.ReactNode
 }
 
 function isPinned(overriddenKeys: ReadonlySet<keyof AssistantConfig>, key: keyof AssistantConfig): boolean {
@@ -95,6 +109,62 @@ function FieldRow({ label, pinnedBy, hint, children }: { label: string; pinnedBy
   )
 }
 
+
+/**
+ * A number box that keeps what is typed as typed. A box rewritten from the parsed number on every key loses "0." on the way to "0.05" and
+ * saves 5 instead. `onValid` says whether the box holds something that can be saved: empty (none), or a number above zero.
+ */
+function NumberField({ label, value, integer, disabled, placeholder, onChange, onValid }: {
+  label: string; value: number | undefined; integer?: boolean; disabled: boolean; placeholder: string; onChange: (value: number | undefined) => void; onValid: (ok: boolean) => void
+}): React.JSX.Element {
+  const [text, setText] = useState(value === undefined ? '' : String(value))
+  const read = (typed: string): { ok: boolean; value: number | undefined } => {
+    if (typed.trim() === '') return { ok: true, value: undefined }
+    const n = Number(typed.trim())
+    return Number.isFinite(n) && n > 0 && (!integer || Number.isInteger(n)) ? { ok: true, value: n } : { ok: false, value: undefined }
+  }
+  const last = useRef(value)
+  // Changed from outside (a saved setting arriving): show that.
+  useEffect(() => {
+    if (value === last.current) return
+    last.current = value
+    setText(value === undefined ? '' : String(value))
+  }, [value])
+  const bad = !read(text).ok
+  useEffect(() => { onValid(!bad); return () => onValid(true) }, [bad]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <input
+        type="text"
+        inputMode={integer ? 'numeric' : 'decimal'}
+        aria-label={label}
+        aria-invalid={bad || undefined}
+        value={text}
+        disabled={disabled}
+        placeholder={placeholder}
+        onChange={(e) => {
+          setText(e.target.value)
+          const next = read(e.target.value)
+          if (!next.ok) return
+          last.current = next.value
+          onChange(next.value)
+        }}
+      />
+      {bad && <span className="settings__warning" role="alert">{integer ? 'Enter a whole number above 0' : 'Enter a number above 0 (with a point for decimals)'}, or leave it empty for no limit.</span>}
+    </>
+  )
+}
+
+/** A refused save in words about the fields on this screen, not the names the settings are stored under. */
+function plainProblem(message: string): string {
+  const backend = /^llmBackend "([^"]+)" requires (apiKey|model)/.exec(message)
+  if (backend) {
+    const name = BACKEND_LABEL[backend[1] as AssistantConfig['llmBackend']] ?? backend[1]
+    return backend[2] === 'apiKey' ? `Enter an API key for ${name}, or choose another service under Provider.` : `Enter a model name for ${name}, under Provider.`
+  }
+  if (message.startsWith('enableWeb requires braveApiKey')) return 'Web search needs a Brave API key. Enter one under Web search, or switch web search off.'
+  return message
+}
 
 /** Usage as a small table (tokens + estimated cost per row); the model is the shared settings view's `usageTableView`. */
 function UsageTable({ lastTurn, session, backend }: { lastTurn?: TokenUsage; session: TokenUsage; backend: AssistantConfig['llmBackend'] }): React.JSX.Element {
@@ -157,9 +227,42 @@ export function SettingsScreen({
   onOpenGoals,
   onExport,
   canExport,
+  children,
 }: Props): React.JSX.Element {
-  const [{ form, error, saving, pickedWorkspace }, dispatch] = useReducer(settingsFormReducer<AssistantConfig>, config, initialSettingsForm<AssistantConfig>)
+  // Changes not saved yet survive the panel or screen being left. In memory only (some are keys). A setting changed elsewhere since wins.
+  const unsaved = useDraft<Unsaved>('chat:settings', NONE_UNSAVED, { memoryOnly: true })
+  const [{ form, error, saving, pickedWorkspace }, dispatch] = useReducer(settingsFormReducer<AssistantConfig>, config, (c) => initialSettingsForm<AssistantConfig>({
+    ...c,
+    ...Object.fromEntries(Object.entries(unsaved.value).filter(([k, e]) => same(c[k as keyof AssistantConfig], e.from)).map(([k, e]) => [k, e.to])),
+  }))
+  useEffect(() => {
+    const changed = Object.entries(form).filter(([k, v]) => !same(config[k as keyof AssistantConfig], v))
+    unsaved.set(changed.length === 0 ? NONE_UNSAVED : Object.fromEntries(changed.map(([k, v]) => [k, { from: config[k as keyof AssistantConfig], to: v }])))
+  }, [form, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cancel = (): void => { unsaved.clear(); onCancel() }
   const errorRef = useRef<HTMLDivElement>(null)
+  const [badNumbers, setBadNumbers] = useState<{ cost?: boolean; calls?: boolean }>({})
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const keyState = keyLock.state()
+  const localModels = useServerModels(form.llmBackend === 'local' ? form.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
+
+  const [webCheck, setWebCheck] = useState<WebSearchCheck | 'running' | null>(null)
+
+  /** One step: switching web search on also picks the route that works here. */
+  function toggleWeb(on: boolean): void {
+    setWebCheck(null)
+    if (!on) return set('enableWeb', false)
+    const patch = webSearchPatch(!isDesktop)
+    set('enableWeb', true)
+    if (!pinned('webBackend')) set('webBackend', patch.webBackend)
+  }
+
+  /** A real search with what is on the screen, before anything is saved. */
+  async function testWeb(): Promise<void> {
+    setWebCheck('running')
+    const tools = await createWebTools(form, isDesktop)
+    setWebCheck(await checkWebSearch(tools.search, { proxyUrl: !isDesktop && form.webBackend === 'proxy' ? form.proxyUrl : undefined }))
+  }
 
   function set<K extends keyof AssistantConfig>(key: K, value: AssistantConfig[K]): void {
     dispatch({ type: 'set', key, value })
@@ -193,7 +296,7 @@ export function SettingsScreen({
           validateConfig(patch, touchesWeb ? config : { ...config, enableWeb: false })
           return null
         } catch (err) {
-          return err instanceof ConfigValidationError ? err.message : 'Invalid settings.'
+          return err instanceof ConfigValidationError ? plainProblem(err.message) : 'Invalid settings.'
         }
       },
       fallbackMessage: 'Invalid settings.',
@@ -217,7 +320,7 @@ export function SettingsScreen({
   return (
     <div className="settings">
       <div className="settings__header">
-        <button type="button" className="settings__back" onClick={onCancel}>← Back</button>
+        <button type="button" className="settings__back" onClick={cancel}>← Back</button>
         <div className="settings__title">Settings</div>
       </div>
 
@@ -229,7 +332,11 @@ export function SettingsScreen({
               aria-label="LLM backend"
               value={form.llmBackend}
               disabled={disabled || pinned('llmBackend')}
-              onChange={(e) => set('llmBackend', e.target.value as AssistantConfig['llmBackend'])}
+              onChange={(e) => {
+                // A model name of your own server means nothing to a provider.
+                if (form.llmBackend === 'local' && !pinned('model')) set('model', undefined)
+                set('llmBackend', e.target.value as AssistantConfig['llmBackend'])
+              }}
             >
               <option value="proxy">{BACKEND_LABEL.proxy}</option>
               {/* claude-cli is never a pickable choice (browser or desktop) — it's selected only via ASSISTANT_LLM_BACKEND. Shown, pinned, so the select isn't blank when the env var set it. */}
@@ -238,8 +345,15 @@ export function SettingsScreen({
               <option value="openai">{BACKEND_LABEL.openai}</option>
               <option value="openrouter">{BACKEND_LABEL.openrouter}</option>
               <option value="deepseek">{BACKEND_LABEL.deepseek}</option>
+              <option value="local">{BACKEND_LABEL.local}</option>
             </select>
           </FieldRow>
+
+          {form.llmBackend === 'local' && (
+            <FieldRow hint="The address of an OpenAI-compatible server, such as Ollama or LM Studio, ending in /v1. No key is sent. Put the model's name below. In a browser the server must allow this page (for Ollama, set OLLAMA_ORIGINS)." label="Server address" pinnedBy={pinned('localUrl') ? ENV_VAR_FOR_CONFIG_KEY.localUrl : undefined}>
+              <input aria-label="Server address" value={form.localUrl ?? ''} placeholder={LOCAL_SERVER_DEFAULT_URL} disabled={disabled || pinned('localUrl')} onChange={(e) => set('localUrl', e.target.value || undefined)} />
+            </FieldRow>
+          )}
 
           {form.llmBackend === 'proxy' && (
             <>
@@ -267,6 +381,8 @@ export function SettingsScreen({
                 <p className="settings__info">
                   Stored in your OS keychain, not in the plaintext settings file.
                 </p>
+              ) : keyState !== 'off' ? (
+                <p className="settings__info">Stored encrypted in this browser, behind your passphrase.</p>
               ) : (
                 <p className="settings__warning">
                   Stored in plain text on this device, not an OS keychain — same trust boundary as the other secret
@@ -289,15 +405,19 @@ export function SettingsScreen({
               value={form.model ?? ''}
               disabled={disabled || pinned('model')}
               placeholder={MODEL_PLACEHOLDER[form.llmBackend]}
+              list={localModels.length > 0 ? 'settings-models' : undefined}
               onChange={(e) => set('model', e.target.value || undefined)}
             />
+            {localModels.length > 0 && <datalist id="settings-models">{localModels.map((m) => <option key={m} value={m} />)}</datalist>}
           </FieldRow>
+          {/* The desktop app keeps its keys in the OS keychain; only a browser has keys to lock. */}
+          {!isDesktop && <KeyLockSettings onChange={redraw} />}
         </section>
 
         <section className="settings__section">
           <h2>Web search</h2>
           <FieldRow hint="Lets Aielia search the web and read pages you point it to." label="Enable web search / fetch">
-            <input type="checkbox" checked={form.enableWeb} disabled={disabled} onChange={(e) => set('enableWeb', e.target.checked)} />
+            <input type="checkbox" checked={form.enableWeb} disabled={disabled} onChange={(e) => toggleWeb(e.target.checked)} />
           </FieldRow>
           {form.enableWeb && (
             <>
@@ -325,6 +445,11 @@ export function SettingsScreen({
                   search/fetch reliably in a plain browser tab.
                 </p>
               )}
+              {!isDesktop && form.webBackend === 'proxy' && form.llmBackend !== 'proxy' && (
+                <FieldRow hint="The server that runs searches and page reads for a browser tab." label="Search proxy address" pinnedBy={pinned('proxyUrl') ? ENV_VAR_FOR_CONFIG_KEY.proxyUrl : undefined}>
+                  <input aria-label="Search proxy address" value={form.proxyUrl} disabled={disabled || pinned('proxyUrl')} onChange={(e) => set('proxyUrl', e.target.value)} />
+                </FieldRow>
+              )}
               {!isDesktop && form.webBackend === 'proxy' && (
                 <p className="settings__hint">
                   Search and page fetches route through the proxy at {form.proxyUrl || '(no proxy URL set)'} —
@@ -344,6 +469,10 @@ export function SettingsScreen({
                 Need a Brave key? Step-by-step guide, with a monthly spending limit:{' '}
                 <a href={SETUP_GUIDES.braveSearch.url} target="_blank" rel="noopener noreferrer">{SETUP_GUIDES.braveSearch.label}</a>
               </p>
+              <button type="button" className="settings__test" disabled={disabled || webCheck === 'running'} onClick={() => void testWeb()}>
+                {webCheck === 'running' ? 'Testing…' : 'Test web search'}
+              </button>
+              {webCheck && webCheck !== 'running' && <p className={webCheck.ok ? 'settings__info' : 'settings__warning'} role="status">{webCheck.message}</p>}
             </>
           )}
         </section>
@@ -418,27 +547,24 @@ export function SettingsScreen({
         <section className="settings__section">
           <h2>Limits</h2>
           <FieldRow hint="Stops taking new messages once this session's estimated cost reaches the limit." label="Session cost limit (USD)">
-            <input
-              type="number"
-              min={0}
-              step={0.5}
-              aria-label="Session cost limit (USD)"
-              value={form.sessionCostLimitUsd ?? ''}
+            <NumberField
+              label="Session cost limit (USD)"
+              value={form.sessionCostLimitUsd}
               disabled={disabled || pinned('sessionCostLimitUsd')}
               placeholder="no limit"
-              onChange={(e) => set('sessionCostLimitUsd', positiveNumberOrUndefined(e.target.value))}
+              onChange={(v) => set('sessionCostLimitUsd', v)}
+              onValid={(ok) => setBadNumbers((was) => ({ ...was, cost: !ok }))}
             />
           </FieldRow>
           <FieldRow hint="Stops taking new messages after this many model calls in one session." label="Session call limit">
-            <input
-              type="number"
-              min={1}
-              step={1}
-              aria-label="Session call limit"
-              value={form.sessionCallLimit ?? ''}
+            <NumberField
+              label="Session call limit"
+              integer
+              value={form.sessionCallLimit}
               disabled={disabled || pinned('sessionCallLimit')}
               placeholder="no limit"
-              onChange={(e) => set('sessionCallLimit', positiveIntegerOrUndefined(e.target.value))}
+              onChange={(v) => set('sessionCallLimit', v)}
+              onValid={(ok) => setBadNumbers((was) => ({ ...was, calls: !ok }))}
             />
           </FieldRow>
           <p className="settings__info">With a limit set, Aielia stops taking new messages once this session reaches it. Empty means no limit.</p>
@@ -578,15 +704,20 @@ export function SettingsScreen({
           </section>
         )}
 
+        {children}
+
         {error && <div className="settings__error" role="alert" ref={errorRef}>{error}</div>}
         {busy && <p className="settings__info">Aielia is still replying. Changes are saved as soon as the reply finishes.</p>}
       </div>
 
       <div className="settings__footer">
-        <button type="button" className="settings__save" onClick={() => void handleSave()} disabled={disabled}>
+        {(badNumbers.cost || badNumbers.calls) && <span className="settings__warning">To save, correct the {[badNumbers.cost && 'session cost limit', badNumbers.calls && 'session call limit'].filter(Boolean).join(' and the ')}.</span>}
+        <button type="button" className="settings__save" onClick={() => void handleSave()} disabled={disabled || Boolean(badNumbers.cost || badNumbers.calls)}>
           {saveButtonLabel({ saving, busy })}
         </button>
-        <button type="button" className="settings__cancel" onClick={onCancel}>Cancel</button>
+        <button type="button" className="settings__cancel" onClick={cancel}>Cancel</button>
+        {/* what is shown may be kept from an earlier visit: it is not in force until Save */}
+        {unsaved.held && <span className="settings__unsaved" role="status">Not saved yet</span>}
       </div>
     </div>
   )

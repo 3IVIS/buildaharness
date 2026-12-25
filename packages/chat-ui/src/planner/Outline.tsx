@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { workplanView, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
+import { noteUnsaved, SAVES_ON_LEAVE } from './leave-save'
+import { useLeaveField } from '../shared-ui/drafts'
+import { StaleDraft } from '../shared-ui/StaleDraft'
+import { applyWorkplanOperations, planChain, planRefusalText, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
+import { Hint } from '../components/Hint'
+import { IconButton } from '../shared-ui/icons'
+import { LinkFields, type Edit } from './Details'
 import { RowMenu } from './RowMenu'
+import { inBar } from './bar-slot'
+import { StatusIcon } from './StatusIcon'
 import { useUndoKeys } from './useUndoKeys'
 
 export const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
+
+function StatusMark({ status, title }: { status: WorkplanStatus; title: string }): React.JSX.Element {
+  return <span className="outline__dot" title={title}><StatusIcon status={status} /><span className="outline__sr">{title}</span></span>
+}
 
 export interface OutlineProps {
   plan: Workplan
@@ -21,6 +33,14 @@ export interface OutlineProps {
   onSelect?: (id: string) => void
   /** A task to open the way to and put the focus on; a new object asks again. */
   reveal?: { id: string }
+  /** Only these rows show (the filter's matches and what is above them), with every branch open. */
+  only?: ReadonlySet<string>
+  /** Clears the filter, so that a task just added is not hidden by it. */
+  onShowAll?: () => void
+  /** A saved version being compared with. */
+  compare?: PlanComparison
+  /** Where the Plan screen's toolbar takes this view's controls. */
+  barSlot?: HTMLElement | null
 }
 
 export const localDay = (): string => {
@@ -29,15 +49,24 @@ export const localDay = (): string => {
 }
 /** A day in words; the year only when it is not the current one. */
 export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: day.slice(0, 4) === localDay().slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' })
+/** A run of days in words, with the year said once when both ends share it. */
+export const dayRange = (from: string, to: string): string =>
+  `${from.slice(0, 4) === to.slice(0, 4) ? new Date(`${from}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : shortDay(from)} – ${shortDay(to)}`
 const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set(tasks.map((t) => t.id)), (n) => `t${n}`)
+
+const HELP = 'Enter adds a task. Tab and Shift-Tab change the level (Escape first to Tab away). Alt with the up or down arrow moves a task. Ctrl or ⌘ with a period opens or closes it, with Z undoes.'
+
+const inMenu = (target: EventTarget): boolean => (target as Element).closest('.outline__menu') !== null
 
 type Change = (plan: Workplan) => WorkplanOperation[] | undefined
 
 /** The plan as an outline: titles edited in place, the structure changed by keys, a row menu or dragging. No model is called. */
-export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal }: OutlineProps): React.JSX.Element {
+export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal, only, onShowAll, compare, barSlot }: OutlineProps): React.JSX.Element {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | undefined>()
   const [said, setSaid] = useState('')
+  // Whose actions menu was last opened: what it offers is worked out for that row alone.
+  const [menuFor, setMenuFor] = useState<string | undefined>()
   const [drop, setDrop] = useState<{ id: string; zone: DropZone } | undefined>()
   const latest = useRef(plan)
   latest.current = plan
@@ -47,6 +76,9 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   const list = useRef<HTMLUListElement>(null)
   const wanted = useRef<string | undefined>()
   const dragged = useRef<string | undefined>()
+
+  // A refusal is about the plan as it was; a later change, from anywhere, ends it.
+  useEffect(() => setError(undefined), [plan.revision])
 
   const closedKey = `collapsed:${plan.id}`
   useEffect(() => {
@@ -84,7 +116,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   useEffect(() => {
     const id = wanted.current
     if (id === undefined) return
-    const box = Array.from(list.current?.querySelectorAll<HTMLInputElement>('[data-title]') ?? []).find((el) => el.dataset.title === id)
+    const box = Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === id)
     if (box) {
       wanted.current = undefined
       box.focus()
@@ -92,22 +124,27 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   }, [plan, closed])
 
   /** Changes run one after another, each worked out from the plan the one before it left. */
-  function run(task: () => Promise<void>): void {
-    queue.current = queue.current.then(async () => {
+  function run(task: () => Promise<void>): Promise<void> {
+    return (queue.current = queue.current.then(async () => {
       setError(undefined)
       await task()
-    }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+    }).catch((e) => setError(e instanceof Error ? e.message : String(e))))
   }
   function keep(next: Workplan): void {
     latest.current = next
     onPlan(next)
   }
-  function change(label: string, make: Change, after?: () => void): void {
-    run(async () => {
+  /** `field`: a change to a task's own fields, whose `make` only builds the change and so may be asked twice. */
+  function change(label: string, make: Change, after?: () => void, field = false): Promise<void> {
+    // noted now, before it waits its turn: a reload would drop it (see leave-save.ts)
+    const now = field ? make(latest.current) : undefined
+    const stored = now ? noteUnsaved(latest.current.id, label, now) : undefined
+    return run(async () => {
       const ops = make(latest.current)
       if (!ops) return
       const done = await plans.apply(latest.current.id, ops, { by: 'person', label })
-      if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
+      stored?.()
+      if (!done.ok) throw new Error(planRefusalText(latest.current, done.reasons))
       after?.()
       keep(done.plan)
     })
@@ -122,6 +159,10 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   }
 
   function add(place: (p: Workplan) => TreePlace): void {
+    if (only) {
+      onShowAll?.()
+      setSaid('The filter was cleared, so the new task shows.')
+    }
     change('add task', (p) => {
       const id = newId(p.tasks)
       const at = place(p)
@@ -168,7 +209,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   function focusBeside(id: string, by: -1 | 1): void {
     const rows = outlineRows(latest.current.tasks, closedNow.current)
     const next = rows[rows.findIndex((r) => r.item.id === id) + by]
-    if (next) Array.from(list.current?.querySelectorAll<HTMLInputElement>('[data-title]') ?? []).find((el) => el.dataset.title === next.item.id)?.focus()
+    if (next) Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === next.item.id)?.focus()
   }
 
   /** Whether the command did something here; if not the key keeps its usual meaning. */
@@ -199,8 +240,14 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
 
   useUndoKeys(step)
 
+  const edit: Edit = (label, ops) => {
+    change(label, () => ops)
+    return Promise.resolve(true)
+  }
+
   const view = workplanView(plan, today)
-  const rows = outlineRows(plan.tasks, closed)
+  const rows = only ? outlineRows(plan.tasks, new Set()).filter((r) => only.has(r.item.id)) : outlineRows(plan.tasks, closed)
+  const chain = planChain(view)
 
   function zoneAt(e: React.DragEvent<HTMLLIElement>): DropZone {
     const box = e.currentTarget.getBoundingClientRect()
@@ -212,18 +259,22 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
 
   return (
     <div className="outline">
-      <div className="outline__bar" role="toolbar" aria-label="Outline">
-        <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
-        <button type="button" className="write__link" onClick={() => step('undo')}>Undo</button>
-        <button type="button" className="write__link" onClick={() => step('redo')}>Redo</button>
-      </div>
+      {inBar(barSlot, (
+        <div className="outline__bar" role="toolbar" aria-label="Outline">
+          <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
+          <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
+          <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
+          <Hint text={HELP} />
+        </div>
+      ))}
       {error && <p role="alert">{error}</p>}
       <p className="outline__said write__muted" role="status">{said}</p>
-      {rows.length === 0 ? <p className="write__muted">No tasks yet.</p> : (
+      {rows.length === 0 ? <p className="write__muted">{only ? 'No task matches.' : 'No tasks yet.'}</p> : (
         <>
-          <p className="write__muted outline__help" id="outline-help">Enter adds a task. Tab and Shift-Tab change the level (Escape first to Tab away). Alt with the up or down arrow moves a task. Ctrl or ⌘ with a period opens or closes it, with Z undoes.</p>
+          <p id="outline-help" hidden>{HELP}</p>
           <ul className="outline__rows" ref={list} aria-label="Tasks" aria-describedby="outline-help">
             {rows.map(({ item: task, depth, hasChildren, closed: shut }) => {
+              const was = compare?.tasks[task.id]
               const number = view.numbers[task.id]
               const name = `${number} ${task.title.trim() || 'Untitled task'}`
               const computed = view.schedule.ok ? view.schedule.tasks[task.id] : undefined
@@ -232,12 +283,14 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
               return (
                 <li
                   key={task.id}
-                  className={`outline__row outline__row--${status}${selected === task.id ? ' outline__row--selected' : ''}${marked?.has(task.id) ? ' outline__row--changed' : ''}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
-                  style={{ marginLeft: `${depth * 24}px` }}
+                  className={`outline__row outline__row--${status}${chain.has(task.id) ? ' outline__row--chain' : ''}${selected === task.id ? ' outline__row--selected' : ''}${marked?.has(task.id) ? ' outline__row--changed' : ''}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
+                  style={{ marginLeft: `${depth * 20}px` }}
+                  title={chain.has(task.id) ? 'Sets the end date: a slip here moves the end' : undefined}
                   aria-level={depth + 1}
                   aria-current={selected === task.id ? 'true' : undefined}
-                  onFocus={() => onSelect?.(task.id)}
-                  onClick={() => onSelect?.(task.id)}
+                  // Not from the row's chip and menus: choosing the task opens its panel, which would move the row from under the pointer and lose the press.
+                  onFocus={(e) => { if (!inMenu(e.target)) onSelect?.(task.id) }}
+                  onClick={(e) => { if (!inMenu(e.target)) onSelect?.(task.id) }}
                   onDragOver={(e) => {
                     const zone = zoneAt(e)
                     if (!placeAt(task.id, zone)) return setDrop(undefined)
@@ -261,7 +314,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     title="Drag to move"
                     onDragStart={(e) => {
                       dragged.current = task.id
-                      e.dataTransfer?.setData('text/plain', task.id)
+                      // Its own type, not text: a field the row is let go over would otherwise take the id as typing.
+                      e.dataTransfer?.setData('application/x-aielia-task', task.id)
                     }}
                     onDragEnd={() => {
                       dragged.current = undefined
@@ -273,29 +327,41 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     : <span className="outline__twist" />}
                   <span className="outline__number">{number}</span>
                   <Field
+                    key={`title:${task.id}`}
+                    id={`plan:${plan.id}:outline:${task.id}:title`}
+                    wraps
                     className="outline__title"
                     data-title={task.id}
                     label={`Title of task ${number}`}
                     value={task.title}
                     placeholder="Untitled task"
-                    onSave={(title) => change('rename task', (p) => (p.tasks.some((t) => t.id === task.id) ? [{ op: 'update_task', id: task.id, title }] : undefined))}
+                    onSave={(title) => change('rename task', (p) => (p.tasks.some((t) => t.id === task.id) ? [{ op: 'update_task', id: task.id, title }] : undefined), undefined, true)}
                     onCommand={(press, field) => {
                       const cmd = outlineCommand(press, field)
                       return cmd ? { run: () => command(cmd, task.id), saveFirst: cmd !== 'undo' && cmd !== 'redo' } : undefined
                     }}
                     onRelease={() => setSaid('Tab now leaves the field.')}
                   />
-                  {before.map((l) => <span key={l.id} className="outline__chip" title={`Depends on ${plan.tasks.find((t) => t.id === l.from.id)?.title ?? ''}`}>← {view.numbers[l.from.id]}</span>)}
-                  {hasChildren ? (
-                    <>
-                      <span className="outline__meta">{computed ? `${computed.duration}d` : ''}</span>
-                      <span className="outline__meta">{STATUS_WORDS[status]}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="outline__meta">
+                  <span className="outline__after">
+                    {before.length > 0 && (
+                      <RowMenu keepOpen lazy className="outline__links" label={`What ${name} depends on`} summary={<span className="outline__chip" title={`Depends on ${before.map((l) => plan.tasks.find((t) => t.id === l.from.id)?.title ?? '').join(', ')}`}>after {before.map((l) => view.numbers[l.from.id]).join(', ')}</span>}>
+                        <ul>
+                          {before.map((l) => (
+                            <li key={l.id}>
+                              <LinkFields planId={plan.id} link={l} other={`${view.numbers[l.from.id]} ${plan.tasks.find((t) => t.id === l.from.id)?.title.trim() || 'Untitled task'}`} edit={edit} onRemove={() => Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === task.id)?.focus()} />
+                            </li>
+                          ))}
+                        </ul>
+                      </RowMenu>
+                    )}
+                  </span>
+                  <span className="outline__meta outline__duration">
+                    {hasChildren ? (computed ? `${computed.duration}d` : '') : (
+                      <>
                         {task.durationGuess && <span title="A guess by the model">~</span>}
                         <Field
+                          key={`days:${task.id}`}
+                          id={`plan:${plan.id}:outline:${task.id}:days`}
                           className="outline__days"
                           label={`Working days for ${name}`}
                           value={task.duration === undefined ? '' : String(task.duration)}
@@ -303,29 +369,35 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                           inputMode="numeric"
                           onSave={(text) => {
                             const duration = text.trim() === '' ? null : Number(text)
-                            change('set duration', () => [{ op: 'update_task', id: task.id, duration }])
+                            return change('set duration', () => [{ op: 'update_task', id: task.id, duration }], undefined, true)
                           }}
                         />d
-                      </span>
-                      <select aria-label={`Status of ${name}`} className="outline__status" value={task.status} onChange={(e) => {
-                        const next = e.target.value as WorkplanStatus
-                        change('set status', () => [{ op: 'update_task', id: task.id, status: next }])
-                      }}>
-                        {Object.entries(STATUS_WORDS).map(([value, word]) => <option key={value} value={value}>{word}</option>)}
-                      </select>
-                    </>
-                  )}
-                  <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? `${shortDay(computed.start)} – ${shortDay(computed.finish)}` : `day ${computed.startDay}–${computed.finishDay}`}</span>
-                  {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed">overdue {computed.overdueBy}d</span>}
-                  {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{computed.lateBy}d late</span>}
-                  {computed?.critical && !computed.finished && <span className="outline__mark" title="Any slip moves the end of the plan">critical</span>}
-                  <RowMenu label={`Actions for ${name}`}>
+                      </>
+                    )}
+                  </span>
+                  <span className="outline__state">
+                    {hasChildren ? <StatusMark status={status} title={`${STATUS_WORDS[status]}, from its subtasks`} /> : (
+                      <RowMenu className="outline__status" label={`Status of ${name}: ${STATUS_WORDS[task.status]}`} summary={<StatusMark status={task.status} title={STATUS_WORDS[task.status]} />}>
+                        {(Object.keys(STATUS_WORDS) as WorkplanStatus[]).map((value) => (
+                          <button key={value} type="button" aria-pressed={value === task.status} onClick={() => change('set status', () => [{ op: 'update_task', id: task.id, status: value }], undefined, true)}><StatusIcon status={value} /> {STATUS_WORDS[value]}</button>
+                        ))}
+                      </RowMenu>
+                    )}
+                  </span>
+                  <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? dayRange(computed.start, computed.finish) : `day ${computed.startDay}–${computed.finishDay}`}</span>
+                  <span className="outline__marks">
+                    {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed"><span className="outline__word">overdue </span>{computed.overdueBy}d</span>}
+                    {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{computed.lateBy}d late</span>}
+                    {was !== undefined && was.slipped !== 0 && <span className={`outline__mark${was.slipped > 0 ? ' outline__mark--late' : ''}`} title="Against the compared version">{was.slipped > 0 ? '+' : '−'}{Math.abs(was.slipped)}d</span>}
+                    {chain.has(task.id) && <span className="outline__sr">sets the end date</span>}
+                  </span>
+                  <RowMenu label={`Actions for ${name}`} onOpen={() => setMenuFor(task.id)}>
                     <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
                     <button type="button" onClick={() => addInside(task.id)}>Add subtask</button>
-                    <button type="button" onClick={() => moveStep(task.id, -1)}>Move up</button>
-                    <button type="button" onClick={() => moveStep(task.id, 1)}>Move down</button>
-                    <button type="button" onClick={() => indent(task.id)}>Indent</button>
-                    <button type="button" onClick={() => outdent(task.id)}>Outdent</button>
+                    <button type="button" disabled={!outlineStep(plan.tasks, task.id, -1)} onClick={() => moveStep(task.id, -1)}>Move up</button>
+                    <button type="button" disabled={!outlineStep(plan.tasks, task.id, 1)} onClick={() => moveStep(task.id, 1)}>Move down</button>
+                    <button type="button" disabled={menuFor === task.id ? !canIndent(plan, task.id) : !indentTreeItem(plan.tasks, task.id).ok} onClick={() => indent(task.id)}>Indent</button>
+                    <button type="button" disabled={!outdentTreeItem(plan.tasks, task.id).ok} onClick={() => outdent(task.id)}>Outdent</button>
                     <button type="button" onClick={() => remove(task.id)}>{hasChildren ? 'Delete with subtasks' : 'Delete'}</button>
                   </RowMenu>
                 </li>
@@ -338,57 +410,63 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   )
 }
 
-type Press = React.KeyboardEvent<HTMLInputElement>
+/** Whether indenting would be accepted: a task cannot go under one it depends on, or one that depends on it. */
+function canIndent(plan: Workplan, id: string): boolean {
+  const result = indentTreeItem(plan.tasks, id)
+  const moved = result.ok ? result.items.find((t) => t.id === id) : undefined
+  return moved !== undefined && applyWorkplanOperations(plan, [{ op: 'move_task', id, parentId: moved.parentId, index: moved.order }], { by: 'person' }).ok
+}
+
+type Press = React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
 
 interface FieldProps {
+  /** Names the plan, the task and the field: what is typed is kept under it. */
+  id: string
   value: string
   label: string
   placeholder: string
   className: string
   inputMode?: 'numeric'
+  /** A long text goes onto more lines instead of being cut; it still holds no line breaks. */
+  wraps?: boolean
   'data-title'?: string
-  onSave: (text: string) => void
+  /** Returns the save's promise. */
+  onSave: (text: string) => unknown
   onCommand?: (press: Press, field: { text: string; edited: boolean }) => { run: () => boolean; saveFirst: boolean } | undefined
   onRelease?: () => void
 }
 
 /** A borderless field edited in place, saved on leaving it, on Enter and before a command. Escape puts the saved value back. */
-function Field({ value, label, onSave, onCommand, onRelease, inputMode, ...rest }: FieldProps): React.JSX.Element {
-  const [text, setText] = useState(value)
-  const sent = useRef(value)
+function Field({ id, value, label, onSave, onCommand, onRelease, inputMode, wraps, ...rest }: FieldProps): React.JSX.Element {
+  const field = useLeaveField(id, value, onSave, { normalize: (typed) => (inputMode === 'numeric' && !/^\s*\d{0,5}\s*$/.test(typed) ? undefined : typed) })
+  const { text, commit: save } = field
   /** After Escape the next Tab moves the focus as usual, so the outline is not a trap for the keyboard. */
   const released = useRef(false)
-  useEffect(() => {
-    setText(value)
-    sent.current = value
-  }, [value])
 
-  function save(): void {
-    if (text === sent.current) return
-    if (inputMode === 'numeric' && !/^\s*\d{0,5}\s*$/.test(text)) return setText(sent.current)
-    sent.current = text
-    onSave(text)
-  }
-
-  return (
-    <input
+  const Box = wraps ? 'textarea' : 'input'
+  const box = (
+    <Box
       {...rest}
+      {...{ [SAVES_ON_LEAVE]: true }}
+      {...(wraps && { rows: 1 })}
       aria-label={label}
       inputMode={inputMode}
       value={text}
-      onChange={(e) => {
+      onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         released.current = false
-        setText(e.target.value)
+        field.set(e.target.value.replace(/[\r\n]+/g, ' '))
       }}
       onBlur={() => {
         released.current = false
         save()
       }}
-      onKeyDown={(e) => {
+      onKeyDown={(e: Press) => {
         if (e.nativeEvent.isComposing) return
+        // A wrapping box would take Enter as a new line.
+        if (wraps && e.key === 'Enter') e.preventDefault()
         if (e.key === 'Escape') {
           e.preventDefault()
-          setText(sent.current)
+          field.revert()
           released.current = true
           onRelease?.()
           return
@@ -405,4 +483,7 @@ function Field({ value, label, onSave, onCommand, onRelease, inputMode, ...rest 
       }}
     />
   )
+  // The hidden copy of the text behind the box gives it its height (plan.css).
+  const shown = wraps ? <span className="outline__name" data-text={text || rest.placeholder}>{box}</span> : box
+  return field.stale ? <>{shown}<StaleDraft saved={value} focused typed={text} onKeepMine={field.keepMine} onUseSaved={field.revert} /></> : shown
 }

@@ -33,7 +33,8 @@ describe.each(Object.keys(stores) as (keyof typeof stores)[])('routine store (%s
     const store = await stores[name]()
     await store.update('r1', () => reminder())
     const [added] = (await store.importItems(await store.exportItems())).added
-    expect(added).toMatchObject({ on: false, name: 'Morning note' })
+    // a name of its own, so the two can be told apart
+    expect(added).toMatchObject({ on: false, name: 'Morning note 2' })
     expect(added!.id).not.toBe('r1')
     expect(added!.allowance).toBeUndefined()
   })

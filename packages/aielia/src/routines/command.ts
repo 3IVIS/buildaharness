@@ -1,8 +1,10 @@
 // `aielia routines` and `/routines`: the argument handling and what is said, for any surface that types commands. Turning
 // on and approving are the person's own typed commands. The runner and store come in as ports. No node:* and no DOM imports.
+import { usdText } from './overview.js'
 import { mailStepPreview } from '@buildaharness/runtime/mail'
 import { approvalCode, recurrenceWords } from '@buildaharness/runtime'
 import { routineProblems } from './checks.js'
+import { runHeadline } from './history.js'
 import type { Routine, RoutineRun } from './model.js'
 import type { RoutineRunner } from './runner.js'
 import type { RoutineStore } from './store.js'
@@ -11,11 +13,13 @@ export const ROUTINES_USAGE = [
   'routines list                  all routines',
   'routines show <routine>        steps, schedule, limits and what is missing',
   'routines run <routine>         run it now',
-  'routines test <routine>        run it now without sending anything',
+  'routines test <routine>        run it now without sending, as if a watched page had changed',
+  'routines test --as-is <routine>  the same, comparing with the page as it is',
   'routines approve [<run> [code]]  what waits for you; with the code, send it',
   'routines discard <run>         drop a waiting run',
   'routines on|off <routine>      switch its schedule on or off',
   'routines pause | resume        stop or carry on all routines',
+  'routines email-me [on|off]     email yourself when a scheduled run waits for you (off at first)',
   'routines history [<routine>]   past runs',
   'routines export <file> [<routine>]',
   'routines import <file>         imported routines arrive switched off',
@@ -24,9 +28,11 @@ export const ROUTINES_USAGE = [
 
 export type RoutinesCommand =
   | { kind: 'list' | 'pause' | 'resume' | 'daemon' | 'help' }
-  | { kind: 'show' | 'run' | 'test' | 'on' | 'off'; routine: string }
+  | { kind: 'show' | 'run' | 'on' | 'off'; routine: string }
+  | { kind: 'test'; routine: string; asIs?: true }
   | { kind: 'approve'; run?: string; code?: string }
   | { kind: 'discard'; run: string }
+  | { kind: 'email-me'; on?: boolean }
   | { kind: 'history'; routine?: string }
   | { kind: 'export'; file: string; routine?: string }
   | { kind: 'import'; file: string }
@@ -40,10 +46,17 @@ export function parseRoutinesCommand(words: readonly string[]): RoutinesCommand 
   switch (verb) {
     case 'list': case 'pause': case 'resume': case 'daemon': case 'help':
       return rest.length ? wrong : { kind: verb }
-    case 'show': case 'run': case 'test': case 'on': case 'off':
+    case 'show': case 'run': case 'on': case 'off':
       return all ? { kind: verb, routine: all } : wrong
+    case 'test': {
+      const name = rest.filter((w) => w !== '--as-is').join(' ')
+      return name ? { kind: verb, routine: name, ...(name !== all && { asIs: true }) } : wrong
+    }
     case 'approve':
       return rest.length > 2 ? wrong : { kind: 'approve', ...(rest[0] && { run: rest[0] }), ...(rest[1] && { code: rest[1] }) }
+    case 'email-me':
+      if (!rest.length) return { kind: verb }
+      return rest.length === 1 && (rest[0] === 'on' || rest[0] === 'off') ? { kind: verb, on: rest[0] === 'on' } : wrong
     case 'discard':
       return rest.length === 1 ? { kind: 'discard', run: rest[0]! } : wrong
     case 'history':
@@ -68,13 +81,14 @@ export interface RoutinesCommandPorts {
 
 export interface RoutinesReply { ok: boolean; text: string }
 
+const NO_EMAIL_ME = 'An email to you is not possible here: sending email with your own sender address has to be set up first (see /config).'
 const yes = (text: string): RoutinesReply => ({ ok: true, text })
 const no = (text: string): RoutinesReply => ({ ok: false, text })
 const when = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
 
 /** One line for a run, with what to type when it waits. */
 export function routineRunLine(run: RoutineRun, name: string): string {
-  const cost = run.costUsd ? `, $${run.costUsd.toFixed(2)}` : ''
+  const cost = run.costUsd ? `, ${usdText(run.costUsd)}` : ''
   const why = run.reason ? `: ${run.reason}` : ''
   const sent = run.maybeSent ? ' (it may have been sent; check before doing anything)' : ''
   const next = run.state === 'waiting_for_approval' ? ` (see: routines approve ${run.id})` : ''
@@ -169,6 +183,12 @@ export async function runRoutinesCommand(command: RoutinesCommand, ports: Routin
       await runner.pauseAll(command.kind === 'pause')
       return yes(command.kind === 'pause' ? 'All routines are paused.' : 'Routines carry on. Times passed while paused are not caught up.')
     case 'approve': return approve(command, ports)
+    case 'email-me': {
+      if (command.on !== undefined && !(await runner.setEmailMe(command.on))) return no(NO_EMAIL_ME)
+      const { address, on } = await runner.emailMe()
+      if (on) return yes(`On. When a scheduled run waits for you, a short note goes to ${address}. It holds no routine, page or mail text.`)
+      return yes(address ? `Off. "routines email-me on" sends a note to ${address} when a scheduled run waits for you.` : `Off. ${NO_EMAIL_ME}`)
+    }
     case 'discard': {
       const found = await findRun(store, command.run)
       if (typeof found === 'string') return no(found)
@@ -182,7 +202,7 @@ export async function runRoutinesCommand(command: RoutinesCommand, ports: Routin
         if (typeof routine === 'string') return no(routine)
         runs = runs.filter((r) => r.routine.id === routine.id)
       }
-      return yes(runs.length ? runs.slice(0, 20).map(({ run, routine }) => routineRunLine(run, routine.name)).join('\n') : 'No runs yet.')
+      return yes(runs.length ? runs.slice(0, 20).map(({ run, routine }) => `${when(run.startedAt)}  ${routine.name}  ${runHeadline(routine, run)}${run.maybeSent ? ' (it may have been sent; check before doing anything)' : ''}  [${run.id}]`).join('\n') : 'No runs yet.')
     }
     case 'export': {
       const routine = command.routine === undefined ? undefined : await findRoutine(store, command.routine)
@@ -210,7 +230,7 @@ export async function runRoutinesCommand(command: RoutinesCommand, ports: Routin
         await runner.setOn(routine.id, true)
         return yes(`"${routine.name}" is on (${recurrenceWords(routine.schedule.rule)}). Schedules run while "aielia routines daemon" or the desktop app is running.`)
       }
-      const answer = await runner.runNow(routine.id, command.kind === 'test' ? 'test' : 'person')
+      const answer = await runner.runNow(routine.id, command.kind === 'test' ? 'test' : 'person', { ...(command.kind === 'test' && command.asIs && { pretendChanged: false }) })
       if (!answer.ok) return no(answer.reason)
       return { ok: answer.run.state !== 'failed', text: routineRunLine(answer.run, routine.name) }
     }

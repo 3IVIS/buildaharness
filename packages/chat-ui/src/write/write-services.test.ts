@@ -41,6 +41,17 @@ describe('a host where Write keeps the GitHub token itself', () => {
     await again.setGithubToken?.(undefined)
     expect(again.githubToken).toBeUndefined()
   })
+  it('takes the token with it on "delete all my data", also where the host keeps it outside the store', async () => {
+    const store = createMemoryArticleStore()
+    const settings: unknown[] = []
+    // The desktop app keeps it in the OS keychain, which clearing the store does not reach: only setting it empty does.
+    const host = { ...store, setSetting: async (key: string, value: unknown) => { if (key === 'writer:github-token') settings.push(value); return store.setSetting(key, value) } }
+    const services = await createWriteServicesFor(config, { store: host, llm, keepGithubToken: true })
+    await services.setGithubToken?.('ghp_new')
+    await services.deleteAllData()
+    expect(settings.at(-1)).toBe('')
+    expect(services.githubToken).toBeUndefined()
+  })
   it('offers no way to set it where the host brings its own', async () => {
     const services = await createWriteServicesFor(config, { store: createMemoryArticleStore(), llm, githubToken: 'ghp_host' })
     expect(services.githubToken).toBe('ghp_host')

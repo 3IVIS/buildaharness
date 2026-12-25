@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createRoutine } from './model.js'
 import type { Routine } from './model.js'
 import { applyRoutineOperations } from './operations.js'
-import { routineStepCards, stepOutputText, stepsUsing } from './step-cards.js'
+import { routineStepCards, stepChanges, stepOutputText, stepsUsing } from './step-cards.js'
 
 function watch(): Routine {
   const made = applyRoutineOperations(createRoutine({ id: 'r', name: 'Price watch' }), [
@@ -38,5 +38,13 @@ describe('routineStepCards', () => {
     const routine = watch()
     const allowed = { ...routine, allowance: { recipients: ['sam@example.com'], revision: routine.revision } }
     expect(routineStepCards(allowed)[3]!.asksFirst).toBe(false)
+  })
+})
+
+describe('stored changes', () => {
+  it('are read from a clipped record too', () => {
+    const clipped = `${JSON.stringify({ yes: true, first: false, diff: '- 49 EUR "old"\n+ 42 EUR\n…', before: 'x'.repeat(50) }).slice(0, 90)}…`
+    expect(stepChanges(clipped)).toEqual([{ type: 'del', text: '49 EUR "old"' }, { type: 'add', text: '42 EUR' }])
+    expect(stepChanges('{"yes":false,"first":false,"text":"a"}')).toBeUndefined()
   })
 })

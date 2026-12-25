@@ -7,7 +7,7 @@ import {
   PersonalAssistant,
   WEB_FEATURES,
   buildAssistantOptions,
-  modelFailureHint,
+  modelFailureHint, saysWhereToFix,
   recordWriterMessage,
   readWriterIntent,
   type WriterIntent,
@@ -47,7 +47,10 @@ export interface WriteServices {
   store: ArticleStore
   port: WriterChatPort
   /** One chat turn about the article currently open. `model` is the model that answered. */
-  chat(message: string, activeArticleId: string | undefined, live?: { onToken?: (token: string) => void; signal?: AbortSignal }): Promise<{ reply: string; model: string; stopped?: boolean }>
+  chat(message: string, activeArticleId: string | undefined, live?: { onToken?: (token: string) => void; signal?: AbortSignal }): Promise<{ reply: string; model: string; stopped?: boolean; failed?: boolean }>
+  /** The last model call that failed since this was cleared, if one did. */
+  modelError?(): string | undefined
+  clearModelError?(): void
   /**
    * Only the recording half of a chat turn, for a message that asks for an edit, a draft or suggestions: what the writer says (comments, decisions,
    * corrections) is kept in the article's record as in any turn, but no reply is written. One model call instead of the whole turn.
@@ -81,7 +84,7 @@ export interface WriteServices {
   /** Saves the GitHub token. Present only where Write keeps the token itself (a host with no connection screen of its own for it). */
   setGithubToken?: (token: string | undefined) => Promise<void>
   /** Saves a file the writer asked for (an export). Absent where a download link does the job (a browser tab). */
-  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void | boolean>
   /** How Write has been used here: one small record per background job, kept only in this browser or app. */
   activity: ActivityLog
   /** Dollars and calls so far for each kind of call, biggest first. */
@@ -112,7 +115,7 @@ export async function assembleWriteServices(parts: {
   keepGithubToken?: boolean
   hostName?: 'browser' | 'app'
   githubFetch?: typeof fetch
-  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void | boolean>
 }): Promise<WriteServices> {
   const { store } = parts
   const backend = parts.backend ?? 'anthropic'
@@ -140,7 +143,7 @@ export async function assembleWriteServices(parts: {
     store,
     port,
     chat: (message, activeArticleId, live) => writeChatTurn({
-      setActive: (id) => port.setActive(id), chatModel: models.chat, clearModelError: conn.clearModelError, modelError: conn.modelError, hint: modelFailureHint(backend),
+      setActive: (id) => port.setActive(id), chatModel: models.chat, clearModelError: conn.clearModelError, modelError: conn.modelError, hint: modelFailureHint(backend), advised: saysWhereToFix,
       turn: (m, o) => built.turn(m, { sessionId: SESSION_ID, ...o }),
     }, message, activeArticleId, live),
     record: (message, activeArticleId, live) => writeRecordTurn({
@@ -152,6 +155,8 @@ export async function assembleWriteServices(parts: {
         return recordWriterMessage({ message: m, port }, seen, models.chat())
       },
     }, message, activeArticleId, live),
+    modelError: conn.modelError,
+    clearModelError: conn.clearModelError,
     async undoLastTurn() { await built.undoLastTurn(SESSION_ID) },
     async intent(message, context, live) {
       const read = await readWriterIntent({ message, ...context }, llm, models.auto(), undefined, live?.signal)
@@ -176,6 +181,8 @@ export async function assembleWriteServices(parts: {
     async deleteAllData() {
       // The conversation Write held with the assistant goes too (a leftover transcript is scratch state, so a failure there is not fatal).
       try { await built.clearSession(SESSION_ID) } catch { /* nothing to remove */ }
+      // Where Write keeps the GitHub token itself (the desktop app: in the OS keychain), it goes before the settings do.
+      if (parts.keepGithubToken) await conn.setGithubToken?.(undefined)
       if (store.clearAll) await store.clearAll()
       else for (const a of await store.list()) await store.remove(a.id)
       conn.reset()
@@ -221,7 +228,7 @@ export interface WritePlatform {
   /** The host's own way to make a network call to GitHub. Absent: the page's own fetch. */
   githubFetch?: typeof fetch
   /** Saves a file the writer asked for. Absent where a download link does the job. */
-  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void | boolean>
 }
 
 /** Write on any host: the connection (model and key) and what the host can do. */

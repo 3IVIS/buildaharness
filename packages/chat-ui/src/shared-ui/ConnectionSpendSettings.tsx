@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
-import { readSpendCap } from '@buildaharness/runtime'
 import { ConnectionSettings } from '../write/ConnectionSettings'
+import { SpendCapField } from './SpendCapField'
 import type { WriteConnection as Connection } from '../write/write-config'
 
 export interface ConnectionSpendSettingsProps {
@@ -8,27 +7,21 @@ export interface ConnectionSpendSettingsProps {
   connection?: Connection
   onSaveConnection?: (c: Connection) => void
   onForgetConnection?: () => void
+  /** Names the screen whose cap this is, for what is typed and not yet saved. */
+  app: string
   /** The most this app may spend, in US dollars; nothing is no limit. */
   capUsd: number | undefined
-  onCap: (usd: number | undefined) => void
+  onCap: (usd: number | undefined) => unknown
+  /** False while the cap is still being read. */
+  ready?: boolean
 }
 
 /** How a screen reaches a model and how much it may spend: Write's connection fields and a spending cap. Needs a DialogProvider (the shell has one). */
 export function ConnectionSpendSettings(p: ConnectionSpendSettingsProps): React.JSX.Element {
-  const [cap, setCap] = useState('')
-  useEffect(() => setCap(p.capUsd === undefined ? '' : String(p.capUsd)), [p.capUsd])
-  function save(): void {
-    const read = readSpendCap(cap)
-    // A mistyped amount keeps the cap there was: it must not silently lift the limit.
-    if (read.ok) p.onCap(read.capUsd)
-    else setCap(p.capUsd === undefined ? '' : String(p.capUsd))
-  }
   return (
     <>
       {p.connection && p.onSaveConnection && <ConnectionSettings value={p.connection} onSave={p.onSaveConnection} onForget={p.onForgetConnection} showWeb={false} />}
-      <label className="write__form">Spending cap (US dollars)
-        <input aria-label="Spending cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={save} />
-      </label>
+      <SpendCapField className="write__form" label="Spending cap (US dollars)" app={p.app} capUsd={p.capUsd} onCap={p.onCap} ready={p.ready} />
     </>
   )
 }

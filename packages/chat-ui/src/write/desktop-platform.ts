@@ -4,6 +4,7 @@ import { isStoredSecret, storedSecret } from '../stored-secret'
 import type { Invoke } from '../email/desktop-platform'
 import { createWebTools, pageReader } from '../web-context'
 import { indexedDbArticleStore, type WritePlatform } from './write-services'
+import { saveWithDialog } from '../save-file'
 
 /**
  * Write inside the desktop app: what the Tauri shell can do that a browser tab cannot. The model client is the app's (the Claude CLI session, or a
@@ -22,12 +23,14 @@ export async function desktopWritePlatform(config: AssistantConfig): Promise<Wri
     store: keychainGithubToken(indexedDbArticleStore(), invoke as Invoke),
     // No file or shell tools for Write's own model calls, whatever the chat has switched on.
     llm: createLlmClient(config, { fetchImpl: createTauriFetch({ modelEndpoint: true }), claudeCli: () => new TauriClaudeCliLLMClient() }),
+    // A link the writer adds is read whatever the web setting says; searching the web on its own follows the setting.
     fetchWeb: pageReader(web),
-    searchWeb: config.braveApiKey ? web.search : undefined,
+    searchWeb: config.enableWeb && config.braveApiKey ? web.search : undefined,
     // The webview's content-security policy blocks its own fetch to GitHub; the request is made from Rust instead.
     githubFetch: tauriFetch,
     pickFolder: () => pickDesktopFolder((root) => createTauriWorkspaceFsBackend(root)),
     keepGithubToken: true,
+    saveFile: (name, data) => saveWithDialog(name, data),
     hostName: 'app',
   }
 }

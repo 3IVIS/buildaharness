@@ -116,7 +116,7 @@ describe('the connect and settings app', () => {
     await saveLocalAccounts(settings, [{ id: 'old', label: 'Old' }])
     await run(app, 'useLocalAccounts', { ids: ['a1', 'a2'], labels: { a1: 'Work' } })
     expect((await loadLocalAccounts(settings)).map((a) => [a.id, a.label])).toEqual([['old', 'Old'], ['a1', 'Work'], ['a2', 'a2']])
-    expect(await run(app, 'mailboxSettings', { accountId: 'a1', local: true })).toMatchObject({ privacy: { aieliaMayRead: true }, window: 30 })
+    expect(await run(app, 'mailboxSettings', { accountId: 'a1', local: true })).toMatchObject({ privacy: { aieliaMayRead: false }, window: 30 })
     const privacy = { aieliaMayRead: false, excludedFolders: [], excludedSenders: [] }
     expect((await run(app, 'setPrivacy', { id: 'local:a1', privacy })).record).toBeNull()
     expect(await loadMailPrivacy(settings, 'local:a1')).toEqual(privacy)

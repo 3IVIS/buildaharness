@@ -1,227 +1,186 @@
-import { useEffect, useRef, useState } from 'react'
-import { RailNav, type RailTab } from '../shared-ui/RailNav'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppShell } from '../shared-ui/AppShell'
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
+import type { ChatPaneProps } from '../shared-ui/ChatPane'
 import { Splitter } from '../shared-ui/Splitter'
-import { CHAT_DEFAULT, clampChat, layoutNow, readerPlacement, type LayoutMode, type PhonePanel } from './email-layout'
+import { useLayout } from '../shared-ui/useLayout'
+import type { AppId } from '../app-switch'
+import { CHAT_DEFAULT, readerPlacement, type LayoutMode } from './email-layout'
 import { MailIcon, MAIL_ICONS } from './mail-ui'
 import { EmptyState } from './ReaderEmpty'
 import './email.css'
 
-
-
-
-
 interface Props {
-  /** The folder tree. It is the same node in the rail, the tablet slide-over and the phone drawer. */
+  appSwitch?: (target: AppId) => void
+  /** The header's own controls (the search box). */
+  actions?: React.ReactNode
+  /** Shown under the header (the sample notice). */
+  banner?: React.ReactNode
   folders: React.ReactNode
   list: React.ReactNode
   reader: React.ReactNode
-  /** The Aielia column: chat and the sample or error notices. */
-  aielia: React.ReactNode
   todo?: React.ReactNode
   /** How many to-do items are open; shown as a count on the To do entry. */
   todoCount?: number
-  /** Shown above everything (the sample notice). */
-  banner?: React.ReactNode
-  /** Overrides the mode read from matchMedia (tests, previews). */
-  mode?: LayoutMode
+  /** The Aielia column: the shared chat pane's props. */
+  chat?: Omit<ChatPaneProps, 'shown' | 'onClose'>
   /** Whether a message is open: on a phone the reader replaces the list. */
   readerOpen?: boolean
-  /** The folder icons shown in the collapsed rail. */
-  railIcons?: React.ReactNode
-  /** Changes when something asks for the mail view (a search typed, a message opened from To do): the To do list then gives way. */
+  /** Changes when something asks for the mail view (a search typed, a message opened): a panel over the mail then gives way. */
   showMail?: string
-  /** Closes the open message (the phone's back arrow). */
+  /** Closes the open message (the back arrow where the reader takes the list's place). */
   onBack?: () => void
+  /** What is typed in the search box: where the message has taken the list's place, typing closes it so the results are seen. */
+  search?: string
 }
 
+/** The controls of a To do item that open its message. */
+const TODO_OPENERS = '.email-todo__title, .email-todo__follow-up'
 const SIZES_KEY = 'aielia-email-layout'
-interface Sizes { chat?: number; list?: number; rail?: number }
-/** The sizes the person dragged panes to, kept between sessions (nothing here is private). A browser without storage just starts from the defaults. */
-function loadSizes(): Sizes {
+/** The list's size the person dragged it to, kept between sessions. A browser without storage just starts from the default. */
+function loadList(): number | undefined {
   try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SIZES_KEY)
-    const p = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
-    const n = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 4000 ? v : undefined)
-    return { ...(n(p.chat) ? { chat: n(p.chat)! } : {}), ...(n(p.list) ? { list: n(p.list)! } : {}), ...(n(p.rail) ? { rail: n(p.rail)! } : {}) }
-  } catch { return {} }
+    const n = (JSON.parse(localStorage.getItem(SIZES_KEY) ?? '{}') as { list?: unknown }).list
+    return typeof n === 'number' && Number.isFinite(n) && n > 0 && n < 4000 ? n : undefined
+  } catch { return undefined }
 }
-function saveSizes(s: Sizes): void { try { localStorage.setItem(SIZES_KEY, JSON.stringify(s)) } catch { /* no storage: sizes last for this session */ } }
+const saveList = (list: number | undefined): void => { try { localStorage.setItem(SIZES_KEY, JSON.stringify(list === undefined ? {} : { list })) } catch { /* the sizes are only kept for this visit */ } }
 
-const RAIL_WIDTH_DEFAULT = 232
-
-/** The To do entry of the rail and the tablet drawer: one line with a check icon and the open count. */
-function TodoEntry({ on, count, compact, onPick }: { on: boolean; count: number; compact?: boolean; onPick: () => void }): React.JSX.Element {
-  return (
-    <button type="button" className={`email__todoentry${on ? ' is-on' : ''}`} aria-label={count > 0 ? `To do, ${count} open` : 'To do'} aria-pressed={on} title="To do" onClick={onPick}>
-      <MailIcon name="todo" />
-      {!compact && <span className="email__todolabel">To do</span>}
-      {count > 0 && <span className="email__todocount" aria-hidden="true">{count}</span>}
-    </button>
-  )
-}
+const store = { getItem: (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }, setItem: (k: string, v: string): void => { try { localStorage.setItem(k, v) } catch { /* for this visit only */ } }, removeItem: (k: string): void => { try { localStorage.removeItem(k) } catch { /* nothing kept */ } } }
 
 /**
- * The Email page shell. Desktop: a folder rail (collapsed, opens on hover or click, can be pinned), the message list, the reader (beside or below the
- * list by room) and an always-on Aielia column on the right. Tablet: the same without the column, which is a slide-over, and folders as a slide-over.
- * Phone: one panel at a time (Email, To do, Aielia) with a bottom bar and a drawer for folders. Every panel stays mounted and is only hidden, so
- * the chat keeps its text when the user switches panels.
+ * The Email page on the shared app frame: header with the app switcher, a rail with Folders and To do, the mail (list and reader) in the middle and the
+ * shared chat pane beside it. The reader sits beside the list where the mail pane is wide enough, and in its place where it is not.
  */
-export function EmailLayout({ folders, list, reader, aielia, todo, todoCount = 0, banner, mode: forced, readerOpen = false, railIcons, showMail, onBack }: Props): React.JSX.Element {
-  const [detected, setDetected] = useState<LayoutMode>(() => layoutNow())
-  const mode = forced ?? detected
-  const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 1024 : window.innerWidth))
-  useEffect(() => {
-    const on = (): void => { setDetected(layoutNow()); setWidth(window.innerWidth) }
-    window.addEventListener('resize', on)
-    return () => window.removeEventListener('resize', on)
-  }, [])
-
-  const [pinned, setPinned] = useState(false)
-  const [railHover, setRailHover] = useState(false)
-  const [railClicked, setRailClicked] = useState(false)
-  const [drawer, setDrawer] = useState(false) // folders drawer (phone) / slide-over (tablet)
-  const [chatOpen, setChatOpen] = useState(false) // Aielia slide-over (tablet)
-  const [panel, setPanel] = useState<PhonePanel>('email')
-  const [view, setView] = useState<'mail' | 'todo'>('mail') // desktop and tablet: the middle shows mail or the To do list
-  const [sizes, setSizes] = useState<Sizes>(loadSizes)
-  const setSize = (k: keyof Sizes, v: number | undefined): void => setSizes((cur) => { const next = { ...cur }; if (v === undefined) delete next[k]; else next[k] = Math.round(v); saveSizes(next); return next })
-  const chatWidth = sizes.chat ?? CHAT_DEFAULT
-  const setChatWidth = (v: number): void => setSize('chat', v)
-  const mailRef = useRef<HTMLElement>(null)
+export function EmailLayout({ appSwitch, actions, banner, folders, list, reader, todo, todoCount = 0, chat, readerOpen = false, showMail, onBack, search }: Props): React.JSX.Element {
+  const mode: LayoutMode = useLayout()
+  const [listSize, setListState] = useState(loadList)
+  const setListSize = (v: number | undefined): void => { const n = v === undefined ? undefined : Math.round(v); setListState(n); saveList(n) }
+  // The mail pane's own width decides where the reader goes: the panels beside it take room from it.
+  const mail = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const railRef = useRef<HTMLElement>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = mail.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [mode])
+  // Too narrow for the two side by side: the open message takes the list's place (stacked, each got a short strip with its own scrolling).
+  const beside = mode !== 'phone' && (width > 0 ? width >= 720 : readerPlacement(mode, window.innerWidth, CHAT_DEFAULT, false) === 'beside')
+  const placement = beside ? 'beside' : 'replace'
 
-  // Opening a message (from the To do list, say) or searching brings the mail view back.
-  useEffect(() => { if (readerOpen) setView('mail') }, [readerOpen])
-  useEffect(() => { if (showMail) { setView('mail'); setPanel('email') } }, [showMail])
+  // Where a panel covers the mail (phone and tablet), asking for the mail closes it. On a desktop the panel stays beside it.
+  const [goTo, setGoTo] = useState<{ tab: string }>()
+  const giveWay = (): void => { if (mode !== 'desktop') setGoTo({ tab: 'main' }) }
+  useEffect(() => { if (showMail) giveWay() }, [showMail]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const railOpen = mode === 'desktop' && (pinned || railHover || railClicked)
-  const placement = readerPlacement(mode, width, chatWidth, pinned)
-  const phone = mode === 'phone'
-  const tablet = mode === 'tablet'
-  const showEmail = phone ? panel === 'email' : view === 'mail'
-  const showTodo = phone ? panel === 'todo' : view === 'todo'
-  const chatShown = mode === 'desktop' || (tablet && chatOpen) || (phone && panel === 'aielia')
-  const foldersShown = mode === 'desktop' || drawer
+  const back = readerOpen && !beside
+  // the browser's Back returns from an open message as the arrow does
+  useBackCloses(back, () => onBack?.(), BACK_VIEW)
+  const backButton = useRef<HTMLButtonElement>(null)
+  /** The words of the To do item the open message was opened from, and of the one to give the keyboard back to. */
+  const fromTodo = useRef<string>()
+  const refocus = useRef<string>()
 
-  const tabs: RailTab[] = [
-    { id: 'email', label: 'Email', icon: MAIL_ICONS.mail },
-    { id: 'todo', label: todoCount > 0 ? `To do (${todoCount})` : 'To do', icon: MAIL_ICONS.todo },
-    { id: 'aielia', label: 'Aielia', icon: MAIL_ICONS.chat },
-  ]
+  const searched = search?.trim() ?? ''
+  useEffect(() => {
+    if (!searched || !back) return
+    fromTodo.current = undefined
+    onBack?.()
+  }, [searched]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const todoPanel = useRef<HTMLDivElement | null>(null)
+  /** Gives the keyboard to the remembered To do item, once its panel is there. */
+  const focusItem = useCallback((): void => {
+    const item = refocus.current
+    const el = todoPanel.current
+    if (!item || !el?.isConnected) return
+    refocus.current = undefined
+    Array.from(el.querySelectorAll<HTMLElement>(TODO_OPENERS)).find((b) => b.textContent === item)?.focus()
+  }, [])
+  const todoShown = useCallback((el: HTMLDivElement | null): void => { todoPanel.current = el; focusItem() }, [focusItem])
+
+  // Where the message takes the list's place, what had the keyboard goes off the screen: it is handed to the back arrow, and on closing to the
+  // list, or to the To do item the message was opened from.
+  const wasBack = useRef(false)
+  useEffect(() => {
+    const was = wasBack.current
+    wasBack.current = back
+    if (back === was) return
+    const at = document.activeElement
+    const lost = !at || at === document.body || !!at.closest('[hidden]')
+    if (back) {
+      // Opened from To do, the item pressed is still there for a moment before its panel gives way.
+      if (!lost && !(mode !== 'desktop' && at.closest('.email__todo'))) return
+      // On a phone the mail is still behind the panel the message was opened from, for a frame or two.
+      const take = (frames: number): void => {
+        const now = document.activeElement
+        // Something on screen took the keyboard meanwhile (a composer's box): it keeps it.
+        if (frames < 10 && now && now !== document.body && !now.closest('[hidden]') && !(mode !== 'desktop' && now.closest('.email__todo'))) return
+        backButton.current?.focus({ preventScroll: true })
+        if (document.activeElement !== backButton.current && frames > 0) requestAnimationFrame(() => take(frames - 1))
+      }
+      take(10)
+      return
+    }
+    if (readerOpen) return
+    const item = fromTodo.current
+    fromTodo.current = undefined
+    if (item) {
+      refocus.current = item
+      setGoTo({ tab: 'todo' })
+      // Beside a desktop's mail the panel may never have left.
+      focusItem()
+    } else if (lost) listRef.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true })
+  }, [back]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className={`email email--${mode}`} data-layout={mode} data-reader={placement} data-open={readerOpen}>
-      {banner}
-      {tablet && (
-        <div className="email__bar">
-          {readerOpen && placement === 'below' && <button type="button" className="email__iconbtn email__backbtn" aria-label="Back to the list" title="Back" onClick={onBack}><MailIcon name="back" /></button>}
-          <button type="button" className="email__iconbtn" aria-label="Folders" title="Folders" aria-expanded={drawer} onClick={() => setDrawer((v) => !v)}><MailIcon name="menu" /></button>
-          <span className="email__bartitle" />
-          <button type="button" className="email__iconbtn" aria-label="Aielia" title="Aielia" aria-expanded={chatOpen} onClick={() => setChatOpen((v) => !v)}><MailIcon name="chat" /></button>
-        </div>
-      )}
-      <div className="email__body">
-        {mode === 'desktop' && (
-          <aside
-            className={`email__rail${railOpen ? ' is-open' : ''}`}
-            aria-label="Folders"
-            data-open={railOpen}
-            data-pinned={pinned}
-            ref={railRef}
-            style={railOpen ? { width: sizes.rail ?? RAIL_WIDTH_DEFAULT } : undefined}
-            onMouseEnter={() => setRailHover(true)}
-            onMouseLeave={() => { setRailHover(false); setRailClicked(false) }}
-          >
-            <div className="email__railbar">
-              <button type="button" className="email__iconbtn" aria-label={railOpen ? 'Collapse folders' : 'Open folders'} title="Folders" aria-expanded={railOpen} onClick={() => setRailClicked((v) => !v)}><MailIcon name="menu" /></button>
-              {railOpen && <button type="button" className="email__iconbtn" aria-label={pinned ? 'Unpin folders' : 'Pin folders open'} title={pinned ? 'Unpin folders' : 'Pin folders open'} aria-pressed={pinned} onClick={() => setPinned((v) => !v)}><MailIcon name="pin" /></button>}
-            </div>
-            <div className="email__railtodo"><TodoEntry on={view === 'todo'} count={todoCount} compact={!railOpen} onPick={() => setView((v) => (v === 'todo' ? 'mail' : 'todo'))} /></div>
-            {!railOpen && railIcons && <div className="email__railicons" onClick={() => setView('mail')}>{railIcons}</div>}
-            <div className="email__tree" hidden={!railOpen} onClick={() => setView('mail')}>{folders}</div>
-          </aside>
-        )}
-        {mode === 'desktop' && pinned && (
-          <Splitter
-            label="Folder list width"
-            axis="x"
-            grow={1}
-            className="email__split"
-            measure={() => railRef.current?.getBoundingClientRect().width ?? sizes.rail ?? RAIL_WIDTH_DEFAULT}
-            limits={() => ({ min: 170, max: Math.min(420, Math.max(170, width - chatWidth - 420)) })}
-            onSize={(px) => setSize('rail', px)}
-            onReset={() => setSize('rail', undefined)}
-          />
-        )}
-
-        {phone && drawer && <div className="email__scrim" data-testid="scrim" onClick={() => setDrawer(false)} />}
-        {mode !== 'desktop' && (
-          <aside className="email__drawer" aria-label="Folders" data-open={drawer} hidden={!foldersShown}>
-            <button type="button" className="email__iconbtn" aria-label="Close folders" onClick={() => setDrawer(false)}><MailIcon name="back" /></button>
-            {!phone && <TodoEntry on={view === 'todo'} count={todoCount} onPick={() => { setView((v) => (v === 'todo' ? 'mail' : 'todo')); setDrawer(false) }} />}
-            <div onClick={() => { setDrawer(false); setView('mail') }}>{folders}</div>
-          </aside>
-        )}
-
-        <main className="email__mail" hidden={!showEmail} aria-label="Mail" ref={mailRef}>
-          {phone && (
-            <div className="email__phonebar">
-              {readerOpen
-                ? <button type="button" className="email__iconbtn" aria-label="Back to the list" title="Back" onClick={onBack}><MailIcon name="back" /></button>
-                : <button type="button" className="email__iconbtn email__foldersbtn" aria-label="Open folders" title="Folders" onClick={() => setDrawer(true)}><MailIcon name="menu" /></button>}
-              <span className="email__bartitle" />
-            </div>
-          )}
+    <AppShell
+      app="email" className="email-shell" {...(appSwitch ? { appSwitch } : {})} {...(actions ? { actions } : {})} notice={banner} {...(goTo ? { goTo } : {})} store={store}
+      tabs={[
+        { id: 'folders', label: 'Folders', icon: MAIL_ICONS.folder },
+        { id: 'todo', label: 'To do', icon: MAIL_ICONS.todo, badge: todoCount, ...(todoCount > 0 ? { name: `To do, ${todoCount} open`, badgeLabel: `${todoCount} open` } : {}) },
+      ]}
+      mainTab={{ label: 'Email', icon: MAIL_ICONS.mail }} chatIcon={MAIL_ICONS.chat} {...(chat ? { chat } : {})}
+      panel={(tab) => tab === 'folders'
+        ? <div className="email__tree" onClick={() => { fromTodo.current = undefined; giveWay() }}>{folders}</div>
+        : <div
+            className="email__todo" ref={todoShown}
+            onClickCapture={(e) => {
+              const opener = (e.target as Element).closest(TODO_OPENERS)
+              if (!opener) return
+              if (!beside) fromTodo.current = opener.textContent ?? undefined
+              giveWay()
+            }}
+          >{todo ?? <EmptyState icon="todo" title="Nothing to do yet" text="Once Aielia has sorted your mail, the messages that need you show up here, with the reason for each." />}</div>}
+    >
+      <div className={`email email--${mode}`} data-layout={mode} data-reader={placement} data-open={readerOpen}>
+        {back && <div className="email__phonebar"><button ref={backButton} type="button" className="email__iconbtn" aria-label="Back to the list" title="Back" onClick={onBack}><MailIcon name="back" /></button></div>}
+        <div className="email__mail" ref={mail}>
           <div
             className="email__list"
-            hidden={phone && readerOpen}
+            hidden={!beside && readerOpen}
             ref={listRef}
-            style={placement === 'beside' && sizes.list ? { width: sizes.list } : placement === 'below' && readerOpen && sizes.list ? { height: sizes.list, minHeight: 0 } : undefined}
+            onClickCapture={() => { fromTodo.current = undefined }}
+            style={beside && listSize ? { width: listSize } : undefined}
           >{list}</div>
-          {!phone && (placement === 'beside' || (placement === 'below' && readerOpen)) && (
+          {beside && (
             <Splitter
-              label={placement === 'beside' ? 'Message list width' : 'Message list height'}
-              axis={placement === 'beside' ? 'x' : 'y'}
+              label="Message list width"
+              axis="x"
               grow={1}
-              className={placement === 'beside' ? 'email__split email__split--list' : 'email__split email__split--listy'}
-              measure={() => (placement === 'beside' ? listRef.current?.getBoundingClientRect().width : listRef.current?.getBoundingClientRect().height) ?? sizes.list ?? 360}
-              limits={() => {
-                const box = mailRef.current?.getBoundingClientRect()
-                return placement === 'beside' ? { min: 240, max: Math.max(240, (box?.width ?? 900) - 320) } : { min: 120, max: Math.max(120, (box?.height ?? 700) - 180) }
-              }}
-              onSize={(px) => setSize('list', px)}
-              onReset={() => setSize('list', undefined)}
+              className="email__split email__split--list"
+              measure={() => listRef.current?.getBoundingClientRect().width || listSize || 360}
+              limits={() => ({ min: 240, max: Math.max(240, (mail.current?.getBoundingClientRect().width || 900) - 320) })}
+              onSize={setListSize}
+              onReset={() => setListSize(undefined)}
             />
           )}
-          <div className="email__reader" hidden={phone && !readerOpen}>{reader}</div>
-        </main>
-
-        {showTodo && <section className="email__todo" aria-label="To do">{todo ?? <EmptyState icon="todo" title="Nothing to do yet" text="Once Aielia has sorted your mail, the messages that need you show up here, with the reason for each." />}</section>}
-
-        {mode === 'desktop' && (
-          <Splitter
-            label="Aielia column width"
-            axis="x"
-            grow={-1}
-            className="email__split"
-            measure={() => chatWidth}
-            limits={() => ({ min: 260, max: Math.min(640, Math.max(260, width - 480)) })}
-            onSize={(px) => setChatWidth(clampChat(px, width - 480))}
-            onReset={() => setChatWidth(CHAT_DEFAULT)}
-          />
-        )}
-        <aside
-          className={`email__aielia${tablet ? ' is-slide' : ''}`}
-          aria-label="Aielia"
-          data-open={chatShown}
-          hidden={!chatShown}
-          style={mode === 'desktop' ? { width: chatWidth } : undefined}
-        >
-          {aielia}
-        </aside>
+          <div className="email__reader" hidden={!beside && !readerOpen}>{reader}</div>
+        </div>
       </div>
-      {phone && <RailNav tabs={tabs} isOn={(id) => id === panel} onPick={(id) => setPanel(id as PhonePanel)} label="Email panels" className="email__tabs" />}
-    </div>
+    </AppShell>
   )
 }

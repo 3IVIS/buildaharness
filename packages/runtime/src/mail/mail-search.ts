@@ -93,7 +93,9 @@ const reachesBeforeWindow = (q: MailSearchQuery, since: string | undefined): boo
 
 export async function searchMail(q: MailSearchQuery, scope: SearchScope, d: MailSearchDeps): Promise<MailSearchResult> {
   const limit = Math.min(50, Math.max(1, Math.floor(d.limit ?? 20)))
-  const local = scope === 'server' ? { hits: [] as Message[], withheld: 0 } : await localHits(q, d, limit)
+  // `server` with no server to ask (a mail program's account, or none here) searches this device: answering "nothing" would say
+  // there is no such mail when it is right there.
+  const local = scope === 'server' && !d.localOnly && d.provider ? { hits: [] as Message[], withheld: 0 } : await localHits(q, d, limit)
   const askServer = scope === 'server' || scope === 'both' || (scope === 'auto' && (local.hits.length < (d.thinBelow ?? 3) || reachesBeforeWindow(q, d.windowSince)))
   const outside = (m: Message): boolean => !!d.windowSince && m.date < d.windowSince
   const hits: SearchHit[] = local.hits.map((message) => ({ message, source: 'local', outsideWindow: outside(message) }))
@@ -126,6 +128,12 @@ export async function searchMail(q: MailSearchQuery, scope: SearchScope, d: Mail
     result.scopeUsed = scope === 'server' ? 'server' : 'both'
   } catch (e) {
     result.serverError = e instanceof EmailProviderError ? { code: e.code, message: e.message } : { code: 'offline', message: e instanceof Error ? e.message : String(e) }
+    // The same when the server fails: what this device has is still an answer.
+    if (scope === 'server') {
+      const own = await localHits(q, d, limit)
+      result.withheld += own.withheld
+      for (const message of own.hits) if (!seen.has(message.id) && hits.length < limit) { seen.add(message.id); hits.push({ message, source: 'local', outsideWindow: outside(message) }) }
+    }
   }
   if (fresh.length > 0) {
     await d.cache.upsertMessages(fresh)

@@ -1,3 +1,6 @@
+import { deriveConsequentialTools } from '@buildaharness/harness'
+import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
+import { callServer, externalApprovalReason, externalDefinition, offeredTools, stageExternalCall, type ExternalToolsContext, type OfferedTool } from './external-tools.js'
 import { containsActionRecord, stripActionRecord } from './action-record.js'
 import {
   type ToolExecutorContext,
@@ -14,6 +17,7 @@ import type {
   ToolDefinition,
   ReminderStore,
 } from '@buildaharness/runtime'
+import { needsConnection } from '@buildaharness/runtime'
 import {
   wrapUntrusted, withInjectionWarning, createToolRegistry, stageProposedCalls, adoptStagedCall, describeStagedResult, type StagedReasons,
   stepToolLoop, runToolIterations as runSharedToolIterations, withFallbackReply as withSharedFallbackReply, persistPausedLoop as persistSharedPausedLoop,
@@ -38,6 +42,7 @@ import { WEB_TOOLS, executeWebTool, type WebToolsContext } from './web-tools.js'
 import { SHELL_TOOLS, executeShellTool, commandMayLeaveWorkspace, type ShellToolsContext } from './shell-tools.js'
 import { ACTION_TOOLS, executeActionTool, type ActionToolsContext } from './action-tools.js'
 import { formatEmailApprovalReason } from './email.js'
+import { reminderToolsWithClock } from '@buildaharness/runtime'
 import { REMINDER_TOOLS, executeReminderTool } from './reminder-tools.js'
 import { RECALL_TOOLS, executeRecallTool, recallToolEnabled, type DigestReader } from './recall-tool.js'
 
@@ -72,7 +77,7 @@ import { REVISION_NOTE_PREFIX, revisionContextMessage } from './reviewer-revisio
 
 export type ToolLoopResult =
   | { kind: 'final'; content: string; sources: AssistantSource[]; batchBudget?: BatchBudgetTrace }
-  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch'; resume?: StagedCallResume }
+  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch' | 'external'; resume?: StagedCallResume }
   | { kind: 'escalated'; reason: string }
 
 /**
@@ -176,7 +181,7 @@ export interface BatchPendingState {
  * commandMayLeaveWorkspace's doc comment (shell-tools.ts) for exactly what it does and doesn't
  * catch.
  */
-function shellApprovalReason(command: string, cwd: string): string {
+export function shellApprovalReason(command: string, cwd: string): string {
   return sharedShellApprovalReason(command, cwd, commandMayLeaveWorkspace(command))
 }
 
@@ -190,7 +195,19 @@ function shellApprovalReason(command: string, cwd: string): string {
 /** See createOneLoopProposer's maxIterations doc comment. */
 const RECOVERY_HEADROOM = 4
 
+/** The model service refusing or not answering (a key, a limit, a server, the network), not something a step of the run did. */
+const isModelServiceError = (err: unknown): boolean => typeof (err as { cause?: { status?: unknown } } | null)?.cause?.status === 'number' || needsConnection(err)
+
 export class AgentLoop {
+  private modelFailure: unknown
+
+  /** The error of the harness-driven proposer's last model call, when the service itself failed and no later call got through; read once. */
+  takeModelFailure(): unknown {
+    const failure = this.modelFailure
+    this.modelFailure = undefined
+    return failure
+  }
+
   constructor(
     private readonly memory: MemoryAdapter,
     private readonly llmClient: ILLMClient,
@@ -288,10 +305,19 @@ export class AgentLoop {
       messages: input.messages,
       maxIterations: input.maxIterations,
       controlPlane: controlPlaneState,
-      step: (dispatched) => this.runToolIterationStep(
-        input.messages, input.tools, input.sessionId, input.userMessage, input.sources, dispatched,
-        input.onToken, input.onToolStep, input.onUsage, undefined, input.riskHint ?? 'LOW', controlPlaneState,
-      ),
+      step: async (dispatched) => {
+        try {
+          const done = await this.runToolIterationStep(
+            input.messages, input.tools, input.sessionId, input.userMessage, input.sources, dispatched,
+            input.onToken, input.onToolStep, input.onUsage, undefined, input.riskHint ?? 'LOW', controlPlaneState,
+          )
+          this.modelFailure = undefined
+          return done
+        } catch (err) {
+          this.modelFailure = isModelServiceError(err) ? err : undefined
+          throw err
+        }
+      },
       fallback: (result) => this.withFallbackReply(result, undefined, input.onToken),
       notes: {
         review: { prefix: REVIEW_NOTE_PREFIX, message: noteMessages.review },
@@ -448,6 +474,9 @@ export class AgentLoop {
     riskHint: TurnIntentClassification['riskLevel'],
     controlState?: TurnControlPlaneState['controlState'],
   ): ReturnType<typeof evaluateToolPolicy> {
+    if (this.changesInAnswerOnly(toolName)) return { decision: 'DENY', reason: 'The person chose "Just answer", so nothing is changed now.' }
+    // A tool the person marked as only reading is judged as fetching a page is: outbound, reads only, and still refused when the turn denies actions.
+    if (this.external(toolName)?.tool.auto) toolName = 'fetch_url'
     return tracedToolPolicy<ReturnType<typeof evaluateToolPolicy>, TraceEvent>(
       evaluateToolPolicy as (i: { toolName: string; riskHint: string; controlState?: TurnControlPlaneState['controlState'] }) => ReturnType<typeof evaluateToolPolicy>,
       this.onTrace,
@@ -488,6 +517,9 @@ export class AgentLoop {
     return withSharedFallbackReply(result, actions, onToken)
   }
 
+  /** Set by a host that shows due reminders: the reminder tool then takes a time (see `reminderToolsWithClock`). */
+  reminderClock?: () => Date
+
   /** The tools offered to the model: each group of tools when its context is configured (reminders always), the recall tool when enabled. */
   private configuredTools(): ToolDefinition[] {
     const tools = toolsFromGroups<ToolDefinition>([
@@ -495,10 +527,11 @@ export class AgentLoop {
       [!!this.webTools, WEB_TOOLS],
       [!!this.shellTools, SHELL_TOOLS],
       [!!this.actionTools, ACTION_TOOLS],
-      [true, REMINDER_TOOLS],
+      [true, this.reminderClock ? reminderToolsWithClock(this.reminderClock()) : REMINDER_TOOLS],
       [true, this.recallTools()],
+      [!!this.externalTools, offeredTools(this.externalTools).map(externalDefinition)],
     ])
-    return this.toolAllowList ? tools.filter((t) => this.toolAllowList!.includes(t.name)) : tools
+    return tools.filter((t) => (!this.toolAllowList || this.toolAllowList.includes(t.name)) && !this.changesInAnswerOnly(t.name))
   }
 
   /**
@@ -678,7 +711,10 @@ export class AgentLoop {
       keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
       // Phase 4c: this call's outcome feeds the same live ControlState checkToolPolicy reads at the next iteration: a short summary only,
       // never the full resultText (which can be large or come from untrusted web content).
-      recordOutcome: controlPlaneState ? ({ call, ok, negative, text }) => recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text })) : undefined,
+      recordOutcome: ({ call, ok, negative, text }) => {
+        this.noteToolAction(call, ok)
+        if (controlPlaneState) recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
+      },
     })
     const { reportStep } = wiring
 
@@ -712,7 +748,10 @@ export class AgentLoop {
         execute: (tool, input) => this.executeToolCall(tool, input, userMessage, onUsage),
         keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
         // A claude-cli turn's failures reach the state checkToolPolicy reads, exactly as the manual dispatch loop's do.
-        recordOutcome: controlPlaneState ? ({ call, ok, negative, text }) => recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text })) : undefined,
+        recordOutcome: ({ call, ok, negative, text }) => {
+        this.noteToolAction(call, ok)
+        if (controlPlaneState) recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
+      },
       }),
       isDeclared: isDeclaredTool,
       // Phase 4/4c: deterministic, harness-state-informed gate, checked before this call
@@ -752,6 +791,7 @@ export class AgentLoop {
       write: async (p) => `Proposes writing to "${p.path}":\n${formatWriteDiff(fileTools ? await readCurrentFileContent(fileTools.backend, fileTools.workspaceRoot, p.path as string) : undefined, p.content as string)}`,
       email: (p) => formatEmailApprovalReason(p as Parameters<typeof formatEmailApprovalReason>[0]),
       shell: (p) => shellApprovalReason(p.command as string, p.cwd as string),
+      external: (p) => externalApprovalReason(p as Parameters<typeof externalApprovalReason>[0]),
     }
     return stageProposedCalls<Paused>(response, {
       adoptedCallName: '__staged_action',
@@ -789,6 +829,13 @@ export class AgentLoop {
             return describeStagedResult('email', result, reasons)
           },
         },
+        // Every outside tool the person has not marked as only reading.
+        ...offeredTools(this.externalTools).filter((o) => !o.tool.auto).map((offered) => ({
+          name: offered.name, configured: true, missingConfig: 'externalTools',
+          preflight: async () => (this.changesInAnswerOnly(offered.name) ? 'The person chose "Just answer", so nothing is called now.' : undefined),
+          execute: (input: Record<string, unknown>) => stageExternalCall(this.externalTools as ExternalToolsContext, offered, input),
+          describe: (staged: unknown) => describeStagedResult('external', staged as Awaited<ReturnType<typeof stageExternalCall>>, reasons),
+        })),
       ],
     })
   }
@@ -925,6 +972,27 @@ export class AgentLoop {
    * that the session never read is refused (see unreadExistingFile), so the model cannot replace a file with contents it guessed.
    */
   sessionKnowsFile?: (sessionId: string, workspaceRelativePath: string) => boolean
+  /**
+   * Set by the assistant: a change a tool made without approval (a reminder) goes into the record the reply audit reads. Without it a
+   * true "reminder set" looks invented, and the audit's correction turn sets the same reminder a second time.
+   */
+  onToolAction?: (clause: string) => void
+  private noteToolAction(call: { name: string; input: Record<string, unknown> }, ok: boolean): void {
+    if (!ok || call.name !== 'create_reminder') return
+    const due = typeof call.input.due === 'string' && call.input.due ? `, due ${call.input.due}` : ''
+    this.onToolAction?.(`created a reminder "${String(call.input.text ?? '')}"${due}`)
+  }
+  /** Set by the assistant each turn: the person chose "Just answer", so no tool that changes anything is offered or run. */
+  answerOnly = false
+  /** Set by the assistant: tools of outside servers the person added. */
+  externalTools?: ExternalToolsContext
+  private external(name: string): OfferedTool | undefined {
+    return name.startsWith('ext_') ? offeredTools(this.externalTools).find((o) => o.name === name) : undefined
+  }
+  private changesInAnswerOnly(name: string): boolean {
+    if (this.external(name)?.tool.auto) return false
+    return this.answerOnly && deriveConsequentialTools([name], TOOL_EFFECT_CLASS).has(name)
+  }
   /** See PersonalAssistantOptions.toolAllowList. */
   toolAllowList?: readonly string[]
   private recallTools(): ToolDefinition[] {
@@ -951,7 +1019,7 @@ export class AgentLoop {
         : await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), ctx.onUsage)
       return wrapUntrusted(withInjectionWarning(text, injection))
     }],
-    [['create_reminder', 'list_reminders'], (input, ctx, name) => executeReminderTool(this.reminderStore, name, input)],
+    [['create_reminder', 'list_reminders'], (input, ctx, name) => executeReminderTool(this.reminderStore, name, input, this.reminderClock)],
     [['recall_memory'], (input) => {
       // Digest text is the assistant's own stored state; the tool wraps it as untrusted itself.
       if (!this.digestReader || !recallToolEnabled()) throw new Error('Tool "recall_memory" called but recall is not enabled')
@@ -960,7 +1028,16 @@ export class AgentLoop {
   ])
 
   private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
+    if (this.changesInAnswerOnly(name)) throw new Error(`Tool "${name}" is not available: the person chose "Just answer"`)
     if (this.toolAllowList && !this.toolAllowList.includes(name)) throw new Error(`Tool "${name}" is not available here`)
+    const external = this.external(name)
+    if (external) {
+      // Only a tool the person marked as only reading gets here; any other was staged for a yes before dispatch.
+      if (!external.tool.auto || !this.externalTools) throw new Error(`Tool "${name}" needs the person's approval`)
+      const text = await callServer(this.externalTools, external.server, external.tool.name, input)
+      const injection = await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), onUsage)
+      return wrapUntrusted(withInjectionWarning(text, injection))
+    }
     return this.toolRegistry.execute(name, input, { userMessage, onUsage })
   }
 

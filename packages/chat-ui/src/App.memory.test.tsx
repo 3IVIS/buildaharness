@@ -75,11 +75,13 @@ describe('App: Memory panel (M6)', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('confirmed: the user prefers oolong tea over coffee'))
     const facts = screen.getByRole('region', { name: 'Facts I know' })
     expect(within(facts).getByText(/oolong tea over coffee/)).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Waiting for your confirmation' })).queryByRole('button', { name: /Confirm pending/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Confirm pending/ })).toBeNull()
 
     // Forget removes it again through the shared forgetFact.
     await user.click(within(facts).getByRole('button', { name: 'Forget fact 1' }))
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Facts I know' })).queryByText(/oolong tea over coffee/)).toBeNull())
+    // One press removes nothing: it is asked first.
+    await user.click(await screen.findByRole('button', { name: 'Forget' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Forget fact 1' })).toBeNull())
   })
 
   it('Reject discards a pending guess (negative control for Confirm: it never becomes a fact)', async () => {
@@ -95,8 +97,8 @@ describe('App: Memory panel (M6)', () => {
     await user.click(within(pending).getByRole('button', { name: 'Reject pending 1' }))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('rejected'))
     // Gone from the queue and never promoted. (Pre-existing behaviour, not changed here: the rejected guess's session-scoped copy stays in this session's "Facts I know" until /new.)
-    expect(within(screen.getByRole('region', { name: 'Waiting for your confirmation' })).queryByText(/dislikes jazz/)).toBeNull()
-    expect(screen.getByText('Waiting for your confirmation (0)')).toBeInTheDocument()
+    // An empty queue is not shown at all.
+    expect(screen.queryByRole('region', { name: 'Waiting for your confirmation' })).toBeNull()
   })
 
   it('user_only (persisted config) stages even a high-confidence fact, and "Stop saving memory" blocks new writes while keeping what exists', async () => {
@@ -111,6 +113,7 @@ describe('App: Memory panel (M6)', () => {
     await waitFor(() => expect(within(pending).getByText(/metric units/)).toBeInTheDocument())
     expect(screen.getByLabelText('Memory write mode')).toHaveValue('user_only')
 
+    await user.click(screen.getByRole('button', { name: 'More memory actions' }))
     await user.click(screen.getByRole('button', { name: 'Stop saving memory' }))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Memory writes are OFF'))
     expect(screen.getByRole('button', { name: 'Resume saving memory' })).toBeInTheDocument()
@@ -129,7 +132,7 @@ describe('App: Memory panel (M6)', () => {
     const select = await screen.findByLabelText('Memory write mode')
     await waitFor(() => expect(select).toHaveValue('staged'))
     await user.selectOptions(select, 'auto')
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Memory write mode: auto.'))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('What may be saved: Auto.'))
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')).toMatchObject({ memoryWriteMode: 'auto' })
   })
 

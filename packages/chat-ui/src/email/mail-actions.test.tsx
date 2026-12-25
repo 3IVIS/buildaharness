@@ -1,9 +1,13 @@
 // The screen's actions against the invented mailbox (the fake provider): replying and writing behind the send approval, Archive, Delete and Undo,
 // reading, and the other controls that used to do nothing. Nothing here reaches a mail server.
-import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { createSampleMailbox, type SampleMailbox } from './sample-mode'
 import { SampleMailboxView } from './SampleMailboxView'
+import { resetKept } from './kept'
+
+// What is kept outside the screens would otherwise carry from one case into the next.
+beforeEach(() => { resetKept() })
 
 afterEach(cleanup)
 
@@ -102,7 +106,8 @@ describe('controls that did nothing', () => {
     fireEvent.click(screen.getByRole('button', { name: /^To do/ }))
     expect(screen.getByRole('region', { name: 'To do' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Search mail'), { target: { value: 'a' } })
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'To do' })).toBeNull())
+    // On a desktop To do is a panel beside the mail, so the results show next to it.
+    await waitFor(() => expect(document.querySelector('.mailpane__meta')!.textContent).toContain('found'))
   })
 
   it('Not urgent and the group dropdown move the item', async () => {
@@ -153,5 +158,44 @@ describe('the chat', () => {
     expect(asked[1]![1]!.open!.messageId).toBe(id)
     expect(asked[1]![1]!.history!.map((h) => h.text)).toEqual(['summarise this', 'Stopped.'])
     finish()
+  })
+})
+
+describe('touch', () => {
+  const phoneScreen = (): void => {
+    window.innerWidth = 390
+    window.matchMedia = ((q: string) => ({ matches: Number(/min-width: (\d+)px/.exec(q)?.[1] ?? Infinity) <= 390, media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
+  }
+  afterEach(() => { window.innerWidth = 1024; vi.useRealTimers() })
+
+  it('a swipe to the left snoozes, with Undo, and nothing is deleted', async () => {
+    phoneScreen()
+    const s = await createSampleMailbox()
+    render(<SampleMailboxView sample={s} onConnect={() => undefined} />)
+    const id = rows()[0]!.getAttribute('data-id')!
+    const swipe = rows()[0]!.closest('.phone-swipe__row')!
+    const at = (type: string, clientX: number): void => { fireEvent(swipe, Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY: 0 }), { pointerId: 1 })) }
+    at('pointerdown', 300); at('pointermove', 100); at('pointerup', 100)
+    expect(await screen.findByText(/^Snoozed \d+ messages? until/)).toBeTruthy()
+    expect(await inFolder(s, 'trash')).not.toContain(id)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(async () => expect(await inFolder(s, 'inbox')).toContain(id))
+  })
+
+  it('a long press selects, then a tap adds another, and the bar offers the actions', async () => {
+    phoneScreen()
+    const s = await createSampleMailbox()
+    render(<SampleMailboxView sample={s} onConnect={() => undefined} />)
+    vi.useFakeTimers()
+    fireEvent.pointerDown(rows()[0]!)
+    act(() => { vi.advanceTimersByTime(600) })
+    fireEvent.pointerUp(rows()[0]!)
+    fireEvent.click(rows()[0]!) // the click that ends the press does not open the message
+    expect(screen.getByText('1 selected')).toBeTruthy()
+    fireEvent.pointerDown(rows()[1]!); fireEvent.pointerUp(rows()[1]!); fireEvent.click(rows()[1]!)
+    expect(screen.getByText('2 selected')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Delete (moves to Trash)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+    expect(screen.queryByText(/selected$/)).toBeNull()
   })
 })

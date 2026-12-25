@@ -80,7 +80,7 @@ export function memoryPanelActions<Data, Mode extends string>(assistant: MemoryA
   return {
     confirm: async (selector: string): Promise<string> => factOutcomeMessage('confirmed', await assistant.confirmPendingFact(selector)),
     reject: async (selector: string): Promise<string> => factOutcomeMessage('rejected', await assistant.rejectPendingFact(selector)),
-    forget: async (selector: string, erase?: boolean): Promise<string> => factOutcomeMessage('forgotten', await assistant.forgetFact(selector, sessionId(), erase === true)),
+    forget: async (selector: string, erase?: boolean): Promise<string> => factOutcomeMessage(erase === true ? 'erased' : 'forgotten', await assistant.forgetFact(selector, sessionId(), erase === true)),
     undo: async (seq: number): Promise<string> => (await assistant.undoMemoryChange(String(seq), sessionId())).message,
     forgetArchived: async (selector: string): Promise<string> => factOutcomeMessage('erased', await assistant.forgetArchivedFact(selector)),
     acceptProposal: async (selector: string): Promise<string> => (await assistant.acceptMemoryProposal(selector, sessionId())).message,

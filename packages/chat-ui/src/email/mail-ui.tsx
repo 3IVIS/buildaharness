@@ -3,6 +3,9 @@ import type { Folder, Message } from '@buildaharness/aielia'
 
 /** Icon paths for the mail screens, in the same 24-px outline style as the shared icons. */
 export const MAIL_ICONS = {
+  folder: 'M3 6h6l2 2h10v11H3z',
+  check: 'M5 12.5l4.5 4.5L19 7',
+  block: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M5.6 5.6l12.8 12.8',
   inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5',
   sent: 'M21 4L3 11l7 3 3 7zM10 14l11-10',
   drafts: 'M5 3h10l4 4v14H5zM14 3v5h5M8 13h8M8 17h5',
@@ -23,9 +26,13 @@ export const MAIL_ICONS = {
   threads: 'M8 6h12M8 12h12M8 18h12M4 6v12',
   reply: 'M10 8L4 13l6 5v-3c5 0 8 1 10 4 0-6-4-9-10-9z',
   write: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  replyAll: 'M8 8l-5 5 5 5M13 8l-5 5 6 5v-3c4 0 6 1 7 4 0-6-3-9-7-9z',
+  forward: 'M14 8l6 5-6 5v-3c-5 0-8 1-10 4 0-6 4-9 10-9z',
+  snooze: 'M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 9v4l3 2M5 3L2 6M19 3l3 3',
   more: 'M5 12h.5M12 12h.5M19 12h.5',
   unread: 'M3 6h13M3 6v12h18v-7M3 7l9 7 4-3M19 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   stop: 'M7 7h10v10H7z',
+  settings: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
 } as const
 
 export function MailIcon({ name, size = 18 }: { name: keyof typeof MAIL_ICONS; size?: number }): React.JSX.Element {
@@ -59,11 +66,11 @@ export function mailSnippet(m: Pick<Message, 'textBody'>, max = 110): string {
 }
 
 /** The folders as a list: an icon, the name and the unread count. */
-export function FolderList({ folders, activeId, onSelect, compact }: { folders: readonly Folder[]; activeId?: string; onSelect?: (id: string) => void; /** Icons only (the collapsed rail). */ compact?: boolean }): React.JSX.Element {
+export function FolderList({ folders, activeId, onSelect }: { folders: readonly Folder[]; activeId?: string; onSelect?: (id: string) => void }): React.JSX.Element {
   const order = ['inbox', 'drafts', 'sent', 'archive', 'junk', 'trash', 'custom']
   const sorted = [...folders].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
   return (
-    <nav aria-label={compact ? 'Folder icons' : 'Folder list'} className={`folders${compact ? ' folders--compact' : ''}`}>
+    <nav aria-label="Folder list" className="folders">
       <ul>
         {sorted.map((f) => (
           <li key={f.id}>

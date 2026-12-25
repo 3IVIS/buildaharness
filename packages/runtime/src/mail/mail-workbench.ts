@@ -1,3 +1,7 @@
+import { plainModelFailure } from './mail-failure'
+import { buildMailModelInput } from './mail-input'
+import { screenActionsText, type MailboxAbilities } from './mail-change'
+import { proposalDropped, MAIL_PROPOSAL_PROMPT, readMailProposal, type MailProposal } from './mail-chat-proposal'
 import { OrganiseSession, SnoozeStore, type OrganiseDeps, type OrganiseActionContext, type MailToolDefinition } from './mail-organise-tools'
 import { EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
 import type { MovePlan } from './mail-filing-review'
@@ -16,6 +20,7 @@ import type { MailReadToolDeps, MailToolCitation } from './mail-read-tools'
 import { groupConversations } from './mail-conversation'
 import { InMemorySenderStore, SENDER_KINDS, SENDER_KIND_LABEL, buildSenderProfiles, classifySenders, type SenderKind } from './mail-senders'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
+import { deriveVoice, type DerivedVoice, type VoiceProfile } from './mail-voice'
 import { filingSummary, suggestFiling, type FilingView } from './mail-filing-suggestions'
 import { parseModelJson } from '../parts/model-json'
 import { chatHistoryMessages, type ChatTurn } from '../parts/chat-history'
@@ -88,6 +93,8 @@ export interface WorkbenchDraftInput {
   thread: readonly Message[]
   model: ModelFn
   told: string
+  /** How the owner writes, already rendered for the prompt; absent when they have no profile. */
+  voiceText?: string
   now: () => string
   factsCheck: 'off' | 'auto'
 }
@@ -111,11 +118,15 @@ export interface MailChatContext {
   open?: { messageId: string; threadId: string }
   /** The earlier turns of this chat, oldest first. */
   history?: ChatTurn[]
+  /** What the person can do with buttons on this screen, so an answer points there rather than to another mail program. */
+  abilities?: MailboxAbilities
   /** Aborting it stops the question before its next model call. */
   signal?: AbortSignal
+  /** False for "Just answer": the chat then proposes no change. */
+  propose?: boolean
 }
 
-export interface AskResult { reply: string; steps: number; cited: Array<{ threadId: string; subject: string }> }
+export interface AskResult { reply: string; steps: number; cited: Array<{ threadId: string; subject: string }>; /** A change to show and apply, or nothing. It has not been run. */ proposal?: MailProposal }
 
 /** What a confirmed filing move did. */
 export interface FilingMoveReport {
@@ -135,7 +146,29 @@ const MAX_TOOL_STEPS = 5
 const PARALLEL_CALLS = 3
 
 /** The opening of the question prompt (`ask`); the tool list is added after it. */
+/**
+ * A model that was shown conversation and message ids may repeat them. They mean nothing to a person, so each id of this mailbox is replaced by
+ * the subject it stands for, and an id given in brackets after a name is dropped. Only exact ids are touched, and only ones long enough not to be
+ * an ordinary number in a sentence.
+ */
+export function hideIds(text: string, messages: ReadonlyArray<{ id: string; threadId: string; subject: string }>): string {
+  const subjects = new Map<string, string>()
+  for (const m of messages) for (const id of [m.threadId, m.id]) if (id.length >= 6 && !/^\d{1,9}$/.test(id) && !subjects.has(id)) subjects.set(id, m.subject)
+  let out = text
+  for (const [id, subject] of [...subjects].sort((a, b) => b[0].length - a[0].length)) {
+    if (!out.includes(id)) continue
+    const x = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const label = String.raw`(?:(?:thread|message|conversation)(?:\s+id)?\s*:?\s*)?`
+    out = out
+      .replace(new RegExp(String.raw`[ \t]*[([]\s*${label}[\x60'"]?${x}[\x60'"]?\s*[)\]]`, 'gi'), '')
+      .replace(new RegExp(String.raw`(?<![\w-])${label}[\x60'"]?${x}[\x60'"]?(?![\w-])`, 'gi'), () => `“${subject}”`)
+  }
+  return out
+}
+
 export const MAIL_ASK_SYSTEM_PROMPT = "You answer questions about the user's own mailbox. Tools you can call (read-only):\n"
+
+const MAIL_LINE_SYSTEM_PROMPT = 'Say in one plain sentence, at most 25 words, what this email conversation is about and what it asks of the mailbox owner, if anything. Answer with the sentence only.'
 
 export class MailWorkbench<D = unknown> {
   readonly triage = new InMemoryTriageStore()
@@ -191,8 +224,9 @@ export class MailWorkbench<D = unknown> {
       return text
     } catch (e) {
       this.stats.failed++
-      this.emit({ kind: 'model_error', n, label, error: clip(e instanceof Error ? e.message : String(e), 300) })
-      throw e
+      const plain = plainModelFailure(e)
+      this.emit({ kind: 'model_error', n, label, error: plain ?? clip(e instanceof Error ? e.message : String(e), 300) })
+      throw plain ? new Error(plain) : e
     }
   }
 
@@ -283,6 +317,16 @@ export class MailWorkbench<D = unknown> {
     const view: SendersView = { windowDays: days, total: [...groups.values()].reduce((n, g) => n + g.length, 0), groups: out, unsorted }
     this.emit({ kind: 'result', text: `Senders (last ${daysPhrase(days)}): ${view.total} sender(s): ${out.map((g) => `${g.senders.length} ${g.label.toLowerCase()}`).join(', ')}` })
     return view
+  }
+
+  /** Conversations a review (made after their newest message) found nobody to be waiting on: they are not brought back as unanswered. */
+  async notWaiting(): Promise<string[]> {
+    const out: string[] = []
+    for (const i of this.items) {
+      const t = await this.triage.get(i.thread.id)
+      if (t && !t.waitingOn && !i.messages.some((m) => Date.parse(m.date) > Date.parse(t.triagedAt))) out.push(i.thread.id)
+    }
+    return out
   }
 
   /** The to-do list from what has been reviewed. */
@@ -455,11 +499,12 @@ export class MailWorkbench<D = unknown> {
   }
 
   /** Answer a question about the mailbox. The model picks read-only mail tools; they run through the same gate and wrapping as everywhere else. */
-  async ask(question: string, about: Pick<MailChatContext, 'open' | 'history'> = {}): Promise<AskResult> {
+  async ask(question: string, about: Pick<MailChatContext, 'open' | 'history' | 'abilities' | 'propose'> = {}): Promise<AskResult> {
     this.label = 'chat'
+    const mayPropose = about.propose !== false && !!about.abilities?.move
     const tools = this.o.ports.readTools.definitions.map((t) => `- ${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.input_schema.properties)}`).join('\n')
     const prompt = `${MAIL_ASK_SYSTEM_PROMPT}${tools}\n\n` +
-      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>"} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}`
+      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>","used":["<threadId of each mail the answer rests on>"]} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}${about.abilities ? `\n\n${screenActionsText(about.abilities, mayPropose)}` : ''}${mayPropose ? `\n\n${MAIL_PROPOSAL_PROMPT}` : ''}`
     const { open } = about
     const chips: MailChip[] = open ? [{ kind: 'message', messageId: open.messageId, threadId: open.threadId }] : []
     const earlier = chatHistoryMessages(about.history).map((m) => `${m.role === 'user' ? 'User' : 'You'}: ${m.content}`)
@@ -471,9 +516,16 @@ export class MailWorkbench<D = unknown> {
     const cited = new Map<string, string>()
     for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
       const text = await this.model(prompt, transcript.join('\n\n'))
-      let j: { tool?: unknown; args?: unknown; answer?: unknown }
+      let j: { tool?: unknown; args?: unknown; answer?: unknown; used?: unknown; propose?: unknown }
       try { j = (parseModelJson(text) ?? {}) as typeof j } catch { j = { answer: text } }
-      if (typeof j.answer === 'string') return { reply: j.answer, steps: step, cited: [...cited].map(([threadId, subject]) => ({ threadId, subject })) }
+      if (typeof j.answer === 'string') {
+        // The model says which of the mail it looked up the answer rests on; a search returns many it did not use. Without that, all are listed.
+        const used = Array.isArray(j.used) ? new Set(j.used.map(String)) : undefined
+        const proposal = mayPropose ? readMailProposal(j.propose, { abilities: about.abilities!, folders: this.folders, messages: this.all, excludedFolders: this.account.excludedFolders, now: this.now() }) : undefined
+        // A proposal that came to nothing is said, so the answer does not leave the person waiting for a button.
+        const lost = mayPropose && j.propose && !proposal ? `\n\n${proposalDropped(j.propose, about.abilities!)}` : ''
+        return { reply: hideIds(j.answer, this.all) + lost, steps: step, cited: [...cited].filter(([id]) => !used || used.has(id)).map(([threadId, subject]) => ({ threadId, subject })), ...(proposal ? { proposal } : {}) }
+      }
       const name = String(j.tool ?? '')
       if (!this.o.ports.readTools.isTool(name)) { transcript.push(`There is no tool ${JSON.stringify(name)}.`); continue }
       const args = (j.args && typeof j.args === 'object' ? j.args : {}) as Record<string, unknown>
@@ -486,13 +538,31 @@ export class MailWorkbench<D = unknown> {
     return { reply: `I could not settle that within ${MAX_TOOL_STEPS} lookups. Try a narrower question.`, steps: MAX_TOOL_STEPS, cited: [...cited].map(([threadId, subject]) => ({ threadId, subject })) }
   }
 
+  /** One sentence on what a thread is about and asks, for above the open message. Reads only what the privacy settings let the model read. */
+  async summaryLine(threadId: string): Promise<{ ok: true; line: string } | { ok: false; reason: string }> {
+    const item = this.items.find((i) => i.thread.id === threadId)
+    if (!item) return { ok: false, reason: 'That conversation is not in the loaded mail.' }
+    const parts = item.messages.slice(-10).flatMap((m) => { const input = buildMailModelInput(this.account, { ...m, textBody: clip(m.textBody, 2000) }, this.folders, ['headers', 'body']); return input.ok ? [input.text] : [] })
+    if (parts.length === 0) return { ok: false, reason: 'Aielia may not read this conversation (see Email settings).' }
+    this.label = 'one-line summary'
+    const text = await this.model(`${MAIL_LINE_SYSTEM_PROMPT} ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}`, parts.join('\n\n'))
+    const line = text.trim().split('\n')[0]!.trim()
+    return line ? { ok: true, line: clip(line, 240) } : { ok: false, reason: 'The AI gave no summary. Try again.' }
+  }
+
+  /** Describes how the owner writes from their sent mail (one model call), filling only what they have not written. The profile is returned, not saved. */
+  async learnVoice(profile: VoiceProfile): Promise<DerivedVoice> {
+    this.label = 'writing style'
+    return deriveVoice({ account: this.account, folders: this.folders, messages: this.all, profile, model: this.model, now: this.now })
+  }
+
   /** A reply draft for one thread, for the user to read. It is not saved or sent. */
-  async draft(threadId: string, told = 'Keep it short and polite.'): Promise<{ ok: true; draft: D } | { ok: false; reason: string }> {
+  async draft(threadId: string, told = 'Keep it short and polite.', voiceText?: string): Promise<{ ok: true; draft: D } | { ok: false; reason: string }> {
     const item = this.items.find((i) => i.thread.id === threadId)
     if (!item) return { ok: false, reason: 'That thread is not in the loaded mail.' }
     this.label = 'draft reply'
     return this.o.ports.draft({
-      account: this.account, folders: this.folders, thread: item.messages, model: this.model, told, now: this.now,
+      account: this.account, folders: this.folders, thread: item.messages, model: this.model, told, now: this.now, ...(voiceText ? { voiceText } : {}),
       factsCheck: this.o.factsCheck?.() === false ? 'off' : 'auto',
     })
   }

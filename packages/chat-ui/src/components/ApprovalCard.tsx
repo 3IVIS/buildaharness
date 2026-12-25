@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { approvalLabels } from '@buildaharness/aielia'
 
 interface Props {
@@ -7,13 +8,15 @@ interface Props {
   /** A staged write_file/run_shell_command/send_email/batch-research action's kind — see ChatEntry's
    * 'approval' doc comment. Takes precedence over riskLevel for the header label, the same
    * label the CLI prints (approvalLabels in turn-presentation.ts). */
-  pendingActionKind?: 'write' | 'shell' | 'email' | 'batch' | 'revert'
-  resolution?: 'approved' | 'denied'
+  pendingActionKind?: 'write' | 'shell' | 'email' | 'batch' | 'revert' | 'external'
+  resolution?: 'approved' | 'denied' | 'closed'
   /** Read-only sample (the /chat first-load demo): render an explanatory line instead of
    * live Approve/Deny buttons — a visitor with no key configured can't actually resolve it. */
   illustrative?: boolean
   onApprove: () => void
   onDeny: () => void
+  /** The whole of a change that the question shows only the start of. */
+  fullDetail?: () => Promise<string | undefined>
 }
 
 /** A staged action's reason is "<headline>\n<detail>": the headline names the action, the detail is the exact content (new-file text or a numbered diff), the command's cwd, or an email's fields. */
@@ -27,13 +30,16 @@ function splitReason(reason: string): { headline: string; detail: string | null 
 // Numbered diff rows from formatWriteDiff look like "  12 +added" / "  12 -removed".
 const DIFF_ROW = /^\s*\d+ ([+-])/
 
-export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionKind, resolution, illustrative, onApprove, onDeny }: Props): React.JSX.Element {
-  const { headline, detail } = splitReason(reason)
+export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionKind, resolution, illustrative, onApprove, onDeny, fullDetail }: Props): React.JSX.Element {
+  const { headline, detail: short } = splitReason(reason)
+  const [full, setFull] = useState<string | undefined>(undefined)
+  const detail = full ?? short
+  const cut = full === undefined && short !== null && short.endsWith('… (truncated)')
   const label = pendingActionKind ? approvalLabels(pendingActionKind).kindLabel : riskLevel
   return (
     <div className="approval-card">
       <div className="approval-card__header">
-        {resolution === 'approved' ? 'Approved' : resolution === 'denied' ? 'Denied' : 'Needs approval'}{label ? ` — ${label}` : ''}
+        {resolution === 'approved' ? 'Approved' : resolution === 'denied' ? 'Denied' : resolution === 'closed' ? 'Closed' : 'Needs approval'}{label ? ` — ${label}` : ''}
       </div>
       {pendingMessage && <blockquote className="approval-card__pending">{pendingMessage}</blockquote>}
       <div className="approval-card__reason">{headline}</div>
@@ -45,13 +51,16 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
           })}
         </pre>
       )}
+      {cut && fullDetail && !resolution && (
+        <button type="button" className="write__link approval-card__all" onClick={() => void fullDetail().then((text) => setFull(text), (error: unknown) => console.error('[could not read the whole change]', error))}>Show all of it</button>
+      )}
       {illustrative ? (
         <div className="approval-card__resolution">
           This is a sample. Send your own message (if you have not yet, add a model in Settings ⚙ first) — a real
           high-risk request waits here until you approve it.
         </div>
       ) : resolution ? (
-        <div className="approval-card__resolution">{resolution === 'approved' ? 'Approved.' : 'Denied.'}</div>
+        <div className="approval-card__resolution">{resolution === 'approved' ? 'Approved.' : resolution === 'denied' ? 'Denied.' : 'Not carried out here.'}</div>
       ) : (
         <div className="approval-card__actions">
           <button type="button" onClick={onApprove}>Approve</button>

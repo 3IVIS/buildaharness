@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import { App } from './App'
 import { TermsGate } from './components/TermsGate'
+import { KeyLockGate } from './shared-ui/KeyLockGate'
 
 async function bootstrap(): Promise<void> {
   // E2E only: publish the scripted-client / in-memory-FS factories on window before <App/> mounts
@@ -16,7 +17,9 @@ async function bootstrap(): Promise<void> {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <TermsGate>
-        <App />
+        <KeyLockGate>
+          <App />
+        </KeyLockGate>
       </TermsGate>
     </StrictMode>,
   )

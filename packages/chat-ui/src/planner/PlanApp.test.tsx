@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
-import { InMemoryAdapter } from '@buildaharness/runtime'
+import { handoffFragment, InMemoryAdapter } from '@buildaharness/runtime'
 import { resolveConfig } from '@buildaharness/aielia'
+import { clearHandoff } from '../handoff'
 import { CHAT_KEY, PLAN_KEY, WRITE_KEY } from '../shared-settings'
 import { forgetPlanConnection, loadOrSeedPlanConnection } from './plan-config'
 import { PlanApp } from './PlanApp'
@@ -91,17 +92,16 @@ describe('the Plan connection', () => {
   it('says what is overdue and moves it to today only after a yes, as one undo step', async () => {
     const { s, notBefore } = await lateSoup()
     render(<PlanApp services={s} />)
-    expect(await screen.findByText('2 tasks should have finished by today.')).toBeTruthy()
-    expect(screen.getByText(/2 overdue/)).toBeTruthy()
-    expect(screen.getAllByText(/^overdue \d+d$/)).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: 'Move unfinished work to today' }))
+    expect(await screen.findByText(/2 overdue/)).toBeTruthy()
+    expect(screen.getAllByTitle('Its planned finish has passed').map((e) => e.textContent)).toEqual([expect.stringMatching(/^overdue \d+d$/), expect.stringMatching(/^overdue \d+d$/)])
+    fireEvent.click(screen.getByRole('button', { name: 'Move to today' }))
     const proposal = await screen.findByRole('region', { name: 'Proposed changes' })
     expect(within(proposal).getByRole('checkbox', { name: /^Soup: .*2020.*2020 → / })).toBeTruthy()
     expect(within(proposal).getByText(/^Moving with them: Bread: /)).toBeTruthy()
     expect(await notBefore()).toBeUndefined()
     fireEvent.click(within(proposal).getByRole('button', { name: 'Accept' }))
     await vi.waitFor(async () => expect(await notBefore()).toBeTruthy())
-    await vi.waitFor(() => expect(screen.queryByText(/should have finished/)).toBeNull())
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Move to today' })).toBeNull())
     // Undo from anywhere on the page, not only from inside the outline.
     fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
     await vi.waitFor(async () => expect(await notBefore()).toBeUndefined())
@@ -116,5 +116,87 @@ describe('the Plan connection', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Timeline' }), { key: 'z', ctrlKey: true })
     await vi.waitFor(async () => expect(await count()).toBe(0))
     expect((await s.plans.history(id)).filter((h) => h.undone)).toHaveLength(1)
+  })
+})
+
+describe('an empty plan', () => {
+  it('offers to describe the project, and the description goes to the chat', async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-empty-${Math.random()}` }))
+    await s.plans.create('Alpha')
+    render(<PlanApp services={s} />)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Describe your project' }), { target: { value: 'A kitchen refit.' } })
+    fireEvent.click(within(document.querySelector('.plan-start') as HTMLElement).getByRole('button', { name: 'Draft a plan' }))
+    expect(await screen.findByText('A kitchen refit.')).toBeTruthy()
+    expect(await screen.findByText(/No AI key is set/)).toBeTruthy()
+  })
+
+  it('can also be started by hand', async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-empty-${Math.random()}` }))
+    await s.plans.create('Alpha')
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'or add the first task' }))
+    expect(await screen.findByLabelText('Title of task 1')).toBeTruthy()
+  })
+})
+
+describe('filtering and comparing', () => {
+  const seeded = async () => {
+    const s = await services(new InMemoryAdapter({ scope: 'thread', namespace: `plan-filter-${Math.random()}` }))
+    const { id } = await s.plans.create('Move')
+    await s.plans.apply(id, [{ op: 'set_calendar', projectStart: '2027-03-01' }, { op: 'add_task', id: 't1', title: 'Permit', duration: 2 }, { op: 'add_task', id: 't2', title: 'Build', duration: 3 }, { op: 'add_link', from: 't1', to: 't2' }], { by: 'person', label: 'seed' })
+    await s.plans.saveSnapshot(id, 'First draft')
+    await s.plans.apply(id, [{ op: 'update_task', id: 't1', duration: 6 }], { by: 'person', label: 'slip' })
+    render(<PlanApp services={s} />)
+    await screen.findByRole('list', { name: 'Tasks' })
+  }
+
+  it('shows only what matches the words', async () => {
+    await seeded()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter tasks' }), { target: { value: 'bui' } })
+    expect(screen.queryByDisplayValue('Permit')).toBeNull()
+    expect(screen.getByDisplayValue('Build')).toBeTruthy()
+  })
+
+  it('compares with a saved version, on the outline and the timeline', async () => {
+    await seeded()
+    fireEvent.click(screen.getByRole('button', { name: 'History' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Compare with First draft' }))
+    expect(screen.getByText(/Compared with First draft: ends 4 working days later/)).toBeTruthy()
+    expect(screen.getAllByTitle('Against the compared version').map((e) => e.textContent)).toEqual(['+4d', '+4d'])
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    expect(screen.getByTestId('was-t2')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }))
+    expect(screen.getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop comparing' }))
+    expect(screen.queryByTestId('was-t2')).toBeNull()
+  })
+})
+
+describe('handoffs between apps', () => {
+  afterEach(() => { clearHandoff(); window.history.replaceState(null, '', '/') })
+
+  it('asks before adding a task another app handed over', async () => {
+    window.history.replaceState(null, '', handoffFragment({ action: 'new_task', title: 'Reply: lease', notes: 'From Email' }))
+    const s = await services()
+    render(<PlanApp services={s} />)
+    const offer = await screen.findByRole('region', { name: 'Task from another app' })
+    // The notes have a box of their own that scrolls, reachable by keyboard.
+    expect(within(offer).getByLabelText('Notes').getAttribute('tabindex')).toBe('0')
+    expect(await s.plans.list()).toEqual([])
+    fireEvent.click(within(offer).getByRole('button', { name: 'Add task' }))
+    await vi.waitFor(async () => {
+      const [ref] = await s.plans.list()
+      expect((await s.plans.load(ref!.id))?.tasks).toMatchObject([{ title: 'Reply: lease', notes: 'From Email', origin: 'person' }])
+    })
+    expect(screen.queryByRole('region', { name: 'Task from another app' })).toBeNull()
+  })
+
+  it('adds nothing when the offer is dismissed', async () => {
+    window.history.replaceState(null, '', handoffFragment({ action: 'new_task', title: 'Reply: lease' }))
+    const s = await services()
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('region', { name: 'Task from another app' })).toBeNull()
+    expect(await s.plans.list()).toEqual([])
   })
 })

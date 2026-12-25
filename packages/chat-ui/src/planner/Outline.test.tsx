@@ -77,17 +77,33 @@ describe('Outline', () => {
 
   it('shows dependencies, dates and computed summaries, and remembers a closed branch', async () => {
     const { services, id } = await setUp([...soup, { op: 'set_calendar', projectStart: '2026-03-02' }, { op: 'update_task', id: 't3', due: '2026-03-03' }])
-    expect(screen.getByText('← 1.1')).toBeTruthy()
-    expect(screen.queryByLabelText('Status of 1 Soup')).toBeNull()
+    expect(screen.getByText('after 1.1')).toBeTruthy()
+    expect(screen.queryByLabelText(/^Status of 1 Soup/)).toBeNull()
     expect(screen.getByText(/\dd late/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Close 1 Soup' }))
     expect(screen.queryByDisplayValue('Stock')).toBeNull()
     await vi.waitFor(async () => expect(await services.settings.getSetting(`collapsed:${id}`)).toEqual(['t1']))
   })
 
+  it('does not choose the task from a press on its chip or menus, which would move the row away', async () => {
+    const services = await createPlanServices(resolveConfig({}).config, { memory: new InMemoryAdapter(), hostName: 'browser' })
+    const made = await services.plans.create('Dinner')
+    await services.plans.apply(made.id, soup, { by: 'person', label: 'seed' })
+    const onSelect = vi.fn()
+    render(<Outline plan={(await services.plans.load(made.id))!} plans={services.plans} settings={services.settings} onPlan={() => undefined} onSelect={onSelect} />)
+    const chip = screen.getByText('after 1.1').closest('summary')!
+    fireEvent.focus(chip)
+    fireEvent.click(chip)
+    fireEvent.click(screen.getByLabelText('Actions for 2 Bread'))
+    expect(onSelect).not.toHaveBeenCalled()
+    fireEvent.focus(title('2'))
+    expect(onSelect).toHaveBeenCalledWith('t3')
+  })
+
   it('sets status and duration', async () => {
     const { stored } = await setUp(soup)
-    fireEvent.change(screen.getByLabelText('Status of 2 Bread'), { target: { value: 'done' } })
+    expect(screen.queryByRole('combobox')).toBeNull()
+    fireEvent.click(within(screen.getByLabelText('Status of 2 Bread: To do').parentElement as HTMLElement).getByRole('button', { name: /Done/ }))
     const days = screen.getByLabelText('Working days for 2 Bread')
     fireEvent.change(days, { target: { value: '4' } })
     fireEvent.blur(days)

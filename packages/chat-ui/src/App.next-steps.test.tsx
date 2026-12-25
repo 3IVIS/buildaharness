@@ -64,6 +64,16 @@ describe('App — turn-end next-step options', () => {
     { description: 'wire it into the router', rationale: 'r', confidence: 'medium' as const },
   ]
 
+  it('the composer grows to fit text put into it, not only text typed', async () => {
+    const { user, input } = await setup(steps)
+    // jsdom lays nothing out: this box says how tall its own text is.
+    Object.defineProperty(input, 'scrollHeight', { configurable: true, get: () => (input.value.length > 20 ? 90 : 30) })
+    await user.type(input, 'build a login page')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await user.click(await screen.findByRole('button', { name: /add tests for the login page/ }))
+    expect(input.style.height).toBe('90px')
+  })
+
   it('shows the options under the reply; picking one fills the composer as a draft and does NOT send it', async () => {
     const { fake, user, input } = await setup(steps)
     await user.type(input, 'build a login page')

@@ -30,22 +30,64 @@ export const LIST_REMINDERS_TOOL: ToolDefinition = {
 
 export const REMINDER_TOOLS: ToolDefinition[] = [CREATE_REMINDER_TOOL, LIST_REMINDERS_TOOL]
 
-/** Runs one reminder tool; the result is the text for the model. An unknown tool throws. */
+const two = (n: number): string => String(n).padStart(2, '0')
+
+/** A local date and time as the model is shown it and asked to give it: 2026-03-06T09:00. */
+export const localDateTime = (at: Date): string => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`
+
+/**
+ * The reminder tools for an app that shows due reminders: `create_reminder` also takes the time, which the model works out from what the
+ * person said, so it is told the time now. The app must pass the same clock to `executeReminderToolWith`.
+ */
+export function reminderToolsWithClock(now: Date): ToolDefinition[] {
+  const day = now.toLocaleDateString('en-US', { weekday: 'long' })
+  return [
+    {
+      ...CREATE_REMINDER_TOOL,
+      description:
+        CREATE_REMINDER_TOOL.description!.split('Stores the raw text only')[0] +
+        `It is now ${day}, ${localDateTime(now)} (the person's local time). Give "due" whenever the person said or clearly meant a time; for a day with no hour use 09:00. ` +
+        'Leave it out when they gave no time. A reminder is shown when it is due while Aielia is open, or the next time it is opened.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'What to remind the user about.' },
+          due: { type: 'string', description: 'When, as local YYYY-MM-DDTHH:MM.' },
+        },
+        required: ['text'],
+      },
+    },
+    LIST_REMINDERS_TOOL,
+  ]
+}
+
+/** `due` as the stored ISO time; throws the reason for the model when it cannot be read or has passed. */
+function readDue(due: unknown, now: Date): string | null {
+  if (due === undefined || due === null || due === '') return null
+  const at = typeof due === 'string' ? new Date(due) : new Date(Number.NaN)
+  if (Number.isNaN(at.getTime())) throw new Error('"due" must be a local date and time such as 2026-03-06T09:00.')
+  if (at.getTime() <= now.getTime()) throw new Error(`That time has passed (it is now ${localDateTime(now)}). Give a future time.`)
+  return at.toISOString()
+}
+
+/** Runs one reminder tool; the result is the text for the model. An unknown tool throws. With a clock, a due time is kept. */
 export async function executeReminderToolWith(
-  store: ReminderStore,
+  store: Pick<ReminderStore, 'create' | 'list'>,
   toolName: string,
   input: Record<string, unknown>,
+  clock?: () => Date,
 ): Promise<string> {
   switch (toolName) {
     case 'create_reminder': {
       const text = requireStringArg(input, 'text')
-      const record = await store.create(text, null)
-      return `Reminder created: "${record.rawText}" (id ${record.id}).`
+      const record = await store.create(text, clock ? readDue(input.due, clock()) : null)
+      const when = record.dueAt ? `, due ${localDateTime(new Date(record.dueAt))}` : ''
+      return `Reminder created: "${record.rawText}"${when} (id ${record.id}).`
     }
     case 'list_reminders': {
       const all = await store.list()
       if (all.length === 0) return 'No reminders yet.'
-      return all.map((r) => `- ${r.rawText}${r.done ? ' (done)' : ''}`).join('\n')
+      return all.map((r) => `- ${r.rawText}${r.dueAt ? ` (due ${localDateTime(new Date(r.dueAt))})` : ''}${r.done ? ' (done)' : ''}`).join('\n')
     }
     default:
       throw new Error(`Unknown reminder tool: ${toolName}`)

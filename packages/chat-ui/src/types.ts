@@ -5,6 +5,8 @@ export type ChatEntry =
   | {
       id: string
       kind: 'assistant'
+      /** Read back from the kept conversation: there is no record of its run to explain. */
+      restored?: boolean
       content: string
       riskLevel?: RiskLevel
       trace?: AssistantTrace
@@ -37,7 +39,8 @@ export type ChatEntry =
       pendingMessage: string
       reason: string
       riskLevel?: RiskLevel
-      resolution?: 'approved' | 'denied'
+      /** `closed`: the answer was not carried out here (already answered or being answered elsewhere); the reply below says which. */
+      resolution?: 'approved' | 'denied' | 'closed'
       /** Set when this pause came from a staged write_file/run_shell_command/batch-research
        * action (AssistantTurnResult.pendingActionId) rather than the message-level risk gate.
        * Both Approve and Deny must resume via `turn(pendingMessage, { approved, pendingActionId })`
@@ -54,6 +57,8 @@ export type ChatEntry =
       id: string
       kind: 'escalation'
       reason: string
+      /** "Try again" was pressed: the card stays as the record of what happened. */
+      tried?: boolean
       /** The message that led to this escalation — there's no pendingActionId to resume (see
        * agent-loop.ts's REQUIRE_APPROVAL-with-nothing-concrete-to-stage comment), so the only
        * way forward is resubmitting the same message as a brand new turn. */
@@ -90,6 +95,8 @@ export type ChatEntry =
       id: string
       kind: 'error'
       content: string
+      /** Set when the failure is one a different key, token or address would fix. */
+      connect?: boolean
       retryable: boolean
       retryMessage: string
       retryApproved: boolean

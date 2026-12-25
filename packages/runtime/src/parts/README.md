@@ -1383,6 +1383,10 @@ classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requires
 
 `createToolGateClient({ port, connect })` is the tool server's side of the tool-proposal gate (the part of `@buildaharness/runtime/tool-server`). `requestToolGate(tool, input)` asks the parent whether a read-only call may run (`{ decision: 'allow' | 'deny', reason? }`); `reportToolResult(tool, input, text, ok?, notFound?)` tells it what the call returned (capped at 6000 characters); `requestToolExecution(tool, input)` asks it to run a network tool itself (text, undefined when declined or unreachable, throws the parent's error). One persistent connection, newline-delimited JSON, one round trip in flight. It fails open: no port, a connection error, an unparseable answer or silence past the timeout (3 s; 60 s for an execution) resolve to `allow` (`{ handled: false }` for an execution), and the cached connection is dropped. `port` is read at every call; `connect` returns a `net.Socket`-shaped object, so the part holds no Node import.
 
+## MCP client
+
+`listMcpTools({ url, token? })` and `callMcpTool(server, name, input)` speak MCP over Streamable HTTP: initialize, then one request, as JSON or an event stream. `mcpAddressProblem(url)` allows https, or http on this machine, with no user name or password in the address. No redirect is followed, a reply is capped at 1,000,000 characters and a request at 30 s. A tool that reports failure throws; content other than text is only named. It asks no one: approval before a call and marking the result as outside data are the caller's.
+
 ## Tool server staging
 
 `createToolServerStager({ fs, versionTwo? }).stage(workspaceRoot, { kind, ...payload })` writes a proposal as `<root>/.pending-actions/<id>.json` in Chat's record shape (`fileStore` with `chatPendingCodec`; a version 2 record when `versionTwo()` is on) and returns `{ id }`. It never applies anything. A second proposal of the same process links the first one (`nextPendingActionId`, and `chainedFrom` on itself) so the parent surfaces both; if the first file is gone it starts its own chain. Calls are serialized. The earlier record is read, one key set and written back, so fields it does not know are kept.
@@ -1916,6 +1920,10 @@ Editing a tree of items (`work_tree`) as an outline, with no screen (`outline-ed
 
 A tree of items in and out of text files (`tree-exchange.ts`). `readMarkdownList(text, { header, item, text })` reads a nested Markdown list: an optional `# heading` and `key: value` lines above it, items (with an optional `[ ]` box), and `key: value` lines indented under each item; any other indented line is kept under the `text` key. A line it cannot place is refused with its line number (`unreadable_line`, `bad_indent`), never skipped. `writeMarkdownList` writes what reads back (line breaks and backslashes in titles and values are escaped). `treeFromDepths` turns the depths into `work_tree` parents and orders, `freshIds` maps imported ids to ids nothing else uses, `writeCsv` writes RFC 4180 and puts an apostrophe before a text a spreadsheet would run as a formula, and `readJsonText` gives the line where a text stops being JSON. The keys, columns and words are the app's. It does not use `markdown_outline`, which is about headings and the section text under them.
 
+## Calendar file
+
+`writeCalendar(dates, { product, at })` (`ics.ts`) writes dates as an iCalendar (.ics) file of all-day events (RFC 5545): text escaped, lines folded at 75 bytes, and the id of each date kept as its `UID`, so a second import can update instead of doubling. An entry without a real date is left out. No times, time zones, repeats or alarms, and nothing is read back.
+
 ## Schedule
 
 `scheduleTree(items, links, scope, options)` (`schedule.ts`) works a timeline out from a tree of tasks (`work_tree`), its dependencies (`link_graph`) and a working calendar. It is computed each time, never stored. `options.task(item)` reads `duration` (working days, 0 is a milestone), `notBefore`, `due`, `actualStart`, `actualFinish`, `finished` and `dropped`; `options.lag(link)` gives the working days to wait (negative overlaps). Dates are `YYYY-MM-DD` strings with no time zone, and `today` is a parameter.
@@ -1997,3 +2005,19 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 ## Guards and helpers for unattended runs
 
 `lastMomentRefusal` (`unattended-allowance.ts`) is asked just before an act that cannot be taken back: `taken_over`, `changed` (the revision moved) or `withdrawn` (a standing yes was taken back; not asked after the person's own yes). `runTickLoop` (`scheduled-runs.ts`) calls a runner's `tick` until aborted, never overlapping. `approvalCode` (`step-run.ts`) is the short code of a waiting step for a typed yes. `onlyGivenValues` (`operation-batch.ts`) wraps operation rules so a model cannot write an address or other value the person did not give. `recurrenceFields` and `ruleFromFields` (`recurrence.ts`) turn a rule into form text and back.
+
+## Key commands
+
+`commandForKey(commands, press)` gives the command a single key means, `filterCommands(commands, typed)` what a filter leaves, and `opensPalette(press)` whether it was Ctrl+K or Cmd+K. One table of `{ id, label, key? }` drives a screen's shortcuts, its "?" list and its command palette. A screen says `typing: true` when the key was typed into a field or a dialog is up; modified keys ask for nothing. Draw it with `CommandPalette` from chat-ui's shared-ui.
+
+## Conversation list
+
+`createConversationList(memory)` is the list of a chat app's saved conversations (id, title, when made and last used) in the app's memory store, beside the transcripts that `session_store` keeps by id: `touch(id, firstMessage)` adds one (titled from the message, `conversationTitle`) or marks it used, `rename` and `remove` change it, `list` is newest first, and `groupConversationsByDay` splits it into Today, Yesterday and Earlier. It holds no messages; deleting a conversation's content is the app's (`clearTranscript`).
+
+## Text merge
+
+`merge-text.ts`: a three-way merge for a text two writers changed (what was started from, what is in the box, what is stored), so neither silently overwrites the other. When one change is the other typed further, it is taken once.
+
+## Key lock
+
+`key-lock.ts`: an optional passphrase lock over the stored keys and tokens (PBKDF2, AES-GCM), with "forget the keys" as the way out of a forgotten passphrase. Given a `session` store (a tab's `sessionStorage`), `resume()` opens the lock on the next page without asking; the derived key is then held in that store.

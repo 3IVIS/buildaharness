@@ -18,7 +18,7 @@ describe('what the web page says it can do', () => {
     expect(screen.queryByText(/\d+ on ·/)).toBeNull()
     expect(button('Run now').disabled).toBe(true)
     expect(button('Test (sends nothing)').disabled).toBe(true)
-    expect(screen.getByText(/It cannot be run or tested here: reading web pages is not possible here; steps that use a model need your AI key\./)).toBeTruthy()
+    expect(screen.getByText(/Reading web pages is not possible here; steps that use a model need your AI key\./)).toBeTruthy()
   })
 
   it('does not promise an earlier value the steps never pass on', async () => {
@@ -55,9 +55,12 @@ describe('spend and switched-off routines', () => {
     await state.set('runner:off:r1', 'switched off after 3 failed runs in a row')
     render(<RoutinesApp desktop services={services} />)
     expect((await screen.findByRole('alert')).textContent).toMatch(/switched off after 3 failed runs/)
-    fireEvent.click(button('Settings'))
+    // one click in the header's menu, with no panel open
+    fireEvent.click(screen.getByLabelText('Routines menu'))
     fireEvent.click(button('Pause all routines'))
     await screen.findByText(/All paused/)
     expect(await services.runner().paused()).toBe(true)
+    fireEvent.click(button('Resume routines'))
+    await waitFor(async () => expect(await services.runner().paused()).toBe(false))
   })
 })

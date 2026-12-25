@@ -1,14 +1,19 @@
-import { useRef, useState } from 'react'
-import { acceptRoutineProposal, runRoutineChatTurn, undoRoutineChange, type Routine, type RoutineChatPort, type RoutineChatTurn, type RoutinePending, type RoutineProposal } from '@buildaharness/aielia'
+import { useEffect, useRef, useState } from 'react'
+import { acceptRoutineProposal, redoRoutineChange, runRoutineChatTurn, undoRoutineChange, type Routine, type RoutineChatPort, type RoutineChatTurn, type RoutinePending, type RoutineProposal } from '@buildaharness/aielia'
 import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { answerText } from '../shared-ui/answer-text'
+import type { ChatLine } from '../shared-ui/ChatPane'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
+import { focusLost } from './focus'
 import type { RoutinesChat, RoutinesServices } from './routines-services'
 
 const MODE_KEY = 'aielia-routines.chat-mode'
+const LINES_KEY = 'routines:chat-lines'
+const WAITING_KEY = 'routines:chat-waiting'
+type Offered = { thread: string; value: RoutineProposal }
 export const NO_MODEL = 'Add your AI key in Settings to chat about your routines.'
 
-const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the routine' }
+const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the routine' }
 const OFF = 'Automatic detection is off until you choose Auto again: '
 const MODE_HINTS: Record<ChatModeId, string> = {
   auto: 'Auto: Aielia reads each message and decides whether to change the routine, propose changes, draft a new one, check it or only answer.',
@@ -26,6 +31,8 @@ interface Options {
   onOpen: (routineId: string) => void
   /** A chat change was made and can be undone. */
   onApplied: (routineId: string, actionId: string) => void
+  /** An undone change was made again. */
+  onRedone: (routineId: string, actionId: string) => void
 }
 
 const today = (): string => {
@@ -34,12 +41,36 @@ const today = (): string => {
 }
 
 /** The Routines chat column: messages, the change waiting to be accepted, and undo. Nothing here runs, sends or turns anything on. */
-export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }: Options) {
+export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, onRedone }: Options) {
   const [mode, setMode] = useState<ChatModeId>(() => chatModeOf(window.localStorage.getItem(MODE_KEY) ?? 'auto') ?? 'auto')
-  const [proposal, setProposal] = useState<RoutineProposal | undefined>()
-  const pending = useRef<RoutinePending | undefined>(undefined)
+  const [proposal, setProposalState] = useState<Offered | undefined>()
+  const offered = useRef<Offered | undefined>(undefined)
+  // a paid-for draft and what it left open survive a reload, like the lines
+  const keepWaiting = (): void => void services.chatMemory.set(WAITING_KEY, { proposal: offered.current ?? null, pending: pending.current ?? null })
+  const setProposal = (next: Offered | undefined): void => {
+    offered.current = next
+    setProposalState(next)
+    keepWaiting()
+  }
+  // each routine has its own conversation, and what it left open stays with it
+  const pending = useRef<{ thread: string; value: RoutinePending } | undefined>(undefined)
   const openId = useRef<string | undefined>(undefined)
   openId.current = routine?.id
+
+  // Read on opening, and again when a job ends that another visit of this screen started.
+  const [jobRunning, setJobRunning] = useState(false)
+  useEffect(() => {
+    if (jobRunning) return
+    void services.chatMemory.get(WAITING_KEY).then((kept) => {
+      const waiting = (kept ?? {}) as { proposal?: Offered | null; pending?: typeof pending.current | null }
+      // what this visit already produced is newer than what was kept
+      pending.current ??= waiting.pending ?? undefined
+      if (waiting.proposal && !offered.current) {
+        offered.current = waiting.proposal
+        setProposalState(waiting.proposal)
+      }
+    })
+  }, [services, jobRunning])
 
   // The port keeps the routine the turn started on, so opening another one meanwhile does not move the change.
   const portFor = (routineId: string | undefined): RoutineChatPort => ({
@@ -59,9 +90,10 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
   }
 
   /** Keeps what a change left waiting or undoable, shows what was stored, and returns the words. */
-  async function take(done: Exclude<RoutineChatTurn, { kind: 'answer' }>, record = false): Promise<ChatReply & { record?: boolean }> {
-    pending.current = done.kind === 'question' ? done.pending : undefined
-    if (done.kind === 'proposed') setProposal(done.proposal)
+  async function take(done: Exclude<RoutineChatTurn, { kind: 'answer' }>, thread: string, record = false): Promise<ChatReply & { record?: boolean }> {
+    pending.current = done.kind === 'question' ? { thread, value: done.pending } : undefined
+    if (done.kind === 'proposed') setProposal({ thread, value: done.proposal })
+    else keepWaiting()
     if (done.kind === 'applied') {
       onApplied(done.routineId, done.actionId)
       await refresh()
@@ -75,17 +107,24 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
     const routineId = openId.current
     turn.progress('Working on it', { steps: ['Reading your message', 'Writing the reply'] })
     setProposal(undefined)
-    const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: pending.current, port: portFor(routineId), llmClient: chat.llm, model: chat.model, signal: turn.signal })
+    const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: pending.current?.thread === (routineId ?? '') ? pending.current.value : undefined, port: portFor(routineId), llmClient: chat.llm, model: chat.model, backend: chat.backend, signal: turn.signal })
     if (turn.signal.aborted) throw new Error('Stopped.')
     if (done.kind === 'answer') return answer(chat, message, routineId, turn.signal)
-    return { ...(await take(done)), model: chat.model }
+    const reply = await take(done, routineId ?? '')
+    return { ...reply, model: chat.model }
   }
 
   // read again after a pick, so the box shows the new choice at once
   const [, setPicked] = useState(0)
   const connected = services.chat?.()
   const column = useChatColumn({
+    name: 'routines',
     send,
+    thread: routine?.id ?? '',
+    keptThreads: {
+      load: async () => (await services.chatMemory.get(LINES_KEY)) as Record<string, ChatLine[]> | undefined,
+      save: (threads) => void services.chatMemory.set(LINES_KEY, threads),
+    },
     mode,
     onMode: (m) => {
       setMode(m)
@@ -103,17 +142,30 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
     inputPlaceholder: 'Message Aielia',
   })
 
+  useEffect(() => setJobRunning(column.busy), [column.busy])
+
   // A preview of a change shows only beside the routine it would change.
-  const shown = proposal && (proposal.kind === 'new' || proposal.routineId === routine?.id) ? proposal : undefined
+  const shown = proposal && proposal.thread === (routine?.id ?? '') ? proposal.value : undefined
+  // Accept and Discard take their own buttons away: the keyboard goes back to the message box
+  const toBox = useRef(false)
+  useEffect(() => {
+    if (column.busy || !toBox.current) return
+    toBox.current = false
+    if (focusLost()) document.querySelector<HTMLElement>('textarea[aria-label="Message"]')?.focus()
+  })
+  const discard = (): void => { toBox.current = true; setProposal(undefined) }
   const accept = (): void => void column.act(async () => {
     if (!shown) return undefined
+    toBox.current = true
     const done = await acceptRoutineProposal(portFor(openId.current), shown)
     setProposal(undefined)
     if (shown.kind === 'new') {
       await refresh()
       onOpen(shown.routine.id)
     }
-    return done.kind === 'answer' ? undefined : take(done, true)
+    if (done.kind === 'answer') return undefined
+    const reply = await take(done, routine?.id ?? '', true)
+    return shown.kind === 'new' ? { ...reply, thread: shown.routine.id } : reply
   })
   const undo = (routineId: string, actionId: string): void => void column.act(async () => {
     const done = await undoRoutineChange(portFor(routineId), routineId, actionId)
@@ -124,19 +176,26 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied }
   const toolbar = shown ? (
     <div className="routine-preview">
       <section aria-label="Preview of the change">
-        <p className="routine-text">{shown.line}</p>
         <div className="routine-actions">
           <button type="button" className="plan-primary" disabled={column.busy} onClick={accept}>Accept</button>
-          <button type="button" className="write__link" disabled={column.busy} onClick={() => setProposal(undefined)}>Discard</button>
+          <button type="button" className="write__link" disabled={column.busy} onClick={discard}>Discard</button>
         </div>
       </section>
     </div>
   ) : undefined
 
+  const redo = (routineId: string, actionId: string): void => void column.act(async () => {
+    const done = await redoRoutineChange(portFor(routineId), routineId, actionId)
+    await refresh()
+    if (done.ok) onRedone(routineId, done.actionId)
+    return { text: done.text, record: true }
+  })
+
   return {
     column,
     toolbar,
     undo,
+    redo,
     explain: (runId: string): Promise<void> => column.act(async (turn) => {
       const chat = services.chat?.()
       if (!chat) return { text: NO_MODEL }

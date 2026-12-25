@@ -14,7 +14,7 @@ async function open() {
   return { routine: async () => (await services.store.list()).items[0]! }
 }
 const addStep = async (kind: string) => {
-  fireEvent.click(screen.getByRole('button', { name: '+ Add step' }))
+  fireEvent.click(screen.getByRole('button', { name: /Add (first )?step/ }))
   fireEvent.click(screen.getByRole('button', { name: kind }))
   await screen.findByRole('button', { name: 'Save step' })
 }
@@ -32,6 +32,7 @@ describe('editing a routine', () => {
     await waitFor(() => expect(turnOn().disabled).toBe(false))
     fireEvent.click(turnOn())
     await screen.findByRole('button', { name: 'Turn off' })
+    await screen.findByText(/Running from this app · 1 on/)
     expect((await routine()).on).toBe(true)
 
     await addStep('Notify me')
@@ -39,7 +40,7 @@ describe('editing a routine', () => {
     expect((await routine()).on).toBe(false)
   })
 
-  it('reorders by keyboard, sets a condition from earlier steps and asks before removing a step others use', async () => {
+  it('reorders by keyboard, sets a condition from earlier steps and removes a step others use without asking, and offers to reconnect them', async () => {
     const { routine } = await open()
     const types = async () => [...(await routine()).steps].sort((a, b) => a.order - b.order).map((s) => s.type)
     await addStep('Fetch a page')
@@ -61,9 +62,12 @@ describe('editing a routine', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: /2\. Save a note/ }), { key: 'ArrowDown', altKey: true })
     await screen.findByRole('button', { name: /3\. Save a note/ })
     fireEvent.click(screen.getByRole('button', { name: 'Remove step 2' }))
-    expect(await screen.findByText(/Step 3 uses "Changed since last run\?"/)).toBeTruthy()
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
     await screen.findByText('only if a removed step says yes (choose another)')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(/Removed "Changed since last run\?"\. Step 2 used it\./)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect step 2' }))
+    expect(screen.getByRole('form', { name: 'Edit step 2' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(await types()).toEqual(['fetch_page', 'save_note'])
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo last change' }))

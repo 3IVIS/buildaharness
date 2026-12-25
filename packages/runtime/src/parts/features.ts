@@ -5,6 +5,7 @@
  *
  * Never throws for a refusal: `set` and `reset` return `{ ok: false, reason }`. A store that fails throws its own error.
  */
+import { OFF_WORDS, ON_WORDS } from './env-flags'
 import type { SettingsStore } from './settings-store'
 
 export type FeatureKind = 'switch' | 'mode' | 'budget'
@@ -96,17 +97,14 @@ export interface Features {
   reset(id?: string): Promise<FeatureReset>
 }
 
-const ON = ['1', 'true', 'on', 'yes']
-const OFF = ['0', 'false', 'off', 'no']
-
 const defaultOf = (def: FeatureDef): FeatureValue => (def.default !== undefined ? def.default : def.kind === 'switch' ? false : (def.choices?.[0] ?? def.min ?? 0))
 
 /** The value a typed-in word means for the feature, or why it does not. */
 export function parseFeatureValue(def: FeatureDef, raw: string): { ok: true; value: FeatureValue } | { ok: false; reason: string } {
   const word = raw.trim()
   if (def.kind === 'switch') {
-    if (ON.includes(word.toLowerCase())) return { ok: true, value: true }
-    if (OFF.includes(word.toLowerCase())) return { ok: true, value: false }
+    if (ON_WORDS.includes(word.toLowerCase())) return { ok: true, value: true }
+    if (OFF_WORDS.includes(word.toLowerCase())) return { ok: true, value: false }
     return { ok: false, reason: `"${def.id}" is a switch: say on or off, not ${JSON.stringify(raw)}.` }
   }
   if (def.kind === 'mode') {

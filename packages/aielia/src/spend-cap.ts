@@ -7,8 +7,11 @@ import { checkSpendCap as checkCeiling, type SpendCapCheck, type SpendCapConfig,
 
 export { EMPTY_SPEND_STATE, addTurnToSpend, type SpendCapCheck, type SpendCapConfig, type SpendState } from '@buildaharness/runtime'
 
-export function checkSpendCap(state: SpendState, config: SpendCapConfig): SpendCapCheck {
-  return checkCeiling(state, config, {
+/** What a surface with a settings screen says in place of the command; it has no /config, and tests its halted turn for this sentence. */
+export const RAISE_IN_SETTINGS = 'Raise it in Settings → Limits to send more messages.'
+
+export function checkSpendCap(state: SpendState, config: SpendCapConfig & { raiseIn?: 'settings' }): SpendCapCheck {
+  return checkCeiling(state, config, config.raiseIn === 'settings' ? { cost: RAISE_IN_SETTINGS, calls: RAISE_IN_SETTINGS } : {
     cost: 'Raise it with "/config set sessionCostLimitUsd <amount>" to continue this session.',
     calls: 'Raise it with "/config set sessionCallLimit <count>" to continue this session.',
   })

@@ -1,5 +1,5 @@
 import { createSampleMode, type ILLMClient } from '@buildaharness/runtime'
-import { createMailboxActions, type MailboxActions, type MailChatContext } from '@buildaharness/runtime/mail'
+import { createMailboxActions, type MailboxActions, type MailChatContext, type MailProposal } from '@buildaharness/runtime/mail'
 import { FakeEmailProvider, InMemoryEmailCache, OfflineEmailSession, createMailboxEmailApp, type MailboxEmailApp, type EmailProvider, generateSyntheticMailbox, type Folder, type Message, type ScoredTodo } from '@buildaharness/aielia'
 
 /** The backend name of the sample: what a failed step reads to say "this is a sample" rather than "check your key". */
@@ -23,6 +23,8 @@ export interface SampleMailbox {
   /** Set when this is a real mailbox read from the mail already on this computer, not the invented sample. */
   /** Live mailboxes: how many days of mail were downloaded (absent when everything was, or for the sample). A task asked for a longer period covers only this much. */
   windowDays?: number
+  /** Live mailboxes: a model is connected but this account's read switch is off, so the AI is not used. */
+  readOff?: true
   live?: { label: string; /** False for mail read from a local program: there is no server to ask. */ serverSearch: boolean }
   /** Live mailboxes only: the messages of one folder, newest first. */
   loadFolder?: (folderId: string) => Promise<Message[]>
@@ -37,12 +39,14 @@ export interface SampleMailbox {
   app: MailboxEmailApp
   /** What the person does from the screen (archive, trash, mark read, undo), and what each account allows. */
   actions: MailboxActions
+  /** The time the invented mailbox stands at; a real mailbox uses the clock. */
+  now?: string
   /** Set only for the invented mailbox: nothing is ever really sent from it, and the screen says so. */
   sample?: boolean
   /** Whether confirmed moves may be made now (the account's move switch, and a way to carry them out). */
   canMove?: () => boolean
   /** A chat message is answered at once with the sample message; nothing is recorded. */
-  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string }>
+  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string; cited?: Array<{ threadId: string; subject: string }>; proposal?: MailProposal }>
 }
 
 /**
@@ -71,5 +75,5 @@ export async function createSampleMailbox(): Promise<SampleMailbox> {
   for (const f of folders) await cache.upsertMessages((await provider.listMessages(f.id, { limit: 500 })).items)
   const loadFolder = async (folderId: string): Promise<Message[]> => (await cache.queryMessages({ folderId }, { offset: 0, limit: 500 })).items
   const actions = createMailboxActions({ parts: [{ provider, cache }], switches: () => ({ move: true, send: true }) })
-  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, loadFolder, actions, sample: true, app: createMailboxEmailApp({ provider }), ask: async () => mode.answer() }
+  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, loadFolder, actions, sample: true, now: '2026-11-02T00:00:00.000Z', app: createMailboxEmailApp({ provider }), ask: async () => mode.answer() }
 }

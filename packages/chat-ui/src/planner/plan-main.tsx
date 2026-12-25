@@ -1,6 +1,9 @@
 import { StrictMode, useEffect, useState } from 'react'
+import { returnToConnection } from '../shared-ui/connection-return'
 import { createRoot } from 'react-dom/client'
+import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { appSwitchHandler } from '../app-switch'
+import { incomingHandoff } from '../handoff'
 import { envOverridesFromImportMetaEnv } from '../browser-config'
 import { applyBrowserLayerSettings } from '../layer-env'
 import { toAssistantConfig } from '../write/write-config'
@@ -16,7 +19,8 @@ const OWN_KEY = 'planner:own'
 async function open(connection: ReturnType<typeof loadPlanConnection>): Promise<{ services: PlanServices; sample: boolean }> {
   const config = toAssistantConfig(connection, envOverridesFromImportMetaEnv(import.meta.env))
   const own = await webPlanServices(config, Boolean(connection))
-  return chooseSample(own, config, Boolean(connection || localStorage.getItem(OWN_KEY)))
+  // A task handed over by another app must be kept, so it never goes to the sample.
+  return chooseSample(own, config, Boolean(connection || localStorage.getItem(OWN_KEY) || incomingHandoff('new_task')))
 }
 
 /**
@@ -43,7 +47,7 @@ function Root(): React.JSX.Element {
   if (!opened) return <p>Opening your plans…</p>
   const note = opened.sample ? (
     <div className="write__sample" role="note">
-      <span className="write__sample-text"><strong>Sample.</strong> Changes here are not kept. Add your AI key in Settings to use Aielia on your own plans.</span>
+      <span className="write__sample-text"><strong>Sample.</strong><span className="write__sample-long"> Changes here are not kept. Add your AI key in Settings to use Aielia on your own plans.</span><span className="write__sample-short"> Not kept.</span></span>
       <button type="button" className="write__sample-add" onClick={() => { localStorage.setItem(OWN_KEY, '1'); rebuild() }}>Start my own plan</button>
     </div>
   ) : undefined
@@ -54,12 +58,12 @@ function Root(): React.JSX.Element {
         appSwitch={appSwitchHandler('plan')}
         connection={{
           value: connection ?? { provider: 'openrouter', apiKey: '' },
-          onSave: (c) => { savePlanConnection(c); setOpened(undefined); setConnection(loadPlanConnection()) },
-          onForget: connection ? () => { forgetPlanConnection(); setOpened(undefined); setConnection(undefined) } : undefined,
+          onSave: (c) => { returnToConnection(); savePlanConnection(c); setOpened(undefined); setConnection(loadPlanConnection()) },
+          onForget: connection ? () => { returnToConnection(); forgetPlanConnection(); setOpened(undefined); setConnection(undefined) } : undefined,
         }}
         onDeleted={() => { localStorage.removeItem(OWN_KEY); forgetPlanConnection(); setConnection(undefined); rebuild() }}
       />
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><KeyLockGate><Root /></KeyLockGate></StrictMode>)

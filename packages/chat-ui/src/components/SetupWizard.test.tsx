@@ -109,3 +109,15 @@ describe('SetupWizard', () => {
     expect(screen.queryByRole('link', { name: /myaielia\.com\/setup-/ })).toBeNull()
   })
 })
+
+describe('SetupWizard: your own server', () => {
+  it('lists the server\'s models and saves the address and the chosen model, with no key', async () => {
+    const user = userEvent.setup()
+    const onComplete = vi.fn(async () => {})
+    render(<SetupWizard isDesktop={false} onComplete={onComplete} onSkip={() => {}} listModels={async () => ['llama3.1', 'qwen']} />)
+    await user.click(screen.getByRole('button', { name: /Local or other server/ }))
+    await user.click(screen.getByRole('button', { name: 'Find models' }))
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    expect(onComplete).toHaveBeenCalledWith({ llmBackend: 'local', localUrl: 'http://localhost:11434/v1', model: 'llama3.1' })
+  })
+})

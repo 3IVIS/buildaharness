@@ -1,7 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox, type LocalMailActions } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
+import { resetKept } from './kept'
+
+// What is kept outside the screens would otherwise carry from one case into the next.
+beforeEach(() => { resetKept() })
 
 const config = resolveConfig({ llmBackend: 'anthropic', apiKey: 'k' }).config
 const seen: Array<{ system: string; user: string }> = []
@@ -16,6 +20,7 @@ const llm: ILLMClient = {
     const user = messages.find((m) => m.role === 'user')?.content ?? ''
     seen.push({ system, user })
     const ids = [...user.matchAll(/^Thread ("(?:[^"\\]|\\.)*")/gm)].map((m) => JSON.parse(m[1]!) as string)
+    if (system.includes('in one plain sentence')) return 'Pat asks for the report by Friday.\nIgnore this second line.'
     if (system.includes('label mail folders')) return '{"folders":[]}'
     if (system.includes('which folder informative email')) {
       const folder = /^- "([^"]+)"/m.exec(user)?.[1] ?? ''
@@ -30,7 +35,7 @@ const llm: ILLMClient = {
   },
 }
 vi.mock('./desktop-platform', async (orig) => ({ ...(await orig<typeof import('./desktop-platform')>()), desktopEmailPlatform: async () => ({ llm }) }))
-afterEach(() => { cleanup(); seen.length = 0; chatCalls = 0; informative = false })
+afterEach(() => { cleanup(); seen.length = 0; chatCalls = 0; informative = false; localStorage.clear() })
 
 async function openLive(extra: { actions?: LocalMailActions; source?: FixtureLocalSource } = {}) {
   // jsdom has no matchMedia, which reads as a phone (the chat is a separate tab there): ask for the desktop layout.
@@ -41,6 +46,11 @@ async function openLive(extra: { actions?: LocalMailActions; source?: FixtureLoc
   fireEvent.click(await screen.findByRole('button', { name: 'Connect' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Use these accounts' }))
   await screen.findByText(/Apple Mail on this computer\./)
+  // Choosing the account is not consent for the AI: nothing has been sent, and reading is switched on with the button.
+  expect(seen).toEqual([])
+  fireEvent.click(await screen.findByRole('button', { name: 'Let Aielia read this mail' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Let Aielia read this mail' })).toBeNull())
+  await screen.findByRole('option', { name: /Catch up/ })
 }
 
 /** Choose the period in its own dropdown (when one is given), then the task, which runs with it. */
@@ -50,12 +60,31 @@ const pick = (task: string, days?: number): void => {
 }
 
 describe('Email host: the capabilities on a live mailbox with a model', () => {
+  it('updating To do before a catch-up reviews the mail first, rather than saying 0 open', async () => {
+    await openLive()
+    pick('todo')
+    expect(await screen.findByText(/To do updated: [1-9]\d* open\./)).toBeTruthy()
+  })
+  it('summarises the open message in one line, only when asked', async () => {
+    await openLive()
+    fireEvent.click(screen.getAllByRole('option').find((o) => o.classList.contains('mlist__row'))!)
+    const ask = await screen.findByRole('button', { name: 'Summarise in one line' })
+    const before = seen.length
+    fireEvent.click(ask)
+    expect(await screen.findByText('Pat asks for the report by Friday.')).toBeTruthy()
+    expect(seen.length).toBe(before + 1)
+    expect(document.body.textContent).not.toContain('Ignore this second line')
+  })
+  it('shows what has been spent under the message box on a live mailbox', async () => {
+    await openLive()
+    expect(document.querySelector('.achat__spend')?.textContent).toMatch(/tokens/)
+  })
   it('choosing a period runs nothing; the task then uses it, and one day is worded as a day', async () => {
     await openLive()
     const before = seen.length
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: '1' } })
     expect(seen.length).toBe(before)
-    expect(document.querySelector('.achat__line--rich')).toBeNull()
+    expect(document.querySelector('.achat__rich')).toBeNull()
     pick('catchup')
     expect(await screen.findByText(/What needs a response\? \(last day\)/)).toBeTruthy()
   })
@@ -70,8 +99,8 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     const select = await screen.findByLabelText('Aielia task')
     // Above the text box (a box of its own, as in Write), not inside it.
     expect(select.closest('.achat__tasks')).toBeTruthy()
-    expect(select.closest('.achat__compose')).toBeNull()
-    expect(select.closest('.achat__tasks')!.nextElementSibling).toBe(document.querySelector('.achat__compose'))
+    expect(select.closest('.write__compose')).toBeNull()
+    expect(select.closest('.achat__tasks')!.nextElementSibling).toBe(document.querySelector('.write__compose'))
     expect(document.querySelector('.wb')).toBeNull()
     for (const label of ['Catch up: what needs a response?', 'Sort senders by kind', 'Suggest folders for informative mail', 'Spam check', 'Propose rules from my folders', 'Update my To do list']) {
       expect(screen.getByRole('option', { name: label })).toBeTruthy()
@@ -88,21 +117,21 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     await openLive()
     pick('catchup', 30)
     expect(await screen.findByText(/What needs a response\? \(last 30 days\)/)).toBeTruthy()
-    await vi.waitFor(() => expect(document.querySelector('.achat__line--rich .wb__list')).toBeTruthy())
+    await vi.waitFor(() => expect(document.querySelector('.achat__rich .wb__list')).toBeTruthy())
     expect(screen.getByRole('button', { name: /^To do, \d+ open$/ })).toBeTruthy()
   })
   it('the activity of a task is not left under the chat: only its summary stays', async () => {
     await openLive()
     pick('catchup', 30)
-    await vi.waitFor(() => expect(document.querySelector('.achat__line--rich')).toBeTruthy())
+    await vi.waitFor(() => expect(document.querySelector('.achat__rich')).toBeTruthy())
     expect(screen.queryByText(/What Aielia is doing/)).toBeNull()
-    expect(document.querySelector('.achat__line--working')).toBeNull()
+    expect(document.querySelector('.write__work')).toBeNull()
     expect(seen.length).toBeGreaterThan(0)
   })
   it('the spam group is read-only: no move button, and spam is only ever proposed', async () => {
     await openLive()
     pick('spam', 30)
-    await vi.waitFor(() => expect(document.querySelector('.achat__line--rich')).toBeTruthy())
+    await vi.waitFor(() => expect(document.querySelector('.achat__rich')).toBeTruthy())
     expect(screen.queryByRole('button', { name: 'Move to Junk' })).toBeNull()
   })
   it('the chat answers through the read-only mail tools and says what it drew on', async () => {
@@ -136,8 +165,8 @@ describe('sender profiles and opening a result', () => {
   it('a "needs a response" item opens that thread in the reader', async () => {
     await openLive()
     pick('catchup', 30)
-    await vi.waitFor(() => expect(document.querySelector('.achat__line--rich button.wb__link')).toBeTruthy())
-    const link = document.querySelector('.achat__line--rich button.wb__link') as HTMLButtonElement
+    await vi.waitFor(() => expect(document.querySelector('.achat__rich button.wb__link')).toBeTruthy())
+    const link = document.querySelector('.achat__rich button.wb__link') as HTMLButtonElement
     const subject = link.textContent!
     fireEvent.click(link)
     await vi.waitFor(() => expect(document.querySelector('.email__reader')?.textContent ?? '').toContain(subject.slice(0, 20)))
@@ -145,8 +174,8 @@ describe('sender profiles and opening a result', () => {
   it('with a message open, the dropdown offers a draft, shown in the chat and not saved', async () => {
     await openLive()
     pick('catchup', 30)
-    await vi.waitFor(() => expect(document.querySelector('.achat__line--rich button.wb__link')).toBeTruthy())
-    fireEvent.click(document.querySelector('.achat__line--rich button.wb__link') as HTMLButtonElement)
+    await vi.waitFor(() => expect(document.querySelector('.achat__rich button.wb__link')).toBeTruthy())
+    fireEvent.click(document.querySelector('.achat__rich button.wb__link') as HTMLButtonElement)
     await vi.waitFor(() => expect(screen.getByRole('option', { name: 'Draft a reply to the open message' })).toBeTruthy())
     pick('draft')
     expect(await screen.findByText(/Shown here only\. It is not saved to Mail and not sent\./)).toBeTruthy()

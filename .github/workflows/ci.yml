@@ -91,6 +91,11 @@ jobs:
         run: node scripts/check-test-ledger.mjs
       - name: Check no new Python in the frozen server
         run: node scripts/check-frozen-python.mjs
+      # Meaning is read by the model, not by patterns (docs/adr/007-lexical-decisions.md):
+      # every natural-language-looking regex in shipped source is classified in
+      # scripts/lexical-gates.json, and a new one fails here until it is.
+      - name: Check lexical gates
+        run: node scripts/check-lexical-gates.mjs
 
   canvas-package:
     name: '@buildaharness/canvas — typecheck, test, build'

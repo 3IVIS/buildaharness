@@ -85,6 +85,14 @@ export function shellApprovalReason(command: string, cwd: string, mayLeaveWorksp
 }
 
 /**
+ * A write's content with the file's end-of-file newline kept: model output routinely drops the last "\n", which would silently change
+ * the file's last line. Empty content stays empty.
+ */
+export function keepFinalNewline(existing: string | undefined, content: string): string {
+  return existing !== undefined && existing.endsWith('\n') && content !== '' && !content.endsWith('\n') ? `${content}\n` : content
+}
+
+/**
  * The tool error for a write over an existing file that this conversation has not read, or undefined when the write may go ahead (a
  * new file, or one read or written already). A write is a full replacement, so it has to be based on what the file really holds.
  */

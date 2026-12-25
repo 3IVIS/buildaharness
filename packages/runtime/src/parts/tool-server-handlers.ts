@@ -12,6 +12,8 @@
 import { checkOutgoingText } from '../mail/outgoing-text'
 import { errorMessage, toolError, toolText, type GatedOutcome, type ToolServerResult } from './tool-server-skeleton'
 import type { ReminderFileRecord } from './tool-server-reminders'
+import { executeReminderToolWith } from './reminder-tools'
+import { keepFinalNewline, unreadWriteRefusal } from './tool-staging'
 
 export interface ToolHandlerPorts {
   /** Tells the parent what a call returned (a fetch reports the raw page before the model gets it tagged). */
@@ -37,20 +39,33 @@ export interface ToolHandlerPorts {
   isEmailAddress(value: string): boolean
   reminders?: {
     file: string
-    create(file: string, text: string): Promise<ReminderFileRecord>
+    create(file: string, text: string, dueAt: string | null): Promise<ReminderFileRecord>
     read(file: string): Promise<ReminderFileRecord[]>
+    /** With a clock, `create_reminder` keeps the due time the model gives. */
+    clock?: () => Date
   }
 }
 
 export type ToolHandlers = ReturnType<typeof createToolHandlers>
 
 export function createToolHandlers(ports: ToolHandlerPorts) {
+  // The files this server has handed out whole. A server lives for one model call, so a file read in an earlier call is read again
+  // before it is written over.
+  const readHere = new Set<string>()
+  const runReminderTool = async (tool: string, input: Record<string, unknown>): Promise<GatedOutcome> => {
+    const r = ports.reminders
+    if (!r) throw new Error('reminders are not configured')
+    const store = { create: (text: string, dueAt: string | null) => r.create(r.file, text, dueAt), list: () => r.read(r.file) }
+    return { text: await executeReminderToolWith(store, tool, input, r.clock) }
+  }
   return {
     readFile: async (path: string): Promise<GatedOutcome> => {
       const injected = ports.takeInjectedFailure?.()
       if (injected !== undefined) return { text: `Error: ${injected}`, isError: true, report: { ok: false } }
-      const content = await ports.readTextFile(await ports.resolvePath(path))
+      const resolved = await ports.resolvePath(path)
+      const content = await ports.readTextFile(resolved)
       if (content === undefined) return { text: `File not found: ${path}`, isError: true, report: { ok: false, notFound: true } }
+      readHere.add(resolved)
       return { text: content, report: {} }
     },
 
@@ -60,11 +75,22 @@ export function createToolHandlers(ports: ToolHandlerPorts) {
       return { text: (await ports.listNames(await ports.resolvePath(path))).join('\n'), report: {} }
     },
 
-    /** Stages only: an out-of-workspace path fails before anything is staged. */
+    /**
+     * Stages only: an out-of-workspace path fails before anything is staged, and so does a write over an existing file not read here
+     * (the same refusal as the in-process tools).
+     */
     stageWrite: async (path: string, content: string): Promise<ToolServerResult> => {
       try {
-        await ports.resolvePath(path)
-        const { id } = await ports.stage({ kind: 'write', path, content })
+        const resolved = await ports.resolvePath(path)
+        const existing = await ports.readTextFile(resolved)
+        const refusal = await unreadWriteRefusal({ path }, {
+          exists: async () => existing !== undefined,
+          relative: () => resolved,
+          readThisTurn: (file) => readHere.has(file),
+          knownToSession: () => false,
+        })
+        if (refusal) return toolError(`Error: ${refusal}`)
+        const { id } = await ports.stage({ kind: 'write', path, content: keepFinalNewline(existing, content) })
         return toolText(`Staged a write to "${path}" (id: ${id}). Nothing has been written yet — it needs the user's approval.`)
       } catch (err) {
         return toolError(`Error: ${errorMessage(err)}`)
@@ -122,18 +148,8 @@ export function createToolHandlers(ports: ToolHandlerPorts) {
       return { text, isError: text.startsWith('Error:'), report: {} }
     },
 
-    createReminder: async (text: string): Promise<GatedOutcome> => {
-      const r = ports.reminders
-      if (!r) throw new Error('reminders are not configured')
-      const record = await r.create(r.file, text)
-      return { text: `Reminder created: "${record.rawText}" (id ${record.id}).` }
-    },
+    createReminder: (text: string, due?: string): Promise<GatedOutcome> => runReminderTool('create_reminder', { text, due }),
 
-    listReminders: async (): Promise<GatedOutcome> => {
-      const r = ports.reminders
-      if (!r) throw new Error('reminders are not configured')
-      const reminders = await r.read(r.file)
-      return { text: reminders.length === 0 ? 'No reminders yet.' : reminders.map((x) => `- ${x.rawText}${x.done ? ' (done)' : ''}`).join('\n') }
-    },
+    listReminders: (): Promise<GatedOutcome> => runReminderTool('list_reminders', {}),
   }
 }

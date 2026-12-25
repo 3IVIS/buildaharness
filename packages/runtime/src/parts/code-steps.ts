@@ -14,6 +14,7 @@ import {
   type WebSearchResult,
 } from '../web'
 import { fingerprintPassage } from './source-passages'
+import { diffLines } from './versions'
 
 export interface FunctionNode {
   /** Running it again after an interruption does no harm. */
@@ -49,6 +50,8 @@ export interface CodeStepPorts {
   seen?: Pick<MemoryAdapter, 'get' | 'set'>
   /** False for a trial run: compare, and leave what was seen as it is. */
   remember?: boolean
+  /** Asked only when the text differs and the step has `about`: did the part it names change? (see model_steps) */
+  partChanged?: (question: { about: string; before: string; after: string }, signal: AbortSignal) => Promise<boolean>
   /** For a trial run that should show what a change leads to: `changedSince` answers yes and says it was assumed. */
   assumeChanged?: boolean
   runId: string
@@ -60,6 +63,23 @@ export interface CodeStepPorts {
 }
 
 export type CodeSteps = Record<'fetchPage' | 'changedSince' | 'webSearch' | 'notify' | 'saveNote', FunctionNode>
+
+/** The most of an earlier text that is kept to compare with. */
+const KEPT_CHARS = 20_000
+const DIFF_CHARS = 1000
+
+/** The lines and sentences that differ, one per line, marked "- " (gone) and "+ " (new). Bounded, and cut at a whole line. */
+function changedLines(before: string, after: string): string {
+  const units = (text: string) => text.split(/\n+|(?<=[.!?])\s+/).map((t) => t.trim()).filter(Boolean).map((t) => t.slice(0, 300)).join('\n')
+  let out = ''
+  for (const line of diffLines(units(before), units(after))) {
+    if (line.type === 'same') continue
+    const next = `${out && '\n'}${line.type === 'add' ? '+' : '-'} ${line.text}`
+    if (out.length + next.length > DIFF_CHARS) return `${out}\n…`
+    out += next
+  }
+  return out
+}
 
 const required = (config: Record<string, unknown>, name: string): string => {
   const value = config[name]
@@ -108,23 +128,37 @@ export function createCodeSteps(ports: CodeStepPorts): CodeSteps {
         })
       },
     },
-    // `yes` means the text differs from the last run's; the first run has nothing to differ from and says no
+    // `yes` means the text differs from the last run's; the first run has nothing to differ from and says no. With `about`,
+    // a differing text is shown to the model, which says whether that part changed
     changedSince: {
       rerunSafe: true,
-      run: async (input, config) => {
+      run: async (input, config, signal) => {
         const key = `seen:${ports.scope}/${required(config, 'key')}`
         const store = need(ports.seen, 'remembering between runs')
         if (input.input === undefined) throw new Error('there is nothing to compare: the earlier step gave no output')
         const text = textOf(input.input)
         const now = fingerprintPassage(text)
-        const stored = (await store.get(key)) as { runId: string; now: string; before?: string } | null | undefined
+        type Kept = { runId: string; now: string; before?: string; text?: string; beforeText?: string }
+        const stored = (await store.get(key)) as Kept | null | undefined
         // a run carried on after a crash compares with what it compared with the first time
         const before = stored?.runId === ports.runId ? stored.before : stored?.now
-        if (ports.remember !== false) await store.set(key, { runId: ports.runId, now, ...(before !== undefined && { before }) })
-        const yes = before !== undefined && before !== now
+        const beforeText = stored?.runId === ports.runId ? stored.beforeText : stored?.text
+        const kept = text.slice(0, KEPT_CHARS)
+        let yes = before !== undefined && before !== now
+        const about = typeof config.about === 'string' ? config.about.trim() : ''
+        // a difference the model cannot be shown (no earlier text kept, or past the kept length) is reported, not guessed away
+        if (yes && about && beforeText !== undefined && beforeText !== kept) {
+          yes = await need(ports.partChanged, 'judging which part changed')({ about, before: beforeText, after: kept }, signal)
+        }
+        // after the question: a run that could not get an answer has seen nothing
+        if (ports.remember !== false) {
+          await store.set(key, { runId: ports.runId, now, text: kept, ...(before !== undefined && { before }), ...(beforeText !== undefined && { beforeText }) })
+        }
         const first = before === undefined
-        // `yes` and `assumed` come first, so a clipped record still shows them
-        return ports.assumeChanged && !yes ? { yes: true, assumed: true, first, text } : { yes, first, text }
+        // `yes`, `assumed` and the difference come first, so a clipped record still shows them
+        if (ports.assumeChanged && !yes) return { yes: true, assumed: true, first, text }
+        const changed = yes && beforeText !== undefined ? { diff: changedLines(beforeText, kept), before: beforeText } : {}
+        return { yes, first, ...changed, text }
       },
     },
     webSearch: {

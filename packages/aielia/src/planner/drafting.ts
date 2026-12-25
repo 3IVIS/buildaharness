@@ -6,9 +6,10 @@
 import { askForChanges, UNTRUSTED_CONTENT_PROMPT } from '@buildaharness/runtime'
 import type { AskQuestion } from '@buildaharness/harness'
 import type { ILLMClient, OperationBatch, TokenUsage } from '@buildaharness/runtime'
-import { describePlanChange } from './changes.js'
+import { describePlanChange, refusedText } from './changes.js'
 import type { PlanChangePort, PlanProposal } from './changes.js'
 import { renderPlanContext } from './context.js'
+import { NAME_TASKS_RULE } from './names.js'
 import type { Workplan } from './model.js'
 import { applyWorkplanOperations, previewWorkplanChange } from './operations.js'
 import type { WorkplanItem, WorkplanOperation } from './operations.js'
@@ -34,6 +35,8 @@ export type PlanDraftOutcome =
 
 const text = { type: 'string' }
 const day = { type: 'string' }
+const startDay = { type: 'string', description: 'The day the work starts, when the person names one (YYYY-MM-DD).' }
+const endDay = { type: 'string', description: 'The day the work must be finished by, when the person names one (YYYY-MM-DD).' }
 const SCHEMA = {
   type: 'object',
   properties: {
@@ -48,7 +51,7 @@ const SCHEMA = {
           status: { type: 'string', enum: ['todo', 'doing', 'blocked', 'done'] },
           duration: { type: 'integer' }, notBefore: day, due: day, owner: text,
           from: text, to: text, lag: { type: 'integer' }, reason: text,
-          projectStart: day, deadline: day, goal: text, doneMeans: text,
+          projectStart: startDay, deadline: endDay, goal: text, doneMeans: text,
         },
         required: ['op'],
       },
@@ -68,6 +71,10 @@ const SYSTEM_PROMPT =
   'add_task {id, title, parentId?, index?, notes?, doneWhen?, status?, duration?, notBefore?, due?, owner?} with a new id such as "t12" that no task has, a parent added before its subtasks; ' +
   'add_link {from, to, lag?, reason?} ("to" depends on "from"); ' +
   'set_calendar {projectStart?, deadline?} and update_plan {title?, goal?, doneMeans?}, only to fill what the plan leaves empty with what the person said. ' +
+  'When the plan has no title and you return tasks, give it one of a few words with update_plan. ' +
+  NAME_TASKS_RULE +
+  'When the person says both when the work starts and when it must be finished ("from 5 January to 19 February"), one set_calendar carries both: "projectStart" is the start and "deadline" the finish. Never give only the finish, and never put the project\'s start on a task as "notBefore". ' +
+  'Every operation is an object whose "op" field names it, with its other fields beside it. ' +
   'Give every task without subtasks a rough duration in whole working days (0 for a milestone) and a task with subtasks none; status "done" only for work the person says is finished. ' +
   'Link the tasks that really wait for one another, each with a short reason. Days are written YYYY-MM-DD; invent no dates, owners or facts about the project. ' +
   'When "breakDown" names a task, every new task goes under it; when it is null and the request speaks of "this task", the task marked as selected in the plan is meant. Never repeat or change a task the plan already has. ' +
@@ -194,7 +201,7 @@ export async function draftPlanByMessage(request: {
       return { kind: 'proposed', text: proposal.line, proposal }
     }
     case 'rejected':
-      return { kind: 'unchanged', text: `Nothing was changed. The draft was not valid: ${result.reasons.map((r) => r.reason).join('; ')}.` }
+      return { kind: 'unchanged', text: refusedText('The draft', result.reasons) }
     case 'failed':
       return { kind: 'unchanged', text: `Nothing was changed. The draft could not be worked out: ${result.reason}` }
     case 'stale':

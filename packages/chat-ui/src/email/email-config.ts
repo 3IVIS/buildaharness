@@ -1,4 +1,5 @@
 import { nextMailFirstRunStep, type MailFirstRunState, type MailFirstRunStep } from '@buildaharness/aielia'
+import { keyStorage } from '../shared-ui/key-lock'
 import { cleanConnection, type WriteConnection } from '../write/write-config'
 
 /**
@@ -11,7 +12,7 @@ const STORAGE_KEY = 'aielia-email.connection'
 
 export function loadEmailConnection(): EmailConnection | undefined {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = keyStorage.getItem(STORAGE_KEY)
     return raw ? cleanConnection(JSON.parse(raw)) : undefined
   } catch {
     return undefined
@@ -21,11 +22,11 @@ export function loadEmailConnection(): EmailConnection | undefined {
 export function saveEmailConnection(c: EmailConnection): void {
   const cleaned = cleanConnection(c)
   if (!cleaned) return
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned)) } catch (err) { console.warn('localStorage is unavailable — the connection will not persist.', err) }
+  try { keyStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned)) } catch (err) { console.warn('localStorage is unavailable — the connection will not persist.', err) }
 }
 
 export function clearEmailConnection(): void {
-  try { localStorage.removeItem(STORAGE_KEY) } catch { /* nothing stored that could be removed */ }
+  try { keyStorage.removeItem(STORAGE_KEY) } catch { /* nothing stored that could be removed */ }
 }
 
 /** The steps of first run, in order: the shared step logic (`nextMailFirstRunStep`, @buildaharness/runtime/mail) under this app's old names. */

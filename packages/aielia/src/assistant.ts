@@ -1,7 +1,7 @@
 import { auditReply, replyAuditEnabled } from './reply-audit.js'
 import { withSideCallPolicy } from './side-call-policy.js'
 import { containsActionRecord, stripActionRecord, FORGED_ACTION_RECORD_NOTE } from './action-record.js'
-import { deriveConsequentialTools } from '@buildaharness/harness'
+import { deriveConsequentialTools, STALLED_RUN_REASON } from '@buildaharness/harness'
 import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
 import { resolveEscalationPlan, injectionDetectionEnabled, resolveOptInPlan, optInLayerEnabled } from './layer-policy-wiring.js'
 import {
@@ -16,7 +16,7 @@ import { joinContextSources, type TurnContextSource,
   InMemoryAdapter,
   IndexedDBAdapter,
   DexieExperienceStore,
-  InMemoryReminderStore,
+  InMemoryReminderStore, createConversationList, type Conversation, type ConversationList, conversationTitle,
   type MemoryAdapter,
   type ILLMClient,
   type ChatMessage,
@@ -68,7 +68,17 @@ import { joinContextSources, type TurnContextSource,
   readPlanGraph,
   type PendingFactPorts,
   type MemoryChangePorts,
+  TRANSCRIPT_PREFIX,
+  createActionClaims,
+  processClaim,
+  webLocksClaim,
+  type ActionClaims,
+  type ClaimLock,
+  type ClaimRefusal,
 } from '@buildaharness/runtime'
+import { quotableRequest } from './attachments.js'
+import type { ExternalToolsContext } from './external-tools.js'
+import { exchangeVersionsKey, exchangeVersionPosition, switchExchangeVersion, versionsAfterReplacing } from './exchange-versions.js'
 import { gateLlmClient } from './turn-abort.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
 import { workspaceRelative, type FileToolsContext } from './file-tools.js'
@@ -99,8 +109,9 @@ import { episodicDigestEnabled, type SessionDigest } from './episodic-digest.js'
 import { recallPointerBlock, storeDigestReader } from './recall-tool.js'
 import { semanticCompactionEnabled, summarizeOlderMessages } from './semantic-compaction.js'
 import { MemoryReviewer, memoryReviewerEnabled } from './memory-reviewer.js'
-import { AgentLoop, OneLoopPause, type BatchBudgetTrace } from './agent-loop.js'
+import { AgentLoop, OneLoopPause, toolLoopPendingKey, type BatchBudgetTrace } from './agent-loop.js'
 import type { TurnIntentClassification, FactCategory } from './turn-intent-classifier.js'
+import { PendingApprovals, APPROVAL_REFUSALS, type PendingApprovalView } from './pending-approval.js'
 import { ActionApprovalService, type ResumeOptions } from './action-approval-service.js'
 import { PlanService } from './plan-service.js'
 import { PlanDraftingService } from './plan-drafting-service.js'
@@ -160,6 +171,9 @@ export type { PlanMode } from './plan-store.js'
  * The order of one turn (the shared `turn_sequencer` part runs it). A stage ends the turn by finishing it with a result; the statuses it may
  * stop at to wait for a person are listed as `pauses`.
  */
+/** The result of an answer that was not carried out: it says so, and there is nothing to retry. */
+const refusal = (why: ClaimRefusal): AssistantTurnResult => ({ status: 'ok', reply: APPROVAL_REFUSALS[why], approvalRefused: why, proposerKind: 'posthoc' })
+
 export const TURN_DESIGN: TurnDesign = {
   stages: [
     { id: 'goal_scope' },
@@ -231,6 +245,8 @@ export interface TurnOptions {
   auditRetry?: boolean
   /** M4: a scripted / piped / batch caller. The post-turn memory reviewer is skipped for it (it only runs for an interactive session). */
   nonInteractive?: boolean
+  /** The person chose "Just answer": nothing is changed on this turn (no reminder, no write, no command, no email). */
+  answerOnly?: boolean
   approved?: boolean
   pendingActionId?: string
   /**
@@ -343,6 +359,12 @@ export interface PersonalAssistantOptions {
   /** Stores an in-flight harness run's checkpoint so a crash/reload mid-turn can resume instead of losing the turn. */
   checkpointStore?: CheckpointStore
   /**
+   * The lock under which a staged action is claimed, shared by everyone who shares `memory`, so it is carried out at most once.
+   * `create()` in a browser uses the Web Locks (none: nothing can be approved); otherwise the default holds within this process,
+   * and a host whose processes share a folder passes a file lock.
+   */
+  actionLock?: ClaimLock
+  /**
    * Caps both the harness's plan-driven main loop (auto-raised there via
    * `Math.max(maxSteps, initialTasks.length)` so a decomposed plan is never starved) and the
    * ReAct-style tool loop's round-trips (AgentLoop.runToolLoop) — one shared per-turn step
@@ -387,10 +409,18 @@ export interface PersonalAssistantOptions {
    * `fileTools`/`webTools`/`shellTools`. Absent by default — no `send_email` tool exists unless set.
    */
   actionTools?: ActionToolsContext
+  /** Tools of outside (MCP) servers the person added — see external-tools.ts. Absent by default: nothing outside is offered. */
+  externalTools?: ExternalToolsContext
   /** When set, the only tools (by name) the model is offered and may run, whatever contexts are configured. Unset: no restriction. */
   toolAllowList?: readonly string[]
   /** Stores reminders detected from "remind me"/"set a reminder"-shaped requests — defaults to an in-process store. See ReminderStore's `dueAt` doc: v1 stores raw text only, no time parsing, so `listDue()` won't return these yet. */
   reminderStore?: ReminderStore
+  /** Offer the reminder tools even when no other tool is configured (without the tool loop the model cannot set a reminder). */
+  offerReminderTools?: boolean
+  /** For a surface that shows due reminders: `create_reminder` then takes the time, read by the model from what was said. */
+  reminderClock?: () => Date
+  /** The key spending is counted under, whatever the conversation: an app with many conversations sets it, so a new one does not reset the ceiling. */
+  spendScope?: string
   /** Advisor-adopted instruction fragments, already loaded once at session start (see instruction-fragments.ts). Absent or empty: every prompt is unchanged. */
   instructionFragments?: InstructionFragments
   /** Validated reusable procedures (see procedure-library.ts). Absent or empty: planning prompts are unchanged. */
@@ -499,6 +529,17 @@ const CONSOLIDATION_WORDING: ConsolidationWording = {
   staged: (n) => `${n} consolidation proposal${n === 1 ? '' : 's'} staged; review and accept or dismiss them (nothing has changed yet).`,
 }
 
+const ANSWER_ONLY_NOTE = '\n\nThe person chose "Just answer": you cannot set reminders, change files, run commands or send anything now. Do not say you did. If they ask for a change, say that the mode box by the message has to be set back to Auto.'
+
+/** A question waiting for the person, as `getPendingQuestion` gives it back. */
+export interface PendingQuestion {
+  pendingClarificationId: string
+  questions: NonNullable<AssistantTurnResult['questions']>
+  userMessage: string
+}
+
+const pendingQuestionKey = (sessionId: string): string => `pending-question:${sessionId}`
+
 /**
  * A light, everyday-use wrapper around HarnessRuntime: one harness run per chat turn,
  * one real LLM call per turn (skipped entirely while a HIGH-risk action awaits approval).
@@ -525,6 +566,7 @@ export class PersonalAssistant {
   private memoryWriteMode: MemoryWriteMode
   private consolidateOnNewSession = false
   private readonly memory: MemoryAdapter
+  private readonly reminderStore: ReminderStore
   private readonly webTools?: WebToolsContext
   private readonly onTrace?: (event: TraceEvent) => void
   private readonly onDebugLog?: (entry: DebugLogEntry) => void
@@ -532,6 +574,7 @@ export class PersonalAssistant {
   private readonly turnContext: TurnContextSource
   /** Whenever any of fileTools/webTools/shellTools is configured, `turn()` routes through AgentLoop instead of a single plain chat call — computed once here since it never changes for the lifetime of an instance. */
   private readonly toolLoopWillRun: boolean
+  private readonly conversations: ConversationList
   private readonly instructionFragments: InstructionFragments | undefined
   private readonly procedureLibrary: ProcedureEntry[] | undefined
   /** R3 of the internal plan — mirrors the same flag HarnessBridge was given at construction, kept here too so runTurn can decide whether to defer the tool loop into a harness-driven proposer instead of precomputing draftReply. See PersonalAssistantOptions.oneLoopMode's doc comment. */
@@ -559,6 +602,9 @@ export class PersonalAssistant {
   private readonly session: AssistantSession
   private readonly agentLoop: AgentLoop
   private readonly actionApproval: ActionApprovalService
+  private readonly pendingApprovals: PendingApprovals
+  /** One execution per staged action, across every assistant that shares this store and lock. */
+  private readonly actionClaims: ActionClaims
   /** Set when the reply was already logged by the reply-ready hook this turn (see AssistantSession.replyReadyHook). */
   private replyLoggedEarly = false
   /** Automatic correction retries still allowed for the current user message; resumed (approval) turns share it so a retry cannot chain. */
@@ -627,6 +673,7 @@ export class PersonalAssistant {
     const shellTools = options.shellTools
     const actionTools = options.actionTools
     const reminderStore = options.reminderStore ?? new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'personal-assistant-reminders' }))
+    this.reminderStore = reminderStore
     this.onTrace = options.onTrace
     this.instructionFragments = options.instructionFragments
     this.procedureLibrary = options.procedureLibrary
@@ -634,7 +681,7 @@ export class PersonalAssistant {
     this.dangerouslySkipPermissions = options.dangerouslySkipPermissions ?? false
     this.turnContext = joinContextSources([options.writerChat && writerContextSource(options.writerChat), options.appContext])
     const spendCap = options.spendCap
-    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools)
+    this.toolLoopWillRun = Boolean(fileTools || this.webTools || shellTools || actionTools || options.externalTools || options.offerReminderTools)
     this.oneLoopMode = options.oneLoopMode ?? DEFAULT_ONE_LOOP_MODE
     this.batchListReader = options.batchListReader
     this.askMode = options.askMode ?? DEFAULT_ASK_MODE
@@ -652,7 +699,8 @@ export class PersonalAssistant {
     // M5: registered here (not per host) so every host and every /config-set rebuild gets it; the consolidator itself is gated by AUDIT_MEMORY_CONSOLIDATION + /memory off.
     this.memoryService.registerConsolidator(async ({ sessionId }) => this.runRegisteredConsolidation(sessionId))
     this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, (sid) => this.session.getTranscript(sid))
-    this.session = new AssistantSession(this.memory, checkpointStore, spendCap, model, fileTools, shellTools, actionTools)
+    this.conversations = createConversationList(this.memory)
+    this.session = new AssistantSession(this.memory, checkpointStore, spendCap, model, fileTools, shellTools, actionTools, options.spendScope)
     this.agentLoop = new AgentLoop(
       this.memory,
       this.llmClient,
@@ -666,6 +714,8 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    this.agentLoop.reminderClock = options.reminderClock
+    this.agentLoop.externalTools = options.externalTools
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
     this.agentLoop.toolAllowList = options.toolAllowList
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)
@@ -696,8 +746,26 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    const actionLock = options.actionLock ?? processClaim(this.memory)
+    this.actionClaims = createActionClaims({ lock: actionLock, store: this.memory })
+    this.pendingApprovals = new PendingApprovals({
+      claims: this.actionClaims,
+      lock: actionLock,
+      keep: async (sessionId, userMessage, note) => {
+        const transcriptKey = `transcript:${sessionId}`
+        await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
+        await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: note })
+      },
+      memory: this.memory,
+      transcript: (sessionId) => this.session.getTranscript(sessionId),
+      record: (id) => this.actionApproval.stagedRecord(id),
+      discard: (id) => this.actionApproval.discardStaged(id),
+      discardLoop: (id) => this.memory.delete(toolLoopPendingKey(id)),
+      reason: (record) => this.actionApproval.stagedReason(record),
+    })
+    this.agentLoop.onToolAction = (clause) => this.actionApproval.recordAction(clause)
     this.loopPause = createLoopPause({
-      resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume),
+      resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.answerOnce(id, approved, () => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume)),
       resumeOptions: (live, handleLoopPause) => ({ onToken: live.onToken, onToolStep: live.onToolStep, handleLoopPause: (result) => handleLoopPause(result) }),
       appendUserMessage: (sessionId, transcriptKey, userMessage) => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage }),
       trace: (event) => this.onTrace?.(event),
@@ -831,7 +899,10 @@ export class PersonalAssistant {
     const experienceStore = options.experienceStore ?? await DexieExperienceStore.create({ namespace: 'personal-assistant' })
     const checkpointStore = options.checkpointStore ?? new IndexedDBAdapter({ namespace: 'personal-assistant-checkpoints' })
 
-    return new PersonalAssistant({ ...options, memory, experienceStore, checkpointStore })
+    // Shared between the tabs of this origin, which share the stores above.
+    const actionLock = options.actionLock ?? webLocksClaim()
+
+    return new PersonalAssistant({ ...options, memory, experienceStore, checkpointStore, actionLock })
   }
 
   /**
@@ -856,8 +927,42 @@ export class PersonalAssistant {
    * matching turn_end without instrumenting each one individually.
    */
   async turn(userMessage: string, options: TurnOptions = {}): Promise<AssistantTurnResult> {
+    const id = options.pendingActionId
+    if (!id) {
+      // A yes to a whole message is claimed too: a card left open after its chat was deleted, undone or answered runs nothing.
+      const sessionId = options.sessionId ?? 'default'
+      const gate = options.approved === true && !options.pendingClarificationId && !options.planApprovalId ? await this.pendingApprovals.gateOf(sessionId, userMessage) : undefined
+      if (!gate) return this.runOneTurn(userMessage, options)
+      return this.answerOnce(gate, true, () => this.runOneTurn(userMessage, options), () => this.pendingApprovals.gateStands(sessionId, userMessage, gate))
+    }
+    return this.answerOnce(id, options.approved === true, async () => {
+      try {
+        return await this.runOneTurn(userMessage, options)
+      } catch (err) {
+        await this.pendingApprovals.failed(options.sessionId ?? 'default', id).catch(() => undefined)
+        throw err
+      }
+    })
+  }
+
+  /** Claims the staged action before `work` may carry it out; a second answer, from here or elsewhere, is told so and does nothing. */
+  private async answerOnce(id: string, approved: boolean, work: () => Promise<AssistantTurnResult>, stands?: () => Promise<boolean>): Promise<AssistantTurnResult> {
+    let ran = false
+    // A message-level request has no record: it stands until it has been run once.
+    const isStaged = stands ? async () => !ran && stands() : () => this.actionApproval.isStaged(id)
+    const outcome = await this.actionClaims.run(id, approved, isStaged, async () => {
+      const result = await work()
+      // Only a run that finished uses a message-level request up: after a failed one the person may try again.
+      ran = true
+      return result
+    })
+    return 'value' in outcome ? outcome.value : refusal(outcome.refused)
+  }
+
+  private async runOneTurn(userMessage: string, options: TurnOptions): Promise<AssistantTurnResult> {
     const sessionId = options.sessionId ?? 'default'
     let writesBefore = 0
+    this.agentLoop.answerOnly = this.turnInterpreter.answerOnly = options.answerOnly === true
     // The start of a turn (shared part): reset, trace, bookkeeping of a new message, the logs, then the pre-turn spend check. A call that continues
     // a turn which already passed the check (a resume after an approval, the audit correction) is exempt: otherwise a ceiling crossed in between
     // could leave a turn that was allowed to start stuck for ever.
@@ -889,12 +994,31 @@ export class PersonalAssistant {
     })
     if (!started.admitted) return started.result
 
+    const answered = options.pendingActionId
+    // A request staged by a turn whose conversation is deleted or undone while it runs is never offered.
+    const revocations = await this.pendingApprovals.revocations(sessionId)
+    if (answered) await this.pendingApprovals.answering(sessionId, answered, options.approved === true)
+    else await this.pendingApprovals.newMessage(sessionId)
+
     const signal = turnSignal(options)
     // The guard first lets a previous stopped turn, which may still be waiting on its model call, die (its gate is still armed) before this turn re-arms the gate.
     return this.turnGuard.run<AssistantTurnResult>(signal, async (start) => {
       const result = await start(() => this.runTurn(userMessage, options, sessionId))
       // What happens to the finished result (shared `turn_delivery` part): sources, forged record, log, the audit and its one correction, next steps, spend, close.
-      return this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
+      const delivered = await this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
+      if (answered) await this.pendingApprovals.answered(sessionId, answered)
+      if (delivered.status === 'needs_clarification' && delivered.pendingClarificationId && delivered.questions) {
+        await this.memory.set(pendingQuestionKey(sessionId), { pendingClarificationId: delivered.pendingClarificationId, questions: delivered.questions, userMessage, messages: (await this.session.getTranscript(sessionId)).length })
+      } else if (delivered.status !== 'cancelled') {
+        await this.memory.delete(pendingQuestionKey(sessionId))
+      }
+      // A request that waits for a yes is remembered, so it can be shown again when the conversation is reopened.
+      if (delivered.status === 'needs_approval' && delivered.pendingActionId) {
+        if (!(await this.pendingApprovals.waiting(sessionId, { pendingActionId: delivered.pendingActionId, kind: delivered.pendingActionKind ?? 'write', reason: delivered.reason ?? '', userMessage }, revocations))) return refusal('dropped')
+      } else if (delivered.status === 'needs_approval' && !answered) {
+        if (!(await this.pendingApprovals.gated(sessionId, userMessage, revocations))) return refusal('dropped')
+      }
+      return delivered
     }, {
       onStopped: () => {
         this.onTrace?.({ kind: 'turn_end', sessionId, status: 'cancelled' })
@@ -937,6 +1061,47 @@ export class PersonalAssistant {
     return this.session.getTranscript(sessionId)
   }
 
+  /** The saved conversations, newest first (the shared `conversation_list` part, in the same store as the transcripts). */
+  listConversations(): Promise<Conversation[]> {
+    return this.conversations.list()
+  }
+
+  /** Notes that a conversation was used: a surface calls it after a turn. One with no message of the person's (all undone) leaves the list. */
+  async noteConversation(sessionId: string): Promise<void> {
+    // A message still waiting for a yes is not in the conversation yet, but it is the person's: the chat stays reachable.
+    const first = (await this.session.getTranscript(sessionId)).find((m) => m.role === 'user')?.content ?? (await this.pendingApprovals.waitingMessage(sessionId))
+    if (first) await this.conversations.touch(sessionId, quotableRequest(first))
+    else await this.conversations.remove(sessionId)
+  }
+
+  /** Adds a conversation that has messages but is not listed yet (one kept by an earlier version); a listed one is left as it is. */
+  async adoptConversation(sessionId: string): Promise<void> {
+    if (!(await this.conversations.list()).some((c) => c.id === sessionId)) await this.noteConversation(sessionId)
+  }
+
+  renameConversation(sessionId: string, title: string): Promise<void> {
+    return this.conversations.rename(sessionId, title)
+  }
+
+  /** Deletes one conversation and its search entries, and takes it off the list. What was learned about the person is kept. */
+  async deleteConversation(sessionId: string): Promise<{ inProgress: true } | undefined> {
+    // The messages and their search entries go first, with no model call in front of them: a digest or review of a chat being
+    // deleted takes seconds, and a reload in that window left the chat searchable and openable.
+    this.sourcesRead.clear(sessionId)
+    this.memoryReviewer.abort()
+    this.memoryReviewer.trigger.reset(sessionId)
+    const ended = await this.pendingApprovals.revoke(sessionId, () => this.session.clearSession(sessionId))
+    if (ended.busy) return { inProgress: true }
+    await this.memoryService.endDigestConversation(sessionId)
+    await this.conversations.remove(sessionId)
+    return undefined
+  }
+
+  /** Ends every request a conversation has waiting, as deleting it would, and nothing else (a surface about to delete all its data). */
+  async endWaitingRequests(sessionId: string): Promise<{ inProgress: boolean }> {
+    return { inProgress: (await this.pendingApprovals.revoke(sessionId, async () => undefined)).busy }
+  }
+
   /**
    * What a staged action would be remembered under for "don't ask again" (approval-memory.ts), read from the staged record
    * itself, never from the model's text. Undefined when the id is unknown or that kind of action is never remembered.
@@ -952,11 +1117,14 @@ export class PersonalAssistant {
    */
   async recordDeclinedRequest(sessionId: string, userMessage: string, reason: string): Promise<void> {
     this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'declined message-level gate' })
+    await this.pendingApprovals.declinedMessage(sessionId, userMessage)
     return this.session.recordDeclinedRequest(sessionId, userMessage, reason)
   }
 
   /** Ends the current conversation — see AssistantSession.clearSession's doc comment for exactly what is and isn't cleared. */
-  async clearSession(sessionId: string): Promise<void> {
+  async clearSession(sessionId: string): Promise<{ inProgress: true } | undefined> {
+    // Asked first, so nothing is digested or reviewed for a conversation that cannot be ended now.
+    if ((await this.endWaitingRequests(sessionId)).inProgress) return { inProgress: true }
     // The order of the end of a conversation is the shared part's (forget what it read, digest, last review, delete, consolidate unawaited).
     await clearSessionSequence({
       forgetSources: () => this.sourcesRead.clear(sessionId),
@@ -973,6 +1141,7 @@ export class PersonalAssistant {
       consolidateOn: () => this.consolidateOnNewSession && memoryConsolidationEnabled(),
       consolidate: () => this.proposeMemoryConsolidation(sessionId),
     })
+    return undefined
   }
 
   /** M5: propose memory consolidation (applies nothing). `manual` forces the model pass past the cost gate. Usage is recorded against the spend state like any other call. */
@@ -1113,9 +1282,61 @@ export class PersonalAssistant {
     return this.session.getCheckpointStatus(sessionId)
   }
 
+  /**
+   * Takes the latest exchange back so another can be made in its place (a changed message, another reply), keeping the replaced one as a
+   * version that `showExchangeVersion` can bring back (exchange-versions.ts).
+   */
+  async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; inProgress?: boolean; removedReminders?: string[] }> {
+    const transcript = await this.session.getTranscript(sessionId)
+    const versions = await versionsAfterReplacing(this.memory, sessionId, transcript)
+    const titled = await this.titledByFirstMessage(sessionId, transcript)
+    const result = await this.undoLastTurn(sessionId, options)
+    // A chat named by the very message being replaced is named again by the one that replaces it (noteConversation). A typed name stays.
+    if (result.undone && titled && !(await this.session.getTranscript(sessionId)).some((m) => m.role === 'user')) await this.conversations.remove(sessionId)
+    if (result.undone && versions) await this.memory.set(exchangeVersionsKey(sessionId), versions)
+    return result
+  }
+
+  private async titledByFirstMessage(sessionId: string, transcript: ChatMessage[]): Promise<boolean> {
+    const first = transcript.find((m) => m.role === 'user')?.content
+    const title = (await this.conversations.list()).find((c) => c.id === sessionId)?.title
+    return first !== undefined && title === conversationTitle(quotableRequest(first))
+  }
+
+  /** Which version of the latest exchange is the current one; undefined when there is only one. */
+  async getExchangeVersion(sessionId: string): Promise<{ index: number; count: number } | undefined> {
+    return exchangeVersionPosition(this.memory, sessionId, await this.session.getTranscript(sessionId))
+  }
+
+  /** Makes version `index` the latest exchange. Returns its messages, or undefined when it cannot be done. Files and reminders are left as they are. */
+  async showExchangeVersion(sessionId: string, index: number): Promise<ChatMessage[] | undefined> {
+    const transcript = await this.session.getTranscript(sessionId)
+    const switched = await switchExchangeVersion(this.memory, sessionId, transcript, index)
+    if (!switched) return undefined
+    const titled = await this.titledByFirstMessage(sessionId, transcript)
+    const first = switched.transcript.find((m) => m.role === 'user')?.content
+    if (titled && first) await this.conversations.rename(sessionId, conversationTitle(quotableRequest(first)))
+    await this.memory.set(`${TRANSCRIPT_PREFIX}${sessionId}`, switched.transcript)
+    await this.memory.set(exchangeVersionsKey(sessionId), switched.versions)
+    await this.session.reindexReplaced(sessionId, transcript.slice(switched.versions.at), switched.transcript.slice(switched.versions.at))
+    return switched.transcript.slice(switched.versions.at)
+  }
+
   /** Removes the most recent exchange from conversation history — see AssistantSession.undoLastTurn's doc comment. */
-  async undoLastTurn(sessionId: string): Promise<{ undone: boolean }> {
-    return this.session.undoLastTurn(sessionId)
+  async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; inProgress?: boolean; removedReminders?: string[] }> {
+    // With nothing to take back, nothing waiting is ended either.
+    if ((await this.session.getTranscript(sessionId)).length === 0) return { undone: false }
+    const ended = await this.pendingApprovals.revoke(sessionId, () => this.session.undoLastTurn(sessionId))
+    if (ended.busy) return { undone: false, inProgress: true }
+    const result = ended.value
+    // A replaced exchange takes the reminders it set with it (the new one sets its own), and their words are returned so the person can be
+    // told. `/undo` leaves them, and says so.
+    if (!result.undone || !options.removeReminders) return result
+    const ids = new Set(((await this.memory.get(`turn-reminders:${sessionId}`)) as string[] | undefined) ?? [])
+    const removed = this.reminderStore.remove ? (await this.reminderStore.list()).filter((r) => ids.has(r.id)) : []
+    for (const r of removed) await this.reminderStore.remove!(r.id)
+    await this.memory.set(`turn-reminders:${sessionId}`, [])
+    return { ...result, removedReminders: removed.map((r) => r.rawText) }
   }
 
   /** Real filesystem effects still on record as revertible, newest first — see AssistantSession.listUndoLogEntries's doc comment. */
@@ -1124,8 +1345,28 @@ export class PersonalAssistant {
   }
 
   /** Stages a revert of undo-log entry `id` as its own approval-gated pending action — see AssistantSession.stageUndoAction's doc comment. */
-  async stageUndoAction(id: string): Promise<{ status: 'staged'; pendingActionId: string; reason: string } | { status: 'error'; message: string }> {
-    return this.session.stageUndoAction(id)
+  async stageUndoAction(id: string, sessionId = 'default'): Promise<{ status: 'staged'; pendingActionId: string; reason: string } | { status: 'error'; message: string }> {
+    const staged = await this.session.stageUndoAction(id)
+    if (staged.status === 'staged') await this.pendingApprovals.waiting(sessionId, { pendingActionId: staged.pendingActionId, kind: 'revert', reason: staged.reason, userMessage: '' })
+    return staged
+  }
+
+  /** The request of this conversation that is still waiting for a yes (or why it no longer is), for a surface that reopens the conversation. Approve it with `turn(userMessage, { approved, pendingActionId, sessionId })`. */
+  async getPendingApproval(sessionId: string): Promise<PendingApprovalView | undefined> {
+    return this.pendingApprovals.view(sessionId)
+  }
+
+  /** The whole text of a staged write, where its question showed only the first lines. */
+  getStagedWriteInFull(pendingActionId: string): Promise<string | undefined> {
+    return this.actionApproval.stagedWriteInFull(pendingActionId)
+  }
+
+  /** A question asked of the person and not yet answered, so a surface can show it again after the chat was left or the page reloaded. */
+  async getPendingQuestion(sessionId: string): Promise<PendingQuestion | undefined> {
+    const kept = (await this.memory.get(pendingQuestionKey(sessionId))) as (PendingQuestion & { messages: number }) | undefined | null
+    // Anything said or undone since has moved the conversation on.
+    if (!kept || (await this.session.getTranscript(sessionId)).length !== kept.messages) return undefined
+    return { pendingClarificationId: kept.pendingClarificationId, questions: kept.questions, userMessage: kept.userMessage }
   }
 
   /** Read-only snapshot of what this session/assistant has learned — see MemoryService.getMemorySummary's doc comment. Used by `/memory`. */
@@ -1261,8 +1502,16 @@ export class PersonalAssistant {
   private async runTurn(userMessage: string, options: TurnOptions, sessionId: string): Promise<AssistantTurnResult> {
     const state = this.newTurnState(userMessage, options, sessionId)
     // The order of the turn is data (TURN_DESIGN); each stage is a function below that either lets the next one run or finishes the turn.
-    const run = await runTurnStages(TURN_DESIGN, this.turnStageHandlers(), state)
-    return run.result
+    const before = new Set((await this.reminderStore.list()).map((r) => r.id))
+    try {
+      const run = await runTurnStages(TURN_DESIGN, this.turnStageHandlers(), state)
+      return run.result
+    } finally {
+      const added = (await this.reminderStore.list()).filter((r) => !before.has(r.id)).map((r) => r.id)
+      // Written only when there is something to record or to clear.
+      const key = `turn-reminders:${sessionId}`
+      if (added.length > 0 || ((await this.memory.get(key)) as string[] | undefined)?.length) await this.memory.set(key, added)
+    }
   }
 
   private newTurnState(userMessage: string, options: TurnOptions, sessionId: string): TurnState {
@@ -1364,7 +1613,7 @@ export class PersonalAssistant {
           on: '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]',
         },
         // The single insertion point for advisor instruction fragments (tool-use slot, only when a tool loop runs); empty slot = byte-identical prompt.
-        compose: (b) => withInstructionFragments(`${SYSTEM_PROMPT}${b.facts}${b.recall}${b.reminders}${b.memoryState}${b.writer}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use'),
+        compose: (b) => withInstructionFragments(`${SYSTEM_PROMPT}${this.agentLoop.answerOnly ? ANSWER_ONLY_NOTE : ''}${b.facts}${b.recall}${b.reminders}${b.memoryState}${b.writer}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use'),
       })
       ctx.transcript = prepared.transcript
       ctx.facts = prepared.facts
@@ -1607,7 +1856,9 @@ export class PersonalAssistant {
       const built = { sessionId, transcriptKey, userMessage, draftReply, classification, activePlan, goalThreadId }
       const result = await runHarnessStageWithPorts({
         reads: { sources: ctx.sources, batchBudgetTrace: ctx.batchBudgetTrace, proposedSources: oneLoopSources, proposedBatchBudget: oneLoopBatchBudget },
-        run: (sources) => this.harnessBridge.run({
+        run: async (sources) => {
+          this.agentLoop.takeModelFailure()
+          const outcome = await this.harnessBridge.run({
           sessionId,
           userMessage,
           facts,
@@ -1638,7 +1889,12 @@ export class PersonalAssistant {
             return (usageTotal?.inputTokens ?? 0) + (usageTotal?.outputTokens ?? 0)
           },
           ...notes.callbacks(),
-        }),
+          })
+          // A run that gave up because the model service failed is that failure, not a reply: the surface shows it, with Retry.
+          const failure = this.agentLoop.takeModelFailure()
+          if (failure !== undefined && outcome.status === 'completed' && outcome.layerActivity.some((a) => a.layer === 'recovery' && a.reason === STALLED_RUN_REASON)) throw failure
+          return outcome
+        },
         usageTotal: () => ctx.usage.total(),
         onUsage: accumulateUsage,
         buildPaused: async (base, outcome) => this.responseService.buildPausedResult({

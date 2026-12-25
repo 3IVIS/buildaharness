@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import dagre from '@dagrejs/dagre'
@@ -111,6 +111,33 @@ function dragOnto(from: string, to: string) {
 }
 
 describe('Graph', () => {
+  it('opens shrunk to its pane when it is only a little too wide, so no box is cut off (PL-T15)', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      const canvas = this.querySelector<HTMLElement>('.graph__canvas')
+      return this.classList.contains('graph__scroll') && canvas ? Math.round(parseFloat(canvas.style.width) * 0.9) : 0
+    })
+    await setUp()
+    expect(screen.getByRole('button', { name: 'Actual size' }).textContent).toBe('90%')
+    width.mockRestore()
+  })
+
+  it('draws slimmer boxes in a pane too narrow for the plan, so it is not cut at a size that can be read', async () => {
+    // Narrower than the usual drawing at the smallest opening size, however wide that drawing is.
+    let usual = 0
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      const canvas = this.querySelector<HTMLElement>('.graph__canvas')
+      if (!this.classList.contains('graph__scroll') || !canvas) return 0
+      usual ||= parseFloat(canvas.style.width)
+      return Math.floor(usual * 0.65)
+    })
+    await setUp([{ op: 'add_link', from: 't2', to: 't3' }])
+    const canvas = document.querySelector<HTMLElement>('.graph__canvas')!
+    const scale = Number(/scale\(([\d.]+)\)/.exec(canvas.style.transform)![1])
+    expect(parseFloat(canvas.style.width)).toBeLessThan(usual)
+    expect(parseFloat(canvas.style.width) * scale).toBeLessThanOrEqual(usual * 0.65 + 1)
+    width.mockRestore()
+  })
+
   it('links two tasks by dragging, edits the arrow and removes it', async () => {
     const { links } = await setUp()
     dragOnto('1.1', '2')

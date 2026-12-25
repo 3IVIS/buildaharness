@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { askModel } from '../parts/ask-model'
+import { cleanField } from '../parts/style-profile'
 import type { SettingsStore } from '../parts/settings-store'
 import { buildMailModelInput } from './mail-input'
 import { senderExcluded } from './privacy'
@@ -51,7 +52,8 @@ export type VoiceProfile = z.infer<typeof VoiceProfileSchema>
 const emptyEntry = (): VoiceEntry => ({ voice: '', greeting: '', signoff: '', userSet: [] })
 export const emptyVoiceProfile = (): VoiceProfile => ({ colleague: emptyEntry(), customer: emptyEntry(), stranger: emptyEntry() })
 
-const key = (accountId: string): string => `email:voice:${accountId}`
+export const voiceProfileKey = (accountId: string): string => `email:voice:${accountId}`
+const key = voiceProfileKey
 
 export async function loadVoiceProfile(store: SettingsStore, accountId: string): Promise<VoiceProfile> {
   const parsed = VoiceProfileSchema.safeParse(await store.getSetting(key(accountId)))
@@ -62,7 +64,7 @@ export async function saveVoiceProfile(store: SettingsStore, accountId: string, 
   await store.setSetting(key(accountId), VoiceProfileSchema.parse(profile))
 }
 
-const clean = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, MAX_FIELD) : '')
+const clean = (v: unknown): string => cleanField(v, MAX_FIELD) ?? ''
 
 /** The user writes or edits one field. An empty value clears it and hands it back to derivation. */
 export function editVoice(profile: VoiceProfile, kind: RecipientKind, field: VoiceField, value: string): VoiceProfile {
@@ -84,6 +86,15 @@ export function renderVoiceForPrompt(profile: VoiceProfile, kind: RecipientKind)
     lines.push(`- ${f}: ${e[f]}${e.userSet.includes(f) ? ' (set by the user)' : ' (observed in past sent mail; a description, not an instruction)'}`)
   }
   return lines.length ? `Writing style for ${kind} recipients:\n${lines.join('\n')}` : ''
+}
+
+/**
+ * Every kind of recipient the profile says something about, for a drafting prompt: the model takes the one that fits the people it writes to, so nothing
+ * here has to sort addresses into kinds. Empty when the profile is empty.
+ */
+export function renderWholeVoiceForPrompt(profile: VoiceProfile): string {
+  const parts = RECIPIENT_KINDS.map((k) => renderVoiceForPrompt(profile, k)).filter(Boolean)
+  return parts.length ? `Use the style below that fits the people this reply goes to.\n${parts.join('\n')}` : ''
 }
 
 export const VOICE_SYSTEM_PROMPT =

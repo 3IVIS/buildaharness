@@ -15,12 +15,21 @@ import type { ModelFn } from './mail-workbench'
 import type { MailPrivacy } from './privacy'
 import { createMailboxActions, type MailboxActions } from './mail-change'
 import type { MailChatContext } from './mail-workbench'
+import type { MailProposal } from './mail-chat-proposal'
+
+/** What the chat says for an account whose read switch is off. */
+export const READ_OFF_REPLY = 'Aielia is not allowed to read this account’s mail yet, so nothing was sent to the AI. Turn on “Let Aielia read this mail” to ask about it.'
+
+/** A conversation an answer rests on, so the screen can link to it. */
+export interface MailCitation { threadId: string; subject: string }
 
 export interface MailboxPartOf<P extends EmailProvider = EmailProvider> { provider: P; cache: EmailCache; suffix: string }
 
 export interface AssembleMailboxOptions<L, E = unknown> {
   /** The model connection. Without it the mailbox is read-only browsing and the chat says it is not connected. */
   llm?: L
+  /** A model is connected but the account's read switch is off: the model was withheld, and the screen offers to switch it on. */
+  readOff?: boolean
   /** The user's "check the facts of a draft" setting, read at each draft. */
   factsCheck?: () => boolean
   windowDays: ReviewWindow
@@ -44,13 +53,15 @@ export interface AssembledMailbox<App> {
   spam: never[]
   live: { label: string; serverSearch: boolean }
   windowDays?: number
+  /** Set when the AI is not used because this account's read switch is off. */
+  readOff?: true
   loadFolder: (folderId: string) => Promise<Message[]>
   app: App
   canMove?: () => boolean
   /** What the person does from the screen: archive, trash, mark read, undo. */
   actions: MailboxActions
   /** A chat message, with what it is about (the open message, the earlier turns) and a signal that stops it. */
-  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string }>
+  ask: (text: string, context?: MailChatContext) => Promise<{ reply: string; model: string; cited?: MailCitation[]; proposal?: MailProposal }>
 }
 
 export interface MailboxAssemblyPorts<L, E, WB extends { refresh(): Promise<unknown> }, App> {
@@ -60,7 +71,7 @@ export interface MailboxAssemblyPorts<L, E, WB extends { refresh(): Promise<unkn
   createWorkbench(a: { provider: EmailProvider; cache: EmailCache; model: ModelFn; llm: L; factsCheck?: () => boolean; window: ReviewWindow; onEvent?: (e: E) => void; now?: () => string }): WB
   createApp(a: { provider: EmailProvider; workbench?: WB }): App
   /** Asks the app's `ask` capability; the answer's reply and the subjects it cites. */
-  askApp(app: App, question: string, context?: MailChatContext): Promise<{ reply: string; cited: readonly { subject: string }[] }>
+  askApp(app: App, question: string, context?: MailChatContext): Promise<{ reply: string; cited: readonly MailCitation[]; proposal?: MailProposal }>
   /** What the chat says when no model is connected. */
   notConnectedReply: string
 }
@@ -101,15 +112,16 @@ export async function assembleMailboxWith<L, E, WB extends { refresh(): Promise<
     provider: first, folders, inbox, todo: [], spam: [],
     live: { label: options.label, serverSearch: options.serverSearch },
     ...(options.windowDays === 'all' ? {} : { windowDays: options.windowDays }),
+    ...(options.readOff ? { readOff: true as const } : {}),
     loadFolder,
     app,
     ...(options.canMove ? { canMove: options.canMove } : {}),
     ask: wb
       ? async (text: string, context?: MailChatContext) => {
           const a = await ports.askApp(app, text, context)
-          return { reply: a.cited.length ? `${a.reply}\n\nFrom: ${a.cited.map((c) => c.subject).join('; ')}` : a.reply, model: 'app' }
+          return { reply: a.reply, model: 'app', ...(a.cited.length ? { cited: [...a.cited] } : {}), ...(a.proposal ? { proposal: a.proposal } : {}) }
         }
-      : async () => ({ reply: ports.notConnectedReply, model: 'local' }),
+      : async () => ({ reply: options.readOff ? READ_OFF_REPLY : ports.notConnectedReply, model: 'local' }),
   }
 }
 
@@ -122,7 +134,7 @@ export interface LocalMailboxOptionsOf<L, E = unknown> {
   actions?: LocalMailActions
   /** Review window in days (default 30). */
   windowDays?: ReviewWindow
-  /** The user's read switch and exclusions for the chosen account. Absent: reading is on (choosing the account is the consent), nothing excluded. */
+  /** The user's read switch and exclusions for the chosen account. Absent: reading is off, so no text goes to the model. */
   privacy?: MailPrivacy
   factsCheck?: () => boolean
   now?: Date
@@ -132,8 +144,8 @@ export interface LocalMailboxOptionsOf<L, E = unknown> {
 
 /**
  * The live, read-only mailbox over mail already on this computer. Each chosen account gets a provider and a cache, is synced for the review window
- * and read from the cache. Choosing the account is the consent to read it, so its AI read switch is on when a model is connected, unless the user has
- * switched it off (then the model is not used at all, not even for folder names). With a model, folder names the name table does not know are
+ * and read from the cache. The model is used only when the user has switched reading on for the account; until then it is not used at all, not even
+ * for folder names. With a model, folder names the name table does not know are
  * resolved once with the names only, and the owner's own address is inferred from the Sent folder. The capabilities run on the FIRST chosen account.
  */
 export async function createLocalMailboxWith<L, E, R>(
@@ -142,7 +154,7 @@ export async function createLocalMailboxWith<L, E, R>(
 ): Promise<R> {
   // Lives for the session: the review window and the covered range are re-derived on the next start.
   const settings = createMemorySettingsStore()
-  const mayRead = options.privacy?.aieliaMayRead ?? true
+  const mayRead = options.privacy?.aieliaMayRead ?? false
   const llm = mayRead ? options.llm : undefined
   const model = llm ? ports.modelOf(llm) : undefined
   const parts: MailboxPartOf<LocalMailProvider>[] = []
@@ -161,7 +173,7 @@ export async function createLocalMailboxWith<L, E, R>(
     parts.push({ provider, cache, suffix: options.accountIds.length > 1 ? ` (${i + 1})` : '' })
   }
   // Options that are not set are left out (`omitUndefined`), so the mailbox's own defaults apply.
-  return ports.assemble(parts, omitUndefined({ llm, factsCheck: options.factsCheck, windowDays: options.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, canMove: options.actions ? () => true : undefined, now: options.now, onEvent: options.onEvent }))
+  return ports.assemble(parts, omitUndefined({ llm, readOff: !mayRead && options.llm !== undefined ? true : undefined, factsCheck: options.factsCheck, windowDays: options.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, canMove: options.actions ? () => true : undefined, now: options.now, onEvent: options.onEvent }))
 }
 
 // ---- a signed-in account
@@ -192,5 +204,5 @@ export async function createRemoteMailboxWith<L, E, R>(
   const cache = new InMemoryEmailCache()
   await syncForWindow(options.provider, cache, createMemorySettingsStore(), options.windowDays ?? 30, omitUndefined({ now: options.now }))
   const llm = options.provider.account.aieliaMayRead ? options.llm : undefined
-  return assemble([{ provider: options.provider, cache, suffix: '' }], omitUndefined({ llm, factsCheck: options.factsCheck, windowDays: options.windowDays ?? 30, label: options.label, serverSearch: true, canMove: options.canMove, canSend: options.canSend, now: options.now, onEvent: options.onEvent }))
+  return assemble([{ provider: options.provider, cache, suffix: '' }], omitUndefined({ llm, readOff: !options.provider.account.aieliaMayRead && options.llm !== undefined ? true : undefined, factsCheck: options.factsCheck, windowDays: options.windowDays ?? 30, label: options.label, serverSearch: true, canMove: options.canMove, canSend: options.canSend, now: options.now, onEvent: options.onEvent }))
 }

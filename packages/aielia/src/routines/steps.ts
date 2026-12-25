@@ -1,8 +1,9 @@
 // The step types of a routine as registered nodes, `routine.<type>`: a thin mapping onto the shared code and model steps. A step
 // type that is not here (or given in `more`) fails the run by name. No node:* and no DOM imports: the host gives the
 // ports (web, search, memory between runs, notifying, notes, a mailbox, and a model client, which the host caps).
-import { createCodeSteps, createFunctionNodes, createModelSteps } from '@buildaharness/runtime'
-import { createReadMailStep, createSendMailStep } from '@buildaharness/runtime/mail'
+import { createCodeSteps, createFunctionNodes, createModelSteps, createPartJudge } from '@buildaharness/runtime'
+import { usesModel } from './checks.js'
+import { createReadMailStep, createSendMailStep, notSentResult } from '@buildaharness/runtime/mail'
 import type { ReadMailStepPorts, SendMailStepPorts } from '@buildaharness/runtime/mail'
 import type { CodeStepPorts, FunctionNode, ModelStepPorts, NodeHost } from '@buildaharness/runtime'
 import { routineNodeId } from './compile.js'
@@ -29,7 +30,7 @@ const MISSING = {
 const cannot = (reason: string): FunctionNode => ({ rerunSafe: true, run: async () => { throw new Error(reason) } })
 
 /** A test never sends, so it needs no mail account. */
-const notSent: FunctionNode = { rerunSafe: true, run: async () => ({ sent: false, text: 'not sent: this was a test' }) }
+const notSent: FunctionNode = { rerunSafe: true, run: async (input, config) => notSentResult(input, config) }
 
 /**
  * Why a run of this routine cannot get through here, in plain words; empty when it can. `send: false` also covers a place
@@ -44,7 +45,7 @@ export function routineStepsMissingHere(
     fetch_page: 'web', web_search: 'search', ask_model: 'model', write_email: 'model', read_mail: 'mailRead',
     ...(trigger !== 'test' && { send_email: 'send' as const }),
   }
-  const missing = new Set(routine.steps.flatMap((s) => { const need = needs[s.type]; return need && !can[need] ? [need] : [] }))
+  const missing = new Set(routine.steps.flatMap((s) => { const need = needs[s.type] ?? (usesModel(s) ? 'model' as const : undefined); return need && !can[need] ? [need] : [] }))
   return [...missing].map((need) => MISSING[need])
 }
 
@@ -59,9 +60,9 @@ export function createRoutineNodes(
   more: Partial<Record<RoutineStepType, FunctionNode>> = {},
 ): NodeHost {
   // a test run compares with what was seen and leaves it, so the next real run still reports the change
-  // and it goes on as if something had changed, so that the steps after the question can be seen
+  // and, unless `assumeChanged: false`, it goes on as if something had changed, so that the steps after the question can be seen
   const test = run.trigger === 'test'
-  const code = createCodeSteps({ ...ports, runId: run.id, scope: run.routineId, remember: !test, assumeChanged: test })
+  const code = createCodeSteps({ ...ports, ...(ports.model && { partChanged: createPartJudge(ports.model) }), runId: run.id, scope: run.routineId, remember: !test, assumeChanged: test && ports.assumeChanged !== false })
   const types: Partial<Record<RoutineStepType, FunctionNode>> = {
     fetch_page: code.fetchPage,
     changed_since_last: code.changedSince,

@@ -3,7 +3,7 @@
 // when and what a stop or a failure does are decided here. Shared part (parts.write_article_jobs).
 import { exportDocument, type DocumentFormat } from './document-export'
 import type { ResultLine } from './work-progress'
-import { checkResultText, exportFileName, prepareSummary, publishNotice, stoppedEarlyNote } from './write-job-wording'
+import { checkResultText, exportedVersionNotice, exportFileName, prepareSummary, publishNotice, stoppedEarlyNote } from './write-job-wording'
 
 /** What a job's work reports with: the step (throws on a stop), the same without the throw, a finished piece, and a stop test. */
 export interface ArticleJobStep {
@@ -205,6 +205,8 @@ export async function publishFlow<B>(p: PublishPorts<B>): Promise<void> {
   const id = p.activeId
   if (!id) { p.sayInChat(OPEN_FIRST); return }
   const label = await p.askLabel()
+  // Closing the question publishes nothing; an empty answer publishes without a label.
+  if (typeof label !== 'string') return
   await p.run('Publishing', async (step) => {
     await p.flushDraft()
     step('', 1)
@@ -223,6 +225,8 @@ export interface ExportPorts {
   activeId: string | undefined
   /** `backup` (the default) is the whole article folder, to open in Write again; the others are the text alone, for someone else. */
   format?: 'backup' | DocumentFormat
+  /** Changes the text before it is put in a document (adding its sources, say). Not used for the backup. */
+  prepare?(markdown: string, format: DocumentFormat): string
   sayInChat(text: string): void
   run(label: string, work: () => Promise<void>): Promise<void>
   /** Stores what is being typed, so the file holds the text as it is on screen. */
@@ -230,9 +234,11 @@ export interface ExportPorts {
   service: { exportArticle(id: string): Promise<unknown>; get(id: string): Promise<{ markdown: string }> }
   /** The open article's name and title. */
   meta(): { name?: string; title?: string } | undefined
-  /** A host's own way to save a file (a save dialog); absent: the page offers a download. */
-  saveFile?: (name: string, data: string | Uint8Array) => Promise<void>
+  /** A host's own way to save a file (a save dialog); `false` means the person cancelled. Absent: the page offers a download. */
+  saveFile?: (name: string, data: string | Uint8Array) => Promise<void | boolean>
   download(name: string, data: string | Uint8Array, mime: string): void
+  /** Run once the text has gone out (not for a backup, not when saving was cancelled): keeps a frozen version, say. */
+  after?(): Promise<void>
 }
 
 /** Exports the article as a file: through the host's save when it has one, else as a download. */
@@ -244,9 +250,44 @@ export async function exportArticleFlow(p: ExportPorts): Promise<void> {
     await p.flushDraft?.()
     const file = format === 'backup'
       ? { name: exportFileName(p.meta()), mime: 'application/json', data: JSON.stringify(await p.service.exportArticle(id), null, 2) }
-      : exportDocument(format, (await p.service.get(id)).markdown, { name: p.meta()?.name, title: p.meta()?.title, generator: 'Aielia Write', aiGenerated: true })
-    if (p.saveFile) { await p.saveFile(file.name, file.data); p.sayInChat(`The article was saved as ${file.name}.`); return }
-    p.download(file.name, file.data, file.mime)
-    p.sayInChat(`The article was exported as ${file.name}. Your browser has put it in your downloads.`)
+      : exportDocument(format, await p.service.get(id).then((a) => (p.prepare ? p.prepare(a.markdown, format) : a.markdown)), { name: p.meta()?.name, title: p.meta()?.title, generator: 'Aielia Write', aiGenerated: true })
+    if (p.saveFile) {
+      if ((await p.saveFile(file.name, file.data)) === false) {
+        p.sayInChat('The export was cancelled, so no file was saved.')
+        return
+      }
+      p.sayInChat(`The article was saved as ${file.name}.`)
+    } else {
+      p.download(file.name, file.data, file.mime)
+      p.sayInChat(`The article was exported as ${file.name}. Your browser has put it in your downloads.`)
+    }
+    if (format !== 'backup') await p.after?.()
+  })
+}
+
+export interface ExportedVersionPorts<B extends { markdown: string; snapshots: readonly { kind: string; markdown: string }[] }> extends Pick<PublishPorts<B>, 'folder' | 'autoModel' | 'setBundle' | 'openItems'> {
+  /** Whether web sources and the folder are read again (the writer's permission). */
+  recheck(): boolean
+  service: PublishPorts<B>['service'] & { get(id: string): Promise<B> }
+}
+
+/**
+ * What an export leaves behind: the sources are read again when the writer allows it, and the text that went out is kept as a frozen version
+ * (once: exporting the same text in another format adds nothing). Returns the line to say, which may be empty.
+ */
+export async function keepExportedVersion<B extends { markdown: string; snapshots: readonly { kind: string; markdown: string }[] }>(p: ExportedVersionPorts<B>, id: string): Promise<string> {
+  const on = p.recheck()
+  const recheck = on ? await p.service.recheckSources(id, p.autoModel()) : undefined
+  const folder = p.folder()
+  const folderReport = folder && on ? await p.service.recheckFolder(id, folder as never, p.autoModel()) : undefined
+  let bundle = await p.service.get(id)
+  const last = [...bundle.snapshots].reverse().find((s) => s.kind === 'published')
+  const kept = last?.markdown !== bundle.markdown
+  if (kept) bundle = await p.service.publish(id, 'Exported')
+  p.setBundle(bundle)
+  return exportedVersionNotice({
+    kept, open: p.openItems(bundle),
+    recheck: recheck && { changed: recheck.changed.length, unreachable: recheck.unreachable.length },
+    folder: folderReport && { changed: folderReport.changed.length, missing: folderReport.missing.length },
   })
 }

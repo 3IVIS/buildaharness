@@ -38,7 +38,7 @@ const rail = () => within(screen.getByRole('navigation'))
 describe('Plan layouts', () => {
   it('on a phone keeps Plan, Task and Aielia in the bar and the rest under More', async () => {
     await open(390)
-    expect(rail().getAllByRole('button').map((b) => b.textContent)).toEqual(['Plan', 'Task', 'Aielia', 'More'])
+    expect(rail().getAllByRole('button').map((b) => b.textContent)).toEqual(['Plan', 'Task', 'Chat', 'More'])
     fireEvent.click(rail().getByRole('button', { name: 'Task' }))
     expect(screen.getByText('Choose a task in the plan to see its details.')).toBeTruthy()
     fireEvent.click(rail().getByRole('button', { name: 'More' }))
@@ -54,7 +54,7 @@ describe('Plan layouts', () => {
     expect(within(screen.getByRole('region', { name: 'Task' })).getByDisplayValue('Find an office')).toBeTruthy()
     fireEvent.click(rail().getByRole('button', { name: 'Plan' }))
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }))
-    expect(screen.queryByText(/Drag a box onto another/)).toBeNull()
+    expect(screen.queryByRole('img', { name: /Drag a box onto another/ })).toBeNull()
   })
 
   it('on a desktop has every side tab in the rail and can draw dependencies', async () => {
@@ -63,7 +63,7 @@ describe('Plan layouts', () => {
     expect(rail().queryByRole('button', { name: 'More' })).toBeNull()
     expect(rail().getByRole('button', { name: 'History' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }))
-    expect(screen.getByText(/Drag a box onto another/)).toBeTruthy()
+    expect(screen.getByRole('img', { name: /Drag a box onto another/ })).toBeTruthy()
   })
 })
 

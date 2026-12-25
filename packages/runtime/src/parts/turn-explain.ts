@@ -82,6 +82,21 @@ export const LAYER_SHORT_CODE: Record<LayerSlug, string> = {
   reviewer_pass: 'RV',
 }
 
+/** What a layer that fired did, as `/why` says it: everyday words, never the harness's own names or values (`/layers` shows those). */
+const PLAIN_LAYER: Record<LayerSlug, string> = {
+  world_model: 'Kept track of what I know so far',
+  evidence_reasoning: 'Weighed what I found',
+  hypothesis: 'Considered other explanations',
+  contradiction: 'Looked for things that contradict each other',
+  diagnostics: 'Watched how the work was going',
+  control_state: 'Decided how careful to be',
+  planning: 'Chose what to do next',
+  execution: 'Did the step',
+  verification: 'Checked the result',
+  recovery: 'Ran into a problem and tried another way',
+  reviewer_pass: 'Read the answer over a second time',
+}
+
 /**
  * Collapses the harness's ~25 individual node ids down to the 11 layers from the internal developer notes'
  * architecture table — `context_compression`, `check_caller_updates`, `update_task_state`, and
@@ -195,6 +210,8 @@ export interface TurnExplainPorts<C extends AnswerClaimLike = AnswerClaimLike> {
   summarizeSettledToolStep(tool: string, input: Record<string, unknown>): string
   /** Extra lines under the answer's confidence, for evidence the app judged less reliable. */
   lowerConfidenceSourceLines(claim: C): string[]
+  /** True when the run behind this trace ended without an answer. */
+  gaveUp?(trace: TraceLike): boolean
 }
 
 /** What a surface remembers about the last turn. All fields are optional: a staged, declined or fast-path turn has no trace. */
@@ -231,6 +248,15 @@ export function verificationHealthLabel({ strength, feasibility }: TraceLike['ve
   if (confidence >= 0.7) return 'High confidence'
   if (confidence >= 0.4) return 'Reasonably confident'
   return 'Worth double-checking'
+}
+
+export const GAVE_UP_TEXT = 'I could not complete that request, so there is no answer to rate.'
+
+/** The confidence line of `/why`: never "High confidence" above a line saying the reply could not be verified, or conflicts. */
+function confidenceLine(health: TraceLike['verificationHealth'], claim: AnswerClaimLike | undefined): string {
+  if (claim?.verification_status === 'contradicted') return 'Worth double-checking'
+  const label = verificationHealthLabel(health)
+  return claim?.verification_status === 'unverified_attempted' && label === 'High confidence' ? 'Reasonably confident' : label
 }
 
 /**
@@ -303,16 +329,19 @@ export function createTurnExplainer<C extends AnswerClaimLike = AnswerClaimLike>
   function explainWhy(input: TurnExplainInput<C>): string[] {
     const memoryLine = formatMemoryInjection(input.memoryInjection)
     const trace = effectiveTrace(input)
-    if (!trace) return [noTraceReason(input), memoryLine]
-    const lines = [verificationHealthLabel(trace.verificationHealth)]
-    if (input.answerClaim) {
+    // With a stated reason and nothing about memory (a reply read back after a reload), "no turn has run" would contradict it.
+    if (!trace) return input.noTraceReason && !input.memoryInjection ? [input.noTraceReason] : [noTraceReason(input), memoryLine]
+    // A run that gave up has no answer, so there is nothing to be confident about or to check.
+    const gaveUp = ports.gaveUp?.(trace) ?? false
+    const lines = [gaveUp ? GAVE_UP_TEXT : confidenceLine(trace.verificationHealth, input.answerClaim)]
+    if (input.answerClaim && !gaveUp) {
       lines.push(answerClaimLabel(input.answerClaim), ...ports.lowerConfidenceSourceLines(input.answerClaim))
     }
     // Only the layers that actually fired, each once and in the order they first fired — quiet otherwise, matching the "don't badge LOW risk" convention. /layers shows all 11.
     const chain = buildWhyChain(trace.layerActivity).filter((item, i, all) => all.findIndex((other) => other.layer === item.layer) === i)
     if (chain.length > 0) {
-      lines.push('What I checked:')
-      for (const item of chain) lines.push(`  ${LAYER_DISPLAY_NAME[item.layer]}: ${item.reason}`)
+      lines.push('What I did:')
+      for (const item of chain) lines.push(`  ${PLAIN_LAYER[item.layer]}`)
       lines.push('(/layers shows every layer, /sources shows what was read.)')
     }
     if (trace.batchBudget) lines.push(batchBudgetSummaryLine(trace.batchBudget))

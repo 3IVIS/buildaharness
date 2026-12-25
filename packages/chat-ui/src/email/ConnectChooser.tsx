@@ -38,7 +38,7 @@ export function ConnectChooser({ saved, appleMailAvailable, onPick, onOpenSaved,
   return (
     <section className="local-setup" aria-label="Connect your mail">
       <h2>Connect your mail</h2>
-      <p className="local-setup__lead">Choose how Aielia should reach your mail. It can read and move mail. Sending and deleting stay switched off until you turn them on.</p>
+      <p className="local-setup__lead">Choose how Aielia should reach your mail. It can show and move mail. The AI reads none of it, and nothing is sent or deleted, until you allow it.</p>
 
       {saved.length > 0 && (
         <div className="connect-group">

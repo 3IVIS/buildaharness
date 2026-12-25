@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { htmlToMarkdown, htmlTitle } from './web-html'
+import { htmlToMarkdown, htmlToPlainText, htmlTitle } from './web-html'
 
 describe('pages with far more tags than any article', () => {
   const hostile = ['<a '.repeat(30_000) + '<p>' + '<b>'.repeat(60_000), '<b>x'.repeat(40_000), '<!--'.repeat(40_000), '<title '.repeat(40_000), '<p>t</p>'.repeat(20_000)]
@@ -25,5 +25,11 @@ describe('pages with far more tags than any article', () => {
     expect(md).toContain('**bold**')
     expect(md).toContain('[a link](https://example.com/)')
     expect(md).toContain('- one')
+  })
+})
+
+describe('named codes in mail and page text', () => {
+  it('reads accented letters and money signs, keeping their case', () => {
+    expect(htmlToPlainText('<p>&Eacute;t&eacute; &uuml;ber &pound;5 or &euro;6&trade;</p>').trim()).toBe('Été über £5 or €6™')
   })
 })

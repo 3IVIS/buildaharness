@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { NewAppScreenProps } from '../app-screens'
 import { appSwitchHandler } from '../app-switch'
 import { LoginItem } from './LoginItem'
+import '../write/write.css'
+import './routines.css'
 import { desktopRoutinesKit, desktopRoutinesServices, type RoutinesKit } from './desktop-platform'
 import { RoutinesApp } from './RoutinesApp'
 import type { RoutinesServices } from './routines-services'
@@ -29,11 +31,11 @@ export default function RoutinesHost({ config, onClose, onSwitch, kit }: NewAppS
   return (
     <div className="write-host">
       {opened ? (
-        <RoutinesApp desktop services={opened.services} appSwitch={appSwitch} notice={<><LoginItem />{opened.problem && <p role="alert">Email is not available: {opened.problem}</p>}</>} />
+        <RoutinesApp desktop services={opened.services} appSwitch={appSwitch} appSettings={<LoginItem />} notice={opened.problem ? <p role="alert" className="routine-hostnote">Email is not available: {opened.problem}</p> : undefined} />
       ) : (
         <>
-          <div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div>
-          {error ? <p role="alert">Routines could not start: {error}</p> : <p>Opening your routines…</p>}
+          <div className="write-host__bar"><button type="button" className="routines-back" onClick={onClose}>← Back to chat</button></div>
+          <div className="routines-fail">{error ? <p role="alert">Routines could not start: {error}</p> : <p>Opening your routines…</p>}</div>
         </>
       )}
     </div>

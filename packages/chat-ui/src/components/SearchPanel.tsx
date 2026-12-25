@@ -1,5 +1,6 @@
 import { useReducer } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { formatTimestamp } from '../format-timestamp'
 import { highlightSegments, initialSearchState, searchPanelReducer, canSubmitSearch, noResultsText, searchHitView, runSearchFlow } from '@buildaharness/runtime'
 
@@ -7,6 +8,8 @@ interface Props {
   /** Bound to assistant.searchTranscript — cross-session by design, same as the CLI's /search (see assistant.ts's doc comment on searchTranscript). */
   search: (query: string) => Promise<TranscriptSearchHit[]>
   onCancel: () => void
+  /** Opens the conversation a result is in; left out, a result only unfolds. */
+  onOpen?: (sessionId: string) => void
 }
 
 /**
@@ -31,7 +34,8 @@ function highlightMatches(content: string, query: string): React.ReactNode {
  * App), so there is no "that session's view" to navigate to yet. Expanding a hit is the
  * closest read-only-navigation equivalent that fits today's single-session architecture.
  */
-export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
+export function SearchPanel({ search, onCancel, onOpen }: Props): React.JSX.Element {
+  useBackCloses(true, onCancel, BACK_VIEW)
   const [state, dispatch] = useReducer(searchPanelReducer<TranscriptSearchHit>, undefined, initialSearchState<TranscriptSearchHit>)
   const { query, hits, searching, expandedIndex } = state
 
@@ -101,7 +105,10 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
                   </span>
                 </button>
                 {expandedIndex === i && (
-                  <div className="search-panel__result-detail">{highlightMatches(content, query)}</div>
+                  <div className="search-panel__result-detail">
+                    {highlightMatches(content, query)}
+                    {onOpen && <div><button type="button" className="write__link" onClick={() => onOpen(hit.sessionId)}>Open this chat</button></div>}
+                  </div>
                 )}
               </li>
               )

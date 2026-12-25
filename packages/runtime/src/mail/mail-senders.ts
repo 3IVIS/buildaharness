@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { Account, Folder, Message } from './model'
 import { judgeBatch, readBatchEntries, type JudgeSpec } from '../parts/judge-batch'
 import { buildMailModelInput } from './mail-input'
-import { mayReadMessage } from './privacy'
+import { domainOf, mayReadMessage } from './privacy'
 import { structuralMailFlags, MAIL_UNTRUSTED_PROMPT } from './mail-flags'
 
 /**
@@ -79,7 +79,6 @@ export class InMemorySenderStore implements SenderStore {
 }
 
 const addr = (a: string): string => a.trim().toLowerCase()
-const domainOf = (a: string): string => addr(a).split('@')[1] ?? ''
 
 /**
  * Profiles of the senders of every inbound message in `messages` (the owner's own mail is not a sender here). Pure.

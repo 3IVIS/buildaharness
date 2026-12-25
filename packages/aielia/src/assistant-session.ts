@@ -27,6 +27,7 @@ import type { ShellToolsContext } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
 import { checkSpendCap, type SpendCapConfig, type SpendState } from './spend-cap.js'
 import { AUDIT_NUDGE_PREFIX } from './reply-audit.js'
+import { exchangeVersionsKey } from './exchange-versions.js'
 
 // The session bookkeeping (transcript and its search index, standing rules, notices shown, spend, plan mode, checkpoints) is the shared
 // `SessionStore` part (@buildaharness/runtime, src/parts/session-store.ts); this class is the app's facade over it and keeps what is the
@@ -83,6 +84,8 @@ export class AssistantSession {
     private readonly fileTools: FileToolsContext | undefined,
     private readonly shellTools: ShellToolsContext | undefined,
     private readonly actionTools: ActionToolsContext | undefined,
+    /** Spending is counted under this key instead of the conversation's when set. */
+    private readonly spendScope?: string,
   ) {
     this.store = new SessionStore({
       memory,
@@ -182,7 +185,7 @@ export class AssistantSession {
 
   /** Persisted alongside transcript/facts/plan (this.memory) — survives a process restart, so the ceiling is genuinely cross-session, not just cross-turn within one process lifetime. */
   getSpendState(sessionId: string): Promise<SpendState> {
-    return this.store.getSpendState(sessionId)
+    return this.store.getSpendState(this.spendScope ?? sessionId)
   }
 
   /**
@@ -192,7 +195,7 @@ export class AssistantSession {
    * resumption of a turn that already passed this check when it first started.
    */
   checkSpendCapForTurn(sessionId: string): Promise<{ allowed: boolean; reason?: string }> {
-    return this.store.checkSpendForTurn(sessionId)
+    return this.store.checkSpendForTurn(this.spendScope ?? sessionId)
   }
 
   /**
@@ -202,7 +205,7 @@ export class AssistantSession {
    * later write used to drop the other's cost.
    */
   recordSpend(sessionId: string, usage: TokenUsage | undefined): Promise<void> {
-    return this.store.recordSpend(sessionId, usage)
+    return this.store.recordSpend(this.spendScope ?? sessionId, usage)
   }
 
   /** Read-only — null means plan mode has never been entered (or was already exited/cancelled) for this session (or this `threadId`, once Phase 5's per-thread rescoping applies). */
@@ -319,6 +322,8 @@ export class AssistantSession {
     // Under the memory write lock, so a fact write already in progress cannot put the list back afterwards.
     await withMemoryWriteLock(() => this.memory.delete(`facts:${sessionId}`))
     await this.memory.delete(`plan:${sessionId}`)
+    await this.memory.delete(`pending-approval:${sessionId}`)
+    await this.memory.delete(exchangeVersionsKey(sessionId))
     const planFs = this.undoWorkspace()
     if (planFs) await deletePlanFiles(planFs, sessionId)
     await deleteGoalGraphRecord(this.memory, sessionId, planFs)
@@ -351,8 +356,15 @@ export class AssistantSession {
    * model remembers: a real `write_file`/`run_shell_command` effect from the undone turn is not
    * reversed. Returns `{ undone: false }` on an empty transcript instead of throwing.
    */
-  undoLastTurn(sessionId: string): Promise<{ undone: boolean }> {
+  async undoLastTurn(sessionId: string): Promise<{ undone: boolean }> {
+    // Versions belong to the exchange that goes.
+    await this.memory.delete(exchangeVersionsKey(sessionId))
     return this.store.undoLastTurn(sessionId)
+  }
+
+  /** Search follows a switch between versions of the latest exchange. */
+  reindexReplaced(sessionId: string, removed: readonly ChatMessage[], added: readonly ChatMessage[]): Promise<void> {
+    return this.store.reindexReplaced(sessionId, removed, added)
   }
 
   /** The workspace backend/root a staged write/shell/revert action lives under — `undefined` when neither fileTools nor shellTools is configured (e.g. a webTools-only assistant). Public: also used by ActionApprovalService for the same lookup. */

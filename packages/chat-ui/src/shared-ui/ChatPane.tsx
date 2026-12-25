@@ -1,5 +1,7 @@
 import type { ChatModeBox as ModeOptions } from '@buildaharness/runtime'
 import { ModelPicker } from './ModelPicker'
+import { Markdown } from './Markdown'
+import { DictationButton } from './Dictation'
 import { PRIVACY_URL, TERMS_URL } from '@buildaharness/aielia'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AI_DISCLOSURE, CLI_DEFAULT_LABEL, NAME_CLOSE, NAME_OPEN, modelLabel, checklistAt, elapsedText, stageSentence, workPlan, type WorkKind, type ResultLine } from '@buildaharness/aielia'
@@ -24,18 +26,23 @@ export interface WorkProgress {
   streamed?: string
   /** Stop was pressed; the job ends at its next step. */
   stopping?: boolean
+  /** Said once a job has gone on a while, in place of the sentence about the article. */
+  longNote?: string
   /** The job is over and the last step is shown ticked for a moment before it goes. */
   finishing?: boolean
 }
 
 /** The text of one chat line: a paragraph for each line of text, section names (marked by the page) in a colour, and a bold label on the summary lines ("• Outline: …"). */
-function LineText({ text }: { text: string }): React.JSX.Element {
-  const names = (t: string): (string | React.JSX.Element)[] =>
+function LineText({ text, answer }: { text: string; answer?: boolean }): React.JSX.Element {
+  const marked = (t: string): (string | React.JSX.Element)[] =>
     t.split(NAME_OPEN).flatMap((piece, i) => {
       if (i === 0) return [piece]
       const end = piece.indexOf(NAME_CLOSE)
       return end < 0 ? [piece] : [<span key={i} className="write__name">{piece.slice(0, end)}</span>, piece.slice(end + 1)]
     })
+  // A model's answer often marks words bold or starts a line with a heading mark: shown as such, not as the marks themselves.
+  const names = (t: string): React.ReactNode =>
+    !answer ? marked(t) : t.replace(/^#{1,6} +(.*)$/, '**$1**').split(/\*\*(?=\S)([^*]*?\S)\*\*/).map((piece, i) => (i % 2 ? <strong key={i}>{marked(piece)}</strong> : <span key={i}>{marked(piece)}</span>))
   return (
     <div className="write__lines">
       {text.split('\n').map((line, i) => {
@@ -49,10 +56,20 @@ function LineText({ text }: { text: string }): React.JSX.Element {
   )
 }
 
+/**
+ * Whether a line is a reply written as Markdown. What the person typed stays as typed, and so does a report the app put together itself,
+ * which is recognised by its own marks: marked section names, or "• Label:" lines.
+ */
+const isAnswer = (l: { from: 'you' | 'aielia'; record?: boolean; text: string }): boolean =>
+  l.from === 'aielia' && !l.record && !l.text.includes(NAME_OPEN) && !/^• [A-Za-z ]{3,14}: /m.test(l.text)
+
 /** What hovering a record line says. */
 export const RECORD_HINT = 'A record of an action in the interface, not a chat message'
 
 export interface ChatLine<U = unknown> {
+  /** A richer answer drawn instead of the text, and something drawn after it (cards, links). The text stays as the plain version. */
+  node?: React.ReactNode
+  extra?: React.ReactNode
   id: number
   from: 'you' | 'aielia'
   text: string
@@ -63,6 +80,8 @@ export interface ChatLine<U = unknown> {
   record?: boolean
   /** The reply came from the conversation with the assistant, which remembers it. */
   session?: boolean
+  /** A button under the line, for the one thing that gets the person further (such as adding a key). The host's `onAction` gets the id. */
+  action?: { id: string; label: string }
   /** What the host needs to take the reply back (Write: the version saved before an edit, and a fingerprint of the text after). */
   undo?: U
 }
@@ -78,9 +97,24 @@ export interface ChatModeBox {
 
 export interface ChatPaneProps {
   lines: ChatLine[]
-  model: string
-  suggestions: string[]
-  onModel: (model: string) => void
+  /** The chat's model. With no `onModel` there is no picker (a screen with no model to pick). */
+  model?: string
+  suggestions?: string[]
+  onModel?: (model: string) => void
+  /** The pane's heading (default "Chat") and a short line under it. */
+  title?: string
+  subtitle?: string
+  /** What the message box is called (default "Message"). */
+  inputLabel?: string
+  inputRows?: number
+  /** Drawn while the chat is empty, in place of `emptyText`. */
+  empty?: React.ReactNode
+  /** Under the message box, above the disclaimer (a spend badge for a host with no status line). */
+  footer?: React.ReactNode
+  /** The spend badge. A screen in AppShell shows it in its header; a pane on its own shows it under the message box. */
+  spend?: React.ReactNode
+  /** A line's button was pressed. */
+  onLineAction?: (id: string) => void
   input: string
   onInput: (value: string) => void
   /** The box that says what a request for a change does; a host with no such choice leaves it out. */
@@ -94,8 +128,8 @@ export interface ChatPaneProps {
   onSend: () => void
   /** Sends the last message again in place of it and its reply. */
   onResend?: () => void
-  /** Closes the chat sheet on a phone. */
-  onClose: () => void
+  /** Closes the chat sheet on a phone. Absent: the pane has no close button. */
+  onClose?: () => void
   /** The host's own row of actions above the message box (Write's adjust bar). */
   toolbar?: React.ReactNode
   /** Files dropped on the chat; with no handler a drop does nothing. */
@@ -129,17 +163,19 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const files = Array.from(e.dataTransfer.files); if (files.length > 0) p.onDropFiles?.(files) }}
     >
       <header className="write__chathead">
-        <h2 className="write__panehead">Chat</h2>
-        <ModelPicker label="Model for the chat" value={p.model} suggestions={p.suggestions} onChange={p.onModel} placeholder={CLI_DEFAULT_LABEL} />
-        <IconButton label="Close the chat" icon="close" className="write__chatclose" onClick={p.onClose} />
+        <h2 className="write__panehead">{p.title ?? 'Chat'}{p.subtitle && <small className="write__panesub">{p.subtitle}</small>}</h2>
+        {p.onModel && <ModelPicker label="Model for the chat" value={p.model ?? ''} suggestions={p.suggestions ?? []} onChange={p.onModel} placeholder={CLI_DEFAULT_LABEL} />}
+        {p.onClose && <IconButton label="Close the chat" icon="close" className="write__chatclose" onClick={p.onClose} />}
       </header>
       <ul className="write__chat" aria-live="polite" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {p.lines.map((l) => (
           <li key={l.id} className={`write__line write__line--${l.from}${l.record ? ' write__line--record' : ''}`} title={l.record ? RECORD_HINT : undefined}>
-            <LineText text={l.text} />
+            {l.node ?? (isAnswer(l) ? <Markdown text={l.text} links="shown" keepLines /> : <LineText text={l.text} answer={l.from === 'aielia'} />)}
+            {l.extra}
             {l.id === lastYours && p.onResend && !p.busy && !working && (
               <IconButton label="Send again: this message and the replies after it leave the chat (if the reply changed the article, it is put back as it was before; the present text is kept in History)" icon="restore" className="write__resend" onClick={p.onResend} />
             )}
+            {l.action && p.onLineAction && <button type="button" className="write__link" onClick={() => p.onLineAction?.(l.action!.id)}>{l.action.label}</button>}
             {l.usage && <div className="write__lineusage" title="Tokens, time and cost of this request">{l.usage}</div>}
             {l.from === 'aielia' && l.model !== undefined && (
               <div className="write__linemeta">
@@ -149,14 +185,14 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
           </li>
         ))}
         {p.progress && <WorkTicker progress={p.progress} onStop={p.onStop} />}
-        {p.lines.length === 0 && !p.progress && <li className="write__muted">{p.emptyText ?? 'Talk to Aielia.'}</li>}
+        {p.lines.length === 0 && !p.progress && <li className="write__muted">{p.empty ?? p.emptyText ?? 'Talk to Aielia.'}</li>}
       </ul>
       {p.toolbar}
       <div className={`write__compose${p.progress && !p.progress.finishing ? ' is-working' : ''}`}>
         <textarea
-          aria-label="Message"
+          aria-label={p.inputLabel ?? 'Message'}
           value={p.input}
-          rows={3}
+          rows={p.inputRows ?? 3}
           onChange={(e) => p.onInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape' && p.progress && !p.progress.finishing) { e.preventDefault(); p.onStop?.() } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!p.busy && p.input.trim()) p.onSend() } }}
           placeholder={p.inputPlaceholder ?? 'Message Aielia. Enter sends, Shift+Enter starts a new line.'}
@@ -169,9 +205,12 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
               </select>
             </label>
           )}
+          <DictationButton value={p.input} onText={p.onInput} />
           <button type="button" className={`write__iconbtn write__send${p.progress && !p.progress.finishing ? ' is-working' : ''}`} aria-label="Send" title="Send" onClick={p.onSend} disabled={p.busy || !p.input.trim()}><Icon d={ICON_PATHS.write} /></button>
         </div>
       </div>
+      {p.spend}
+      {p.footer}
       <p className="write__disclaimer">
         {AI_DISCLOSURE}{' '}
         <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms</a> · <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy</a>
@@ -199,12 +238,16 @@ function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () 
   const [done, total] = progress.count ?? [0, 0]
   return (
     <li className={`write__line write__line--aielia write__line--progress write__work${progress.finishing ? ' is-finishing' : ''}`} role="status">
-      <div className="write__worklabel">{progress.label}</div>
+      {sentence !== `${progress.label}…` && <div className="write__worklabel">{progress.label}</div>}
       <div className="write__workhead">
         <span className="write__pulse" aria-hidden="true"><i /><i /><i /></span>
         <span key={sentence} className="write__worksentence">{sentence}</span>
         {elapsed && <span className="write__workelapsed" aria-hidden="true" title="How long this has been running">{elapsed}</span>}
-        {onStop && !progress.finishing && !progress.stopping && <button type="button" className="write__stop" title="Stop after the step it is on (Esc)" onClick={onStop}>Stop</button>}
+        {onStop && !progress.finishing && !progress.stopping && <button type="button" className="write__stop" title="Stop after the step it is on (Esc)" onClick={(e) => {
+          // By keyboard, the message box is where to go on: the button goes.
+          if (e.detail === 0) e.currentTarget.closest('section')?.querySelector('textarea')?.focus()
+          onStop()
+        }}>Stop</button>}
       </div>
       {progress.detail && <div className="write__workdetail" key={progress.detail}>{progress.detail}</div>}
       {progress.usually && !progress.finishing && <div className="write__workdetail">{progress.usually}</div>}
@@ -225,7 +268,7 @@ function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () 
         </ol>
       )}
       {progress.streamed && <div className="write__stream" aria-hidden="true">{progress.streamed}</div>}
-      {long && <div className="write__workdetail">This one takes a while. You can keep reading the article.</div>}
+      {long && <div className="write__workdetail">{progress.longNote ?? 'This one takes a while. You can keep working in the meantime.'}</div>}
     </li>
   )
 }

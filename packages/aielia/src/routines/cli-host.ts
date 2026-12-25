@@ -39,6 +39,9 @@ export function createCliRoutines({ dataDir, config, client, sendEmail, log, now
     ...(now && { now }),
     ...(client && { model: { client, pricing: { backend: config.llmBackend, model: config.model } } }),
     switchedOff: (routine, reason) => log(`"${routine.name}" was ${reason}.`),
+    // the address mail is sent as is the person's own
+    ...(sendEmail && config.emailFrom && { ownAddress: config.emailFrom }),
+    emailMeFailed: (reason) => log(`routines: could not email you: ${reason}`),
     steps: {
       web: { resolve: nodeResolver() },
       ...(config.enableWeb && braveKey && { search: (query: string) => braveSearch(query, braveKey) }),

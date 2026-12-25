@@ -100,6 +100,9 @@ describe('unansweredReply', () => {
     expect(unansweredReply({ reason: 'stalled ', hint: 'Try X.' })).toBe('I could not answer: stalled. Try X.')
     expect(unansweredReply({ hint: 'Try X.' })).toBe('I could not answer, and the model gave no reason. Try X.')
   })
+  it('adds no hint after a reason that already says what to do', () => {
+    expect(unansweredReply({ reason: 'Fix it here.', hint: 'Try X.', advised: (why) => why === 'Fix it here.' })).toBe('I could not answer: Fix it here.')
+  })
 })
 
 import { writeChatTurn, writeRecordTurn } from './write-connection'
@@ -147,5 +150,17 @@ describe('writeRecordTurn', () => {
 
   it('reports a stop', async () => {
     expect(await writeRecordTurn(ports('stopped'), 'x', undefined)).toEqual({ model: 'm', recorded: false, stopped: true })
+  })
+})
+
+describe('a chat turn whose model call was refused', () => {
+  it('says so to the page, which then writes no "no model call" line', async () => {
+    let error: string | undefined
+    const ports = {
+      setActive: async () => {}, chatModel: () => 'm', clearModelError: () => { error = undefined }, modelError: () => error, hint: 'Try X.',
+      turn: async () => { error = 'HTTP 401'; return { status: 'error', reply: null } },
+    }
+    expect(await writeChatTurn(ports, 'hi', undefined)).toEqual({ reply: 'I could not answer: HTTP 401. Try X.', model: 'm', failed: true })
+    expect(await writeChatTurn({ ...ports, turn: async () => { error = 'HTTP 401'; throw new Error('x') } }, 'hi', undefined)).toMatchObject({ failed: true })
   })
 })

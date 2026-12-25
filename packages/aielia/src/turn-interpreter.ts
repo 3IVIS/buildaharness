@@ -1,4 +1,5 @@
 import { planTasksForRun } from './plan-question.js'
+import { quotableRequest } from './attachments.js'
 import type { Task } from '@buildaharness/harness'
 import { interpretIntentWithPorts, resolveTasksWithPorts, type InterpretParams, type TurnInterpretationOf, type ResolvedTasksOf, type ILLMClient, type TokenUsage, type ReminderStore, type ChatMessage } from '@buildaharness/runtime'
 import { checkRequestAmbiguity } from './ambiguity-guard.js'
@@ -44,6 +45,9 @@ export class TurnInterpreter {
     private readonly ambiguityGuardMode: AmbiguityGuardMode = 'disabled',
   ) {}
 
+  /** Set by the assistant each turn: "Just answer" stores no reminder. */
+  answerOnly = false
+
   interpretIntent(params: InterpretParams<ChatMessage, TurnIntentClassification>): Promise<TurnInterpretation> {
     const ps = this.planService
     // Set when the model could not be called at all, so there is no judgment to ask the person about.
@@ -56,7 +60,7 @@ export class TurnInterpreter {
       // Phase D3: recomputed from the classification's own signals via turn-policy.ts, not trusted off classification.requiresApproval.
       approvalDecision: (c) => evaluateTurnPolicy({ riskHint: c.riskLevel, isBulkReminderRequest: c.isBulkReminderRequest }).decision,
       // v1 stores raw text with no time parsing (dueAt: null) — see ReminderStore's doc comment.
-      createReminder: (message) => this.reminderStore.create(message, null),
+      createReminder: async (message) => (this.answerOnly ? undefined : this.reminderStore.create(message, null)),
       checkAmbiguity: (message, recent, onUsage) => checkRequestAmbiguity(message, this.llmClient, recent, this.model(), onUsage),
       ambiguityGuardEnabled: this.ambiguityGuardMode === 'enabled',
       questionResult: (c, question) => ({ status: 'ok', reply: question, riskLevel: c.riskLevel, stepsUsed: 0, harnessSkipped: true }),
@@ -72,7 +76,8 @@ export class TurnInterpreter {
 
   /** Decomposition/plan-template resolution: only called for a turn known NOT to be trivial, so a trivial turn never pays for it. */
   resolveTasks(params: { userMessage: string; sessionId: string; classification: TurnIntentClassification; planForCancelCheck: PlanRecord | null; onUsage: (usage: TokenUsage) => void; planQuestion?: boolean }): Promise<ResolvedTasks> {
-    return resolveTasksWithPorts<Task, TurnIntentClassification, PlanRecord>(params, {
+    // The task is named by what was typed, not by the text of attached files: a turn that gives up quotes the task's name back.
+    return resolveTasksWithPorts<Task, TurnIntentClassification, PlanRecord>({ ...params, userMessage: quotableRequest(params.userMessage) }, {
       decompositionOn: () => decompositionEnabled(),
       tasksFromItems: (items, c) => toHarnessTasks(items, toTaskRiskLevel(c.riskLevel)),
       decomposedItems: (c) => c.decomposedTasks,

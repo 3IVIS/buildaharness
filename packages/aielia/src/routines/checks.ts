@@ -1,6 +1,6 @@
 // The code checks before a routine can be turned on (plans/aielia_routines_plan.html, section 8). Pure: no node:* and no DOM imports.
 import { recurrenceProblem, stepRefProblems } from '@buildaharness/runtime'
-import type { StepRef } from '@buildaharness/runtime'
+import type { RecurrenceProblem, StepRef } from '@buildaharness/runtime'
 import type { Routine, RoutineStep } from './model.js'
 
 export type RoutineProblemCode =
@@ -14,7 +14,8 @@ export interface RoutineProblem {
   message: string
 }
 
-const MODEL_STEPS: ReadonlySet<RoutineStep['type']> = new Set(['ask_model', 'write_email'])
+export const usesModel = (step: RoutineStep): boolean =>
+  step.type === 'ask_model' || step.type === 'write_email' || (step.type === 'changed_since_last' && !!step.about?.trim())
 
 /** The shape of one address, not a test that it exists. */
 const isRecipient = (text: string): boolean => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(text)
@@ -45,6 +46,17 @@ function refs(step: RoutineStep): StepRef[] {
   return found
 }
 
+const SCHEDULE_WORDS: Record<RecurrenceProblem, string> = {
+  bad_kind: 'that kind of schedule is not one there is',
+  bad_time: 'the time is not a time of day',
+  bad_date: 'the date is not a date',
+  bad_weekday: 'the day of the week is not one of the seven',
+  bad_day: 'the day of the month must be from 1 to 31',
+  bad_interval: 'the hours between runs must be a whole number, at least 1',
+  bad_zone: 'there is no time zone with that name',
+}
+export const scheduleProblemWords = (problem: RecurrenceProblem): string => SCHEDULE_WORDS[problem]
+
 /** Why the routine cannot be turned on; empty when it can. */
 export function routineProblems(routine: Routine): RoutineProblem[] {
   const problems: RoutineProblem[] = []
@@ -54,7 +66,7 @@ export function routineProblems(routine: Routine): RoutineProblem[] {
 
   if (steps.length === 0) add('no_steps', 'the routine has no steps')
   const schedule = recurrenceProblem(routine.schedule.rule)
-  if (schedule) add('bad_schedule', schedule === 'bad_zone' ? 'the schedule names a time zone that does not exist' : `the schedule cannot be used (${schedule})`)
+  if (schedule) add('bad_schedule', `the schedule cannot be used: ${scheduleProblemWords(schedule)}`)
 
   for (const step of steps) {
     const at = label(step.id)
@@ -85,10 +97,10 @@ export function routineProblems(routine: Routine): RoutineProblem[] {
     if (p.code === 'missing') add(code, `${at} depends on a step that was removed; open it and choose another, or undo`, p.stepId)
     else if (p.name === 'draft') add('send_without_draft', `${at} sends without a draft written by an earlier step`, p.stepId)
     else if (p.name === 'onlyIf') add('bad_only_if', `${at}: "only if" must name an earlier step that answers yes or no`, p.stepId)
-    else add('bad_input', `${at} uses the output of a step that is not an earlier step with one`, p.stepId)
+    else add('bad_input', `${at} uses the output of a step that comes after it or has none`, p.stepId)
   }
 
-  if (steps.some((s) => MODEL_STEPS.has(s.type)) && (routine.limits.perRunUsd === undefined || routine.limits.perDayUsd === undefined)) {
+  if (steps.some(usesModel) && (routine.limits.perRunUsd === undefined || routine.limits.perDayUsd === undefined)) {
     add('no_spend_cap', 'a routine that uses a model needs a spend cap per run and per day')
   }
   return problems

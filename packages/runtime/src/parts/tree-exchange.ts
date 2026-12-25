@@ -87,9 +87,10 @@ export function readMarkdownList(text: string, keys: MarkdownListKeys): Markdown
       last.fields.push(fieldOf(content, keys.item, line) ?? { key: keys.text, value: content, line })
       continue
     }
-    const heading = /^#[ \t]+(.*)$/.exec(content)
+    // an untitled tree is written as a bare "#"
+    const heading = /^#(?:[ \t]+(.*))?$/.exec(content)
     if (heading && list.heading === undefined && !list.header.length) {
-      list.heading = unescapeValue(heading[1]!.trim())
+      list.heading = unescapeValue((heading[1] ?? '').trim())
       continue
     }
     const field = fieldOf(content, keys.header, line)

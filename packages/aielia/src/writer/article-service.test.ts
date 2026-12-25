@@ -32,6 +32,15 @@ const svc = (r: Router = {}, calls: string[] = []) => {
 }
 
 describe('ArticleService', () => {
+  it('makes an article under an id chosen elsewhere, once', async () => {
+    const { svc: s } = svc()
+    expect(await s.create('From a task', '', 'a-12ab')).toBe('a-12ab')
+    await s.updateText('a-12ab', 'Kept.', { analyze: false })
+    expect(await s.create('Other title', '', 'a-12ab')).toBe('a-12ab')
+    expect((await s.get('a-12ab')).markdown).toBe('Kept.')
+    expect((await s.list()).length).toBe(1)
+  })
+
   it('keeps a scratchpad that travels with the article and reaches the chat as ideas', async () => {
     const { svc: s, store } = svc()
     const id = await s.create('Post', MD)

@@ -48,17 +48,18 @@ function detail(step: RoutineStep): string {
     case 'fetch_page': return step.url
     case 'web_search': return step.query
     case 'read_mail': return [step.folder, step.from && `from ${step.from}`, step.sinceHours && `last ${step.sinceHours} hours`].filter(Boolean).join(', ')
-    case 'ask_model': return step.instructions && `${step.task}: ${step.instructions}`
+    case 'ask_model': return step.task === 'judge' ? step.instructions && `Yes or no: ${step.instructions}` : step.instructions
     case 'write_email': return step.instructions
     case 'send_email': return step.to.length ? `to ${step.to.join(', ')}` : ''
     case 'notify': return step.message
     case 'save_note': return step.noteTitle
-    case 'changed_since_last': return ''
+    case 'changed_since_last': return step.about ? `only the part about ${step.about}` : ''
   }
 }
 
 function leaves(step: RoutineStep): string | undefined {
   switch (step.type) {
+    case 'changed_since_last': return step.about?.trim() ? 'When the text differs, the old and new text go to the model provider.' : undefined
     case 'fetch_page': return 'The address is requested from the web.'
     case 'web_search': return 'The query goes to the search service.'
     case 'ask_model':
@@ -87,6 +88,14 @@ export function stepOutputText(output: string): string {
   } catch {
     return output
   }
+}
+
+/** What a "changed since last run?" step found to differ, from its stored (possibly clipped) output. */
+export function stepChanges(output: string): { type: 'add' | 'del'; text: string }[] | undefined {
+  const found = /^\{"yes":true,"first":false,"diff":("(?:[^"\\]|\\.)*")/.exec(output)
+  if (!found) return undefined
+  const lines = (JSON.parse(found[1]!) as string).split('\n').filter((l) => /^[+-] /.test(l))
+  return lines.length ? lines.map((l) => ({ type: l.startsWith('+') ? 'add' as const : 'del' as const, text: l.slice(2) })) : undefined
 }
 
 export function routineStepCards(routine: Routine): StepCard[] {

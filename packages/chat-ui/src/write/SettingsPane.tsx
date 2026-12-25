@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { readSpendCap } from '@buildaharness/runtime'
 import { editedSecret, selectStored } from '../stored-secret'
 import { CLI_DEFAULT_LABEL, activityReport, summarizeActivity, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
 import { ModelPicker } from './ModelPicker'
 import { ConnectionSettings } from './ConnectionSettings'
 import { Hint } from './Hint'
 import { ProxyNotice } from '../components/ProxyNotice'
+import { SpendCapField } from '../shared-ui/SpendCapField'
 import type { WriteConnection } from './write-config'
 
 interface Props {
@@ -28,14 +28,12 @@ interface Props {
   activity?: ActivityLog
   /** Changes when a job has ended, so the shown figures follow. */
   activityTick?: number
-  /** Whether the page has a Publish button; without one, the publish settings have nothing to act on and are not shown. */
+  /** Whether the page has a Publish button (it changes what the reread setting says). */
   showPublish?: boolean
 }
 
 export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoModel, onSave, connection, github, hostName = 'browser', onDeleteAll, busy, activity, activityTick, showPublish = false }: Props): React.JSX.Element {
-  const [cap, setCap] = useState<string>('')
   const [ghToken, setGhToken] = useState<string>(github?.token ?? '')
-  useEffect(() => setCap(perms?.spendCapUsd !== undefined ? String(perms.spendCapUsd) : ''), [perms])
   const [report, setReport] = useState<string | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -54,7 +52,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
         </label>
       )}
       <label><input type="checkbox" checked={perms.captureChat} onChange={(e) => void save({ captureChat: e.target.checked })} /> Remember what I say in chat<Hint text="Reviewer comments, decisions and corrections you mention are kept with the article." /></label>
-      {showPublish && <label><input type="checkbox" checked={perms.recheckBeforePublish} onChange={(e) => void save({ recheckBeforePublish: e.target.checked })} /> Reread web sources before publishing<Hint text="Reads your web sources again before you publish and tells you which changed." /></label>}
+      <label><input type="checkbox" checked={perms.recheckBeforePublish} onChange={(e) => void save({ recheckBeforePublish: e.target.checked })} /> {showPublish ? 'Reread web sources when I export or publish' : 'Reread web sources when I export'}<Hint text="Reads your web sources again and tells you which changed. It costs a model call only for a page that changed, and never holds back the file." /></label>
       <label><input type="checkbox" checked={perms.autoCheck} onChange={(e) => void save({ autoCheck: e.target.checked })} /> Check by itself when I stop typing<Hint text="Looks for claims and checks what an edit affects after each pause. Uses your key." /></label>
       <label>Model for automatic checks
         <ModelPicker label="Model for the automatic checks" value={autoModel} suggestions={suggestions} onChange={onAutoModel} placeholder={CLI_DEFAULT_LABEL} />
@@ -67,14 +65,12 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
         </details>
       )}
       {autoModel === chatModel && <p className="write__warn">Same model as the chat<Hint text="A different, smaller model gives you a second opinion and costs less." /></p>}
-      <label>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." />
-        <input aria-label="Spending cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={() => { const read = readSpendCap(cap); void save({ spendCapUsd: read.ok ? read.capUsd : undefined }) }} />
-      </label>
+      <SpendCapField label={<>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." /></>} app="write" ready={!!perms} capUsd={perms.spendCapUsd} onCap={(spendCapUsd) => save({ spendCapUsd })} />
       <ProxyNotice bare />
       {onDeleteAll && (
         <div className="write__danger">
           <button type="button" className="write__dangerbtn" onClick={onDeleteAll} disabled={busy}>Delete all my data</button>
-          <p className="write__muted">Removes every article with its versions, comments and sources, the chat, your settings and the spending record from this {hostName}. Your key stays.</p>
+          <p className="write__muted">Removes every article with its versions, comments and sources, the chat, your settings, {connection ? 'the keys and tokens saved for Write' : 'the GitHub token'} and the spending record from this {hostName}.{connection ? '' : ' The app’s own AI key stays.'}</p>
         </div>
       )}
     </div>

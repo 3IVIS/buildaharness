@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { configure, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 /**
@@ -55,7 +55,10 @@ function createDeferredAssistant() {
   }
 }
 
-describe('App — mid-task steering composer (Phase 3, hierarchical_goal_tree_and_steering_plan.html)', () => {
+// Each case imports the whole app afresh, which on a loaded machine takes longer than the default waits.
+configure({ asyncUtilTimeout: 5000 })
+
+describe('App — mid-task steering composer (Phase 3, hierarchical_goal_tree_and_steering_plan.html)', { timeout: 30_000 }, () => {
   beforeEach(() => {
     // Already-configured user: skips the first-launch SetupWizard (covered in its own tests below).
     localStorage.setItem('buildaharness.personal-assistant.config', JSON.stringify({ llmBackend: 'proxy' }))

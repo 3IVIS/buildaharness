@@ -1,3 +1,4 @@
+import { buildAnthropicMessages, withOpenAiImages } from './anthropic-message-shape'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { AnthropicLLMClient } from './anthropic-client'
 import { ANTHROPIC_DEFAULT_MODEL } from './model-defaults'
@@ -115,7 +116,7 @@ describe('AnthropicLLMClient', () => {
       }
 
       expect(caught).toBeInstanceOf(FlowExecutionError)
-      expect((caught as FlowExecutionError).message).toBe('invalid x-api-key')
+      expect((caught as FlowExecutionError).message).toContain('invalid x-api-key')
       expect(((caught as FlowExecutionError).cause as { status: number }).status).toBe(401)
     })
   })
@@ -250,5 +251,28 @@ describe('prompt caching', () => {
     await new AnthropicLLMClient({ apiKey: API_KEY }).callChatStructured(msgs, undefined, { onUsage })
     expect(JSON.stringify(JSON.parse(f.mock.calls[0][1].body as string))).not.toContain('cache_control')
     expect(onUsage).toHaveBeenCalledWith({ inputTokens: 10, outputTokens: 5 })
+  })
+})
+
+describe('pictures on a user message', () => {
+  const message = { role: 'user' as const, content: 'what is this', images: [{ mediaType: 'image/png', data: 'AAAA' }] }
+
+  it('become image blocks for Anthropic and data URLs for OpenAI-shaped APIs', () => {
+    expect(buildAnthropicMessages([message]).messages[0]!.content).toEqual([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }, { type: 'text', text: 'what is this' }])
+    expect(withOpenAiImages(message).content).toEqual([{ type: 'text', text: 'what is this' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }])
+    expect(withOpenAiImages({ role: 'user', content: 'plain' })).toEqual({ role: 'user', content: 'plain' })
+  })
+})
+
+describe('AnthropicLLMClient streamed usage', () => {
+  it('counts cached and written tokens, as a non-streamed call does', async () => {
+    const lines = [
+      'data: {"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":20}}}',
+      'data: {"type":"message_delta","usage":{"output_tokens":7}}',
+    ]
+    const fetchImpl = (async () => new Response(lines.join('\n') + '\n', { status: 200 })) as typeof fetch
+    const usage: unknown[] = []
+    await new AnthropicLLMClient({ apiKey: 'k', fetchImpl }).callChatSync([{ role: 'user', content: 'hi' }], { onUsage: (u) => usage.push(u) })
+    expect(usage).toEqual([{ inputTokens: 125, outputTokens: 7, cachedInputTokens: 100, cacheWriteTokens: 20 }])
   })
 })

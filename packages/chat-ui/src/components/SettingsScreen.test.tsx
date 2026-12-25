@@ -28,6 +28,17 @@ function renderSettings(overrides: Partial<React.ComponentProps<typeof SettingsS
 }
 
 describe('SettingsScreen', () => {
+  it('says a change is not saved when it is shown again after the screen was left another way', async () => {
+    const first = renderSettings()
+    expect(screen.queryByText('Not saved yet')).toBeNull()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Search the web/i }))
+    first.unmount()
+    renderSettings()
+    expect(screen.getByRole('checkbox', { name: /Search the web/i })).toBeChecked()
+    expect(screen.getByText('Not saved yet')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  })
+
   it('renders the currently resolved config values on open', () => {
     renderSettings({ config: { ...DEFAULT_CONFIG, proxyUrl: 'http://example:1234' } })
     expect(screen.getByDisplayValue('http://example:1234')).toBeInTheDocument()
@@ -141,7 +152,7 @@ describe('SettingsScreen', () => {
     renderSettings({ config: { ...DEFAULT_CONFIG, enableWeb: false } })
     expect(screen.queryByText(/Brave API key/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('checkbox', { name: /Enable web search/ }))
-    expect(screen.getByText(/Brave API key/)).toBeInTheDocument()
+    expect(screen.getByText('Brave API key')).toBeInTheDocument()
   })
 
   it('has no Shell section in a browser tab, which cannot run commands', () => {
@@ -202,10 +213,26 @@ describe('SettingsScreen', () => {
     expect(onSave).toHaveBeenCalledWith({ sessionCostLimitUsd: 2.5, sessionCallLimit: 10, ambiguityGuardMode: 'enabled' })
   })
 
+  it('Limits: an amount under a dollar is saved as typed, and what is not a number cannot be saved', async () => {
+    const user = userEvent.setup()
+    const { onSave } = renderSettings()
+    const cost = screen.getByLabelText('Session cost limit (USD)')
+    await user.type(cost, '0.05')
+    expect(cost).toHaveValue('0.05')
+    await user.type(screen.getByLabelText('Session call limit'), '1.5')
+    expect(screen.getByLabelText('Session call limit')).toHaveValue('1.5')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByText('Enter a whole number above 0, or leave it empty for no limit.')).toBeTruthy()
+    expect(screen.getByText('To save, correct the session call limit.')).toBeTruthy()
+    await user.clear(screen.getByLabelText('Session call limit'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ sessionCostLimitUsd: 0.05 })
+  })
+
   it('Limits: shows the saved limits, and the spend-cap status line when there is one', () => {
     renderSettings({ config: { ...DEFAULT_CONFIG, sessionCostLimitUsd: 3, sessionCallLimit: 7 }, spendCapLine: '$0.50 / $3.00 · 2 / 7 turns' })
-    expect(screen.getByLabelText('Session cost limit (USD)')).toHaveValue(3)
-    expect(screen.getByLabelText('Session call limit')).toHaveValue(7)
+    expect(screen.getByLabelText('Session cost limit (USD)')).toHaveValue('3')
+    expect(screen.getByLabelText('Session call limit')).toHaveValue('7')
     expect(screen.getByText(/Spend cap: \$0.50/)).toBeInTheDocument()
   })
 
@@ -252,6 +279,18 @@ describe('SettingsScreen', () => {
     expect(onCancel).toHaveBeenCalled()
   })
 
+  describe('turning web search on', () => {
+    it('picks the proxy route in a browser tab', async () => {
+      const user = userEvent.setup()
+      const { onSave } = renderSettings({ isDesktop: false, config: { ...DEFAULT_CONFIG, enableWeb: false, braveApiKey: 'b' } })
+      await user.click(screen.getByRole('checkbox', { name: /Enable web search/ }))
+      expect(screen.getByLabelText('Web backend')).toHaveValue('proxy')
+      expect(screen.getByRole('button', { name: 'Test web search' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /^Save/ }))
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ enableWeb: true, webBackend: 'proxy' }))
+    })
+  })
+
   describe('Web backend selection', () => {
     it('offers the Backend control only on the browser path', () => {
       const { unmount } = renderSettings({ isDesktop: false, config: { ...DEFAULT_CONFIG, enableWeb: true } })
@@ -289,7 +328,7 @@ describe('SettingsScreen', () => {
     const { onSave } = renderSettings({ config: { ...DEFAULT_CONFIG, enableWeb: false } })
     await user.click(screen.getByLabelText(/Enable web search/i))
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(screen.getByRole('alert')).toHaveTextContent(/requires braveApiKey/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/Web search needs a Brave API key/)
     expect(onSave).not.toHaveBeenCalled()
   })
 

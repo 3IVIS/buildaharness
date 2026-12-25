@@ -8,9 +8,15 @@ export interface SpendStore {
   setSetting(key: string, value: unknown): Promise<void>
 }
 
+/** The words a refusal for the cap ends with: they say where to fix it, so no other advice is added after them. */
+export const SPEND_CAP_ADVICE = 'Raise it in Settings to continue.'
+
+/** Dollars with two decimals, or with enough to show an amount under a cent. */
+const dollars = (n: number): string => (n > 0 && n < 0.01 ? String(Number(n.toPrecision(2))) : n.toFixed(2))
+
 export class SpendCapReachedError extends Error {
   constructor(readonly capUsd: number, readonly spentUsd: number) {
-    super(`The spending cap of $${capUsd.toFixed(2)} has been reached ($${spentUsd.toFixed(2)} spent). Raise it in Settings to continue.`)
+    super(`The spending cap of $${dollars(capUsd)} has been reached ($${dollars(spentUsd)} spent). ${SPEND_CAP_ADVICE}`)
     this.name = 'SpendCapReachedError'
   }
 }
@@ -26,7 +32,7 @@ export interface SpendMeter {
   assertWithinCap(capUsd: number | undefined): void
   /** Back to nothing spent, after the stored totals were deleted. */
   reset(): void
-  /** Dollars, tokens and calls counted since the page was opened (the dollars include what earlier visits spent). A caller takes one before and one after a request to know what that request cost. */
+  /** Dollars, tokens and calls counted so far, earlier visits included. A caller takes one before and one after a request to know what that request cost. */
   snapshot(): SpendSnapshot
   /** Called after every counted call and after a reset, so what is shown follows the real total. Returns the way to stop listening. */
   subscribe(listener: () => void): () => void
@@ -56,8 +62,8 @@ export function withEstimatedInput(usage: TokenUsage, messages: readonly ChatMes
   return { ...usage, inputTokens: guess, cachedInputTokens: undefined, cacheWriteTokens: undefined, estimated: true }
 }
 
-/** The two store keys a meter keeps its totals under; a product with its own totals names its own. */
-export interface SpendStoreKeys { total: string; byType: string }
+/** The store keys a meter keeps its totals under; a product with its own totals names its own. `usage` (tokens and calls) is `<total>:usage` unless named. */
+export interface SpendStoreKeys { total: string; byType: string; usage?: string }
 
 const DEFAULT_KEYS: SpendStoreKeys = { total: 'spend:total-usd', byType: 'spend:by-type' }
 
@@ -71,11 +77,15 @@ export async function createSpendMeter(store: SpendStore, pricing: ModelPricing,
       if (typeof v?.usd === 'number' && Number.isFinite(v.usd) && typeof v.calls === 'number') types[k] = { usd: v.usd, calls: v.calls }
     }
   }
-  let inputTokens = 0
-  let outputTokens = 0
-  let cachedTokens: number | undefined
-  let estimatedTokens = 0
-  let calls = 0
+  // The token and call counts are kept too, or a reload would show them starting again beside a dollar figure that carries on.
+  const usageKey = keys.usage ?? `${keys.total}:usage`
+  const savedUsage = (await store.getSetting(usageKey)) as Partial<Record<'inputTokens' | 'outputTokens' | 'cachedTokens' | 'estimatedInputTokens' | 'calls', unknown>> | undefined
+  const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+  let inputTokens = count(savedUsage?.inputTokens)
+  let outputTokens = count(savedUsage?.outputTokens)
+  let cachedTokens: number | undefined = typeof savedUsage?.cachedTokens === 'number' ? count(savedUsage.cachedTokens) : undefined
+  let estimatedTokens = count(savedUsage?.estimatedInputTokens)
+  let calls = count(savedUsage?.calls)
   const listeners = new Set<() => void>()
   const notify = (): void => { for (const l of listeners) { try { l() } catch { /* a listener's failure must not stop the count */ } } }
   return {
@@ -94,6 +104,7 @@ export async function createSpendMeter(store: SpendStore, pricing: ModelPricing,
       notify()
       if (callType) types[callType] = { usd: (types[callType]?.usd ?? 0) + cost, calls: (types[callType]?.calls ?? 0) + 1 }
       await store.setSetting(keys.total, total)
+      await store.setSetting(usageKey, { inputTokens, outputTokens, calls, ...(cachedTokens !== undefined ? { cachedTokens } : {}), estimatedInputTokens: estimatedTokens })
       if (callType) await store.setSetting(keys.byType, types)
     },
     assertWithinCap(capUsd) {
@@ -110,6 +121,40 @@ export async function createSpendMeter(store: SpendStore, pricing: ModelPricing,
       notify()
     },
   }
+}
+
+/** Calls of one kind that a run is about to make, with a rough size for one of them, used while there is no history of that kind. */
+export interface PlannedCalls { callType: string; calls: number; inputTokens: number; outputTokens: number; seconds: number }
+
+/** Calls of one kind needed before its own average cost is used instead of the price table. */
+const MIN_CALLS_FOR_AVERAGE = 3
+
+/**
+ * About what a run will cost and how long it will take: the average of this person's earlier calls of each kind, or the price table and the
+ * rough size while there are too few. `usd` is absent when no price is known (and on the claude CLI without history), never zero for unknown.
+ */
+export function estimateRun(planned: readonly PlannedCalls[], history: { byType: Record<string, { usd: number; calls: number }>; msPerCall?: number }, pricing: ModelPricing): { usd?: number; seconds: number; calls: number } {
+  let usd: number | undefined = 0
+  let seconds = 0
+  let calls = 0
+  for (const p of planned) {
+    if (p.calls <= 0) continue
+    const past = history.byType[p.callType]
+    const each = past && past.calls >= MIN_CALLS_FOR_AVERAGE && past.usd > 0
+      ? past.usd / past.calls
+      : pricing.backend === 'claude-cli' ? undefined : withCostEstimate({ inputTokens: p.inputTokens, outputTokens: p.outputTokens }, pricing).costUsd
+    usd = usd === undefined || each === undefined ? undefined : usd + each * p.calls
+    seconds += (history.msPerCall ? history.msPerCall / 1000 : p.seconds) * p.calls
+    calls += p.calls
+  }
+  return { ...(usd !== undefined && calls > 0 ? { usd } : {}), seconds, calls }
+}
+
+/** "about $0.12, 1 min". */
+export function describeEstimate(e: { usd?: number; seconds: number }): string {
+  const time = e.seconds < 90 ? `${Math.max(5, Math.round(e.seconds / 5) * 5)} s` : `${Math.round(e.seconds / 60)} min`
+  const money = e.usd === undefined ? undefined : e.usd < 0.01 ? 'under $0.01' : `$${e.usd.toFixed(2)}`
+  return `about ${money ? `${money}, ` : ''}${time}`
 }
 
 export interface SpendCapOptions {

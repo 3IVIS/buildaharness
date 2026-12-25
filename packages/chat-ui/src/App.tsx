@@ -1,10 +1,32 @@
-import { Fragment, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from 'react'
-import { downloadBlob } from './download-blob'
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
+import { dropDraft, dropDrafts, readDraft, useDraft, writeDraft } from './shared-ui/drafts'
+import { saveFile } from './save-file'
+import { appEmailLines } from './composer-commands'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import { SiteNav } from './components/SiteNav'
+import { AppShell } from './shared-ui/AppShell'
+import { applyStoredTheme, applyTheme } from './shared-ui/theme'
+import { SpendBadge } from './shared-ui/SpendBadge'
+import { ModelPicker } from './shared-ui/ModelPicker'
+import { EditableText } from './shared-ui/EditableText'
+import { Icon, ICON_PATHS } from './shared-ui/icons'
+import { ChatList } from './components/ChatList'
+import { ToolServers } from './components/ToolServers'
+import { loadToolServers, saveToolServers } from './tool-servers'
+import { ProjectEditor, ProjectPicker } from './components/Projects'
+import { createProjectStore, fileChat, projectContext, projectOf, removeProject, saveProject, NO_PROJECTS, type Project, type Projects, type ProjectStore } from './projects'
+import { AttachmentChips } from './components/Attachments'
+import { useReminders, type MakeRoutine } from './components/Reminders'
+import { hasReminderRoutine, makeReminderRoutine } from './reminder-routine'
+import { attachFiles } from './attach-files'
+import { readPicture } from './read-picture'
+import { BACK_VIEW, useBackCloses } from './shared-ui/back-layers'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
+import { keepFocus } from './planner/keep-focus'
+import { Hint } from './components/Hint'
+import { DictationButton } from './shared-ui/Dictation'
 import './write/write.css'
 import {
   PersonalAssistant,
@@ -22,12 +44,12 @@ import {
   DEFAULT_ESCALATION_REASON,
   parseProjectCommand,
   parseEmailCommand,
-  formatEmailCommand,
   parseUndoActionCommand,
   formatUndoLogListing,
   formatMemoryExport,
   defaultMemoryExportFilename,
   formatSpendCapStatus,
+  RAISE_IN_SETTINGS,
   DESKTOP_FEATURES,
   WEB_FEATURES,
   planUndo,
@@ -57,13 +79,32 @@ import {
   TERMS_URL,
   PRIVACY_URL,
   AI_DISCLOSURE,
+  suggestedModels,
+  CLI_DEFAULT_LABEL,
+  composeAttachedMessage,
+  parseAttachedMessage,
+  type AttachedFile,
+  type AttachedPicture,
+  type Conversation,
+  modelAcceptsImages,
+  PictureStore,
+  withAttachedImages,
+  memoryFsBackend,
+  shownExternal,
+  stripActionRecord,
+  type ExternalServer,
+  type ExternalToolsContext,
 } from '@buildaharness/aielia'
 import {
   FileSystemAdapter,
   FileSystemExperienceStore,
+  IndexedDBAdapter,
+  InMemoryReminderStore,
   formatElapsed,
   isFirstRun as sharedIsFirstRun,
   newId,
+  defaultModelForBackend,
+  needsConnection,
   readFlagPref,
   rememberedId,
   accumulateUsage,
@@ -77,6 +118,7 @@ import {
   gatherHealthChecks,
   isReplyEntry,
   loadMemoryPanelData,
+  MEMORY_MODE_OPTIONS,
   memoryPanelActions,
   loadDiagnosticsData,
   writeFlagPref,
@@ -88,7 +130,7 @@ import {
   saveChatSettings,
   applyHostAnswer,
   undoLastTurnFlow,
-  clearConversationFlow,
+  RUNNING_NOTICE,
   exportTranscriptFlow,
   deleteAllDataFlow,
   openPanelFlow,
@@ -97,6 +139,9 @@ import {
   declineApprovalFlow,
   type ChatEntryDraft,
   type CommandAnswer,
+  LOCAL_SERVER_DEFAULT_URL,
+  chatModeBox,
+  chatModeOf,
 } from '@buildaharness/runtime'
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
@@ -105,13 +150,14 @@ import { createTauriActionHost } from './tauri-action-host'
 import { chooseWorkspaceDirectory, resolveWorkspaceRoot, syncShellEnabled, syncWriteApprovalOff, type WorkspaceInfo } from './tauri-host-settings'
 import { ChatMessageBubble, ExplainBubble } from './components/ChatMessageBubble'
 import { explainInputFromEntries } from './explain-input'
+import { useCommandList } from './components/CommandList'
 import { ApprovalCard } from './components/ApprovalCard'
 import { AskQuestionCard } from './components/AskQuestionCard'
 import { PlanVizPanel } from './components/PlanVizPanel'
 import { PlanApprovalCard } from './components/PlanApprovalCard'
 import { EscalationBanner } from './components/EscalationBanner'
-import { deleteChatData } from './delete-chat-data'
-import { CHAT_KEY } from './shared-settings'
+import { deleteChatData, deleteStoredKeys } from './delete-chat-data'
+import { useServerModels } from './server-models'
 import { SettingsScreen } from './components/SettingsScreen'
 import { SetupWizard } from './components/SetupWizard'
 import { KeyNotice } from './components/KeyNotice'
@@ -126,8 +172,7 @@ import { MemoryPanel, type MemoryPanelData } from './components/MemoryPanel'
 import { NextStepChips } from './components/NextStepChips'
 import { BrowserConfigStore } from './browser-config-store'
 import { seedChatFromWrite } from './shared-settings'
-import { AppSwitcher } from './components/AppSwitcher'
-import { appSwitchHandler, availableApps } from './app-switch'
+import { appSwitchHandler, webSwitchUrl } from './app-switch'
 import { NEW_APP_SCREENS } from './app-screens'
 import { TauriConfigStore } from './tauri-config-store'
 import { envOverridesFromImportMetaEnv, llmBackendFromEnvValue, splitBuildDefaults } from './browser-config'
@@ -171,9 +216,24 @@ const browserStore = { getItem: (key: string) => localStorage.getItem(key), setI
 const readPlanVizPref = (key: string): boolean => readFlagPref(browserStore, key)
 const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(browserStore, key, value)
 
+const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
+
 const SESSION_ID_KEY = 'aielia.sessionId'
 
 const rememberedSessionId = (): string => rememberedId(browserStore, SESSION_ID_KEY)
+
+const SPEND_SCOPE_KEY = 'aielia.spendScope'
+const PENDING_DELETE_KEY = 'aielia.pendingDeletes'
+/** What spending is counted under, whichever conversation is open. An install that had one conversation keeps its total. */
+const spendScope = (): string => {
+  const kept = readPref(SPEND_SCOPE_KEY)
+  if (kept) return kept
+  const first = rememberedSessionId()
+  try { browserStore.setItem(SPEND_SCOPE_KEY, first) } catch { /* not remembered */ }
+  return first
+}
+const readPref = (key: string): string | null => { try { return browserStore.getItem(key) } catch { return null } }
+const rememberSession = (id: string): void => { try { browserStore.setItem(SESSION_ID_KEY, id) } catch { /* not remembered */ } }
 
 /** True when the user has never chosen how to reach a model — nothing persisted and nothing pinned by a build-time var. */
 const isFirstRun = (persisted: Partial<AssistantConfig>, overriddenKeys: ReadonlySet<keyof AssistantConfig>): boolean =>
@@ -249,6 +309,41 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
  * run_shell_command call with a "forbidden path" error — see tauri-workspace-fs-backend.ts's
  * doc comment for the full story.
  */
+/** The reminders of the assistant last built, for the screen to show the due ones. */
+let reminders: InMemoryReminderStore | undefined
+const keepReminderStore = (store: InMemoryReminderStore): InMemoryReminderStore => (reminders = store)
+
+/**
+ * The tool servers the person added, as the assistant takes them; undefined with none, so nothing changes for anyone who added none. A call
+ * waiting for its yes is kept where the other staged actions of this build are. The Claude command line takes no outside tools.
+ */
+function externalTools(config: AssistantConfig, where: Pick<ExternalToolsContext, 'backend' | 'workspaceRoot' | 'fetch'>): ExternalToolsContext | undefined {
+  const servers = config.llmBackend === 'claude-cli' ? [] : loadToolServers()
+  // Given even with no server left, so a call still waiting for a yes can be answered (and is not made).
+  return { servers, ...where }
+}
+
+/** How a tool server is reached: on desktop from Rust (the webview may not), following no redirect. */
+async function toolServerFetch(): Promise<typeof fetch | undefined> {
+  if (!isTauri()) return undefined
+  const viaHost = createTauriFetch()
+  return (input, init) => viaHost(input, { ...init, maxRedirections: 0 } as RequestInit)
+}
+
+/** The projects of the chats, and the one the chat on screen is in: what its turns are told about. */
+let projectStore: ProjectStore | undefined
+let openProject: Project | undefined
+const openProjectContext = async (): Promise<string> => projectContext(openProject)
+
+/** The pictures attached to messages, kept beside the chats of the assistant last built. */
+let pictureStore: PictureStore | undefined
+
+/** `client`, sending the attached pictures along when the chosen model reads them; a model that does not is given only their names. */
+function sendingPictures(client: ILLMClient, config: AssistantConfig, store: PictureStore): ILLMClient {
+  pictureStore = store
+  return modelAcceptsImages(config.llmBackend, config.model) ? withAttachedImages(client, store) : client
+}
+
 interface DesktopHost {
   workspace: WorkspaceInfo
   /** The settings have shell commands on and the user did not allow it. */
@@ -274,21 +369,26 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   // The webview's CSP blocks the global fetch to remote hosts, so LLM calls are made by the Rust side, which also adds the saved key.
   const modelFetch = createTauriFetch({ modelEndpoint: true })
 
+  projectStore = createProjectStore(new FileSystemAdapter({ backend, baseDir, namespace: 'projects' }))
+  const external = externalTools(config, { backend: workspaceBackend, workspaceRoot, fetch: await toolServerFetch() })
+
   return PersonalAssistant.create(
-    buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }),
+    { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, externalTools: external, ...buildAssistantOptions(config, {
+      llmClient: sendingPictures(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new PictureStore(new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' }))),
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
       experienceStore: await FileSystemExperienceStore.create({ backend, baseDir, namespace: 'experience' }),
       checkpointStore: new FileSystemAdapter({ backend, baseDir, namespace: 'checkpoints' }),
+      // The same folder name the terminal app uses, under this app's data folder.
+      reminderStore: keepReminderStore(new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir, namespace: 'reminders' }))),
       fileTools: { backend: workspaceBackend, workspaceRoot },
       webTools: config.enableWeb ? await createWebTools(config, true) : undefined,
       shellTools: config.enableShell
         ? { backend: workspaceBackend, workspaceRoot, timeoutMs: config.shellTimeoutMs, executeCommand: tauriExecuteShellCommand }
         : undefined,
       onDebugLog: debugLog,
-    }),
+    }) },
   )
 }
 
@@ -297,16 +397,33 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
   // Test-only (phase B1): an injected in-memory FsBackend so the tool loop actually runs in a
   // plain-browser E2E turn. `getAssistantTestHooks()` is null in any production build.
   const testFsBackend = getAssistantTestHooks()?.makeFsBackend
-  return PersonalAssistant.create(
-    buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: false }),
+  projectStore = createProjectStore(new IndexedDBAdapter({ namespace: 'personal-assistant-projects' }))
+  const testBackend = testFsBackend?.()
+  return PersonalAssistant.create({
+    appContext: openProjectContext,
+    externalTools: externalTools(config, testBackend
+      ? { backend: testBackend, workspaceRoot: '/workspace' }
+      : { backend: memoryFsBackend(new IndexedDBAdapter({ namespace: 'personal-assistant-external' })), workspaceRoot: '/tool-calls' }),
+    // With web search off there is no other tool here, and reminders must still be settable.
+    offerReminderTools: true,
+    spendScope: spendScope(),
+    reminderClock: () => new Date(),
+    ...buildAssistantOptions(config, {
+      llmClient: sendingPictures(createLlmClient(config, { isDesktop: false }), config, new PictureStore(new IndexedDBAdapter({ namespace: 'personal-assistant-images' }))),
       features: WEB_FEATURES,
+      // Kept in this browser, so a reminder is still there after a reload.
+      reminderStore: keepReminderStore(new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' }))),
       // No fileTools/shellTools in a plain browser build (no filesystem/process access at all); the test hook injects an in-memory backend.
-      fileTools: testFsBackend ? { backend: testFsBackend(), workspaceRoot: '/workspace' } : undefined,
+      fileTools: testBackend ? { backend: testBackend, workspaceRoot: '/workspace' } : undefined,
       webTools: config.enableWeb ? await createWebTools(config, false) : undefined,
       onDebugLog: debugLog,
     }),
-  )
+  })
+}
+
+/** A kept message as the screen shows it: an outside tool's answer as a code block. */
+function storedEntry(kind: 'user' | 'assistant', content: string): ChatEntry {
+  return kind === 'assistant' ? { id: newId(), kind, content: shownExternal(stripActionRecord(content)), restored: true } : { id: newId(), kind, content }
 }
 
 /** The CLI refuses to start on a spend limit that is not a positive number (it would never be reached); the apps do the same. Returns the message, or undefined when the limits are usable. */
@@ -314,6 +431,38 @@ function spendLimitProblem(config: AssistantConfig): string | undefined {
   const problems = findInvalidNumericSettings(config, 'vite', ['sessionCostLimitUsd', 'sessionCallLimit'])
   return problems.length > 0 ? `${problems.join(' ')} Fix it under Settings → Limits (empty means no limit).` : undefined
 }
+
+const CHAT_MODE_KEY = 'aielia.chat-mode'
+const CHAT_MODES = chatModeBox(
+  { auto: 'Auto', answer: 'Just answer' },
+  { auto: 'Auto: read from your message. A message that asks for a change (a reminder, a file) makes it; a file or command still waits for your approval.', answer: 'Only answers: no reminder is set and nothing is changed.' },
+)
+function readChatMode(): 'auto' | 'answer' {
+  try { return localStorage.getItem(CHAT_MODE_KEY) === 'answer' ? 'answer' : 'auto' } catch { return 'auto' }
+}
+function keepChatMode(mode: 'auto' | 'answer'): void {
+  try { localStorage.setItem(CHAT_MODE_KEY, mode) } catch { /* private window: the choice lasts until the page closes */ }
+}
+
+const COMPOSER_KEY = 'composer:chat'
+
+// "Set up later" lasts while this tab goes to another app and back; opening the page anew, or reloading it, asks again.
+const SETUP_PUT_OFF_KEY = 'aielia.setupLater'
+function putOffSetup(): void {
+  try { sessionStorage.setItem(SETUP_PUT_OFF_KEY, '1') } catch { /* asked again on the way back */ }
+}
+function setupPutOff(): boolean {
+  try {
+    const [entry] = performance.getEntriesByType?.('navigation') ?? []
+    if ((entry as PerformanceNavigationTiming | undefined)?.type === 'reload') sessionStorage.removeItem(SETUP_PUT_OFF_KEY)
+    return sessionStorage.getItem(SETUP_PUT_OFF_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** The words of the fact a memory list's number stands for, to name it in a question. */
+const factText = (facts: readonly { text: string }[] | undefined, selector: string): string => facts?.[Number(selector) - 1]?.text ?? 'this fact'
 
 export function App(): React.JSX.Element {
   // The in-page questions (the desktop webview's window.confirm cannot be relied on), styled as on the other screens.
@@ -328,7 +477,21 @@ function ChatApp(): React.JSX.Element {
   // message or starts a new chat. Kept separate from `entries` so Export/Undo stay disabled
   // and its card never collides with a real approval card. See demo-seed.ts.
   const [showDemo, setShowDemo] = useState<boolean>(() => !isTauri())
-  const [input, setInput] = useState('')
+  // The message being typed: kept outside the screen, so leaving it, a reload or a close does not lose it.
+  const { value: input } = useDraft(COMPOSER_KEY, '')
+  const setInput = useCallback((next: string | ((current: string) => string)): void => {
+    writeDraft(COMPOSER_KEY, typeof next === 'function' ? next(readDraft<string>(COMPOSER_KEY)?.value ?? '') : next, '')
+  }, [])
+  // Files waiting to be sent with the next message, and what could not be taken.
+  const [files, setFiles] = useState<AttachedFile[]>([])
+  // The same box as in Write and Plan: whether a message may change something (a reminder, a file) or is only answered.
+  const [chatMode, setChatMode] = useState<'auto' | 'answer'>(() => readChatMode())
+  const [pictures, setPictures] = useState<AttachedPicture[]>([])
+  const [fileNotes, setFileNotes] = useState<string[]>([])
+  const [reading, setReading] = useState(false)
+  const filePickerRef = useRef<HTMLInputElement>(null)
+  // Set while the latest message is being changed: sending replaces it and its reply.
+  const [editing, setEditing] = useState(false)
   // A short confirmation after Undo (the removed exchange just vanishes from the screen, which read as "nothing happened"); clears itself.
   const [undoNotice, setUndoNotice] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState<string | undefined>(undefined)
@@ -341,19 +504,37 @@ function ChatApp(): React.JSX.Element {
   // Stop: the running turn's controller (cleared when it ends). `stoppable` is false while resuming a staged action,
   // because that applies something the user already approved and must not be half-done.
   const turnAbortRef = useRef<AbortController | null>(null)
+  // Stop pressed by keyboard: the message box takes the keyboard once it is usable again.
+  const toComposer = useRef(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   // Settings saved while a turn runs wait here and are applied the moment it ends (rebuilding the assistant mid-turn would pull it out from under the turn).
   const queuedSettingsRef = useRef<Partial<AssistantConfig> | null>(null)
-  const [view, setView] = useState<'chat' | 'settings' | 'search' | 'goals' | 'memory' | 'write' | 'email' | 'plan' | 'routines'>('chat')
+  const [view, setView] = useState<'chat' | 'write' | 'email' | 'plan' | 'routines'>('chat')
+  // The side panel the frame is asked to show (a new object asks again), and whether its Chats list shows the search instead.
+  const [goTo, setGoTo] = useState<{ tab: string; focus?: string; back?: boolean } | undefined>(undefined)
+  const [searching, setSearching] = useState(false)
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [toolServers, setToolServers] = useState<ExternalServer[]>(() => loadToolServers())
+  const [projects, setProjects] = useState<Projects>(NO_PROJECTS)
+  // Which project's chats are listed ('' for all), and the one being made or changed.
+  const [shownProject, setShownProject] = useState('')
+  const [editedProject, setEditedProject] = useState<Project | undefined>(undefined)
+  const [spend, setSpend] = useState<{ usd: number; tokens: number; calls: number }>({ usd: 0, tokens: 0, calls: 0 })
   // First-launch setup wizard: true once the config load finds nothing configured (no persisted
   // backend/key and nothing pinned by a build-time var, so hosted/self-hosted builds skip it).
   const [needsSetup, setNeedsSetup] = useState(false)
+  // The setup asked for from the chat is closed by Back; the one a first visit opens on is where the person arrived, so Back leaves.
+  const [setupAsked, setSetupAsked] = useState(false)
+  const askSetup = (): void => { setSetupAsked(true); setNeedsSetup(true) }
+  useBackCloses(needsSetup && setupAsked, () => setNeedsSetup(false))
   // Optimistic default so Settings is usable immediately — refreshed to the real persisted
   // value once createConfigStore().load() resolves, a moment later (see the mount effect).
   // Build-time overrides, plus (desktop only) ASSISTANT_LLM_BACKEND once the mount effect has read it from the host process.
   const envOverridesRef = useRef<Partial<AssistantConfig>>(envOverrides)
   const initialResolved = resolveConfig(envDefaults, envOverrides)
   const [config, setConfig] = useState<AssistantConfig>(initialResolved.config)
+  // A server of your own says which models it has; the providers' lists are built in.
+  const localModels = useServerModels(config.llmBackend === 'local' ? config.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
   useEffect(() => {
     if (!isTauri()) return
     let stop: (() => void) | undefined
@@ -372,7 +553,18 @@ function ChatApp(): React.JSX.Element {
   // straight off import.meta.env (Phase 3's deliberate S0 shape — see goal-graph-flag.ts's doc
   // comment). Default OFF: the composer/Send button stay disabled while busy, byte-identical to
   // today (INV-43).
+  useEffect(() => {
+    if (busy || !toComposer.current) return
+    toComposer.current = false
+    composerRef.current?.focus()
+  }, [busy])
   const goalGraphModeEnabled = isGoalGraphEnabled(config.goalGraphMode)
+  // Read from the page's store until the settings are loaded, so the default does not wipe the saved theme for a moment.
+  const themeKnown = useRef(false)
+  useEffect(() => {
+    if (config.theme === undefined && !themeKnown.current) applyStoredTheme()
+    else { themeKnown.current = true; applyTheme(config.theme) }
+  }, [config.theme])
   // Hosted /chat only (VITE_ASSISTANT_REQUIRE_KEY): until the visitor adds their own key, steer them to add it
   // instead of letting a message go to a model that can't answer. False on every other build.
   const keyMissing = isKeyMissing(requiresOwnKey(import.meta.env), isTauri(), config)
@@ -424,6 +616,12 @@ function ChatApp(): React.JSX.Element {
   // empty-but-loaded graph (state.threads.length === 0).
   const [goalGraphState, setGoalGraphState] = useState<GoalGraphState | null>(null)
   const assistantRef = useRef<PersonalAssistant | null>(null)
+  /** The project the assistant was built with: the `/project` setting, else the desktop app's workspace folder. A turn outside a chat project goes back to it. */
+  const defaultProjectRef = useRef<string>()
+  const keepAssistant = (assistant: PersonalAssistant): void => {
+    assistantRef.current = assistant
+    defaultProjectRef.current = assistant.getActiveProject?.()
+  }
   const configStoreRef = useRef<ConfigStore | null>(null)
   // Why there is no assistant when a saved spend limit is unusable (see spendLimitProblem).
   const configProblemRef = useRef<string | undefined>(undefined)
@@ -432,6 +630,7 @@ function ChatApp(): React.JSX.Element {
   const [layerPins, setLayerPins] = useState<ReadonlySet<string>>(new Set())
   // One conversation per install: the id is remembered so a reload (or reopening the app) shows the chat again instead of starting a new, empty one. "New chat" clears this session's data, it does not need a new id.
   const sessionIdRef = useRef(rememberedSessionId())
+  const [currentId, setCurrentId] = useState(sessionIdRef.current)
   const bottomRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   // R1 (mid-task steering) — one channel per session (the CLI keeps its own in cli.ts: each surface owns its
@@ -489,7 +688,7 @@ function ChatApp(): React.JSX.Element {
   const session = { assistant: () => assistantRef.current, sessionId: () => sessionIdRef.current }
 
   const handleOpenMemory = (): Promise<void> =>
-    openPanelFlow({ ...session, show: () => setView('memory'), loading: () => { setMemoryPanelData(null); setMemoryPanelMessage(null) }, set: setMemoryPanelData, load: loadMemoryPanelData })
+    openPanelFlow({ ...session, show: () => showPanel('memory'), loading: () => { setMemoryPanelData(null); setMemoryPanelMessage(null) }, set: setMemoryPanelData, load: loadMemoryPanelData })
 
   /** Runs one Memory-panel action against the shared PersonalAssistant method (no logic of its own), shows its result line, then reloads the lists. */
   const runMemoryAction = (action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> =>
@@ -500,28 +699,97 @@ function ChatApp(): React.JSX.Element {
     await configStoreRef.current?.save({ memoryWriteMode: mode })
     setConfig((prev) => ({ ...prev, memoryWriteMode: mode }))
   }
-  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
+  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => {
+    saveFile(defaultMemoryExportFilename(), formatMemoryExport(data), 'application/json').then(
+      (saved) => { if (!saved) setMemoryPanelMessage('Not saved.') },
+      (error: unknown) => setMemoryPanelMessage(`The memory could not be saved: ${error instanceof Error ? error.message : String(error)}`))
+  }
+
+  /** A removal is asked about first: one press must not take away what Aielia knows. */
+  async function askThen(question: string, yes: string, danger: boolean, action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> {
+    if (await dialogs.confirm(question, { yes, danger, ...(danger ? { title: `${yes}?` } : {}) })) await runMemoryAction(action)
+  }
 
   const memoryPanelHandlers = {
     onConfirm: (selector: string) => void runMemoryAction((a) => memoryActions(a).confirm(selector)),
     onReject: (selector: string) => void runMemoryAction((a) => memoryActions(a).reject(selector)),
-    onForget: (selector: string, erase?: boolean) => void runMemoryAction((a) => memoryActions(a).forget(selector, erase)),
+    onForget: (selector: string, erase?: boolean) => void askThen(
+      erase
+        ? `Erase “${factText(memoryPanelData?.summary.facts, selector)}” for good? It is also removed from the history, so it cannot be undone.`
+        : `Forget “${factText(memoryPanelData?.summary.facts, selector)}”? Aielia stops using it.`,
+      erase ? 'Erase' : 'Forget', Boolean(erase), (a) => memoryActions(a).forget(selector, erase)),
     onUndo: (seq: number) => void runMemoryAction((a) => memoryActions(a).undo(seq)),
-    onForgetArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).forgetArchived(selector)),
+    onForgetArchived: (selector: string) => void askThen(`Erase “${factText(memoryPanelData?.archive, selector)}” for good? This cannot be undone.`, 'Erase', true, (a) => memoryActions(a).forgetArchived(selector)),
     onAcceptProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).acceptProposal(selector)),
     onDismissProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).dismissProposal(selector)),
     onRestoreArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).restoreArchived(selector)),
-    onForgetDigests: (id?: string) => void runMemoryAction((a) => memoryActions(a).forgetDigests(id)),
+    onForgetDigests: (id?: string) => void askThen(id === undefined ? 'Forget all session summaries? This cannot be undone.' : 'Forget this session summary? This cannot be undone.', 'Forget', true, (a) => memoryActions(a).forgetDigests(id)),
     // The Memory panel's counterpart of /memory export: the same JSON, as a download (D4).
     onExport: () => void runMemoryAction((a) => memoryActions(a).exportMemory(saveMemoryExport)),
     onConsolidate: () => void runMemoryAction((a) => memoryActions(a).consolidate()),
     onSetEnabled: (enabled: boolean) => void runMemoryAction((a) => memoryActions(a).setEnabled(enabled)),
-    onSetMode: (mode: MemoryWriteMode) => void runMemoryAction((a) => memoryActions(a).setMode(mode, keepMemoryMode)),
+    // The command line names the mode by the word it is typed with; here it is named as the list names it.
+    onSetMode: (mode: MemoryWriteMode) => void runMemoryAction(async (a) => { await memoryActions(a).setMode(mode, keepMemoryMode); return `What may be saved: ${MEMORY_MODE_OPTIONS.find((o) => o.value === mode)?.label.split(': ')[0] ?? mode}.` }),
   }
 
-  async function handleOpenSettings(): Promise<void> {
-    setView('settings')
+  const showPanel = (tab: string): void => setGoTo({ tab })
+  /** A removed attachment takes its button with it: the keyboard goes to the next one, else the one before, else the message box. */
+  const keepAtChips = (at: number): void => {
+    const chips = (): Element[] => Array.from(document.querySelectorAll('.app__files button'))
+    keepFocus(() => chips()[at], () => chips()[at - 1], () => composerRef.current)
+  }
+  const showMain = (): void => setGoTo({ tab: 'main' })
+  /** Cancel or Back inside a panel: the keyboard goes to the rail button that opened it. */
+  const closePanel = (): void => setGoTo({ tab: 'main', back: true })
+
+  async function handleOpenSettings(focus?: string): Promise<void> {
+    setGoTo({ tab: 'settings', focus })
     void loadDiagnostics()
+  }
+
+  // Offered where Routines can be reached: inside the desktop app, or on hosted pages that have one.
+  const openRoutines = appSwitchHandler('chat', { desktop: (target) => setView(target) })
+  const routinesReachable = isTauri() || webSwitchUrl('routines') !== undefined
+  const makeRoutine: MakeRoutine = async (reminder, repeat) => ({ ...(await makeReminderRoutine(config, reminder, repeat)), open: () => openRoutines?.('routines') })
+  const reminderBar = useReminders(() => reminders, routinesReachable ? makeRoutine : undefined, hasReminderRoutine)
+
+  /** The list of chats and the running total, read again. Neither is worth failing a turn or a screen over. */
+  async function refreshSidebar(): Promise<void> {
+    const assistant = assistantRef.current
+    if (!assistant) return
+    try {
+      setConversations(await assistant.listConversations())
+      if (projectStore) setProjects(await projectStore.load())
+      const state = await assistant.getSpendState(sessionIdRef.current)
+      setSpend({ usd: state.cumulativeCostUsd, tokens: state.cumulativeInputTokens + state.cumulativeOutputTokens, calls: state.cumulativeCalls })
+    } catch (error) {
+      console.error('[could not read the list of chats]', error)
+    }
+  }
+
+  async function keepProjects(next: Projects): Promise<void> {
+    setProjects(next)
+    try {
+      await projectStore?.save(next)
+    } catch (error) {
+      console.error('[could not keep the projects]', error)
+    }
+  }
+
+  async function handleDeleteProject(project: Project): Promise<void> {
+    if (!(await dialogs.confirm(`Delete the project “${project.name}”? Its instructions and files are removed. Its chats are kept.`, { yes: 'Delete' }))) return
+    setEditedProject(undefined)
+    setShownProject('')
+    await keepProjects(removeProject(projects, project.id))
+  }
+
+  async function noteConversation(id: string): Promise<void> {
+    try {
+      await assistantRef.current?.noteConversation(id)
+    } catch (error) {
+      console.error('[could not list the chat]', error)
+    }
+    await refreshSidebar()
   }
 
   /** Cross-session transcript search (GUI equivalent of the CLI's /search) — see SearchPanel.tsx's doc comment. Returns no results rather than throwing while the assistant is still starting up, same "still starting up" grace every other assistant-backed handler here gives. */
@@ -533,7 +801,7 @@ function ChatApp(): React.JSX.Element {
 
   /** GUI equivalent of the CLI's /goals (R5, "Visibility") — see GoalsPanel.tsx's doc comment. Resets to the loading state on every open rather than showing stale data from a prior open, then populates from the same getGoalGraphState() query layer the CLI reads through. */
   const handleOpenGoals = (): Promise<void> =>
-    openPanelFlow({ ...session, show: () => setView('goals'), loading: () => setGoalGraphState(null), set: setGoalGraphState, load: (assistant, id) => assistant.getGoalGraphState(id) })
+    openPanelFlow({ ...session, show: () => showPanel('goals'), loading: () => setGoalGraphState(null), set: setGoalGraphState, load: (assistant, id) => assistant.getGoalGraphState(id) })
 
   async function refreshPlanGraph(): Promise<void> {
     const assistant = assistantRef.current
@@ -541,51 +809,171 @@ function ChatApp(): React.JSX.Element {
     setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current))
   }
 
+  // Only a graph opened on this visit is closed by Back: one remembered as open is how the screen starts.
+  const [vizAsked, setVizAsked] = useState(false)
+  const [vizWide, setVizWide] = useState(false)
+  useBackCloses(planGraphModeEnabled && planVizOpen && vizAsked, () => setPlanVizOpenPersisted(false))
+  useBackCloses(planGraphModeEnabled && planVizOpen && planVizFullscreen && vizWide, () => setPlanVizFullscreenPersisted(false), BACK_VIEW)
+
   function setPlanVizOpenPersisted(open: boolean): void {
     setPlanVizOpen(open)
+    setVizAsked(open)
     writePlanVizPref(PLAN_VIZ_OPEN_KEY, open)
     if (open) void refreshPlanGraph()
   }
 
   function setPlanVizFullscreenPersisted(fullscreen: boolean): void {
     setPlanVizFullscreen(fullscreen)
+    setVizWide(fullscreen)
     writePlanVizPref(PLAN_VIZ_FULLSCREEN_KEY, fullscreen)
   }
 
   /** Browser only: wipes everything the chat keeps in this browser, then reloads into a fresh start. */
-  const handleDeleteAllData = (): Promise<void> =>
-    deleteAllDataFlow({
+  const handleDeleteAllData = async (): Promise<void> => {
+    if (!(await dialogs.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings, and every saved key and token, including those of Write, Email, Plan, Routines and your tool servers, and the passphrase over them. Your articles, plans and routines are kept. This cannot be undone.', { yes: 'Delete everything', danger: true }))) return
+    await deleteAllDataFlow({
       ...session,
-      confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
-      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY] }),
-      reload: () => window.location.reload(),
-    })
-
-  /** GUI equivalent of /clear — ends the conversation and resets every piece of derived UI state alongside it, so nothing shows stale data for the fresh session. */
-  const handleClearConversation = async (): Promise<void> => {
-    // Only one conversation is kept, so this deletes it: ask first (nothing to ask when nothing is there).
-    if (entries.length > 0 && !(await dialogs.confirm('Start a new chat? This conversation will be deleted: you will not be able to reopen or search it. What Aielia remembers about you is kept.', { yes: 'Delete and start new' }))) return
-    await clearConversationFlow({
-      ...session,
-      reset: () => {
-        setShowDemo(false)
-        setEntries([])
-        setLastTurnUsage(undefined)
-        setSessionUsage(undefined)
-        setMemorySummary(null)
-        setHealthChecks(null)
-        setTranscriptLength(0)
-        setActivePlanStatus(undefined)
-        setPlanState(null)
-        setPlanGraphSource(null)
-        setLivePlanTasks([])
+      confirm: () => true,
+      // Every chat's waiting requests are ended first: a card still open in another tab must find nothing to approve.
+      deleteData: async () => {
+        const assistant = assistantRef.current
+        for (const id of new Set([...((await assistant?.listConversations?.()) ?? []).map((c) => c.id), sessionIdRef.current])) await assistant?.endWaitingRequests?.(id).catch(() => undefined)
+        dropDrafts('chat:')
+        dropDraft(COMPOSER_KEY)
+        await deleteChatData({ localKeys: [SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] })
+        // Every saved key and token, the other screens' copies too.
+        deleteStoredKeys()
       },
+      reload: () => window.location.reload(),
     })
   }
 
-  /** GUI equivalent of /export — downloads the transcript as a markdown file via a throwaway Blob URL (works the same in a plain browser tab and inside the Tauri webview, so desktop doesn't need a separate native-save-dialog path). */
+  /** A conversation that is left gets its handoff digest, as the terminal app's does at its end; it is not waited for. */
+  const leaveConversation = (id: string): void => {
+    void assistantRef.current?.endSession?.(id)?.catch((error: unknown) => console.error('[could not summarise the chat left behind]', error))
+  }
+
+  /** New chat: the one on screen stays in the list. An empty one is already new. */
+  const handleNewChat = (): void => {
+    showMain()
+    setShowDemo(false)
+    // Files waiting to be sent belong to the chat being left, also when that one is still empty.
+    takeFiles()
+    const id = entries.length === 0 ? sessionIdRef.current : newId()
+    // A chat started while a project is shown belongs to it.
+    if (shownProject) void keepProjects(fileChat(projects, id, shownProject))
+    if (entries.length === 0) return
+    leaveConversation(sessionIdRef.current)
+    startSession(id)
+    composerRef.current?.focus()
+  }
+
+  async function handleOpenConversation(id: string): Promise<void> {
+    const assistant = assistantRef.current
+    showMain()
+    if (!assistant || busy || id === sessionIdRef.current) return
+    leaveConversation(sessionIdRef.current)
+    startSession(id)
+    const transcript = await assistant.getTranscript(id)
+    // The person may have moved on while it was read.
+    if (sessionIdRef.current !== id) return
+    const stored = restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry)
+    setEntries((prev) => (prev.length > 0 ? prev : stored))
+    await showPendingApproval(assistant, id)
+    if (sessionIdRef.current !== id) return
+    setPlanState(await assistant.getPlanState(id))
+    if (planGraphModeEnabled) void refreshPlanGraph()
+  }
+
+  /** A request still waiting for a yes when this conversation was left comes back as its card; one that cannot be offered again is said so. Call after the stored messages are shown. */
+  async function showPendingApproval(assistant: PersonalAssistant, id: string): Promise<void> {
+    const question = await assistant.getPendingQuestion?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting question:', error); return undefined })
+    if (question && sessionIdRef.current === id) {
+      const card: ChatEntry = { id: `question-${question.pendingClarificationId}`, kind: 'clarification', pendingMessage: question.userMessage, pendingClarificationId: question.pendingClarificationId, questions: question.questions }
+      setShowDemo(false)
+      setEntries((prev) => (prev.some((e) => e.kind === 'clarification' && e.pendingClarificationId === question.pendingClarificationId) ? prev : [...prev, card]))
+    }
+    const pending = await assistant.getPendingApproval?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting request:', error); return undefined })
+    if (!pending || sessionIdRef.current !== id) return
+    setShowDemo(false)
+    // A dropped request that had nothing staged is now part of the conversation: its message, then what became of it.
+    if (pending.status === 'dropped' && pending.userMessage !== undefined) {
+      const kept: ChatEntry[] = [{ ...storedEntry('user', pending.userMessage), id: `dropped-message-${id}` }, { ...storedEntry('assistant', pending.note), id: `dropped-note-${id}` }]
+      setEntries((prev) => (prev.some((e) => e.id === kept[1]!.id) ? prev : [...prev, ...kept]))
+      return
+    }
+    const entry: ChatEntry = pending.status === 'pending'
+      ? { id: `pending-${pending.pendingActionId}`, kind: 'approval', pendingMessage: pending.userMessage, reason: pending.reason, riskLevel: 'HIGH', pendingActionId: pending.pendingActionId, pendingActionKind: pending.pendingActionKind }
+      : { id: `pending-note-${id}`, kind: 'explain', command: 'Approval', lines: [pending.note] }
+    setEntries((prev) => (prev.some((e) => e.id === entry.id || (e.kind === 'approval' && entry.kind === 'approval' && e.pendingActionId === entry.pendingActionId)) ? prev : [...prev, entry]))
+  }
+
+  async function handleDeleteConversation(conversation: Conversation): Promise<void> {
+    const assistant = assistantRef.current
+    if (!assistant || busy) return
+    if (!(await dialogs.confirm(`Delete “${conversation.title}”? Its messages are removed and cannot be reopened or searched. What Aielia remembers about you is kept.`, { yes: 'Delete' }))) return
+    if (conversation.id === sessionIdRef.current) startSession(newId())
+    setConversations((prev) => prev.filter((c) => c.id !== conversation.id))
+    await finishDeletes(assistant, [conversation.id])
+    await refreshSidebar()
+  }
+
+  /** Deletes chats, noting each one first: a reload before the store has finished leaves the note, and the next load finishes the job. */
+  async function finishDeletes(assistant: PersonalAssistant, ids: string[]): Promise<void> {
+    const noted = (): string[] => JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]
+    localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify([...new Set([...noted(), ...ids])]))
+    for (const id of ids) {
+      try {
+        const deleted = await assistant.deleteConversation(id)
+        if (deleted?.inProgress) {
+          // Not deleted, and not noted for later either: the chat stays in the list and the person decides again.
+          localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
+          setUndoNotice(RUNNING_NOTICE)
+          setTimeout(() => setUndoNotice(null), 10_000)
+          continue
+        }
+        await pictureStore?.removeSession(id)
+        const kept = await projectStore?.load()
+        if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
+        localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
+      } catch (error) {
+        console.error('[could not delete the chat]', error)
+      }
+    }
+  }
+
+  async function handleRename(title: string): Promise<void> {
+    await assistantRef.current?.renameConversation(sessionIdRef.current, title)
+    await refreshSidebar()
+  }
+
+  /** Shows the conversation `id`: everything derived from the one on screen is reset. */
+  function startSession(id: string): void {
+    sessionIdRef.current = id
+    setEditing(false)
+    takeFiles()
+    setCurrentId(id)
+    rememberSession(id)
+    setShowDemo(false)
+    setEntries([])
+    setLastTurnUsage(undefined)
+    setSessionUsage(undefined)
+    setMemorySummary(null)
+    setHealthChecks(null)
+    setTranscriptLength(0)
+    setActivePlanStatus(undefined)
+    setPlanState(null)
+    setPlanGraphSource(null)
+    setLivePlanTasks([])
+  }
+
+  /** GUI equivalent of /export — saves the transcript as a markdown file (save-file.ts). */
   const handleExportTranscript = (): Promise<void> =>
-    exportTranscriptFlow({ ...session, save: (transcript) => downloadBlob(new Blob([formatTranscriptMarkdown(transcript)], { type: 'text/markdown' }), defaultExportFilename()) })
+    exportTranscriptFlow({
+      ...session,
+      save: (transcript) => void saveFile(defaultExportFilename(), formatTranscriptMarkdown(transcript), 'text/markdown')
+        .catch((error: unknown) => showErrorLine(`The conversation could not be saved: ${error instanceof Error ? error.message : String(error)}`)),
+    })
 
   /** GUI equivalent of /undo: the shared planUndo decides what is there to remove (an answered exchange, or only the request waiting for approval), and the matching entries leave the screen. */
   const handleUndoLastTurn = (): Promise<void> =>
@@ -607,18 +995,23 @@ function ChatApp(): React.JSX.Element {
         setOverriddenKeys(resolved.overriddenKeys)
         setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
         if (store instanceof TauriConfigStore) setApiKeyMigrationNotice(store.consumeMigrationNotice())
-        setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])))
+        setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])) && !setupPutOff())
       },
       configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
       showProblem: showErrorLine,
       buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
-      setAssistant: (assistant) => { assistantRef.current = assistant },
-      getTranscript: (assistant) => assistant.getTranscript(sessionIdRef.current),
-      restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content })),
+      setAssistant: keepAssistant,
+      getTranscript: (assistant) => {
+        // A conversation kept by an earlier version is not on the list yet.
+        void (async () => { await finishDeletes(assistant, JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]); await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
+        return assistant.getTranscript(sessionIdRef.current)
+      },
+      restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry),
       showStored: (stored) => {
         setShowDemo(false)
         setEntries((prev) => (prev.length > 0 ? prev : stored))
       },
+      shownStored: (assistant) => showPendingApproval(assistant, sessionIdRef.current),
       planGraphEnabled: (config) => isPlanGraphEnabled(config.planGraphMode),
       loadPlanGraph: async (assistant) => setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current)),
     })
@@ -643,12 +1036,20 @@ function ChatApp(): React.JSX.Element {
         configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
         showProblem: showErrorLine,
         buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
-        setAssistant: (assistant) => { assistantRef.current = assistant },
+        setAssistant: keepAssistant,
         setNeedsSetup,
-        showChat: () => setView('chat'),
+        showChat: () => { setView('chat'); showMain() },
       },
       patch,
     )
+
+  /** Keeps the tool servers and builds the assistant again with them. Settings stays open; the section is off while a turn runs. */
+  const handleToolServers = (next: ExternalServer[]): void => {
+    saveToolServers(next)
+    setToolServers(next)
+    if (configProblemRef.current) return
+    void buildAssistant(config, applyDesktopHost).then(keepAssistant, (error) => console.error('[could not apply the tool servers]', error))
+  }
 
   /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
   const applyDesktopHost = (host: DesktopHost): void =>
@@ -670,7 +1071,10 @@ function ChatApp(): React.JSX.Element {
   }, [turnStartedAt])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    // Not for an empty chat: on a phone it would scroll the first-visit example's caption out of view.
+    // The message list only: scrollIntoView would also move any frame around it that can be scrolled, and the header with it.
+    const list = bottomRef.current?.parentElement
+    if (entries.length > 0 && list) list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' })
   }, [entries])
 
   /** A line in the chat that says what is wrong and offers no Retry. */
@@ -689,6 +1093,11 @@ function ChatApp(): React.JSX.Element {
     planDecision?: PlanDecision,
     planEdits?: PlanApprovalEdits,
   ): Promise<void> {
+    let connectFailure = false
+    const turnSession = sessionIdRef.current
+    // What the chat's project adds to this turn, and the name its memory is filed under.
+    openProject = projectOf(projects, turnSession)
+    assistantRef.current?.setActiveProject?.(openProject?.name ?? (config.activeProject || defaultProjectRef.current || ''))
     return runChatTurn<PersonalAssistant, AssistantTurnResult, AssistantToolStep, AssistantProgress, { id: string; content: string }, { message: string; reason: string }, AssistantConfig>(
       {
         assistant: () => assistantRef.current,
@@ -712,6 +1121,8 @@ function ChatApp(): React.JSX.Element {
         present: (result, text, toolSteps, assistant) => {
           // What to show is decided once, in turn-presentation.ts (the CLI prints the same decision); this only renders it.
           const shown = presentTurnResult(result)
+          // The card must not go on saying "Approved" for an answer that was not carried out here.
+          if (result.approvalRefused) setEntries((prev) => prev.map((e) => (e.kind === 'approval' && e.pendingActionId === pendingActionId ? { ...e, resolution: 'closed' as const } : e)))
           return { draft: turnEntryFor(shown, text, { result, toolSteps, memoryInjection: assistant.getLastMemoryInjection(), defaultEscalationReason: DEFAULT_ESCALATION_REASON }) as ChatEntryDraft, isReply: isReplyEntry(shown) }
         },
         onReply: (result) => {
@@ -724,8 +1135,13 @@ function ChatApp(): React.JSX.Element {
             setLastTurnUsage(undefined)
           }
         },
-        classify: (err) => classifyError(err, config.llmBackend),
-        addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft } as ChatEntry]),
+        classify: (err) => {
+          // Refused or unreachable or busy: the model was never asked, so the message goes back in the box (when it is empty) to send again.
+          connectFailure = needsConnection(err)
+          if (!approved && !pendingActionId && (connectFailure || (err as { cause?: { status?: number } } | null)?.cause?.status === 429)) putBack(message)
+          return classifyError(err, config.llmBackend)
+        },
+        addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft, ...(draft.kind === 'error' && connectFailure ? { connect: true } : {}) } as ChatEntry]),
         // What was held back while the turn ran is released after the reply entry, which is already queued.
         heldBack: () => ({ queuedMessages: queuedUserMessagesRef.current, declines: pendingDeclinesRef.current.splice(0), settings: queuedSettingsRef.current, steeringEnabled: goalGraphModeEnabled }),
         clearQueuedMessages: () => { queuedUserMessagesRef.current = []; setQueuedUserMessages([]) },
@@ -736,8 +1152,8 @@ function ChatApp(): React.JSX.Element {
         drainSteering: () => void drainSteeringChannel(),
       },
       message,
-      { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits },
-    )
+      { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits, answerOnly: chatMode === 'answer' },
+    ).finally(() => { void noteConversation(turnSession); void reminderBar.refresh() })
   }
 
   async function drainSteeringChannel(): Promise<void> {
@@ -746,11 +1162,18 @@ function ChatApp(): React.JSX.Element {
     }
   }
 
-  /** The composer is emptied (and shrunk back) once its text has been taken as a command or a message; the first-load illustration is done with. */
+  // The box grows with its text however the text got there (typing, "Edit and send again", a next-step chip, dictation); CSS caps it.
+  useLayoutEffect(() => {
+    const box = composerRef.current
+    if (!box) return
+    box.style.height = 'auto'
+    if (input && box.scrollHeight > 0) box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`
+  }, [input, view, needsSetup])
+
+  /** The composer is emptied once its text has been taken as a command or a message; the first-load illustration is done with. */
   function clearComposer(): void {
     setShowDemo(false)
     setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
   }
 
   /** The commands the screen answers itself (/why and its siblings, /project, /email, /undo-action): shared parsing and wording (run-explain.ts, project-command.ts, email-command.ts, undo-action-command.ts), sequenced by the runtime part. Returns whether `message` was one. */
@@ -765,21 +1188,134 @@ function ChatApp(): React.JSX.Element {
       activeProject: () => assistantRef.current?.getActiveProject(),
       parseProject: parseProjectCommand,
       saveActiveProject: (project) => { void handleSaveSettings({ activeProject: project }) },
-      parseEmail: parseEmailCommand, formatEmail: (parsed) => formatEmailCommand(parsed, false),
+      parseEmail: parseEmailCommand, formatEmail: (parsed) => {
+        const desktop = isTauri()
+        if (parsed.kind === 'run' && desktop) setView('email')
+        return appEmailLines(parsed, desktop)
+      },
       assistantReady: () => assistantRef.current !== null,
       parseUndo: parseUndoActionCommand,
       listUndoLog: async () => formatUndoLogListing(await assistantRef.current!.listUndoLogEntries()),
-      stageUndo: (id) => assistantRef.current!.stageUndoAction(id),
+      stageUndo: (id) => assistantRef.current!.stageUndoAction(id, sessionIdRef.current),
       showApproval: (staged) => setEntries((prev) => [...prev, { id: newId(), kind: 'approval', pendingMessage: '', reason: staged.reason, pendingActionId: staged.pendingActionId, pendingActionKind: 'revert' }]),
     })
   }
 
-  function submitMessage(): void {
-    const resetComposer = (): void => {
-      setInput('')
-      // The composer's height was grown by handleComposerInput as the user typed several lines: reset it here rather than wait for the empty value to reflow.
-      if (composerRef.current) composerRef.current.style.height = 'auto'
+  /** The latest exchange, when it can be replaced: your message followed by nothing but the replies to it. */
+  function latestExchange(): { at: number; message: string } | undefined {
+    let at = entries.length - 1
+    while (at >= 0 && (entries[at]!.kind === 'assistant' || entries[at]!.kind === 'explain')) at -= 1
+    const user = entries[at]
+    return user?.kind === 'user' && at < entries.length - 1 ? { at, message: user.content } : undefined
+  }
+
+  const seenReplies = useRef(new Map<string, ChatEntry>())
+
+  /** Takes the latest exchange back (the conversation only, never a file or command already carried out) and sends `message` in its place. */
+  async function replaceLatestExchange(message: string): Promise<void> {
+    const assistant = assistantRef.current
+    const latest = latestExchange()
+    if (!assistant || !latest || busy) return
+    // The replaced exchange's reminders go with it: the new message or reply sets its own.
+    // The reply that goes keeps its record of the run, for when its version is shown again.
+    for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
+    const replaced = await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: true })
+    if (replaced.inProgress) {
+      setUndoNotice(RUNNING_NOTICE)
+      setTimeout(() => setUndoNotice(null), 10_000)
     }
+    if (!replaced.undone) return
+    // Asking again for the same message sets the same reminder again, so only a changed message is worth a word.
+    if (message !== latest.message && replaced.removedReminders?.length) {
+      const names = replaced.removedReminders.map((t) => `“${t}”`).join(', ')
+      setUndoNotice(`Removed the reminder your earlier message set: ${names}.`)
+      setTimeout(() => setUndoNotice(null), 10_000)
+    }
+    void reminderBar.refresh()
+    setEntries((prev) => [...prev.slice(0, latest.at), { id: newId(), kind: 'user', content: message }])
+    void runTurn(message, false)
+  }
+
+  /** Shows another version of the latest exchange and goes on from it. */
+  async function showVersion(index: number): Promise<void> {
+    const assistant = assistantRef.current
+    const latest = latestExchange()
+    if (!assistant || !latest || busy) return
+    const messages = await assistant.showExchangeVersion(sessionIdRef.current, index)
+    if (!messages) return
+    for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
+    // A version seen in this visit comes back as it was, with its record of the run.
+    const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], storedEntry).map((e) => (e.kind === 'assistant' ? (seenReplies.current.get(e.content) ?? e) : e))
+    setEntries((prev) => [...prev.slice(0, latest.at), ...shown])
+  }
+
+  /** The "Why?" and "Sources" icons of a reply: the same lines as /why and /sources, about that reply. */
+  function explainReply(command: '/why' | '/sources', entryIndex: number): void {
+    const input = explainInputFromEntries(entries.slice(0, entryIndex + 1), { planStatus: activePlanStatus })
+    setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command, lines: explainCommand(command, input) ?? [] }])
+  }
+
+  // Read again whenever the messages change; a screen with no assistant yet has none.
+  const [version, setVersion] = useState<{ index: number; count: number } | undefined>(undefined)
+  useEffect(() => {
+    let gone = false
+    setVersion(undefined)
+    if (busy) return
+    void assistantRef.current?.getExchangeVersion?.(sessionIdRef.current)?.then((v) => { if (!gone) setVersion(v) }, () => undefined)
+    return () => { gone = true }
+  }, [entries, busy])
+
+  async function addFiles(picked: readonly File[]): Promise<void> {
+    if (picked.length === 0) return
+    setReading(true)
+    try {
+      const session = sessionIdRef.current
+      const intake = {
+        accepted: modelAcceptsImages(config.llmBackend, config.model),
+        already: pictures.length,
+        keep: async (file: File): Promise<string> => {
+          if (!pictureStore) throw new Error('Aielia is still starting')
+          return pictureStore.add(session, await readPicture(file))
+        },
+      }
+      const { added, pictures: taken, problems } = await attachFiles(picked, files, intake)
+      setFiles((prev) => [...prev, ...added])
+      setPictures((prev) => [...prev, ...taken])
+      setFileNotes(problems)
+    } finally {
+      setReading(false)
+    }
+  }
+
+  function takeFiles(): void {
+    setFiles([])
+    setPictures([])
+    setFileNotes([])
+  }
+
+  /** Puts a message that was not sent back in the composer, files and all, unless something else is already there. */
+  function putBack(message: string): void {
+    const parsed = parseAttachedMessage(message)
+    setInput((current) => current || parsed.text)
+    setFiles((current) => (current.length > 0 ? current : parsed.files))
+    setPictures((current) => (current.length > 0 ? current : parsed.pictures ?? []))
+  }
+
+  function cancelEdit(): void {
+    setEditing(false)
+    takeFiles()
+    setInput('')
+  }
+
+  function submitMessage(): void {
+    if (editing) {
+      const message = composeAttachedMessage(input, files, pictures)
+      if (!message || busy) return
+      cancelEdit()
+      void replaceLatestExchange(message)
+      return
+    }
+    const resetComposer = (): void => setInput('')
     submitChatMessage(
       {
         // A slash line the screen does not run is answered with a note, never sent to the model.
@@ -794,8 +1330,9 @@ function ChatApp(): React.JSX.Element {
         keyMissing: () => keyMissing,
         busy: () => busy,
         steeringEnabled: () => goalGraphModeEnabled,
-        needSetup: () => setNeedsSetup(true),
+        needSetup: askSetup,
         queue: (message) => {
+          takeFiles()
           // Composer/Send only stay enabled while busy when goalGraphModeEnabled (see the JSX below).
           steeringChannelRef.current.enqueue(message)
           resetComposer()
@@ -803,13 +1340,15 @@ function ChatApp(): React.JSX.Element {
           setQueuedUserMessages(queuedUserMessagesRef.current)
         },
         send: (message) => {
+          takeFiles()
           setShowDemo(false)
           resetComposer()
           setEntries((prev) => [...prev, { id: newId(), kind: 'user', content: message }])
           void runTurn(message, false)
         },
       },
-      input,
+      // A command is for the app itself, so it goes as typed and the files stay for the next message.
+      input.trim().startsWith('/') ? input : composeAttachedMessage(input, files, pictures),
     )
   }
 
@@ -820,17 +1359,16 @@ function ChatApp(): React.JSX.Element {
 
   /** Enter submits (matching the old single-line <input>'s behavior); Shift+Enter inserts a real newline, which a plain <input> can never hold — see the <textarea> below. */
   function handleComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
+    if (commands.onKeyDown(e)) return
+    if (e.key === 'Escape' && editing) { e.preventDefault(); cancelEdit(); return }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       submitMessage()
     }
   }
 
-  /** Auto-grows the composer with content (capped by CSS max-height, which then scrolls) instead of hiding wrapped/newline text in a fixed-height box. */
   function handleComposerInput(e: React.ChangeEvent<HTMLTextAreaElement>): void {
     setInput(e.target.value)
-    e.target.style.height = 'auto'
-    e.target.style.height = `${e.target.scrollHeight}px`
   }
 
   function handleApprove(entryId: string, pendingMessage: string, pendingActionId?: string): void {
@@ -861,7 +1399,22 @@ function ChatApp(): React.JSX.Element {
     )
   }
 
+  /** Retries already pressed: a second click in the same instant must not send it twice. */
+  const retried = useRef(new Set<string>())
+
+  /** The Retry of a failed turn, once: it goes when pressed, and a new failure brings its own. */
+  function handleRetryEntry(entry: Extract<ChatEntry, { kind: 'error' }>): void {
+    if (retried.current.has(entry.id)) return
+    retried.current.add(entry.id)
+    const same = (e: ChatEntry): boolean => e.id === entry.id || (e.kind === 'error' && entry.retryPendingActionId !== undefined && e.retryPendingActionId === entry.retryPendingActionId)
+    setEntries((prev) => prev.map((e) => (e.kind === 'error' && same(e) ? { ...e, retryable: false } : e)))
+    handleRetry(entry.retryMessage, entry.retryApproved, entry.retryPendingActionId)
+  }
+
   function handleRetry(message: string, approved: boolean, pendingActionId?: string): void {
+    const parsed = parseAttachedMessage(message)
+    setInput((current) => (current === parsed.text ? '' : current))
+    if (input === parsed.text) takeFiles()
     void runTurn(message, approved, pendingActionId)
   }
 
@@ -895,22 +1448,17 @@ function ChatApp(): React.JSX.Element {
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'decline')
   }
 
+  // Before the screens below, which return early: a hook runs on every render.
+  const commands = useCommandList(input, (name) => { setInput(`${name} `); composerRef.current?.focus() })
+
   if (needsSetup) {
     return (
       <SetupWizard
         isDesktop={isTauri()}
-        onComplete={handleSaveSettings}
-        onSkip={() => setNeedsSetup(false)}
+        onComplete={(patch) => handleSaveSettings(config.llmBackend === 'local' && patch.llmBackend !== 'local' ? { model: undefined, ...patch } : patch)}
+        onSkip={() => { putOffSetup(); setNeedsSetup(false) }}
       />
     )
-  }
-
-  if (view === 'search') {
-    return <SearchPanel search={handleSearchTranscript} onCancel={() => setView('chat')} />
-  }
-
-  if (view === 'goals') {
-    return <GoalsPanel state={goalGraphState} onCancel={() => setView('chat')} />
   }
 
   if (view === 'write') {
@@ -918,7 +1466,7 @@ function ChatApp(): React.JSX.Element {
   }
 
   if (view === 'email') {
-    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
+    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => void handleSaveSettings({ model: m })} /></Suspense>
   }
 
   if (view === 'plan' || view === 'routines') {
@@ -926,81 +1474,134 @@ function ChatApp(): React.JSX.Element {
     if (Screen) return <Suspense fallback={<p>Opening…</p>}><Screen config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
   }
 
-  if (view === 'memory') {
-    return <MemoryPanel data={memoryPanelData} message={memoryPanelMessage} busy={memoryPanelBusy} onClose={() => setView('chat')} {...memoryPanelHandlers} />
-  }
-
-  if (view === 'settings') {
-    return (
-      <SettingsScreen
-        config={config}
-        overriddenKeys={overriddenKeys}
-        layerPins={layerPins}
-        isDesktop={isTauri()}
-        apiKeyMigrationNotice={apiKeyMigrationNotice}
-        busy={busy}
-        onSave={handleSaveSettings}
-        onCancel={() => setView('chat')}
-        onPickWorkspaceDirectory={isTauri() ? chooseWorkspaceDirectory : undefined}
-        activeWorkspace={activeWorkspace}
-        transcriptLength={transcriptLength}
-        appVersion={appVersion}
-        memorySummary={memorySummary}
-        lastTurnUsage={lastTurnUsage}
-        sessionUsage={sessionUsage}
-        healthChecks={healthChecks}
-        spendCapLine={spendCapLine}
-        onDeleteAll={isTauri() ? undefined : () => void handleDeleteAllData()}
-        onOpenMemory={() => void handleOpenMemory()}
-        onOpenGoals={() => void handleOpenGoals()}
-        onExport={() => void handleExportTranscript()}
-        canExport={entries.length > 0}
-      />
-    )
-  }
-
   // The drop-down after "Aielia": on the desktop it opens the other screen inside the app, on the hosted pages it goes to that screen's page.
   const appSwitch = appSwitchHandler('chat', { desktop: (target) => setView(target) })
 
+  const latest = busy ? undefined : latestExchange()
+  const title = conversations.find((c) => c.id === currentId)?.title
+  const model = config.model ?? defaultModelForBackend(config.llmBackend) ?? ''
+
+  function panel(tab: string): React.ReactNode {
+    if (tab === 'memory') return <MemoryPanel data={memoryPanelData} message={memoryPanelMessage} busy={memoryPanelBusy} onClose={closePanel} {...memoryPanelHandlers} />
+    if (tab === 'goals') return <GoalsPanel state={goalGraphState} onCancel={closePanel} />
+    if (tab === 'settings') {
+      return (
+        <SettingsScreen
+          config={config}
+          overriddenKeys={overriddenKeys}
+          layerPins={layerPins}
+          isDesktop={isTauri()}
+          apiKeyMigrationNotice={apiKeyMigrationNotice}
+          busy={busy}
+          onSave={handleSaveSettings}
+          onCancel={closePanel}
+          onPickWorkspaceDirectory={isTauri() ? chooseWorkspaceDirectory : undefined}
+          activeWorkspace={activeWorkspace}
+          transcriptLength={transcriptLength}
+          appVersion={appVersion}
+          memorySummary={memorySummary}
+          lastTurnUsage={lastTurnUsage}
+          sessionUsage={sessionUsage}
+          healthChecks={healthChecks}
+          spendCapLine={spendCapLine}
+          onDeleteAll={isTauri() ? undefined : () => void handleDeleteAllData()}
+          onOpenMemory={() => void handleOpenMemory()}
+          onOpenGoals={() => void handleOpenGoals()}
+          onExport={() => void handleExportTranscript()}
+          canExport={entries.length > 0}
+        >
+          <ToolServers servers={toolServers} available={config.llmBackend !== 'claude-cli'} busy={busy} fetchImpl={toolServerFetch} onChange={handleToolServers} />
+        </SettingsScreen>
+      )
+    }
+    if (searching) return <SearchPanel search={handleSearchTranscript} onCancel={() => setSearching(false)} onOpen={(id) => { setSearching(false); void handleOpenConversation(id) }} />
+    if (editedProject) {
+      const existing = projects.items.some((p) => p.id === editedProject.id)
+      return (
+        <ProjectEditor
+          project={editedProject}
+          onSave={(next) => { setEditedProject(undefined); setShownProject(next.id); void keepProjects(saveProject(projects, next)) }}
+          onDelete={existing ? () => void handleDeleteProject(editedProject) : undefined}
+          onCancel={() => setEditedProject(undefined)}
+        />
+      )
+    }
+    const listed = shownProject ? conversations.filter((c) => projects.of[c.id] === shownProject) : conversations
+    const filter = (
+      <ProjectPicker
+        projects={projects.items}
+        value={shownProject}
+        onPick={setShownProject}
+        onNew={() => setEditedProject({ id: newId(), name: '', instructions: '', files: [] })}
+        onEdit={() => setEditedProject(projects.items.find((p) => p.id === shownProject))}
+      />
+    )
+    return <ChatList filter={filter} filtered={Boolean(shownProject)} conversations={listed} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
+  }
+
   return (
-    <div className="app">
-      <header className="app__header">
-        <span className="app__header-brand">
-          <span className="app__header-title"><a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a> {appSwitch ? <AppSwitcher current="chat" onSelect={appSwitch} disabled={busy} apps={availableApps('chat')} /> : 'Chat'}</span>
-          <span className="app__header-badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>
-          {config.dangerouslySkipPermissions && (
-            <button
-              type="button"
-              className="app__approvals-off"
-              title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command, and asked once about writing)' : 'writes and commands run without asking'}. Open Settings to change this.`}
-              onClick={() => void handleOpenSettings()}
-            >
-              Approvals off
-            </button>
-          )}
-        </span>
-        <div className="app__header-actions">
-          <button type="button" aria-label="New chat" title="New chat" disabled={busy} onClick={() => void handleClearConversation()}>New chat</button>
-          <button type="button" aria-label="Search" title="Search past messages" onClick={() => setView('search')}>Search</button>
-          <button type="button" aria-label="Undo last exchange" title="Undo last exchange" disabled={busy || entries.length === 0} onClick={() => void handleUndoLastTurn()}>Undo</button>
-          {planGraphModeEnabled && (planGraphSource || activePlanStatus || planState) && (
-            <button type="button" className="app__plan-graph-link" onClick={() => setPlanVizOpenPersisted(!planVizOpen)}>Plan graph</button>
-          )}
-          <button type="button" className="app__settings-button" aria-label="Settings" onClick={() => void handleOpenSettings()}>⚙</button>
-        </div>
+    <AppShell
+      app="chat"
+      appSwitch={appSwitch}
+      busy={busy}
+      store={browserStore}
+      goTo={goTo}
+      onTab={(tab) => {
+        if (tab === 'settings') void loadDiagnostics()
+        else if (tab === 'memory') void handleOpenMemory()
+        else if (tab === 'goals') void handleOpenGoals()
+      }}
+      tabs={[{ id: 'chats', label: 'Chats', icon: ICON_PATHS.lines }, { id: 'memory', label: 'Memory', icon: ICON_PATHS.saved }, { id: 'goals', label: 'Goals', icon: ICON_PATHS.check2 }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
+      mainTab={{ label: 'Chat', icon: ICON_PATHS.comment }}
+      panel={panel}
+      badge={<span className="app__header-badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>}
+      spend={<SpendBadge usd={spend.usd} tokens={spend.tokens} byType={spend.calls ? [{ id: 'chat', usd: spend.usd, calls: spend.calls }] : []} hostName={isTauri() ? 'app' : 'browser'} />}
+      actions={<div className="app__header-actions">
+        {config.dangerouslySkipPermissions && (
+          <button
+            type="button"
+            className="app__approvals-off"
+            title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command, and asked once about writing)' : 'writes and commands run without asking'}. Open Settings to change this.`}
+            onClick={() => void handleOpenSettings()}
+          >
+            Approvals off
+          </button>
+        )}
+        <button type="button" aria-label="New chat" title="New chat" disabled={busy} onClick={handleNewChat}>New chat</button>
+        <button type="button" aria-label="Undo last exchange" title="Undo last exchange" disabled={busy || entries.length === 0} onClick={() => void handleUndoLastTurn()}>Undo</button>
+        {planGraphModeEnabled && (planGraphSource || activePlanStatus || planState) && (
+          <button type="button" className="app__plan-graph-link" onClick={() => setPlanVizOpenPersisted(!planVizOpen)}>Plan graph</button>
+        )}
         <SiteNav />
-      </header>
+      </div>}
+    >
+    <div
+      className="app app--framed"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+      onDrop={(e) => { if (e.dataTransfer.files.length === 0) return; e.preventDefault(); void addFiles(Array.from(e.dataTransfer.files)) }}
+    >
       {planGraphModeEnabled && planVizOpen && (
         <PlanVizPanel
           snapshot={planSnapshot}
           fullscreen={planVizFullscreen}
           onToggleFullscreen={() => setPlanVizFullscreenPersisted(!planVizFullscreen)}
-          onClose={() => setPlanVizOpenPersisted(false)}
+          onClose={() => { setPlanVizOpenPersisted(false); document.querySelector<HTMLElement>('.app__plan-graph-link')?.focus() }}
         />
       )}
-      {keyMissing && <KeyNotice onAddKey={() => setNeedsSetup(true)} />}
+      {keyMissing && <KeyNotice onAddKey={askSetup} />}
+      {reminderBar.bar}
+      {title !== undefined && entries.length > 0 && (
+        <h2 className="app__chat-title"><EditableText draftKey={`chat:name:${currentId}`} label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
+      )}
+      {projects.items.length > 0 && (
+        <select className="app__chat-project" aria-label="Project of this chat" title="Project of this chat" value={projects.of[currentId] ?? ''} disabled={busy} onChange={(e) => void keepProjects(fileChat(projects, currentId, e.target.value || undefined))}>
+          <option value="">No project</option>
+          {projects.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      )}
       <div className="app__messages">
-        {showDemo && entries.length === 0 && (
+        {/* The example is for a first visit: someone with saved chats has had theirs. */}
+        {showDemo && entries.length === 0 && conversations.length === 0 && (
           <div className="app__demo">
             <div className="app__demo-note">{DEMO_NOTE}</div>
             <ChatMessageBubble role="user" content={DEMO_USER_MESSAGE} />
@@ -1017,7 +1618,7 @@ function ChatApp(): React.JSX.Element {
         {entries.map((entry, entryIndex) => {
           switch (entry.kind) {
             case 'user':
-              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} />
+              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); setPictures(sent.pictures ?? []); composerRef.current?.focus() } : undefined} />
             case 'explain':
               return <ExplainBubble key={entry.id} command={entry.command} lines={entry.lines} />
             case 'assistant':
@@ -1028,6 +1629,10 @@ function ChatApp(): React.JSX.Element {
                   content={entry.content}
                   riskLevel={entry.riskLevel}
                   proposerKind={entry.proposerKind}
+                  onRegenerate={latest && entryIndex > latest.at && entries.slice(entryIndex + 1).every((e) => e.kind === 'explain') ? () => void replaceLatestExchange(latest.message) : undefined}
+                  onWhy={() => explainReply('/why', entryIndex)}
+                  onSources={entry.sources?.length ? () => explainReply('/sources', entryIndex) : undefined}
+                  version={latest && entryIndex > latest.at && !entries.slice(entryIndex + 1).some((e) => e.kind === 'assistant') && version ? { ...version, onShow: (i) => void showVersion(i) } : undefined}
                 />
                 {entry.contradictionNotice && <p className="turn-notice" role="note">{entry.contradictionNotice}</p>}
                 {entry.reviewNotice && <p className="turn-notice" role="note">{entry.reviewNotice}</p>}
@@ -1053,7 +1658,8 @@ function ChatApp(): React.JSX.Element {
                   key={entry.id}
                   role="error"
                   content={entry.content}
-                  onRetry={entry.retryable ? () => handleRetry(entry.retryMessage, entry.retryApproved, entry.retryPendingActionId) : undefined}
+                  onRetry={entry.retryable ? () => handleRetryEntry(entry) : undefined}
+                  onConnect={entry.connect ? askSetup : undefined}
                 />
               )
             case 'approval':
@@ -1065,6 +1671,7 @@ function ChatApp(): React.JSX.Element {
                   riskLevel={entry.riskLevel}
                   pendingActionKind={entry.pendingActionKind}
                   resolution={entry.resolution}
+                  fullDetail={entry.pendingActionKind === 'write' && entry.pendingActionId ? () => assistantRef.current?.getStagedWriteInFull?.(entry.pendingActionId!) ?? Promise.resolve(undefined) : undefined}
                   onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
                   onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
                 />
@@ -1073,6 +1680,7 @@ function ChatApp(): React.JSX.Element {
               return (
                 <AskQuestionCard
                   key={entry.id}
+                  draftKey={`chat:ask:${entry.pendingClarificationId}`}
                   questions={entry.questions}
                   resolution={entry.resolution}
                   answer={entry.answer}
@@ -1084,13 +1692,15 @@ function ChatApp(): React.JSX.Element {
                 <EscalationBanner
                   key={entry.id}
                   reason={entry.reason}
-                  onRetry={() => handleRetry(entry.pendingMessage, false)}
+                  onRetry={entry.tried ? undefined : () => { setEntries((prev) => prev.map((e) => (e.id === entry.id && e.kind === 'escalation' ? { ...e, tried: true } : e))); handleRetry(entry.pendingMessage, false) }}
+                  onSettings={entry.reason.includes(RAISE_IN_SETTINGS) ? () => void handleOpenSettings(`input[aria-label="${config.sessionCallLimit === undefined ? 'Session cost limit (USD)' : 'Session call limit'}"]`) : undefined}
                 />
               )
             case 'plan_approval':
               return (
                 <PlanApprovalCard
                   key={entry.id}
+                  draftKey={`chat:plan-approval:${entry.planApprovalId}`}
                   planApproval={entry.planApproval}
                   resolution={entry.resolution}
                   onApprove={() => handlePlanApprove(entry.id, entry.pendingMessage, entry.planApprovalId)}
@@ -1130,7 +1740,7 @@ function ChatApp(): React.JSX.Element {
       </div>
       {/* Phase 3.2: persistent, visible only while a durable plan is actually active — chat-ui
           had zero plan awareness before this (closes a total gap, not an enhancement). */}
-      {activePlanStatus && (
+      {activePlanStatus && planState?.mode !== 'drafting' && planState?.mode !== 'awaiting_approval' && activePlanStatus.tasks.some((t) => t.status !== 'COMPLETE') && (
         <div className="app__plan-strip">
           Following plan: {activePlanStatus.templateName ?? 'custom plan'} — step{' '}
           {activePlanStatus.tasks.filter((t) => t.status === 'COMPLETE').length + 1} of {activePlanStatus.tasks.length}{' '}
@@ -1156,27 +1766,51 @@ function ChatApp(): React.JSX.Element {
         </div>
       )}
       {undoNotice && <div className="app__notice" role="status">{undoNotice}</div>}
+      {editing && (
+        <div className="app__editing" role="status">
+          Editing your last message: sending replaces it and its reply. <button type="button" className="write__link" onClick={() => { cancelEdit(); composerRef.current?.focus() }}>Cancel</button>
+        </div>
+      )}
+      {commands.list}
+      <AttachmentChips files={files} pictures={pictures} onRemove={(i) => { setFiles((prev) => prev.filter((_, at) => at !== i)); keepAtChips(i) }} onRemovePicture={(i) => { setPictures((prev) => prev.filter((_, at) => at !== i)); keepAtChips(files.length + i) }} />
+      {(reading || fileNotes.length > 0) && <div className="app__notice" role="status">{reading ? 'Reading the file…' : fileNotes.join(' ')}</div>}
       <form className="app__composer" onSubmit={handleSubmit}>
+        <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+        <button type="button" className="app__attach" aria-label="Attach files" title={modelAcceptsImages(config.llmBackend, config.model) ? 'Attach files (text, PDF, Word or pictures)' : 'Attach files (text, PDF or Word)'} onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
+        <DictationButton value={input} onText={setInput} disabled={!goalGraphModeEnabled && busy} />
         <textarea
           ref={composerRef}
           value={input}
           onChange={handleComposerInput}
           onKeyDown={handleComposerKeyDown}
-          placeholder={keyMissing ? 'Add your AI key to chat…' : planState?.mode === 'drafting' ? 'Refine the plan…' : 'Message Aielia…'}
+          onPaste={(e) => { const pasted = Array.from(e.clipboardData.files); if (pasted.length > 0) { e.preventDefault(); void addFiles(pasted) } }}
+          placeholder={keyMissing ? 'Add your key…' : planState?.mode === 'drafting' ? 'Refine the plan…' : 'Message Aielia…'}
           rows={1}
           disabled={!goalGraphModeEnabled && busy}
         />
         {busy && stoppable && (
-          <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={() => turnAbortRef.current?.abort()}>Stop</button>
+          <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={(e) => { turnAbortRef.current?.abort(); toComposer.current = e.detail === 0 }}>Stop</button>
         )}
         {(!busy || !stoppable || goalGraphModeEnabled) && (
-          <button type="submit" disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || !input.trim())}>{keyMissing ? 'Add your key' : 'Send'}</button>
+          <button type="submit" aria-label={keyMissing ? undefined : 'Send'} title={keyMissing ? undefined : 'Send'} className={keyMissing ? undefined : 'app__send'} disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0 && pictures.length === 0))}>{keyMissing ? 'Add your key' : <Icon d={ICON_PATHS.write} />}</button>
         )}
       </form>
+      <div className="app__composer-bar">
+        {overriddenKeys.has('model') || busy
+          ? <span className="write__muted" title="The model that answers">{model || CLI_DEFAULT_LABEL}</span>
+          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} clearable={config.llmBackend !== 'local'} onChange={(m) => void handleSaveSettings({ model: m || undefined })} />}
+        <span className="app__mode-group">
+        <select className="app__mode" aria-label="When I ask for a change" title={chatMode === 'answer' ? CHAT_MODES.hints.answer : CHAT_MODES.hints.auto} value={chatMode} onChange={(e) => { const next = chatModeOf(e.target.value) === 'answer' ? 'answer' : 'auto'; setChatMode(next); keepChatMode(next) }}>
+          {CHAT_MODES.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <Hint text={CHAT_MODES.hints[chatMode]!} />
+        </span>
+      </div>
       <div className="app__composer-disclaimer">
         {AI_DISCLOSURE}{' '}
         <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms</a> · <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy</a>
       </div>
     </div>
+    </AppShell>
   )
 }

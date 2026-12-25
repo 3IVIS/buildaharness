@@ -136,7 +136,7 @@ describe('OpenAICompatibleLLMClient', () => {
       }
 
       expect(caught).toBeInstanceOf(FlowExecutionError)
-      expect((caught as FlowExecutionError).message).toBe('Invalid API key')
+      expect((caught as FlowExecutionError).message).toContain('Invalid API key')
       expect(((caught as FlowExecutionError).cause as { status: number }).status).toBe(401)
     })
   })

@@ -4,6 +4,7 @@ import type { EmailCache } from './mail-cache'
 import type { SecretStore } from './secret-store'
 import type { ProviderKind } from './model'
 import { reviewWindowKeys } from './mail-review-window'
+import { voiceProfileKey } from './mail-voice'
 
 /**
  * Settings and data controls for Email (U8): what Aielia may do on its own, the spending cap, "delete all data" and "disconnect
@@ -100,6 +101,7 @@ export async function disconnectAccount(deps: MailDataDeps, account: { id: strin
   await deps.cache.clearAccount(account.id)
   await removeKey(deps.settings, mailPrivacyKey(account.id))
   for (const k of reviewWindowKeys(account.id)) await removeKey(deps.settings, k)
+  await removeKey(deps.settings, voiceProfileKey(account.id))
   await deps.clearAccountExtras?.(account.id)
   return { accountId: account.id, removed: ['token', 'cache', 'settings', 'extras'], revoke: revokeInstructions(account.provider) }
 }
@@ -113,6 +115,8 @@ export async function deleteAllMailData(deps: MailDataDeps, accounts: ReadonlyAr
   deps.spend?.reset()
   await removeKey(deps.settings, MAIL_SPEND_KEYS.total)
   await removeKey(deps.settings, MAIL_SPEND_KEYS.byType)
+  // The token and call counts the meter keeps beside the dollar total (its default name for them).
+  await removeKey(deps.settings, `${MAIL_SPEND_KEYS.total}:usage`)
   await deps.clearGlobalExtras?.()
   return results
 }

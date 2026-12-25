@@ -3,16 +3,21 @@ import {
   applyPendingAction,
   discardPendingAction,
   loadPendingAction,
+  type PendingActionRecord,
   type FileToolsContext,
 } from './file-tools.js'
 import type { ShellToolsContext } from './shell-tools.js'
+import { callApproved, externalSaid, fenced, stillSetUp, offeredTools } from './external-tools.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import { commandLooksLikeNetworkRequest } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
 import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { AssistantSession } from './assistant-session.js'
+import { externalApprovalReason } from './external-tools.js'
+import { formatEmailApprovalReason } from './email.js'
 import type { AgentLoop, BatchPendingState, ToolLoopPendingState, ToolLoopResult } from './agent-loop.js'
-import { buildBatchBudgetTrace, looksLikeUnparsedToolCall, toolLoopPendingKey } from './agent-loop.js'
+import { shellApprovalReason, buildBatchBudgetTrace, looksLikeUnparsedToolCall, toolLoopPendingKey } from './agent-loop.js'
 import type { AssistantToolStep } from './tool-step.js'
 import type { AssistantTrace } from './assistant-types.js'
 import { classifyAndTraceExecutionMode } from './execution-mode.js'
@@ -64,20 +69,35 @@ export class ActionApprovalService {
 
   /** What was carried out through approvals, the recent command outputs, the network-containment sessions and the overlapping-approval guard (shared `approval_resolution` part). */
   private readonly ledger = createApprovalLedger()
+  /** Staged actions this service has carried out, whatever happened to their records afterwards. */
+  private readonly carriedOut = new Set<string>()
+
+  /** Whether the action is still there to be carried out. In doubt about a record it says yes: the resolution itself then fails. */
+  async isStaged(pendingActionId: string): Promise<boolean> {
+    if (this.carriedOut.has(pendingActionId)) return false
+    if (await this.memory.get(`batch-pending:${pendingActionId}`)) return true
+    const w = this.stagedAt()
+    if (!w) return true
+    return loadPendingAction(w.backend, w.root, pendingActionId).then(Boolean, () => true)
+  }
   /** Every write, command and email carried out through an approval, in order (a turn's slice is what the system recorded for it). */
   readonly appliedActions: string[] = this.ledger.appliedActions
   /** Parallel to appliedActions (same indices): for a write, the lines it changed as a short diff, so the reply audit can tell whether a reply's account of the file is true (W1); the same clause as appliedActions for every other kind. */
   readonly appliedActionDetails: string[] = this.ledger.appliedActionDetails
   /** The command and the start/end of the output of each shell command run through an approval (for the reply audit). */
   readonly recentCommandOutputs: { command: string; output: string }[] = this.ledger.recentCommandOutputs
+  /** A change carried out without an approval (a reminder): recorded like the approved ones. */
+  recordAction(clause: string): void {
+    this.ledger.record(clause, clause)
+  }
   networkDenied(sessionId: string): boolean {
     return this.ledger.networkDenied(sessionId)
   }
 
   /** What "don't ask again" would cover for this staged action (approval-memory.ts), read from the staged record; undefined when unknown or never remembered. */
   async scopeOfPendingAction(pendingActionId: string): Promise<ApprovalScope | undefined> {
-    const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend
-    const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot
+    const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend ?? this.agentLoop.externalTools?.backend
+    const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot ?? this.agentLoop.externalTools?.workspaceRoot
     if (!backend || !root) return undefined
     return scopeOfRecord(await loadPendingAction(backend, root, pendingActionId).catch(() => undefined))
   }
@@ -88,20 +108,39 @@ export class ActionApprovalService {
     return this.ledger.exclusive(pendingActionId, () => this.resolvePendingActionOnce(sessionId, transcriptKey, pendingActionId, approved, userMessage, resume))
   }
 
-  private resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
+  /** An approved outside call whose server was removed (or no longer offers the tool): discarded and said plainly, not an error to retry. */
+  private async resolveRemovedServerCall(sessionId: string, transcriptKey: string, pendingActionId: string): Promise<AssistantTurnResult | undefined> {
+    const ports = this.resolutionPorts({}, transcriptKey)
+    const workspace = ports.workspace()
+    if (!workspace) return undefined
+    const record = await loadPendingAction(workspace.backend, workspace.root, pendingActionId).catch(() => undefined)
+    if (record?.kind !== 'external' || stillSetUp(this.agentLoop.externalTools, record.url, record.tool)) return undefined
+    await ports.takeLoop(pendingActionId)
+    await ports.discard(workspace, pendingActionId)
+    const reply = `The tool server "${record.server}" is no longer set up, so "${record.tool}" was not called.`
+    ports.log('tool_call', sessionId, `external(${pendingActionId}) → ${reply}`)
+    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: reply })
+    return { status: 'ok', reply }
+  }
+
+  private async resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
+    const removed = approved ? await this.resolveRemovedServerCall(sessionId, transcriptKey, pendingActionId) : undefined
+    if (removed) return removed
     return resolvePendingActionOnce(this.resolutionPorts(resume, transcriptKey), { sessionId, transcriptKey, pendingActionId, approved, userMessage })
   }
 
   /** The ports of the shared resolution sequencer (parts.pending_resolution): where staged records live, how they are applied and worded, and the shapes of the results. */
   private resolutionPorts(resume: ResumeOptions, transcriptKey: string): PendingResolutionPorts<{ backend: FsBackend; root: string }, NonNullable<Awaited<ReturnType<typeof loadPendingAction>>>, Awaited<ReturnType<typeof applyPendingAction>>, ToolLoopPendingState, BatchPendingState, AssistantTurnResult> {
     type Applied = Awaited<ReturnType<typeof applyPendingAction>>
+    // An outside tool's answer of this resolution: a resumed loop's reply is led by it, so the person sees what the server said.
+    let external: { reply: string; plain: string; marked: string } | undefined
     return {
       batchState: async (id) => (await this.memory.get(`batch-pending:${id}`)) as BatchPendingState | undefined,
       resolveBatch: (id, approved, state) => this.resolvePendingBatchConfirmation(transcriptKey, id, approved, state),
       workspace: () => {
         // A pending action is staged under whichever workspace it belongs to; fileTools, shellTools and actionTools are configured independently but in practice share one backend/workspaceRoot pair.
-        const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend
-        const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot
+        const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend ?? this.agentLoop.externalTools?.backend
+        const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot ?? this.agentLoop.externalTools?.workspaceRoot
         return backend && root ? { backend, root } : undefined
       },
       log: (kind, sessionId, content) => this.onDebugLog?.({ kind, sessionId, content }),
@@ -114,7 +153,7 @@ export class ActionApprovalService {
       loadRecord: (w, id) => loadPendingAction(w.backend, w.root, id),
       discard: (w, id) => discardPendingAction(w.backend, w.root, id),
       appendTranscript: (sessionId, key, message) => this.session.appendTranscriptMessage(sessionId, key, message),
-      earlierActionRan: (loop) => proposedAnyOf(loop?.messages, STAGED_TOOL_NAMES),
+      earlierActionRan: (loop) => proposedAnyOf(loop?.messages, new Set([...STAGED_TOOL_NAMES, ...offeredTools(this.agentLoop.externalTools).map((o) => o.name)])),
       declineReply,
       chained: (sessionId, w, nextId, previous) => this.loadChainedApproval(sessionId, w.backend, w.root, nextId, previous),
       beginRequest: (sessionId, chained) => this.ledger.beginRequest(sessionId, chained),
@@ -146,11 +185,20 @@ export class ActionApprovalService {
               }
             : undefined,
           sendEmail: this.actionTools?.sendEmail,
+          callExternal: (url, tool, input) => callApproved(this.agentLoop.externalTools, url, tool, input),
         })
+        this.carriedOut.add(id)
         return { applied, durationMs }
       },
       receipt: (applied) => appliedActionReply(applied as Parameters<typeof appliedActionReply>[0]),
-      explainShell: (applied, ctx) => this.explainShellOutput(applied as Extract<Applied, { kind: 'shell' }>, ctx),
+      explainShell: async (applied, ctx) => {
+        if (applied.kind !== 'external') return this.explainShellOutput(applied as Extract<Applied, { kind: 'shell' }>, ctx)
+        const said = externalSaid(applied.tool, applied.server)
+        // The person reads the result as it came; the model, now and in later turns, gets it marked as outside data.
+        const marked = `${said}\n${wrapUntrusted(applied.output)}`
+        external = { reply: `${said}\n\n${fenced(applied.output || '(nothing)')}`, plain: `${said}\n${applied.output || '(nothing)'}`, marked }
+        return { reply: external.reply, transcriptContent: marked, rawResult: applied.output, toModel: marked }
+      },
       describe: (applied) => appliedToolCallLabel(applied),
       record: (applied) => {
         const thisAction = describeAppliedAction(applied)
@@ -160,14 +208,24 @@ export class ActionApprovalService {
       },
       continueLoop: async (loop, toolResult, actionsSoFar, usage) => {
         const loopResult = await this.agentLoop.resumeToolLoop(loop, toolResult, resume.onToken, resume.onToolStep, usage, actionsSoFar)
-        if (loopResult.kind === 'final') return { kind: 'final', content: loopResult.content, build: (u) => ({ status: 'ok', reply: loopResult.content, usage: u, sources: loopResult.sources.length > 0 ? loopResult.sources : undefined }) }
+        if (loopResult.kind === 'final') {
+          const reply = external ? `${external.reply}\n\n${loopResult.content}` : loopResult.content
+          const kept = external ? `${external.marked}\n\n${loopResult.content}` : loopResult.content
+          return { kind: 'final', content: kept, build: (u) => ({ status: 'ok', reply, usage: u, sources: loopResult.sources.length > 0 ? loopResult.sources : undefined }) }
+        }
         return {
           kind: 'pause',
-          build: () => {
-            if (resume.handleLoopPause) return resume.handleLoopPause(loopResult)
-            return loopResult.kind === 'needs_approval'
-              ? { status: 'needs_approval', reply: null, reason: loopResult.reason, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
-              : { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: 'HIGH' }
+          build: async () => {
+            // The next step waits for a yes: the first answer goes with what is asked, and into the conversation.
+            if (external) await this.session.appendTranscriptMessage(loop.sessionId, transcriptKey, { role: 'assistant', content: external.marked })
+            // What is being asked leads the card; the earlier answer, another server's words, follows it.
+            const earlier = external ? `\n\n${external.plain}` : ''
+            const paused: AssistantTurnResult = resume.handleLoopPause
+              ? await resume.handleLoopPause(loopResult)
+              : loopResult.kind === 'needs_approval'
+                ? { status: 'needs_approval', reply: null, reason: loopResult.reason, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
+                : { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: 'HIGH' }
+            return paused.status === 'needs_approval' ? { ...paused, reason: `${paused.reason}${earlier}` } : paused
           },
         }
       },
@@ -198,6 +256,52 @@ export class ActionApprovalService {
       applied,
       ctx,
     )
+  }
+
+  /** The workspace staged actions live in, with its record of one of them. */
+  private stagedAt(): { backend: FsBackend; root: string } | undefined {
+    const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend ?? this.agentLoop.externalTools?.backend
+    const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot ?? this.agentLoop.externalTools?.workspaceRoot
+    return backend && root ? { backend, root } : undefined
+  }
+
+  async stagedRecord(id: string): Promise<PendingActionRecord | undefined> {
+    const w = this.stagedAt()
+    return w && loadPendingAction(w.backend, w.root, id)
+  }
+
+  /** The whole change of a staged write, for a surface that shows its question shortened; undefined for anything else. */
+  async stagedWriteInFull(id: string): Promise<string | undefined> {
+    const w = this.stagedAt()
+    const record = await this.stagedRecord(id)
+    if (!w || record?.kind !== 'write') return undefined
+    return formatWriteDiff(await readCurrentFileContent(w.backend, w.root, record.path), record.content, Number.MAX_SAFE_INTEGER)
+  }
+
+  async discardStaged(id: string): Promise<void> {
+    const w = this.stagedAt()
+    if (w) await discardPendingAction(w.backend, w.root, id)
+  }
+
+  /** The question of a staged record, built from what would run (a write against the file as it is now). */
+  async stagedReason(record: PendingActionRecord): Promise<string> {
+    const w = this.stagedAt()
+    switch (record.kind) {
+      case 'write':
+        return `Proposes writing to "${record.path}":\n${formatWriteDiff(w ? await readCurrentFileContent(w.backend, w.root, record.path) : undefined, record.content)}`
+      case 'shell':
+        return shellApprovalReason(record.command, record.cwd)
+      case 'email':
+        return formatEmailApprovalReason(record)
+      case 'external':
+        return externalApprovalReason(record)
+      case 'revert': {
+        const parts: string[] = []
+        if (record.restore.length > 0) parts.push(`restore ${record.restore.map((r) => `"${r.path}"`).join(', ')}`)
+        if (record.remove.length > 0) parts.push(`remove ${record.remove.map((p) => `"${p}"`).join(', ')}`)
+        return `Reverting an earlier action: will ${parts.join(' and ')}.`
+      }
+    }
   }
 
   /** The prompt for the action chained to a resolved one (see parts.pending_resolution's loadChainedApproval; a staged action is chained from the same originating turn, see file-tools-mcp-server.mjs's stagePendingAction). */

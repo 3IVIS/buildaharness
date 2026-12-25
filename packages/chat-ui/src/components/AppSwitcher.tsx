@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ALL_APPS, APP_LABEL, BASE_APPS, availableApps, type AppId } from '../app-switch'
+import { moveInMenu } from '../shared-ui/menu'
 import './app-switcher.css'
 
 /**
@@ -34,12 +35,7 @@ export function AppSwitcher({ current, onSelect, disabled = false, apps }: { cur
 
   function onMenuKey(e: React.KeyboardEvent): void {
     if (e.key === 'Escape') { e.preventDefault(); close(true); return }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    e.preventDefault()
-    const items = Array.from(root.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
-    const at = items.indexOf(document.activeElement as HTMLElement)
-    const next = e.key === 'ArrowDown' ? (at + 1) % items.length : (at - 1 + items.length) % items.length
-    items[next]?.focus()
+    moveInMenu(e, root.current, button.current)
   }
 
   return (

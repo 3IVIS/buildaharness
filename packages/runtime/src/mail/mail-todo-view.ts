@@ -40,3 +40,37 @@ export function dropCorrection(
   if (!item.threadId || item.group === target || !TODO_GROUPS.includes(target)) return [...corrections]
   return recordCorrection(corrections, { threadId: item.threadId, kind: 'move', group: target, at })
 }
+
+const SIGNAL_WORDS: ReadonlyArray<[RegExp, string]> = [
+  [/^triage says high priority$/, 'important'],
+  [/^triage says (normal|low) priority$/, ''],
+  [/^triage says urgent$/, 'urgent'],
+  [/^triage says soon$/, 'wanted soon'],
+  [/^triage says not soon$/, ''],
+  [/^direct message from a known person, never missed$/, 'a direct message from someone you know'],
+]
+
+/**
+ * The reason of an item as a person would say it, for the screens. The stored reason ("Do now: triage says high priority; ... . <triage sentence>")
+ * is left as recorded: this only words it. The group is the heading it sits under, so it is not repeated.
+ */
+export function plainTodoReason(reason: string): string {
+  const m = /^(Do now|Schedule|Quick answers|Can wait): (.*?)(?:\.(?:\s+(.*))?)?$/s.exec(reason)
+  if (!m) return reason
+  const signals = m[2]!.split('; ').map((s) => SIGNAL_WORDS.find(([p]) => p.test(s))?.[1] ?? s).filter(Boolean)
+  // "Important" and "urgent" say nothing twice; a label the sample writes for its own bookkeeping is not shown.
+  const said = (m[3] ?? '').startsWith('Sample mailbox:') ? '' : (m[3] ?? '').trim()
+  const facts = signals.join(', ')
+  if (!said) return facts ? `${facts[0]!.toUpperCase()}${facts.slice(1)}.` : ''
+  // One sentence: the facts go inside the model's sentence, not after it.
+  const sentence = said.replace(/[.!?]+$/, '')
+  return facts ? `${sentence} (${facts}).` : `${sentence}.`
+}
+
+/** Corrections as kept between sessions; anything unreadable or of the wrong shape is dropped. */
+export function readTodoCorrections(raw: string | null | undefined): TodoCorrection[] {
+  try {
+    const list: unknown = JSON.parse(raw ?? '[]')
+    return Array.isArray(list) ? list.filter((c): c is TodoCorrection => !!c && typeof c.threadId === 'string' && ['move', 'not_urgent', 'not_important', 'no_reply_needed'].includes(c.kind) && (c.kind !== 'move' || TODO_GROUPS.includes(c.group))) : []
+  } catch { return [] }
+}

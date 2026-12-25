@@ -1,9 +1,25 @@
+import { keyLock, KEY_RECORDS } from './shared-ui/key-lock'
+import { PLAN_SEEDED_KEY, ROUTINES_SEEDED_KEY, SEEDED_KEY } from './shared-settings'
+
 /** Names of the browser databases the chat keeps (memory, checkpoints, experience). Write's articles live in a different database and are not touched. */
 export const CHAT_DATABASES = [
   'buildaharness-memory-personal-assistant',
   'buildaharness-memory-personal-assistant-checkpoints',
   'buildaharness-experience-personal-assistant',
+  'buildaharness-memory-personal-assistant-reminders',
+  'buildaharness-memory-personal-assistant-images',
+  'buildaharness-memory-personal-assistant-projects',
+  'buildaharness-memory-personal-assistant-external',
 ]
+
+/** Every record a screen keeps a key or token in (`KEY_RECORDS`, which key-records.test.ts holds against the source), the lock over them, and the marks that a page was already given a copy of the chat's. */
+export function deleteStoredKeys(storage: Pick<Storage, 'removeItem'> = localStorage): void {
+  // The lock first: it forgets the secrets kept behind a passphrase, which removing the records would leave.
+  try { keyLock.forget() } catch { /* nothing was stored */ }
+  for (const key of [...KEY_RECORDS, SEEDED_KEY, PLAN_SEEDED_KEY, ROUTINES_SEEDED_KEY]) {
+    try { storage.removeItem(key) } catch { /* nothing was stored */ }
+  }
+}
 
 function deleteDatabase(factory: IDBFactory, name: string, timeoutMs: number): Promise<void> {
   return new Promise((resolve) => {

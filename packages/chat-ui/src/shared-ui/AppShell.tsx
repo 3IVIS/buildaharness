@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { useEscapeCloses } from './useEscapeCloses'
 import { clampSide, DEFAULT_LAYOUT_METRICS, pickSideTab, sideRoom, sideTabOn, type KeyValuePort } from '@buildaharness/runtime'
 import { AppSwitcher } from '../components/AppSwitcher'
 import { APP_LABEL, availableApps, type AppId } from '../app-switch'
+import { BackScope, useBackCloses } from './back-layers'
 import { ChatPane, type ChatPaneProps } from './ChatPane'
 import { DialogProvider } from './dialogs'
 import { RailNav, type RailTab } from './RailNav'
+import { applyStoredTheme } from './theme'
 import { Splitter } from './Splitter'
 import { currentLayout, useLayout } from './useLayout'
 import '../write/write.css'
@@ -22,10 +25,14 @@ export interface AppShellProps {
   appSwitch?: (target: AppId) => void
   /** The header's own controls, on the right. */
   actions?: React.ReactNode
-  /** A standing note above the header, such as "this is a sample". */
+  /** A standing note under the header, such as "this is a sample". */
   notice?: React.ReactNode
-  /** The line under the header: what the screen is doing, spend badge. */
+  /** The line under the header, only when there is something to say. */
   status?: React.ReactNode
+  /** The spend badge, at the right end of the header. The chat column's own (`chat.spend`) is shown there too. */
+  spend?: React.ReactNode
+  /** A short mark beside the name, such as "Alpha". */
+  badge?: React.ReactNode
   /** The side panel's tabs. The main and chat tabs of the phone layout are added by the shell. */
   tabs: readonly RailTab[]
   panel: (tabId: string) => React.ReactNode
@@ -35,11 +42,20 @@ export interface AppShellProps {
   chatLabel?: string
   /** The side tabs that keep a button in the phone's bar; the others are then listed under "More". Left out, all have a button. */
   phoneBar?: readonly string[]
-  /** A tab to go to, such as from a list to the thing it points at; a new object asks again. */
-  goTo?: { tab: string }
+  /** A side tab's panel was just opened from the rail, so the host can load what it shows. */
+  onTab?: (tabId: string) => void
+  /** A job is running: the app switcher waits. For a host without the chat column, which otherwise says so. */
+  busy?: boolean
+  /**
+   * A tab to go to, such as from a list to the thing it points at; a new object asks again. `focus` selects what then takes the keyboard;
+   * `back` says a panel was closed from inside it (Cancel, Back), so the rail button that opened it takes it.
+   */
+  goTo?: { tab: string; focus?: string; back?: boolean; /** Shown so from the start, by nobody's asking: Back does not close it. */ rest?: boolean }
   children: React.ReactNode
   /** The chat column; what the shell owns (shown, onClose) is left out. A screen with no chat leaves it all out. */
-  chat?: Omit<ChatPaneProps, 'shown' | 'onClose' | 'className'>
+  chat?: Omit<ChatPaneProps, 'shown' | 'onClose'>
+  /** A class of the host's own on the frame. */
+  className?: string
   /** Where dragged column widths are remembered; left out, they last for the visit. */
   store?: KeyValuePort
 }
@@ -60,6 +76,8 @@ function readSize(store: KeyValuePort | undefined, key: string): number | undefi
  * classes, so the narrow layouts are those of write.css: on a phone the rail is a bottom bar, one pane shows at a time and the chat is a sheet.
  */
 export function AppShell(p: AppShellProps): React.JSX.Element {
+  // A screen opened on its own has no Settings of Chat's to read the theme from.
+  useEffect(() => { if (!document.documentElement.dataset.theme) applyStoredTheme() }, [])
   const [tab, setTab] = useState('main')
   const [panelOpen, setPanelOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
@@ -81,12 +99,26 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   }
 
   const phone = useLayout() === 'phone'
+  const spend = p.spend ?? p.chat?.spend
   const goTo = p.goTo
+  const [resting, setResting] = useState(false)
+  const toFocus = useRef<AppShellProps['goTo']>()
   useEffect(() => {
     if (!goTo) return
+    toFocus.current = goTo.back && !FIXED_TABS.includes(tab) ? { tab: goTo.tab, focus: `.write__rail [data-tab="${tab}"]` } : goTo
     setTab(goTo.tab)
     setPanelOpen(true)
-  }, [goTo])
+    setResting(!!goTo.rest)
+  }, [goTo]) // eslint-disable-line react-hooks/exhaustive-deps -- only a new request moves; the tab is read as it then is
+  // Only once the tab is shown: before that the field is not on the page.
+  useEffect(() => {
+    const wanted = toFocus.current
+    if (!wanted?.focus || tab !== wanted.tab || !panelOpen) return
+    const field = main.current?.querySelector<HTMLElement>(wanted.focus)
+    if (!field) return
+    toFocus.current = undefined
+    field.focus()
+  })
 
   const bar = phone ? p.phoneBar : undefined
   const more = bar ? p.tabs.filter((t) => !bar.includes(t.id)) : []
@@ -100,23 +132,51 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   const tabOf = (id: string): string => (id === 'text' ? 'main' : id)
   const on = (id: string): boolean => sideTabOn({ tab: current, open: panelOpen }, id, FIXED_TABS)
   const isOn = (id: string): boolean => on(tabOf(id)) || (id === MORE_TAB.id && more.some((t) => on(t.id)))
+  const closePanel = (): void => {
+    const inside = main.current?.querySelector('.write__panel')?.contains(document.activeElement)
+    setPanelOpen(false)
+    if (inside) main.current?.querySelector<HTMLElement>('.write__rail [aria-pressed="true"]')?.focus()
+  }
+  // Back: on a phone whatever took the main pane's place, on a wider screen the side panel.
+  const overMain = phone ? current !== 'main' : open
+  useBackCloses(overMain && !resting, () => (phone ? setTab('main') : closePanel()))
+  // A side panel closes on Escape (the one rule, shared with Write), and one lying over the page also on a press beside it.
+  useEscapeCloses(open, main, () => setPanelOpen(false))
+  useEffect(() => {
+    if (!open || !wide()) return
+    const close = closePanel
+    const away = (e: Event): void => {
+      const panel = main.current?.querySelector('.write__panel')
+      if (!panel || getComputedStyle(panel).position !== 'absolute' && getComputedStyle(panel).position !== 'fixed') return
+      // The rail opens and closes it itself; a dialog or a menu drawn on the page belongs to what is in the panel.
+      const at = e.target as Element
+      if (panel.contains(at) || !main.current?.contains(at) || at.closest('nav, [role="separator"]')) return
+      close()
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [open])
   function pick(id: string): void {
     const next = pickSideTab({ tab: current, open: panelOpen }, tabOf(id), { wide: wide(), fixed: FIXED_TABS })
+    setResting(false)
     setTab(next.tab)
     setPanelOpen(next.open)
+    if (next.open && !FIXED_TABS.includes(next.tab)) p.onTab?.(next.tab)
   }
 
   return (
     <DialogProvider>
-      <div className="write write--shell">
-        {p.notice}
+      <div className={`write write--shell${p.className ? ` ${p.className}` : ''}`}>
         <header className="write__bar">
           <h1 className="write__title">
             <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}
-            {p.appSwitch ? <AppSwitcher current={p.app} onSelect={p.appSwitch} apps={availableApps(p.app)} disabled={p.chat?.busy} /> : APP_LABEL[p.app]}
+            {p.appSwitch ? <AppSwitcher current={p.app} onSelect={p.appSwitch} apps={availableApps(p.app)} disabled={p.chat?.busy ?? p.busy} /> : APP_LABEL[p.app]}
           </h1>
+          {p.badge}
           {p.actions && <div className="write__actions">{p.actions}</div>}
+          {spend && <div className="write__headerspend">{spend}</div>}
         </header>
+        {p.notice}
         {p.status && <div className="write__status">{p.status}</div>}
         <main
           ref={main}
@@ -130,6 +190,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
           {open && <Splitter label="Side panel width" axis="x" grow={1} className="write__split--panel" measure={() => width('.write__panel')} limits={limits('.write__pane--chat')} onSize={(px) => resize('panel', px)} onReset={() => resize('panel', undefined)} />}
           {p.chat && <Splitter label="Chat width" axis="x" grow={-1} className="write__split--chat" measure={() => width('.write__pane--chat')} limits={limits(open ? '.write__panel' : undefined)} onSize={(px) => resize('chat', px)} onReset={() => resize('chat', undefined)} />}
           <aside className="write__panel" aria-label="Side panel">
+            <BackScope on={overMain}>
             {paneTabs.map((t) => (
               <section key={t.id} className={`write__pane write__panel-pane ${current === t.id ? 'is-shown' : ''}`} aria-label={t.label}>
                 {current !== t.id ? null : t.id !== MORE_TAB.id || !more.length ? p.panel(t.id) : (
@@ -139,9 +200,10 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
                 )}
               </section>
             ))}
+            </BackScope>
           </aside>
           <section className={`write__pane write__pane--text ${current === 'main' || current === 'chat' ? 'is-shown' : ''}`} aria-label={p.mainTab.label}>{p.children}</section>
-          {p.chat && <ChatPane {...p.chat} shown={current === 'chat'} onClose={() => setTab('main')} />}
+          {p.chat && <ChatPane {...p.chat} spend={undefined} shown={current === 'chat'} onClose={() => setTab('main')} />}
         </main>
       </div>
     </DialogProvider>

@@ -97,3 +97,10 @@ describe('plan import and export', () => {
     expect((await service.load('p1'))!.tasks).toEqual(before.tasks)
   })
 })
+
+describe('a file with nothing in it', () => {
+  it('is refused rather than made into an "Untitled plan"', () => {
+    for (const text of ['', '\n\n  \n']) expect(importWorkplan(text, 'markdown', 'p1')).toEqual({ ok: false, reason: 'there is no plan in this file' })
+    expect(importWorkplan('# Just a title\n', 'markdown', 'p1').ok).toBe(true)
+  })
+})

@@ -154,7 +154,8 @@ function harness(setup: Setup = {}): Harness {
 }
 
 function snap(name: string, h: Harness): void {
-  const body = norm({ turns: h.turns, model: h.rig.calls, trace: h.trace, debug: h.debug, memory: h.memory.writes, files: [...h.backend.files.entries()] })
+  // The record of a request waiting for a yes is left out: it is newer than the snapshots and has its own tests (pending-approval.test.ts).
+  const body = norm({ turns: h.turns, model: h.rig.calls, trace: h.trace, debug: h.debug, memory: h.memory.writes.filter((w) => !String((w as { key?: unknown }).key).startsWith('pending-approval:')), files: [...h.backend.files.entries()] })
   expect(JSON.stringify(body, null, 1)).toMatchSnapshot(name)
 }
 

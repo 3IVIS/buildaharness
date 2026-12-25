@@ -1,8 +1,11 @@
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer, type Server } from 'node:net'
+import chatToolsDesign from './chat-tools.design.json'
 // @ts-expect-error — plain ESM script, no .d.ts; it's import-safe (see its entry-point guard).
 import { formatWebSearchResults, wrapUntrusted, requestToolGate, reportToolResult, requestToolExecution, fetchUrlSafely, assertPublicHttpUrl, resolveInWorkspace, stagePendingAction, createReminder } from './file-tools-mcp-server.mjs'
 
@@ -350,4 +353,29 @@ describe('file-tools-mcp-server createReminder', () => {
     const entry = JSON.parse(await readFile(file, 'utf-8')) as { value: { rawText: string }[] }
     expect(entry.value.map((r) => r.rawText).sort()).toEqual(['a', 'b', 'c', 'd'])
   })
+})
+
+/** The claude-cli tools are told about and behave like the in-process ones; asked over real stdio, as the `claude` binary does. */
+describe('file-tools-mcp-server tool table', () => {
+  it('describes the shell tool in the app\'s own words and takes a reminder due time', async () => {
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+    const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js')
+    const dir = await mkdtemp(join(tmpdir(), 'mcp-table-'))
+    const remindersFile = join(dir, 'reminders', 'reminders.json')
+    const client = new Client({ name: 'test', version: '1' })
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [join(dirname(fileURLToPath(import.meta.url)), 'file-tools-mcp-server.mjs')],
+      env: { WORKSPACE_ROOT: dir, ENABLE_SHELL_TOOLS: '1', REMINDERS_FILE: remindersFile },
+    }))
+    try {
+      const { tools } = await client.listTools()
+      expect(tools.find((t) => t.name === 'run_shell_command')?.description).toBe(chatToolsDesign.tools.run_shell_command.description)
+      await client.callTool({ name: 'create_reminder', arguments: { text: 'call mom', due: '2999-01-02T09:00' } })
+      const saved = JSON.parse(await readFile(remindersFile, 'utf-8'))
+      expect(saved.value[0].dueAt).toBe(new Date('2999-01-02T09:00').toISOString())
+    } finally {
+      await client.close()
+    }
+  }, 20000)
 })

@@ -218,12 +218,12 @@ export const modelParts = [
     description: 'Builds the model client for a chosen backend, and puts hedging and a spending cap around it.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['createModelClient', 'createModelServices', 'NO_KEY_MESSAGE'], types: ['ModelBackend', 'ModelBackendConfig', 'ModelClientPlatform', 'ModelServiceOptions'] },
+    implementation: { import: RUNTIME, exports: ['createModelClient', 'createModelServices', 'NO_KEY_MESSAGE', 'LOCAL_SERVER_DEFAULT_URL'], types: ['ModelBackend', 'ModelBackendConfig', 'ModelClientPlatform', 'ModelServiceOptions'] },
     operations: [
       {
         export: 'createModelClient',
         description: 'The client of one backend.',
-        input: obj({ backend: oneOf('proxy', 'claude-cli', 'anthropic', 'openai', 'openrouter', 'deepseek'), apiKey: str, proxyUrl: str, authToken: str }, ['backend', 'proxyUrl', 'authToken']),
+        input: obj({ backend: oneOf('proxy', 'claude-cli', 'anthropic', 'openai', 'openrouter', 'deepseek', 'local'), apiKey: str, proxyUrl: str, authToken: str, localUrl: str }, ['backend', 'proxyUrl', 'authToken']),
         code: [code('claudeCli', "The host's claude CLI client, or undefined."), optional('fetchImpl', 'Transport of the HTTP clients.'), optional('onClaudeCliUnavailable', 'Told when the proxy is used instead.')],
         returns: 'ILLMClient',
       },
@@ -247,7 +247,7 @@ export const modelParts = [
     role: 'wiring',
     implementation: {
       import: RUNTIME,
-      exports: ['createCapMeter', 'createCappedClient', 'textModelOf', 'withCallType', 'callTypeByOpening', 'UnpricedModelError', 'SpendCapReachedError', 'createSpendMeter', 'withSpendCap', 'estimateInputTokens', 'withEstimatedInput', 'readSpendCap'],
+      exports: ['createCapMeter', 'createCappedClient', 'textModelOf', 'withCallType', 'callTypeByOpening', 'UnpricedModelError', 'SpendCapReachedError', 'createSpendMeter', 'withSpendCap', 'estimateInputTokens', 'withEstimatedInput', 'readSpendCap', 'estimateRun', 'describeEstimate'],
       types: ['CapMeter', 'CallType', 'UnpricedPolicy', 'SpendMeter', 'TextModelOptions'],
     },
     operations: [

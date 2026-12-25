@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
-import { workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
+import { planChain, workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
 import { graphBoxAt, graphLayout, type GraphArrow, type SpendStore } from '@buildaharness/runtime'
+import { Hint } from '../components/Hint'
+import { inBar } from './bar-slot'
 import { LinkFields, refusal, type Edit } from './Details'
 import { localDay } from './Outline'
 import { useClosed } from './useClosed'
@@ -27,24 +29,51 @@ export interface GraphProps {
   onSelect?: (id: string) => void
   /** Only looked at: boxes are chosen and closed, dependencies are not changed. */
   readOnly?: boolean
+  /** Where the Plan screen's toolbar takes the zoom controls. */
+  barSlot?: HTMLElement | null
 }
 
 const nameOf = (t: WorkplanTask | undefined): string => t?.title.trim() || 'Untitled task'
+/** Taller than the shared default, so a task's name has two lines. */
+const SIZES = { boxHeight: 48 }
+/** A finger's targets are taller, so a group's name needs more room above its tasks. */
+const TOUCH_SIZES = { ...SIZES, frameHeader: 46 }
+/** For a pane too narrow for the plan: slimmer boxes, closer together, so that nothing is cut at a size that can still be read. */
+const TIGHT = { boxWidth: 140, nodeGap: 10, padding: 8 }
+/** The layout engine told which way earlier work lies; the shared layout asks for left to right. */
+const downward = { layout: dagre.layout, graphlib: { Graph: class extends dagre.graphlib.Graph { setGraph(o: object): this { return super.setGraph({ ...o, rankdir: 'TB' }) as this } } } }
+const OPENING_MIN_SCALE = 0.7
 const clamp = (n: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n))
-const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number]): string => {
+const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number], down: boolean): string => {
+  if (down) {
+    const dip = Math.max(24, Math.abs(y2 - y1) / 2)
+    return `M${x1} ${y1}C${x1} ${y1 + dip} ${x2} ${y2 - dip} ${x2} ${y2}`
+  }
   const bend = Math.max(24, Math.abs(x2 - x1) / 2)
   return `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`
 }
 
 /** The plan as boxes and dependency arrows, summaries as frames. Drag one box onto another to link them; pick an arrow to edit it. No model is called. */
-export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(), selected, onSelect, readOnly }: GraphProps): React.JSX.Element {
+export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(), selected, onSelect, readOnly, barSlot }: GraphProps): React.JSX.Element {
   const [scale, setScale] = useState(1)
+  // Earlier work is to the left, or above when that fits the pane better.
+  const [down, setDown] = useState(false)
+  const [tight, setTight] = useState(false)
   const [picked, setPicked] = useState<string | undefined>()
   const [connect, setConnect] = useState<Connect | undefined>()
   const [said, setSaid] = useState('')
   const { closed, toggle } = useClosed(plan, settings, selected)
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
+  const editor = useRef<HTMLElement>(null)
+  // The editor is below the picture: it is brought into sight, or picking an arrow would seem to do nothing.
+  useEffect(() => {
+    editor.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [picked])
+  const unpick = (): void => {
+    scroller.current?.focus()
+    setPicked(undefined)
+  }
 
   useUndoKeys((way) => {
     plans[way](plan.id).then((done) => {
@@ -57,11 +86,23 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const view = workplanView(plan, today)
   const byId = new Map(plan.tasks.map((t) => [t.id, t]))
   const tasks = view.schedule.ok ? view.schedule.tasks : {}
-  const layout = graphLayout(dagre, {
-    items: plan.tasks,
-    links: plan.links.map((l) => ({ id: l.id, from: l.from.id, to: l.to.id, link: l })),
-    closed,
-  })
+  const chain = planChain(view)
+  const layOut = (top: boolean, narrow = tight) => {
+    const found = graphLayout(top ? downward : dagre, {
+      items: plan.tasks,
+      links: plan.links.map((l) => ({ id: l.id, from: l.from.id, to: l.to.id, link: l })),
+      closed,
+      sizes: { ...(window.matchMedia?.('(pointer: coarse)').matches ? TOUCH_SIZES : SIZES), ...(narrow ? TIGHT : {}) },
+    })
+    if (!top) return found
+    const boxes = new Map(found.boxes.map((b) => [b.id, b]))
+    return { ...found, arrows: found.arrows.map((a) => {
+      const from = boxes.get(a.from)!
+      const to = boxes.get(a.to)!
+      return { ...a, start: [from.x + from.width / 2, from.y + from.height] as [number, number], end: [to.x + to.width / 2, to.y] as [number, number] }
+    }) }
+  }
+  const layout = layOut(down)
   const name = (id: string): string => `${view.numbers[id]} ${nameOf(byId.get(id))}`
   const keyOf = (a: Arrow): string => `${a.from}>${a.to}`
   const chosen = layout.arrows.find((a) => keyOf(a) === picked)
@@ -70,7 +111,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const critical = (a: Arrow): boolean => a.links.some((l) => {
     const from = tasks[l.from]
     const to = tasks[l.to]
-    return !!from?.critical && !!to?.critical && to.startDay <= from.finishDay + 1 + l.link.lag
+    return !!from && !!to && chain.has(l.from) && chain.has(l.to) && to.startDay <= from.finishDay + 1 + l.link.lag
   })
 
   function link(from: string, to: string): void {
@@ -132,13 +173,34 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
     }, () => {})
   }
 
-  const fit = (): void => {
+  const some = plan.tasks.length > 0
+  const fit = (floor = MIN_SCALE): void => {
     const el = scroller.current
-    if (el?.clientWidth && el.clientHeight) setScale(clamp(Math.min(1, el.clientWidth / layout.width, el.clientHeight / layout.height)))
+    if (!el?.clientWidth) return
+    const fits = (l: { width: number; height: number }): number => Math.min(1, el.clientWidth / l.width, el.clientHeight ? el.clientHeight / l.height : 1)
+    const choose = (narrow: boolean): { top: boolean; scale: number; cut: boolean } => {
+      const [across, stacked] = [fits(layOut(false, narrow)), fits(layOut(true, narrow))]
+      // Left to right is the usual reading; top to bottom only where it is clearly the larger picture.
+      const top = across < 1 && stacked > across * 1.15
+      const scale = clamp(Math.max(floor, top ? stacked : across))
+      return { top, scale, cut: layOut(top, narrow).width * scale > el.clientWidth + 1 }
+    }
+    let narrow = false
+    let chosen = choose(narrow)
+    if (chosen.cut) chosen = choose((narrow = true))
+    setTight(narrow)
+    setDown(chosen.top)
+    setScale(chosen.scale)
   }
 
+  // Opens fitted to its pane, but never so small that nothing can be read (a phone); Fit shows the whole plan. Once, when the graph
+  // first has tasks: later zooming is the person's.
+  useLayoutEffect(() => {
+    fit(OPENING_MIN_SCALE)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [some])
+
   // Ctrl or Cmd with the wheel zooms; it has to be able to stop the page zooming, so it cannot be a passive listener.
-  const some = plan.tasks.length > 0
   useEffect(() => {
     const el = scroller.current
     if (!el) return
@@ -160,16 +222,22 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   const source = connect && layout.boxes.find((b) => b.id === connect.from)
 
   return (
-    <div className="graph">
-      <div className="graph__bar">
-        <div role="group" aria-label="Zoom">
-          <button type="button" className="plan-switch__one" aria-label="Zoom out" disabled={scale <= MIN_SCALE} onClick={() => setScale(clamp(scale / 1.25))}>−</button>
-          <button type="button" className="plan-switch__one" aria-label="Actual size" onClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
-          <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
-          <button type="button" className="plan-switch__one" onClick={fit}>Fit</button>
+    <div className="graph" onKeyDown={(e) => {
+      if (e.key !== 'Escape' || !chosen) return
+      e.preventDefault()
+      unpick()
+    }}>
+      {inBar(barSlot, (
+        <div className="graph__bar">
+          <div role="group" aria-label="Zoom">
+            <button type="button" className="plan-switch__one" aria-label="Zoom out" disabled={scale <= MIN_SCALE} onClick={() => setScale(clamp(scale / 1.25))}>−</button>
+            <button type="button" className="plan-switch__one" aria-label="Actual size" onClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
+            <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
+            <button type="button" className="plan-switch__one" onClick={() => fit()}>Fit</button>
+          </div>
+          {!readOnly && <Hint text="Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it. Drag the background to move around." />}
         </div>
-        {!readOnly && <p className="write__muted graph__help">Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it.</p>}
-      </div>
+      ))}
       {!view.schedule.ok && <p className="write__muted">The dates cannot be worked out, so the critical path is not marked.</p>}
       <p className="graph__said" role="status">{said}</p>
       <div ref={scroller} className="graph__scroll" tabIndex={0} role="region" aria-label="Dependency graph" onPointerDown={startPan}>
@@ -181,7 +249,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
               </defs>
               {layout.arrows.map((a) => {
                 const marks = [critical(a) && 'critical', a.links.every((l) => l.link.origin === 'proposed') && 'proposed', keyOf(a) === picked && 'picked'].filter(Boolean)
-                const d = curve(a.start, a.end)
+                const d = curve(a.start, a.end, down)
                 const pick = (): void => setPicked(keyOf(a))
                 return (
                   <g
@@ -203,18 +271,18 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
                   </g>
                 )
               })}
-              {source && <line className="graph__rubber" data-testid="graph-rubber" x1={source.x + source.width} y1={source.y + Math.min(source.height, 40) / 2} x2={connect!.x} y2={connect!.y} />}
+              {source && <line className="graph__rubber" data-testid="graph-rubber" x1={source.x + (down ? source.width / 2 : source.width)} y1={source.y + (down ? source.height : Math.min(source.height, 40) / 2)} x2={connect!.x} y2={connect!.y} />}
             </svg>
             {layout.boxes.map((box) => {
               const s = tasks[box.id]
-              const marks = [box.kind, s?.critical && 'critical', s?.lateBy !== undefined && 'late', s?.noEstimate && 'rough', s?.finished && 'done', selected === box.id && 'selected'].filter(Boolean)
-              const words = [name(box.id), s?.duration === 0 ? 'milestone' : '', s?.critical ? 'critical' : '', s?.lateBy !== undefined ? `late by ${s.lateBy}` : '', s?.finished ? 'done' : ''].filter(Boolean).join(', ')
+              const marks = [box.kind, chain.has(box.id) && !s?.finished && 'critical', s?.lateBy !== undefined && 'late', s?.noEstimate && 'rough', s?.finished && 'done', selected === box.id && 'selected'].filter(Boolean)
+              const words = [name(box.id), s?.duration === 0 ? 'milestone' : '', chain.has(box.id) && !s?.finished ? 'sets the end date' : '', s?.lateBy !== undefined ? `late by ${s.lateBy}` : '', s?.finished ? 'done' : ''].filter(Boolean).join(', ')
               return (
                 <div key={box.id} data-box={box.id} className={['graph__box', ...marks.map((m) => `graph__box--${m}`)].join(' ')} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
                   {box.kind !== 'task' && (
                     <button type="button" className="graph__toggle" aria-label={`${box.kind === 'closed' ? 'Open' : 'Close'} ${nameOf(byId.get(box.id))}`} aria-expanded={box.kind === 'frame'} onClick={() => toggle(box.id)}>{box.kind === 'closed' ? '▸' : '▾'}</button>
                   )}
-                  <button type="button" className="graph__name" aria-label={words} title={words} onPointerDown={(e) => startConnect(e, box.id)} onClick={() => onSelect?.(box.id)}>{name(box.id)}</button>
+                  <button type="button" className="graph__name" aria-label={words} title={words} onPointerDown={(e) => startConnect(e, box.id)} onClick={() => onSelect?.(box.id)}><span className="graph__label">{name(box.id)}</span></button>
                 </div>
               )
             })}
@@ -222,11 +290,11 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
         </div>
       </div>
       {chosen && (
-        <section className="graph__link" aria-label="Dependency">
+        <section ref={editor} className="graph__link" aria-label="Dependency">
           <ul>
-            {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} onRemove={() => scroller.current?.focus()} />}</li>)}
+            {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields planId={plan.id} link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} onRemove={() => scroller.current?.focus()} />}</li>)}
           </ul>
-          <button type="button" className="write__link" onClick={() => { scroller.current?.focus(); setPicked(undefined) }}>Close</button>
+          <button type="button" className="write__link" onClick={unpick}>Close</button>
         </section>
       )}
     </div>

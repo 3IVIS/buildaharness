@@ -11,6 +11,7 @@ import { capturePlanEntries } from './capture.js'
 import { changePlanByMessage } from './changes.js'
 import type { PlanChangeOutcome, PlanChangePort } from './changes.js'
 import { renderPlanContext } from './context.js'
+import { NAME_TASKS_RULE } from './names.js'
 import { draftPlanByMessage } from './drafting.js'
 import type { PlanDraftOutcome, PlanDraftPending } from './drafting.js'
 import { readPlanIntent } from './intent.js'
@@ -25,6 +26,8 @@ export type PlanChatPort = PlanChangePort & {
   captureEnabled?(): boolean | Promise<boolean>
   /** Reads a web page a message points to as material. Absent: the host cannot read pages. */
   readPage?(url: string): Promise<string>
+  /** "Just answer": this turn saves nothing in the plan or its record. Set by runPlanChatTurn on the port it hands back. */
+  answerOnly?: boolean
 }
 
 interface CaptureState {
@@ -42,12 +45,19 @@ const WORDS: CaptureWords = {
   clipNote: '',
   // No title here: everything typed stays inside the marked block.
   articleNote: () =>
-    `The person's project plan as it is stored now, with its record of decisions, constraints, assumptions and open questions. Answer from it. This reply cannot change the plan: never say you changed it; when the person reports something that would alter it, or passes on what someone else said, ask whether to change the plan. ${UNTRUSTED_CONTENT_PROMPT}`,
+    `The person's project plan as it is stored now, with its record of decisions, constraints, assumptions and open questions. Answer from it. ${NAME_TASKS_RULE}This reply cannot change the plan: never say you changed it; when the person reports something that would alter it, or passes on what someone else said, ask whether to change the plan. ${UNTRUSTED_CONTENT_PROMPT}`,
   ideasNote: '',
   styleNote: '',
   sourcesNote: '',
   openNote: '',
   nothingOpen: '',
+}
+
+/** Under "Just answer" the reply must not read as if something was done. */
+const ANSWER_ONLY_WORDS: CaptureWords = {
+  ...WORDS,
+  articleNote: () =>
+    `The person's project plan as it is stored now, with its record of decisions, constraints, assumptions and open questions. Answer from it. ${NAME_TASKS_RULE}The person chose "Just answer": this message changes and saves nothing in the plan or its record. Never say or imply that anything was changed, added, noted or recorded. If they ask for a change or report something that would alter the plan, say it has not been made and that they can choose "Change the plan" or "Auto" in the box below the message. ${UNTRUSTED_CONTENT_PROMPT}`,
 }
 
 /** The shared capture port over the plan service, so what is recorded is one undo step of the plan. A plan takes the place of an article. */
@@ -59,7 +69,7 @@ function capturePort(port: PlanChatPort): CapturePort<CaptureState, never, { id:
     return plan
   }
   return {
-    captureEnabled: async () => (port.captureEnabled ? port.captureEnabled() : true),
+    captureEnabled: async () => !port.answerOnly && (port.captureEnabled ? port.captureEnabled() : true),
     articles: async () => [{ id: planId, title: (await load()).title }],
     load: async () => ({ record: (await load()).record, changes: [] }),
     async save(state) {
@@ -91,7 +101,7 @@ const steps = (llmClient: ILLMClient, model?: string, onUsage?: (usage: TokenUsa
 export function planContextSource(port: PlanChatPort): TurnContextSource {
   return (turn) => {
     const bound = capturePort(port)
-    return captureContextSource({ port: bound, words: WORDS, steps: ({ llmClient, model, onUsage }) => steps(llmClient, model, onUsage) })(turn)
+    return captureContextSource({ port: bound, words: port.answerOnly ? ANSWER_ONLY_WORDS : WORDS, steps: ({ llmClient, model, onUsage }) => steps(llmClient, model, onUsage) })(turn)
   }
 }
 
@@ -113,10 +123,13 @@ const OUTCOME_OF: Record<PlanIntent, ChatOutcome> = { change: 'apply', suggest: 
 
 export type PlanChatTurn =
   /**
-   * Nothing was changed here; the host goes on: `answer` runs the usual assistant turn (which records the message), `check` is the
-   * review flow. `links` are the pages the message points to as material.
+   * Nothing was changed here; the host goes on: `answer` runs the usual assistant turn over `port` (which records the message, except
+   * under "Just answer"), `check` is the review flow. `links` are the pages the message points to as material.
    */
-  | { kind: 'answer' | 'check'; links: string[] }
+  | { kind: 'answer'; links: string[]; port: PlanChatPort }
+  | { kind: 'check'; links: string[] }
+  /** Auto could not read what the message asks for (the call failed or gave nothing usable): nothing was done, and the host says so. */
+  | { kind: 'unread'; links: string[]; error?: unknown }
   | ((PlanChangeOutcome | PlanDraftOutcome) & { links: string[] })
 
 /** How much of a page a message points to goes to the model. */
@@ -178,10 +191,11 @@ export async function runPlanChatTurn(request: {
     },
     outcomeOf: (reading) => OUTCOME_OF[reading.intent],
   })
+  if (route?.reading?.failed) return { kind: 'unread', links: [], error: route.reading.failed.error }
   const links = route?.reading?.links ?? []
   if (route?.outcome === 'draft') return draft(links)
   if (route?.outcome === 'review') return { kind: 'check', links }
-  if (route?.outcome !== 'apply' && route?.outcome !== 'propose') return { kind: 'answer', links }
+  if (route?.outcome !== 'apply' && route?.outcome !== 'propose') return { kind: 'answer', links, port: request.mode === 'answer' ? { ...port, answerOnly: true } : port }
   const recorded = await record()
   const material = await linkedPages(links, port, signal)
   const outcome = await changePlanByMessage({ message, lastReply, material, suggest: route.outcome === 'propose', port, llmClient, model, onUsage, signal })

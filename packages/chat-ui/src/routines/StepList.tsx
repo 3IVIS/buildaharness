@@ -1,80 +1,148 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
-import { useDialogs } from '../shared-ui/dialogs'
 import { IconButton } from '../shared-ui/icons'
+import { useDraft, KEEP_DRAFT } from '../shared-ui/drafts'
 import { StepEditor } from './StepEditor'
 
-/** The routine's steps as cards. Click a card to edit it; drag it, or press Alt with an arrow key on it, to move it. */
-export function StepList({ routine, onChange }: { routine: Routine; onChange: (ops: RoutineOperation[]) => void }): React.JSX.Element {
-  const dialogs = useDialogs()
+const stepDraftKey = (routineId: string, stepId: string): string => `routines:${routineId}:step:${stepId}`
+
+/** A step with typed changes that were neither saved nor cancelled says so. */
+function Unsaved({ draftKey }: { draftKey: string }): React.JSX.Element | null {
+  return useDraft<unknown>(draftKey, null).held ? <span>Unsaved changes</span> : null
+}
+
+/** The routine's steps as a flow. Click a step to edit it; drag it, or press Alt with an arrow key on it, to move it. Without `onChange` it is only read. */
+export function StepList({ routine, onChange, onCancel }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => unknown; /** A step's editor was left without saving. */ onCancel?: () => void }): React.JSX.Element {
+  const [removed, setRemoved] = useState<{ id: string; title: string; users: string[] } | undefined>()
   const [editing, setEditing] = useState<string | undefined>()
   const [adding, setAdding] = useState(false)
   const [dragged, setDragged] = useState<string | undefined>()
+  const [added, setAdded] = useState<string | undefined>()
+  // whatever goes away (an editor, a removed step, the kinds of step) hands the keyboard to what stays
+  const listBox = useRef<HTMLOListElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const focusStep = (id: string | undefined): void => {
+    const head = id === undefined ? null : listBox.current?.querySelector<HTMLElement>(`[data-step="${id}"]`)
+    ;(head ?? addButton.current)?.focus()
+  }
+  const closeStep = (id: string): void => { setEditing(undefined); focusStep(id) }
+  const closeAdd = (): void => { setAdding(false); focusStep(undefined) }
+  const addList = useRef<HTMLUListElement | null>(null)
+  // the kinds of step close on Escape and on a press elsewhere, wherever the keyboard is
+  useEffect(() => {
+    if (!adding) return
+    const press = (e: Event): void => {
+      const at = e.target as Node
+      if (!addList.current?.contains(at) && !addButton.current?.contains(at)) setAdding(false)
+    }
+    const key = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      closeAdd()
+    }
+    document.addEventListener('pointerdown', press)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', press)
+      document.removeEventListener('keydown', key)
+    }
+  })
   const cards = routineStepCards(routine)
+  // the choices open below the last step, often under the fold: bring them into view
+  const reveal = useCallback((list: HTMLUListElement | null) => {
+    addList.current = list
+    list?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
 
   const move = (id: string, index: number): void => {
-    if (index >= 0 && index < cards.length) onChange([{ op: 'move_step', id, index }])
+    if (index >= 0 && index < cards.length) onChange?.([{ op: 'move_step', id, index }])
   }
   const add = (type: RoutineStepType): void => {
     const id = crypto.randomUUID()
-    setAdding(false)
+    closeAdd()
+    setAdded(id)
     setEditing(id)
-    onChange([{ op: 'add_step', id, step: { type } }])
+    onChange?.([{ op: 'add_step', id, step: { type } }])
   }
-  async function remove(id: string, title: string): Promise<void> {
-    // undo brings a step back, so only a step that others depend on is asked about
-    const users = stepsUsing(routine, id)
-    const which = users.length === 1 ? `Step ${users[0]} uses` : `Steps ${users.join(' and ')} use`
-    if (users.length && !(await dialogs.confirm(`${which} "${title}" and will need another step chosen. You can undo this.`, { yes: 'Remove' }))) return
-    onChange([{ op: 'remove_step', id }])
+  /** Removing never asks: undo brings the step back. What depended on it is said afterwards, with a way to point it elsewhere. */
+  function remove(id: string, title: string): void {
+    const users = stepsUsing(routine, id).map((n) => cards[n - 1]!.id)
+    setRemoved(users.length ? { id, title, users } : undefined)
+    const at = cards.findIndex((c) => c.id === id)
+    focusStep((cards[at + 1] ?? cards[at - 1])?.id)
+    onChange?.([{ op: 'remove_step', id }])
   }
+  const gone = removed && !routine.steps.some((s) => s.id === removed.id) ? removed : undefined
+  const left = cards.filter((c) => gone?.users.includes(c.id))
 
   return (
     <>
-      <ol aria-label="Steps" className="routine-steps">
+      {gone && left.length > 0 && (
+        <p role="status" className="routine-removed">
+          Removed "{gone.title}". {left.length === 1 ? `Step ${left[0]!.number} used it.` : `Steps ${left.map((c) => c.number).join(' and ')} used it.`}{' '}
+          {left.map((c) => <button key={c.id} type="button" className="write__link" onClick={() => setEditing(c.id)}>Reconnect step {c.number}</button>)}
+        </p>
+      )}
+      <ol ref={listBox} aria-label="Steps" className="routine-steps">
         {cards.map((card, index) => {
           const step = routine.steps.find((s) => s.id === card.id)!
+          const words = <><strong>{card.number}. {card.title}</strong>{card.detail && <span>{card.detail}</span>}</>
           return (
             <li
               key={card.id}
-              className="routine-card"
-              draggable={editing !== card.id}
+              className="routine-step"
+              draggable={!!onChange && editing !== card.id}
               onDragStart={(e) => { setDragged(card.id); e.dataTransfer?.setData('text/plain', card.id) }}
               onDragEnd={() => setDragged(undefined)}
               onDragOver={(e) => { if (dragged) e.preventDefault() }}
               onDrop={(e) => { e.preventDefault(); if (dragged && dragged !== card.id) move(dragged, index); setDragged(undefined) }}
             >
-              <div className="routine-card__head">
-                <button
-                  type="button"
-                  className="write__link routine-card__main"
-                  aria-expanded={editing === card.id}
-                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  onClick={() => setEditing(editing === card.id ? undefined : card.id)}
-                  onKeyDown={(e) => {
-                    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
-                    e.preventDefault()
-                    move(card.id, e.key === 'ArrowUp' ? index - 1 : index + 1)
-                  }}
-                >
-                  <strong>{card.number}. {card.title}</strong>
-                  {card.detail && <span>{card.detail}</span>}
-                </button>
-                <IconButton label={`Remove step ${card.number}`} icon="close" onClick={() => void remove(card.id, card.title)} />
+              <div className="routine-step__head">
+                {!onChange ? <div className="routine-step__main">{words}</div> : (
+                  <button
+                    type="button"
+                    data-step={card.id}
+                    className="routine-plain routine-step__main"
+                    aria-expanded={editing === card.id}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                    onClick={() => { setAdded(undefined); setEditing(editing === card.id ? undefined : card.id) }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && editing === card.id) { e.preventDefault(); setEditing(undefined); return }
+                      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+                      e.preventDefault()
+                      move(card.id, e.key === 'ArrowUp' ? index - 1 : index + 1)
+                    }}
+                  >
+                    {words}
+                  </button>
+                )}
+                {onChange && <IconButton label={`Remove step ${card.number}`} icon="close" onClick={() => remove(card.id, card.title)} />}
               </div>
-              <div className="write__muted routine-card__notes">
+              <div className="write__muted routine-step__notes">
                 {card.condition && <span>{card.condition}</span>}
                 {card.asksFirst && <span>Asks first</span>}
                 {card.leaves && <span>{card.leaves}</span>}
+                {onChange && editing !== card.id && <Unsaved draftKey={stepDraftKey(routine.id, card.id)} />}
               </div>
-              {editing === card.id && (
+              {onChange && editing === card.id && (
                 <StepEditor
                   step={step}
                   card={card}
                   last={cards.length}
-                  onSave={(set) => { setEditing(undefined); if (Object.keys(set).length) onChange([{ op: 'update_step', id: card.id, set }]) }}
+                  takeFocus={added === card.id}
+                  draftKey={stepDraftKey(routine.id, card.id)}
+                  onSave={(set) => {
+                    closeStep(card.id)
+                    if (!Object.keys(set).length) return undefined
+                    // a refused change opens the step again, with what was typed
+                    return Promise.resolve(onChange([{ op: 'update_step', id: card.id, set }])).then((result) => {
+                      if (result === KEEP_DRAFT) setEditing((now) => now ?? card.id)
+                      return result
+                    })
+                  }}
                   onMove={(to) => move(card.id, to)}
-                  onClose={() => setEditing(undefined)}
+                  onClose={() => closeStep(card.id)}
+                  onCancel={onCancel}
                 />
               )}
             </li>
@@ -82,11 +150,11 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange: (o
         })}
       </ol>
       {cards.length === 0 && <p className="write__muted">No steps yet.</p>}
-      <button type="button" className="write__link" aria-expanded={adding} onClick={() => setAdding(!adding)}>+ Add step</button>
+      {onChange && <button ref={addButton} type="button" className={cards.length === 0 ? 'plan-primary' : undefined} aria-expanded={adding} onClick={() => setAdding(!adding)}>{cards.length === 0 ? 'Add first step' : '+ Add step'}</button>}
       {adding && (
-        <ul className="routine-add" aria-label="Kinds of step">
+        <ul className="routine-add" aria-label="Kinds of step" ref={reveal}>
           {(Object.keys(ROUTINE_STEP_LABELS) as RoutineStepType[]).map((type) => (
-            <li key={type}><button type="button" className="write__link" onClick={() => add(type)}>{ROUTINE_STEP_LABELS[type]}</button></li>
+            <li key={type}><button type="button" onClick={() => add(type)}>{ROUTINE_STEP_LABELS[type]}</button></li>
           ))}
         </ul>
       )}

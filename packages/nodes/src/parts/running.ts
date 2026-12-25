@@ -101,7 +101,7 @@ export const runningParts = [
     description: 'The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step.',
     kind: 'model',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['createModelSteps', 'DEFAULT_MODEL_STEP_PROMPTS'], types: ['ModelStepPorts', 'ModelSteps', 'ModelStepPrompts', 'ModelTask'] },
+    implementation: { import: RUNTIME, exports: ['createModelSteps', 'DEFAULT_MODEL_STEP_PROMPTS', 'createPartJudge'], types: ['ModelStepPorts', 'ModelSteps', 'ModelStepPrompts', 'ModelTask'] },
     operations: [
       { export: 'createModelSteps', description: 'The ask and write steps over the given model.', input: obj({ model: str, maxInputChars: num }), code: [code('client', 'The model client, capped by the caller.'), optional('onUsage', 'What a call used.'), optional('prompts', 'Replaces system prompts.')], output: anything },
     ],

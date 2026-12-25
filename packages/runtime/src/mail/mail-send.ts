@@ -1,3 +1,4 @@
+import { isLikelyEmailAddress } from '../parts/tool-server-support'
 import { createApprovals, memoryStore, NotAppliedError, type ActionKind, type Pending, type PendingStore } from '../parts/approval'
 import type { Address } from './model'
 import { checkOutgoingText } from './outgoing-text'
@@ -62,17 +63,14 @@ function refuseGaps(subject: string, textBody: string): void {
   if (problem) throw new EmailSendError(problem.code, problem.message)
 }
 
-/** Accepts "a@x.org" or a comma-separated list; refuses anything without one @ and a dotted domain. No regex. */
+/** Accepts "a@x.org" or a comma-separated list, each part held to the same rule as staging (isLikelyEmailAddress). */
 export function parseAddressList(value: string | undefined): Address[] {
   if (!value) return []
   const out: Address[] = []
   for (const part of value.split(',')) {
     const address = part.trim()
     if (address === '') continue
-    const at = address.indexOf('@')
-    const domain = address.slice(at + 1)
-    const ok = at > 0 && at === address.lastIndexOf('@') && !address.includes(' ') && domain.includes('.') && !domain.startsWith('.') && !domain.endsWith('.')
-    if (!ok) throw new EmailSendError('bad_address', `"${address}" is not a valid email address`)
+    if (!isLikelyEmailAddress(address)) throw new EmailSendError('bad_address', `"${address}" is not a valid email address`)
     out.push({ address })
   }
   return out
@@ -120,7 +118,7 @@ interface Entry {
 }
 
 const KIND = 'mail_send'
-export const MAYBE_SENT_WARNING = 'An earlier attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.'
+export const MAYBE_SENT_WARNING = 'The last attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.'
 
 /** Refused by our own switch, before anything reached the server. Every other failure of `send` may have delivered the message. */
 const certainlyNotSent = (e: unknown): boolean => e instanceof EmailProviderError && e.code === 'not_permitted'

@@ -1,3 +1,4 @@
+import './workbench.css'
 import type { CatchUpView, EmailReplyDraft, RuleProposal, SendersView, SpamView } from '@buildaharness/aielia'
 
 /**
@@ -30,7 +31,7 @@ export function SpamResult({ view }: { view: SpamView }): React.JSX.Element {
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
   return (
     <p>
-      {view.rows.length} probably spam, {view.unsure} unsure, {view.notSpam} not spam of {view.threads} threads (last {view.windowDays} days).
+      {view.rows.length} probably spam, {view.unsure} unsure, {view.notSpam} not spam of {view.threads} {view.threads === 1 ? 'thread' : 'threads'} (last {view.windowDays} days).
       {view.rows.length > 0 ? ' They are listed above your messages. ' : ' '}Nothing was moved. A company&apos;s newsletter is never called spam: only suspicious senders and unsolicited sales are candidates.
     </p>
   )
@@ -40,7 +41,7 @@ export function SendersResult({ view }: { view: SendersView }): React.JSX.Elemen
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
   return (
     <div>
-      <p className="wb__lead">{view.total} senders in the last {view.windowDays} days, by kind.{view.unsorted > 0 ? ` ${view.unsorted} could not be placed yet.` : ''}</p>
+      <p className="wb__lead">{view.total} {view.total === 1 ? 'sender' : 'senders'} in the last {view.windowDays} {view.windowDays === 1 ? 'day' : 'days'}, by kind.{view.unsorted > 0 ? ` ${view.unsorted} could not be placed yet.` : ''}</p>
       {view.groups.map((g) => (
         <details key={g.kind} className="wb__group" open={g.kind === 'suspicious' || g.kind === 'cold_outreach'}>
           <summary>{g.label} ({g.senders.length})</summary>
@@ -54,7 +55,7 @@ export function SendersResult({ view }: { view: SendersView }): React.JSX.Elemen
 export function RulesResult({ view }: { view: RulesView }): React.JSX.Element {
   return (
     <div>
-      <p className="wb__lead">{view.eligible} of {view.sampled} sampled filed messages may teach a rule (the rest may need action). {view.proposals.length} proposals, none applied.</p>
+      <p className="wb__lead">{view.sampled === 0 ? 'There is no filed mail to learn rules from yet.' : `${view.eligible} of ${view.sampled} sampled filed messages may teach a rule (the rest may need action). ${view.proposals.length} ${view.proposals.length === 1 ? 'proposal' : 'proposals'}, none applied.`}</p>
       <ul className="wb__list">
         {view.proposals.map((p) => (
           <li key={p.rule.id}>{p.rule.match.kind}: {matchText(p.rule.match)} → {p.folder}

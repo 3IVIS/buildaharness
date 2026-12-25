@@ -3271,14 +3271,22 @@
           "shellStatusLine",
           "appliedToolCallLabel",
           "addTokenUsage",
-          "proposedAnyOf"
+          "proposedAnyOf",
+          "createActionClaims",
+          "webLocksClaim",
+          "processClaim"
         ],
         "types": [
           "AppliedActionFields",
           "ChainedAction",
           "ApprovalLedgerOptions",
           "ApprovalLedger",
-          "AppliedForReply"
+          "AppliedForReply",
+          "ClaimLock",
+          "ClaimState",
+          "ClaimRefusal",
+          "ActionClaims",
+          "ActionClaimsOptions"
         ]
       },
       "operations": [
@@ -3322,6 +3330,23 @@
             }
           ],
           "output": {}
+        },
+        {
+          "export": "createActionClaims",
+          "description": "One execution per staged action across tabs and processes that share a store: `run` claims the action under a shared lock before anything is done and refuses a second answer; `inspect` tells being carried out from left unfinished.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "`lock` (`webLocksClaim()`, a file lock, or `processClaim(store)`) and `store`.",
+              "required": true,
+              "type": "ActionClaimsOptions"
+            }
+          ],
+          "returns": "ActionClaims"
         },
         {
           "export": "createApprovalLedger",
@@ -3448,7 +3473,7 @@
           "Error"
         ]
       },
-      "limits": "Loading, applying and discarding a staged record, the model call that explains a command's output and the tool loop that continues are the app's. The guard lives in one process. No model call. Exports to a framework do not carry it (support is missing).",
+      "limits": "Loading, applying and discarding a staged record, the model call that explains a command's output and the tool loop that continues are the app's. The ledger's own guard lives in one process; `createActionClaims` covers every holder of the same lock and store. No model call. Exports to a framework do not carry it (support is missing).",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Approval resolution"
@@ -5365,6 +5390,98 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.calendar_file",
+      "description": "Dates written as an iCalendar (.ics) file of all-day events, with escaped text, folded lines and stable ids.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "writeCalendar"
+        ],
+        "types": [
+          "CalendarDate"
+        ]
+      },
+      "operations": [
+        {
+          "export": "writeCalendar",
+          "description": "The text of a calendar file for the dates given.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "date",
+                    "title"
+                  ]
+                }
+              },
+              "product": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dates",
+              "product",
+              "at"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: an entry without a real date is left out.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "All-day events only: no times, time zones, repeats or alarms. Written, not read.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Calendar file"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.call_support",
       "description": "Small mechanics around the model calls and page reads of a service: a model client that remembers the message of the last error it raised, a wait that ends at once when a stop is signalled, reading the pages a message pointed to with each failure kept with its reason, and a saved text setting with a fallback.",
       "kind": "code",
@@ -5545,7 +5662,9 @@
           "withSpendCap",
           "estimateInputTokens",
           "withEstimatedInput",
-          "readSpendCap"
+          "readSpendCap",
+          "estimateRun",
+          "describeEstimate"
         ],
         "types": [
           "CapMeter",
@@ -7421,6 +7540,7 @@
           "memoryPanelActionFlow",
           "submitChatMessage",
           "declineApprovalFlow",
+          "RUNNING_NOTICE",
           "UNDO_NOTICE_PENDING",
           "UNDO_NOTICE_EXCHANGE",
           "UNDO_NOTICE_MS"
@@ -11855,6 +11975,89 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "memory",
+          "type": "MemoryAdapter",
+          "description": "Where the list is kept.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "one record holding the list, in the memory store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.conversation_list",
+      "description": "The saved conversations of a chat app (id, title, when made and last used), kept in the memory store beside the transcripts: add or mark one used (titled from its first message), rename, remove, list newest first, and group by Today, Yesterday and Earlier.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createConversationList",
+          "conversationTitle",
+          "groupConversationsByDay",
+          "CONVERSATION_LIST_KEY",
+          "CONVERSATION_TITLE_MAX",
+          "UNTITLED_CONVERSATION"
+        ],
+        "types": [
+          "Conversation",
+          "ConversationGroup",
+          "ConversationList"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createConversationList",
+          "description": "The list over one memory store.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "memory",
+              "description": "The store.",
+              "required": true,
+              "type": "MemoryAdapter"
+            },
+            {
+              "name": "now",
+              "description": "The clock.",
+              "required": false
+            }
+          ],
+          "returns": "ConversationList"
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A store that cannot be read or written throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Holds no messages: deleting what a conversation said is the app's (the session store).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Conversation list"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -12447,6 +12650,7 @@
           "exportDocument",
           "markdownToHtml",
           "markdownToDocx",
+          "markdownBlocks",
           "parseMarkdown",
           "DOCUMENT_FORMATS"
         ],
@@ -12454,6 +12658,7 @@
           "DocumentFormat",
           "DocumentMeta",
           "ExportedDocument",
+          "PreviewBlock",
           "Block",
           "Inline"
         ]
@@ -12575,6 +12780,27 @@
             "type": "array",
             "items": {}
           }
+        },
+        {
+          "export": "markdownBlocks",
+          "description": "The text as top-level blocks, each with where it starts and its escaped HTML, for a preview.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "PreviewBlock"
         }
       ],
       "failure": {
@@ -13243,13 +13469,14 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.error_classes",
-      "description": "What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.",
+      "description": "What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 429 means busy or rate limited; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.",
       "kind": "code",
       "role": "helper",
       "implementation": {
         "import": "@buildaharness/runtime",
         "exports": [
           "createErrorClassifier",
+          "needsConnection",
           "MAX_FALLBACK_DETAIL_CHARS"
         ],
         "types": [
@@ -13275,6 +13502,9 @@
                 "type": "string"
               },
               "proxyRejected": {
+                "type": "string"
+              },
+              "busy": {
                 "type": "string"
               },
               "proxyUnavailable": {
@@ -25950,6 +26180,205 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.key_commands",
+      "description": "The commands of a screen in one table: which command a single key means (not while typing), Ctrl/Cmd+K for the command palette, and the commands left by a typed filter. The same table draws the \"?\" list and the palette.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "commandForKey",
+          "filterCommands",
+          "opensPalette"
+        ],
+        "types": [
+          "KeyCommand",
+          "KeyPress"
+        ]
+      },
+      "operations": [
+        {
+          "export": "commandForKey",
+          "description": "The command a key press asks for, if any.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "ctrlKey": {
+                "type": "boolean"
+              },
+              "metaKey": {
+                "type": "boolean"
+              },
+              "altKey": {
+                "type": "boolean"
+              },
+              "typing": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "commands",
+              "description": "The commands: id, label and an optional single key.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "filterCommands",
+          "description": "The commands whose name holds every typed word.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "code": [
+            {
+              "name": "commands",
+              "description": "The commands.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          }
+        },
+        {
+          "export": "opensPalette",
+          "description": "Whether a key press is Ctrl+K or Cmd+K.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "ctrlKey": {
+                "type": "boolean"
+              },
+              "metaKey": {
+                "type": "boolean"
+              },
+              "altKey": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Never throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The screen reads the event and says whether the person is typing; drawing the list is the screen's (chat-ui shared-ui/CommandPalette).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Key commands"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the stored settings named by the options, and the lock record beside them"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.key_lock",
+      "description": "A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only. An app may give it a per-tab store, where the derived key is then held so that the next page does not ask again.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createKeyLock",
+          "KEY_LOCK_ITERATIONS"
+        ],
+        "types": [
+          "KeyLock",
+          "KeyLockOptions",
+          "KeyLockState"
+        ]
+      },
+      "operations": [],
+      "failure": {
+        "behaviour": "never",
+        "description": "A wrong passphrase is refused and nothing changes. A forgotten passphrase cannot be recovered: forgetting removes the keys.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The storage, the unlock screen and which values count as secrets are the app's. It guards what is stored, not a page that is already unlocked.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Key lock"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.keyed_queue",
       "description": "Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked.",
       "kind": "code",
@@ -32267,6 +32696,142 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "whatever the server does with a call; the arguments leave this machine"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mcp_client",
+      "description": "A small client of an MCP server over Streamable HTTP: list its tools and call one. The server is not trusted: https (or http on this machine) only, no redirect followed, and replies bounded in size and time.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "listMcpTools",
+          "callMcpTool",
+          "mcpAddressProblem",
+          "MCP_PROTOCOL_VERSION"
+        ],
+        "types": [
+          "McpTool",
+          "McpServerAddress",
+          "McpOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "mcpAddressProblem",
+          "description": "Why an address may not be used, or nothing when it may.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "listMcpTools",
+          "description": "The tools a server offers: name, description, input schema and its own claim that the tool only reads.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "server"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "fetch, timeout and a stop signal.",
+              "required": true,
+              "type": "McpOptions"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        },
+        {
+          "export": "callMcpTool",
+          "description": "Call one tool and give back its text; other content is only named. A tool that reports failure throws.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": "object",
+                "properties": {}
+              },
+              "name": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "server",
+              "name",
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "fetch, timeout and a stop signal.",
+              "required": true,
+              "type": "McpOptions"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A bad address, an HTTP or protocol error, a reply too large or a tool that reports failure is thrown to the caller.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "No OAuth, stdio servers, resources, prompts or sampling. It does not ask anyone: approval before a call and marking the result as outside data are the caller's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "MCP client"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",
@@ -32454,6 +33019,48 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Memory panel actions"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.merge_text",
+      "description": "Merges a text two writers changed: from what one of them started with, what that one has now and what is stored now. Changes in different places are both kept; where both changed the same words, the first writer's win and the result says so, so the caller can keep the other version.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "mergeText"
+        ],
+        "types": [
+          "TextMerge"
+        ]
+      },
+      "operations": [],
+      "failure": {
+        "behaviour": "never",
+        "description": "It does not fail. A very long changed middle is replaced whole instead of being compared piece by piece.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It compares words and line breaks, not meaning. Keeping the other version is the caller's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text merge"
       }
     },
     {
@@ -32683,7 +33290,8 @@
         "exports": [
           "createModelClient",
           "createModelServices",
-          "NO_KEY_MESSAGE"
+          "NO_KEY_MESSAGE",
+          "LOCAL_SERVER_DEFAULT_URL"
         ],
         "types": [
           "ModelBackend",
@@ -32707,7 +33315,8 @@
                   "anthropic",
                   "openai",
                   "openrouter",
-                  "deepseek"
+                  "deepseek",
+                  "local"
                 ]
               },
               "apiKey": {
@@ -32717,6 +33326,9 @@
                 "type": "string"
               },
               "authToken": {
+                "type": "string"
+              },
+              "localUrl": {
                 "type": "string"
               }
             },
@@ -32806,7 +33418,8 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "createModelSteps",
-          "DEFAULT_MODEL_STEP_PROMPTS"
+          "DEFAULT_MODEL_STEP_PROMPTS",
+          "createPartJudge"
         ],
         "types": [
           "ModelStepPorts",
@@ -38653,7 +39266,9 @@
           "CREATE_REMINDER_TOOL",
           "LIST_REMINDERS_TOOL",
           "REMINDER_TOOLS",
-          "executeReminderToolWith"
+          "executeReminderToolWith",
+          "reminderToolsWithClock",
+          "localDateTime"
         ]
       },
       "operations": [
@@ -38682,6 +39297,11 @@
               "description": "The reminder store.",
               "required": true,
               "type": "ReminderStore"
+            },
+            {
+              "name": "clock",
+              "description": "The time now, for an app that shows due reminders; a due time is then kept.",
+              "required": false
             }
           ],
           "output": {
@@ -38697,7 +39317,7 @@
           "Error"
         ]
       },
-      "limits": "Stores the raw text only: there is no due-date parsing.",
+      "limits": "Without a clock only the text is stored. With one, the model gives the due time as a local date and time; showing due reminders is the app's.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Reminder tools"
@@ -49173,6 +49793,13 @@
               "rowHeight": {
                 "type": "number"
               },
+              "dayWidth": {
+                "type": "number"
+              },
+              "compare": {
+                "type": "object",
+                "properties": {}
+              },
               "today": {
                 "type": "string"
               },
@@ -57114,7 +57741,8 @@
           "indentTreeItem",
           "outdentTreeItem",
           "removeTreeItem",
-          "rollUpTree"
+          "rollUpTree",
+          "keepWithAncestors"
         ],
         "types": [
           "TreeItem",
@@ -57778,7 +58406,8 @@
           "prepareFromText",
           "prepareFromChatFlow",
           "publishFlow",
-          "exportArticleFlow"
+          "exportArticleFlow",
+          "keepExportedVersion"
         ],
         "types": [
           "ArticleJobStep",

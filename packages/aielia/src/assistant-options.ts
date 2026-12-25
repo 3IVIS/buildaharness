@@ -10,6 +10,8 @@ export interface AssistantFeatures {
   /** Passes `config.activeProject`, falling back to `platform.workspaceRoot`. */
   activeProject: boolean
   consolidateOnNewSession: boolean
+  /** Where a reached spend limit is raised: a surface with a settings screen says so, the others name the command. */
+  limitsInSettings: boolean
 }
 
 /** What only the surface can supply: its LLM client, storage, tools and logging, plus which optional features it enables. */
@@ -18,6 +20,8 @@ export interface AssistantPlatform {
   memory?: PersonalAssistantOptions['memory']
   experienceStore?: PersonalAssistantOptions['experienceStore']
   checkpointStore?: PersonalAssistantOptions['checkpointStore']
+  /** Where the surface's processes share a store that the Web Locks of a page do not cover (the CLI: a file lock). */
+  actionLock?: PersonalAssistantOptions['actionLock']
   reminderStore?: PersonalAssistantOptions['reminderStore']
   fileTools?: PersonalAssistantOptions['fileTools']
   shellTools?: PersonalAssistantOptions['shellTools']
@@ -30,10 +34,10 @@ export interface AssistantPlatform {
 }
 
 /** What each surface enables. The parity test snapshots the keys each preset passes. */
-export const CLI_FEATURES: AssistantFeatures = { spendCap: true, ambiguityGuard: true, activeProject: true, consolidateOnNewSession: true }
+export const CLI_FEATURES: AssistantFeatures = { spendCap: true, ambiguityGuard: true, activeProject: true, consolidateOnNewSession: true, limitsInSettings: false }
 // D1/D2: the apps honour the spend cap, the ambiguity guard and /project, all inert until configured. Consolidation proposals on /new stay CLI-only (the apps have no /memory consolidate control).
-export const DESKTOP_FEATURES: AssistantFeatures = { spendCap: true, ambiguityGuard: true, activeProject: true, consolidateOnNewSession: false }
-export const WEB_FEATURES: AssistantFeatures = { spendCap: true, ambiguityGuard: true, activeProject: true, consolidateOnNewSession: false }
+export const DESKTOP_FEATURES: AssistantFeatures = { spendCap: true, ambiguityGuard: true, activeProject: true, consolidateOnNewSession: false, limitsInSettings: true }
+export const WEB_FEATURES: AssistantFeatures = { spendCap: true, ambiguityGuard: true, activeProject: true, consolidateOnNewSession: false, limitsInSettings: true }
 
 /**
  * The PersonalAssistant.create options derived from AssistantConfig, built once for every surface. Keys a
@@ -44,7 +48,7 @@ export const buildAssistantOptions: (config: AssistantConfig, platform: Assistan
   base: (config, platform) => ({
     llmClient: platform.llmClient,
     // Name the backend's real default when none is set, so spend tracking prices the model that actually runs (not the Anthropic default).
-    model: config.model ?? defaultModelForBackend(config.llmBackend),
+    model: config.model || defaultModelForBackend(config.llmBackend),
     memoryBudgetChars: config.memoryBudgetChars,
     memoryWriteMode: config.memoryWriteMode,
     dangerouslySkipPermissions: config.dangerouslySkipPermissions,
@@ -57,6 +61,7 @@ export const buildAssistantOptions: (config: AssistantConfig, platform: Assistan
     memory: platform.memory,
     experienceStore: platform.experienceStore,
     checkpointStore: platform.checkpointStore,
+    actionLock: platform.actionLock,
     reminderStore: platform.reminderStore,
     fileTools: platform.fileTools,
     shellTools: platform.shellTools,
@@ -69,7 +74,7 @@ export const buildAssistantOptions: (config: AssistantConfig, platform: Assistan
     { feature: 'consolidateOnNewSession', apply: () => ({ consolidateOnNewSession: true }) },
     {
       feature: 'spendCap',
-      apply: (config) => (config.sessionCostLimitUsd !== undefined || config.sessionCallLimit !== undefined ? { spendCap: { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit } } : undefined),
+      apply: (config, platform) => (config.sessionCostLimitUsd !== undefined || config.sessionCallLimit !== undefined ? { spendCap: { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit, ...(platform.features.limitsInSettings ? { raiseIn: 'settings' as const } : {}) } } : undefined),
     },
     { feature: 'ambiguityGuard', apply: (config) => ({ ambiguityGuardMode: config.ambiguityGuardMode }) },
   ],

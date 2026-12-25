@@ -2,7 +2,7 @@
 // builds one client here and hands it to the flow context and to the node ports alike.
 import { AnthropicLLMClient } from './anthropic-client'
 import { withSideCallPolicy, type SideCallPolicyOptions } from './hedging'
-import { LLMClient, type ILLMClient } from './llm-client'
+import { LLMClient, type ChatOptions, type ILLMClient, type TokenUsage } from './llm-client'
 import { createRefusingClient } from './parts/sample-mode'
 import { DEEPSEEK_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL } from './model-defaults'
 import {
@@ -15,13 +15,18 @@ import {
 } from './openai-compatible-client'
 import { withSpendCap, type SpendCapOptions, type SpendMeter } from './spend'
 
-export type ModelBackend = 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek'
+export type ModelBackend = 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek' | 'local'
+
+/** Where an OpenAI-compatible server on this computer usually listens (Ollama's address; LM Studio uses port 1234). */
+export const LOCAL_SERVER_DEFAULT_URL = 'http://localhost:11434/v1'
 
 export interface ModelBackendConfig {
   backend: ModelBackend
   apiKey?: string
   proxyUrl: string
   authToken: string
+  /** The address of the `local` backend's OpenAI-compatible server, up to and including `/v1`. */
+  localUrl?: string
 }
 
 export interface ModelClientPlatform {
@@ -71,6 +76,22 @@ export function createModelClient(config: ModelBackendConfig, { fetchImpl, claud
       })
     case 'proxy':
       return proxy()
+    case 'local':
+      // No key is sent: the one `apiKey` setting belongs to a named provider and must not reach another address.
+      return freeOfCharge(new OpenAICompatibleLLMClient({ apiKey: '', baseUrl: (config.localUrl?.trim() || LOCAL_SERVER_DEFAULT_URL).replace(/\/+$/, ''), defaultModel: '', fetchImpl }))
+  }
+}
+
+/** A server of the person's own costs nothing per call, so its usage is not priced at the highest known rate. */
+function freeOfCharge(client: ILLMClient): ILLMClient {
+  const free = <T extends ChatOptions | undefined>(options: T): T => {
+    const report = options?.onUsage
+    return (report ? { ...options, onUsage: (usage: TokenUsage) => report({ ...usage, costUsd: 0 }) } : options) as T
+  }
+  return {
+    callChat: (messages, options) => client.callChat(messages, free(options)),
+    callChatSync: (messages, options) => client.callChatSync(messages, free(options)),
+    callChatStructured: (messages, tools, options) => client.callChatStructured(messages, tools, free(options)),
   }
 }
 

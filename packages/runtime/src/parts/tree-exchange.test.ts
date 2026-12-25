@@ -60,3 +60,11 @@ describe('tree_exchange', () => {
     expect(readJsonText('')).toEqual({ ok: false, line: 1 })
   })
 })
+
+describe('an untitled tree', () => {
+  it('can be read back from its own Markdown', () => {
+    const list: MarkdownList = { heading: '', header: [], entries: [{ title: 'Pack', depth: 0, fields: [] }] }
+    const read = readMarkdownList(writeMarkdownList(list), KEYS)
+    expect(read).toMatchObject({ ok: true, heading: '', entries: [{ title: 'Pack' }] })
+  })
+})

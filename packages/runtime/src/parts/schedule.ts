@@ -78,6 +78,13 @@ export type ScheduleResult =
       ready: string[]
       /** The unfinished leaves with no slack, in reading order. */
       critical: string[]
+      /**
+       * The chain that sets the computed end, in reading order: the leaves that finish last and, behind each, whatever holds its start.
+       * There even when a later deadline leaves everything with slack.
+       */
+      driving: string[]
+      /** Working days between the computed end and a deadline it does not pass; 0 when it ends on it. */
+      spare?: number
       finishDay: number
       finish?: string
       /** Working days the computed end is past the deadline. */
@@ -432,11 +439,22 @@ export function scheduleTree<T extends TreeItem>(items: readonly T[], links: rea
     eligible: (i) => !nodes.get(i.id)!.dropped && (notBefore.get(i.id) ?? today) <= today,
   })
 
+  const driving = new Set<string>()
+  const walk = real.filter((id) => lastDay(nodes.get(id)!, nodes.get(id)!.end) === finishIndex)
+  while (walk.length) {
+    const id = walk.pop()!
+    if (driving.has(id)) continue
+    driving.add(id)
+    const node = nodes.get(id)!
+    for (const d of before.get(id)!) if (nodes.get(d.from)!.end + lagOf.get(d.linkId)! === node.start) walk.push(d.from)
+  }
+
   const result: ScheduleResult = {
     ok: true,
     tasks: scheduled,
     ready,
     critical: leaves.map((i) => i.id).filter((id) => scheduled[id]?.critical),
+    driving: leaves.map((i) => i.id).filter((id) => driving.has(id) && scheduled[id]),
     finishDay: finishIndex + 1,
     datesIgnored,
   }
@@ -444,6 +462,7 @@ export function scheduleTree<T extends TreeItem>(items: readonly T[], links: rea
     result.finish = text(finishIndex)
     const lateBy = late(finishIndex, deadline)
     if (lateBy !== undefined) result.lateBy = lateBy
+    else if (deadline !== undefined) result.spare = lastBy(deadline) - finishIndex
   }
   return result
 }

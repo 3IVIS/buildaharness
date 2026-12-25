@@ -8,6 +8,7 @@ import { createMemoryMailbox } from '@buildaharness/runtime/mail'
 import { createRoutine, type Routine } from './model.js'
 import { createFileRoutineStore, createRoutineStore } from './store.js'
 import { createRoutineRunner, type RoutineRunnerPorts } from './runner.js'
+import { EMAIL_ME_BODY, EMAIL_ME_SUBJECT } from './email-me.js'
 
 let dir: string | undefined
 afterEach(async () => { if (dir) await rm(dir, { recursive: true, force: true }); dir = undefined })
@@ -24,6 +25,32 @@ async function files() {
 }
 
 describe('routine runner', () => {
+  it('records what a run cost and stops it at its spend cap', async () => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const two = (perRunUsd: number): Routine => ({
+      ...hourly([
+        { id: 'a', order: 0, title: 'A', type: 'ask_model', task: 'summarise', instructions: 'Say.', inputs: [] },
+        { id: 'b', order: 1, title: 'B', type: 'ask_model', task: 'summarise', instructions: 'Say again.', inputs: ['a'] },
+      ]),
+      limits: { perRunUsd, perDayUsd: 5, runMinutes: 5 },
+    })
+    const client = {
+      callChatStructured: async (_m: unknown, _t: unknown, o?: { onUsage?: (u: unknown) => void }) => {
+        o?.onUsage?.({ inputTokens: 200, outputTokens: 100 })
+        return { content: '{"summary":"ok"}' }
+      },
+    } as unknown as ILLMClient
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state: new InMemoryAdapter(), steps: {}, model: { client, pricing: { backend: 'proxy', model: '' } } })
+    await store.update('r1', () => two(1))
+    const fine = await runner.runNow('r1', 'person')
+    expect(fine.ok && fine.run.state).toBe('done')
+    expect(fine.ok && fine.run.costUsd).toBeGreaterThan(0.001)
+    await store.update('r1', () => two(0.001))
+    const stopped = await runner.runNow('r1', 'person')
+    expect(stopped.ok && stopped.run.state).not.toBe('done')
+    expect(stopped.ok && stopped.run.reason).toMatch(/spending cap/)
+  })
+
   it('runs a due routine once when two runners share the files', async () => {
     const backend = await files()
     let time = START
@@ -53,7 +80,7 @@ describe('routine runner', () => {
     { id: 'send', order: 3, title: 'Send', type: 'send_email', draft: 'draft', to: ['sam@example.org'], onlyIf: 'new' },
   ])
 
-  async function mailing(o: { routine?: Routine; badDrafts?: number } = {}) {
+  async function mailing(o: { routine?: Routine; badDrafts?: number; ownAddress?: string } = {}) {
     let bad = o.badDrafts ?? 0
     let time = START
     let text = 'beans'
@@ -72,11 +99,11 @@ describe('routine runner', () => {
       web: { resolve: async () => ['93.184.216.34'], fetch: (async () => new Response(text, { headers: { 'content-type': 'text/plain' } })) as typeof fetch },
       mailSend: { provider: box },
     }
-    const runner = createRoutineRunner({ store, state, flows: new InMemoryAdapter(), now: () => time, steps, model: { client, pricing: { backend: 'proxy', model: 'm' } } })
+    const runner = createRoutineRunner({ store, state, ...(o.ownAddress && { ownAddress: o.ownAddress }), flows: new InMemoryAdapter(), now: () => time, steps, model: { client, pricing: { backend: 'proxy', model: 'm' } } })
     await store.update('r1', () => o.routine ?? page)
     await runner.setOn('r1', true)
     const hour = async (change?: string) => { time += HOUR; if (change) text = change; return runner.tick() }
-    return { box, store, runner, hour }
+    return { box, store, runner, hour, state }
   }
 
   it('sends a corrected draft only after a yes to the corrected text', async () => {
@@ -95,6 +122,40 @@ describe('routine runner', () => {
     expect(await runner.approve(run!.id, { stepId: after.stepId, fingerprint: after.fingerprint })).toMatchObject({ ok: true, run: { state: 'done' } })
     expect(box.sent).toHaveLength(1)
     expect(JSON.stringify(box.sent[0])).toContain('Peas are in.')
+  })
+
+  it('emails only the own address, only when switched on, a fixed note and once for a waiting run', async () => {
+    const off = await mailing({ ownAddress: 'me@example.org' })
+    await off.hour()
+    await off.hour('beans, peas')
+    expect(off.box.sent).toEqual([])
+    expect(await off.runner.emailMe()).toEqual({ address: 'me@example.org', on: false })
+
+    const { box, runner, hour } = await mailing({ ownAddress: 'Me <me@example.org>' })
+    expect(await runner.setEmailMe(true)).toBe(true)
+    await hour()
+    await hour('beans, peas')
+    await hour()
+    expect(box.sent).toHaveLength(1)
+    const sent = JSON.stringify(box.sent[0])
+    expect(sent).toContain(EMAIL_ME_SUBJECT)
+    expect(sent).toContain(JSON.stringify(EMAIL_ME_BODY).slice(1, -1))
+    expect(sent).toContain('me@example.org')
+    // nothing of the routine, the page or the draft
+    for (const text of ['sam@example.org', 'peas', 'New seeds', 'Hourly']) expect(sent).not.toContain(text)
+  })
+
+  it('does not email for a run a person started, and the yes does not carry over to another address', async () => {
+    const { box, runner, hour, state } = await mailing({ ownAddress: 'me@example.org' })
+    await runner.setEmailMe(true)
+    await hour()
+    await runner.runNow('r1', 'test')
+    expect(box.sent).toEqual([])
+    const other = createRoutineRunner({ store: createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() }), flows: new InMemoryAdapter(), state, ownAddress: 'new@example.org', steps: { mailSend: { provider: box } } })
+    expect(await other.emailMe()).toEqual({ address: 'new@example.org', on: false })
+    const none = createRoutineRunner({ store: createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() }), flows: new InMemoryAdapter(), state, steps: {} })
+    expect(await none.setEmailMe(true)).toBe(false)
+    expect(await none.emailMe()).toEqual({ on: false })
   })
 
   it('does not report a discarded change again', async () => {
@@ -136,5 +197,106 @@ describe('routine runner', () => {
     expect(await runner.approve(run!.id, shown)).toMatchObject({ ok: false })
     expect(await runner.runNow('r1', 'test')).toMatchObject({ ok: true, run: { state: 'done' } })
     expect(box.sent).toHaveLength(1)
+  })
+})
+
+describe('the pretend-changed switch of a test', () => {
+  it('answers yes and says so by default, and compares truthfully when switched off', async () => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const state = new InMemoryAdapter()
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state, steps: {} })
+    await store.update('r1', () => ({
+      ...createRoutine({ id: 'r1', name: 'Watch' }),
+      steps: [
+        { id: 'page', order: 0, title: '', type: 'fetch_page', url: 'https://seeds.example/p' },
+        { id: 'new', order: 1, title: '', type: 'changed_since_last', input: 'page' },
+      ],
+    }))
+    const given = { 'https://seeds.example/p': 'Price: 42 EUR' }
+    const pretended = await runner.tryOut('r1', given)
+    expect(pretended.ok && pretended.run.steps[1]?.output).toMatch(/"yes":true,"assumed":true/)
+    const asItIs = await runner.tryOut('r1', given, { pretendChanged: false })
+    expect(asItIs.ok && asItIs.run.steps[1]?.output).toMatch(/"yes":false/)
+    // the choice is for that test only
+    const again = await runner.tryOut('r1', given)
+    expect(again.ok && again.run.steps[1]?.output).toMatch(/"assumed":true/)
+  })
+})
+
+describe('try-out with pasted text', () => {
+  it('runs the model steps on what was pasted, sends nothing and shows the whole email', async () => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const state = new InMemoryAdapter()
+    const client = { callChatStructured: async () => ({ content: '{"subject":"Lamp","body":"Now 42 EUR."}' }) } as unknown as ILLMClient
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state, steps: {}, model: { client, pricing: { backend: 'proxy' } } })
+    await store.update('r1', () => ({
+      ...createRoutine({ id: 'r1', name: 'Watch' }),
+      steps: [
+        { id: 'page', order: 0, title: '', type: 'fetch_page', url: 'https://seeds.example/p' },
+        { id: 'draft', order: 1, title: '', type: 'write_email', instructions: 'Say it.', inputs: ['page'] },
+        { id: 'send', order: 2, title: '', type: 'send_email', draft: 'draft', to: ['sam@example.org'] },
+      ],
+    }))
+    const done = await runner.tryOut('r1', { 'https://seeds.example/p': 'Price: 42 EUR' })
+    expect(done.ok && done.run.state).toBe('done')
+    expect(done.ok && done.run.steps[0]?.output).toContain('Price: 42 EUR')
+    expect(done.ok && done.run.steps[2]?.output).toMatch(/would ask to send.*sam@example\.org.*Lamp.*Now 42 EUR/)
+    expect(await state.get('given:r1')).toBeFalsy()
+  })
+})
+
+describe('watching only one part of a page', () => {
+  const setUp = async (verdict: () => string) => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const asked: string[] = []
+    const client = {
+      callChatStructured: async (m: { content: string }[]) => {
+        asked.push(m.map((x) => x.content).join('\n'))
+        return { content: verdict() }
+      },
+    } as unknown as ILLMClient
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state: new InMemoryAdapter(), steps: {}, model: { client, pricing: { backend: 'proxy', model: '' } } })
+    await store.update('r1', () => hourly([
+      { id: 'page', order: 0, title: 'Read', type: 'fetch_page', url: 'https://seeds.example/p' },
+      { id: 'changed', order: 1, title: 'Changed?', type: 'changed_since_last', input: 'page', about: 'the price' },
+    ]))
+    const url = 'https://seeds.example/p'
+    const run = async (now: string, before?: string) => {
+      const done = await runner.tryOut('r1', { [url]: now }, before === undefined ? {} : { lastTime: { [url]: before } })
+      if (!done.ok) throw new Error(done.reason)
+      return done.run
+    }
+    return { run, asked }
+  }
+
+  it('asks the model only when the text differs, and takes its answer', async () => {
+    let changed = false
+    const { run, asked } = await setUp(() => JSON.stringify({ changed }))
+    expect((await run('Price: 42 EUR.', 'Price: 42 EUR.')).steps[1]?.output).toMatch(/^\{"yes":false/)
+    expect(asked).toHaveLength(0)
+    expect((await run('Price: 42 EUR. Updated today.', 'Price: 42 EUR.')).steps[1]?.output).toMatch(/^\{"yes":false/)
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('the price')
+    changed = true
+    expect((await run('Price: 39 EUR.', 'Price: 42 EUR.')).steps[1]?.output).toMatch(/^\{"yes":true,"first":false,"diff":"- Price: 42 EUR/)
+  })
+
+  it('does not take an unusable answer as yes or no', async () => {
+    const { run } = await setUp(() => 'perhaps')
+    const failed = await run('Price: 39 EUR.', 'Price: 42 EUR.')
+    expect(failed.state).toBe('failed')
+  })
+})
+
+describe('removing a routine', () => {
+  it('forgets the page text it kept to compare with', async () => {
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    const state = new InMemoryAdapter()
+    const runner = createRoutineRunner({ store, flows: new InMemoryAdapter(), state, steps: {} })
+    await store.update('r1', () => ({ ...createRoutine({ id: 'r1', name: 'W' }), steps: [{ id: 'c', order: 0, title: '', type: 'changed_since_last', input: 'p' }] }))
+    await state.set('seen:r1/c', { text: 'a page' })
+    await runner.remove('r1')
+    expect(await state.get('seen:r1/c')).toBeFalsy()
+    expect((await store.list()).items).toEqual([])
   })
 })

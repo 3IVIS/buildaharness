@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { FirstRun } from './FirstRun'
 import { SampleMailboxView } from './SampleMailboxView'
 import { createSampleMailbox, type SampleMailbox } from './sample-mode'
@@ -40,4 +41,4 @@ function Root(): React.JSX.Element {
 }
 
 if (import.meta.env?.PROD) void registerEmailServiceWorker()
-createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><KeyLockGate><Root /></KeyLockGate></StrictMode>)

@@ -25,7 +25,7 @@ export function VersionView({ viewing, statusLabel, onRestore }: Props): React.J
         viewing.markdown.trim() ? <pre className="write__pre">{viewing.markdown}</pre> : <p className="write__muted">That version has no text. It was saved before anything was written.</p>
       ) : (
         <>
-          <div className="write__pre write__diff" role="group" aria-label="Changes">
+          {viewing.diff?.changedLines !== 0 && <div className="write__pre write__diff" role="group" aria-label="Changes">
             {diffForDisplay(viewing.diff?.text ?? []).map((l, i) => (
               <div key={i} className={`write__diffline write__diffline--${l.type}`}>
                 {l.type === 'change'
@@ -33,7 +33,7 @@ export function VersionView({ viewing, statusLabel, onRestore }: Props): React.J
                   : l.text}
               </div>
             ))}
-          </div>
+          </div>}
           {(viewing.diff?.claims.length ?? 0) > 0 && <ul className="write__rows">{viewing.diff?.claims.map((c) => <li key={c.quote}><div className="write__rowmain">{c.quote}<div className="write__reason">{statusLabel[c.from] ?? 'not in the article'} → {statusLabel[c.to] ?? 'not in the article'}</div></div></li>)}</ul>}
           {(viewing.diff?.sources.length ?? 0) > 0 && <ul className="write__rows">{viewing.diff?.sources.map((x) => <li key={x.id}><div className="write__rowmain">Source {x.address ?? x.id}: {x.change}</div></li>)}</ul>}
         </>

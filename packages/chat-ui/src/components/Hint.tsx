@@ -11,6 +11,8 @@ const EDGE = 8
  */
 export function Hint({ text }: { text: string }): React.JSX.Element {
   const ref = useRef<HTMLSpanElement>(null)
+  // Whether it was open when the press began: a tap focuses (which opens) before it clicks, and that click must not close it again.
+  const openAtPress = useRef(false)
   const [tip, setTip] = useState<{ left: number; top: number; above: boolean } | null>(null)
 
   function show(): void {
@@ -27,8 +29,21 @@ export function Hint({ text }: { text: string }): React.JSX.Element {
     if (!tip) return
     const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') hide() }
     window.addEventListener('keydown', onKey)
-    window.addEventListener('scroll', hide, true)
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('scroll', hide, true) }
+    // Moving to the "?" by keyboard scrolls its pane, after the focus that opened this: a focused "?" keeps its explanation and moves it
+    // along, until it is scrolled out of sight. Otherwise a scroll closes it.
+    const onScroll = (e: Event): void => {
+      const anchor = ref.current
+      if (!anchor || document.activeElement !== anchor) { hide(); return }
+      const r = anchor.getBoundingClientRect()
+      const pane = e.target instanceof Element && e.target.contains(anchor) ? e.target.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
+      if (r.bottom < Math.max(0, pane.top) || r.top > Math.min(window.innerHeight, pane.bottom)) hide()
+      else show()
+    }
+    window.addEventListener('scroll', onScroll, true)
+    // A tap elsewhere closes it, also where that does not take the focus away.
+    const away = (e: Event): void => { if (!ref.current?.contains(e.target as Node)) hide() }
+    document.addEventListener('pointerdown', away, true)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('scroll', onScroll, true); document.removeEventListener('pointerdown', away, true) }
   }, [tip])
 
   return (
@@ -38,11 +53,13 @@ export function Hint({ text }: { text: string }): React.JSX.Element {
       tabIndex={0}
       role="img"
       aria-label={text}
-      onMouseEnter={show}
-      onMouseLeave={hide}
+      // Only a mouse hovers: a finger "leaves" as soon as it is lifted.
+      onPointerEnter={(e) => { if (e.pointerType !== 'touch') show() }}
+      onPointerLeave={(e) => { if (e.pointerType !== 'touch') hide() }}
+      onPointerDown={() => { openAtPress.current = tip !== null }}
       onFocus={show}
       onBlur={hide}
-      onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (tip) hide(); else show() }}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (openAtPress.current) hide(); else show(); openAtPress.current = false }}
     >
       ?
       {tip && createPortal(

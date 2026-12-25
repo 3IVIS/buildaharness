@@ -1,7 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { FilingView } from '@buildaharness/aielia'
 import { FilingReview } from './FilingReview'
+import { resetKept } from './kept'
+
+// What is kept outside the screens would otherwise carry from one case into the next.
+beforeEach(() => { resetKept() })
 
 const row = (id: string) => ({ threadId: id, subject: `Mail ${id}`, sender: 's@x.com', reason: `why ${id}` })
 const view: FilingView = {

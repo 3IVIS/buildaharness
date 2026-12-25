@@ -2,6 +2,8 @@
 // to the model, the wording of an edit, a draft, a suggestion, a check, a verification and a publish. The screen runs the jobs and draws the lines;
 // every sentence and every decision here is testable without it. Lines that need the app's own diff wording take it as an argument.
 
+import { RATE_LIMITED_MARK } from '../model-error'
+
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
 // ---- the end of a job
@@ -147,6 +149,7 @@ export function prepareSummary(args: { filled: readonly string[]; styleReason?: 
     : args.hadLinks > 0 ? `found no new links between sections (${args.hadLinks} already ${args.hadLinks === 1 ? 'is' : 'are'} listed in the Links tab)`
     : 'found no links between sections'
   const failed = Boolean(args.styleReason) || args.linksStatus === 'failed'
+  if (failed && `${args.styleReason}${args.linksReason}`.includes(RATE_LIMITED_MARK)) return `I ${s} and ${l}.`
   return `I ${s} and ${l}. ${failed ? 'Check your key and the model in Settings, or pick another model next to the chat, then try again.' : 'Edit anything that is off.'}`
 }
 
@@ -173,11 +176,25 @@ export function checkResultText(args: { ran: boolean; statuses: readonly string[
 }
 
 /** The notice after publishing: what was still open, and what changed in the sources and the folder since they were read. */
-export function publishNotice(args: { open: number; recheck?: { changed: number; unreachable: number }; folder?: { changed: number; missing: number } }): string {
-  const { open, recheck, folder } = args
+export function publishNotice(args: { open: number; recheck?: SourcesReread; folder?: FolderReread }): string {
+  return `Published as a frozen snapshot.${openAtThatMoment(args.open)}${rereadNotes(args.recheck, args.folder)}`
+}
+
+export interface SourcesReread { changed: number; unreachable: number }
+export interface FolderReread { changed: number; missing: number }
+
+const openAtThatMoment = (open: number): string => (open > 0 ? ` ${open} item${open === 1 ? ' was' : 's were'} still open; ${open === 1 ? 'it is' : 'they are'} recorded with it.` : '')
+
+/** What reading the sources and the folder again found, or nothing. */
+function rereadNotes(recheck?: SourcesReread, folder?: FolderReread): string {
   const sources = recheck ? [recheck.changed > 0 ? `${recheck.changed} web source${recheck.changed === 1 ? ' has' : 's have'} changed since you read ${recheck.changed === 1 ? 'it' : 'them'}` : '', recheck.unreachable > 0 ? `${recheck.unreachable} could not be reached` : ''].filter(Boolean).join(' and ') : ''
   const files = folder && (folder.changed > 0 || folder.missing > 0) ? [folder.changed > 0 ? `${plural(folder.changed, 'file')} from the folder ${folder.changed === 1 ? 'has' : 'have'} changed` : '', folder.missing > 0 ? `${folder.missing} could not be found` : ''].filter(Boolean).join(' and ') : ''
-  return `Published as a frozen snapshot.${open > 0 ? ` ${open} item${open === 1 ? ' was' : 's were'} still open; ${open === 1 ? 'it is' : 'they are'} recorded with it.` : ''}${sources ? ` ${sources}: see Issues.` : ''}${files ? ` ${files} since you read them: see the sources.` : ''}`
+  return `${sources ? ` ${sources}: see Sources.` : ''}${files ? ` ${files} since you read them: see the sources.` : ''}`
+}
+
+/** After an export: the frozen copy kept of what went out (none when that text was kept already) and what the sources showed; may be empty. */
+export function exportedVersionNotice(args: { kept: boolean; open: number; recheck?: SourcesReread; folder?: FolderReread }): string {
+  return `${args.kept ? `A frozen copy of this version is in History.${openAtThatMoment(args.open)}` : ''}${rereadNotes(args.recheck, args.folder)}`.trim()
 }
 
 // ---- files and sources

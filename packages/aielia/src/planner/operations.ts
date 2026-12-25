@@ -3,7 +3,7 @@
 // 6.4). The rules plug into the shared operation_batch part, and applyWorkplanOperations runs the same rules in memory.
 // Reasons are sent back to a model on its one retry, so they are plain English sentences. Pure: no node:* and no DOM imports.
 import { z } from 'zod'
-import { addTreeItem, applyOperations, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems, unfinishedToToday } from '@buildaharness/runtime'
+import { addTreeItem, AppRefSchema, applyOperations, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems, unfinishedToToday } from '@buildaharness/runtime'
 import type { BatchDraft, OperationRules, ScheduleOptions, ScheduleResult } from '@buildaharness/runtime'
 import { DaySchema, DurationSchema, LagSchema, WORKPLAN_DEPENDENCY, WorkplanStatusSchema } from './model.js'
 import type { Workplan, WorkplanLink, WorkplanStatus, WorkplanTask } from './model.js'
@@ -23,6 +23,7 @@ const taskFields = {
   actualStart: clearable(DaySchema),
   actualFinish: clearable(DaySchema),
   owner: clearable(z.string()),
+  refs: clearable(z.array(AppRefSchema)),
 }
 
 /** `null` clears a field. `set_calendar` also holds the project start and deadline. */
@@ -95,18 +96,35 @@ function withFields(task: WorkplanTask, fields: Record<string, unknown>, by: Wor
   return next as WorkplanTask
 }
 
+/** Starts the reason for an operation of the wrong shape; its rest is the validator's words, for the model's retry only. */
+export const SHAPE_REASON = 'not a valid operation at '
+
+const RANGES: Record<string, string> = {
+  duration: 'Working days must be a whole number from 0 to 36600.',
+  lag: 'Lag must be a whole number of working days from -36600 to 36600.',
+}
+
+/** Why a change made by hand was refused, in words for the person: tasks by their names, and no field paths or validator words. */
+export function planRefusalText(plan: Workplan, reasons: readonly { reason: string }[]): string {
+  return reasons.map(({ reason }) => {
+    if (reason.startsWith(SHAPE_REASON)) return RANGES[reason.slice(SHAPE_REASON.length).split(':')[0]!] ?? 'That value is not allowed here.'
+    return plan.tasks.reduce((said, t) => said.split(`${t.id} "${t.title}"`).join(`"${t.title.trim() || 'Untitled task'}"`), reason)
+  }).join('; ')
+}
+
 export function workplanRules(by: WorkplanAuthor): OperationRules<WorkplanItem, WorkplanOperation> {
   return {
     apply(draft, raw) {
       const parsed = WorkplanOperationSchema.safeParse(raw)
       if (!parsed.success) {
         const issue = parsed.error.issues[0]!
-        return `not a valid operation at ${issue.path.join('.') || 'the top level'}: ${issue.message}`
+        return `${SHAPE_REASON}${issue.path.join('.') || 'the top level'}: ${issue.message}`
       }
       const op = parsed.data
       const tasks = tasksIn(draft)
       const links = linksIn(draft)
       const task = (taskId: string) => tasks.find((t) => t.id === taskId)
+      if (by === 'model' && 'refs' in op) return 'links to other apps are made by the person'
 
       switch (op.op) {
         case 'add_task': {
@@ -193,7 +211,9 @@ export function workplanRules(by: WorkplanAuthor): OperationRules<WorkplanItem, 
       const problem = dependencyProblem(tasks, linksIn(draft), WORKPLAN_DEPENDENCY)
       if (!problem) return []
       if (problem.reason === 'circle') return [circleText(tasks, problem.circle)]
-      return ['a dependency would join a task with a task above or below it']
+      const link = linksIn(draft).find((l) => 'linkId' in problem && l.id === problem.linkId)
+      if (!link) return ['a task cannot depend on itself']
+      return [`a task cannot depend on a task above or below it: ${named(tasks, link.to.id)} depends on ${named(tasks, link.from.id)}`]
     },
   }
 }

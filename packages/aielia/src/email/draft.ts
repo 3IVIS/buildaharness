@@ -17,7 +17,7 @@ import type { EmailProvider } from './provider.js'
  */
 export { GAP_OPEN, GAP_CLOSE, UNVERIFIED_MARK, findGaps } from '../mail-contract.js'
 /** What a reply composer needs from an open draft (mail_draft: mail-reply-compose.ts). */
-export { pendingSuggestions, suggestionPreview, stagedFromDraft } from '../mail-contract.js'
+export { pendingSuggestions, suggestionPreview, stagedFromDraft, replyAllRecipients, forwardDraft } from '../mail-contract.js'
 export type { DraftGap, DraftFlag, FactsCheckState, FactsCheckMode, DraftModel } from '../mail-contract.js'
 
 type ClaimsClient = Parameters<typeof extractClaims>[1]
@@ -27,7 +27,7 @@ export type EmailReplyDraft = EmailReplyDraftOf<ArticleMeta> & {
   meta: ArticleMeta
 }
 
-export interface DraftReplyInput extends Omit<DraftReplyInputOf, 'voiceText'> {
+export interface DraftReplyInput extends DraftReplyInputOf {
   voice?: VoiceProfile
   recipientKind?: RecipientKind
   /** The writer's model client, for the facts check. Without it the check does not run. */
@@ -41,7 +41,7 @@ export async function draftReply(input: DraftReplyInput): Promise<DraftResult> {
   const { voice, recipientKind, claimsClient, claimsModel, ...rest } = input
   let section: ArticleMeta['sections'][number] | undefined
   return draftReplyWith<ArticleMeta>(
-    { ...rest, voiceText: voice ? renderVoiceForPrompt(voice, recipientKind ?? 'stranger') : '' },
+    { ...rest, voiceText: voice ? renderVoiceForPrompt(voice, recipientKind ?? 'stranger') : (rest.voiceText ?? '') },
     {
       start: ({ id, title, bodyLength, sources }) => {
         section = { id: 's1', heading: '', level: 0, order: 0, span: { start: 0, end: bodyLength }, review: { state: 'clean' as const } }

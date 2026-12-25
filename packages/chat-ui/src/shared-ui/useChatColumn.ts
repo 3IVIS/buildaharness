@@ -1,11 +1,16 @@
-import { useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { chatModeBox, chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import type { ChatLine, ChatPaneProps, WorkProgress } from './ChatPane'
+import { dropDraft, readDraft, useDraft, writeDraft } from './drafts'
 
 export interface ChatReply {
   text: string
   model?: string
   usage?: string
+  /** The thread the reply belongs to when the job moved the screen elsewhere (a new item was added). */
+  thread?: string
+  /** A button under the reply. */
+  action?: ChatLine['action']
 }
 
 export interface ChatTurn {
@@ -21,6 +26,8 @@ export interface ChatColumnOptions {
   model: string
   suggestions: string[]
   onModel: (model: string) => void
+  /** What the conversation is about, such as the open item's id: each has its own lines. */
+  thread?: string
   /** The chosen mode, when the host keeps it; otherwise the column does, starting at Auto. */
   mode?: ChatModeId
   onMode?: (mode: ChatModeId) => void
@@ -29,58 +36,158 @@ export interface ChatColumnOptions {
   modeHints?: Partial<Record<ChatModeId, string>>
   emptyText?: string
   inputPlaceholder?: string
+  /**
+   * Names the column (its screen). A named column outlives the screen: what was typed, a running job and its reply are all there when
+   * the screen is opened again. Left out, it lasts as long as the screen.
+   */
+  name?: string
+  /** Where the lines are kept between visits; left out, they last as long as the screen. */
+  kept?: { load: () => Promise<ChatLine[] | undefined>; save: (lines: ChatLine[]) => void }
+  /** The same for a column with a conversation for each thread. */
+  keptThreads?: { load: () => Promise<Record<string, ChatLine[]> | undefined>; save: (threads: Record<string, ChatLine[]>) => void }
 }
 
-const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto (from your message)', answer: 'Just answer', suggest: 'Suggest changes', change: 'Make changes' }
+/** How many of the newest lines are kept between visits. */
+const KEPT_LINES = 200
+
+const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest changes', change: 'Make changes' }
 
 export type ChatColumnProps = Omit<ChatPaneProps, 'shown' | 'onClose' | 'className'>
 
+/** A column's conversation and its running job, kept outside the screen that shows it. */
+interface Session {
+  threads: Record<string, ChatLine[]>
+  busy: boolean
+  progress: WorkProgress | null
+  running?: AbortController
+  nextId: number
+  /** The kept lines were read: nothing is saved before that, so a reload never loses them. */
+  read: boolean
+  loading?: boolean
+  save?: (threads: Record<string, ChatLine[]>) => void
+  listeners: Set<() => void>
+  version: number
+}
+const sessions = new Map<string, Session>()
+const newSession = (): Session => ({ threads: {}, busy: false, progress: null, nextId: 1, read: false, listeners: new Set(), version: 0 })
+function sessionOf(name: string): Session {
+  let s = sessions.get(name)
+  if (!s) sessions.set(name, (s = newSession()))
+  return s
+}
+function publish(s: Session, change: Partial<Session>): void {
+  Object.assign(s, change)
+  s.version += 1
+  if (change.threads && s.read && Object.keys(s.threads).length > 0) s.save?.(s.threads)
+  s.listeners.forEach((l) => l())
+}
+
+/** Forgets the columns held: all data was deleted, or (in tests) another screen starts. */
+export function resetChatSessions(name?: string): void {
+  for (const [key, s] of sessions) {
+    if (name !== undefined && key !== name) continue
+    s.running?.abort()
+    s.save = undefined
+    sessions.delete(key)
+  }
+}
+
+const RUNNING = 'running:'
+export const CUT_SHORT = 'What you last asked was still running when this page was closed, so it may not have finished. Check, and ask again if needed.'
+
 /** The chat column's state for a screen with no chat of its own: the lines, the message box, the mode, one turn at a time and Stop. */
 export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
-  /** A job started by a button rather than a message: the same one-at-a-time, Stop, progress and error lines. */
-  act: (job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>) => Promise<void>
+  /** A job started by a button rather than a message: the same one-at-a-time, Stop, progress and error lines. `said` is shown as the person's line first. */
+  act: (job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string) => Promise<void>
+  /** Sends a message written somewhere else on the screen, as if typed here. */
+  say: (message: string) => void
 } {
-  const [lines, setLines] = useState<ChatLine[]>([])
-  const [input, setInput] = useState('')
+  const own = useId()
+  const name = o.name ?? `column${own}`
+  const session = sessionOf(name)
+  useSyncExternalStore((l) => { session.listeners.add(l); return () => void session.listeners.delete(l) }, () => session.version)
+  const thread = o.thread ?? ''
+  const lines = useMemo(() => session.threads[thread] ?? [], [session.threads, thread])
+  const current = useRef(thread)
+  current.current = thread
+  const composer = useDraft(`composer:${name}`, '', { memoryOnly: o.name === undefined })
+  const input = composer.value
+  const setInput = composer.set
   const [ownMode, setOwnMode] = useState<ChatModeId>('auto')
   const mode = o.mode ?? ownMode
   const setMode = (m: ChatModeId): void => {
     setOwnMode(m)
     o.onMode?.(m)
   }
-  const [progress, setProgress] = useState<WorkProgress | null>(null)
-  const [busy, setBusy] = useState(false)
-  const running = useRef<AbortController | null>(null)
-  const nextId = useRef(1)
-  const add = (line: Omit<ChatLine, 'id'>): void => {
-    const id = nextId.current++
-    setLines((l) => [...l, { ...line, id }])
+  // What is kept is the thread the column opened with; a column that switches threads keeps only that one.
+  const keptThread = useRef(thread)
+  session.save = (threads) => {
+    if (o.keptThreads) o.keptThreads.save(Object.fromEntries(Object.entries(threads).map(([to, said]) => [to, said.slice(-KEPT_LINES)])))
+    else if (o.kept && threads[keptThread.current]?.length) o.kept.save(threads[keptThread.current]!.slice(-KEPT_LINES))
   }
 
-  async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>): Promise<void> {
-    if (running.current) return
+  const add = (line: Omit<ChatLine, 'id'>, to: string): void => {
+    const id = session.nextId++
+    publish(session, { threads: { ...session.threads, [to]: [...(session.threads[to] ?? []), { ...line, id }] } })
+  }
+
+  // Earlier lines go above anything said while they were being read.
+  useEffect(() => {
+    if (session.read || session.loading) return
+    session.loading = true
+    const load = o.keptThreads
+      ? o.keptThreads.load()
+      : o.kept?.load().then((before) => (before ? { [keptThread.current]: before } : undefined))
+    const merge = (before: Record<string, ChatLine[]> | undefined): void => {
+      // Ids of this visit are moved above the kept ones.
+      const top = Math.max(0, ...Object.values(before ?? {}).flat().map((l) => l.id))
+      session.nextId += top
+      const merged: Record<string, ChatLine[]> = { ...before }
+      for (const [to, said] of Object.entries(session.threads)) merged[to] = [...(merged[to] ?? []), ...said.map((line) => ({ ...line, id: line.id + top }))]
+      session.read = true
+      publish(session, { threads: merged })
+      const cut = readDraft<string>(RUNNING + name)
+      if (cut && !session.running) {
+        dropDraft(RUNNING + name)
+        add({ from: 'aielia', text: CUT_SHORT, record: true }, cut.value)
+      }
+    }
+    if (!load) merge(undefined)
+    else void load.catch(() => undefined).then(merge)
+  }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string): Promise<void> {
+    if (session.running) return
+    if (said) add({ from: 'you', text: said }, current.current)
     const controller = new AbortController()
-    running.current = controller
-    setBusy(true)
-    const show = (label: string, plan: { steps: readonly string[] }): void => setProgress({ kind: 'answer', plan, label, stage: 0, startedAt: Date.now() })
+    session.running = controller
+    // a reply goes where it was asked, also when another item was opened meanwhile
+    const at = current.current
+    if (o.name !== undefined) writeDraft(RUNNING + name, at, '\u0000')
+    publish(session, { busy: true })
+    const show = (label: string, plan: { steps: readonly string[] }): void => publish(session, { progress: { kind: 'answer', plan, label, stage: 0, startedAt: Date.now() } })
     try {
       const reply = await job({ mode, signal: controller.signal, progress: show })
-      if (reply) add({ from: 'aielia', ...reply })
+      if (reply) {
+        const { thread: moved, ...line } = reply
+        add({ from: 'aielia', ...line }, moved ?? at)
+      }
     } catch (e) {
-      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: e instanceof Error ? e.message : String(e) })
+      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: e instanceof Error ? e.message : String(e) }, at)
     } finally {
-      running.current = null
-      setBusy(false)
-      setProgress(null)
+      dropDraft(RUNNING + name)
+      session.running = undefined
+      publish(session, { busy: false, progress: null })
     }
   }
 
-  async function send(): Promise<void> {
-    const message = input.trim()
-    if (!message || running.current) return
-    setInput('')
-    add({ from: 'you', text: message })
-    await act((turn) => o.send(message, turn))
+  const { busy, progress } = session
+
+  async function send(said?: string): Promise<void> {
+    const message = (said ?? input).trim()
+    if (!message || session.running) return
+    if (said === undefined) setInput('')
+    await act((turn) => o.send(message, turn), message)
   }
 
   const box = chatModeBox(o.modeLabels ?? MODE_LABELS, o.modeHints)
@@ -91,8 +198,9 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     busy,
     progress,
     act,
+    say: (message) => void send(message),
     onSend: () => void send(),
-    onStop: () => running.current?.abort(),
+    onStop: () => session.running?.abort(),
     mode: { value: mode, options: box.options, hints: box.hints, onChange: (value) => setMode(chatModeOf(value) ?? 'auto') },
     model: o.model,
     suggestions: o.suggestions,

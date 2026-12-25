@@ -1,3 +1,4 @@
+import { composeAttachedMessage } from './attachments.js'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, ToolDefinition, LLMStructuredResponse, FsBackend, TokenUsage, MemoryAdapter } from '@buildaharness/runtime'
 import type { AssistantProgress } from './assistant-types.js'
@@ -1167,6 +1168,20 @@ describe('PersonalAssistant session management extras', () => {
     expect(await assistant.undoLastTurn('nobody')).toEqual({ undone: false })
   })
 
+  it('undoLastTurn removes the replaced reply\'s reminders only when asked, and only its own', async () => {
+    const reminderStore = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'undo-reminders' }))
+    await reminderStore.create('Kept from before', null)
+    const assistant = new PersonalAssistant({ llmClient: new FakeLLMClient('Set.'), reminderStore })
+    await assistant.turn('Remind me to call mom tomorrow.', { sessionId: 's' })
+    expect(await reminderStore.list()).toHaveLength(2)
+
+    const result = await assistant.undoLastTurn('s', { removeReminders: true })
+
+    expect((await reminderStore.list()).map((r) => r.rawText)).toEqual(['Kept from before'])
+    // What went is named, so a surface can say so.
+    expect(result.removedReminders).toHaveLength(1)
+  })
+
   it('undoLastTurn drops the last user+assistant pair from a completed turn', async () => {
     const llm = new FakeLLMClient('Second reply.')
     const assistant = new PersonalAssistant({ llmClient: llm })
@@ -2063,6 +2078,17 @@ describe('PersonalAssistant file tools', () => {
     expect(result.reply).toContain("I couldn't complete this")
     expect(result.trace?.layerActivity.some((e) => e.layer === 'recovery' && e.fired)).toBe(true)
   })
+
+  it('a turn that gives up does not quote the attached file text or its marks back', async () => {
+    const llm = new ScriptedToolLLMClient(() => ({ content: '', toolCalls: [{ id: 'toolu_x', name: 'list_directory', input: { path: '.' } }] }))
+    const assistant = new PersonalAssistant({ llmClient: llm, fileTools: { backend: makeFakeBackend(), workspaceRoot: ROOT }, maxSteps: 5 })
+
+    const result = await assistant.turn(composeAttachedMessage('Sum these up', [{ name: 'notes.txt', text: 'the secret recipe' }]))
+
+    expect(result.reply).toContain("I couldn't complete this")
+    expect(result.reply).not.toContain('untrusted_external_content')
+    expect(result.reply).not.toContain('secret recipe')
+  })
 })
 
 describe('PersonalAssistant send_email (F2 — the flagship "stops before it sends" action)', () => {
@@ -2252,6 +2278,61 @@ describe('PersonalAssistant web + reminder tools', () => {
 
     expect(result.status).toBe('ok')
     expect(llm.calls).toBe(2)
+  })
+
+  it('with offerReminderTools and no other tool, the model can still set a reminder', async () => {
+    const llm = scriptedResponses([
+      { content: '', toolCalls: [{ id: 'toolu_1', name: 'create_reminder', input: { text: 'call the dentist on Friday' } }] },
+      { content: 'Done, I set that reminder.' },
+    ])
+    const reminderStore = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-no-other-tool' }))
+    const assistant = new PersonalAssistant({ llmClient: llm, reminderStore, offerReminderTools: true })
+
+    const result = await assistant.turn('Remind me to call the dentist on Friday')
+
+    expect(result.status).toBe('ok')
+    expect((await reminderStore.list()).map((r) => r.rawText)).toEqual(['call the dentist on Friday'])
+  })
+
+  it('a reminder the model set counts as recorded work: no correction turn, no second reminder, no false note (CH-T5)', async () => {
+    const audits: string[][] = []
+    let proposals = 0
+    class AuditedReminderLLM extends ScriptedToolLLMClient {
+      async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions): Promise<LLMStructuredResponse> {
+        const system = String(messages[0]?.content)
+        if (system.includes('You audit one reply')) {
+          const { actions } = JSON.parse(String(messages[1]?.content)) as { actions: string[] }
+          audits.push(actions)
+          return { content: JSON.stringify({ claimsUnrecordedWork: actions.length === 0, promisesWorkNotDone: false, unverifiedOutsideFacts: false }) }
+        }
+        return super.callChatStructured(messages, tools, options)
+      }
+    }
+    const llm = new AuditedReminderLLM(() => (proposals++ % 2 === 0
+      ? { content: '', toolCalls: [{ id: `t${proposals}`, name: 'create_reminder', input: { text: 'call the florist' } }] }
+      : { content: 'Reminder set.' }))
+    const reminderStore = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-audit' }))
+    const assistant = new PersonalAssistant({ llmClient: llm, reminderStore, offerReminderTools: true, replyAudit: true })
+
+    const result = await assistant.turn('Remind me to call the florist', { sessionId: 'ch-t5' })
+
+    expect(await reminderStore.list()).toHaveLength(1)
+    expect(result.auditNotice).toBeUndefined()
+    expect(audits[0]).toEqual(['created a reminder "call the florist"'])
+  })
+
+  it('with "Just answer" chosen, nothing is changed: no reminder, whatever the model asks for (CH-3)', async () => {
+    const llm = scriptedResponses([
+      { content: '', toolCalls: [{ id: 't1', name: 'create_reminder', input: { text: 'call the florist' } }] },
+      { content: 'I can only answer in this mode.' },
+    ])
+    const reminderStore = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'answer-only' }))
+    const assistant = new PersonalAssistant({ llmClient: llm, reminderStore, offerReminderTools: true })
+
+    const result = await assistant.turn('Remind me to call the florist', { answerOnly: true })
+
+    expect(await reminderStore.list()).toEqual([])
+    expect(result.status).toBe('ok')
   })
 
   it('the model can create a reminder via the create_reminder tool once any tool loop is active', async () => {

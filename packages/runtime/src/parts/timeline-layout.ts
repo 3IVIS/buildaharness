@@ -32,6 +32,10 @@ export interface TimelineInput<L extends TimelineLink = TimelineLink> {
   calendar?: { projectStart: string; calendar?: WorkingCalendar }
   today?: string
   deadline?: string
+  /** Pixels per working day, instead of the zoom's own (to fit the plan into a width); the zoom still chooses the ticks. */
+  dayWidth?: number
+  /** Where tasks ran in an earlier version, in this plan's day numbers; each such bar also says where it was. */
+  compare?: Readonly<Record<string, { startDay: number; finishDay: number }>>
 }
 
 export interface TimelineBar {
@@ -43,6 +47,8 @@ export interface TimelineBar {
   width: number
   /** How far past its end it could run without delaying the end; 0 when there is no room. */
   slackWidth: number
+  /** Where the compared version had it. */
+  was?: { x: number; width: number }
 }
 
 export interface TimelineArrow<L> {
@@ -84,11 +90,12 @@ const weekOf = (date: string): number => Math.floor((Date.parse(`${date}T00:00:0
 
 export function timelineLayout<L extends TimelineLink>(input: TimelineInput<L>): TimelineLayout<L> {
   const { rows, items, tasks, zoom, rowHeight } = input
-  const dayWidth = TIMELINE_DAY_WIDTH[zoom]
+  const dayWidth = input.dayWidth ?? TIMELINE_DAY_WIDTH[zoom]
   const days = input.calendar && projectDays(input.calendar.projectStart, input.calendar.calendar)
   const scheduled = Object.values(tasks)
-  const planFirst = scheduled.reduce((n, t) => Math.min(n, t.startDay), 1)
-  const planLast = scheduled.reduce((n, t) => Math.max(n, t.finishDay, t.latestFinishDay), 1)
+  const compared = rows.flatMap((id) => (tasks[id] && input.compare?.[id] ? [input.compare[id]!] : []))
+  const planFirst = compared.reduce((n, t) => Math.min(n, t.startDay), scheduled.reduce((n, t) => Math.min(n, t.startDay), 1))
+  const planLast = compared.reduce((n, t) => Math.max(n, t.finishDay), scheduled.reduce((n, t) => Math.max(n, t.finishDay, t.latestFinishDay), 1))
 
   // The deadline line sits after its day; the today line before it.
   const after = input.deadline === undefined ? undefined : nextDate(input.deadline)
@@ -111,7 +118,9 @@ export function timelineLayout<L extends TimelineLink>(input: TimelineInput<L>):
     const left = x(t.startDay) + (kind === 'milestone' ? dayWidth / 2 : 0)
     const width = kind === 'milestone' ? 0 : (t.finishDay - t.startDay + 1) * dayWidth
     const slackWidth = t.finished ? 0 : Math.max(x(t.latestFinishDay + 1) - x(t.finishDay + 1), 0)
-    bars.push({ id, row, kind, x: left, width, slackWidth })
+    const old = input.compare?.[id]
+    const was = old && { x: x(old.startDay) + (kind === 'milestone' ? dayWidth / 2 : 0), width: kind === 'milestone' ? 0 : (old.finishDay - old.startDay + 1) * dayWidth }
+    bars.push({ id, row, kind, x: left, width, slackWidth, ...(was && { was }) })
   })
   const barOf = new Map(bars.map((b) => [b.id, b]))
 

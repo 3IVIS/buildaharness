@@ -1,4 +1,5 @@
 import type { AssistantConfig, ConfigStore } from '@buildaharness/aielia'
+import { keyStorage } from './shared-ui/key-lock'
 
 const STORAGE_KEY = 'buildaharness.personal-assistant.config'
 
@@ -16,7 +17,7 @@ export class BrowserConfigStore implements ConfigStore {
   async load(): Promise<Partial<AssistantConfig>> {
     let raw: string | null
     try {
-      raw = localStorage.getItem(STORAGE_KEY)
+      raw = keyStorage.getItem(STORAGE_KEY)
     } catch (err) {
       console.warn('localStorage is unavailable — settings will not persist this session.', err)
       return {}
@@ -37,7 +38,7 @@ export class BrowserConfigStore implements ConfigStore {
     const existing = await this.load()
     const merged = { ...existing, ...patch }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged))
+      keyStorage.setItem(STORAGE_KEY, JSON.stringify(merged))
     } catch (err) {
       console.warn('localStorage is unavailable — this setting change will not persist.', err)
     }

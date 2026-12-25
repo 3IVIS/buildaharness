@@ -14,12 +14,23 @@ export interface ErrorClassifierOptions {
   missingCommand: string
   /** The words when the proxy answers 401 or 403. */
   proxyRejected: string
+  /** The words when the service says it is busy (429 or 529). Left out, those are told apart like any other status. */
+  busy?: string
   /** The words when the proxy answers 5xx. */
   proxyUnavailable: string
   /** The words when the proxy answers another error. */
   proxyError: string
   /** The words when the proxy cannot be reached at all. */
   proxyUnreachable: string
+  /** The words when a direct backend refuses the person's key. Default: check your apiKey. */
+  directRejected?: (backend: string) => string
+}
+
+/** True when the failure is one that a different connection or key would fix: the key or token was refused, or nothing answered at the address. */
+export function needsConnection(err: unknown): boolean {
+  const status = (err as { cause?: { status?: number } } | null)?.cause?.status
+  if (status === 401 || status === 403) return true
+  return messageIncludes(err, 'fetch failed') || messageIncludes(err, 'failed to fetch') || messageIncludes(err, 'networkerror')
 }
 
 /** The longest underlying message folded into the generic fallback; a failed command's stderr is unbounded. */
@@ -57,9 +68,14 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
     if (hasName(err, 'FlowExecutionError') && typeof (err as { cause?: unknown }).cause === 'object') {
       const status = (err as { cause?: { status?: number } }).cause?.status
       const direct = isDirect(backend)
+      // Trying again is worth offering: it succeeds once the key or token has been put right.
       if (status === 401 || status === 403) {
-        return direct ? { message: `The ${backend} API rejected the request — check your apiKey.`, retryable: false } : { message: options.proxyRejected, retryable: false }
+        return { message: direct ? (options.directRejected?.(backend!) ?? `The ${backend} API rejected the request — check your apiKey.`) : options.proxyRejected, retryable: true }
       }
+      if (status === 429) {
+        return { message: direct ? `The ${backend} API is busy or you have reached its rate limit. Wait a moment and try again.` : (options.busy ?? 'The model service is busy or you have reached its rate limit. Wait a moment and try again.'), retryable: true }
+      }
+      if (options.busy && status === 529) return { message: options.busy, retryable: true }
       if (typeof status === 'number' && status >= 500) {
         return direct ? { message: `The ${backend} API is temporarily unavailable. Try again in a moment.`, retryable: true } : { message: options.proxyUnavailable, retryable: true }
       }

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { pickDesktopFolder } from './desktop-platform'
+import type { AssistantConfig } from '@buildaharness/aielia'
+import { desktopWritePlatform, pickDesktopFolder } from './desktop-platform'
+import { saveWithDialog } from '../save-file'
 
 const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }))
@@ -30,5 +32,31 @@ describe('picking a folder in the desktop app', () => {
     expect(reader?.name).toBe('my-repo')
     expect(await reader?.files()).toEqual(['README.md', 'src/a.ts'])
     expect(await reader?.read('src/a.ts')).toBe('export const x = 1\n')
+  })
+})
+
+const writeFile = vi.fn()
+vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: (...a: unknown[]) => writeFile(...a) }))
+
+describe('saving an export in the desktop app', () => {
+  it('writes the bytes where the writer chose, and nothing when cancelled', async () => {
+    invoke.mockResolvedValueOnce('/Users/me/a.md')
+    expect(await saveWithDialog('a.md', 'hi')).toBe(true)
+    expect(invoke).toHaveBeenCalledWith('plugin:dialog|save', { options: { defaultPath: 'a.md', filters: [{ name: 'MD', extensions: ['md'] }] } })
+    expect(writeFile).toHaveBeenCalledWith('/Users/me/a.md', new TextEncoder().encode('hi'))
+    writeFile.mockClear()
+    invoke.mockResolvedValueOnce(null)
+    expect(await saveWithDialog('a.md', 'hi')).toBe(false)
+    expect(writeFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('the web setting in the desktop app', () => {
+  const config = { llmBackend: 'openai', apiKey: 'k', braveApiKey: 'b', enableWeb: false } as unknown as AssistantConfig
+  it('searches only while it is on, and reads a link the writer adds either way', async () => {
+    const off = await desktopWritePlatform(config)
+    expect([typeof off.fetchWeb, off.searchWeb]).toEqual(['function', undefined])
+    const on = await desktopWritePlatform({ ...config, enableWeb: true })
+    expect([typeof on.fetchWeb, typeof on.searchWeb]).toEqual(['function', 'function'])
   })
 })

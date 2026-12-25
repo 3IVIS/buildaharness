@@ -68,7 +68,7 @@ describe('write job wording', () => {
     expect(w.checkResultText({ ran: false, statuses: [], flagged: 0 })).toBe('The check could not run, so nothing was marked as checked.')
     expect(w.checkResultText({ ran: true, statuses: ['supported', 'none', 'stale'], flagged: 1 })).toBe('I found 3 factual claims: 1 supported, 1 without a checked source, 1 to look at. 1 other section may need a look because of what changed. Details are in Issues.')
     expect(w.publishNotice({ open: 0 })).toBe('Published as a frozen snapshot.')
-    expect(w.publishNotice({ open: 2, recheck: { changed: 1, unreachable: 1 }, folder: { changed: 2, missing: 0 } })).toBe('Published as a frozen snapshot. 2 items were still open; they are recorded with it. 1 web source has changed since you read it and 1 could not be reached: see Issues. 2 files from the folder have changed since you read them: see the sources.')
+    expect(w.publishNotice({ open: 2, recheck: { changed: 1, unreachable: 1 }, folder: { changed: 2, missing: 0 } })).toBe('Published as a frozen snapshot. 2 items were still open; they are recorded with it. 1 web source has changed since you read it and 1 could not be reached: see Sources. 2 files from the folder have changed since you read them: see the sources.')
   })
   it('words files and sources', () => {
     expect(w.offeredFileLine('a.md', 'unchanged', 0)).toBe('a.md: the same as the stored copy.')

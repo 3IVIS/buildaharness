@@ -75,6 +75,29 @@ describe('Routines in the background of the desktop app', () => {
     expect(notify).toHaveBeenCalledWith('water the plants', expect.any(String))
   })
 
+  it('says so in a system notification when a routine is switched off after failing', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-03-02T00:00:00Z') })
+    try {
+      const files = memoryFiles()
+      const notify = vi.fn(async () => {})
+      const { host } = await setUp(false)
+      // this model cannot answer, so every run fails
+      const services = desktopRoutinesServices(config, { ...(await host.kit()), files, notify })
+      await services.store.update('r2', () => ({ ...createRoutine({ id: 'r2', name: 'Digest' }), schedule: { rule: { kind: 'hours', every: 1 }, missed: 'run_once' }, steps: [{ id: 'ask', order: 0, title: 'Ask', type: 'ask_model', task: 'summarise', instructions: 'Say.', inputs: [] }] }))
+      await services.setOn('r2', true)
+      for (let hour = 1; hour <= 3; hour++) {
+        expect(notify).not.toHaveBeenCalled()
+        vi.setSystemTime(Date.parse('2026-03-02T00:00:00Z') + hour * 3_600_000)
+        await services.runner().tick()
+      }
+      expect(notify).toHaveBeenCalledWith('Digest', 'This routine was switched off after 3 failed runs in a row.')
+      const found = await services.store.get('r2')
+      expect(found.status === 'ok' && found.value.on).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('starts at login only when the person ticks the box', async () => {
     const port = { get: vi.fn(async () => false), set: vi.fn(async () => {}) }
     render(<LoginItem port={port} />)

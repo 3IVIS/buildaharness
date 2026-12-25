@@ -24,7 +24,7 @@ describe('GoalsPanel', () => {
     }
     render(<GoalsPanel state={state} onCancel={vi.fn()} />)
     expect(screen.getByLabelText('Suggested next steps')).toHaveTextContent('announce it to the team')
-    expect(screen.getByText('high')).toBeInTheDocument()
+    expect(screen.getByText('(high confidence)')).toBeInTheDocument()
   })
 
   it('shows a loading state while state is null', () => {

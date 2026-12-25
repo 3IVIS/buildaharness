@@ -33,10 +33,13 @@ describe('task details', () => {
     const { load } = await open(tasks)
     select(1)
     const box = within(screen.getByRole('region', { name: 'Task 1' }))
+    expect(box.queryByLabelText('Notes')).toBeNull()
+    expect(box.queryByLabelText('Owner')).toBeNull()
+    fireEvent.click(box.getByRole('button', { name: '+ add date / owner / note' }))
     leave(box.getByLabelText('Notes'), 'ring first')
     await vi.waitFor(async () => expect((await load()).tasks[0]!.notes).toBe('ring first'))
     leave(box.getByLabelText('Working days'), '-4')
-    expect((await screen.findByRole('alert')).textContent).toContain('duration')
+    expect((await screen.findByRole('alert')).textContent).toBe('Working days must be a whole number from 0 to 36600.')
     expect((box.getByLabelText('Working days') as HTMLInputElement).value).toBe('2')
   })
 
@@ -66,8 +69,10 @@ describe('header, panels and calendar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Issues' }))
     fireEvent.click(screen.getByRole('button', { name: '3 Permit has no estimate.' }))
     expect(await screen.findByRole('region', { name: 'Task 3' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Ready now' }))
-    expect(screen.getByRole('list', { name: 'Ready now' }).textContent).toContain('2 Fit')
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }))
+    expect(screen.getByRole('region', { name: 'Overdue' }).textContent).toContain('2 Fit')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mark 2 Fit done' }))
+    await vi.waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Mark 2 Fit done' })).toBeNull())
   })
 
   it('keeps the keyboard in place when a link is removed', async () => {
@@ -90,5 +95,17 @@ describe('header, panels and calendar', () => {
     await vi.waitFor(async () => expect((await load()).projectStart).toBe('2027-03-01'))
     leave(screen.getByLabelText('Add a holiday'), '2027-03-02')
     expect(await screen.findByRole('button', { name: 'Remove holiday 2027-03-02' })).toBeTruthy()
+  })
+})
+
+describe('the dependency chip in the outline', () => {
+  it('opens the link and edits it', async () => {
+    const { load } = await open([...tasks, { op: 'add_link', from: 't1', to: 't2' }])
+    fireEvent.click(screen.getByLabelText('What 2 Fit depends on'))
+    const box = within(screen.getByLabelText('What 2 Fit depends on').parentElement!)
+    leave(box.getByLabelText('Lag in working days, 1 Find'), '2')
+    await vi.waitFor(async () => expect((await load()).links[0]!.lag).toBe(2))
+    fireEvent.click(box.getByRole('button', { name: 'Remove the link with 1 Find' }))
+    await vi.waitFor(async () => expect((await load()).links).toEqual([]))
   })
 })

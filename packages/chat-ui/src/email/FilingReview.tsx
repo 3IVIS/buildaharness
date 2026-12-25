@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import './workbench.css'
+import { useEffect, useMemo, useRef } from 'react'
 import {
   initialChoices, isNew, movePlan, newDest, plannedCount, reviewGroups, setMany, setThread, type Choices, type FilingMoveReport, type FilingUndoReport, type FilingView, type MovePlan,
 } from '@buildaharness/aielia'
+import { getKept, objectId, setKept, useKept } from './kept'
 
 /**
  * The folder suggestions for informative mail, where the owner decides: tick or untick each email or a whole folder's worth, change the folder of
@@ -11,39 +13,44 @@ import {
 export interface FilingMover { move(plan: MovePlan): Promise<FilingMoveReport>; undo(actionIds: readonly string[]): Promise<FilingUndoReport> }
 
 export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen?: (threadId: string) => void; mover?: FilingMover }): React.JSX.Element {
-  const [report, setReport] = useState<FilingMoveReport | undefined>()
-  const [undone, setUndone] = useState<FilingUndoReport | undefined>()
-  const [working, setWorking] = useState(false)
-  const [failed, setFailed] = useState<string | undefined>()
-  // The ref stops a second click before the first re-render: a move must never be sent twice.
-  const inFlight = useRef(false)
+  // What was ticked, and what a move did, are kept with the suggestions themselves: this list is drawn again when the chat or mailbox is.
+  const at = `filing:${objectId(view)}`
+  const [report, setReport] = useKept<FilingMoveReport | undefined>(at, 'report', () => undefined)
+  const [undone, setUndone] = useKept<FilingUndoReport | undefined>(at, 'undone', () => undefined)
+  const [working, setWorking] = useKept<boolean>(at, 'working', () => false)
+  const [failed, setFailed] = useKept<string | undefined>(at, 'failed', () => undefined)
   const act = async (fn: () => Promise<void>): Promise<void> => {
-    if (inFlight.current) return
-    inFlight.current = true
-    setWorking(true)
+    // Read where it is kept: it stops a second click before the first re-render, and one on a list drawn again. A move is never sent twice.
+    if (getKept(at, 'working', () => false)) return
+    setKept(at, 'working', true, () => false)
     setFailed(undefined)
-    try { await fn() } catch (e) { setFailed(e instanceof Error ? e.message : String(e)) } finally { inFlight.current = false; setWorking(false) }
+    try { await fn() } catch (e) { setFailed(e instanceof Error ? e.message : String(e)) } finally { setWorking(false) }
   }
-  const [choices, setChoices] = useState<Choices>(() => initialChoices(view))
-  const [reviewing, setReviewing] = useState(false)
+  const [choices, setChoices] = useKept<Choices>(at, 'choices', () => initialChoices(view))
+  const [reviewing, setReviewing] = useKept<boolean>(at, 'reviewing', () => false)
   // Folded groups, by destination. With many groups they start folded (as the sender list does), with a few they start open; the owner's own folding wins.
-  const [folded, setFolded] = useState<Record<string, boolean>>({})
+  const [folded, setFolded] = useKept<Record<string, boolean>>(at, 'folded', () => ({}))
   const groups = useMemo(() => reviewGroups(view, choices), [view, choices])
   const plan = useMemo(() => movePlan(view, choices), [view, choices])
   const newNames = useMemo(() => view.groups.filter((g) => g.isNew).map((g) => g.folder), [view])
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
+  const left = view.needAction === 0 ? '' : view.needAction === 1 ? '1 needs you and is left alone.' : `${view.needAction} need you and are left alone.`
+  // Nothing to file: no list, so no "Select all" and no "Review 0 moves".
+  if (view.informative === 0) return <p role="status" className="wb__note">No informative mail to file in the last {view.windowDays} days. {left}</p>
   const picked = plannedCount(plan)
   const all = groups.flatMap((g) => g.rows.map((r) => r.threadId))
 
-  if (report && mover) {
+  // What a move did is said even after moving was switched off: the mail it moved stays moved.
+  if (report) {
     return (
       <div className="fr">
         <p className="wb__lead">{report.total === 0 ? 'Nothing was moved.' : `Moved ${report.total} ${report.total === 1 ? 'message' : 'messages'}:`}</p>
         {report.moved.length > 0 && <ul className="wb__list">{report.moved.map((m) => <li key={m.folder}>{m.messages} → {m.folder}</li>)}</ul>}
-        {report.error && <p className="wb__note" role="alert">{report.error}</p>}
+        {report.error && <p className="wb__note" role="alert">{report.total === 0 ? report.error : `The rest were not moved. ${report.error.replace(' Nothing was sent to the mail server.', '')}`}</p>}
         {undone && <p className="wb__note" role="status">{undone.restored} put back in the inbox.{undone.left > 0 ? ` ${undone.left} left as they are: changed or removed since.` : ''}{undone.error ? ` ${undone.error}` : ''}</p>}
         {failed && <p className="wb__note" role="alert">{failed}</p>}
-        {report.actionIds.length > 0 && (!undone || undone.error) && (
+        {report.actionIds.length > 0 && !mover && !undone && <p className="wb__muted">Moving mail is switched off for this mailbox. Switch it on to undo this here.</p>}
+        {mover && report.actionIds.length > 0 && (!undone || undone.error) && (
           <div className="fr__foot">
             <span className="wb__muted">Undo is available until the app closes.</span>
             <button type="button" className="wb__link" disabled={working} onClick={() => void act(async () => setUndone(await mover.undo(report.actionIds)))}>{working ? 'Undoing…' : 'Undo'}</button>
@@ -56,7 +63,7 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
   return (
     <div className="fr">
       <p className="wb__lead">
-        {view.informative - view.undecided} of {view.informative} informative threads have a suggested folder (last {view.windowDays} days). {view.needAction} need you and are left alone.
+        {view.informative - view.undecided} of {view.informative} informative threads have a suggested folder (last {view.windowDays} days). {left}
       </p>
       {!reviewing && (
         <>
@@ -108,7 +115,8 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
           </ul>
           {plan.needsFolder.map((n) => <p key={n.name} className="wb__muted">{n.threadIds.length} want a new folder “{n.name}”, which does not exist yet, so they are not included.</p>)}
           <p className="wb__muted">{plan.staying} stay in the inbox.</p>
-          {!mover && <p className="wb__note" role="status">Moving mail is switched off for this mailbox, so nothing has been changed.</p>}
+          {!mover && !working && !failed && <p className="wb__note" role="status">Moving mail is switched off for this mailbox, so nothing has been changed.</p>}
+          {!mover && working && <p className="wb__note" role="status">Moving mail was switched off while this was moving. What was moved is listed here in a moment.</p>}
           {failed && <p className="wb__note" role="alert">{failed}</p>}
           <div className="fr__foot">
             <button type="button" className="wb__link" disabled={working} onClick={() => setReviewing(false)}>Back to the list</button>

@@ -33,3 +33,13 @@ describe('ApprovalCard', () => {
     expect(screen.queryByLabelText('Exact change')).toBeNull()
   })
 })
+
+describe('a write too long for the question', () => {
+  it('can be read to its end before it is approved', async () => {
+    const user = (await import('@testing-library/user-event')).default.setup()
+    render(<ApprovalCard pendingMessage="write it" reason={'Proposes writing to "a.md":\nline 1\n… (truncated)'} fullDetail={async () => 'line 1\nline 40'} onApprove={() => {}} onDeny={() => {}} />)
+    await user.click(screen.getByRole('button', { name: 'Show all of it' }))
+    expect(await screen.findByText(/line 40/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show all of it' })).toBeNull()
+  })
+})
