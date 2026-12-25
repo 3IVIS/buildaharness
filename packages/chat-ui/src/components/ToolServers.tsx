@@ -3,6 +3,7 @@ import type { ExternalServer } from '@buildaharness/aielia'
 import { addServer, readServer } from '../tool-servers'
 import { IconButton } from '../shared-ui/icons'
 import { useDraft } from '../shared-ui/drafts'
+import { useDialogs } from '../shared-ui/dialogs'
 
 /** Settings: the outside tool servers (MCP). `onChange` keeps the new list and rebuilds the assistant with it. */
 export function ToolServers({ servers, available, busy, fetchImpl, onChange }: { servers: readonly ExternalServer[]; /** False where the chosen model connection cannot take outside tools. */ available: boolean; busy: boolean; fetchImpl?: () => Promise<typeof fetch | undefined>; onChange: (servers: ExternalServer[]) => void }): React.JSX.Element {
@@ -11,6 +12,7 @@ export function ToolServers({ servers, available, busy, fetchImpl, onChange }: {
   const { value: token, set: setToken } = useDraft('chat:tool-server:token', '', { memoryOnly: true })
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
+  const dialogs = useDialogs()
 
   async function reading(work: (f: typeof fetch | undefined) => Promise<ExternalServer[]>): Promise<void> {
     setWorking(true)
@@ -38,7 +40,7 @@ export function ToolServers({ servers, available, busy, fetchImpl, onChange }: {
           <div className="tool-servers__head">
             <span><strong>{server.name}</strong> <small>{server.url}</small></span>
             <IconButton label={`Read the tools of ${server.name} again`} icon="refresh" disabled={busy || working} onClick={() => void reading(async (f) => { const next = await readServer(server, f); return servers.map((s) => (s.id === server.id ? next : s)) })} />
-            <IconButton label={`Remove ${server.name}`} icon="close" disabled={busy} onClick={() => onChange(servers.filter((s) => s.id !== server.id))} />
+            <IconButton label={`Remove ${server.name}`} icon="close" disabled={busy} onClick={() => void dialogs.confirm(`Remove the tool server “${server.name}”? Its address and token are forgotten.`, { yes: 'Remove', danger: true, title: 'Remove?' }).then((ok) => { if (ok) onChange(servers.filter((s) => s.id !== server.id)) })} />
           </div>
           {server.tools.length === 0 && <p className="write__muted">It offers no tools.</p>}
           <ul>
@@ -46,7 +48,7 @@ export function ToolServers({ servers, available, busy, fetchImpl, onChange }: {
               <li key={tool.name}>
                 <details>
                   <summary>{tool.name}</summary>
-                  <p>{tool.description || 'No description.'}</p>
+                  <p className="tool-servers__about">{tool.description || 'No description.'}</p>
                   {tool.readOnlyHint && <p className="write__muted">The server says this tool only reads.</p>}
                 </details>
                 <label>
@@ -59,7 +61,7 @@ export function ToolServers({ servers, available, busy, fetchImpl, onChange }: {
         </div>
       ))}
       <form className="tool-servers__add" onSubmit={(e) => { e.preventDefault(); void reading(async (f) => { const added = await addServer({ name, url, token }, f); setUrl(''); setName(''); setToken(''); return [...servers, added] }) }}>
-        <label>Server address<input type="url" value={url} placeholder="https://…/mcp" onChange={(e) => setUrl(e.target.value)} /></label>
+        <label>Server address<input type="url" value={url} placeholder="https://…/mcp" onChange={(e) => { setUrl(e.target.value); setProblem(undefined) }} /></label>
         <label>Name (optional)<input value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Token (if it needs one)<input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></label>
         <button type="submit" disabled={busy || working || !url.trim()}>{working ? 'Reading…' : 'Add server'}</button>

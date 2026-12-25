@@ -132,7 +132,7 @@ describe('App: Memory panel (M6)', () => {
     const select = await screen.findByLabelText('Memory write mode')
     await waitFor(() => expect(select).toHaveValue('staged'))
     await user.selectOptions(select, 'auto')
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Memory write mode: auto.'))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('What may be saved: Auto.'))
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')).toMatchObject({ memoryWriteMode: 'auto' })
   })
 

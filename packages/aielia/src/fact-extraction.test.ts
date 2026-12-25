@@ -105,8 +105,8 @@ describe('factStatusLabel', () => {
     expect(factStatusLabel({ ...fact, durable: false }, [])).toBe('this conversation only, not saved')
   })
   it('says a fact waiting in Pending is not saved yet, even when it is also session-only', () => {
-    expect(factStatusLabel({ ...fact, durable: false }, [{ text: 'likes tea' }])).toBe('not saved yet: waiting in Pending confirmation')
-    expect(factStatusLabel(fact, [{ text: 'likes tea' }])).toBe('not saved yet: waiting in Pending confirmation')
+    expect(factStatusLabel({ ...fact, durable: false }, [{ text: 'likes tea' }])).toBe('not saved yet: waiting for your confirmation')
+    expect(factStatusLabel(fact, [{ text: 'likes tea' }])).toBe('not saved yet: waiting for your confirmation')
   })
   it('matches pending by text only', () => {
     expect(factStatusLabel(fact, [{ text: 'something else' }])).toBeUndefined()

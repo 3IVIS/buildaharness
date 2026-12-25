@@ -81,7 +81,7 @@ describe('fact memory core (the app brings its own fact type and store)', () => 
     expect(factReliability(f('x', { source: 'model_inferred', confidence: 'high' }))).toBe('HIGH')
     expect(factReliability(f('x', { source: 'observed' }))).toBe('MEDIUM')
     expect(factStatusLabel(f('x', { durable: false }), [])).toBe('this conversation only, not saved')
-    expect(factStatusLabel(f('x'), [{ text: 'x' }])).toContain('Pending')
+    expect(factStatusLabel(f('x'), [{ text: 'x' }])).toContain('waiting for your confirmation')
     expect(certaintyLabel({})).toBe('high')
     expect(migrateFact({ text: 't', key: ' ' } as { text: string; key?: string; source?: string })).toEqual({ text: 't', source: 'user_asserted' })
   })

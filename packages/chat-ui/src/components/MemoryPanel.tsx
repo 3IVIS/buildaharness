@@ -64,10 +64,10 @@ function historyLine(e: AuditEntry): string {
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
 /** The state of memory in one line. The CLI's `/memory status` has the rest (store size, history, last tidy-up). */
-function summaryLine(off: boolean, saved: number, listed: number, pending: number): string {
+function summaryLine(off: boolean, saved: number, listed: number, pending: number, unsaved: number): string {
   const saving = off ? 'Saving is off' : 'Saving is on'
   if (!saved && !listed && !pending) return `${saving}. Nothing remembered yet.`
-  return [saving, `${count(saved, 'fact', 'facts')} saved`, ...(pending ? [`${pending} waiting for you`] : [])].join(' · ')
+  return [saving, `${count(saved, 'fact', 'facts')} saved`, ...(unsaved ? [`${unsaved} for this chat only`] : []), ...(pending ? [`${pending} waiting for you`] : [])].join(' · ')
 }
 
 /** The rare actions, behind one button. */
@@ -118,7 +118,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
       {message && <div className="memory-panel__message" role="status">{message}</div>}
 
       <section className="memory-panel__section" aria-label="Memory status">
-        <p className="memory-panel__summary">{summaryLine(status.off, summary.facts.filter((f) => !factStatusLabel(f, summary.pending)).length, summary.facts.length, summary.pending.length)}</p>
+        <p className="memory-panel__summary">{summaryLine(status.off, summary.facts.filter((f) => !factStatusLabel(f, summary.pending)).length, summary.facts.length, summary.pending.length, summary.facts.filter((f) => factStatusLabel(f, summary.pending) && !summary.pending.some((q) => q.text === f.text)).length)}</p>
         <label className="memory-panel__field">
           <span>What may be saved</span>
           <select aria-label="Memory write mode" value={status.mode} disabled={busy} onChange={(e) => onSetMode(e.target.value as MemoryWriteMode)}>

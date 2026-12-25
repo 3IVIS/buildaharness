@@ -30,7 +30,7 @@ describe('memory panel actions', () => {
   it('runs each action with the session id and says its result', async () => {
     const p = port()
     const a = memoryPanelActions(p, () => 's1')
-    expect(await a.forget('2', true)).toContain('forgotten: likes tea')
+    expect(await a.forget('2', true)).toContain('erased: likes tea')
     expect(p.forgetFact).toHaveBeenCalledWith('2', 's1', true)
     await a.forget('2')
     expect(p.forgetFact).toHaveBeenLastCalledWith('2', 's1', false)

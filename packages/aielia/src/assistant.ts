@@ -16,7 +16,7 @@ import { joinContextSources, type TurnContextSource,
   InMemoryAdapter,
   IndexedDBAdapter,
   DexieExperienceStore,
-  InMemoryReminderStore, createConversationList, type Conversation, type ConversationList,
+  InMemoryReminderStore, createConversationList, type Conversation, type ConversationList, conversationTitle,
   type MemoryAdapter,
   type ILLMClient,
   type ChatMessage,
@@ -1287,10 +1287,20 @@ export class PersonalAssistant {
    * version that `showExchangeVersion` can bring back (exchange-versions.ts).
    */
   async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; inProgress?: boolean; removedReminders?: string[] }> {
-    const versions = await versionsAfterReplacing(this.memory, sessionId, await this.session.getTranscript(sessionId))
+    const transcript = await this.session.getTranscript(sessionId)
+    const versions = await versionsAfterReplacing(this.memory, sessionId, transcript)
+    const titled = await this.titledByFirstMessage(sessionId, transcript)
     const result = await this.undoLastTurn(sessionId, options)
+    // A chat named by the very message being replaced is named again by the one that replaces it (noteConversation). A typed name stays.
+    if (result.undone && titled && !(await this.session.getTranscript(sessionId)).some((m) => m.role === 'user')) await this.conversations.remove(sessionId)
     if (result.undone && versions) await this.memory.set(exchangeVersionsKey(sessionId), versions)
     return result
+  }
+
+  private async titledByFirstMessage(sessionId: string, transcript: ChatMessage[]): Promise<boolean> {
+    const first = transcript.find((m) => m.role === 'user')?.content
+    const title = (await this.conversations.list()).find((c) => c.id === sessionId)?.title
+    return first !== undefined && title === conversationTitle(quotableRequest(first))
   }
 
   /** Which version of the latest exchange is the current one; undefined when there is only one. */
@@ -1303,6 +1313,9 @@ export class PersonalAssistant {
     const transcript = await this.session.getTranscript(sessionId)
     const switched = await switchExchangeVersion(this.memory, sessionId, transcript, index)
     if (!switched) return undefined
+    const titled = await this.titledByFirstMessage(sessionId, transcript)
+    const first = switched.transcript.find((m) => m.role === 'user')?.content
+    if (titled && first) await this.conversations.rename(sessionId, conversationTitle(quotableRequest(first)))
     await this.memory.set(`${TRANSCRIPT_PREFIX}${sessionId}`, switched.transcript)
     await this.memory.set(exchangeVersionsKey(sessionId), switched.versions)
     await this.session.reindexReplaced(sessionId, transcript.slice(switched.versions.at), switched.transcript.slice(switched.versions.at))

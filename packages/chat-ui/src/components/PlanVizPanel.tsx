@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { downloadBlob } from '../download-blob'
 import type { PlanSnapshot } from '@buildaharness/aielia'
 import { planExportMeta, isViewerReady, viewerLoadErrorText } from '@buildaharness/runtime'
@@ -51,6 +51,25 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
     return () => window.removeEventListener('message', onMessage)
   }, [])
 
+  // Docked, it opens under the header: New chat, Undo, the menu and the spending stay in reach.
+  const [top, setTop] = useState(0)
+  useLayoutEffect(() => {
+    const put = (): void => setTop(document.querySelector('.write__bar')?.getBoundingClientRect().bottom ?? 0)
+    put()
+    window.addEventListener('resize', put)
+    return () => window.removeEventListener('resize', put)
+  }, [])
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const escape = (e: KeyboardEvent): void => {
+      // A dialog over it has its own use for Escape.
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role="dialog"]')) close.current()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [])
+
   async function handleExport(): Promise<void> {
     if (!snapshot) return
     const template = await loadStaticTemplate()
@@ -59,7 +78,7 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
   }
 
   return (
-    <aside className={`plan-viz-panel${fullscreen ? ' plan-viz-panel--fullscreen' : ''}`} data-testid="plan-viz-panel" aria-label="Plan graph">
+    <aside className={`plan-viz-panel${fullscreen ? ' plan-viz-panel--fullscreen' : ''}`} data-testid="plan-viz-panel" aria-label="Plan graph" style={fullscreen ? undefined : { top }}>
       <div className="plan-viz-panel__header">
         <span className="plan-viz-panel__title">Plan graph</span>
         <button type="button" onClick={() => void handleExport()} disabled={!snapshot}>Export HTML snapshot</button>

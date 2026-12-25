@@ -25,13 +25,16 @@ function ThreadRow({ thread }: { thread: GoalThreadView }): React.JSX.Element {
       </div>
       <div className="goals-panel__success-criteria">{thread.successCriteria}</div>
       {thread.suggestions && thread.suggestions.length > 0 && (
+        <>
+        <div className="goals-panel__suggestions-title">Ideas for next steps</div>
         <ul className="goals-panel__suggestions" aria-label="Suggested next steps">
           {thread.suggestions.map((sg) => (
             <li key={sg.description} title={sg.rationale}>
-              <span className="goals-panel__suggestion-confidence" data-confidence={sg.confidence}>{sg.confidence}</span> {sg.description}
+              {sg.description} <span className="goals-panel__suggestion-confidence" data-confidence={sg.confidence}>({sg.confidence.toLowerCase()} confidence)</span>
             </li>
           ))}
         </ul>
+        </>
       )}
       <div className="goals-panel__thread-footer">
         <TaskSummary tasks={thread.tasks} />

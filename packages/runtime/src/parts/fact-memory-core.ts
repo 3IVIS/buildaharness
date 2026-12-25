@@ -65,7 +65,7 @@ export function certaintyLabel<C extends string>(fact: { confidence?: C }): C | 
 
 /** What to say next to a remembered fact that is not stored: held for confirmation, or kept for this conversation only. A stored (durable) fact needs no note: undefined. */
 export function factStatusLabel(fact: { text: string; durable: boolean }, pending: readonly { text: string }[] = []): string | undefined {
-  if (pending.some((p) => p.text === fact.text)) return 'not saved yet: waiting in Pending confirmation'
+  if (pending.some((p) => p.text === fact.text)) return 'not saved yet: waiting for your confirmation'
   if (!fact.durable) return 'this conversation only, not saved'
   return undefined
 }

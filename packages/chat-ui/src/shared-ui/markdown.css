@@ -148,6 +148,8 @@
 }
 
 .md { overflow-wrap: anywhere; min-width: 0; }
+/* A table keeps its words whole and scrolls sideways (.bubble__table-scroll) where it does not fit. */
+.md th, .md td { overflow-wrap: normal; word-break: normal; min-width: 6ch; }
 .md .bubble__code pre { white-space: pre; }
 .bubble__blocked-image { color: var(--muted); }
 @media (pointer: coarse) { .bubble__code-copy { min-height: var(--control-h); min-width: var(--control-h); } }

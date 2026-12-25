@@ -44,6 +44,7 @@ describe('pinned: buildAssistantOptions values', () => {
           "llmClient": {},
           "model": "gpt-5-mini",
           "spendCap": {
+            "raiseIn": "settings",
             "sessionCallLimit": 3,
           },
         },

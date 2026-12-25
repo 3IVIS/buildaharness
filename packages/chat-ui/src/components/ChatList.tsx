@@ -11,10 +11,12 @@ interface Props {
   onSearch: () => void
   /** Drawn above the list (which project is shown). */
   filter?: React.ReactNode
+  /** Only one project's chats are shown: an empty list then says where the others are. */
+  filtered?: boolean
 }
 
 /** The saved conversations, newest first, grouped by day. A conversation is renamed by clicking its title above the messages. */
-export function ChatList({ conversations, currentId, busy, onNew, onOpen, onDelete, onSearch, filter }: Props): React.JSX.Element {
+export function ChatList({ conversations, currentId, busy, onNew, onOpen, onDelete, onSearch, filter, filtered }: Props): React.JSX.Element {
   return (
     <div className="chat-list">
       <div className="chat-list__head">
@@ -23,7 +25,7 @@ export function ChatList({ conversations, currentId, busy, onNew, onOpen, onDele
       </div>
       {filter}
       <button type="button" className="chat-list__new" disabled={busy} onClick={onNew}>New chat</button>
-      {conversations.length === 0 && <p className="write__muted">Your chats are listed here.</p>}
+      {conversations.length === 0 && <p className="write__muted">{filtered ? 'No chats in this project yet. Your other chats are under “All chats”.' : 'Your chats are listed here.'}</p>}
       {groupConversationsByDay(conversations, new Date()).map((group) => (
         <section key={group.label} aria-label={group.label}>
           <h3 className="chat-list__day">{group.label}</h3>

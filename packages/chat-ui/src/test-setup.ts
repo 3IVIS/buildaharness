@@ -38,5 +38,7 @@ if (typeof window !== 'undefined') {
     const { dropDrafts } = await import('./shared-ui/drafts')
     resetChatSessions()
     dropDrafts()
+    // What one page of a tab put off must not carry into the next test's page.
+    globalThis.sessionStorage?.clear()
   })
 }
