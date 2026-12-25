@@ -1,7 +1,7 @@
 import { plainModelFailure } from './mail-failure'
 import { buildMailModelInput } from './mail-input'
 import { screenActionsText, type MailboxAbilities } from './mail-change'
-import { MAIL_PROPOSAL_PROMPT, readMailProposal, type MailProposal } from './mail-chat-proposal'
+import { proposalDropped, MAIL_PROPOSAL_PROMPT, readMailProposal, type MailProposal } from './mail-chat-proposal'
 import { OrganiseSession, SnoozeStore, type OrganiseDeps, type OrganiseActionContext, type MailToolDefinition } from './mail-organise-tools'
 import { EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
 import type { MovePlan } from './mail-filing-review'
@@ -523,7 +523,7 @@ export class MailWorkbench<D = unknown> {
         const used = Array.isArray(j.used) ? new Set(j.used.map(String)) : undefined
         const proposal = mayPropose ? readMailProposal(j.propose, { abilities: about.abilities!, folders: this.folders, messages: this.all, excludedFolders: this.account.excludedFolders, now: this.now() }) : undefined
         // A proposal that came to nothing is said, so the answer does not leave the person waiting for a button.
-        const lost = mayPropose && j.propose && !proposal ? '\n\nThere is nothing here I can apply for that.' : ''
+        const lost = mayPropose && j.propose && !proposal ? `\n\n${proposalDropped(j.propose, about.abilities!)}` : ''
         return { reply: hideIds(j.answer, this.all) + lost, steps: step, cited: [...cited].filter(([id]) => !used || used.has(id)).map(([threadId, subject]) => ({ threadId, subject })), ...(proposal ? { proposal } : {}) }
       }
       const name = String(j.tool ?? '')

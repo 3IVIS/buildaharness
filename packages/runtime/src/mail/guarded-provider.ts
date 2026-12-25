@@ -23,8 +23,10 @@ export function normalisePermissions(p?: Partial<AccountPermissions>): AccountPe
   return { move: p?.move ?? DEFAULT_PERMISSIONS.move, send: p?.send ?? DEFAULT_PERMISSIONS.send, delete: p?.delete ?? DEFAULT_PERMISSIONS.delete }
 }
 
-const refuse = (what: string, switchName: string): never => {
-  throw new EmailProviderError('not_permitted', `${what} is switched off for this account (switch: ${switchName}). Nothing was sent to the mail server.`)
+const SWITCH_LABEL: Record<keyof AccountPermissions, string> = { move: 'Move mail', send: 'Send mail', delete: 'Delete mail for good' }
+
+const refuse = (what: string, switchName: keyof AccountPermissions): never => {
+  throw new EmailProviderError('not_permitted', `${what} is switched off for this account (turn on "${SWITCH_LABEL[switchName]}" in Email settings). Nothing was sent to the mail server.`)
 }
 
 /**

@@ -33,6 +33,13 @@ export interface ProposalContext {
   now: string
 }
 
+/** Why a proposal came to nothing, from what the model asked for (its `action` field) and what this mailbox allows. */
+export function proposalDropped(raw: unknown, abilities: MailboxAbilities): string {
+  const action = raw && typeof raw === 'object' ? (raw as { action?: unknown }).action : undefined
+  if (action === 'trash' && !abilities.trash) return 'Deleting is not available for this mailbox, so there is nothing to apply. You can delete it in your mail program or on your provider’s website.'
+  return 'There is nothing here I can apply for that: nothing in the loaded mail would change.'
+}
+
 /** The proposal the model's `propose` field describes, or nothing when it cannot be carried out here or would change nothing. */
 export function readMailProposal(raw: unknown, c: ProposalContext): MailProposal | undefined {
   if (!c.abilities.move || !raw || typeof raw !== 'object') return undefined

@@ -43,9 +43,10 @@ export function SendApproval({ staged, note, sending, onApprove, onCancel }: { s
   const list = (xs: { address: string }[]): string => xs.map((a) => a.address).join(', ')
   // The panel opens under the text, often below the fold: bring it into view. Send is not focused, so Enter cannot send by accident.
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => { box.current?.scrollIntoView?.({ block: 'nearest' }) }, [staged.id])
+  // The keyboard goes to the panel itself, so it is read out as a question and Escape closes it.
+  useEffect(() => { box.current?.focus({ preventScroll: true }); box.current?.scrollIntoView?.({ block: 'nearest' }) }, [staged.id])
   return (
-    <div ref={box} role="alertdialog" aria-label="Approve send" className="reply__approval">
+    <div ref={box} role="alertdialog" aria-label="Approve send" tabIndex={-1} className="reply__approval">
       <h3>Send this message?</h3>
       {note && <p className="reply__note">{note}</p>}
       <dl>
@@ -74,12 +75,19 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
   useOutgoing()
   const out = outgoingOf(where.scope, where.key)
   const busy = !!out?.busy
-  const shownError = error ?? out?.error
+  const failure = error ?? out?.error
+  // While the approval says it may already have gone, the line above gives only what the server said.
+  const shownError = staged?.warnings.includes(MAYBE_SENT_WARNING) && failure?.startsWith(MAYBE_SENT_WARNING)
+    ? failure.slice(MAYBE_SENT_WARNING.length).trim().replace(/^\(([\s\S]*)\)$/, 'The server said: $1') || undefined
+    : failure
   const fresh = !initial.threadId
   const pending = draft.meta ? pendingSuggestions({ meta: draft.meta }) : []
 
   // A change after "Review and send" closes the approval: what is approved is always what the message says now.
   const change = (next: ComposerDraft): void => { setDraft(next); setStaged(null); onChange?.(next) }
+  // Sending switched off while the question was open: it is taken away, and does not come back if the switch does.
+  const maySend = !!coordinator
+  useEffect(() => { if (!maySend) setStaged(null) }, [maySend])
   const act = (r: ReturnType<typeof acceptDraftEdit>): void => {
     if (r.ok) { change(r.draft); setError(null) } else setError(r.reason)
   }
@@ -111,16 +119,32 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
     if (failed?.error instanceof EmailSendError && failed.error.staged) setStaged(failed.error.staged)
   }
 
+  // Leaving the approval gives the keyboard back to the button that opened it.
+  const reviewButton = useRef<HTMLButtonElement>(null)
+  const returning = useRef(false)
+  const unstage = (): void => { returning.current = true; setStaged(null) }
+  useEffect(() => { if (!staged && returning.current) { returning.current = false; reviewButton.current?.focus() } }, [staged])
+  // What is typed or pressed in the composer is the composer's: no key of it reaches the mail shortcuts. Escape steps out one level: from the
+  // approval to the text, then from the composer (what was written is kept).
+  const keys = (e: React.KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return
+    e.stopPropagation()
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    if (staged) { if (!busy) unstage() } else onClose?.()
+  }
+  const toFirst = fresh && draft.to.length === 0
+
   const field = (label: string, key: 'toText' | 'cc' | 'bcc'): React.JSX.Element => (
-    <label className="reply__field"><span>{label}</span> <input value={draft[key] ?? ''} readOnly={busy} onChange={(e) => change({ ...draft, [key]: e.target.value })} /></label>
+    <label className="reply__field"><span>{label}</span> <input value={draft[key] ?? ''} readOnly={busy} {...(key === 'toText' && toFirst ? { 'data-autofocus': true } : {})} onChange={(e) => change({ ...draft, [key]: e.target.value })} /></label>
   )
   return (
-    <section aria-label={draft.forwarding ? 'Forward' : fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`}>
+    <section aria-label={draft.forwarding ? 'Forward' : fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`} onKeyDown={keys}>
       <header className="reply__head"><strong>{draft.forwarding ? 'Forward' : fresh ? 'New message' : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? 'Close message' : 'Close reply'} title="Close" onClick={onClose}>×</button>}</header>
       {fresh ? field('To', 'toText') : <p className="reply__to"><span>To</span> {draft.to.map((a) => a.address).join(', ')}</p>}
       <div className="reply__copies">{field('Cc', 'cc')}{field('Bcc', 'bcc')}</div>
       {fresh && <label className="reply__field"><span>Subject</span> <input value={draft.subject} readOnly={busy} onChange={(e) => change({ ...draft, subject: e.target.value })} /></label>}
-      <textarea aria-label={fresh ? 'Message text' : 'Reply text'} value={draft.body} readOnly={busy} onChange={(e) => change({ ...draft, body: e.target.value, savedAs: undefined })} rows={fullScreen ? 16 : 5} />
+      <textarea aria-label={fresh ? 'Message text' : 'Reply text'} {...(toFirst ? {} : { 'data-autofocus': true })} value={draft.body} readOnly={busy} onChange={(e) => change({ ...draft, body: e.target.value, savedAs: undefined })} rows={fullScreen ? 16 : 5} />
       {pending.length > 0 && (
         <ul aria-label="Suggestions" className="reply__suggestions">
           {pending.map((s) => (
@@ -140,10 +164,10 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
       {note && !staged && <p className="reply__note">{note}</p>}
       <div className="reply__actions">
         {coordinator
-          ? <button type="button" className="reply__primary" onClick={() => void review()} disabled={staged !== null || busy}>Review and send</button>
+          ? <button ref={reviewButton} type="button" className="reply__primary" onClick={() => void review()} disabled={staged !== null || busy}>Review and send</button>
           : <button type="button" className="reply__primary" onClick={() => void save()} disabled={busy}>Save to Drafts</button>}
       </div>
-      {staged && <SendApproval staged={staged} sending={busy} {...(note ? { note } : {})} onApprove={() => void approve()} onCancel={() => setStaged(null)} />}
+      {staged && coordinator && <SendApproval staged={staged} sending={busy} {...(note ? { note } : {})} onApprove={() => void approve()} onCancel={unstage} />}
     </section>
   )
 }

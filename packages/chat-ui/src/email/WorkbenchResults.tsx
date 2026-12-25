@@ -55,7 +55,7 @@ export function SendersResult({ view }: { view: SendersView }): React.JSX.Elemen
 export function RulesResult({ view }: { view: RulesView }): React.JSX.Element {
   return (
     <div>
-      <p className="wb__lead">{view.eligible} of {view.sampled} sampled filed messages may teach a rule (the rest may need action). {view.proposals.length} proposals, none applied.</p>
+      <p className="wb__lead">{view.sampled === 0 ? 'There is no filed mail to learn rules from yet.' : `${view.eligible} of ${view.sampled} sampled filed messages may teach a rule (the rest may need action). ${view.proposals.length} ${view.proposals.length === 1 ? 'proposal' : 'proposals'}, none applied.`}</p>
       <ul className="wb__list">
         {view.proposals.map((p) => (
           <li key={p.rule.id}>{p.rule.match.kind}: {matchText(p.rule.match)} → {p.folder}

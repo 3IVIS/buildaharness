@@ -113,6 +113,9 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
       if (!lost && !(mode !== 'desktop' && at.closest('.email__todo'))) return
       // On a phone the mail is still behind the panel the message was opened from, for a frame or two.
       const take = (frames: number): void => {
+        const now = document.activeElement
+        // Something on screen took the keyboard meanwhile (a composer's box): it keeps it.
+        if (frames < 10 && now && now !== document.body && !now.closest('[hidden]') && !(mode !== 'desktop' && now.closest('.email__todo'))) return
         backButton.current?.focus({ preventScroll: true })
         if (document.activeElement !== backButton.current && frames > 0) requestAnimationFrame(() => take(frames - 1))
       }

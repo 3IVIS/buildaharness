@@ -364,30 +364,34 @@ function applySubject(ctx: ActionContext, change: EmailChange, rows: readonly Pr
 export async function applyChange(
   ctx: ActionContext, change: EmailChange, messageIds: string[], opts: { confirmed?: boolean } = {},
 ): Promise<MailAction | undefined> {
-  const preview = await previewChange(ctx, change, messageIds)
-  if (preview.rows.length === 0) return undefined
-  if (preview.overCeiling) {
-    throw new EmailActionError('ceiling', `${preview.rows.length} messages is more than the ${ceilingOf(ctx)} allowed in one turn`)
-  }
-  if (preview.needsConfirmation && !opts.confirmed) {
-    throw new EmailActionError('needs_confirmation', `${preview.rows.length} messages: preview and confirm first`)
-  }
-  const ids = preview.rows.map((r) => r.messageId)
-  if (!ctx.noCeiling && ctx.turn && !ctx.turn.take(ids.length)) throw new EmailActionError('ceiling', 'turn ceiling reached')
-
   const failed: { error?: unknown } = {}
-  const rows = preview.rows.map((r) => ({
-    id: r.messageId, before: r.before, after: r.after,
-    locator: { ...(r.locator ? { sent: r.locator } : {}), ...(r.after.folderIds[0] !== undefined ? { folderId: r.after.folderIds[0] } : {}) } satisfies Locator,
-  }))
-  const result = await ctx.log.exclusive(async () => {
-    const done = await changeLog(ctx, applySubject(ctx, change, preview.rows, failed)).apply(
+  // Looked at and changed under one lock: a change still running (the mark-read of a message just opened) would otherwise make this one's
+  // look stale, and it would be dropped without a word.
+  const done = await ctx.log.exclusive(async () => {
+    const preview = await previewChange(ctx, change, messageIds)
+    if (preview.rows.length === 0) return undefined
+    if (preview.overCeiling) {
+      throw new EmailActionError('ceiling', `${preview.rows.length} messages is more than the ${ceilingOf(ctx)} allowed in one turn`)
+    }
+    if (preview.needsConfirmation && !opts.confirmed) {
+      throw new EmailActionError('needs_confirmation', `${preview.rows.length} messages: preview and confirm first`)
+    }
+    const ids = preview.rows.map((r) => r.messageId)
+    if (!ctx.noCeiling && ctx.turn && !ctx.turn.take(ids.length)) throw new EmailActionError('ceiling', 'turn ceiling reached')
+
+    const rows = preview.rows.map((r) => ({
+      id: r.messageId, before: r.before, after: r.after,
+      locator: { ...(r.locator ? { sent: r.locator } : {}), ...(r.after.folderIds[0] !== undefined ? { folderId: r.after.folderIds[0] } : {}) } satisfies Locator,
+    }))
+    const result = await changeLog(ctx, applySubject(ctx, change, preview.rows, failed)).apply(
       { rows, unchanged: [], missing: [], overCeiling: false, needsConfirmation: preview.needsConfirmation },
       { label: JSON.stringify({ accountId: ctx.provider.account.id, change }), confirmed: true },
     )
-    if (done.status === 'applied' || done.status === 'partial') await ctx.log.used()
-    return done
+    if (result.status === 'applied' || result.status === 'partial') await ctx.log.used()
+    return { result, ids }
   })
+  if (!done) return undefined
+  const { result, ids } = done
   if (result.status !== 'applied' && result.status !== 'partial') {
     if (failed.error !== undefined) throw failed.error
     return undefined

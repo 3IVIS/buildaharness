@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { getKept, setKept, useKept } from './kept'
 import { VoiceSettings } from './VoiceSettings'
 import { REVIEW_WINDOWS, reviewWindowLabel, type DisconnectResult, type MailPermissions, type MailPrivacy, type ReviewWindow } from '@buildaharness/aielia'
@@ -32,6 +32,11 @@ export function MailSettings(p: Props): React.JSX.Element {
   const [failed, setFailed] = useKept<string | null>('settings', 'failed', () => null)
   const [busy] = useKept<boolean>('settings', 'busy', () => false)
   const [badCap, setBadCap] = useState(false)
+  // "Keep" gives the keyboard back to the button that asked; a finished disconnect or delete hands it to what says so.
+  const kept = useRef<string | null>(null)
+  const keep = (what: string) => (): void => { kept.current = what; setConfirm(null) }
+  const back = (what: string) => (el: HTMLElement | null): void => { if (el && kept.current === what) { kept.current = null; el.focus() } }
+  const done = (el: HTMLElement | null): void => { if (el && (!document.activeElement || document.activeElement === document.body)) el.focus() }
   const once = async (what: string, run: () => Promise<void>): Promise<void> => {
     if (getKept('settings', 'busy', () => false)) return
     setKept('settings', 'busy', true, () => false)
@@ -69,13 +74,13 @@ export function MailSettings(p: Props): React.JSX.Element {
             <span role="alertdialog" aria-label="Confirm disconnect">
               Remove the sign-in and every stored message of {a.address} from this device?
               <button type="button" className="email-settings__danger" disabled={busy} onClick={() => void once(`${a.address} could not be disconnected`, async () => setRevoke(await p.onDisconnect(a.id)))}>Disconnect</button>
-              <button type="button" onClick={() => setConfirm(null)}>Keep</button>
+              <button type="button" autoFocus onClick={keep(a.id)}>Keep</button>
             </span>
-          ) : <button type="button" className="email-settings__danger" onClick={() => setConfirm(a.id)}>Disconnect {a.address}</button>}
+          ) : <button ref={back(a.id)} type="button" className="email-settings__danger" onClick={() => setConfirm(a.id)}>Disconnect {a.address}</button>}
         </fieldset>
       ))}
       {revoke && (
-        <div role="status" className="email-settings__revoke">
+        <div role="status" className="email-settings__revoke" tabIndex={-1} ref={done}>
           <p>Disconnected. The token and the stored mail are gone from this device. The permission you gave still exists at {revoke.revoke.where} until you remove it there.</p>
           <p>{revoke.revoke.steps}</p>
           {revoke.revoke.url && <p><a href={revoke.revoke.url} target="_blank" rel="noreferrer noopener">{revoke.revoke.url}</a></p>}
@@ -107,10 +112,10 @@ export function MailSettings(p: Props): React.JSX.Element {
           <span role="alertdialog" aria-label="Confirm delete all data">
             Delete every account&apos;s sign-in, stored mail, settings and spend totals from this device?
             <button type="button" className="email-settings__danger" disabled={busy} onClick={() => void once('Not everything could be deleted', async () => { await p.onDeleteAll(); setDeleted(true) })}>Delete everything</button>
-            <button type="button" onClick={() => setConfirm(null)}>Keep</button>
+            <button type="button" autoFocus onClick={keep('all')}>Keep</button>
           </span>
-        ) : <button type="button" className="email-settings__danger" onClick={() => setConfirm('all')}>Delete all data</button>}
-        {deleted && <p role="status">All Email data on this device was deleted.</p>}
+        ) : <button ref={back('all')} type="button" className="email-settings__danger" onClick={() => setConfirm('all')}>Delete all data</button>}
+        {deleted && <p role="status" tabIndex={-1} ref={done}>All Email data on this device was deleted.</p>}
       </div>
     </div>
   )

@@ -59,6 +59,22 @@ function showReply(at: HTMLElement): void {
   pane.scrollTop += need - keep < 120 ? Math.min(need, keep) : need
 }
 
+/**
+ * After a change that took the pressed control off the screen, the keyboard is given to the first of `to` that is there, so it is not left on the
+ * page. Nothing moves when it is still somewhere.
+ */
+function keepFocus(...to: string[]): void {
+  setTimeout(() => {
+    const at = document.activeElement
+    if (at && at !== document.body && at.isConnected && !at.closest('[hidden]')) return
+    for (const where of [...to, '.email__list:not([hidden]) [role="listbox"]', '.email__list:not([hidden]) .mailpane']) {
+      const all = document.querySelectorAll<HTMLElement>(where)
+      const el = all[all.length - 1]
+      if (el) { el.focus({ preventScroll: true }); return }
+    }
+  }, 0)
+}
+
 /** The height of an element, kept up to date, so the windowed message list fills the pane it is in. */
 function useHeight(fallback: number): [React.RefObject<HTMLDivElement>, number] {
   const ref = useRef<HTMLDivElement>(null)
@@ -123,7 +139,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const say = (text: string, draw?: ViewLine['draw'], cited?: AielaChatLine['cited'], proposal?: MailProposal): void => setLines((l) => [...l, { id: nextId(), from: 'aielia', text, ...(draw ? { draw } : {}), ...(cited?.length ? { cited } : {}), ...(proposal ? { proposal } : {}) }])
   const youSay = (text: string): void => setLines((l) => [...l, { id: nextId(), from: 'you', text }])
   // A refused call is counted as a failed one deep inside a task, so the reason is said here.
-  const sayIfCapped = (): void => { const why = spendNotice?.(); if (why) say(`${why} Anything that needed the AI after that is missing.`) }
+  // Not said again under a failure that already gave the same reason.
+  const sayIfCapped = (): void => { const why = spendNotice?.(); if (why && !getKept<ViewLine[]>(scope, 'lines', () => []).slice(-1).some((l) => l.text.includes(why))) say(`${why} Anything that needed the AI after that is missing.`) }
   const runWb = async (what: string, fn: () => Promise<void>): Promise<void> => {
     if (getKept(scope, 'running', () => undefined)) return
     setRunning(what)
@@ -183,6 +200,15 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   }
   const screened = useMemo(() => screenSenders(allMail.filter((m) => !mail.gone.has(m.threadId)), { folders: sample.folders, ownAddresses, decisions, records: judged, now: clock() }), [allMail, mail.gone, sample, ownAddresses, decisions, judged]) // eslint-disable-line react-hooks/exhaustive-deps
   const openTodo = todoItems.filter((t) => t.status === 'open')
+  /** Who the item's conversation is with: two items with one subject are told apart by it. */
+  const todoWith = (item: ScoredTodo): string | undefined => {
+    const own = new Set(ownAddresses.map((a) => a.toLowerCase()))
+    const thread = allMail.filter((m) => m.threadId === item.threadId).sort((a, b) => b.date.localeCompare(a.date))
+    const theirs = thread.find((m) => !own.has(m.from.address.toLowerCase()))
+    if (theirs && item.kind !== 'waiting') return `From ${theirs.from.name ?? theirs.from.address}`
+    const to = thread[0]?.to.find((a) => !own.has(a.address.toLowerCase()))
+    return to ? `To ${to.name ?? to.address}` : undefined
+  }
   const spamItems = liveSpam ? liveSpam.rows.map((r) => ({ threadId: r.threadId, subject: r.subject, sender: r.sender, reason: r.reason })) : sample.spam.filter((s) => !spamKept.has(s.threadId) && !mail.gone.has(s.threadId))
   const inbox = sample.folders.find((f) => f.kind === 'inbox')
   const [folderId, setFolderId] = useKept<string | undefined>(scope, 'folder', () => inbox?.id)
@@ -225,6 +251,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (leaves && on.some((m) => m.id === openId)) setOpenId(undefined)
     setDecided(undefined)
     await mail.apply(verb, on)
+    keepFocus()
   }
   // Opening a message marks it read, as every mail program does.
   useEffect(() => {
@@ -237,9 +264,12 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     setProposals((s) => ({ ...s, [lineId]: { status: 'applying' } }))
     if (p.verb.type !== 'read' && p.messages.some((m) => m.id === openId)) setOpenId(undefined)
     setDecided(undefined)
-    const action = await mail.apply(p.verb, p.messages)
-    setProposals((s) => ({ ...s, [lineId]: action ? { status: 'done', actionId: action.id, count: action.entries.length, threads: p.verb.type === 'read' ? [] : [...new Set(p.messages.map((m) => m.threadId))] } : { status: 'nothing' } }))
+    // Why it failed is said on the card, where Apply was pressed.
+    let why: string | undefined
+    const action = await mail.apply(p.verb, p.messages, false, (text) => { why = text })
+    setProposals((s) => ({ ...s, [lineId]: action ? { status: 'done', actionId: action.id, count: action.entries.length, threads: p.verb.type === 'read' ? [] : [...new Set(p.messages.map((m) => m.threadId))], ...(why ? { why } : {}) } : { status: 'nothing', ...(why ? { why } : {}) } }))
     undoActions.set(lineId, action)
+    keepFocus('.achat__undo', 'textarea[aria-label="Ask Aielia"]')
   }
   const undoActions = getKept(scope, 'undoActions', () => new Map<number, Awaited<ReturnType<typeof mail.apply>>>())
   const chatLines = (on: Drawn): AielaChatLine[] => lines.map(({ draw, ...rest }) => {
@@ -254,7 +284,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
           proposal={p} state={state} undone={state?.status === 'done' && mail.undone.has(state.actionId)}
           onApply={() => void applyProposal(l.id, p)}
           onCancel={() => setProposals((s) => ({ ...s, [l.id]: { status: 'cancelled' } }))}
-          onUndo={() => { const action = undoActions.get(l.id); if (action && state?.status === 'done') void mail.takeBack({ action, threads: state.threads }) }}
+          onUndo={() => { const action = undoActions.get(l.id); if (action && state?.status === 'done') void mail.takeBack({ action, threads: state.threads }).then(() => keepFocus('textarea[aria-label="Ask Aielia"]')) }}
         />
       ),
     }
@@ -272,8 +302,14 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const [, setClosed] = useKept<number>(scope, 'closed', () => 0) // closing a resumed reply changes no other state, so this draws the screen again
   const senders = useRef(new Map<string, SendCoordinator>())
   const accountId = (open ?? inFolder[0] ?? sample.inbox[0])?.accountId ?? sample.provider.account.id
+  // Set when the person asked to write: the composer then takes the keyboard (never when a kept reply only comes back into view).
+  const focusReply = useRef(false)
+  const [asked, setAsked] = useState(0)
+  const closeWriting = useRef<() => void>()
   const startMessage = (key: string, account: string, draft: ComposerDraft, messageId?: string): void => {
     setSent(undefined)
+    focusReply.current = true
+    setAsked((n) => n + 1)
     const next: Composing = { key, accountId: account, draft: kept.get(key) ?? draft, ...(messageId ? { messageId, folderId: allMail.find((m) => m.id === messageId)?.folderIds[0] ?? folder?.id } : {}) }
     begun.set(key, next)
     setComposing(next)
@@ -307,6 +343,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const forget = (): void => { if (at.messageId) resumable.delete(at.messageId) }
     // Only this draft is put away: by now the person may be writing another.
     const done = (text: string): void => { kept.delete(at.key); begun.delete(at.key); forget(); setComposing((c) => (c?.key === at.key ? undefined : c)); setSent(text); setMoved((n) => n + 1) }
+    const close = (): void => { forget(); setComposing(undefined); setClosed((n) => n + 1) }
+    closeWriting.current = close
     const attached = at.draft.forwarding && !!open?.attachments.length
     const where = sample.sample
       ? 'Sample mailbox: nothing is really sent. The message only appears in the sample’s Sent folder.'
@@ -323,8 +361,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
           // It has gone: the draft goes at once, whether or not the note of it can be kept.
           done(sample.sample ? 'Sample mailbox: nothing was really sent.' : 'Sent.')
           void Promise.resolve(sample.actions.remember(at.accountId, r.messageId)).catch(() => undefined)
+          keepFocus()
         }}
-        onClose={() => { forget(); setComposing(undefined); setClosed((n) => n + 1) }}
+        onClose={() => { close(); keepFocus() }}
       />
     )
   }
@@ -334,8 +373,6 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (!m) return
     setFolderId(m.folderIds[0])
     setOpenId(m.id)
-    // The menu it was asked from is gone by then: the keyboard goes to the reply's text.
-    focusReply.current = true
     const own = ownAddress(m).toLowerCase()
     const others = (list: Message['to']): Message['to'] => list.filter((a) => a.address.toLowerCase() !== own)
     const base = { threadId: m.threadId, to: others(m.to), cc: others(m.cc).map((a) => a.address).join(', '), subject: replySubject(m.subject) }
@@ -352,13 +389,14 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     })
   }
   const [decided, setDecided] = useKept<{ sender: string; text: string; action?: Awaited<ReturnType<typeof mail.apply>>; threads: string[] } | undefined>(scope, 'decided', () => undefined)
-  const allowSender = (s: ScreenedSender): void => { setDecisions((d) => decideSender(d, s.sender, 'allow', clock())); setDecided({ sender: s.sender, text: `Allowed ${s.sender}.`, threads: [] }) }
+  const allowSender = (s: ScreenedSender): void => { setDecisions((d) => decideSender(d, s.sender, 'allow', clock())); setDecided({ sender: s.sender, text: `Allowed ${s.sender}.`, threads: [] }); keepFocus('.new-senders > summary') }
   /** The person's own press: the block is kept, and where the mailbox allows it their inbox mail goes to Junk. */
   const blockSender = async (s: ScreenedSender): Promise<void> => {
     setDecisions((d) => decideSender(d, s.sender, 'block', clock()))
     if (s.messages.some((m) => m.id === openId)) setOpenId(undefined)
     const action = can.move && has('junk') ? await mail.apply({ type: 'junk' }, s.messages) : undefined
     setDecided({ sender: s.sender, text: `Blocked ${s.sender}${action ? ' and moved their mail to Junk' : ''}.`, ...(action ? { action } : {}), threads: [...new Set(s.messages.map((m) => m.threadId))] })
+    keepFocus('.new-senders > summary')
   }
   const undoDecision = (): void => {
     if (!decided) return
@@ -366,10 +404,17 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (decided.action) void mail.takeBack({ action: decided.action, threads: decided.threads })
     setDecided(undefined)
   }
+  /** A block taken back: the bar no longer says it stands. */
+  const unblock = (sender: string): void => {
+    setDecisions((d) => forgetSender(d, sender))
+    if (decided?.sender === sender) setDecided(undefined)
+    keepFocus('.new-senders > summary')
+  }
   /** One bar offers the way back: a sender decision's own undo also takes the decision back, not only the move. */
   const undoBar = decided && (!mail.undo || mail.undo.action.id === decided.action?.id)
     ? { text: decided.text, run: undoDecision }
     : mail.undo ? { text: mail.undo.text, run: () => void mail.undoLast() } : undefined
+  const pressUndo = (): void => { undoBar?.run(); keepFocus() }
   /** The person's writing style as it is kept now, for the drafting model. */
   const voiceFor = async (account: string): Promise<{ voice?: string }> => {
     const voice = renderWholeVoiceForPrompt(await loadVoiceProfile(localStorageSettings(), account))
@@ -377,7 +422,6 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   }
   // A reply or follow-up that opens under a long message is brought into view.
   const writingAt = useRef<HTMLDivElement>(null)
-  const focusReply = useRef(false)
   const writing = composer()
   // It can open a moment after it was asked for (its folder is still being read), so this follows it appearing too.
   const writingShown = !!writing
@@ -386,19 +430,23 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const show = (): void => {
       if (!writingAt.current) return
       showReply(writingAt.current)
-      // On a narrow screen the mail pane comes back a moment later, so this is tried again until the text box takes it.
-      const box = focusReply.current ? writingAt.current.querySelector('textarea') : null
+      // On a narrow screen the mail pane comes back a moment later, so this is tried again until the box takes it.
+      const box = focusReply.current ? writingAt.current.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-autofocus]') : null
       box?.focus({ preventScroll: true })
-      if (box && document.activeElement === box) focusReply.current = false
+      if (!box || document.activeElement !== box) return
+      focusReply.current = false
+      // After what is already written: a follow-up's text is typed on, not in front of its greeting. A forwarded mail is written above.
+      if (box instanceof HTMLTextAreaElement && !box.value.startsWith('\n')) box.setSelectionRange(box.value.length, box.value.length)
     }
     show()
     // The message above it takes its height a moment later, which would push the reply out of sight again.
-    const again = setTimeout(show, 400)
+    const again = setTimeout(() => { show(); focusReply.current = false }, 400)
     return () => clearTimeout(again)
-  }, [composing?.key, composing?.rev, writingShown])
-  const [phone, setPhone] = useState(() => layoutNow() === 'phone')
+  }, [composing?.key, composing?.rev, writingShown, asked])
+  const [layout, setLayout] = useState(() => layoutNow())
+  const phone = layout === 'phone'
   useEffect(() => {
-    const on = (): void => setPhone(layoutNow() === 'phone')
+    const on = (): void => setLayout(layoutNow())
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
@@ -466,7 +514,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     }
     if (kind === 'catchup') task('catch-up', `What needs a response? (last ${daysPhrase(days)})`, async () => { const v = await run('catchUp', { window: days }); say(v.note ?? v.summary.join(' '), (on) => <CatchUpResult view={v} onOpen={on.open} />); await refreshTodo() })
     else if (kind === 'senders') task('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await run('senders', { days }); await readJudged(); say(v.note ?? `${v.total} ${v.total === 1 ? 'sender' : 'senders'} sorted.`, () => <SendersResult view={v} />) })
-    else if (kind === 'filing') task('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await run('filing', { days }); say(v.note ?? `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`, (on) => <FilingReview view={v} onOpen={on.open} {...(on.mover ? { mover: on.mover } : {})} />) })
+    else if (kind === 'filing') task('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await run('filing', { days }); say(v.note ?? (v.informative === 0 ? 'No informative mail to file in this period.' : `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`), (on) => <FilingReview view={v} onOpen={on.open} {...(on.mover ? { mover: on.mover } : {})} />) })
     else if (kind === 'spam') task('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await run('spam', { days }); setLiveSpam(v); await readJudged(); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, () => <SpamResult view={v} />); await refreshTodo() })
     else if (kind === 'rules') task('rule proposals', 'Propose rules from how my mail is filed', async () => { const v = await run('rules'); say(`${v.proposals.length} rule proposals, none applied.`, () => <RulesResult view={v} />); await refreshTodo() })
     else if (kind === 'todo') task('to do', `Update my To do list (last ${daysPhrase(days)})`, async () => {
@@ -477,7 +525,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     })
     else if (kind === 'draft' && open) {
       const target = open
-      task('drafting a reply', `Draft a reply to “${target.subject}”`, async () => {
+      task('drafting a reply', `Draft a reply to “${target.subject || '(no subject)'}”`, async () => {
         const r = await run('draft', { threadId: target.threadId, ...(await voiceFor(sample.provider.account.id)) })
         say(r.ok ? r.draft.body : `No draft: ${r.reason}`, () => <DraftResult subject={target.subject} {...(r.ok ? { draft: r.draft } : { refused: r.reason })} />)
         // The draft opens under the message, where it can be changed and then reviewed.
@@ -516,6 +564,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const next = items[here < 0 ? 0 : Math.min(items.length - 1, Math.max(0, here + by))]
     if (next) { setSent(undefined); setOpenId(next.id) }
   }
+  /** Another folder: what failed in the last one is not said over it. */
+  const goFolder = (id: string): void => { mail.say(undefined); setFolderId(id) }
   const has = (kind: Folder['kind']): boolean => folder?.kind !== kind && folders.some((f) => f.kind === kind)
   const writes = can.send || can.saveDraft
   const canSnooze = has('archive') && folder?.kind !== 'trash' && folder?.kind !== 'junk'
@@ -536,11 +586,15 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       { id: 'unread', label: 'Mark unread', key: 'u', run: () => void act({ type: 'read', read: false }, openRow) },
     ] : []),
     ...(undoBar ? [{ id: 'undo', label: 'Undo the last change', key: 'z', run: undoBar.run }] : []),
-    ...(open ? [{ id: 'back', label: 'Close the message', key: 'Escape', run: () => { setOpenId(undefined); setComposing(undefined) } }] : []),
+    // Escape steps out one level: the reply first (what was written is kept), then the message.
+    ...(writing ? [{ id: 'close-reply', label: 'Close what is being written', key: 'Escape', run: () => { closeWriting.current?.(); keepFocus() } }]
+      : open ? [{ id: 'back', label: 'Close the message', key: 'Escape', run: () => { setOpenId(undefined); setComposing(undefined); keepFocus() } }] : []),
     ...(writes ? [{ id: 'write', label: 'Write a message', key: 'c', run: write }] : []),
     { id: 'search', label: 'Search mail', key: '/', run: () => searchBox.current?.focus() },
-    ...folders.map((f) => ({ id: `folder-${f.id}`, label: `Go to ${f.name}`, run: () => { setOpenId(undefined); setFolderId(f.id) } })),
+    ...folders.map((f) => ({ id: `folder-${f.id}`, label: `Go to ${f.name}`, run: () => { setOpenId(undefined); goFolder(f.id) } })),
   ]
+  // Beside the mail, a change the chat applied has its Undo there; the list's bar would offer the same thing twice.
+  const listUndo = layout === 'desktop' && !decided && mail.undo && Object.values(proposals).some((s) => s.status === 'done' && s.actionId === mail.undo!.action.id) ? undefined : undoBar
   // What is going out, or did not, is said under the header wherever the person is, unless its own composer is on the screen saying it.
   const outgoing = useOutgoing()
   const shownKey = writing ? (composing && composing.messageId === open?.id ? composing.key : open ? resumable.get(open.id)?.key : undefined) : undefined
@@ -575,7 +629,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     </div>
   )
   const palette = useCommandPalette(commands, { fallback: { label: (t) => `Ask Aielia: ${t}`, run: (t) => void send(t) } })
-  const chat = useAielaChat({ ...(model && sample.live ? { model } : {}), ...(spend && sample.live ? { spend } : {}), onOpenCited: openThread, ...(can.move ? { mode: { ...CHAT_MODES, value: chatMode, onChange: changeMode } } : {}), lines: chatLines({ open: openThread, ...(mover ? { mover } : {}), ...(allowRead ? { allowRead } : {}) }), input: text, onInput: setText, onSend: (t) => void send(t), busy: busy || !!running, onStop: stop, stopping, ...(about ? { about: { label: about.subject, onRemove: () => setLeftOut(about.id) } } : {}), suggestions: SUGGESTIONS, ...(tasks ? { tasks } : {}), ...(running ? { working: running } : {}), ...(running && progress ? { progress } : {}), subtitle: sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox' })
+  const chat = useAielaChat({ ...(model && sample.live ? { model } : {}), ...(spend && sample.live ? { spend } : {}), onOpenCited: openThread, ...(can.move ? { mode: { ...CHAT_MODES, value: chatMode, onChange: changeMode } } : {}), lines: chatLines({ open: openThread, ...(mover ? { mover } : {}), ...(allowRead ? { allowRead } : {}) }), input: text, onInput: setText, onSend: (t) => void send(t), busy: busy || !!running, onStop: stop, stopping, ...(about ? { about: { label: about.subject || '(no subject)', onRemove: () => setLeftOut(about.id) } } : {}), suggestions: SUGGESTIONS, ...(tasks ? { tasks } : {}), ...(running ? { working: running } : {}), ...(running && progress ? { progress } : {}), subtitle: sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox' })
   return (
     <>
       <EmailLayout
@@ -596,6 +650,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
         todo={
           <TodoView
             items={openTodo}
+            who={todoWith}
             onOpenThread={openThread}
             onTask={appSwitch && canSend('email', 'plan') ? (item) => sendToApp('plan', { action: 'new_task', title: item.title, notes: `From the Email to-do list. ${plainTodoReason(item.reason)}` }, appSwitch) : undefined}
             onMove={(item, group) => setCorrections((c) => dropCorrection(c, item, group, new Date().toISOString()))}
@@ -622,7 +677,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
           )}
           {outbox}
         </>}
-        folders={<FolderList folders={folders} activeId={folder?.id} onSelect={setFolderId} />}
+        folders={<FolderList folders={folders} activeId={folder?.id} onSelect={goFolder} />}
         list={
           <div className="mailpane">
             <div className="mailpane__head">
@@ -635,12 +690,15 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             </div>
             {query.trim() && (sample.live?.serverSearch ?? true) && serverHits?.query !== query.trim() && <button type="button" className="mailpane__server" disabled={serverBusy} onClick={() => void searchServer()}>{serverBusy ? 'Searching the server…' : 'Search the whole mailbox on the server too'}</button>}
             {serverHits?.error && serverHits.query === query.trim() && <p role="status" className="mailpane__none">The server could not be searched: {serverHits.error}</p>}
-            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(canRun ? { readOnlyNote: 'Spam is only listed: nothing is moved' } : {})} onMoveAll={() => void act({ type: 'junk' }, inFolder.filter((m) => spamItems.some((s) => s.threadId === m.threadId)))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
+            {query.trim() && serverHits && !serverHits.error && serverHits.query === query.trim() && extra.length === 0 && <p role="status" className="mailpane__note">Searched the server too: no other matches.</p>}
+            <div className="mailpane__groups">
+            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(canRun ? { readOnlyNote: 'Only listed: nothing is moved' } : {})} onMoveAll={() => void act({ type: 'junk' }, inFolder.filter((m) => spamItems.some((s) => s.threadId === m.threadId)))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
             {folder?.kind === 'inbox' && <NewSenders
               fresh={screened.fresh} blocked={screened.blocked} blockedList={[...blockedSenders].sort()} moves={can.move && folders.some((f) => f.kind === 'junk')}
-              onAllow={allowSender} onBlock={(s) => void blockSender(s)} onUnblock={(a) => setDecisions((d) => forgetSender(d, a))}
+              onAllow={allowSender} onBlock={(s) => void blockSender(s)} onUnblock={unblock}
               onOpen={(s) => { setSent(undefined); setOpenId(s.messages[0]!.id) }}
             />}
+            </div>
             <div className="mailpane__body" ref={listBox}>
               {shown.length > 0
                 ? <MessageList
@@ -658,10 +716,15 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                   />
                 : <p className="mailpane__none">{query.trim() ? 'No message matches your search.' : `Nothing in ${folderTitle}${sample.sample ? ' in this sample' : ''}.`}</p>}
             </div>
-            {(undoBar || mail.problem || (sent && !open)) && (
+            {(listUndo || mail.problem || (sent && !open)) && (
               <div className="mail-done">
-                {undoBar && <ConfirmBar text={undoBar.text} onUndo={undoBar.run} />}
-                {mail.problem && <p role="alert" className="mail-done__problem">{mail.problem}</p>}
+                {listUndo && <ConfirmBar text={listUndo.text} onUndo={pressUndo} />}
+                {mail.problem && (
+                  <div role="alert" className="mail-done__problem mail-done__dismissable">
+                    <span>{mail.problem}</span>
+                    <button type="button" className="email__iconbtn" aria-label="Dismiss" title="Dismiss" onClick={() => { mail.say(undefined); keepFocus() }}>×</button>
+                  </div>
+                )}
                 {sent && !open && <p role="status" className="mail-done__sent">{sent}</p>}
               </div>
             )}
@@ -704,7 +767,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
               )}
               {sent && <p role="status" className="mail-done__sent">{sent}</p>}
             </>
-          ) : writing ?? <ReaderEmpty unread={unread} />
+          ) : writing ? <div ref={writingAt}>{writing}</div> : <ReaderEmpty unread={unread} />
         }
         chat={chat}
       />

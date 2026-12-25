@@ -8,9 +8,12 @@ export interface SpendStore {
   setSetting(key: string, value: unknown): Promise<void>
 }
 
+/** Two decimals, and for an amount under a cent the figures that say what it is, not "0.00". */
+const dollars = (n: number): string => (n > 0 && n < 0.01 ? String(Number(n.toPrecision(2))) : n.toFixed(2))
+
 export class SpendCapReachedError extends Error {
   constructor(readonly capUsd: number, readonly spentUsd: number) {
-    super(`The spending cap of $${capUsd.toFixed(2)} has been reached ($${spentUsd.toFixed(2)} spent). Raise it in Settings to continue.`)
+    super(`The spending cap of $${dollars(capUsd)} has been reached ($${dollars(spentUsd)} spent). Raise it in Settings to continue.`)
     this.name = 'SpendCapReachedError'
   }
 }

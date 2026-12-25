@@ -58,6 +58,8 @@ export function SettingsSheet({ children, onClose }: { children: React.ReactNode
   }, [])
   return (
     <div className="email-settings-anchor" ref={anchor}>
+      {/* What is left of the mailbox under the sheet: a press there closes it. */}
+      <div className="email-settings-backdrop" aria-hidden="true" style={{ top }} onClick={leave} />
       <div className="email-settings-panel write" role="dialog" aria-label="Email settings" style={{ top }}>
         <div className="email-settings__bar">
           <button ref={close} type="button" className="email__iconbtn email-settings__close" aria-label="Close settings" title="Close" onClick={leave}>×</button>

@@ -162,6 +162,8 @@ export function MessageList(p: Props): React.JSX.Element {
                 aria-posinset={i + 1}
                 data-id={item.id}
                 style={p.wrapRow ? { height: ROW_HEIGHT } : style}
+                // Shift+click chooses a range of rows, not a run of their words.
+                onMouseDown={(e) => { if (e.shiftKey) { e.preventDefault(); box.current?.focus({ preventScroll: true }) } }}
                 onPointerDown={(e) => {
                   pressed.current = false
                   touching.current = e.pointerType !== 'mouse'
@@ -192,7 +194,7 @@ export function MessageList(p: Props): React.JSX.Element {
                     <time className="mlist__time" dateTime={item.latest.date}>{mailTime(item.latest.date, p.now)}</time>
                   </span>
                   <span className="mlist__bottom">
-                    <span className="mlist__subject">{item.latest.subject}</span>
+                    <span className="mlist__subject">{item.latest.subject || '(no subject)'}</span>
                     <span className="mlist__snippet">{mailSnippet(item.latest)}</span>
                   </span>
                 </span>

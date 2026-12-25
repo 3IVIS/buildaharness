@@ -11,6 +11,7 @@ import { InMemoryEmailCache } from './mail-cache'
 import { ImapSignInError, reopenImapAccount, removeImapAccount, signInImap, type ImapPlatform } from './mail-imap-sign-in'
 import { MailPermissionsSchema, deleteAllMailData, disconnectAccount, loadMailPermissions, saveMailPermissions, type DisconnectResult, type MailDataDeps, type MailPermissions, type RemovableSettings } from './mail-data'
 import type { EmailProvider } from './provider'
+import type { AccountPermissions } from './guarded-provider'
 import { MailPrivacySchema, saveMailPrivacy, type MailPrivacy } from './privacy'
 import { InMemorySecretStore } from './secret-store'
 import { ReviewWindowSchema, saveReviewWindow } from './mail-review-window'
@@ -64,7 +65,32 @@ export interface MailAccountsDeps {
 
 export type SignInResult = { ok: true; record: AccountRecord } | { ok: false; code: ImapSignInError['code'] | 'unknown'; message: string }
 
-function actions(d: MailAccountsDeps, providers: Map<string, EmailProvider>) {
+/**
+ * The switches the live providers read, one object per account. A provider built by a sign-in or a reopen reads its record's `permissions` on
+ * every call, so every record of an account is pointed at the same object here: changing it reaches every provider of that account, also one an
+ * open mailbox still holds after the account was reopened. What a result hands to the surface is a copy and changes nothing.
+ */
+function liveSwitches() {
+  const held = new Map<string, AccountPermissions>()
+  return {
+    hold(record: AccountRecord): void {
+      const now = held.get(record.id)
+      if (now) record.permissions = Object.assign(now, record.permissions)
+      else held.set(record.id, record.permissions)
+    },
+    /** Switches off at once what is off in `next`. Switching on waits until it is saved. */
+    restrict(id: string, next: AccountPermissions): void {
+      const now = held.get(id)
+      if (now) for (const k of ['move', 'send', 'delete'] as const) if (!next[k]) now[k] = false
+    },
+    apply(id: string, saved: AccountPermissions): void {
+      const now = held.get(id)
+      if (now) Object.assign(now, saved)
+    },
+  }
+}
+
+function actions(d: MailAccountsDeps, providers: Map<string, EmailProvider>, switches: ReturnType<typeof liveSwitches>) {
   const store = (): AccountStore | undefined => (d.platform() ? new AccountStore(d.settings) : undefined)
   const isLocal = (id: string): boolean => id.startsWith('local:')
   /** What the shared data controls need. A signed-in account's "token" is its password, which only Rust holds. */
@@ -98,6 +124,7 @@ function actions(d: MailAccountsDeps, providers: Map<string, EmailProvider>) {
       if (!platform) return { ok: false, code: 'server_error', message: 'Signing in is not available here.' }
       try {
         const { record, provider } = await signInImap({ platform, store: new AccountStore(d.settings) }, input)
+        switches.hold(record)
         providers.set(record.id, provider)
         return { ok: true, record }
       } catch (e) {
@@ -108,7 +135,9 @@ function actions(d: MailAccountsDeps, providers: Map<string, EmailProvider>) {
       const platform = d.platform()
       const record = await store()?.get(id)
       if (!platform || !record) throw new Error('That account is not saved here.')
-      providers.set(id, await reopenImapAccount(platform, record))
+      const provider = await reopenImapAccount(platform, record)
+      switches.hold(record)
+      providers.set(id, provider)
       return { record }
     }),
     useLocalAccounts: action('useLocalAccounts', async ({ ids, labels }) => {
@@ -129,7 +158,10 @@ function actions(d: MailAccountsDeps, providers: Map<string, EmailProvider>) {
     setSwitches: action('setSwitches', async ({ id, permissions }) => {
       const s = store()
       if (!s) throw new Error('Signing in is not available here.')
-      return { record: await s.update(id, { permissions }) }
+      switches.restrict(id, permissions)
+      const record = await s.update(id, { permissions })
+      switches.apply(id, record.permissions)
+      return { record }
     }),
     disconnect: action('disconnect', async ({ id }): Promise<DisconnectResult> => {
       const local = isLocal(id)
@@ -154,7 +186,8 @@ export type MailAccountsApp = AppSession<MailAccountsActions>
  * The connect and settings app. `providerOf` gives the live provider a sign-in or a reopen just built: a provider is not data, so it never goes
  * through a result; the surface opens the mailbox with it.
  */
-export function createMailAccountsApp(deps: MailAccountsDeps): { app: MailAccountsApp; providerOf(id: string): EmailProvider | undefined } {
+export function createMailAccountsApp(deps: MailAccountsDeps): { app: MailAccountsApp; providerOf(id: string): EmailProvider | undefined; restrictSwitches(id: string, next: AccountPermissions): void } {
   const providers = new Map<string, EmailProvider>()
-  return { app: createAppSession({ name: 'email-accounts', actions: actions(deps, providers) }), providerOf: (id) => providers.get(id) }
+  const switches = liveSwitches()
+  return { app: createAppSession({ name: 'email-accounts', actions: actions(deps, providers, switches) }), providerOf: (id) => providers.get(id), restrictSwitches: switches.restrict }
 }

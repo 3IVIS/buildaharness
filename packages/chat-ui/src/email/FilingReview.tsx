@@ -34,6 +34,9 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
   const plan = useMemo(() => movePlan(view, choices), [view, choices])
   const newNames = useMemo(() => view.groups.filter((g) => g.isNew).map((g) => g.folder), [view])
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
+  const left = view.needAction === 0 ? '' : view.needAction === 1 ? '1 needs you and is left alone.' : `${view.needAction} need you and are left alone.`
+  // Nothing to file: no list, so no "Select all" and no "Review 0 moves".
+  if (view.informative === 0) return <p role="status" className="wb__note">No informative mail to file in the last {view.windowDays} days. {left}</p>
   const picked = plannedCount(plan)
   const all = groups.flatMap((g) => g.rows.map((r) => r.threadId))
 
@@ -58,7 +61,7 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
   return (
     <div className="fr">
       <p className="wb__lead">
-        {view.informative - view.undecided} of {view.informative} informative threads have a suggested folder (last {view.windowDays} days). {view.needAction} need you and are left alone.
+        {view.informative - view.undecided} of {view.informative} informative threads have a suggested folder (last {view.windowDays} days). {left}
       </p>
       {!reviewing && (
         <>
