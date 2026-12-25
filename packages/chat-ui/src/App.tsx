@@ -832,6 +832,12 @@ function ChatApp(): React.JSX.Element {
 
   /** A request still waiting for a yes when this conversation was left comes back as its card; one that cannot be offered again is said so. Call after the stored messages are shown. */
   async function showPendingApproval(assistant: PersonalAssistant, id: string): Promise<void> {
+    const question = await assistant.getPendingQuestion?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting question:', error); return undefined })
+    if (question && sessionIdRef.current === id) {
+      const card: ChatEntry = { id: `question-${question.pendingClarificationId}`, kind: 'clarification', pendingMessage: question.userMessage, pendingClarificationId: question.pendingClarificationId, questions: question.questions }
+      setShowDemo(false)
+      setEntries((prev) => (prev.some((e) => e.kind === 'clarification' && e.pendingClarificationId === question.pendingClarificationId) ? prev : [...prev, card]))
+    }
     const pending = await assistant.getPendingApproval?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting request:', error); return undefined })
     if (!pending || sessionIdRef.current !== id) return
     setShowDemo(false)
@@ -1601,6 +1607,7 @@ function ChatApp(): React.JSX.Element {
                   riskLevel={entry.riskLevel}
                   pendingActionKind={entry.pendingActionKind}
                   resolution={entry.resolution}
+                  fullDetail={entry.pendingActionKind === 'write' && entry.pendingActionId ? () => assistantRef.current?.getStagedWriteInFull?.(entry.pendingActionId!) ?? Promise.resolve(undefined) : undefined}
                   onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
                   onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
                 />

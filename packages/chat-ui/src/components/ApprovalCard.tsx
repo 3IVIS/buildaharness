@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { approvalLabels } from '@buildaharness/aielia'
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
   illustrative?: boolean
   onApprove: () => void
   onDeny: () => void
+  /** The whole of a change that the question shows only the start of. */
+  fullDetail?: () => Promise<string | undefined>
 }
 
 /** A staged action's reason is "<headline>\n<detail>": the headline names the action, the detail is the exact content (new-file text or a numbered diff), the command's cwd, or an email's fields. */
@@ -27,8 +30,11 @@ function splitReason(reason: string): { headline: string; detail: string | null 
 // Numbered diff rows from formatWriteDiff look like "  12 +added" / "  12 -removed".
 const DIFF_ROW = /^\s*\d+ ([+-])/
 
-export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionKind, resolution, illustrative, onApprove, onDeny }: Props): React.JSX.Element {
-  const { headline, detail } = splitReason(reason)
+export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionKind, resolution, illustrative, onApprove, onDeny, fullDetail }: Props): React.JSX.Element {
+  const { headline, detail: short } = splitReason(reason)
+  const [full, setFull] = useState<string | undefined>(undefined)
+  const detail = full ?? short
+  const cut = full === undefined && short !== null && short.endsWith('… (truncated)')
   const label = pendingActionKind ? approvalLabels(pendingActionKind).kindLabel : riskLevel
   return (
     <div className="approval-card">
@@ -44,6 +50,9 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
             return <span key={i} className={sign === '+' ? 'approval-card__line--add' : sign === '-' ? 'approval-card__line--del' : undefined}>{line}{'\n'}</span>
           })}
         </pre>
+      )}
+      {cut && fullDetail && !resolution && (
+        <button type="button" className="write__link approval-card__all" onClick={() => void fullDetail().then((text) => setFull(text), (error: unknown) => console.error('[could not read the whole change]', error))}>Show all of it</button>
       )}
       {illustrative ? (
         <div className="approval-card__resolution">

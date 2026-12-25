@@ -531,6 +531,15 @@ const CONSOLIDATION_WORDING: ConsolidationWording = {
 
 const ANSWER_ONLY_NOTE = '\n\nThe person chose "Just answer": you cannot set reminders, change files, run commands or send anything now. Do not say you did. If they ask for a change, say that the mode box by the message has to be set back to Auto.'
 
+/** A question waiting for the person, as `getPendingQuestion` gives it back. */
+export interface PendingQuestion {
+  pendingClarificationId: string
+  questions: NonNullable<AssistantTurnResult['questions']>
+  userMessage: string
+}
+
+const pendingQuestionKey = (sessionId: string): string => `pending-question:${sessionId}`
+
 /**
  * A light, everyday-use wrapper around HarnessRuntime: one harness run per chat turn,
  * one real LLM call per turn (skipped entirely while a HIGH-risk action awaits approval).
@@ -998,6 +1007,11 @@ export class PersonalAssistant {
       // What happens to the finished result (shared `turn_delivery` part): sources, forged record, log, the audit and its one correction, next steps, spend, close.
       const delivered = await this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
       if (answered) await this.pendingApprovals.answered(sessionId, answered)
+      if (delivered.status === 'needs_clarification' && delivered.pendingClarificationId && delivered.questions) {
+        await this.memory.set(pendingQuestionKey(sessionId), { pendingClarificationId: delivered.pendingClarificationId, questions: delivered.questions, userMessage, messages: (await this.session.getTranscript(sessionId)).length })
+      } else if (delivered.status !== 'cancelled') {
+        await this.memory.delete(pendingQuestionKey(sessionId))
+      }
       // A request that waits for a yes is remembered, so it can be shown again when the conversation is reopened.
       if (delivered.status === 'needs_approval' && delivered.pendingActionId) {
         if (!(await this.pendingApprovals.waiting(sessionId, { pendingActionId: delivered.pendingActionId, kind: delivered.pendingActionKind ?? 'write', reason: delivered.reason ?? '', userMessage }, revocations))) return refusal('dropped')
@@ -1327,6 +1341,19 @@ export class PersonalAssistant {
   /** The request of this conversation that is still waiting for a yes (or why it no longer is), for a surface that reopens the conversation. Approve it with `turn(userMessage, { approved, pendingActionId, sessionId })`. */
   async getPendingApproval(sessionId: string): Promise<PendingApprovalView | undefined> {
     return this.pendingApprovals.view(sessionId)
+  }
+
+  /** The whole text of a staged write, where its question showed only the first lines. */
+  getStagedWriteInFull(pendingActionId: string): Promise<string | undefined> {
+    return this.actionApproval.stagedWriteInFull(pendingActionId)
+  }
+
+  /** A question asked of the person and not yet answered, so a surface can show it again after the chat was left or the page reloaded. */
+  async getPendingQuestion(sessionId: string): Promise<PendingQuestion | undefined> {
+    const kept = (await this.memory.get(pendingQuestionKey(sessionId))) as (PendingQuestion & { messages: number }) | undefined | null
+    // Anything said or undone since has moved the conversation on.
+    if (!kept || (await this.session.getTranscript(sessionId)).length !== kept.messages) return undefined
+    return { pendingClarificationId: kept.pendingClarificationId, questions: kept.questions, userMessage: kept.userMessage }
   }
 
   /** Read-only snapshot of what this session/assistant has learned — see MemoryService.getMemorySummary's doc comment. Used by `/memory`. */

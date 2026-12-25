@@ -270,6 +270,14 @@ export class ActionApprovalService {
     return w && loadPendingAction(w.backend, w.root, id)
   }
 
+  /** The whole change of a staged write, for a surface that shows its question shortened; undefined for anything else. */
+  async stagedWriteInFull(id: string): Promise<string | undefined> {
+    const w = this.stagedAt()
+    const record = await this.stagedRecord(id)
+    if (!w || record?.kind !== 'write') return undefined
+    return formatWriteDiff(await readCurrentFileContent(w.backend, w.root, record.path), record.content, Number.MAX_SAFE_INTEGER)
+  }
+
   async discardStaged(id: string): Promise<void> {
     const w = this.stagedAt()
     if (w) await discardPendingAction(w.backend, w.root, id)
