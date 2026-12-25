@@ -1,6 +1,6 @@
 import type { ChangeSummary } from '@buildaharness/aielia'
 import { EditableText } from '../shared-ui/EditableText'
-import { Hint } from '../components/Hint'
+import { Hint } from '../shared-ui/Hint'
 import { describeVersionChange as describeChange } from '@buildaharness/runtime'
 import { ICON_PATHS, Icon, IconButton } from '../shared-ui/icons'
 import { formatWhen } from '../shared-ui/dates'

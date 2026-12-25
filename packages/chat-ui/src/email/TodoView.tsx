@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ConfirmBar } from './PhoneParts'
-import { useDismiss } from '../shared-ui/useDismiss'
+import { RowMenu } from '../shared-ui/RowMenu'
 import { MailIcon } from './mail-ui'
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
 import { FOLLOW_UP_DAYS } from '@buildaharness/runtime/mail'
@@ -91,31 +91,12 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
 
 /** Everything that can be done with one item, behind one button. */
 function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask, onChosen }: { item: ScoredTodo; onChosen: () => void } & Pick<ViewProps, 'onMove' | 'onNotUrgent' | 'onFollowUp' | 'onNoReply' | 'onTask'>): React.JSX.Element {
-  const box = useDismiss()
-  const then = (run: (i: ScoredTodo) => void, stays = true) => (): void => { box.current?.removeAttribute('open'); if (stays) onChosen(); run(i) }
-  /** Up, Down, Home and End walk the menu. On the group box they would otherwise change the group at once; Enter or Space opens it. */
-  const arrows = (e: React.KeyboardEvent): void => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || e.altKey) return
-    const d = box.current!
-    const items = Array.from(d.querySelectorAll<HTMLElement>('.email-todo__items select, .email-todo__items button'))
-    const here = items.indexOf(e.target as HTMLElement)
-    e.preventDefault()
-    e.stopPropagation()
-    d.open = true
-    const to = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : here < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : (here + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-    items[to]?.focus()
-  }
+  const then = (run: (i: ScoredTodo) => void, stays = true) => (e: React.SyntheticEvent): void => { e.currentTarget.closest('details')?.removeAttribute('open'); if (stays) onChosen(); run(i) }
   const waiting = i.kind === 'waiting' && !!i.sentAt
   return (
-    <details
-      className="email-todo__menu" ref={box} onKeyDown={arrows}
-      // The last card's menu would open below the fold.
-      onToggle={(e) => { if (e.currentTarget.open) e.currentTarget.querySelector('.email-todo__items')?.scrollIntoView?.({ block: 'nearest' }) }}
-    >
-      <summary aria-label={`Actions for ${i.title}`} title="Actions"><MailIcon name="more" /></summary>
-      <div className="email-todo__items">
+    <RowMenu label={`Actions for ${i.title}`} title="Actions" summary={<MailIcon name="more" />} base="" className="email-todo__menu" bodyClass="email-todo__items" keepOpen walkFields>
         <label>Group
-          <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => then((x) => onMove?.(x, e.target.value as TodoGroup))()}>
+          <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => then((x) => onMove?.(x, e.target.value as TodoGroup))(e)}>
             {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
           </select>
         </label>
@@ -123,8 +104,7 @@ function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask,
         {waiting && onNoReply && <button type="button" aria-label={`No reply needed: ${i.title}`} onClick={then(onNoReply)}>No reply needed</button>}
         {!waiting && i.group !== 'can_wait' && <button type="button" aria-label={`Not urgent: ${i.title}`} onClick={then((x) => onNotUrgent?.(x))}>Not urgent</button>}
         {onTask && <button type="button" aria-label={`Turn into a task: ${i.title}`} onClick={then(onTask, false)}>Turn into a task</button>}
-      </div>
-    </details>
+    </RowMenu>
   )
 }
 

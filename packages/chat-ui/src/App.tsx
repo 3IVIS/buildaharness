@@ -25,7 +25,7 @@ import { readPicture } from './read-picture'
 import { BACK_VIEW, useBackCloses } from './shared-ui/back-layers'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import { keepFocus } from './planner/keep-focus'
-import { Hint } from './components/Hint'
+import { Hint } from './shared-ui/Hint'
 import { DictationButton } from './shared-ui/Dictation'
 import './write/write.css'
 import {

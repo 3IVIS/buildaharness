@@ -1,4 +1,4 @@
-import { Hint } from './Hint'
+import { Hint } from '../shared-ui/Hint'
 import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
 import { keyLock } from '../shared-ui/key-lock'
 import { editedSecret, selectStored } from '../stored-secret'

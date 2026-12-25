@@ -23,8 +23,7 @@
 .email[data-reader='replace'] .email__list { flex: 1; width: auto; border: 0; }
 
 /* Icon buttons in the layout (rail, bars, drawer). */
-.write .email__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: var(--sp-2); background: transparent; border-color: transparent; color: var(--muted); }
-.write .email__iconbtn:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
+.write .email__iconbtn { min-width: 36px; min-height: 36px; }
 .write .email__iconbtn[aria-pressed='true'] { color: var(--accent); background: var(--accent-a10); }
 
 /* Folder rail: icons only, wider with names when open. */
@@ -224,8 +223,7 @@
 .write .reply__choose button { min-height: 32px; font-size: var(--fs-sm); }
 .write .reply__accept { background: color-mix(in srgb, var(--ok) 18%, transparent); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
 .reply__actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: flex-end; }
-.write .reply__primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; padding-left: var(--sp-5); padding-right: var(--sp-5); }
-.write .reply__primary:disabled { opacity: 0.45; }
+.write .reply__primary { padding-left: var(--sp-5); padding-right: var(--sp-5); }
 .reply__approval h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-md); }
 .reply__approval dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-3); }
 .reply__approval dt { color: var(--muted); font-size: var(--fs-sm); }
@@ -245,7 +243,7 @@
 .email-settings legend { padding: 0 var(--sp-3); font-weight: 650; }
 .email-settings label { display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
 .email-settings label:has(input[type='checkbox']) { display: flex; align-items: flex-start; gap: var(--sp-3); }
-.email-settings input[type='checkbox'] { margin-top: var(--sp-1); accent-color: var(--accent-solid); flex: none; width: 20px; height: 20px; }
+.email-settings input[type='checkbox'] { margin-top: var(--sp-1); flex: none; }
 .email-settings input:not([type='checkbox']) { width: 100%; box-sizing: border-box; }
 .email-settings__note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .email-settings__status { color: var(--muted); font-size: var(--fs-sm); margin-left: var(--sp-3); }
@@ -324,7 +322,6 @@
 
 /* What Aielia may change on a signed-in account (AccountSwitches). */
 .email-switches label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.email-switches input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: var(--accent-solid); }
 .email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); }
 .email-host .write-host__working { margin-left: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
 
