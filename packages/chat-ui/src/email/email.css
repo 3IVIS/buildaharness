@@ -91,7 +91,13 @@
   .reader-empty h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-md); color: var(--text); }
   .reader-empty p { margin: 0; max-width: 28rem; font-size: var(--fs-sm); line-height: 1.5; }
   .reader-empty__icon { display: inline-flex; padding: var(--sp-5); border-radius: 50%; background: var(--tint-2); }
-  .mail-reader { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-5) max(var(--sp-5), calc((100% - 52rem) / 2)) var(--sp-6); min-height: 100%; box-sizing: border-box; }
+  /* The reading column: the message, and what stands under it, keep to one width and one side padding. */
+  .email__reader { --reader-inset: max(var(--sp-5), calc((100% - 52rem) / 2)); }
+  .email__reader .reply, .email__reader .voice-fold { padding-inline: var(--reader-inset); }
+  .email__reader .mail-done__sent { padding-inline: var(--reader-inset); }
+  /* Undo of a discard stays in sight however long the mail above it is. */
+  .email__reader > .mail-done { position: sticky; bottom: 0; flex: none; padding-inline: var(--reader-inset); background: var(--bg); }
+  .mail-reader { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-5) var(--reader-inset, var(--sp-5)) var(--sp-6); min-height: 100%; box-sizing: border-box; }
   .mail-reader__subject { margin: 0; font-size: var(--fs-xl); line-height: 1.3; font-weight: 650; letter-spacing: -0.01em; }
   .mail-reader__head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) 0 var(--sp-4); border-bottom: 1px solid var(--border); }
   .mail-reader__who { flex: 1; min-width: 0; }
@@ -189,6 +195,7 @@
     .email-shell .write__pane--text.is-shown { display: flex; flex: 1; }
     .email-shell .write__panel-pane.is-shown { flex: 1; min-height: 0; overflow-y: auto; }
     .email-shell .write__main[data-tab='folders'] .write__panel, .email-shell .write__main[data-tab='todo'] .write__panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .email__reader { --reader-inset: var(--sp-4); }
     .mail-reader { padding: var(--sp-4) var(--sp-4) var(--sp-5); }
     .mail-reader__subject { font-size: var(--fs-lg); }
   }
@@ -228,6 +235,7 @@
   .write .reply__choose button { min-height: 32px; font-size: var(--fs-sm); }
   .write .reply__accept { background: color-mix(in srgb, var(--ok) 18%, transparent); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
   .reply__actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: flex-end; }
+  .reply__discard { margin-right: auto; }
   .write .reply__primary { padding-left: var(--sp-5); padding-right: var(--sp-5); }
   .reply__approval h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-md); }
   .reply__approval dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-3); }
@@ -274,6 +282,15 @@
   .write .email-chat__input > button:disabled { opacity: 0.4; }
   .write .email-firstrun__providers { display: grid; gap: var(--sp-3); margin: var(--sp-4) 0; }
   .write .email-firstrun__providers button { min-height: 46px; justify-content: center; font-weight: 600; }
+  .email-firstrun section { display: grid; gap: var(--sp-4); }
+  .email-firstrun section > * { margin: 0; }
+  /* Focus is put on the heading only so that reading starts there. */
+  .email-firstrun h2:focus { outline: none; }
+  @media (pointer: coarse) {
+    #root .email-firstrun section a, #root .email-firstrun .write__link, #root .email-firstrun .brand-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+    /* Links within a sentence: a taller target without moving the lines. */
+    #root .email-firstrun .write__setupfoot a { padding-block: 15px; }
+  }
   /* Only on Email's own screens: this stylesheet stays loaded after Email is left. */
   .write:where(.email-shell, .email-firstrun, .email-settings-panel, .local-setup-page) .write__link { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: var(--sp-2) 0; }
 
@@ -437,6 +454,9 @@
   .new-senders li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); align-items: center; }
   .new-senders__open { grid-column: 1; text-align: left; background: none; border: 0; padding: var(--sp-2) 0; min-height: var(--email-h); min-width: 0; }
   .new-senders__who, .new-senders__subject { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* The address is what is being judged: all of it is shown, over as many lines as it needs. */
+  .new-senders__who { white-space: normal; overflow-wrap: anywhere; }
+  .new-senders__blocked span { min-width: 0; overflow-wrap: anywhere; }
   .new-senders__subject, .new-senders__why, .new-senders__blocked { color: var(--muted); }
   .new-senders__why { grid-column: 1; }
   .new-senders__why:empty { display: none; }
@@ -531,6 +551,12 @@
   /* The groups above the list scroll together and leave the list its room. */
   .mailpane__groups { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   .mailpane__body { min-height: min(220px, 45%); }
+  /* On a phone the opened New senders takes the pane, with one thing to scroll. The list stays in the page (hidden), so it keeps its place. */
+  @media (max-width: 639px) {
+    .mailpane:has(.new-senders[open]) .mailpane__groups { flex: 1 1 0; }
+    .mailpane:has(.new-senders[open]) .mailpane__body { flex: 0 0 0; min-height: 0; overflow: hidden; visibility: hidden; }
+    .new-senders ul { max-height: none; overflow: visible; }
+  }
   .probably-spam > summary > .probably-spam__why { white-space: normal; line-height: 1.3; }
   .mailpane__note { margin: 0 var(--sp-4) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 
