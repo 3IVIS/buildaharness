@@ -16,7 +16,7 @@ describe('what Write says when nothing happened', () => {
   it('says an empty name was not used, and stays quiet on Cancel', async () => {
     for (const [answer, said] of [['  ', 1], [undefined, 0]] as const) {
       const lines: string[] = []
-      const ports = { sayInChat: (t: string) => { lines.push(t) }, askName: async () => answer, run: async () => { throw new Error('ran') }, refreshList: async () => undefined }
+      const ports = { sayInChat: (t: string) => { lines.push(t) }, askName: async () => answer, run: async () => { throw new Error('ran') }, refreshList: async () => undefined, reload: async () => undefined }
       await createArticleFlow({ ...ports, service: { create: async () => 'x' }, select: async () => undefined })
       await renameArticleFlow({ ...ports, activeId: 'a', currentName: () => 'A', service: { rename: async () => undefined } })
       expect(lines).toHaveLength(said * 2)
