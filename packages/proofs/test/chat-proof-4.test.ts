@@ -191,7 +191,7 @@ const durableFields = (facts: any[]): Record<string, unknown>[] => facts.filter(
 
 async function runAielia(script: Script, run: RunOptions): Promise<Side> {
   const { PersonalAssistant } = await aielia('assistant.js')
-  const { LiveSteeringChannel } = await aielia('live-steering-channel.js')
+  const { MessageInbox: LiveSteeringChannel } = await import('@buildaharness/runtime')
   const { loadGoalGraphRecord } = await aielia('goal-graph-store.js')
   const log: Request[] = []
   const memory = new RecordingMemory()
