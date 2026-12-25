@@ -156,6 +156,8 @@ export interface ChatPaneProps {
   afterLines?: React.ReactNode
   /** Something else that grows at the bottom, to follow as new lines are. */
   followKey?: unknown
+  /** Which conversation the lines belong to: another one opens at its latest line, wherever the writer had scrolled. */
+  chatId?: string
   inputRef?: React.Ref<HTMLTextAreaElement>
   /** A key in the message box, before the pane's own; true when the host has taken it. */
   onInputKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean
@@ -178,6 +180,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
   // unless they have just sent a message.
   const list = useRef<HTMLUListElement | null>(null)
   const atBottom = useRef(true)
+  const shownChat = useRef(p.chatId)
   const lastFrom = p.lines.at(-1)?.from
   const working = Boolean(p.progress)
   const lastYours = [...p.lines].reverse().find((l) => l.from === 'you' && !l.record)?.id
@@ -185,9 +188,10 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
   const canSend = p.canSend ?? (!p.busy && Boolean(p.input.trim()))
   useLayoutEffect(() => {
     const el = list.current
+    if (shownChat.current !== p.chatId) { shownChat.current = p.chatId; atBottom.current = true }
     // An empty chat stays at its top, where what it shows instead begins.
     if (el && (p.lines.length > 0 || working) && (atBottom.current || lastFrom === 'you')) { el.scrollTop = el.scrollHeight; atBottom.current = true }
-  }, [p.lines.length, lastFrom, working, stage, detail, streamed, finishing, p.followKey])
+  }, [p.lines.length, lastFrom, working, stage, detail, streamed, finishing, p.followKey, p.chatId])
   return (
     <section
       className={`${p.className ?? 'write__pane write__pane--chat'} ${p.shown ? 'is-shown' : ''}`}

@@ -1715,6 +1715,7 @@ function ChatApp(): React.JSX.Element {
         )}
         lines={lines}
         afterLines={afterLines}
+        chatId={currentId}
         followKey={`${streamingText?.length ?? 0}:${liveToolSteps.length}:${queuedUserMessages.length}`}
         emptyText=""
         busy={inputOff}

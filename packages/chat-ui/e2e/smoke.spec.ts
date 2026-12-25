@@ -33,3 +33,15 @@ test('persisted oneLoopMode "enabled" flips proposerKind to flat-oneloop', async
   await expect(page.lastAssistantBubble()).toHaveText(/84/)
   expect(await page.proposerKind()).toBe('flat-oneloop')
 })
+
+test('a long line of code scrolls inside its block and does not widen the chat', async ({ chat }) => {
+  const reply = '```\n' + 'x'.repeat(300) + '\n```'
+  const page = await chat({ oneLoopMode: 'disabled', script: { responses: [reply], streamChunks: [reply] } })
+  await page.page.setViewportSize({ width: 390, height: 844 })
+
+  await page.sendMessage('show me')
+
+  await expect(page.lastAssistantBubble().locator('pre')).toBeVisible()
+  const over = await page.page.locator('.write__chat').evaluate((el) => el.scrollWidth - el.clientWidth)
+  expect(over).toBe(0)
+})
