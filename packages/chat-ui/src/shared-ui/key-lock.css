@@ -6,7 +6,7 @@
   /* Over a host form's own label rows, which would set the box beside its name and cut it off. */
   .keylock > label.keylock__field.keylock__field { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--sp-2); min-width: 0; }
   .keylock > label.keylock__field > input { flex: none; }
-  .keylock input { box-sizing: border-box; width: 100%; min-height: var(--control-h); font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border-control); border-radius: var(--r-control); padding: var(--sp-3) var(--sp-4); }
+  .keylock :where(input) { box-sizing: border-box; width: 100%; min-height: var(--control-h); font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border-control); border-radius: var(--r-control); padding: var(--sp-3) var(--sp-4); }
   .keylock__row { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); align-items: center; }
   .keylock button.keylock__primary { min-height: var(--control-h); padding: var(--sp-3) var(--sp-5); font: inherit; border: 1px solid var(--accent-solid); border-radius: var(--r-control); background: var(--accent-solid); color: var(--on-accent); cursor: pointer; }
   .keylock button.keylock__link { min-height: var(--control-h); min-width: var(--control-h); padding: 0; font: inherit; border: none; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; text-align: left; }

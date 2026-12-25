@@ -1,5 +1,8 @@
 @layer shared, app;
 @layer app {
+  /* The shared look of an icon button, under Email's own name for it; this screen's rules below adjust it. */
+  .write .email__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: var(--sp-2); margin: 0; background: transparent; border-color: transparent; color: var(--muted); }
+  .write .email__iconbtn:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
   /* Email. Breakpoints match Write: 640 px (tablet) and 960 px (desktop). Colours, borders and type come from the shared tokens (shared-ui/tokens.css and styles/base.css). */
 
   /* The least size of what is pressed. */

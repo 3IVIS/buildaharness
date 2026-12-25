@@ -1143,5 +1143,5 @@
 .write--shell .write__panel .settings__body { flex: none; overflow: visible; }
 .write--shell .write__panel .settings__footer { position: sticky; bottom: calc(-1 * var(--sp-5)); z-index: 1; background: var(--bg); }
   /* The key lock's box keeps its own border when focused here; Plan and Routines show the accent one. */
-  .keylock input:focus { border-color: var(--border-control); }
+  .keylock.keylock input:focus { border-color: var(--border-control); }
 }
