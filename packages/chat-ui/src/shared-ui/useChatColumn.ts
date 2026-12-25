@@ -36,6 +36,8 @@ export interface ChatColumnOptions {
   modeHints?: Partial<Record<ChatModeId, string>>
   emptyText?: string
   inputPlaceholder?: string
+  /** Said once a job has gone on a while (see `WorkProgress.longNote`). */
+  longNote?: string
   /**
    * Names the column (its screen). A named column outlives the screen: what was typed, a running job and its reply are all there when
    * the screen is opened again. Left out, it lasts as long as the screen.
@@ -181,7 +183,9 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     }
   }
 
-  const { busy, progress } = session
+  const { busy } = session
+  // Stop takes effect at the job's next step; until then the chat says it was heard, also on a screen opened again meanwhile.
+  const progress = session.progress && { ...session.progress, stopping: Boolean(session.running?.signal.aborted), longNote: o.longNote }
 
   async function send(said?: string): Promise<void> {
     const message = (said ?? input).trim()
@@ -200,7 +204,10 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     act,
     say: (message) => void send(message),
     onSend: () => void send(),
-    onStop: () => session.running?.abort(),
+    onStop: () => {
+      session.running?.abort()
+      publish(session, {})
+    },
     mode: { value: mode, options: box.options, hints: box.hints, onChange: (value) => setMode(chatModeOf(value) ?? 'auto') },
     model: o.model,
     suggestions: o.suggestions,

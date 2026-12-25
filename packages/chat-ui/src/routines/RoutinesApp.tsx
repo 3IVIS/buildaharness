@@ -173,7 +173,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   // A phone shows the list, run records and approvals only: no chat and no editing.
   const phone = useLayout() === 'phone'
   // beside the routine there is room for the list, so it starts open there
-  const [goTo, setGoTo] = useState<{ tab: string; rest?: boolean } | undefined>(() => (currentLayout() === 'desktop' ? { tab: 'routines', rest: true } : undefined))
+  const [goTo, setGoTo] = useState<{ tab: string; focus?: string; rest?: boolean } | undefined>(() => (currentLayout() === 'desktop' ? { tab: 'routines', rest: true } : undefined))
   // What can be undone, newest last: the changes made here, by hand or in chat.
   const [undoable, setUndoable] = useState<{ routineId: string; actionId: string }[]>([])
   // What was undone and can be made again, newest last; a new change forgets it.
@@ -184,7 +184,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   }
   // a redo is a new logged change, but the rest of what was undone stays redoable
   const redone = (routineId: string, actionId: string): void => setUndoable((all) => [...all, { routineId, actionId }])
-  const chat = useRoutineChat({ services, routine, refresh, onOpen: (id) => { setOpenId(id); setSection('steps'); dismiss() }, onApplied: applied, onRedone: redone })
+  const chat = useRoutineChat({ services, routine, refresh, onOpen: (id) => { setOpenId(id); setSection('steps'); dismiss() }, onApplied: applied, onRedone: redone, canAddKey: !!connection })
   // Undo and Redo go away or wait while chat works, which drops the keyboard; it is given back afterwards
   const undoButton = useRef<HTMLButtonElement>(null)
   const redoButton = useRef<HTMLButtonElement>(null)
@@ -380,7 +380,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       notice={standing}
       goTo={goTo}
       onTab={dismiss}
-      chat={phone ? undefined : { ...chat.column, toolbar: chat.toolbar }}
+      chat={phone ? undefined : { ...chat.column, toolbar: chat.toolbar, onLineAction: () => setGoTo({ tab: 'settings', focus: '.write__panel input[type="password"]' }) }}
       appSwitch={appSwitch}
       actions={desktop && loaded && (
         <RowMenu label="Routines menu">
