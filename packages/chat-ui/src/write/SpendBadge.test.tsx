@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { SpendBadge } from './SpendBadge'
+import { SpendBadge } from '../shared-ui/SpendBadge'
 
 describe('SpendBadge', () => {
   it('shows the total in the header, and where it went by kind of call when opened', async () => {

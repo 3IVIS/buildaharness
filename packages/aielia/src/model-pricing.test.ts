@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { estimateCostUsd } from './model-pricing.js'
+import { estimateCostUsd } from '@buildaharness/runtime'
 
 describe('estimateCostUsd', () => {
   it('returns undefined when no model is given', () => {

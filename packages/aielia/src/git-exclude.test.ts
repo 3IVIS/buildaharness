@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { excludeAieliaStateFromGit } from './git-exclude.js'
-import { createNodeFsBackend } from './node-fs-backend.js'
+import { nodeFsBackend as createNodeFsBackend } from '@buildaharness/app-node'
 import { stagePendingAction, applyPendingAction } from './file-tools.js'
 
 /**

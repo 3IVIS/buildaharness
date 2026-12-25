@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { createScriptedLLMClient } from '../scripted-llm-client.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
 import {
   buildVoiceSample, deriveVoice, editVoice, emptyVoiceProfile, loadVoiceProfile, renderVoiceForPrompt, saveVoiceProfile,
   VOICE_SAMPLE_MAX_MESSAGES, VOICE_SYSTEM_PROMPT, type VoiceModel,
 } from './voice.js'
-import type { Message } from './model.js'
+import type { Message } from '../mail-contract.js'
 
 const mb = generateSyntheticMailbox({ seed: 5, perCategory: 3 })
 const account = { aieliaMayRead: true, excludedFolders: [] as string[], excludedSenders: [] as string[] }

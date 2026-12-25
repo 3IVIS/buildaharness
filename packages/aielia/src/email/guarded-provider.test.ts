@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { FakeEmailProvider } from './fake-provider.js'
-import { EmailProviderError, type EmailProvider } from './provider.js'
-import { DEFAULT_PERMISSIONS, GuardedProvider, normalisePermissions, type AccountPermissions } from './guarded-provider.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { EmailProviderError, type EmailProvider } from '../mail-contract.js'
+import { DEFAULT_PERMISSIONS, GuardedProvider, normalisePermissions, type AccountPermissions } from '../mail-contract.js'
 
 /** Counts every call that reaches the inner provider, so a refusal can be shown to stop before it. */
 function spy(inner: EmailProvider): { p: EmailProvider; calls: string[] } {

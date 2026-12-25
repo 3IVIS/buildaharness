@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
 import { TauriSqliteEmailCache, type CacheInvoke } from './tauri-sqlite-cache.js'
-import { CACHE_CONFORMANCE_CHECKS, conformanceMessage } from './cache-conformance.js'
+import { CACHE_CONFORMANCE_CHECKS, conformanceMessage } from '../mail-testkit-contract.js'
 
 /** A fake `invoke` that behaves like the Rust commands, backed by the in-memory cache and a JSON round trip (as IPC does). */
 function fakeInvoke(calls: Array<{ command: string; args: Record<string, unknown> }> = []): CacheInvoke {

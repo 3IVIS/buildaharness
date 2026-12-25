@@ -1,7 +1,7 @@
 import {
   mapLocalSourceError, type LocalBody, type LocalDiscovery, type LocalMailboxRow, type LocalMailSource, type LocalMessageFilter, type LocalMessagePage,
   type LocalMessageRow, type LocalRecipientRow, type LocalRowState, type LocalStateMark,
-} from './local-source.js'
+} from '../mail-contract.js'
 
 /**
  * The page's side of the desktop commands that read Apple Mail's local store (`mail_local_*`, packages/desktop/src-tauri/src/mail_local_apple.rs).

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseProjectCommand } from './project-command.js'
+import { parseProjectCommand } from '@buildaharness/runtime'
 
 describe('parseProjectCommand', () => {
   it('shows the current project, or (none)', () => {

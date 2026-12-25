@@ -4,7 +4,7 @@
 import { formatEmailApprovalReason } from '../email.js'
 import type { SendEmail } from '../email.js'
 import { SendCoordinator as MailSendCoordinator, createProviderSender as createMailProviderSender, type SendOptions as MailSendOptions } from '../mail-contract.js'
-import type { EmailProvider } from './provider.js'
+import type { EmailProvider } from '../mail-contract.js'
 
 export {
   EmailSendError, MAYBE_SENT_WARNING, parseAddressList, fingerprintMessage, offThreadRecipients,

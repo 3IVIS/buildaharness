@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { AccountStore, type AccountSettings } from './accounts.js'
+import { AccountStore, type AccountSettings } from '../mail-contract.js'
 import { signInImap, resolveImapServer, reopenImapAccount, removeImapAccount, suggestImapSettings, ImapSignInError } from './imap-sign-in.js'
-import type { MailAccountDetails } from './providers/apple-mail-actions.js'
-import { ImapFixtureServer } from './providers/imap-fixture-server.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
+import type { MailAccountDetails } from '../mail-contract.js'
+import { ImapFixtureServer } from '../mail-testkit-contract.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
 import type { MailInvoke } from './tauri-mail-client.js'
 
 const mem = (): AccountSettings & { raw: Map<string, unknown> } => { const raw = new Map<string, unknown>(); return { raw, getSetting: async (k) => raw.get(k), setSetting: async (k, v) => { raw.set(k, structuredClone(v)) } } }

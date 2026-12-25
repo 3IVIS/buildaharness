@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { syncAccount } from './sync.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { syncAccount } from '../mail-contract.js'
 import { EmailActionLog, TurnCeiling, type ActionContext } from './action-log.js'
 import {
   MAIL_ORGANISE_TOOLS, MAIL_ORGANISE_TOOL_NAMES, OrganiseSession, SnoozeStore, confirmPending, rejectPending, runEmailUndo, runMailOrganiseTool, wakeDueSnoozes,
   type OrganiseDeps,
 } from './organise-tools.js'
 import { MAIL_TOOL_CLASSES } from '../tool-policy.js'
-import type { Message } from './model.js'
+import type { Message } from '../mail-contract.js'
 
 const ALL = { offset: 0, limit: 100_000 }
 async function setup(over: Partial<OrganiseDeps> = {}): Promise<{ d: OrganiseDeps; p: FakeEmailProvider; c: InMemoryEmailCache }> {

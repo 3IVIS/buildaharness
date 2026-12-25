@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { GmailEmailProvider } from './gmail.js'
-import { GmailFixtureServer } from './gmail-fixture-server.js'
-import { FakeEmailProvider } from '../fake-provider.js'
-import { PROVIDER_CONFORMANCE_CHECKS } from '../provider-conformance.js'
-import { generateSyntheticMailbox } from '../synthetic-mailbox.js'
-import { EmailProviderError } from '../provider.js'
-import { SignInNeededError } from '../token-source.js'
-import { base64ToUtf8, buildRawMessage, decodeEncodedWords, encodeHeaderValue, parseAddressList, parseRawMessage, toBase64Url, utf8ToBase64 } from './mime.js'
+import { GmailEmailProvider } from '../../mail-contract.js'
+import { GmailFixtureServer } from '../../mail-testkit-contract.js'
+import { FakeEmailProvider } from '../../mail-testkit-contract.js'
+import { PROVIDER_CONFORMANCE_CHECKS } from '../../mail-testkit-contract.js'
+import { generateSyntheticMailbox } from '../../mail-testkit-contract.js'
+import { EmailProviderError } from '../../mail-contract.js'
+import { SignInNeededError } from '../../mail-contract.js'
+import { base64ToUtf8, buildRawMessage, decodeEncodedWords, encodeHeaderValue, parseHeaderAddressList as parseAddressList, parseRawMessage, toBase64Url, utf8ToBase64 } from '../../mail-contract.js'
 
 const TOKENS = { getAccessToken: async () => 'tok-synthetic' }
 

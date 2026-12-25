@@ -4,7 +4,7 @@ import type { ArticleMeta } from './article-model.js'
 import { renderSourcesForModel } from './article-sources.js'
 import { renderStyleGuide } from './article-style.js'
 import { renderWriterChatBlock } from './writer-chat-state.js'
-import { CHAT_HISTORY_NOTE, chatHistoryMessages, type ChatTurn } from './writer-chat-history.js'
+import { CHAT_HISTORY_NOTE, chatHistoryMessages, type ChatTurn } from '@buildaharness/runtime'
 
 /**
  * Writes the text of an article that has none yet, from the writer's instruction ("write the article from my notes"). Edits that quote

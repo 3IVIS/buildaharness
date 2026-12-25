@@ -6,7 +6,7 @@ import { declaredToolDefinition } from '../tool-declarations.js'
 import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, fileStore, chatPendingCodec, trustedStamp, createApprovals, trustedByConversationKind, NotAppliedError, type Pending, type PendingStore } from '@buildaharness/runtime/approval'
 import { sharedApprovalFormatEnabled } from '../approvals-shared-format-flag.js'
 import type { EmailMessage, SendEmail, SendEmailResult } from '../email.js'
-import { checkOutgoingText } from '../outgoing-text-check.js'
+import { checkOutgoingText } from '../mail-contract.js'
 import {
   snapshotBeforeWrite,
   snapshotWorkspaceTree,

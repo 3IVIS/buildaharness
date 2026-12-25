@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { assertRealPathInWorkspace } from './file-tools.js'
 import { assertRealPathInWorkspace as shared } from '../../runtime/src/parts/workspace-path.js'
-import { createNodeFsBackend } from './node-fs-backend.js'
+import { nodeFsBackend as createNodeFsBackend } from '@buildaharness/app-node'
 // @ts-expect-error -- plain .mjs server script without type declarations
 import { assertRealPathInWorkspace as mcp } from './file-tools-mcp-server.mjs'
 

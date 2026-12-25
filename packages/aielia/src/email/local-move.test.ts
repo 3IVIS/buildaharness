@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { EmailActionLog, applyChange, undoAction, type ActionContext } from './action-log.js'
-import { InMemoryEmailCache } from './cache.js'
-import { FIXTURE_LOCAL_ACCOUNT, FixtureLocalSource } from './local-fixture-source.js'
-import { LocalMailProvider, type LocalMailActions } from './providers/local-mail.js'
-import { GuardedProvider, DEFAULT_PERMISSIONS } from './guarded-provider.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FIXTURE_LOCAL_ACCOUNT, FixtureLocalSource } from '../mail-testkit-contract.js'
+import { LocalMailProvider, type LocalMailActions } from '../mail-contract.js'
+import { GuardedProvider, DEFAULT_PERMISSIONS } from '../mail-contract.js'
 import { EmailWorkbench } from './workbench.js'
-import type { MovePlan } from './filing-review.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
-import type { Account } from './model.js'
+import type { MovePlan } from '../mail-contract.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
+import type { Account } from '../mail-contract.js'
 
 const account: Account = { id: 'local:a', provider: 'apple_mail', address: 'owner@example.org', displayName: 'Mail', aieliaMayRead: true, excludedFolders: [], excludedSenders: [] }
 

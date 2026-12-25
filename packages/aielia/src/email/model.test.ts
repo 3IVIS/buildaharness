@@ -4,7 +4,7 @@ import {
   AccountSchema, FolderSchema, ThreadSchema, MessageSchema, TriageSchema, TodoItemSchema, FilingRuleSchema, ReplyDraftSchema, EmailActionSchema,
   parseAccount, parseFolder, parseThread, parseMessage, parseTriage, parseTodoItem, parseFilingRule, parseReplyDraft, parseEmailAction, parseRecord,
   type ParseResult,
-} from './model.js'
+} from '../mail-contract.js'
 
 const NOW = '2026-11-13T10:00:00.000Z'
 const ann = { address: 'ann@example.com', name: 'Ann Example' }

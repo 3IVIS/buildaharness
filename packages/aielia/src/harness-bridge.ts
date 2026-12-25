@@ -43,7 +43,7 @@ import { reviewerRevisionEnabled, reviewerRevisionNote, isCheckableCriterion } f
 import { harnessTokenBudgetTotal } from './harness-token-budget.js'
 import { semanticHypothesesEnabled, proposeCompetingExplanations, judgeHypothesesAgainstEvidence } from './semantic-hypotheses.js'
 import type { SemanticHypothesisEvent, SemanticHypothesisProposal } from '@buildaharness/harness'
-import { recordLayerTelemetry } from './layer-telemetry.js'
+import { recordLayerTelemetry } from '@buildaharness/runtime'
 import { resolveEscalationPlan, escalationEnabled, escalationHookWired, optInLayerEnabled, harnessGatePolicy, turnPolicyBudget, type EscalationPlan } from './layer-policy-wiring.js'
 import type { LayerPolicyMode } from '@buildaharness/harness'
 

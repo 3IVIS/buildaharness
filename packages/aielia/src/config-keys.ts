@@ -11,7 +11,7 @@ import { normalizeGoalGraphMode } from './goal-graph-flag.js'
 import { normalizePlanGraphMode } from './plan-graph-flag.js'
 import { normalizeLayerPolicyMode } from './layer-policy-flag.js'
 import { normalizeGoalGraphSuggestMode } from './goal-graph-suggest-flag.js'
-import { redactUrlCredentials } from './redact-url.js'
+import { redactUrlCredentials } from '@buildaharness/runtime'
 import tableDesign from './config-table.design.json'
 
 /**

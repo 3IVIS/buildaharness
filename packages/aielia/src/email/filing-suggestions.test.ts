@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FILING_SYSTEM_PROMPT, informativeVerdict, parseFilingAnswer, suggestFiling } from './filing-suggestions.js'
-import type { Folder, Message, Triage } from './model.js'
+import type { Folder, Message, Triage } from '../mail-contract.js'
 
 const folder = (id: string, name: string, kind: Folder['kind']): Folder => ({ id, accountId: 'a', name, kind } as Folder)
 const folders = [folder('inbox', 'Inbox', 'inbox'), folder('fin', 'Finance', 'custom'), folder('arc', 'Archive', 'archive'), folder('junk', 'Junk', 'junk'), folder('trash', 'Trash', 'trash')]

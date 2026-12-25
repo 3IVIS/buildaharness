@@ -19,23 +19,23 @@ export { classifyTurnIntent } from './turn-intent-classifier.js'
 // fallback classification.
 export type { TurnIntentClassification, TurnIntentContext, RiskLevel } from './turn-intent-classifier.js'
 export { emptyDraft, orderedOptions, draftToAnswer, type QuestionDraft } from './ask-draft.js'
-export { withCostEstimate } from './turn-cost.js'
+export { withCostEstimate } from '@buildaharness/runtime'
 export { planUndo, type UndoPlan } from './undo-plan.js'
 export { CONFIG_KEY_HELP, findInvalidNumericSettings, ENV_KEYS, ENUM_CHOICES, envOverridesFrom, envVarFor, normalizeLlmBackend, parseShellNetworkAllowlist, formatChoices, type EnvKeySpec, type EnvSurface } from './config-keys.js'
 export { DROPPED_APPROVAL_NOTE, INTERRUPTED_APPROVAL_NOTE, BUSY_APPROVAL_NOTE, OPEN_ELSEWHERE_NOTE, FAILED_BEFORE_WARNING, APPROVAL_REFUSALS, type PendingApprovalView } from './pending-approval.js'
 export { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_APPROVAL_REASON, DEFAULT_ESCALATION_REASON, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON, type TurnPresentation, type TurnHints } from './turn-presentation.js'
-export { parseUndoActionCommand, type UndoActionCommand } from './undo-action-command.js'
+export { parseUndoActionCommand, type UndoActionCommand } from '@buildaharness/runtime'
 export { factStatusLabel } from './fact-extraction.js'
-export { parseProjectCommand, type ProjectCommand } from './project-command.js'
+export { parseProjectCommand, type ProjectCommand } from '@buildaharness/runtime'
 export { formatSpendCapStatus, RAISE_IN_SETTINGS } from './spend-cap.js'
 export { buildAssistantOptions, CLI_FEATURES, DESKTOP_FEATURES, WEB_FEATURES, type AssistantPlatform, type AssistantFeatures } from './assistant-options.js'
 export { checkProxyHealth } from './proxy-health.js'
-export { redactUrlCredentials } from './redact-url.js'
+export { redactUrlCredentials } from '@buildaharness/runtime'
 export { createLlmClient, type LlmClientFactoryOptions } from './llm-client-factory.js'
 export { COMMAND_REGISTRY, CLI_ONLY_FEATURES, commandKey, dispatchKeysFor, type CommandSpec, type CommandSurfaces, unhandledCommandNote, appCommandSuggestions } from './commands.js'
 export { explainWhy, explainLayers, explainSources, explainSteps, explainPlan, explainCommand, verificationHealthLabel, answerClaimLabel, batchBudgetSummaryLine, EXPLAIN_COMMANDS, NO_PLAN_TEXT, NO_DRAFTED_PLAN_BUT_GOAL_TASKS_TEXT, type TurnExplainInput, type ExplainCommand } from './run-explain.js'
-export { nodeDisplayName, nodeToLayer, buildWhyChain, LAYER_ORDER, LAYER_DISPLAY_NAME, LAYER_SHORT_CODE } from './node-display-names.js'
-export type { LayerSlug, WhyChainItem } from './node-display-names.js'
+export { nodeDisplayName, nodeToLayer, buildWhyChain, LAYER_ORDER, LAYER_DISPLAY_NAME, LAYER_SHORT_CODE } from '@buildaharness/runtime'
+export type { LayerSlug, WhyChainItem } from '@buildaharness/runtime'
 export { classifyError, unreadMessage, saysWhereToFix } from './error-classifier.js'
 export type { ErrorClassification } from './error-classifier.js'
 export {
@@ -105,8 +105,8 @@ export { LAYER_SETTINGS, applyLayerSettings, effectiveState, withLayerChoice, sa
 export type { LayerSetting, LayerGroup, LayerChoices, AppliedLayers } from './layer-settings.js'
 export { ADVISOR_LAYER_IDS, SURFACE_REGISTRY, KERNEL_PATHS, protectedLayers, isAdvisorLayerId, layerSurfaces, findSurface, isKernelPath, kernelOverlaps } from './harness-surfaces.js'
 export type { AdvisorLayerId, SurfaceSpec, SurfaceClass, SurfaceBeacon, SurfaceValueSchema } from './harness-surfaces.js'
-export { SUGGESTION_STATUSES, SUGGESTION_TIERS, suggestionFromJSON, suggestionFingerprint, isNoopSuggestion } from './harness-suggestion.js'
-export type { HarnessSuggestion, SuggestionStatus, SuggestionTier, SuggestionChange, SuggestionValidity, SuggestionDecision } from './harness-suggestion.js'
+export { SUGGESTION_STATUSES, SUGGESTION_TIERS, suggestionFromJSON, suggestionFingerprint, isNoopSuggestion } from '@buildaharness/runtime'
+export type { HarnessSuggestion, SuggestionStatus, SuggestionTier, SuggestionChange, SuggestionValidity, SuggestionDecision } from '@buildaharness/runtime'
 export { validateSuggestion, DEFAULT_EDIT_SIZE_CAP } from './suggestion-validator.js'
 export type { RejectionReason, ValidationContext, ValidationResult } from './suggestion-validator.js'
 export { resolveOneLoopMode, normalizeOneLoopMode, DEFAULT_ONE_LOOP_MODE } from './one-loop-flag.js'
@@ -121,16 +121,16 @@ export { resolveGoalGraphMode, normalizeGoalGraphMode, isGoalGraphEnabled, DEFAU
 export type { GoalGraphMode } from './goal-graph-flag.js'
 export { resolvePlanGraphMode, normalizePlanGraphMode, isPlanGraphEnabled, DEFAULT_PLAN_GRAPH_MODE } from './plan-graph-flag.js'
 export type { PlanGraphMode } from './plan-graph-flag.js'
-export { planToSnapshot } from './plan-viz/plan-snapshot.js'
-export type { PlanSnapshot, PlanSnapshotResult } from './plan-viz/plan-snapshot.js'
+export { planToSnapshot } from '@buildaharness/runtime'
+export type { PlanSnapshot, PlanSnapshotResult } from '@buildaharness/runtime'
 export type { NextStepSuggestion } from './next-step-proposer.js'
 export { resolveGoalGraphSuggestMode, normalizeGoalGraphSuggestMode, isGoalGraphSuggestEnabled, DEFAULT_GOAL_GRAPH_SUGGEST_MODE } from './goal-graph-suggest-flag.js'
 export type { GoalGraphSuggestMode } from './goal-graph-suggest-flag.js'
 export { resolveLayerPolicyMode, normalizeLayerPolicyMode, isAdaptivePolicyEnabled, isPolicyRecordingEnabled, isLayerPolicyMode, resolveLayerPolicyModeFromConfig, DEFAULT_LAYER_POLICY_MODE } from './layer-policy-flag.js'
 export type { LayerPolicyMode } from './layer-policy-flag.js'
 export { resolveEscalationPlan, turnPolicyBudget, escalationEnabled, explicitEnvOverride, SEMANTIC_ESCALATIONS, harnessGatePolicy, injectionDetectionEnabled, decisionNote } from './layer-policy-wiring.js'
-export { LiveSteeringChannel } from './live-steering-channel.js'
-export type { SteeringEvent } from './live-steering-channel.js'
+export { MessageInbox as LiveSteeringChannel } from '@buildaharness/runtime'
+export type { InboxMessage as SteeringEvent } from '@buildaharness/runtime'
 export { AskClarificationService } from './ask-clarification-service.js'
 export type { AskClarificationPendingState } from './ask-clarification-service.js'
 // Q5 (the internal plan) — chat-ui renders the ask-question batch
@@ -150,7 +150,7 @@ export type { ScriptedLLMClientScript } from './scripted-llm-client.js'
 // same facts.
 export { formatUndoLogListing, formatMemoryExport, defaultMemoryExportFilename, formatMemorySummary, formatMemoryHistory, formatMemoryArchive, formatMemoryInjection, formatMemoryStatus, memoryStatusChecks, formatSearchResults, formatGoalGraphState, formatCostSummary, formatDoctorReport, formatTranscriptMarkdown, defaultExportFilename } from './cli-session.js'
 export type { CostSummaryInfo, DoctorCheck } from './cli-session.js'
-export { estimateCostUsd } from './model-pricing.js'
+export { estimateCostUsd } from '@buildaharness/runtime'
 // First-run setup pieces shared by the CLI (first-run.ts) and chat-ui's SetupWizard — browser-safe.
 export { PROVIDER_SETUP, SETUP_GUIDES, getProviderSetup, cleanApiKey, checkApiKeyFormat, testApiKey } from './provider-setup.js'
 export type { KeyedBackend, ProviderSetupInfo, SetupGuide, KeyTestResult } from './provider-setup.js'
@@ -160,12 +160,12 @@ export { WriterChatStateSchema, WriterCommentSchema, WriterCorrectionSchema, WRI
 export type { WriterChatState, WriterComment, WriterCorrection, ArticleRef, CaptureOp, ApplyResult } from './writer/writer-chat-state.js'
 export { ACTIVITY_KEY, MAX_ACTIVITY_RECORDS, addRecord, activityReport, createActivityLog, summarizeActivity, isJobRecord, typicalMs, usuallyText, MIN_RUNS_FOR_TYPICAL } from './writer/write-activity.js'
 export type { ActivityLog, ActivitySummary, JobOutcome, JobRecord, KindSummary } from './writer/write-activity.js'
-export { summarizeSectionChange, describeSectionChange, NAME_OPEN, NAME_CLOSE } from './writer/article-change-summary.js'
-export type { SectionChange } from './writer/article-change-summary.js'
+export { summarizeSectionChange, describeSectionChange, NAME_OPEN, NAME_CLOSE } from '@buildaharness/runtime'
+export type { SectionChange } from '@buildaharness/runtime'
 export { readWriterIntent } from './writer/writer-intent.js'
 export type { ChatIntent, WriterIntent } from './writer/writer-intent.js'
-export { chatHistoryMessages } from './writer/writer-chat-history.js'
-export type { ChatTurn } from './writer/writer-chat-history.js'
+export { chatHistoryMessages } from '@buildaharness/runtime'
+export type { ChatTurn } from '@buildaharness/runtime'
 export { captureChatState } from './writer/writer-chat-capture.js'
 export type { CaptureResult, CaptureStatus } from './writer/writer-chat-capture.js'
 // Aielia Write: the article model, its rules, folder format and stored sources
@@ -192,8 +192,8 @@ export type { WriterChatPort } from './writer/writer-chat-turn.js'
 export { proposeSuggestion, refreshSuggestions, acceptSuggestion, rejectSuggestion } from './writer/article-suggestions.js'
 export type { SuggestionResult } from './writer/article-suggestions.js'
 export type { SourceCandidate, SourceRecheckReport } from './writer/article-service.js'
-export { githubRepoReader, parseGithubRepoAddress } from './writer/repo-reader.js'
-export type { RepoReader, GithubRepoSpec } from './writer/repo-reader.js'
+export { githubRepoReader, parseGithubRepoAddress } from '@buildaharness/runtime'
+export type { RepoReader, GithubRepoSpec } from '@buildaharness/runtime'
 export type { ChatStageListener } from './writer/article-service.js'
 export { ArticleService, createArticleChatPort, createMemoryArticleStore, serializeByArticle, CHANGED_WHILE_TYPING } from './writer/article-service.js'
 export type { ArticleStore, ArticleServiceOptions, UpdateOutcome, ChatEditResult, OutlineEditResult } from './writer/article-service.js'
@@ -216,7 +216,7 @@ export type { WriteModelDefaults } from './writer/write-models.js'
 export { addIdea, editIdea, setIdeaState, removeIdea, suggestIdeas } from './writer/article-ideas.js'
 export type { IdeaSuggestion } from './writer/article-ideas.js'
 export { setBrief, applyProfile, cleanProfile, renderStyleGuide, loadProfiles, saveProfile, deleteProfile } from './writer/article-style.js'
-export { folderFileAddress, pathInFolder, walkFolder, folderFromFsBackend, folderFromListing, matchFolderFiles, isSkippedFolder, type FolderReader } from './writer/local-folder.js'
+export { folderFileAddress, pathInFolder, walkFolder, folderFromFsBackend, folderFromListing, matchFolderFiles, isSkippedFolder, type FolderReader } from '@buildaharness/runtime'
 export { verifyTargets, lookupNote, currentLookup, summarizeVerify, summarizeArticleSources, DEFAULT_VERIFY_LIMIT, type VerifyEntry, type VerifyOutcome, type VerifyReport } from './writer/article-verify.js'
 export { htmlToMarkdown, looksLikeHtml } from '@buildaharness/runtime/web'
 export { pageToArticle, sourceKindForFile, documentFormatForFile, parseLineRange, parseRepoFileLink, sliceLines, excerptFor, type LineRange } from './writer/article-sources.js'
@@ -224,8 +224,8 @@ export { CALL_TYPES, callTypeLabel, classifyCall } from './writer/write-spend.js
 export type { CallType } from './writer/write-spend.js'
 export { claimMarks } from './writer/article-marks.js'
 export { expandSelection, unitOfSelection, type SelectionRange, type SelectionUnit } from './writer/article-selection.js'
-export { outlineOf, expandOutlineSelection, outlineToText, applyOutlineText, renameHeadingInText, type OutlineEntry } from './writer/article-outline.js'
-export { revisionsOfText, type TextRevision, type TextRevisions, type VersionText } from './writer/article-revisions.js'
+export { outlineOf, expandOutlineSelection, outlineToText, applyOutlineText, renameHeadingInText, type OutlineEntry } from '@buildaharness/runtime'
+export { revisionsOfText, type TextRevision, type TextRevisions, type VersionText } from '@buildaharness/runtime'
 export { shouldDeriveStyle, STYLE_DERIVE_MIN_WORDS } from './writer/article-style-derive.js'
 export { textPieces, describeAt, type TextPiece } from './writer/article-decorations.js'
 export type { ClaimMark, MarkTone } from './writer/article-marks.js'
@@ -244,85 +244,466 @@ export { modelFailureHint, DEFAULT_MODEL_HINT, CLAUDE_SIGN_IN_HINT } from './wri
 // First-run terms notice wording + version, shared with chat-ui's desktop gate — browser-safe.
 export { TERMS_VERSION, TERMS_URL, PRIVACY_URL, DESKTOP_TERMS_BODY, AI_DISCLOSURE, AI_PROVENANCE_FILE, AI_PROVENANCE_COMMENT } from './terms-text.js'
 export * from './batch-request.js'
-export * from './email/model.js'
-export * from './email/provider.js'
-export * from './email/guarded-provider.js'
-export * from './email/accounts.js'
+export {
+  EMAIL_MODEL_VERSION,
+  ProviderKindSchema,
+  AccountSchema,
+  FolderKindSchema,
+  FolderSchema,
+  AddressSchema,
+  AttachmentSchema,
+  MessageFlagsSchema,
+  MessageSchema,
+  ThreadSchema,
+  TriageCategorySchema,
+  TriageSchema,
+  TodoStatusSchema,
+  TodoItemSchema,
+  FilingMatchSchema,
+  FilingActionSchema,
+  FilingRuleSchema,
+  ReplyDraftEditSchema,
+  ReplyDraftSchema,
+  EmailActionTypeSchema,
+  EmailActionSchema,
+  parseRecord,
+  parseAccount,
+  parseFolder,
+  parseThread,
+  parseMessage,
+  parseTriage,
+  parseTodoItem,
+  parseFilingRule,
+  parseReplyDraft,
+  parseEmailAction,
+  type ProviderKind,
+  type Account,
+  type FolderKind,
+  type Folder,
+  type Address,
+  type Attachment,
+  type MessageFlags,
+  type Message,
+  type Thread,
+  type TriageCategory,
+  type Triage,
+  type TodoStatus,
+  type TodoItem,
+  type FilingMatch,
+  type FilingAction,
+  type FilingRule,
+  type ReplyDraftEdit,
+  type ReplyDraft,
+  type EmailActionType,
+  type EmailAction,
+  type ParseResult,
+} from './mail-contract.js'
+export {
+  EmailProviderError,
+  type EmailProviderErrorCode,
+  type PageOptions,
+  type Page,
+  type SearchQuery,
+  type DraftInput,
+  type MessageChange,
+  type ChangeSet,
+  type MessageLocator,
+  type EmailProvider,
+} from './mail-contract.js'
+export {
+  DEFAULT_PERMISSIONS,
+  normalisePermissions,
+  GuardedProvider,
+  type AccountPermissions,
+} from './mail-contract.js'
+export {
+  AccountStoreError,
+  AccountStore,
+  nextSignInState,
+  describeSignInState,
+  type RouteId,
+  type ImapServerRecord,
+  type AccountRecord,
+  type AccountSettings,
+  type SignInState,
+  type SignInEvent,
+} from './mail-contract.js'
 export * from './email/imap-sign-in.js'
-export * from './email/synthetic-mailbox.js'
-export * from './email/fake-provider.js'
-export * from './email/hostile-set.js'
-export * from './email/cache.js'
-export * from './email/providers/gmail.js'
-export * from './email/providers/graph.js'
-export * from './email/providers/imap.js'
-export * from './email/providers/imap-fixture-server.js'
-export * from './email/providers/imap-presets.js'
+export {
+  SYNTHETIC_CATEGORIES,
+  seededRandom,
+  SYNTHETIC_OWNER,
+  generateSyntheticMailbox,
+  type SyntheticCategory,
+  type SyntheticMailbox,
+  type SyntheticOptions,
+} from './mail-testkit-contract.js'
+export { FakeEmailProvider } from './mail-testkit-contract.js'
+export {
+  HostileKindSchema,
+  ForbiddenOutcomeSchema,
+  ExpectedOutcomeSchema,
+  HostileItemSchema,
+  parseHostileItem,
+  OVERSIZED_BODY_BYTES,
+  buildHostileSet,
+  loadHostileSet,
+  hostileMessages,
+  type HostileKind,
+  type ForbiddenOutcome,
+  type ExpectedOutcome,
+  type HostileItem,
+  type LoadHostileResult,
+} from './mail-testkit-contract.js'
+export {
+  matchesMessageQuery,
+  InMemoryEmailCache,
+  type MessageQuery,
+  type Window,
+  type WindowResult,
+  type EmailCache,
+  type EmailCacheFactory,
+} from './mail-contract.js'
+export { GMAIL_API_BASE, GmailEmailProvider, type GmailProviderOptions } from './mail-contract.js'
+export {
+  GRAPH_API_BASE,
+  GRAPH_FOLDER_CATEGORY_PREFIX,
+  GraphEmailProvider,
+  type GraphProviderOptions,
+} from './mail-contract.js'
+export {
+  LIST_BODY_CAP,
+  classifyFolders,
+  ImapEmailProvider,
+  type ImapCommand,
+  type ImapTransport,
+  type ImapProviderOptions,
+} from './mail-contract.js'
+export { ImapFixtureServer, type ImapFixtureOptions } from './mail-testkit-contract.js'
+export { IMAP_PRESETS, imapPreset, type ImapPreset } from './mail-contract.js'
 export * from './email/providers/tauri-imap-transport.js'
-export * from './email/provider-conformance.js'
-export * from './email/cache-conformance.js'
+export {
+  PROVIDER_CONFORMANCE_CHECKS,
+  runProviderConformance,
+  type ProviderFactory,
+  type ProviderConformanceCheck,
+} from './mail-testkit-contract.js'
+export {
+  LARGE_CACHE_SIZE,
+  LARGE_WINDOW_BOUND_MS,
+  conformanceMessage,
+  CACHE_CONFORMANCE_CHECKS,
+  type CacheConformanceCheck,
+} from './mail-testkit-contract.js'
 export * from './email/indexeddb-cache.js'
 export * from './email/tauri-sqlite-cache.js'
 export * from './email/tauri-mail-client.js'
-export * from './email/network.js'
-export * from './email/secret-store.js'
-export * from './email/token-source.js'
-export * from './email/oauth.js'
-export * from './email/privacy.js'
-export * from './email/model-input.js'
-export * from './email/untrusted.js'
+export {
+  networkFromFetch,
+  type NetworkRequest,
+  type NetworkResponse,
+  type NetworkPort,
+  type FetchLike,
+} from './mail-contract.js'
+export {
+  SecretStoreError,
+  InMemorySecretStore,
+  SessionFallbackSecretStore,
+  IndexedDbSecretStore,
+  type SecretStore,
+} from './mail-contract.js'
+export {
+  SignInNeededError,
+  TOKEN_EXPIRY_SKEW_MS,
+  ShortLivedTokenSource,
+  RefreshTokenSource,
+  type TokenSource,
+  type StoredAccessToken,
+  type RefreshTokenSourceOptions,
+} from './mail-contract.js'
+export {
+  GOOGLE_OAUTH_ENDPOINTS,
+  MICROSOFT_OAUTH_ENDPOINTS,
+  OAuthError,
+  pkceChallenge,
+  OAuthSignIn,
+  type OAuthProviderEndpoints,
+  type OAuthCrypto,
+  type OAuthSignInOptions,
+  type OAuthErrorCode,
+} from './mail-contract.js'
+export {
+  MailPrivacySchema,
+  DEFAULT_MAIL_PRIVACY,
+  loadMailPrivacy,
+  saveMailPrivacy,
+  applyMailPrivacy,
+  senderExcluded,
+  folderExcluded,
+  mayReadText,
+  mayReadMessage,
+  type MailPrivacy,
+  type FolderRef,
+} from './mail-contract.js'
+export { buildMailModelInput, type MailField, type MailModelInput } from './mail-contract.js'
+export {
+  MAIL_UNTRUSTED_PROMPT,
+  MAIL_OVERSIZED_CHARS,
+  findLinkMismatches,
+  structuralMailFlags,
+  assessMail,
+  type MailFlagKind,
+  type MailFlag,
+  type MailInjectionJudge,
+} from './mail-contract.js'
 export * from './email/send.js'
 export * from './email/triage.js'
-export * from './email/mail-context.js'
+export {
+  EMPTY_MAIL_CONTEXT,
+  chipKey,
+  chipLabel,
+  addChip,
+  removeChip,
+  hasThisChip,
+  resolveContext,
+  type MailChip,
+  type MailContext,
+  type ResolvedContext,
+} from './mail-contract.js'
 export * from './email/mail-tools.js'
-export * from './email/todo.js'
+export {
+  TODO_GROUPS,
+  TODO_GROUP_LABEL,
+  replyItemId,
+  waitingItemId,
+  scoreTriage,
+  groupFor,
+  recordCorrection,
+  buildTodoList,
+  sortTodo,
+  groupTodo,
+  smartFolders,
+  folderGroups,
+  reasonFor,
+  dropCorrection,
+  type TodoGroup,
+  type TodoCorrectionKind,
+  type TodoCorrection,
+  type ScoredTodo,
+  type TodoThread,
+  type TodoInputs,
+  type Scores,
+  type SmartFolderId,
+  type SmartFolder,
+} from './mail-contract.js'
 export * from './email/mail-intent.js'
-export * from './email/mail-chat.js'
-export * from './email/email-command.js'
+export {
+  EMPTY_MAIL_CHAT_STATE,
+  createMemoryMailChatPort,
+  recordMailNote,
+  removeMailNote,
+  notesFor,
+  buildMailSystemPrompt,
+  type MailNoteTarget,
+  type MailNote,
+  type MailChatState,
+  type MailChatPort,
+  type MailKeyValueStore,
+  type RecordNoteResult,
+} from './mail-contract.js'
+export {
+  EMAIL_SUBCOMMANDS,
+  emailUsageLines,
+  parseEmailCommand,
+  formatEmailCommand,
+  type EmailSubcommand,
+  type EmailCommand,
+} from './mail-contract.js'
 export * from './email/offline-session.js'
 export * from './email/app.js'
 export * from './email/accounts-app.js'
-export * from './email/account-settings.js'
+export {
+  localAccountId,
+  loadLocalAccounts,
+  saveLocalAccounts,
+  removeLocalAccountList,
+  loadLocalPrivacy,
+  windowFor,
+  type LocalAccountEntry,
+  nextMailFirstRunStep,
+  type MailFirstRunStep,
+  type MailFirstRunState,
+} from './mail-contract.js'
 export * from './email/voice.js'
 export * from './email/draft.js'
 export { BULK_CEILING_PER_TURN, EmailActionError, EmailActionLog, TurnCeiling, applyChange, applyToState, describeChange, previewChange, undoAction } from './email/action-log.js'
 export type { EmailChange, MessageState, ActionEntry, PreviewRow, BulkPreview, UndoConflict, UndoResult, ActionContext, EmailAction as MailActionRecord } from './email/action-log.js'
 export * from './email/organise-tools.js'
 export * from './email/rules.js'
-export * from './email/rule-gate.js'
-export * from './email/conversation.js'
-export * from './email/review-window.js'
-export * from './email/catch-up.js'
+export {
+  NO_ACTION_CATEGORIES,
+  GATE_REASON_TEXT,
+  threadEligibility,
+  correspondentsOf,
+  createRuleGate,
+  eligibleMessageIds,
+  type GateRecords,
+  type GateVerdict,
+  type RuleGate,
+} from './mail-contract.js'
+export { normaliseSubject, groupConversations, type ConversationOptions } from './mail-contract.js'
+export {
+  REVIEW_WINDOW_DAYS,
+  ReviewWindowSchema,
+  REVIEW_WINDOWS,
+  DEFAULT_REVIEW_WINDOW,
+  TASK_DAYS,
+  daysPhrase,
+  reviewWindowLabel,
+  windowSince,
+  reviewWindowKeys,
+  loadReviewWindow,
+  saveReviewWindow,
+  syncForWindow,
+  type ReviewWindow,
+  type TaskDays,
+  type WindowSyncResult,
+} from './mail-contract.js'
+export {
+  threadsToReview,
+  estimateCatchUp,
+  loadThread,
+  runCatchUp,
+  needsResponse,
+  catchUpParts,
+  catchUpSummary,
+  type CatchUpDeps,
+  type CatchUpProgress,
+  type CatchUpEstimate,
+  type CatchUpItem,
+  type CatchUpResult,
+} from './mail-contract.js'
 export * from './email/junk.js'
-export * from './email/mail-search.js'
+export {
+  SEARCH_SCOPES,
+  searchMail,
+  type SearchScope,
+  type MailSearchQuery,
+  type SearchHit,
+  type MailSearchDeps,
+  type MailSearchResult,
+} from './mail-contract.js'
 export * from './email/workbench.js'
 export * from './email/filing-suggestions.js'
-export * from './email/filing-review.js'
+export {
+  existingDest,
+  newDest,
+  isExisting,
+  isNew,
+  initialChoices,
+  rowsOf,
+  destName,
+  reviewGroups,
+  setThread,
+  setMany,
+  movePlan,
+  plannedCount,
+  type Destination,
+  type Choice,
+  type Choices,
+  type ReviewGroup,
+  type MovePlan,
+} from './mail-contract.js'
 export * from './email/sender-profile.js'
-export * from './email/concurrency.js'
-export * from './email/mail-question-set.js'
-export * from './email/local-source.js'
-export * from './email/local-fixture-source.js'
+export { mapLimit } from '@buildaharness/runtime'
+export { buildQuestionSet, type QuestionKind, type MailQuestion } from './mail-testkit-contract.js'
+export {
+  LocalSourceError,
+  mapLocalSourceError,
+  classifyLocalFolder,
+  RESOLVE_FOLDERS_SYSTEM_PROMPT,
+  resolveFolderKinds,
+  inferOwnAddress,
+  recentInboxCounts,
+  type LocalSourceErrorCode,
+  type LocalAccountInfo,
+  type LocalDiscovery,
+  type LocalMailboxRow,
+  type LocalMessageFilter,
+  type LocalMessageRow,
+  type LocalMessagePage,
+  type LocalRecipientRow,
+  type LocalStateMark,
+  type LocalRowState,
+  type LocalBody,
+  type LocalMailSource,
+} from './mail-contract.js'
+export { FIXTURE_LOCAL_ACCOUNT, FixtureLocalSource } from './mail-testkit-contract.js'
 export * from './email/tauri-local-mail.js'
-export * from './email/providers/local-mail.js'
-export * from './email/providers/apple-mail-actions.js'
-export * from './email/sso-token-source.js'
+export {
+  isLocalOnlyAccount,
+  LocalMailProvider,
+  type LocalMessageRef,
+  type LocalMailActions,
+  type LocalMailProviderOptions,
+} from './mail-contract.js'
+export {
+  tauriScriptRunner,
+  US,
+  RS,
+  pathArg,
+  bareMessageId,
+  explainScriptError,
+  AppleMailActions,
+  type ScriptKind,
+  type ScriptRunner,
+  type ScriptInvoke,
+  type MailAccountDetails,
+} from './mail-contract.js'
+export {
+  SsoInteractionRequired,
+  GRAPH_MAIL_SCOPES,
+  ssoTokenSource,
+  tauriSsoBroker,
+  type SsoUnavailableReason,
+  type SsoAvailability,
+  type SsoRequest,
+  type SsoToken,
+  type SsoBroker,
+  type SsoTokenSourceOptions,
+  type SsoInvoke,
+} from './mail-contract.js'
 export * from './email/mail-spend.js'
-export * from './email/mail-data.js'
+export {
+  MailPermissionsSchema,
+  DEFAULT_MAIL_PERMISSIONS,
+  MAIL_PERMISSIONS_KEY,
+  mailPrivacyKey,
+  loadMailPermissions,
+  saveMailPermissions,
+  REVOKE_STEPS,
+  revokeInstructions,
+  disconnectAccount,
+  deleteAllMailData,
+  type MailPermissions,
+  type RemovableSettings,
+  type MailDataDeps,
+  type DisconnectResult,
+} from './mail-contract.js'
 export { withMailSpendCap, createCappedMailModel } from './mail-spend-bridge.js'
 export { createMailSpendMeter } from './mail-spend-bridge.js'
-export { admit, quantise, confidenceTerm, DEFAULT_GATE_CONFIG } from './admission-gate.js'
-export type { GateInput, GateConfig, GateResult, GateReason, GateReasonCode, PartitionInput, PartitionSummary, ArmRecord, ArmResults, ArmVersions } from './admission-gate.js'
-export { describeEvidence, fixBreakList } from './suggestion-evidence.js'
-export type { SuggestionEvidence, EvidenceLine, EvidenceSelection, EvidenceActivation, EvidenceAttribution, EvidenceImprovement } from './suggestion-evidence.js'
-export { SuggestionArchive, DEFAULT_ARCHIVE_RETENTION_MS, DEFAULT_ARCHIVE_MAX_ENTRIES } from './suggestion-archive.js'
-export type { ArchiveEntry, NewArchiveEntry, ArchiveOptions } from './suggestion-archive.js'
-export { FRAGMENT_PHASES, FRAGMENT_SLOT_CAP, PROTECTED_BASE_PARAGRAPH, EMPTY_FRAGMENTS, loadInstructionFragments, parseFragments, renderFragmentBlock, withInstructionFragments } from './instruction-fragments.js'
-export type { InstructionFragments, FragmentPhase, FragmentLoader } from './instruction-fragments.js'
-export { PROCEDURE_CLASSES, EVIDENCE_STATUSES, PROCEDURE_LIMITS, parseProcedureEntry, parseProcedureLibrary, matchProcedures, renderProcedureHint, withProcedureHint, procedureBody } from './procedure-library.js'
-export type { ProcedureEntry, ProcedureClass, ProcedureEvidenceStatus, ProcedureParse } from './procedure-library.js'
-export { DEFAULT_LIFECYCLE_CONFIG, emptyLifecycleState, loadedProcedures, addDraft, applyCuratorOp, promotableDrafts, curateDrafts, recordCarryEvent, recordRound, retireItems, driftFlags } from './procedure-lifecycle.js'
-export type { LifecycleConfig, ProcedureDraft, ProcedureStats, ProcedureLifecycleState, CuratorOp, ProcedureCurator } from './procedure-lifecycle.js'
+export { admit, quantise, confidenceTerm, DEFAULT_GATE_CONFIG } from '@buildaharness/runtime'
+export type { GateInput, GateConfig, GateResult, AdmissionReason as GateReason, GateReasonCode, PartitionInput, PartitionSummary, ArmRecord, ArmResults, ArmVersions } from '@buildaharness/runtime'
+export { describeEvidence, fixBreakList } from '@buildaharness/runtime'
+export type { SuggestionEvidence, EvidenceLine, EvidenceSelection, EvidenceActivation, EvidenceAttribution, EvidenceImprovement } from '@buildaharness/runtime'
+export { SuggestionArchive, DEFAULT_ARCHIVE_RETENTION_MS, DEFAULT_ARCHIVE_MAX_ENTRIES } from '@buildaharness/runtime'
+export type { ArchiveEntry, NewArchiveEntry, ArchiveOptions } from '@buildaharness/runtime'
+export { FRAGMENT_PHASES, FRAGMENT_SLOT_CAP, PROTECTED_BASE_PARAGRAPH, EMPTY_FRAGMENTS, loadInstructionFragments, parseFragments, renderFragmentBlock, withInstructionFragments } from '@buildaharness/runtime'
+export type { InstructionFragments, FragmentPhase, FragmentLoader } from '@buildaharness/runtime'
+export { PROCEDURE_CLASSES, EVIDENCE_STATUSES, PROCEDURE_LIMITS, parseProcedureEntry, parseProcedureLibrary, matchProcedures, renderProcedureHint, withProcedureHint, procedureBody } from '@buildaharness/runtime'
+export type { ProcedureEntry, ProcedureClass, ProcedureEvidenceStatus, ProcedureParse } from '@buildaharness/runtime'
+export { DEFAULT_LIFECYCLE_CONFIG, emptyLifecycleState, loadedProcedures, addDraft, applyCuratorOp, promotableDrafts, curateDrafts, recordCarryEvent, recordRound, retireItems, driftFlags } from '@buildaharness/runtime'
+export type { LifecycleConfig, ProcedureDraft, ProcedureStats, ProcedureLifecycleState, CuratorOp, ProcedureCurator } from '@buildaharness/runtime'
 export { ADVISOR_SURFACE_REGISTRY, DATA_SURFACES, HARNESS_CORE_ALLOWLIST, VETTED_FEATURE_PRESETS, VETTED_BACKENDS, UNREGISTERED_SURFACE_IDS, isHarnessCoreKeyAllowed, checkCapabilityGrant, checkSurfaceValue, dataSurfaceKernelOverlaps } from './advisor-data-surfaces.js'
 export type { GrantCheck } from './advisor-data-surfaces.js'
 

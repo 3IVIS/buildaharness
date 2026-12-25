@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { ImapEmailProvider, LIST_BODY_CAP, classifyFolders } from './imap.js'
-import { ImapFixtureServer, type ImapFixtureOptions } from './imap-fixture-server.js'
+import { ImapEmailProvider, LIST_BODY_CAP, classifyFolders } from '../../mail-contract.js'
+import { ImapFixtureServer, type ImapFixtureOptions } from '../../mail-testkit-contract.js'
 import { TauriImapTransport, mapImapError } from './tauri-imap-transport.js'
-import { IMAP_PRESETS, imapPreset } from './imap-presets.js'
-import { decodeMailboxName, encodeMailboxName, fetchItems, imapDate, imapQuote, parseList, parseUntagged, responseCode, uidSet } from './imap-wire.js'
-import { parseMail } from './imap-mime.js'
-import { PROVIDER_CONFORMANCE_CHECKS } from '../provider-conformance.js'
-import { generateSyntheticMailbox, type SyntheticMailbox } from '../synthetic-mailbox.js'
-import { EmailProviderError } from '../provider.js'
-import { SignInNeededError } from '../token-source.js'
+import { IMAP_PRESETS, imapPreset } from '../../mail-contract.js'
+import { decodeMailboxName, encodeMailboxName, fetchItems, imapDate, imapQuote, parseList, parseUntagged, responseCode, uidSet } from '../../mail-contract.js'
+import { parseMail } from '../../mail-contract.js'
+import { PROVIDER_CONFORMANCE_CHECKS } from '../../mail-testkit-contract.js'
+import { generateSyntheticMailbox, type SyntheticMailbox } from '../../mail-testkit-contract.js'
+import { EmailProviderError } from '../../mail-contract.js'
+import { SignInNeededError } from '../../mail-contract.js'
 
 function imap(mb: SyntheticMailbox = generateSyntheticMailbox({ seed: 2 }), opts: ImapFixtureOptions = {}, extra: { appendToSent?: boolean } = {}) {
   const server = new ImapFixtureServer(mb, opts)

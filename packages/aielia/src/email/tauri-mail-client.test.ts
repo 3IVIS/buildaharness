@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { TauriMailClient, DesktopMailError, type MailInvoke } from './tauri-mail-client.js'
-import { SignInNeededError } from './token-source.js'
+import { SignInNeededError } from '../mail-contract.js'
 
 function client(handler: (command: string, args: Record<string, unknown>) => unknown) {
   const calls: Array<{ command: string; args: Record<string, unknown> }> = []

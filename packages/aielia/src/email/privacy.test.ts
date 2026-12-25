@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_MAIL_PRIVACY, applyMailPrivacy, loadMailPrivacy, saveMailPrivacy, mayReadText, mayReadMessage } from './privacy.js'
-import { buildMailModelInput } from './model-input.js'
-import type { Account, Message } from './model.js'
+import { DEFAULT_MAIL_PRIVACY, applyMailPrivacy, loadMailPrivacy, saveMailPrivacy, mayReadText, mayReadMessage } from '../mail-contract.js'
+import { buildMailModelInput } from '../mail-contract.js'
+import type { Account, Message } from '../mail-contract.js'
 
 const base: Account = {
   id: 'a1', provider: 'fake', address: 'me@example.com', displayName: 'Me',

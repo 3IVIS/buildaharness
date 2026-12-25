@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { AppleMailActions, RS, US, bareMessageId, explainScriptError, pathArg, type ScriptKind, type ScriptRunner } from './apple-mail-actions.js'
-import { EmailProviderError } from '../provider.js'
-import type { LocalMessageRef } from './local-mail.js'
+import { AppleMailActions, RS, US, bareMessageId, explainScriptError, pathArg, type ScriptKind, type ScriptRunner } from '../../mail-contract.js'
+import { EmailProviderError } from '../../mail-contract.js'
+import type { LocalMessageRef } from '../../mail-contract.js'
 
 const ref = (i: number, over: Partial<LocalMessageRef> = {}): LocalMessageRef => ({ rowid: i, messageIdHeader: `<m${i}@example.net>`, accountId: 'ACCT', mailboxPath: ['INBOX'], ...over })
 const fake = (answer: (kind: ScriptKind, args: string[]) => string = () => 'ok:1:0') => {

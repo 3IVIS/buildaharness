@@ -1,6 +1,6 @@
 // The shared part's test kit (@buildaharness/runtime/plan-viewer/testkit); only the plan template data below is the app's.
 import { templatePlansFrom } from '@buildaharness/runtime/plan-viewer/testkit'
-import type { VizNode } from '../types.js'
+import type { VizNode } from '@buildaharness/runtime'
 import contentCreation from '../../plan-templates/data/content_creation.json'
 import decisionMaking from '../../plan-templates/data/decision_making.json'
 import problemSolving from '../../plan-templates/data/problem_solving.json'

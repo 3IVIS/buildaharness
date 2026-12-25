@@ -1,6 +1,6 @@
 import { createMailboxEmailAppWith, organiseActionsWith, type MailboxEmailActionsOf, type MailboxEmailAppOf } from '../mail-contract.js'
 import { sendKind as sharedSendKind, junkMoveKind as sharedJunkMoveKind, organiseKind as sharedOrganiseKind } from '../mail-contract.js'
-import type { EmailProvider } from './provider.js'
+import type { EmailProvider } from '../mail-contract.js'
 import { runMailOrganiseTool, type OrganiseDeps } from './organise-tools.js'
 import type { EmailReplyDraft } from './draft.js'
 import type { EmailWorkbench } from './workbench.js'

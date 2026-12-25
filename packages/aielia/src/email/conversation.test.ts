@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { groupConversations, normaliseSubject } from './conversation.js'
-import type { Message } from './model.js'
+import { groupConversations, normaliseSubject } from '../mail-contract.js'
+import type { Message } from '../mail-contract.js'
 
 let n = 0
 type Opts = Partial<Omit<Message, 'from' | 'to'>> & { from?: string; to?: string; mid?: string; irt?: string }

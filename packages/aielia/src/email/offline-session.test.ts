@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { OfflineEmailSession } from './offline-session.js'
-import { buildHostileSet } from './hostile-set.js'
+import { buildHostileSet } from '../mail-testkit-contract.js'
 
 const FIXED = () => '2026-11-01T09:00:00.000Z'
 

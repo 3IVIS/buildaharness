@@ -1,9 +1,9 @@
 // Pins the behaviour of the pure view logic before it moved into runtime parts (queue item 22). The snapshots were
 // written from the original code; the thin callers must keep producing them.
 import { describe, expect, it } from 'vitest'
-import { formatTimestamp } from './format-timestamp'
+import { formatTimestamp } from '@buildaharness/runtime'
 import { clampChat, layoutFor, readerPlacement } from './email/email-layout'
-import { applySwipe, currentTodo, emptySwipeLog, settleSheet, startTodoFlow, stepTodoFlow, swipeOutcome, undoSwipe, type TodoFlowStep } from './email/phone-gestures'
+import { applySwipe, currentTodo, emptySwipeLog, settleSheet, startTodoFlow, stepTodoFlow, swipeOutcome, undoSwipe, type TodoFlowStep } from '@buildaharness/runtime'
 import { itemIndices, nextActive, rangeIds, scrollToRow, windowRange, groupRows, type ListItem, type ListRow, type NavKey } from './email/message-list'
 import type { Message } from '@buildaharness/aielia'
 

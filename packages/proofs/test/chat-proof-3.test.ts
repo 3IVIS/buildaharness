@@ -558,7 +558,7 @@ describe.skipIf(problem)('the model summary of the older part of a conversation'
   })
 
   it('the fold with the model summary is the same transcript as Aielia\'s, and a failing summary falls back to the same free fold', async () => {
-    const { compactTranscriptSemantic } = await aielia('transcript-compaction.js')
+    const { compactTranscriptSemantic } = await import('@buildaharness/runtime')
     const { summarizeOlderMessages } = await aielia('semantic-compaction.js')
     const rt = await import('@buildaharness/runtime')
     const long: ChatMessage[] = Array.from({ length: 45 }, (_, i) => (i % 2 === 0 ? user(`question ${i} about the trip`) : assistant(`answer ${i}`)))

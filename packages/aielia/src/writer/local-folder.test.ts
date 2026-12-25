@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { ILLMClient } from '@buildaharness/runtime'
 import { ArticleService, createMemoryArticleStore } from './article-service.js'
-import { folderFromFsBackend, folderFromListing, matchFolderFiles, walkFolder, type FolderReader } from './local-folder.js'
+import { folderFromFsBackend, folderFromListing, matchFolderFiles, walkFolder, type FolderReader } from '@buildaharness/runtime'
 
 const NOW = '2026-10-17T10:00:00.000Z'
 const MD = '# Post\n\nThe cache holds 100 items.\n'

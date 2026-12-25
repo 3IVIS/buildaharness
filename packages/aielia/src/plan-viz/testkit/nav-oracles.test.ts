@@ -3,8 +3,8 @@ import { MALFORMED_PLANS, NAMED_PLANS, NINE_TASK_PLAN, edgesOf, normalizePlan, r
 import {
   checkBoundaries, checkHighlightIncident, checkHorizontal, checkReachability, checkRepeatCycles, checkTabCycle, checkViewport, followSelection, navModelFrom,
   reachableByArrows, referenceNavigator, type NavKey, type NavModel, type NavState, type Navigator, type Viewport,
-} from './nav-oracles.js'
-import type { Box, Edge, VizNode } from './types.js'
+} from '@buildaharness/runtime/plan-viewer/testkit'
+import type { Box, Edge, VizNode } from '@buildaharness/runtime'
 
 /** Normalizes first, as the production adapter must, so malformed input never reaches navigation. */
 const modelOf = (plan: readonly VizNode[]): NavModel => {

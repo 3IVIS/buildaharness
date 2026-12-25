@@ -3,8 +3,8 @@ import { useDraft, useLeaveField } from '../shared-ui/drafts'
 import { StaleDraft } from '../shared-ui/StaleDraft'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { lookupNote, claimsInRange, commentsInRange, effectiveSourceStatus, matchFolderFiles, sourcesForClaim, textUnitAt, type ArticleMeta } from '@buildaharness/aielia'
-import { ICON_PATHS, Icon, IconButton } from './icons'
-import { Splitter } from './Splitter'
+import { ICON_PATHS, Icon, IconButton } from '../shared-ui/icons'
+import { Splitter } from '../shared-ui/Splitter'
 import { NOTE_STATUS_LABEL, commentsToText, commentChanges, claimWhy, passageExcerpt, SOURCE_KIND_LABEL, type CommentChanges } from '@buildaharness/runtime'
 
 const STATUS_LABEL = NOTE_STATUS_LABEL

@@ -1,6 +1,6 @@
 import type { GoalGraphState, GoalThreadView } from '@buildaharness/aielia'
 import { taskSummaryText, goalThreadRow, goalsPanelState } from '@buildaharness/runtime'
-import { formatTimestamp } from '../format-timestamp'
+import { formatTimestamp } from '@buildaharness/runtime'
 
 interface Props {
   /** Bound to assistant.getGoalGraphState(sessionId) — see App.tsx's handleOpenGoals. `null` means "still loading", distinct from an empty (but loaded) graph. */

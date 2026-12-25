@@ -1,5 +1,5 @@
 import type { ArticleMeta, Brief } from '@buildaharness/aielia'
-import { EditableText } from './EditableText'
+import { EditableText } from '../shared-ui/EditableText'
 
 interface Props {
   meta: ArticleMeta

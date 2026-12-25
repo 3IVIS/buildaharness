@@ -9,7 +9,7 @@ import { InMemoryAdapter } from '@buildaharness/runtime'
 import type { ChatMessage, ChatOptions, FsBackend, ILLMClient, LLMStructuredResponse, ToolDefinition } from '@buildaharness/runtime'
 import { PersonalAssistant, type PersonalAssistantOptions, type TurnOptions } from './assistant.js'
 import { createScriptedLLMClient } from './scripted-llm-client.js'
-import { LiveSteeringChannel } from './live-steering-channel.js'
+import { MessageInbox as LiveSteeringChannel } from '@buildaharness/runtime'
 import type { AssistantProgress } from './assistant-types.js'
 
 /** Memory that records every write, in order. */

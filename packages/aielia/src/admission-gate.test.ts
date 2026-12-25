@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { admit, quantise, confidenceTerm, type ArmRecord, type PartitionInput, type GateInput } from './admission-gate.js'
-import { describeEvidence, fixBreakList } from './suggestion-evidence.js'
-import { SuggestionArchive } from './suggestion-archive.js'
+import { admit, quantise, confidenceTerm, type ArmRecord, type PartitionInput, type GateInput } from '@buildaharness/runtime'
+import { describeEvidence, fixBreakList } from '@buildaharness/runtime'
+import { SuggestionArchive } from '@buildaharness/runtime'
 
 const V = { model: 'm1', decoding: 't0', judge: 'j1' }
 function arm(scores: number[], cost = 1, versions = V, prefix = 't'): ArmRecord {

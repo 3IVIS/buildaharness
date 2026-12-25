@@ -20,7 +20,7 @@ export interface CallerUpdate {
 export interface UpdateChannel {
   /**
    * Widened in Phase 4 of plans/hierarchical_goal_tree_and_steering_plan.html to allow an async
-   * result — the scope×urgency classifier (packages/aielia/src/scope-urgency-classifier.ts) needs
+   * result — the scope×urgency classifier (packages/runtime/src/parts/scope-urgency.ts) needs
    * a real LLM call to turn a drained steering message into a CallerUpdate, which a synchronous
    * poll() can't do. checkCallerUpdates() below awaits this, so a synchronous implementation
    * (NoOpUpdateChannel, OneShotAnswerChannel) keeps working completely unchanged — `await` on a

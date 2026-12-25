@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { AccountStore, AccountStoreError, nextSignInState, describeSignInState, type AccountRecord, type AccountSettings, type SignInState } from './accounts.js'
-import { DEFAULT_PERMISSIONS } from './guarded-provider.js'
+import { AccountStore, AccountStoreError, nextSignInState, describeSignInState, type AccountRecord, type AccountSettings, type SignInState } from '../mail-contract.js'
+import { DEFAULT_PERMISSIONS } from '../mail-contract.js'
 
 const mem = (): AccountSettings & { raw: Map<string, unknown> } => { const raw = new Map<string, unknown>(); return { raw, getSetting: async (k) => raw.get(k), setSetting: async (k, v) => { raw.set(k, structuredClone(v)) } } }
 const rec = (over: Partial<AccountRecord> = {}): AccountRecord => ({

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { cellWidth, displayWidth, toCells, toGrid, WIDE_TAIL } from './display-width.js'
+import { cellWidth, displayWidth, toCells, toGrid, WIDE_TAIL } from '@buildaharness/runtime/plan-viewer/testkit'
 import {
   checkArrowsPointAtBoxes, checkBoxesDrawn, checkEdges, checkLabelsVisible, checkNoOverlap, checkNoStrays, checkPrintable, checkRanksDownward, checkRender, checkWidth,
-} from './grid-oracles.js'
-import type { Box, Edge } from './types.js'
+} from '@buildaharness/runtime/plan-viewer/testkit'
+import type { Box, Edge } from '@buildaharness/runtime'
 
 // Hand-written diagrams (no helper code between the picture and the oracle), so a bug in the oracle cannot hide behind a bug in a builder.
 const DIAMOND = [

@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { syncAccount } from './sync.js'
-import type { Message } from './model.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { syncAccount } from '../mail-contract.js'
+import type { Message } from '../mail-contract.js'
 
 const ALL = { offset: 0, limit: 100_000 }
 

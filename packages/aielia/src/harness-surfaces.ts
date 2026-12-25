@@ -95,7 +95,7 @@ export const KERNEL_PATHS: readonly string[] = [
   'adapter/harness/control_state.py', 'adapter/harness/execution_boundary.py', 'adapter/harness/review_gate.py', 'adapter/harness/risk.py',
   'adapter/harness/verification.py', 'adapter/harness/contradiction.py', 'adapter/tests/test_harness_invariants.py',
   // The advisor itself
-  'packages/aielia/src/harness-surfaces.ts', 'packages/aielia/src/admission-gate.ts', 'packages/aielia/src/advisor-consent.ts', 'packages/aielia/src/advisor-send.ts',
+  'packages/aielia/src/harness-surfaces.ts', 'packages/aielia/src/advisor-consent.ts', 'packages/aielia/src/advisor-send.ts',
   // The shared parts the advisor's own checks moved into (the aielia files above are shims over them)
   'packages/runtime/src/parts/proposal-admission.ts', 'packages/runtime/src/parts/proposal-validator.ts', 'packages/runtime/src/parts/advisor-surfaces.ts',
   'packages/runtime/src/parts/reply-audit.ts', 'packages/runtime/src/parts/reply-grounding.ts',

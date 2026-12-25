@@ -1,5 +1,5 @@
 import type { RiskLevel } from './turn-intent-classifier.js'
-import type { ExecutionMode } from './execution-mode.js'
+import type { ExecutionMode } from '@buildaharness/runtime'
 import type { ToolPolicyDecision } from './tool-policy.js'
 import type { ProposerKind } from './assistant-types.js'
 

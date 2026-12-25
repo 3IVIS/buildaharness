@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { FakeEmailProvider } from './fake-provider.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
 import { EmailSendError, SendCoordinator, createProviderSender, fingerprintMessage, parseAddressList, type StagedMessage } from './send.js'
 
 async function sentCount(p: FakeEmailProvider): Promise<number> {

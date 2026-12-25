@@ -3,8 +3,8 @@ import type { ChatMessage, ChatOptions, ILLMClient } from '@buildaharness/runtim
 import { createSpendMeter, SpendCapReachedError, type SettingsStore } from '../writer/write-permissions.js'
 import { CALL_TYPES, CHAT_CALL } from '../writer/write-spend.js'
 import { createCappedMailModel } from '../mail-spend-bridge.js'
-import { generateSyntheticMailbox, SYNTHETIC_OWNER } from './synthetic-mailbox.js'
-import { hostileMessages } from './hostile-set.js'
+import { generateSyntheticMailbox, SYNTHETIC_OWNER } from '../mail-testkit-contract.js'
+import { hostileMessages } from '../mail-testkit-contract.js'
 import { triageThreads, InMemoryTriageStore, TRIAGE_SYSTEM_PROMPT } from './triage.js'
 import { VOICE_SYSTEM_PROMPT } from './voice.js'
 import { DRAFT_SYSTEM_PROMPT } from './draft.js'
@@ -13,14 +13,14 @@ import { MAIL_SUMMARISE_SYSTEM_PROMPT } from './mail-tools.js'
 import { JUNK_SYSTEM_PROMPT } from './junk.js'
 import { SENDER_SYSTEM_PROMPT } from './sender-profile.js'
 import { FILING_SYSTEM_PROMPT } from './filing-suggestions.js'
-import { RESOLVE_FOLDERS_SYSTEM_PROMPT } from './local-source.js'
+import { RESOLVE_FOLDERS_SYSTEM_PROMPT } from '../mail-contract.js'
 import { MAIL_ASK_SYSTEM_PROMPT } from './workbench.js'
 import { RULE_PROPOSE_SYSTEM_PROMPT, RULE_JUDGE_SYSTEM_PROMPT } from './rules.js'
-import { buildMailSystemPrompt } from './mail-chat.js'
+import { buildMailSystemPrompt } from '../mail-contract.js'
 import {
   MAIL_CALL_TYPES, classifyMailCall, mailCallTypeLabel, mailMirrorBundle, runMailJob, loadMailActivity, MAIL_ACTIVITY_KEY,
 } from './mail-spend.js'
-import type { Message } from './model.js'
+import type { Message } from '../mail-contract.js'
 
 const sys = (content: string): ChatMessage[] => [{ role: 'system', content }, { role: 'user', content: 'x' }]
 

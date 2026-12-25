@@ -1,4 +1,4 @@
-import { SignInNeededError } from './token-source.js'
+import { SignInNeededError } from '../mail-contract.js'
 
 /**
  * The page's side of the desktop mail commands (`mail_oauth_sign_in`, `mail_list_folders`, `mail_list_messages`,

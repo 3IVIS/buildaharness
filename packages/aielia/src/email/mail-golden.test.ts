@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { resultOf } from '../shared-parts.js'
 import { OfflineEmailSession } from './offline-session.js'
-import { InMemoryEmailCache } from './cache.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { syncAccount } from './sync.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { syncAccount } from '../mail-contract.js'
 import { EmailActionLog, applyChange, describeChange, previewChange, applyToState, type ActionContext } from './action-log.js'
 import { SendCoordinator, fingerprintMessage, MAYBE_SENT_WARNING, type StagedMessage } from './send.js'
 import { formatEmailApprovalReason } from '../email.js'
-import { checkOutgoingText } from '../outgoing-text-check.js'
+import { checkOutgoingText } from '../mail-contract.js'
 
 /**
  * Golden pins for the shapes a person's open approval and the stored change log hold: what the old Email code produced for the organise

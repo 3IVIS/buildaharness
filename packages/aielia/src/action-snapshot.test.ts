@@ -288,7 +288,7 @@ describe('snapshotWorkspaceTree and symlinks', () => {
   it('does not read files reached through a symlink that leaves the workspace', async () => {
     const { mkdtemp, mkdir, writeFile, symlink, realpath, rm } = await import('node:fs/promises')
     const { tmpdir } = await import('node:os')
-    const { createNodeFsBackend } = await import('./node-fs-backend.js')
+    const { nodeFsBackend: createNodeFsBackend } = await import('@buildaharness/app-node')
     const base = await mkdtemp(`${tmpdir()}/snap-symlink-`)
     try {
       const ws = `${base}/ws`

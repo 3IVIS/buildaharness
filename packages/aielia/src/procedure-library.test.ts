@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   PROCEDURE_HINT_MAX_CHARS, PROCEDURE_LIMITS, parseProcedureEntry, parseProcedureLibrary,
   procedureBody, renderProcedureHint, withProcedureHint,
-} from './procedure-library.js'
+} from '@buildaharness/runtime'
 
 const good = {
   id: 'split-compound',

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { NAMED_PLANS, NINE_TASK_PLAN, randomPlan, rng, templatePlans } from './testkit/generators.js'
-import { checkBoundaries, checkHorizontal, checkReachability, checkRepeatCycles, checkTabCycle, navModelFrom as kitModelFrom, referenceNavigator } from './testkit/nav-oracles.js'
+import { checkBoundaries, checkHorizontal, checkReachability, checkRepeatCycles, checkTabCycle, navModelFrom as kitModelFrom, referenceNavigator } from '@buildaharness/runtime/plan-viewer/testkit'
 import { renderPlan } from './plan-raster.js'
-import { navModelFrom, planNavigator, type NavKey } from './plan-nav.js'
-import type { VizNode } from './types.js'
+import { navModelFrom, planNavigator, type PlanNavKey as NavKey } from '@buildaharness/runtime'
+import type { VizNode } from '@buildaharness/runtime'
 
 const KEYS: NavKey[] = ['up', 'down', 'left', 'right', 'tab', 'shiftTab']
 

@@ -1,5 +1,5 @@
-import type { EmailCache, MessageQuery, Window, WindowResult } from './cache.js'
-import type { Folder, Message, Thread } from './model.js'
+import type { EmailCache, MessageQuery, Window, WindowResult } from '../mail-contract.js'
+import type { Folder, Message, Thread } from '../mail-contract.js'
 
 /**
  * `EmailCache` over the desktop app's Rust SQLite commands (`mail_cache_*`, packages/desktop/src-tauri/src/mail_cache.rs).

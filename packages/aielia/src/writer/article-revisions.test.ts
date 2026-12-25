@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { revisionsOfText } from './article-revisions.js'
+import { revisionsOfText } from '@buildaharness/runtime'
 
 const v = (index: number, markdown: string) => ({ index, kind: 'checkpoint', at: `2026-10-0${index + 1}T10:00:00Z`, markdown })
 

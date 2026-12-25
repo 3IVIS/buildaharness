@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import type { ILLMClient } from '@buildaharness/runtime'
 import { createScriptedLLMClient } from '../scripted-llm-client.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
 import { acceptDraftEdit, draftReply, DRAFT_SYSTEM_PROMPT, findGaps, rejectDraftEdit, saveReplyDraft, suggestDraftEdit, type DraftModel } from './draft.js'
 import { editVoice, emptyVoiceProfile } from './voice.js'
 

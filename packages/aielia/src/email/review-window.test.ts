@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
-import { DEFAULT_REVIEW_WINDOW, loadReviewWindow, reviewWindowLabel, saveReviewWindow, syncForWindow, windowSince } from './review-window.js'
-import { syncAccount } from './sync.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
+import { DEFAULT_REVIEW_WINDOW, loadReviewWindow, reviewWindowLabel, saveReviewWindow, syncForWindow, windowSince } from '../mail-contract.js'
+import { syncAccount } from '../mail-contract.js'
 import type { SettingsStore } from '../writer/write-permissions.js'
-import type { Page, PageOptions } from './provider.js'
-import type { Message } from './model.js'
+import type { Page, PageOptions } from '../mail-contract.js'
+import type { Message } from '../mail-contract.js'
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 const ALL = { offset: 0, limit: 100_000 }

@@ -121,7 +121,7 @@ That's what let both classes ship here without this package ever depending on
 edges instead, each unreachable from the other's build so neither leaks into
 a bundle that doesn't need it:
 
-- `node:fs/promises` backend: `packages/aielia/src/node-fs-backend.ts`, imported only by that package's `cli.ts` (never re-exported from its `index.ts`, so chat-ui's browser bundle never sees a Node builtin).
+- `node:fs/promises` backend: `@buildaharness/app-node`'s `nodeFsBackend`, imported only by Node callers such as Aielia's `cli.ts` (never re-exported from its `index.ts`, so chat-ui's browser bundle never sees a Node builtin).
 - `@tauri-apps/plugin-fs` backend: `packages/chat-ui/src/tauri-fs-backend.ts`, dynamically imported only when `isTauri()` (so a plain browser build never loads it).
 
 ```ts
