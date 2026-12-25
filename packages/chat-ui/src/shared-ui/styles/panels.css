@@ -1,0 +1,53 @@
+/* What a panel is made of: rows, menus, dialogs, badges, the spend popover and the model picker. */
+@layer shared, app;
+@layer shared {
+/* The one look of a drop-down: header menus, the app switcher, the site menu and the row menus. Each keeps its own place and width. */
+.write__menu, .app-switcher__menu, .site-nav__menu, .outline__menu > div { position: absolute; padding: var(--sp-2); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-control); box-shadow: 0 8px 24px var(--shadow); }
+/* RowMenu: a row's "⋯" menu. */
+.outline__menu { position: relative; }
+.outline__menu summary { list-style: none; cursor: pointer; padding: 0 var(--sp-3); }
+.outline__menu > div { right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; }
+.outline__menu button { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: var(--sp-3) var(--sp-3); cursor: pointer; }
+.write__menu { z-index: 20; top: calc(100% + 4px); left: 0; margin: 0; list-style: none; min-width: 100%; max-width: min(420px, 90vw); }
+.write__menu li { margin: 0; }
+.write .write__menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: var(--r-item); min-height: 36px; }
+.write .write__menu button:hover, .write .write__menu button.is-on { background: var(--tint-2); }
+.write__model input { width: 100%; min-width: 0; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-3); }
+.write__model { display: inline-block; min-width: 0; flex: 1 1 140px; }
+.write__spend { position: relative; flex: none; white-space: nowrap; }
+.write__spend > summary { list-style: none; cursor: pointer; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--muted); border: 1px solid var(--border); border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-4); }
+.write__spend > summary::-webkit-details-marker { display: none; }
+.write__spendpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; min-width: 240px; max-width: 90vw; padding: var(--sp-4) var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-control); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
+.write .write__menu--right { width: min(300px, 90vw); }
+.write__panehead { font-size: var(--fs-md); margin: 0 0 var(--sp-2); }
+.write__reason, .write__muted { color: var(--muted); margin: var(--sp-2) 0 0; font-size: var(--fs-sm); }
+.write__reason { overflow-wrap: anywhere; }
+.write__warn { color: var(--amber); margin: var(--sp-2) 0 0; }
+.write__badge { display: inline-block; margin-left: var(--sp-3); padding: 1px var(--sp-3); border-radius: var(--r-pill); font-size: var(--fs-xs); background: var(--tint-2); border: 1px solid var(--border); }
+/* Rows: one line of content on the left, small icon actions on the right. */
+.write__rows { list-style: none; margin: var(--sp-3) 0 var(--sp-4); padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
+.write__rows > li { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+.write__rowmain { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.write__rowacts { flex: none; display: inline-flex; gap: var(--sp-1); align-items: center; }
+.write__editable { cursor: text; border-radius: var(--r-item); padding: 0 var(--sp-1); margin: 0 -2px; }
+.write__editable:hover { background: var(--tint-1); box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent); }
+.write__editable.is-empty { color: var(--muted); font-style: italic; }
+.write__editing { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; }
+/* Model picker with a dropdown on its right. */
+.write__model { position: relative; display: inline-flex; flex: 1 1 140px; min-width: 0; align-items: stretch; }
+.write__model input { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-3); }
+.write .write__chev { min-height: 0; padding: 0 var(--sp-3); border-top-left-radius: 0; border-bottom-left-radius: 0; background: transparent; border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); border-left: none; color: var(--muted); }
+.write__menu--right { left: auto; right: 0; min-width: 100%; width: max-content; max-width: min(320px, 90vw); }
+.write__menu--right button { white-space: nowrap; }
+/* Questions put to the writer from inside the page (dialogs.tsx) */
+.write.write__dialog-backdrop { position: fixed; inset: 0; min-height: 0; background: rgba(0, 0, 0, 0.35); flex-direction: row; align-items: center; justify-content: center; z-index: 50; padding: var(--sp-5); }
+.write__dialog { background: var(--bg); color: inherit; border: 1px solid var(--border); border-radius: var(--r-card); padding: var(--sp-5); width: min(440px, 100%); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); }
+.write__dialog p { margin: 0 0 var(--sp-4); }
+.write__dialog .write__dialog-title { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); }
+.write__dialog .write__rowacts { gap: var(--sp-3); }
+.write__dialog input { width: 100%; margin-bottom: var(--sp-4); }
+/* Issues: one row per group (name, count, chevron); its list opens under it. */
+.write__rows:empty { display: none; }
+.write__rows strong { font-weight: 500; }
+.write__panehead { font-size: var(--fs-md); font-weight: 650; letter-spacing: -0.005em; }
+}

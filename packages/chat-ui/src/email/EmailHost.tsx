@@ -29,7 +29,7 @@ import { SampleMailboxView } from './SampleMailboxView'
 import { SettingsSheet } from './SettingsSheet'
 import { forgetKept, privacyChanged, useKept } from './kept'
 import { MailIcon } from './mail-ui'
-import '../write/write.css'
+import '../shared-ui/styles/index.css'
 import { forgetScreen } from '../shared-ui/forget-screen'
 
 /** What the local-mail route needs from the desktop app. A test passes its own; the app builds it from Tauri's `invoke` when the user opens the setup. */

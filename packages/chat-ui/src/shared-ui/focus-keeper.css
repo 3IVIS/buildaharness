@@ -1,2 +1,5 @@
-/* A part of the page holding the keyboard's place for a control that is gone: no ring around the whole of it. */
-[data-focus-kept]:focus, [data-focus-kept]:focus-visible { outline: none; }
+@layer shared, app;
+@layer shared {
+  /* A part of the page holding the keyboard's place for a control that is gone: no ring around the whole of it. */
+  [data-focus-kept]:focus, [data-focus-kept]:focus-visible { outline: none; }
+}

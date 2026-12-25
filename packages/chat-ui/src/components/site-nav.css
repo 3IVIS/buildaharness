@@ -1,7 +1,13 @@
-.site-nav { display: flex; align-items: center; margin-left: var(--sp-4); font-weight: 400; }
-.site-nav__full { position: relative; }
-.site-nav .site-nav__toggle { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--r-item); background: transparent; color: var(--text); cursor: pointer; }
-.site-nav .site-nav__toggle:hover { border-color: var(--muted); }
-.site-nav .site-nav__menu { top: calc(100% + 8px); right: 0; z-index: 60; min-width: 200px; display: flex; flex-direction: column; padding: var(--sp-3) 0; font-family: ui-monospace, 'IBM Plex Mono', monospace; font-size: var(--fs-xs); }
-.site-nav__menu a { padding: var(--sp-4) var(--sp-5); white-space: nowrap; color: var(--muted); text-decoration: none; }
-.site-nav__menu a:hover { color: var(--text); }
+@layer shared, app;
+@layer shared {
+  .site-nav { display: flex; align-items: center; margin-left: var(--sp-4); font-weight: 400; }
+  .site-nav__full { position: relative; }
+  .site-nav .site-nav__menu { top: calc(100% + 8px); right: 0; z-index: 60; min-width: 200px; display: flex; flex-direction: column; padding: var(--sp-3) 0; font-family: ui-monospace, 'IBM Plex Mono', monospace; font-size: var(--fs-xs); }
+  .site-nav__menu a { padding: var(--sp-4) var(--sp-5); white-space: nowrap; color: var(--muted); text-decoration: none; }
+  .site-nav__menu a:hover { color: var(--text); }
+}
+/* In the screens' layer: a screen's header styles its buttons, and the menu button keeps this look by being the more exact selector. */
+@layer app {
+  .site-nav .site-nav__toggle { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--r-item); background: transparent; color: var(--text); cursor: pointer; }
+  .site-nav .site-nav__toggle:hover { border-color: var(--muted); }
+}

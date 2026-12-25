@@ -10,7 +10,7 @@ import { RailNav, type RailTab } from './RailNav'
 import { applyStoredTheme } from './theme'
 import { Splitter } from './Splitter'
 import { currentLayout, useLayout } from './useLayout'
-import '../write/write.css'
+import './styles/index.css'
 
 /** The room always left to the main pane while a neighbour is dragged wider. */
 const MAIN_MIN = 320
@@ -105,7 +105,7 @@ function readSize(store: KeyValuePort | undefined, key: string): number | undefi
 
 /**
  * The frame of an Aielia screen: header, rail, side panel, main pane and chat column, with draggable column edges. It uses Write's layout
- * classes, so the narrow layouts are those of write.css: on a phone the rail is a bottom bar, one pane shows at a time and the chat is a sheet.
+ * classes, so the narrow layouts are those of styles/frame.css: on a phone the rail is a bottom bar, one pane shows at a time and the chat is a sheet.
  */
 export function AppShell(p: AppShellProps): React.JSX.Element {
   // A screen opened on its own has no Settings of Chat's to read the theme from.
@@ -165,7 +165,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   const chatTab = hasChat ? [{ id: 'chat', label: p.chatLabel ?? 'Chat', icon: p.chatIcon ?? '' }] : []
   const at = barTabs.findIndex((t) => t.id === p.chatBefore)
   const rail: RailTab[] = [{ id: 'text', ...p.mainTab }, ...barTabs.slice(0, at < 0 ? barTabs.length : at), ...chatTab, ...(at < 0 ? [] : barTabs.slice(at)), ...(more.length ? [MORE_TAB] : [])]
-  // The rail calls the main pane 'text', as write.css does.
+  // The rail calls the main pane 'text', as styles/frame.css does.
   const tabOf = (id: string): string => (id === 'text' ? 'main' : id)
   const on = (id: string): boolean => sideTabOn({ tab: current, open: panelOpen }, id, FIXED_TABS)
   const isOn = (id: string): boolean => on(tabOf(id)) || (id === MORE_TAB.id && more.some((t) => on(t.id)))

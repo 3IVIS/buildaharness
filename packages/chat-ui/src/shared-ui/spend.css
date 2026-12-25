@@ -1,4 +1,7 @@
-/* The spending details are placed by script (SpendBadge), so that they stay inside the window wherever the badge sits. */
-.write__spend .write__spendpop { position: fixed; box-sizing: border-box; overflow-y: auto; white-space: normal; z-index: 60; }
-.write__spend .write__spendpop .write__rows { margin-bottom: 0; }
-.write__spend .write__spendpop .write__rows > li:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+@layer shared, app;
+@layer shared {
+  /* The spending details are placed by script (SpendBadge), so that they stay inside the window wherever the badge sits. */
+  .write__spend .write__spendpop { position: fixed; box-sizing: border-box; overflow-y: auto; white-space: normal; z-index: 60; }
+  .write__spend .write__spendpop .write__rows { margin-bottom: 0; }
+  .write__spend .write__spendpop .write__rows > li:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+}

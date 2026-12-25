@@ -1,0 +1,28 @@
+/* Buttons, links, icon buttons and the plain look of fields. */
+@layer shared, app;
+@layer shared {
+.write .write__link { background: none; border: none; padding: var(--sp-1) 0; min-height: 0; margin: 0; text-align: left; text-decoration: underline; text-decoration-color: var(--border); }
+.write .write__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: var(--sp-2); margin: 0; background: transparent; border-color: transparent; color: var(--muted); }
+.write .write__iconbtn:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
+@media (max-width: 959px) {
+  /* A narrow window: a finger's size. After the rule above, which would otherwise undo it. */
+  .write .write__iconbtn { min-width: 44px; min-height: 44px; }
+}
+/* Primary actions: one per section. */
+.write .write__primary, .write .plan-primary, .write .reply__primary { background: var(--accent-solid); border: 1px solid var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+.write .write__primary:disabled, .write .reply__primary:disabled { opacity: 0.5; }
+.write .write__send { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); }
+.write .write__send:hover:not(:disabled) { background: var(--accent-solid); color: var(--on-accent); }
+.write .write__primary.write__primary--danger { background: var(--danger-solid); border-color: var(--danger-solid); color: var(--on-accent); }
+.write .write__dangerbtn { justify-self: start; }
+.write :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* One corner radius for controls. */
+.write:where(:not(.write--shell)) button, :where(.write--shell) button, .write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea { border-radius: 8px; }
+.write .write__primary { box-shadow: 0 1px 2px var(--shadow); }
+/* Panels: checkboxes take the accent, forms breathe a little more, and the rare destructive action is an outline until it is pointed at. */
+.write input[type='checkbox'], .write input[type='radio'] { accent-color: var(--accent-solid); }
+.write .write__dangerbtn { background: transparent; color: var(--red); border-color: var(--red); font-weight: 500; }
+.write .write__dangerbtn:hover:not(:disabled) { background: var(--danger-solid); border-color: var(--danger-solid); color: var(--on-accent); }
+:where(.write--shell) select, :where(.write--shell) input:where(:not([type='checkbox']):not([type='radio']):not([type='file'])) { font-size: var(--fs-sm); min-height: var(--control-h); box-sizing: border-box; }
+.write .write__primary { white-space: nowrap; }
+}

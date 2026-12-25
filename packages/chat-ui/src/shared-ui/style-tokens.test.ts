@@ -11,7 +11,7 @@ const ALLOWED: { file: string; value?: RegExp; why: string }[] = [
   { file: 'email/', why: 'the Email screen’s own stylesheets: paper-white mail body and fallbacks' },
   { file: 'planner/plan.css', why: 'the Plan screen’s own stylesheet: print and graph colours' },
   { file: 'write/write.css', value: /#3b82c4|#8b5cf6|#d89a1c/, why: 'Write’s comment, suggestion and review underlines, which have no token' },
-  { file: 'write/write.css', value: /var\(--surface, #fff\)/, why: 'fallbacks in Write’s own chat rules' },
+  { file: 'shared-ui/styles/chat.css', value: /var\(--surface, #fff\)/, why: 'fallbacks in the working state of the composer' },
 ]
 
 function cssFiles(dir: string): string[] {

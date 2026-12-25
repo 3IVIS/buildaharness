@@ -27,7 +27,7 @@ import { BACK_VIEW, useBackCloses } from './shared-ui/back-layers'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import { keepFocus } from './planner/keep-focus'
 import { Hint } from './shared-ui/Hint'
-import './write/write.css'
+import './shared-ui/styles/index.css'
 import {
   PersonalAssistant,
   nodeDisplayName,

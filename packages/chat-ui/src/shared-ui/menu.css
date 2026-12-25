@@ -1,7 +1,0 @@
-/* The one look of a drop-down: header menus, the app switcher, the site menu and the row menus. Each keeps its own place and width. */
-.write__menu, .app-switcher__menu, .site-nav__menu, .outline__menu > div { position: absolute; padding: var(--sp-2); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-control); box-shadow: 0 8px 24px var(--shadow); }
-/* RowMenu: a row's "⋯" menu. */
-.outline__menu { position: relative; }
-.outline__menu summary { list-style: none; cursor: pointer; padding: 0 var(--sp-3); }
-.outline__menu > div { right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; }
-.outline__menu button { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: var(--sp-3) var(--sp-3); cursor: pointer; }
