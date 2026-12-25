@@ -26,7 +26,8 @@ import { SourcesPanel } from './SourcesPanel'
 import { OutlinePanel } from './OutlinePanel'
 import { SettingsPane } from './SettingsPane'
 import { Splitter } from './Splitter'
-import type { WriteConnection } from './write-config'
+import { clearConnection, type WriteConnection } from './write-config'
+import { markSettingsShared } from '../shared-settings'
 import { TextNotes, looksLikeLink, type NoteKind } from './TextNotes'
 import { DialogProvider, useDialogs } from './dialogs'
 import { useEscapeCloses } from '../shared-ui/useEscapeCloses'
@@ -666,12 +667,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   // ---- delete all data
   async function deleteAllData(): Promise<void> {
-    if (!(await dialogs.confirm('Delete everything stored in this page? Every article with its versions, comments and sources, the chat, your settings and the spending record are removed. This cannot be undone. Export an article first if you want to keep it.', { yes: 'Delete everything' }))) return
+    if (!(await dialogs.confirm('Delete everything stored in this page? Every article with its versions, comments and sources, the chat, your settings, the keys and tokens saved for Write and the spending record are removed. This cannot be undone. Export an article first if you want to keep it.', { yes: 'Delete everything' }))) return
     await run('Deleting', async () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
       await queue.current.catch(() => undefined)
       savedRef.current = undefined
       await services.deleteAllData()
+      // A page with its own connection forgets it too, and does not copy the chat's again.
+      if (connection) { clearConnection(); markSettingsShared() }
       dropDrafts('write:')
       dropDraft('composer:write')
       for (const key of LOCAL_KEYS) { try { localStorage.removeItem(key) } catch { /* nothing was stored */ } }

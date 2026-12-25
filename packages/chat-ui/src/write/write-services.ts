@@ -181,6 +181,8 @@ export async function assembleWriteServices(parts: {
     async deleteAllData() {
       // The conversation Write held with the assistant goes too (a leftover transcript is scratch state, so a failure there is not fatal).
       try { await built.clearSession(SESSION_ID) } catch { /* nothing to remove */ }
+      // Where Write keeps the GitHub token itself (the desktop app: in the OS keychain), it goes before the settings do.
+      if (parts.keepGithubToken) await conn.setGithubToken?.(undefined)
       if (store.clearAll) await store.clearAll()
       else for (const a of await store.list()) await store.remove(a.id)
       conn.reset()

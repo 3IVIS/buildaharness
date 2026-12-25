@@ -85,7 +85,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       {onDeleteAll && (
         <div className="write__danger">
           <button type="button" className="write__dangerbtn" onClick={onDeleteAll} disabled={busy}>Delete all my data</button>
-          <p className="write__muted">Removes every article with its versions, comments and sources, the chat, your settings and the spending record from this {hostName}. Your key stays.</p>
+          <p className="write__muted">Removes every article with its versions, comments and sources, the chat, your settings, {connection ? 'the keys and tokens saved for Write' : 'the GitHub token'} and the spending record from this {hostName}.{connection ? '' : ' The app’s own AI key stays.'}</p>
         </div>
       )}
     </div>

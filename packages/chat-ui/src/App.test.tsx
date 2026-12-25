@@ -865,6 +865,21 @@ describe('App', () => {
     })
   })
 
+  describe('Delete everything', () => {
+    it('removes the key and token every screen keeps, not only the chat\'s', async () => {
+      const user = userEvent.setup()
+      const others = ['aielia-write.connection', 'aielia-plan.connection', 'aielia-routines.connection', 'aielia-email.connection', 'aielia.tool-servers']
+      for (const key of others) localStorage.setItem(key, JSON.stringify({ provider: 'openrouter', apiKey: 'sk-copy' }))
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      render(<App />)
+      await user.click(await screen.findByRole('button', { name: 'Settings' }))
+      await user.click(await screen.findByRole('button', { name: 'Delete all my data' }))
+      await user.click(await screen.findByRole('button', { name: 'Delete everything' }))
+      await waitFor(() => expect(others.filter((key) => localStorage.getItem(key) !== null)).toEqual([]))
+      expect(localStorage.getItem('buildaharness.personal-assistant.config')).toBeNull()
+    })
+  })
+
   describe('/search UI (T6)', () => {
     /** Search is at the top of the Chats list. */
     const openSearch = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {

@@ -924,6 +924,22 @@ describe('chat: model, check and adjust', () => {
     expect(screen.getByText('Create an article, or import one, to begin.')).toBeInTheDocument()
   })
 
+  it('Delete all my data forgets the key this page keeps for Write, and leaves the chat page\'s', async () => {
+    localStorage.setItem('aielia-write.connection', JSON.stringify({ provider: 'openrouter', apiKey: 'sk-write', githubToken: 'ghp_x' }))
+    localStorage.setItem('buildaharness.personal-assistant.config', JSON.stringify({ apiKey: 'sk-chat' }))
+    const onDeleted = vi.fn()
+    render(<WriteApp services={await services({}, MD)} onDeleted={onDeleted} connection={{ value: { provider: 'openrouter', apiKey: 'sk-write' }, onSave: () => undefined, onForget: () => undefined }} />)
+    await waitForText()
+    await userEvent.click(rail('Settings'))
+    await userEvent.click(await within(panel('Settings')).findByRole('button', { name: 'Delete all my data' }))
+    await answerDialog()
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled())
+    expect(localStorage.getItem('aielia-write.connection')).toBeNull()
+    expect(localStorage.getItem('aielia.settings-shared')).not.toBeNull()
+    expect(localStorage.getItem('buildaharness.personal-assistant.config')).toContain('sk-chat')
+    localStorage.clear()
+  })
+
   it('the lines between the panes can be moved (arrow keys here, the mouse in a browser), are remembered, and double-click puts them back', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1400)
     try {

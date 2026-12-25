@@ -13,7 +13,7 @@ import { EditableText } from './shared-ui/EditableText'
 import { Icon, ICON_PATHS } from './shared-ui/icons'
 import { ChatList } from './components/ChatList'
 import { ToolServers } from './components/ToolServers'
-import { loadToolServers, saveToolServers, TOOL_SERVERS_KEY } from './tool-servers'
+import { loadToolServers, saveToolServers } from './tool-servers'
 import { ProjectEditor, ProjectPicker } from './components/Projects'
 import { createProjectStore, fileChat, projectContext, projectOf, removeProject, saveProject, NO_PROJECTS, type Project, type Projects, type ProjectStore } from './projects'
 import { AttachmentChips } from './components/Attachments'
@@ -155,10 +155,8 @@ import { AskQuestionCard } from './components/AskQuestionCard'
 import { PlanVizPanel } from './components/PlanVizPanel'
 import { PlanApprovalCard } from './components/PlanApprovalCard'
 import { EscalationBanner } from './components/EscalationBanner'
-import { deleteChatData } from './delete-chat-data'
+import { deleteChatData, deleteStoredKeys } from './delete-chat-data'
 import { useServerModels } from './server-models'
-import { CHAT_KEY } from './shared-settings'
-import { keyStorage } from './shared-ui/key-lock'
 import { SettingsScreen } from './components/SettingsScreen'
 import { SetupWizard } from './components/SetupWizard'
 import { KeyNotice } from './components/KeyNotice'
@@ -809,7 +807,7 @@ function ChatApp(): React.JSX.Element {
 
   /** Browser only: wipes everything the chat keeps in this browser, then reloads into a fresh start. */
   const handleDeleteAllData = async (): Promise<void> => {
-    if (!(await dialogs.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.', { yes: 'Delete everything', danger: true }))) return
+    if (!(await dialogs.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings, and every saved key and token, including those of Write, Email, Plan, Routines and your tool servers, and the passphrase over them. Your articles, plans and routines are kept. This cannot be undone.', { yes: 'Delete everything', danger: true }))) return
     await deleteAllDataFlow({
       ...session,
       confirm: () => true,
@@ -819,7 +817,9 @@ function ChatApp(): React.JSX.Element {
         for (const id of new Set([...((await assistant?.listConversations?.()) ?? []).map((c) => c.id), sessionIdRef.current])) await assistant?.endWaitingRequests?.(id).catch(() => undefined)
         dropDrafts('chat:')
         dropDraft(COMPOSER_KEY)
-        await deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY, TOOL_SERVERS_KEY] })
+        await deleteChatData({ localKeys: [SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] })
+        // Every saved key and token, the other screens' copies too.
+        deleteStoredKeys()
       },
       reload: () => window.location.reload(),
     })
