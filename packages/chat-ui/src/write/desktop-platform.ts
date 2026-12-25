@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
-import { createLlmClient, folderFromListing, type ArticleStore, type AssistantConfig, type FolderReader } from '@buildaharness/aielia'
+import { folderFromListing, type ArticleStore, type AssistantConfig, type FolderReader } from '@buildaharness/aielia'
 import { isStoredSecret, storedSecret } from '../stored-secret'
 import type { Invoke } from '../email/desktop-platform'
+import { desktopLlm } from '../desktop-llm'
 import { createWebTools, pageReader } from '../web-context'
 import { indexedDbArticleStore, type WritePlatform } from './write-services'
 import { saveWithDialog } from '../save-file'
@@ -15,14 +16,14 @@ import { saveWithDialog } from '../save-file'
  * The Tauri modules are imported when this runs, so a plain browser build never loads them.
  */
 export async function desktopWritePlatform(config: AssistantConfig): Promise<WritePlatform> {
-  const [{ TauriClaudeCliLLMClient }, { createTauriWorkspaceFsBackend }, { createTauriFetch }] = await Promise.all([import('../tauri-claude-cli-llm-client'), import('../tauri-workspace-fs-backend'), import('../tauri-http')])
+  const { createTauriWorkspaceFsBackend } = await import('../tauri-workspace-fs-backend')
   // The same web plumbing as the chat: the Tauri fetch (a request made from Rust), the DNS guard and Brave search.
   const web = await createWebTools(config, true)
   const tauriFetch = web.fetchImpl as typeof fetch
   return {
     store: keychainGithubToken(indexedDbArticleStore(), invoke as Invoke),
     // No file or shell tools for Write's own model calls, whatever the chat has switched on.
-    llm: createLlmClient(config, { fetchImpl: createTauriFetch({ modelEndpoint: true }), claudeCli: () => new TauriClaudeCliLLMClient() }),
+    llm: await desktopLlm(config),
     // Pages and search follow the app's web setting, as the chat and Plan do.
     fetchWeb: config.enableWeb ? pageReader(web) : undefined,
     searchWeb: config.enableWeb && config.braveApiKey ? web.search : undefined,

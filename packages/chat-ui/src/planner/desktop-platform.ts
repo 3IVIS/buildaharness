@@ -1,4 +1,5 @@
-import { createLlmClient, type AssistantConfig } from '@buildaharness/aielia'
+import type { AssistantConfig } from '@buildaharness/aielia'
+import { desktopLlm } from '../desktop-llm'
 import { createWebTools, pageReader } from '../web-context'
 import { planMemory, type PlanPlatform } from './plan-services'
 
@@ -8,11 +9,10 @@ import { planMemory, type PlanPlatform } from './plan-services'
  * The Tauri modules are imported when this runs, so a plain browser build never loads them.
  */
 export async function desktopPlanPlatform(config: AssistantConfig): Promise<PlanPlatform> {
-  const [{ TauriClaudeCliLLMClient }, { createTauriFetch }] = await Promise.all([import('../tauri-claude-cli-llm-client'), import('../tauri-http')])
   const web = config.enableWeb ? await createWebTools(config, true) : undefined
   return {
     memory: planMemory(),
-    llm: createLlmClient(config, { fetchImpl: createTauriFetch({ modelEndpoint: true }), claudeCli: () => new TauriClaudeCliLLMClient() }),
+    llm: await desktopLlm(config),
     webTools: web,
     readPage: web && pageReader(web),
     hostName: 'app',
