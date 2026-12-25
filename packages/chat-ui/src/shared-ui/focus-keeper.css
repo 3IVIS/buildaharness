@@ -1,5 +1,5 @@
 @layer shared, app;
 @layer shared {
   /* A part of the page holding the keyboard's place for a control that is gone: no ring around the whole of it. */
-  html [data-focus-kept]:where(:focus), html [data-focus-kept]:where(:focus-visible) { outline: none; }
+  html [data-focus-kept][data-focus-kept]:where(:focus), html [data-focus-kept][data-focus-kept]:where(:focus-visible) { outline: none; }
 }

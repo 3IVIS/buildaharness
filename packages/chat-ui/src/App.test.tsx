@@ -522,6 +522,28 @@ describe('App', () => {
     expect(document.querySelector('.bubble--user')!.textContent).not.toContain('the budget is 40')
   })
 
+  it('does not send on Enter while an attached file is still being read', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = await screen.findByPlaceholderText('Message Aielia…')
+    await user.type(box, 'see this')
+    const slow = new File(['x'], 'slow.txt', { type: 'text/plain' })
+    let done = (): void => {}
+    const read = new Promise<void>((resolve) => { done = resolve })
+    for (const name of ['text', 'arrayBuffer'] as const) {
+      const real = slow[name]?.bind(slow)
+      Object.defineProperty(slow, name, { value: async () => { await read; return real ? real() : name === 'text' ? 'x' : new TextEncoder().encode('x').buffer } })
+    }
+    await user.upload(screen.getByLabelText('Files to attach'), slow)
+    await screen.findByText('Reading the file…')
+    await user.type(box, '{Enter}')
+    expect(box).toHaveValue('see this')
+    const assistant = await vi.mocked(PersonalAssistant.create).mock.results.at(-1)!.value
+    expect(assistant.turn).not.toHaveBeenCalled()
+    done()
+    await screen.findByRole('button', { name: 'Remove slow.txt' })
+  })
+
   it('removing an attachment leaves the keyboard on the next one, then in the message box', async () => {
     const user = userEvent.setup()
     render(<App />)

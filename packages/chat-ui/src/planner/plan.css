@@ -156,6 +156,8 @@
   .timeline__body { display: flex; align-items: flex-start; }
   .timeline__names { list-style: none; margin: 0; padding: var(--sp-6) 0 0; width: min(18rem, max(40%, min(14rem, 55%))); flex: none; }
   .timeline__name { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-width: 0; padding-left: calc(var(--depth, 0) * 16px); }
+  /* In the names column a long name takes a second line before it is cut. */
+  .timeline__names .timeline__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-box-pack: center; -webkit-line-clamp: 2; white-space: normal; line-height: 1.15; font-size: var(--fs-sm); }
   .timeline__name--selected { background: color-mix(in srgb, var(--accent-solid) 15%, transparent); }
   .timeline__title { flex: 1; min-width: 0; min-height: 0; padding: 0 var(--sp-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
   .timeline__scroll { flex: 1; min-width: 0; overflow-x: auto; }
@@ -194,6 +196,8 @@
   .graph__bar > [role='group'] { display: flex; gap: var(--sp-2); }
   .graph__said { min-height: 1.2em; margin: var(--sp-2) 0; font-size: var(--fs-sm); }
   .graph__scroll { flex: 1 1 0; min-height: 14rem; overflow: auto; cursor: grab; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: var(--r-item); }
+  /* A graph narrower than its pane sits in the middle of it. */
+  .graph__scroll > div { margin-inline: auto; }
   .graph__canvas { position: relative; transform-origin: 0 0; }
   .graph__canvas svg { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: visible; }
   .graph__arrow { cursor: pointer; color: color-mix(in srgb, currentColor 55%, transparent); }
