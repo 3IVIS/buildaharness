@@ -24,8 +24,8 @@
     "build:write:e2e": "VITE_E2E=1 vite build --config vite.write.config.ts --outDir dist-write-e2e"
   },
   "dependencies": {
-    "@buildaharness/aielia": "^0.3.15",
-    "@buildaharness/runtime": "^0.5.0",
+    "@buildaharness/aielia": "^0.3.16",
+    "@buildaharness/runtime": "^0.5.1",
     "@dagrejs/dagre": "^3.0.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-fs": "^2.0.0",

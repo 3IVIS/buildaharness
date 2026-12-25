@@ -207,6 +207,8 @@ a structural check enforces that it is non-empty exactly when `has_critical_fail
 
 ## Release notes
 
+**0.4.1**: adds `STALLED_RUN_REASON`, so a host can tell that a turn ended with the could-not-complete reply.
+
 **0.4.0** (breaking; a 0.x minor, so `^0.3.x` ranges do not pick it up).
 
 - Removed: the twelve word-list checks and their switch (`HARNESS_LEXICAL_MODE`). Exports gone: `setHarnessLexicalMode`,

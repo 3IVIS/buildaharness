@@ -48,6 +48,8 @@ Above `runtime`, beside `nodes`. It may import `flow-spec`, `harness` and `runti
 
 ## Release notes
 
+**0.3.1** (depends on `@buildaharness/runtime` ^0.5.1): adds `nodeProcessAlive` and `createTextFile` on the file backend; the terminal text functions now come from the runtime and are re-exported.
+
 **0.3.0**: no source change; depends on `@buildaharness/runtime` ^0.5.0 (see its release notes for the breaking changes), so move both together.
 
 ## Development
