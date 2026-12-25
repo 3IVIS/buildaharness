@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { FsBackend } from '@buildaharness/runtime'
+import { checkDirectoryWritable, type FsBackend } from '@buildaharness/runtime'
 import type { DoctorCheck } from '@buildaharness/aielia'
 
 /**
@@ -64,15 +64,6 @@ export function checkWorkspaceConfigured(workspaceRoot: string | undefined): Doc
  * true on Unix (dotfiles aren't exposed by `$APPLOCALDATA/**` globs without it), so a dotfile
  * probe would always report a false "forbidden path" failure regardless of real writability.
  */
-export async function checkDataDirWritable(backend: FsBackend, dataDir: string): Promise<DoctorCheck> {
-  const label = `data dir writable (${dataDir})`
-  const probePath = `${dataDir}/doctor-check.tmp`
-  try {
-    await backend.mkdir(dataDir)
-    await backend.writeTextFile(probePath, 'ok')
-    await backend.removeFile(probePath)
-    return { label, ok: true }
-  } catch (err) {
-    return { label, ok: false, detail: err instanceof Error ? err.message : String(err) }
-  }
+export function checkDataDirWritable(backend: FsBackend, dataDir: string): Promise<DoctorCheck> {
+  return checkDirectoryWritable(`data dir writable (${dataDir})`, backend, dataDir, (dir, name) => `${dir}/${name}`, 'doctor-check.tmp')
 }
