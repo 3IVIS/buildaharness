@@ -52,6 +52,18 @@ describe('AppShell', () => {
   })
 })
 
+describe('the spending cap', () => {
+  it('says that an amount was not understood, and keeps the cap there was', () => {
+    const onCap = vi.fn()
+    render(<DialogProvider><ConnectionSpendSettings app="plan" capUsd={5} onCap={onCap} /></DialogProvider>)
+    const field = screen.getByLabelText('Spending cap')
+    fireEvent.change(field, { target: { value: 'ten dollars' } })
+    fireEvent.blur(field)
+    expect(screen.getByRole('alert').textContent).toContain('the cap was not changed')
+    expect(onCap).not.toHaveBeenCalled()
+  })
+})
+
 describe('BatchPreview', () => {
   const ready = (rows: number, needsConfirmation: boolean) => ({
     status: 'ready' as const,
