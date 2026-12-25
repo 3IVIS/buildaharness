@@ -91,3 +91,13 @@ describe('mail_send over the in-memory mailbox', () => {
     expect(checkOutgoingText('s', 'fine')).toBeUndefined()
   })
 })
+
+describe('two changes to one message at once', () => {
+  it('an archive made while the mark-read is still running is not dropped', async () => {
+    const box = createMemoryMailbox({ account, folders, messages: [msg('m1')] })
+    const c = ctx(box)
+    const [read, moved] = await Promise.all([applyChange(c, { type: 'read', read: true }, ['m1']), applyChange(c, { type: 'move', folderId: 'junk' }, ['m1'])])
+    expect([!!read, !!moved]).toEqual([true, true])
+    expect((await box.getMessage('m1'))).toMatchObject({ folderIds: ['junk'], flags: { read: true } })
+  })
+})
