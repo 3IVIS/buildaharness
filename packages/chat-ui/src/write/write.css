@@ -601,6 +601,9 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write__line--record.write__line--you { justify-self: end; border-left: 0; border-right: 2px solid var(--border); text-align: right; }
 
 .write__activity summary { cursor: pointer; }
+/* The row is a flex box (for its height), which drops the browser's own open and closed marker. */
+.write__form .write__allsrc > summary::before { content: '▸'; margin-right: var(--sp-3); color: var(--muted); }
+.write__form .write__allsrc[open] > summary::before { content: '▾'; }
 .write__activity pre { white-space: pre-wrap; font: inherit; font-size: var(--fs-sm); color: var(--muted); margin: var(--sp-3) 0; }
 
 /* Claims settle one by one under the bar of a check. */

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { lookupNote, claimsInRange, commentsInRange, effectiveSourceStatus, matchFolderFiles, sourcesForClaim, textUnitAt, type ArticleMeta } from '@buildaharness/aielia'
 import { ICON_PATHS, Icon, IconButton } from './icons'
 import { Splitter } from './Splitter'
-import { NOTE_STATUS_LABEL, commentsToText, commentChanges, claimWhy, passageExcerpt, type CommentChanges } from '@buildaharness/runtime'
+import { NOTE_STATUS_LABEL, commentsToText, commentChanges, claimWhy, passageExcerpt, SOURCE_KIND_LABEL, type CommentChanges } from '@buildaharness/runtime'
 
 const STATUS_LABEL = NOTE_STATUS_LABEL
 
@@ -237,7 +237,7 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
                           const proposed = link?.origin === 'proposed'
                           return (
                             <div key={s.id} className="write__dsrc">
-                              <span className="write__dsrcname">{s.kind === 'say_so' ? 'Your word' : s.address ?? s.kind}{s.lines ? ` · lines ${s.lines.from}–${s.lines.to}` : ''}</span>
+                              <span className="write__dsrcname">{s.kind === 'say_so' ? 'Your word' : s.address ?? SOURCE_KIND_LABEL[s.kind]}{s.lines ? ` · lines ${s.lines.from}–${s.lines.to}` : ''}</span>
                               <span className="write__badge">{proposed ? `suggested${link?.confidence !== undefined ? ` ${Math.round(link.confidence * 100)}%` : ''}` : s.freshness}</span>
                               <span className="write__rowacts">
                                 {proposed && <IconButton label="Use this source" icon="check" onClick={() => onConfirm(c.id, s.id)} />}
