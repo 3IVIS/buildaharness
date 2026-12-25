@@ -1,5 +1,5 @@
 //! Local mailbox cache on SQLite (phase R3). Same semantics as the TypeScript `EmailCache` interface
-//! (`packages/aielia/src/email/cache.ts`): upsert and delete, filtered windows over a newest-first view
+//! (`packages/runtime/src/mail/mail-cache.ts`): upsert and delete, filtered windows over a newest-first view
 //! (ties broken by ascending id) with the whole-view total, a per-account sync token, and `clear_account`.
 //! Records are stored as JSON next to the columns the queries need. No network, no tokens, no message-body logging.
 

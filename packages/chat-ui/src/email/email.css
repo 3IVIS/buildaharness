@@ -131,17 +131,6 @@
 .write .achat__chips button { width: 100%; text-align: left; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-card); background: var(--bg); color: var(--text); }
 .write .achat__chips button:hover:not(:disabled) { border-color: var(--accent); }
 
-/* Real-mail chat column (MailChatColumn): the same bubbles. */
-.email-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.email-chat__lines { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
-.email-chat__lines li { max-width: 88%; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-card); white-space: pre-wrap; background: var(--bg); border: 1px solid var(--border); }
-.email-chat__lines li[data-from='you'] { align-self: flex-end; background: var(--accent-a18); border-color: transparent; }
-.email-chat__progress, .email-chat__preview, .email-chat__undo { margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
-.email-chat__chips { list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-4) var(--sp-3); }
-.email-chat__chips li { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--tint-2); font-size: var(--fs-xs); }
-.email-chat__input { display: flex; align-items: center; gap: var(--sp-3); margin: 0 var(--sp-4) var(--sp-4); }
-.email-chat__input input { flex: 1; min-width: 0; }
-
 /* Inline reply and send approval. */
 .reply { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); border-top: 1px solid var(--border); background: var(--surface); }
 .reply--full { position: fixed; inset: 0; z-index: 20; background: var(--surface); overflow-y: auto; padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); }
@@ -163,12 +152,6 @@
 .email-reason { padding: var(--sp-3) var(--sp-5); background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); font-size: var(--fs-sm); }
 
 /* Phone polish. */
-.phone-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--surface); border-radius: var(--r-card) var(--r-card) 0 0; box-shadow: 0 -4px 24px var(--shadow); overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
-.phone-sheet--half { height: 50vh; }
-.phone-sheet--full { height: 100vh; border-radius: 0; }
-.phone-sheet__handle { height: 20px; touch-action: none; cursor: grab; }
-.phone-sheet__handle::after { content: ''; display: block; width: 40px; height: 4px; margin: var(--sp-3) auto; border-radius: 2px; background: var(--border); }
-.phone-fab { position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 14; border-radius: var(--r-pill); padding: var(--sp-4) var(--sp-5); }
 .phone-swipe { position: relative; overflow: hidden; }
 .phone-swipe__row { position: relative; touch-action: pan-y; background: var(--surface); }
 /* What the swipe will do, shown under the row as it slides: green to archive (from the left), amber for later (from the right). */

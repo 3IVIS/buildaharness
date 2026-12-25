@@ -7,17 +7,8 @@ import { clampSide, DEFAULT_LAYOUT_METRICS, layoutFor as layoutForWidth, layoutF
 export type { LayoutMode }
 export type PhonePanel = 'email' | 'todo' | 'aielia'
 
-export const TABLET_MIN = DEFAULT_LAYOUT_METRICS.tabletMin
-export const DESKTOP_MIN = DEFAULT_LAYOUT_METRICS.desktopMin
-/** The Aielia column: about 340 px, resizable between these limits. */
+/** The Aielia column: about 340 px wide to start with, and resizable (`clampChat`). */
 export const CHAT_DEFAULT = DEFAULT_LAYOUT_METRICS.sideDefault
-export const CHAT_MIN = DEFAULT_LAYOUT_METRICS.sideMin
-export const CHAT_MAX = DEFAULT_LAYOUT_METRICS.sideMax
-/** The folder rail is an icon strip when collapsed and a tree when open. */
-export const RAIL_COLLAPSED = DEFAULT_LAYOUT_METRICS.railCollapsed
-export const RAIL_OPEN = DEFAULT_LAYOUT_METRICS.railOpen
-/** Below this width the mail area puts the reader under the list instead of beside it. */
-export const READER_BESIDE_MIN = DEFAULT_LAYOUT_METRICS.readerBesideMin
 
 export const layoutFor = (width: number): LayoutMode => layoutForWidth(width)
 

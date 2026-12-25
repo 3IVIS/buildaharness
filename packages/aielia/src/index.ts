@@ -548,7 +548,6 @@ export {
   createRuleGate,
   eligibleMessageIds,
   type GateRecords,
-  type GateReason,
   type GateVerdict,
   type RuleGate,
 } from './mail-contract.js'

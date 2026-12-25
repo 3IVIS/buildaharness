@@ -4,7 +4,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { resolve } from 'node:path'
-import { PhoneSheet, SwipeRow, PhoneTodoFlow, FloatingAielia, ConfirmBar } from './PhoneParts'
+import { SwipeRow, PhoneTodoFlow, ConfirmBar } from './PhoneParts'
 import { settleSheet, swipeOutcome, applySwipe, undoSwipe, emptySwipeLog, startTodoFlow, stepTodoFlow } from '@buildaharness/runtime'
 import { registerEmailServiceWorker } from './register-sw'
 
@@ -82,16 +82,6 @@ describe('sheet', () => {
   it('settles by position and velocity', () => {
     expect(settleSheet(0.1)).toBe('closed'); expect(settleSheet(0.5)).toBe('half'); expect(settleSheet(0.9)).toBe('full')
     expect(settleSheet(0.5, 1)).toBe('full'); expect(settleSheet(0.5, -1)).toBe('closed')
-  })
-  it('a drag up on the handle changes the state; the fab opens it', () => {
-    const onState = vi.fn()
-    const { rerender } = render(<><FloatingAielia onOpen={() => onState('half')} /><PhoneSheet state="closed" onState={onState}>chat</PhoneSheet></>)
-    fireEvent.click(screen.getByLabelText('Ask Aielia'))
-    expect(onState).toHaveBeenCalledWith('half')
-    rerender(<PhoneSheet state="half" onState={onState}>chat</PhoneSheet>)
-    const h = screen.getByLabelText('Drag to resize the chat')
-    fireEvent.pointerDown(h, { clientY: 500 }); fireEvent.pointerUp(h, { clientY: 0 })
-    expect(onState).toHaveBeenLastCalledWith('full')
   })
 })
 
