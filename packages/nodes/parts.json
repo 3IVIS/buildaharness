@@ -33026,6 +33026,48 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.merge_text",
+      "description": "Merges a text two writers changed: from what one of them started with, what that one has now and what is stored now. Changes in different places are both kept; where both changed the same words, the first writer's win and the result says so, so the caller can keep the other version.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "mergeText"
+        ],
+        "types": [
+          "TextMerge"
+        ]
+      },
+      "operations": [],
+      "failure": {
+        "behaviour": "never",
+        "description": "It does not fail. A very long changed middle is replaced whole instead of being compared piece by piece.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It compares words and line breaks, not meaning. Keeping the other version is the caller's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text merge"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "reversible",
         "network": [],
         "storage": [

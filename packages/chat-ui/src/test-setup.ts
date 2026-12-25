@@ -28,10 +28,15 @@ if (typeof navigator !== 'undefined' && !('locks' in navigator)) {
   })
 }
 
-// Typed text is kept outside the screens (shared-ui/drafts.ts); one test's must not be another's.
+// Typed text is kept outside the screens (shared-ui/drafts.ts); one test's must not be another's. Loaded after a test, and only for
+// this package's: the root run shares this file, and loading the app's modules up front would load Dexie before a test can fake IndexedDB.
 if (typeof window !== 'undefined') {
-  const { afterEach } = await import('vitest')
-  const { dropDrafts } = await import('./shared-ui/drafts')
-  const { resetChatSessions } = await import('./shared-ui/useChatColumn')
-  afterEach(() => { resetChatSessions(); dropDrafts() })
+  const { afterEach, expect } = await import('vitest')
+  afterEach(async () => {
+    if (!expect.getState().testPath?.includes('packages/chat-ui/')) return
+    const { resetChatSessions } = await import('./shared-ui/useChatColumn')
+    const { dropDrafts } = await import('./shared-ui/drafts')
+    resetChatSessions()
+    dropDrafts()
+  })
 }

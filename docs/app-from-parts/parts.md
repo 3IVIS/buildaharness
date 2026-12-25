@@ -166,6 +166,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.mcp_client`](#partsmcp_client) | code / helper | A small client of an MCP server over Streamable HTTP: list its tools and call one. The server is not trusted: https (or http on this machine) only, no redirect followed, and replies bounded in size and time. |
 | [`parts.memory_command`](#partsmemory_command) | code / wiring | The `/memory` command over ports: routes the words, asks the memory for what the request needs (confirm or reject a pending guess, forget a fact or the digests, history and events, the archive and its restore, the on/off switch, undo, consolidation proposals listed but not applied) and returns the text to show. The usage lines, the note that the audit log still holds a forgotten fact, and the proposal listing are worded here. |
 | [`parts.memory_panel_actions`](#partsmemory_panel_actions) | code / helper | The sequencing behind a memory panel and a diagnostics section: the reads that load together (status, summary, history, archive, proposals, digests, writers), what each panel action calls and the line it says (confirm, reject, forget, undo, restore, export, consolidate, switch saving or mode), and the diagnostics reads. Reached through a port, so any store with these methods works. |
+| [`parts.merge_text`](#partsmerge_text) | code / helper | Merges a text two writers changed: from what one of them started with, what that one has now and what is stored now. Changes in different places are both kept; where both changed the same words, the first writer's win and the result says so, so the caller can keep the other version. |
 | [`parts.mode_flag`](#partsmode_flag) | code / helper | The readers of a mode-valued switch from one `mode` feature definition: the word a variable holds (unset or empty is the default; a word that is not one of the choices warns once on stderr and reads as the default), the value of an environment object, and whether the mode is `enabled`. An app's flag module is one line per switch. |
 | [`parts.model_client`](#partsmodel_client) | code / wiring | Builds the model client for a chosen backend, and puts hedging and a spending cap around it. |
 | [`parts.model_steps`](#partsmodel_steps) | model / step | The steps of a stored run that a model does, as registered nodes: summarise, extract or judge yes or no over earlier outputs, and draft a message. No tools; earlier outputs are wrapped as outside text; a failed or wrongly shaped answer fails the step. |
@@ -4956,6 +4957,21 @@ The sequencing behind a memory panel and a diagnostics section: the reads that l
 const actions = memoryPanelActions(assistant, () => sessionId)
 setMessage(await actions.forget('2', true))
 ```
+
+## parts.merge_text
+
+Merges a text two writers changed: from what one of them started with, what that one has now and what is stored now. Changes in different places are both kept; where both changed the same words, the first writer's win and the result says so, so the caller can keep the other version.
+
+- **Import:** `@buildaharness/runtime`: `mergeText`
+- **Types:** `TextMerge`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. It does not fail. A very long changed middle is replaced whole instead of being compared piece by piece.
+- **Limits:** It compares words and line breaks, not meaning. Keeping the other version is the caller's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+### Usage note
+
+`merge-text.ts`: a three-way merge for a text two writers changed (what was started from, what is in the box, what is stored), so neither silently overwrites the other.
 
 ## parts.mode_flag
 

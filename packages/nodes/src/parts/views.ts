@@ -417,6 +417,18 @@ export const viewParts = [
     docs: note('Write article jobs'),
   }),
   part({
+    id: 'parts.merge_text',
+    description: 'Merges a text two writers changed: from what one of them started with, what that one has now and what is stored now. Changes in different places are both kept; where both changed the same words, the first writer\'s win and the result says so, so the caller can keep the other version.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['mergeText'], types: ['TextMerge'] },
+    operations: [],
+    effects: effects('none'),
+    failure: never('It does not fail. A very long changed middle is replaced whole instead of being compared piece by piece.'),
+    limits: 'It compares words and line breaks, not meaning. Keeping the other version is the caller\'s.',
+    docs: note('Text merge'),
+  }),
+  part({
     id: 'parts.key_lock',
     description: 'A passphrase lock over the keys and tokens an app stores in the browser: turn it on, unlock, save while unlocked, change nothing without the passphrase, turn it off, or forget the keys. Stored values are encrypted with AES-GCM under a key derived by PBKDF2; while unlocked the plain values are held in memory only. An app may give it a per-tab store, where the derived key is then held so that the next page does not ask again.',
     kind: 'code',
