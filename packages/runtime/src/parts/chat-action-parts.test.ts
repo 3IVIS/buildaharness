@@ -6,6 +6,7 @@ import { createChatUndoLog, undoWorkspaceDiff } from './chat-undo-log'
 import { executeEmailTool, executeFileTool, executeShellTool, ToolNotFoundError } from './chat-action-tools'
 import { explainShellOutput, recentTranscriptHistory } from './shell-output-reply'
 import { isLikelyEmailAddress, switchFromEnv } from './tool-server-support'
+import { parseAddressList } from '../mail/mail-send'
 import { workspaceRelative } from './workspace-path'
 import { workspaceSnapshot } from './file-changes'
 
@@ -194,5 +195,12 @@ describe('tool server support', () => {
     expect(isLikelyEmailAddress('a@b')).toBe(false)
     expect(workspaceRelative('/ws/', '/ws//a//b')).toBe('a/b')
     expect(workspaceRelative('/ws', './x')).toBe('x')
+  })
+})
+
+describe('one rule for an address at staging and at sending', () => {
+  it.each(['a@x.org,bob', 'a@x.org.', 'a@.x.org', '<a@x.org>', 'a\t@x.org', 'a@x.org;b@y.org'])('staging and the sender both refuse %j', (value) => {
+    expect(isLikelyEmailAddress(value)).toBe(false)
+    expect(() => parseAddressList(value)).toThrow(/not a valid email address/)
   })
 })
