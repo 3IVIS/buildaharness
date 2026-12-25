@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { commandForKey, filterCommands, opensPalette, type KeyCommand } from '@buildaharness/runtime'
+import { BACK_DIALOG, useBackCloses } from './back-layers'
 import './command-palette.css'
 
 export interface PaletteCommand extends KeyCommand { run: () => void }
@@ -32,6 +33,7 @@ export function CommandPalette({ commands, fallback, onClose }: { commands: read
   const [query, setQuery] = useState('')
   const [at, setAt] = useState(0)
   const input = useRef<HTMLInputElement>(null)
+  useBackCloses(true, onClose, BACK_DIALOG)
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
     input.current?.focus()

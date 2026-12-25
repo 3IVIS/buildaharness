@@ -1,5 +1,6 @@
 import { useReducer } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { formatTimestamp } from '../format-timestamp'
 import { highlightSegments, initialSearchState, searchPanelReducer, canSubmitSearch, noResultsText, searchHitView, runSearchFlow } from '@buildaharness/runtime'
 
@@ -34,6 +35,7 @@ function highlightMatches(content: string, query: string): React.ReactNode {
  * closest read-only-navigation equivalent that fits today's single-session architecture.
  */
 export function SearchPanel({ search, onCancel, onOpen }: Props): React.JSX.Element {
+  useBackCloses(true, onCancel, BACK_VIEW)
   const [state, dispatch] = useReducer(searchPanelReducer<TranscriptSearchHit>, undefined, initialSearchState<TranscriptSearchHit>)
   const { query, hits, searching, expandedIndex } = state
 

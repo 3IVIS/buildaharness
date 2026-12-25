@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { BACK_DIALOG, useBackCloses } from './back-layers'
 import { useKeepFocus } from './focus-keeper'
 import './focus-keeper.css'
 
@@ -112,6 +113,7 @@ function DialogBox({ open, onClose }: { open: Open; onClose: () => void }): Reac
   // Tab stays in the box and Escape answers it, wherever the focus is (a press on the text moves it to the page).
   const answer = useRef(finish)
   answer.current = finish
+  useBackCloses(true, () => answer.current(false), BACK_DIALOG)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); answer.current(false); return }

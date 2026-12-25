@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react'
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
+import { dropDrafts, readDraft, useDraft } from '../shared-ui/drafts'
 import { LOCAL_SERVER_DEFAULT_URL } from '@buildaharness/runtime'
 import { listServerModels } from '../server-models'
 import {
@@ -48,7 +50,8 @@ function ExternalLink({ url, label, isDesktop, copied, onCopy }: { url: string; 
 
 export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKey, listModels = listServerModels }: Props): React.JSX.Element {
   const [step, setStep] = useState<Step>({ kind: 'choose' })
-  const [key, setKey] = useState('')
+  // What is typed outlasts the setup being closed by Back. In memory only: one of them is a key.
+  const { value: key, set: setKey } = useDraft('setup:key', '', { memoryOnly: true })
   const [showKey, setShowKey] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -64,6 +67,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
     setBusy(true)
     try {
       await onComplete(patch)
+      dropDrafts('setup:')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong saving your settings. Please try again.')
       setBusy(false)
@@ -96,8 +100,8 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
     await finish({ llmBackend: backend, apiKey: cleaned })
   }
 
-  const [address, setAddress] = useState(LOCAL_SERVER_DEFAULT_URL)
-  const [model, setModel] = useState('')
+  const { value: address, set: setAddress } = useDraft('setup:address', LOCAL_SERVER_DEFAULT_URL, { memoryOnly: true })
+  const { value: model, set: setModel } = useDraft('setup:model', '', { memoryOnly: true })
   const [models, setModels] = useState<string[]>([])
 
   async function findModels(): Promise<void> {
@@ -107,7 +111,8 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
     setBusy(false)
     if (!found) return setError('No answer from that address. Check that the server is running and allows this page, or type the model name.')
     setModels(found)
-    setModel((current) => current || (found[0] ?? ''))
+    // Read now, not as it was when the search began: the person may have typed one meanwhile.
+    if (!readDraft<string>('setup:model')?.value) setModel(found[0] ?? '')
   }
 
   async function copyLink(url: string): Promise<void> {
@@ -119,12 +124,15 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
     }
   }
 
+  const toChoice = (): void => { setStep({ kind: 'choose' }); setError(null); setWarning(null) }
+  useBackCloses(step.kind !== 'choose', toChoice, BACK_VIEW)
+
   if (step.kind === 'key') {
     const info = PROVIDER_SETUP.find((p) => p.backend === step.backend)!
     return (
       <div className="setup" role="main">
         <div className="setup__card">
-          <button type="button" className="setup__back" onClick={() => { setStep({ kind: 'choose' }); setError(null); setWarning(null) }}>
+          <button type="button" className="setup__back" onClick={toChoice}>
             ← Back
           </button>
           <h1>Connect {info.name}</h1>
@@ -191,7 +199,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
     return (
       <div className="setup" role="main">
         <div className="setup__card">
-          <button type="button" className="setup__back" onClick={() => { setStep({ kind: 'choose' }); setError(null) }}>← Back</button>
+          <button type="button" className="setup__back" onClick={toChoice}>← Back</button>
           <h1>Connect your own server</h1>
           <p>Any server that speaks the OpenAI chat format works, such as Ollama or LM Studio. Nothing is sent anywhere else, and no key is sent.</p>
           <form onSubmit={(e) => { e.preventDefault(); void finish({ llmBackend: 'local', localUrl: address.trim(), model: model.trim() }) }}>

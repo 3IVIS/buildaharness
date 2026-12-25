@@ -173,7 +173,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   // A phone shows the list, run records and approvals only: no chat and no editing.
   const phone = useLayout() === 'phone'
   // beside the routine there is room for the list, so it starts open there
-  const [goTo, setGoTo] = useState<{ tab: string } | undefined>(() => (currentLayout() === 'desktop' ? { tab: 'routines' } : undefined))
+  const [goTo, setGoTo] = useState<{ tab: string; rest?: boolean } | undefined>(() => (currentLayout() === 'desktop' ? { tab: 'routines', rest: true } : undefined))
   // What can be undone, newest last: the changes made here, by hand or in chat.
   const [undoable, setUndoable] = useState<{ routineId: string; actionId: string }[]>([])
   // What was undone and can be made again, newest last; a new change forgets it.
