@@ -137,14 +137,6 @@ body {
   cursor: default;
 }
 
-.app__composer-disclaimer {
-  padding: var(--sp-2) var(--sp-5) var(--sp-4);
-  font-size: var(--fs-2xs);
-  color: var(--muted);
-  text-align: center;
-}
-.app__composer-disclaimer a { color: var(--accent); }
-
 .app__header-actions {
   margin-left: auto;
   display: flex;
@@ -156,23 +148,6 @@ body {
 
 .app__header-actions button {
   white-space: nowrap;
-}
-
-.app__messages {
-  flex: 1;
-  overflow-y: auto;
-  /* Holds what is placed out of the flow inside a message (the words for screen readers), which would otherwise stretch the whole frame. */
-  position: relative;
-  /* A readable column: long replies do not stretch across a wide window. */
-  padding: var(--sp-5) max(20px, calc((100% - 760px) / 2));
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.app__typing {
-  color: var(--muted);
-  font-size: var(--fs-sm);
 }
 
 .app__stopped {
@@ -194,55 +169,10 @@ body {
   font-family: monospace;
 }
 
-.app__composer {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--sp-3);
-  padding: var(--sp-5) max(20px, calc((100% - 760px) / 2));
-  border-top: 1px solid var(--border);
-}
-
-.app__composer textarea {
-  flex: 1;
-  background: var(--surface);
-  border: 1px solid var(--border-control);
-  border-radius: var(--r-control);
-  color: var(--text);
-  min-height: var(--control-h);
-  padding: var(--sp-3) var(--sp-4);
-  font-size: var(--fs-sm);
-  font-family: inherit;
-  line-height: 1.4;
-  resize: none;
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-.bubble {
-  max-width: 100%;
-  padding: var(--sp-4) var(--sp-5);
-  border-radius: var(--r-card);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.bubble--user {
-  max-width: 80%;
-  align-self: flex-end;
-  background: var(--accent-solid);
-  border-color: var(--accent-solid);
-  color: var(--on-accent);
-}
-
-.app__composer button { flex: none; white-space: nowrap; }
-/* The mode and its "?" stay together on one row. */
-.app__mode-group { display: inline-flex; align-items: center; gap: var(--sp-2); }
+/* A message sits in the shared chat line's box (write__line); this is only what is inside it. */
+.bubble { min-width: 0; }
 
 .escalation-banner__retry { margin-top: var(--sp-3); }
-
-.bubble--error {
-  border-color: var(--red);
-}
 
 .bubble__role {
   font-size: var(--fs-xs);
@@ -268,9 +198,6 @@ body {
   cursor: pointer;
 }
 .bubble__copy:hover, .bubble__action:hover { color: var(--text); background: var(--tint-2); }
-.bubble--user .bubble__copy, .bubble--user .bubble__action { color: var(--on-accent-dim); }
-.bubble--user .bubble__copy:hover, .bubble--user .bubble__action:hover { color: var(--on-accent); }
-.bubble--user :focus-visible { outline-color: var(--on-accent); }
 
 .risk-badge {
   display: inline-block;
@@ -1379,15 +1306,30 @@ body {
   .write__main:has(.app--framed) .write__panel-pane.is-shown { display: block; overflow: auto; padding: var(--sp-4); }
 }
 
-.app__chat-title {
-  margin: 0;
-  padding: var(--sp-4) max(20px, calc((100% - 760px) / 2)) 0;
-  font-size: var(--fs-md);
-}
-
-.app__composer-bar {
-  padding: var(--sp-2) max(20px, calc((100% - 760px) / 2)) 0;
-  font-size: var(--fs-xs);
+/* The conversation is the shared chat pane (ChatPane), here in the main pane and in a readable column. */
+.app__chat { --column: max(20px, calc((100% - 760px) / 2)); flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.app__chat .write__chathead { flex-wrap: wrap; margin: 0; padding: var(--sp-3) var(--column) 0; }
+/* A chat's own name can be long; it wraps rather than pushing the model off the row. */
+.app__chat .write__chathead h2 { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.app__chat .write__chathead .write__model { flex: 0 1 260px; }
+/* Only the messages scroll. `position` holds what is placed out of the flow inside a message (the words for screen readers), which would otherwise stretch the whole frame. */
+.app__chat .write__chat { flex: 1; min-height: 0; overflow-y: auto; position: relative; margin: 0; padding: var(--sp-5) var(--column); }
+.app__chat .write__compose { padding: var(--sp-4) var(--column) var(--sp-2); border-top: 1px solid var(--border); }
+.app__chat .write__compose textarea { resize: none; max-height: 200px; overflow-y: auto; }
+/* The "?" sits level with the mode box it explains. */
+.app__chat .write__composebar { align-items: center; justify-content: flex-start; }
+/* A failure keeps its red edge. */
+.app__chat .write__line:has(> .bubble--error) { border-color: var(--red); }
+/* The first-visit example's message is on your side, as yours are. */
+.app__demo > .write__line--you { align-self: flex-end; }
+.app__chat .write__disclaimer { margin: 0; padding: 0 var(--column) var(--sp-4); }
+@media (max-width: 639px) {
+  .app__chat { --column: 12px; }
+  .app__chat .write__compose { padding-top: var(--sp-3); gap: var(--sp-2); }
+  /* As wide as the model's name; one too long to share the row gets its own rather than being cut. */
+  .app__chat .write__chathead .write__model { flex: 1 0 auto; max-width: 100%; }
+  .app__chat .write__model input { field-sizing: content; min-width: 8rem; }
+  .app__chat .write__disclaimer { padding-bottom: var(--sp-2); }
 }
 
 .chat-list__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
@@ -1402,11 +1344,6 @@ body {
 
 .app__editing { padding: var(--sp-2) max(20px, calc((100% - 760px) / 2)); font-size: var(--fs-xs); color: var(--muted); border-top: 1px solid var(--border); }
 
-.app__composer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
-.app__composer-bar .write__model { position: relative; flex: 0 1 260px; }
-/* The composer is at the bottom of the window, so its list opens upwards, from the box's left edge. */
-.app__composer-bar .write__model .write__menu { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; }
-.app__mode { max-width: 100%; }
 .app__files { list-style: none; margin: 0; padding: var(--sp-2) max(20px, calc((100% - 760px) / 2)) 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .app__files li { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; border: 1px solid var(--border); border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-4); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .write .app__files button { background: none; border: 0; min-width: 24px; min-height: 24px; }
@@ -1424,17 +1361,15 @@ body {
   #root .brand-link, #root .site-nav a { display: inline-flex; align-items: center; min-height: var(--control-h); min-width: var(--control-h); }
   #root button.site-nav__toggle, #root button.chat-list__delete, #root button.write__chev, #root button.bubble__action, #root button.bubble__copy, #root button.write__link, #root .app__reminder button, #root .app__repeat { display: inline-block; min-width: var(--control-h); min-height: var(--control-h); }
   #root button.bubble__action, #root button.bubble__copy { display: inline-flex; }
-  #root .write__model input, #root .memory-panel__field select, #root .app__mode, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: var(--control-h); }
+  #root .write__model input, #root .memory-panel__field select, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: var(--control-h); }
   #root .write__spend summary, #root .settings__layer-group summary, #root .settings__layer-more summary { min-height: var(--control-h); min-width: var(--control-h); display: flex; align-items: center; }
   #root label:has(> input[type='checkbox']) { display: flex; min-height: var(--control-h); align-items: center; }
+  /* A finger's size around the mode box's "?" without making the row taller. */
+  #root .app__chat .write__composebar .hint { position: relative; }
+  #root .app__chat .write__composebar .hint::after { content: ''; position: absolute; inset: -14px; }
   /* The layer rows read from the left (write.css centres a checkbox's label). */
   #root .settings__body .settings__layer > label.settings__layer-row { justify-content: flex-start; }
   #root .settings__layer-group summary { gap: var(--sp-2); }
-  /* A 44px target around the two legal links that does not make their lines taller. */
-  #root .app__composer-disclaimer a { display: inline-block; padding: var(--sp-5) var(--sp-3); margin: calc(-1 * var(--sp-5)) calc(-1 * var(--sp-3)); }
-  #root .app__composer-bar .hint { position: relative; }
-  #root .app__composer-bar .hint::after { content: ''; position: absolute; inset: -14px; }
-  #root .app__chat-title .write__editable { display: inline-block; min-width: var(--control-h); min-height: var(--control-h); }
 }
 
 .bubble__versions { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--muted); }
@@ -1452,7 +1387,7 @@ body {
 .project-editor input, .project-editor textarea { font: inherit; color: var(--text); width: 100%; box-sizing: border-box; }
 .project-editor__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
 .project-editor__actions .project-editor__delete { margin-left: auto; color: var(--danger); }
-.app__chat-project { align-self: flex-start; margin: 0 max(12px, calc((100% - 760px) / 2)); max-width: 220px; }
+.app__chat-project { max-width: 220px; }
 @media (pointer: coarse) {
   #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: var(--control-h); min-width: var(--control-h); }
 }
@@ -1475,59 +1410,38 @@ body {
 
 /* ---- One input and select style, and one size for checkboxes (design review, 2026-12-24). ---- */
 .settings__field input:not([type='checkbox']):not([type='radio']), .settings__field select, .search-panel__input, .memory-panel__field select,
-.setup__key-row input, .app__mode, .app__repeat, .app__chat-project, .chat-list__projects select, .project-editor input, .project-editor textarea, .tool-servers__add input {
+.setup__key-row input, .app__repeat, .app__chat-project, .chat-list__projects select, .project-editor input, .project-editor textarea, .tool-servers__add input {
   min-height: var(--control-h); background: var(--surface); border: 1px solid var(--border-control); border-radius: var(--r-control);
   color: var(--text); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm);
 }
 .settings__field input:disabled, .settings__field select:disabled { opacity: 0.5; }
-/* The chat's project is a quiet line over the composer: the shared box, smaller and muted. */
+/* The chat's project is a quiet choice in the chat's heading: the shared box, smaller and muted. */
 .app__chat-project { font-size: var(--fs-xs); color: var(--muted); }
 :root input[type='checkbox'], :root input[type='radio'] { width: 18px; height: 18px; flex: none; accent-color: var(--accent-solid); }
 :root input[type='checkbox'] { min-height: 0; }
 @media (max-width: 639px) { :root input:not([type='checkbox']):not([type='radio']), :root select, :root textarea { font-size: var(--fs-md); } }
 
 /* ---- One button set: primary, secondary, quiet. All are var(--control-h) high. ---- */
-.app__composer button, .key-notice__button, .approval-card__actions button, .plan-approval-card__actions button, .ask-question-card__nav button,
+.key-notice__button, .approval-card__actions button, .plan-approval-card__actions button, .ask-question-card__nav button,
 .settings__save, .settings__cancel, .settings__test, .settings__danger, .search-panel__form button, .memory-panel button:not(.memory-panel__back),
 .app__header-actions button, .terms-gate__button, .setup__primary, .escalation-banner__retry, .ask-question-card__add-note {
   min-height: var(--control-h); padding: 0 var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control);
   background: var(--tint-2); color: var(--text); font-family: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer;
 }
 /* primary */
-.app__composer button, .key-notice__button, .approval-card__actions button, .plan-approval-card__actions button, .settings__save,
+.key-notice__button, .approval-card__actions button, .plan-approval-card__actions button, .settings__save,
 .search-panel__form button, .terms-gate__button, .setup__primary, .ask-question-card__nav button.ask-question-card__submit {
   background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600;
 }
 /* secondary, where the rules above made every button of a row primary */
 .approval-card__actions button.approval-card__deny, .plan-approval-card__actions button.plan-approval-card__secondary,
-.plan-approval-card__actions button.plan-approval-card__decline, .app__composer button.app__stop {
+.plan-approval-card__actions button.plan-approval-card__decline {
   background: var(--tint-2); border-color: var(--border); color: var(--text); font-weight: 500;
 }
-/* quiet */
-.app__composer button.app__attach, .app__composer button.dictation__button {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-h); padding: 0;
-  background: transparent; border-color: var(--border); color: var(--muted); font-weight: 500;
-}
-.app__composer button.dictation__button.is-on { color: var(--danger); border-color: var(--danger); }
-.app__composer button.app__send { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-h); padding: 0 var(--sp-4); }
 /* destructive: outlined where it waits, filled where it is the answer to a question */
 .settings__danger, .memory-panel button.memory-panel__danger, .escalation-banner__retry { background: transparent; border-color: var(--danger); color: var(--danger); }
-.app__composer button:disabled, .approval-card__actions button:disabled, .plan-approval-card__actions button:disabled, .ask-question-card__nav button:disabled,
+.approval-card__actions button:disabled, .plan-approval-card__actions button:disabled, .ask-question-card__nav button:disabled,
 .settings__save:disabled, .settings__cancel:disabled, .settings__test:disabled, .settings__danger:disabled, .search-panel__form button:disabled,
 .memory-panel button:disabled, .app__header-actions button:disabled, .setup__primary:disabled { opacity: 0.5; cursor: default; }
-
-/* A phone: the model and the mode share one row under the message box when the model's name leaves room. */
-@media (max-width: 639px) {
-  .app__composer-bar .write__model { flex: 1 0 auto; max-width: 100%; }
-  /* As wide as the model's name; a name too long to share the row gets one of its own rather than being cut. */
-  .app__composer-bar .write__model input { field-sizing: content; min-width: 8rem; }
-  .app__composer-bar .app__mode-group { flex: none; }
-  .app__composer-bar .app__mode { flex: none; field-sizing: content; }
-  /* A shorter footer, and more of the row for the model's name. */
-  .app__composer { padding: var(--sp-3) var(--sp-3) var(--sp-2); gap: var(--sp-2); }
-  .app__composer-bar { padding: 0 var(--sp-3); gap: var(--sp-2); }
-  .app__composer-bar .hint { margin-left: var(--sp-2); margin-right: var(--sp-2); }
-  .app__composer-disclaimer { padding: var(--sp-2) var(--sp-3) var(--sp-2); }
-}
 
 .approval-card__all { display: block; margin-top: var(--sp-2); min-height: var(--control-h); padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font: inherit; font-size: var(--fs-sm); cursor: pointer; }
