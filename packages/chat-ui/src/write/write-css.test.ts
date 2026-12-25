@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// jsdom lays nothing out, so these hold the rules of write.css that a narrow or dark screen depends on (checked by eye in Chromium).
+// jsdom lays nothing out, so these hold the rules of write.css and the shared stylesheets that a narrow or dark screen depends on (checked by eye in Chromium).
 const css = readFileSync(resolve(__dirname, 'write.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-const rules = (selector: string): string => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+const sheet = (path: string): string => readFileSync(resolve(__dirname, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const rules = (selector: string, from: string = css): string => [...from.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .filter((m) => m[1]!.split(',').some((s) => s.trim() === selector)).map((m) => m[2]!).join(';')
 
 describe('the article page stylesheet', () => {
@@ -23,8 +24,9 @@ describe('the article page stylesheet', () => {
   })
 
   it('keeps Save and Cancel of a settings screen in a side panel in view', () => {
-    expect(rules('.write--shell .write__panel .settings')).toMatch(/height: auto/)
-    expect(rules('.write--shell .write__panel .settings__footer')).toMatch(/position: sticky/)
+    const chat = sheet('../index.css')
+    expect(rules('.write--shell .write__panel .settings', chat)).toMatch(/height: auto/)
+    expect(rules('.write--shell .write__panel .settings__footer', chat)).toMatch(/position: sticky/)
   })
 
   it('draws the article box with the control border, which can be seen in the dark', () => {
@@ -57,8 +59,10 @@ describe('rules a later block must not undo', () => {
   }
 
   it('keeps the 44px icon buttons of a narrow window after the rule that sets their usual size', () => {
-    const narrow = css.indexOf('@media (max-width: 959px) { .write .write__iconbtn { min-width: 44px')
-    expect(narrow).toBeGreaterThan(css.lastIndexOf('.write .write__iconbtn { display: inline-flex'))
+    const controls = sheet('../shared-ui/styles/controls.css')
+    const narrow = controls.search(/@media \(max-width: 959px\) \{\s*\.write \.write__iconbtn \{ min-width: 44px/)
+    expect(controls.indexOf('.write .write__iconbtn { display: inline-flex')).toBeGreaterThan(-1)
+    expect(narrow).toBeGreaterThan(controls.lastIndexOf('.write .write__iconbtn { display: inline-flex'))
   })
 
   it('keeps the chat\'s project select small and muted', () => {

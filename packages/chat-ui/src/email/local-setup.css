@@ -1,41 +1,45 @@
-/* The first-run screen for reading the mail already on this computer. It lives inside `.write` (which supplies the colours and button looks). */
-.local-setup-page { align-items: center; justify-content: flex-start; padding: 56px var(--sp-5) 40px; overflow: auto; }
-.local-setup-page .local-setup { width: 100%; max-width: 640px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: var(--sp-6) var(--sp-7) var(--sp-6); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
-.local-setup h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-xl); font-weight: 650; letter-spacing: -0.01em; }
-.local-setup h3 { margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-md); font-weight: 600; }
-.local-setup p { margin: var(--sp-3) 0; color: var(--muted); line-height: 1.55; }
-.local-setup__steps { margin: var(--sp-4) 0 var(--sp-2); padding-left: 0; list-style: none; counter-reset: step; display: grid; gap: var(--sp-3); }
-.local-setup__steps li { counter-increment: step; position: relative; padding: var(--sp-3) var(--sp-4) var(--sp-3) 46px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); color: var(--text); line-height: 1.45; }
-.local-setup__steps li::before { content: counter(step); position: absolute; left: 12px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-solid); color: var(--on-accent, #fff); font-size: var(--fs-xs); font-weight: 650; display: grid; place-items: center; }
-.local-setup__actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-5); }
-.local-setup__actions--quiet { margin-top: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
-.local-setup__accounts { list-style: none; padding: 0; margin: var(--sp-4) 0; display: grid; gap: var(--sp-3); }
-.local-setup__accounts li { border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
-.local-setup__accounts label { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); cursor: pointer; color: var(--text); }
-.local-setup__count { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
-.local-setup__note { font-size: var(--fs-sm); }
+@layer shared, app;
+@layer app {
+  /* The first-run screen for reading the mail already on this computer. It lives inside `.write` (which supplies the colours and button looks). */
+  .local-setup-page { align-items: center; justify-content: flex-start; padding: 56px var(--sp-5) 40px; overflow: auto; }
+  .local-setup-page .local-setup { width: 100%; max-width: 640px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: var(--sp-6) var(--sp-7) var(--sp-6); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+  .local-setup h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-xl); font-weight: 650; letter-spacing: -0.01em; }
+  .local-setup h3 { margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-md); font-weight: 600; }
+  .local-setup p { margin: var(--sp-3) 0; color: var(--muted); line-height: 1.55; }
+  .local-setup__steps { margin: var(--sp-4) 0 var(--sp-2); padding-left: 0; list-style: none; counter-reset: step; display: grid; gap: var(--sp-3); }
+  .local-setup__steps li { counter-increment: step; position: relative; padding: var(--sp-3) var(--sp-4) var(--sp-3) 46px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); color: var(--text); line-height: 1.45; }
+  .local-setup__steps li::before { content: counter(step); position: absolute; left: 12px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-solid); color: var(--on-accent, #fff); font-size: var(--fs-xs); font-weight: 650; display: grid; place-items: center; }
+  .local-setup__actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-5); }
+  .local-setup__actions--quiet { margin-top: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+  .local-setup__accounts { list-style: none; padding: 0; margin: var(--sp-4) 0; display: grid; gap: var(--sp-3); }
+  .local-setup__accounts li { border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
+  .local-setup__accounts label { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); cursor: pointer; color: var(--text); }
+  .local-setup__count { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
+  .local-setup__note { font-size: var(--fs-sm); }
 
-.local-setup__form { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 28rem; }
-.local-setup__form label { display: flex; flex-direction: column; gap: var(--sp-2); }
+  .local-setup__form { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 28rem; }
+  .local-setup__form label { display: flex; flex-direction: column; gap: var(--sp-2); }
 
-/* The Connect list: three groups, each row a card with a bold title, a plain sentence under it, and (when not available) a badge. */
-.local-setup__lead { margin: var(--sp-2) 0 var(--sp-5); }
-.connect-group { margin-top: var(--sp-6); }
-.connect-group h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-xs); font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.connect-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
-.connect-row { display: flex; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
-.connect-row:not(.is-disabled):hover { border-color: var(--accent); }
-.connect-row__text { flex: 1; min-width: 0; }
-.connect-row__title { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-md); font-weight: 600; text-align: left; cursor: pointer; }
-.connect-row:not(.is-disabled) .connect-row__title { color: var(--accent); }
-.connect-row:not(.is-disabled) .connect-row__title:hover { text-decoration: underline; }
-.connect-row__title:disabled { cursor: default; color: var(--muted); }
-.connect-row__detail { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); }
-.connect-row.is-disabled { opacity: 0.75; }
-.connect-row__badge { flex: none; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+  /* The Connect list: three groups, each row a card with a bold title, a plain sentence under it, and (when not available) a badge. */
+  .local-setup__lead { margin: var(--sp-2) 0 var(--sp-5); }
+  .connect-group { margin-top: var(--sp-6); }
+  .connect-group h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-xs); font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .connect-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+  .connect-row { display: flex; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
+  .connect-row:not(.is-disabled):hover { border-color: var(--accent); }
+  .connect-row__text { flex: 1; min-width: 0; }
+  /* The box (padding, border, fill) is the shared button's. */
+  .connect-row__title { display: block; width: 100%; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .connect-row:not(.is-disabled) .connect-row__title { color: var(--accent); }
+  .connect-row:not(.is-disabled) .connect-row__title:hover { text-decoration: underline; }
+  .connect-row__title:disabled { cursor: default; color: var(--muted); }
+  .connect-row__detail { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); }
+  .connect-row.is-disabled { opacity: 0.75; }
+  .connect-row__badge { flex: none; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 
-/* The IMAP form: labels above fields, full-width inputs. */
-.local-setup__form { max-width: none; gap: var(--sp-4); margin-top: var(--sp-4); }
-.local-setup__form label { color: var(--text); font-size: var(--fs-sm); font-weight: 550; }
-.local-setup__form input, .local-setup__form select { width: 100%; padding: var(--sp-3) var(--sp-4); font-weight: 400; }
-.local-setup__form input:focus, .local-setup__form select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* The IMAP form: labels above fields, full-width inputs. */
+  .local-setup__form { max-width: none; gap: var(--sp-4); margin-top: var(--sp-4); }
+  .local-setup__form label { color: var(--text); font-size: var(--fs-sm); font-weight: 550; }
+  .local-setup__form input, .local-setup__form select { width: 100%; padding: var(--sp-3) var(--sp-4); font-weight: 400; }
+  .local-setup__form input:focus, .local-setup__form select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+}

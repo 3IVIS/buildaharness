@@ -6,6 +6,7 @@ import { ArticleService, createMemoryArticleStore, type PersonalAssistant } from
 import type { ILLMClient } from '@buildaharness/runtime'
 import { WriteApp } from './WriteApp'
 import { answerDialog, declineDialog } from './dialog-test-utils'
+import { returnToConnection } from '../shared-ui/connection-return'
 import { assembleWriteServices } from './write-services'
 
 const MARK = {
@@ -1654,6 +1655,107 @@ describe('ideas', () => {
     await waitForText()
     await userEvent.click(rail('Ideas'))
     expect(within(panel('Ideas')).getByLabelText('Scratchpad')).toHaveValue('An old idea')
+  })
+})
+
+describe('the frame', () => {
+  const main = (): HTMLElement => document.querySelector('.write__main') as HTMLElement
+  const back = async (): Promise<void> => { window.history.back(); await act(() => new Promise<void>((r) => setTimeout(r, 40))) }
+
+  it('keeps what was opened or typed in a panel while another one is shown', () =>
+    wide(async () => {
+      const s = await services({}, MD2)
+      await s.service.addComment((await s.service.list())[0]!.id, { start: 0, end: 4 }, 'x')
+      render(<WriteApp services={{ ...s, setGithubToken: async () => undefined }} />)
+      await waitForText()
+      await userEvent.click(rail('Issues'))
+      const group = await within(panel('Issues')).findByRole('button', { name: /^Reviewer comments/ })
+      await userEvent.click(group)
+      await userEvent.click(rail('Settings'))
+      await userEvent.type(within(panel('Settings')).getByLabelText(/GitHub token/i), 'ghp_half')
+      await userEvent.click(rail('Issues'))
+      expect(group).toHaveAttribute('aria-expanded', 'true')
+      await userEvent.click(rail('Settings'))
+      expect(within(panel('Settings')).getByLabelText(/GitHub token/i)).toHaveValue('ghp_half')
+    }))
+
+  it('closes the side panel on Escape and gives the keyboard to its rail button', () =>
+    wide(async () => {
+      render(<WriteApp services={await services({}, MD)} />)
+      await waitForText()
+      await userEvent.click(rail('History'))
+      within(panel('History')).getByRole('button', { name: /Save version/i }).focus()
+      await userEvent.keyboard('{Escape}')
+      expect(main().dataset.open).toBe('false')
+      expect(document.activeElement).toBe(rail('History'))
+    }))
+
+  it('closes the side panel with Back on a wide screen', () =>
+    wide(async () => {
+      render(<WriteApp services={await services({}, MD)} />)
+      await waitForText()
+      await userEvent.click(rail('History'))
+      await act(() => new Promise<void>((r) => setTimeout(r, 40)))
+      await back()
+      expect(main().dataset.open).toBe('false')
+    }))
+
+  it('goes back to the text with Back on a phone, whatever tab took its place', () =>
+    wide(async () => {
+      render(<WriteApp services={await services({}, MD)} />)
+      await waitForText()
+      for (const tab of ['History', 'Chat']) {
+        await userEvent.click(rail(tab))
+        await act(() => new Promise<void>((r) => setTimeout(r, 40)))
+        await back()
+        expect(main().dataset.tab).toBe('text')
+      }
+    }, 0))
+
+  it('opens at the connection again, with the keyboard in it, after saving or forgetting it rebuilt the screen', () =>
+    wide(async () => {
+      returnToConnection()
+      render(<WriteApp services={await services({}, MD)} connection={{ value: { provider: 'openrouter', apiKey: 'sk-x' }, onSave: () => undefined, onForget: () => undefined }} />)
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Provider')))
+      expect(main().dataset.open).toBe('true')
+      expect(panel('Settings').className).toContain('is-shown')
+    }))
+
+  it('takes the pane sizes saved by earlier visits, and saves a dragged side panel beside them', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1600)
+    localStorage.setItem('aielia-write.layout', JSON.stringify({ panel: 300, chat: 360, dock: 200 }))
+    try {
+      await wide(async () => {
+        render(<WriteApp services={await services({}, MD)} />)
+        await waitForText()
+        expect(main().style.getPropertyValue('--panel-size')).toBe('300px')
+        expect(main().style.getPropertyValue('--chat-size')).toBe('360px')
+        await userEvent.click(rail('History'))
+        fireEvent.keyDown(screen.getByRole('separator', { name: 'Side panel width' }), { key: 'ArrowRight' })
+        expect(JSON.parse(localStorage.getItem('aielia-write.layout') ?? '{}')).toMatchObject({ chat: 360, dock: 200, panel: expect.any(Number) })
+        fireEvent.doubleClick(screen.getByRole('separator', { name: 'Side panel width' }))
+        expect(JSON.parse(localStorage.getItem('aielia-write.layout') ?? '{}')).toEqual({ chat: 360, dock: 200 })
+      })
+    } finally {
+      width.mockRestore()
+      localStorage.removeItem('aielia-write.layout')
+    }
+  })
+
+  it('offers the other apps in its title once the typed text is stored, and is a plain name where there is none', async () => {
+    const s = await services({}, MD)
+    const id = (await s.service.list())[0]!.id
+    const stored: string[] = []
+    const first = render(<WriteApp services={s} appSwitch={() => { void s.service.get(id).then((b) => stored.push(b.markdown)) }} />)
+    const box = await waitForText()
+    await waitFor(() => expect(box.value).toBe(MD))
+    fireEvent.change(box, { target: { value: `${MD}more` } })
+    await userEvent.click(screen.getByRole('button', { name: /^Write/ }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /Chat/ }))
+    await waitFor(() => expect(stored).toEqual([`${MD}more`]))
+    first.unmount()
+    render(<WriteApp services={s} />)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aielia Write')
   })
 })
 

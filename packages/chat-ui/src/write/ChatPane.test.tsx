@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { NAME_CLOSE, NAME_OPEN } from '@buildaharness/aielia'
 import { ChatPane, RECORD_HINT, type WorkProgress } from './ChatPane'
@@ -55,6 +55,22 @@ describe('ChatPane: claims settling during a check', () => {
     render(<ChatPane {...base} progress={{ kind: 'verify', label: 'Verifying', stage: 2, startedAt: Date.now(), count: [2, 5], results: [{ text: 'Backed: The p99 was 18 ms.', tone: 'good' }, { text: 'No source found: Latency halved.', tone: 'warn' }] }} />)
     const list = screen.getByLabelText('Checked so far')
     expect([...list.querySelectorAll('li')].map((l) => [l.textContent, l.className])).toEqual([['Backed: The p99 was 18 ms.', 'is-good'], ['No source found: Latency halved.', 'is-warn']])
+  })
+})
+
+describe('ChatPane: scrolling', () => {
+  it('leaves a writer who scrolled up alone, but opens another chat at its latest line', () => {
+    const lines = [{ id: 1, from: 'aielia' as const, text: 'One' }]
+    const { rerender, container } = render(<ChatPane {...base} chatId="a" lines={lines} progress={null} />)
+    const list = container.querySelector<HTMLUListElement>('.write__chat')!
+    Object.defineProperty(list, 'scrollHeight', { value: 600 })
+    Object.defineProperty(list, 'clientHeight', { value: 100 })
+    list.scrollTop = 0
+    fireEvent.scroll(list)
+    rerender(<ChatPane {...base} chatId="a" lines={[...lines, { id: 2, from: 'aielia', text: 'Two' }]} progress={null} />)
+    expect(list.scrollTop).toBe(0)
+    rerender(<ChatPane {...base} chatId="b" lines={[{ id: 1, from: 'aielia', text: 'Other' }]} progress={null} />)
+    expect(list.scrollTop).toBe(600)
   })
 })
 

@@ -7,7 +7,7 @@ import { createSampleMailbox, type SampleMailbox } from './sample-mode'
 import { loadEmailConnection, saveEmailConnection, type EmailConnection } from './email-config'
 import { registerEmailServiceWorker } from './register-sw'
 import { appSwitchHandler } from '../app-switch'
-import '../write/write.css'
+import '../shared-ui/styles/index.css'
 
 /**
  * With no mail account the page opens the sample mailbox (the invented mailbox over the fake provider); first run, the two connection steps, is one click

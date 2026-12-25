@@ -1,70 +1,24 @@
-@import '../index.css';
-@import '../shared-ui/menu.css';
-
-.write { --write-serif: 'Iowan Old Style', Charter, 'Palatino Linotype', Georgia, serif; display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); color: var(--text); font: var(--fs-md)/1.5 system-ui, sans-serif; overflow-x: hidden; }
-
-/* Header: the name and the article switcher on the left, the actions on the right. */
-.write__bar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; box-sizing: border-box; min-height: var(--header-h); padding: var(--sp-2) var(--sp-5); border-bottom: 1px solid var(--border); background: var(--surface); }
-/* The spend badge: always last, at the right end. */
-.write__headerspend { margin-left: auto; flex: none; }
-.write__actions ~ .write__headerspend, .write__bar .site-nav ~ .write__headerspend { margin-left: 0; }
-.write__title { font-size: var(--fs-md); margin: 0 var(--sp-3) 0 0; }
+/* Aielia Write only. What it shares with the other apps is in shared-ui/styles. */
+@layer shared, app;
+@layer app {
 /* The article switcher: a short name, cut off with an ellipsis when it is long. */
 .write__switcher { position: relative; flex: 1 1 100%; min-width: 0; max-width: 100%; }
 .write .write__switch { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); width: 100%; max-width: 100%; text-align: left; }
 .write__switchname { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.write__menu { z-index: 20; top: calc(100% + 4px); left: 0; margin: 0; list-style: none; min-width: 100%; max-width: min(420px, 90vw); }
-.write__menu li { margin: 0; }
 .write__export { position: relative; }
-.write .write__menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: var(--r-item); min-height: 36px; }
-.write .write__menu button:hover, .write .write__menu button.is-on { background: var(--tint-2); }
-.write__menu-sep { border-top: 1px solid var(--border); margin-top: var(--sp-2); padding-top: var(--sp-2); }
-.write__model input { width: 100%; min-width: 0; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-3); }
-.write__model { display: inline-block; min-width: 0; flex: 1 1 140px; }
-.write__lineusage { margin-top: var(--sp-2); font-size: var(--fs-xs); line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; }
-.write__spend { position: relative; flex: none; white-space: nowrap; }
-.write__spend > summary { list-style: none; cursor: pointer; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--muted); border: 1px solid var(--border); border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-4); }
-.write__spend > summary::-webkit-details-marker { display: none; }
-.write__spendpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; min-width: 240px; max-width: 90vw; padding: var(--sp-4) var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-control); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
-.write__actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-/* The element defaults. On a screen made of AppShell (.write--shell) they carry no class weight, so that screen's own classes always win. Write and Email keep the weight they had. */
-.write:where(:not(.write--shell)) button, :where(.write--shell) button, .write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea, .write__import { font: inherit; color: var(--text); border-radius: 6px; padding: 6px 10px; }
-.write:where(:not(.write--shell)) button, :where(.write--shell) button, .write__import { background: var(--tint-2); border: 1px solid var(--border); }
-/* Text boxes blend into the page: no grey fill, only a soft outline that sharpens when the box is in use. */
-.write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea { background: transparent; border: 1px solid var(--border-control); }
-.write:where(:not(.write--shell)) select:focus, :where(.write--shell) select:focus, .write:where(:not(.write--shell)) input:focus, :where(.write--shell) input:focus, .write:where(:not(.write--shell)) textarea:focus, :where(.write--shell) textarea:focus { outline: none; border-color: var(--accent); }
-.write:where(:not(.write--shell)) input::placeholder, :where(.write--shell) input::placeholder, .write:where(:not(.write--shell)) textarea::placeholder, :where(.write--shell) textarea::placeholder { color: var(--muted); opacity: 0.8; }
-.write:where(:not(.write--shell)) button, :where(.write--shell) button { cursor: pointer; min-height: var(--control-h); }
-.write:where(:not(.write--shell)) button:disabled, :where(.write--shell) button:disabled { opacity: 0.5; cursor: default; }
-.write__import { position: relative; cursor: pointer; min-height: var(--control-h); display: inline-flex; align-items: center; }
-.write__import input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.write__menu-sep { border-top: 1px solid var(--border); padding-top: var(--sp-2); }
 .write__notice { margin: 0; padding: var(--sp-3) var(--sp-5); background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); }
-.write__sample { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin: 0; padding: var(--sp-2) var(--sp-5); background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); font-size: var(--fs-sm); line-height: 1.35; }
-.write__sample-text { flex: 1 1 auto; min-width: 0; }
-.write .write__sample-text a { color: var(--accent); }
-@media (max-width: 700px) { .write__sample-more { display: none; } }
-.write__sample-short { display: none; }
-/* One banner in every app: a screen's own stylesheet does not make it taller. */
-.write.write--shell .write__sample:has(.write__sample-short) { flex-wrap: nowrap; padding-block: var(--sp-2); }
-.write.write--shell .write__sample:has(.write__sample-short) .write__sample-text { flex: 1 1 auto; }
-.write.write--shell .write__sample:has(.write__sample-short) .write__sample-add { flex: 0 0 auto; min-height: 0; padding: var(--sp-1) var(--sp-4); }
-/* On a phone the banner is one line. */
-@media (max-width: 639px) {
-  .write__sample-long, .write__sample-more { display: none; }
-  .write .write__sample { flex-wrap: nowrap; }
-  .write__sample-short { display: inline; }
-  .write__sample-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .write__spendtokens { display: none; }
+@media (max-width: 700px) {
+  .write__sample-more { display: none; }
 }
-.write .write__sample-add { flex: 0 0 auto; min-height: 0; line-height: 1.3; background: var(--accent-solid); color: var(--on-accent); border: 1px solid var(--accent-solid); border-radius: var(--r-item); padding: var(--sp-1) var(--sp-4); font: inherit; font-weight: 600; cursor: pointer; }
-.write__status { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-4); margin: 0; padding: var(--sp-3) var(--sp-5); color: var(--muted); font-size: var(--fs-md); border-bottom: 1px solid var(--border); background: var(--tint-1); }
+@media (max-width: 639px) {
+  .write__sample-more { display: none; }
+}
 .write__counts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-width: 0; }
-.write .write__count { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
-.write .write__count:hover { color: var(--text); }
 .write__count-short { display: none; }
 .write__cite label { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-3); min-height: 36px; font-size: var(--fs-sm); cursor: pointer; }
 .write__costly { display: inline-flex; flex-direction: column; flex: none; align-items: flex-end; gap: var(--sp-1); }
-.write__estimate { font-size: var(--fs-xs); white-space: nowrap; }
+.write__estimate { white-space: nowrap; }
 .write__preview { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 8px max(8px, calc((100% - 44rem) / 2)); font-family: var(--write-serif); font-size: var(--fs-lg); line-height: 1.75; overflow-wrap: anywhere; }
 .write__previewblock { cursor: text; border-radius: var(--r-item); }
 .write__previewblock:hover { background: var(--tint-1); }
@@ -75,21 +29,10 @@
 .write__preview table { border-collapse: collapse; display: block; overflow-x: auto; }
 .write__preview td, .write__preview th { border: 1px solid var(--border); padding: var(--sp-2) var(--sp-3); text-align: left; }
 .write__preview a { color: var(--accent); }
-.write .write__menu--right { width: min(300px, 90vw); }
-.write__ready { padding: 4px 8px 6px; border-bottom: 1px solid var(--border); margin-bottom: 4px; white-space: normal; }
+.write__ready { padding: 4px 8px 6px; border-bottom: 1px solid var(--border); white-space: normal; }
 .write__ready p { margin: 0 0 6px; font-size: 0.88rem; }
 .write__ready p:last-child { margin: 6px 0 0; }
 .write .write__ready button.write__primary { width: auto; background: var(--accent-solid); color: var(--on-accent); padding: 0 var(--sp-5); }
-
-/* The rail: one button per panel. */
-.write__rail button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-1); min-height: 52px; font-size: var(--fs-2xs); line-height: 1.1; background: none; border: 1px solid transparent; border-radius: var(--r-control); }
-.write__rail button.is-on { background: var(--accent-solid); color: var(--on-accent); border-color: var(--accent-solid); }
-.write .write__rail button:hover:not(.is-on) { background: var(--tint-2); }
-
-.write__main { flex: 1; padding: var(--sp-4) var(--sp-5) var(--sp-6); display: block; }
-.write__pane { display: none; }
-.write__pane.is-shown { display: block; }
-.write__panel { display: contents; }
 .write__editor { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .write__editbox { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .write__editor textarea, .write__backdrop { width: 100%; box-sizing: border-box; min-height: 48dvh; margin: 0; padding: 24px max(20px, calc((100% - 44rem) / 2)); border: 1px solid transparent; font-family: var(--write-serif); font-size: var(--fs-lg); line-height: 1.75; letter-spacing: 0.005em; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; overflow-y: scroll; }
@@ -114,27 +57,8 @@
 .write__tone--comment { text-decoration: underline dotted #3b82c4; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .write__tone--suggestion { text-decoration: underline dashed #8b5cf6; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .write__tone--review { box-shadow: inset 0 -3px 0 #d89a1c; }
-.write__panehead { font-size: var(--fs-md); margin: 0 0 var(--sp-2); }
-.write__list { list-style: none; margin: 0 0 var(--sp-5); padding: 0; display: grid; gap: var(--sp-4); }
-.write__list li { border: 1px solid var(--border); border-radius: var(--r-control); padding: var(--sp-4) var(--sp-4); background: var(--surface); }
-.write__list button { margin: var(--sp-3) var(--sp-3) 0 0; }
-.write__list select, .write__list li { max-width: 100%; min-width: 0; }
-.write__list select { width: 100%; }
-.write__reason, .write__muted { color: var(--muted); margin: var(--sp-2) 0 0; font-size: var(--fs-sm); }
-.write__reason, .write__list li p { overflow-wrap: anywhere; }
-.write__warn { color: var(--amber); margin: var(--sp-2) 0 0; }
-.write__badge { display: inline-block; margin-left: var(--sp-3); padding: 1px var(--sp-3); border-radius: var(--r-pill); font-size: var(--fs-xs); background: var(--tint-2); border: 1px solid var(--border); }
 .write__badge--needs_review, .write__badge--stale, .write__badge--contradicted, .write__badge--not_supported { background: var(--red-a18); border-color: var(--red); }
 .write__badge--supported { background: var(--accent-a18); border-color: var(--green); }
-.write .write__link { background: none; border: none; padding: var(--sp-1) 0; min-height: 0; margin: 0; text-align: left; text-decoration: underline; text-decoration-color: var(--border); }
-.write .write__link:hover { text-decoration-color: var(--accent); }
-.write .write__outline { list-style: none; margin: 0; padding: 0; }
-.write .write__outline li { display: flex; gap: var(--sp-3); align-items: baseline; background: transparent; border: none; border-radius: 0; padding: var(--sp-2) 0; }
-.write__outline-no { flex: none; min-width: 2.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
-.write .write__outline-title { font-size: var(--fs-md); }
-.write .write__outline li .write__rowacts { margin-left: auto; opacity: 0.35; }
-.write .write__outline li:hover .write__rowacts, .write .write__outline li:focus-within .write__rowacts { opacity: 1; }
-.write .write__outline .write__editing { flex: 1; }
 .write__legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); list-style: none; margin: 0 0 var(--sp-3); padding: 0; font-size: var(--fs-xs); color: var(--muted); cursor: default; }
 .write__legend li { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .write__legend svg { width: 14px; height: 14px; }
@@ -148,10 +72,7 @@
 .write__hline time { font-weight: 600; font-size: var(--fs-sm); }
 .write__hname { font-size: var(--fs-sm); color: var(--muted); }
 .write__hactions { display: inline-flex; gap: var(--sp-2); }
-.write__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin-bottom: var(--sp-5); }
-.write__form > *, .write__adjust > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
-.write__form textarea, .write__form input:not([type='checkbox']):not([type='radio']), .write__form select, .write__form button { width: 100%; box-sizing: border-box; }
-
+.write__adjust > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .write__pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--sp-3) 0; padding: var(--sp-3); max-height: 320px; overflow: auto; font: var(--fs-sm)/1.5 var(--mono); background: var(--tint-1); border-radius: var(--r-item); }
 .write__diffline { white-space: pre-wrap; padding: 1px var(--sp-3); border-left: 3px solid transparent; }
 .write__diffline--add { border-left-color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
@@ -159,191 +80,40 @@
 .write__diffline--change { border-left-color: var(--accent); }
 .write ins.write__diff--add { text-decoration: none; color: inherit; background: color-mix(in srgb, var(--green) 30%, transparent); border-radius: var(--r-item); }
 .write del.write__diff--del { color: inherit; background: color-mix(in srgb, var(--red) 30%, transparent); border-radius: var(--r-item); }
-.write__chathead { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-3); }
-.write__chathead h2 { margin: 0; flex: none; }
-.write__linemeta { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; margin-top: var(--sp-3); }
-.write__linemodel { font-size: var(--fs-xs); color: var(--muted); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 0 var(--sp-3); }
 .write__adjust { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--tint-1); }
 .write__adjust select, .write__adjust input { width: 100%; min-width: 0; }
-.write__composebar { display: flex; flex-wrap: nowrap; gap: var(--sp-3); justify-content: space-between; }
-.write__composebar > label, .write__composebar > label select { min-width: 0; max-width: 100%; }
-.write__composebar .write__send { flex: none; margin-left: auto; }
-.write__composebar button { overflow-wrap: anywhere; }
 /* Sources for the text under the cursor, at the bottom of the text. */
 .write__dock { margin-top: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); min-width: 0; }
-.write.is-dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .write__dock.is-over { border-color: var(--accent); background: var(--accent-a08); }
 .write__dockfor { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .write__dockbody { display: flex; flex-direction: column; max-height: 300px; min-height: 0; padding: var(--sp-3) var(--sp-4) var(--sp-4); }
 .write__dockscroll { flex: 1 1 auto; min-height: 120px; overflow: auto; }
-.write__dockfoot { flex: none; }
 .write__dsrc { padding: var(--sp-3) 0 var(--sp-1) var(--sp-4); border-left: 2px solid var(--border); margin: var(--sp-3) 0; }
-.write__dockform { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-start; }
-.write__dockform textarea { flex: 1 1 180px; min-width: 0; min-height: 40px; resize: vertical; }
-.write__dockform select { flex: none; }
-.write__filepick { position: relative; display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--sp-2); color: var(--accent); font-size: var(--fs-sm); cursor: pointer; text-decoration: underline; }
-.write__filepick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
-.write__dropzone { margin-top: var(--sp-3); padding: var(--sp-3); border: 1px dashed var(--border); border-radius: var(--r-control); }
-.write__dropzone .write__dockform select { max-width: 9rem; }
-.write__allsrc { margin-top: var(--sp-4); font-size: var(--fs-sm); }
-.write__ideatext { display: flex; gap: var(--sp-3); align-items: flex-start; }
-.write__ideas li.is-done { opacity: 0.7; }
-.write__chat { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: grid; gap: var(--sp-3); align-content: start; }
-.write__line { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-control); white-space: pre-wrap; }
-.write__line--you { background: var(--accent-a18); justify-self: end; }
-.write__line--progress { color: var(--muted); font-style: italic; }
-.write__work { font-style: normal; display: grid; gap: var(--sp-3); animation: write-fade 0.4s ease-out 0.35s both; }
-.write__worklabel { font-size: var(--fs-xs); }
-.write__workhead { display: flex; align-items: center; gap: var(--sp-3); }
-.write__worksentence { animation: write-fade 0.4s ease-out; color: var(--text, inherit); }
-.write__workelapsed { margin-left: auto; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.write__workdetail { font-size: var(--fs-sm); padding-left: 28px; animation: write-fade 0.4s ease-out; }
-.write__pulse { display: inline-flex; gap: var(--sp-2); align-items: center; flex: none; width: 20px; }
-.write__pulse i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: write-pulse 1.2s ease-in-out infinite; }
-.write__pulse i:nth-child(2) { animation-delay: 0.15s; }
-.write__pulse i:nth-child(3) { animation-delay: 0.3s; }
-.write__checklist { list-style: none; margin: 0; padding: 0 0 0 28px; display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
-.write__checklist li { display: flex; align-items: center; gap: var(--sp-3); transition: opacity 0.3s, color 0.3s; }
-.write__checklist li.is-waiting { opacity: 0.45; }
-.write__checklist li.is-current { color: var(--text, inherit); }
-.write__checklist li.is-done { opacity: 0.75; }
-.write__tick { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--border); font-size: var(--fs-2xs); flex: none; }
-.write__checklist li.is-done .write__tick { background: var(--accent); border-color: var(--accent); color: var(--surface, #fff); animation: write-pop 0.25s ease-out; }
-.write__checklist li.is-current .write__tick { border-color: var(--accent); animation: write-ring 1.4s ease-in-out infinite; }
-.write__stop { margin-left: auto; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-xs); }
-.write__workelapsed + .write__stop { margin-left: var(--sp-3); }
-.write__workhead .write__stop:first-of-type:not(:last-child) { margin-left: var(--sp-3); }
-.write__count { display: flex; align-items: center; gap: 8px; padding-left: 28px; font-size: 0.8rem; }
-.write__countbar { flex: 1; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
-.write__countbar > div { height: 100%; background: var(--accent); transition: width 0.4s ease; }
-.write__stream { white-space: pre-wrap; color: var(--text); font-style: normal; border-top: 1px solid var(--border); padding-top: var(--sp-3); }
-.write__work.is-finishing { animation: write-settle 0.7s ease-out both; }
-.write__work.is-finishing .write__pulse i { animation: none; opacity: 0.9; }
 .write__mark.write__flash { background: var(--accent-a18); box-shadow: 0 0 0 2px var(--accent-a18); animation: write-lit 2.8s ease-out both; }
-@keyframes write-settle { 0% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes write-lit { 0% { background: var(--accent-a18); } 60% { background: var(--accent-a18); } 100% { background: transparent; box-shadow: none; } }
-@keyframes write-fade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-@keyframes write-pulse { 0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1.15); } }
-@keyframes write-pop { from { transform: scale(0.5); } to { transform: scale(1); } }
-@keyframes write-ring { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-a18); } 50% { box-shadow: 0 0 0 4px var(--accent-a18); } }
-@keyframes write-glint { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-@keyframes write-spin { to { transform: rotate(360deg); } }
-/* While a model call runs: a light travels along the edge of the message box, the send button turns, and a thin bar moves across the text. */
-.write__compose.is-working textarea { border-color: transparent; background-image: linear-gradient(var(--surface, #fff), var(--surface, #fff)), linear-gradient(90deg, var(--border), var(--accent), var(--border)); background-origin: border-box; background-clip: padding-box, border-box; background-size: 100% 100%, 200% 100%; animation: write-glint 2.4s linear infinite; }
-.write__send.is-working svg { animation: write-pulse 1.2s ease-in-out infinite; }
-.write.is-working .write__pane--text::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 3; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 200% 100%; animation: write-glint 1.8s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .write__work.is-finishing, .write__mark.write__flash, .write__work, .write__pulse i, .write__worksentence, .write__workdetail, .write__tick, .write__checklist li.is-current .write__tick, .write__compose.is-working textarea, .write__send.is-working svg, .write.is-working .write__pane--text::before { animation: none; }
-  .write__pulse i { opacity: 0.7; }
-  .write.is-working .write__pane--text::before { background: var(--accent); opacity: 0.5; }
+  .write__mark.write__flash { animation: none; }
 }
-.write__line--aielia { background: var(--surface); border: 1px solid var(--border); }
-.write__toggle { display: block; margin-bottom: var(--sp-3); color: var(--muted); }
-.write__compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
-/* The same line the chat shows under its composer. */
-.write__disclaimer a { color: var(--accent); }
-.write--shell .write__panel a { color: var(--accent); }
-.write__disclaimer { margin: var(--sp-3) 0 0; font-size: var(--fs-2xs); line-height: 1.4; color: var(--muted); text-align: center; }
-.write .proxy-notice { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); line-height: 1.4; color: var(--muted); }
-.write .proxy-notice a { color: var(--accent); }
-.write__compose textarea { width: 100%; }
 .write__empty { color: var(--muted); }
-
-/* Phones: one panel at a time, picked from a bottom bar; nothing scrolls sideways. Write's chat takes the whole height between the header
-   and the bar; the other screens open theirs as a sheet over the lower part. */
 @media (max-width: 639px) {
-  .write__rail { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-1); padding: var(--sp-3) var(--sp-1) calc(6px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); }
-  .write__rail button { font-size: var(--fs-2xs); padding: var(--sp-2) 0; }
-  .write__main { padding-bottom: 92px; }
-  .write__main[data-tab='chat'] { padding-bottom: calc(60dvh + 24px); }
-  .write__pane--chat.is-shown { position: fixed; left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); height: 60dvh; z-index: 4; display: flex; flex-direction: column; box-sizing: border-box; padding: var(--sp-4) var(--sp-5); background: var(--surface); border-top: 1px solid var(--border); border-radius: var(--r-card) var(--r-card) 0 0; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18); }
-  .write__pane--chat .write__chat { flex: 1; overflow: auto; min-height: 0; }
-}
-@media (max-width: 639px) {
-  .write:not(.write--shell):has(> .write__main[data-tab='chat']) { height: 100dvh; min-height: 0; }
-  .write:not(.write--shell) > .write__main[data-tab='chat'] { display: flex; flex-direction: column; min-height: 0; padding: 0 0 calc(58px + env(safe-area-inset-bottom)); }
-  .write:not(.write--shell) > .write__main[data-tab='chat'] > .write__pane--text { display: none; }
-  .write:not(.write--shell) > .write__main[data-tab='chat'] > .write__pane--chat.is-shown { position: static; flex: 1 1 0; min-height: 0; height: auto; padding: var(--sp-3) var(--sp-4) var(--sp-2); border: 0; border-radius: 0; box-shadow: none; }
   .write:not(.write--shell) .write__pane--chat .write__adjust { margin: 0; padding: 0; border: 0; background: none; }
-  .write:not(.write--shell) .write__pane--chat .write__compose { gap: var(--sp-2); }
-  .write:not(.write--shell) .write__pane--chat .write__disclaimer { margin-top: var(--sp-2); }
-  .write:not(.write--shell) .write__pane--chat .write__compose textarea { height: 4.5rem; }
 }
-.write .write__iconbtn.write__chatclose { display: none; }
-@media (max-width: 639px) { .write .write__iconbtn.write__chatclose { display: inline-flex; margin-left: auto; } }
-
-/* Tablet and desktop: the header and status bar stay put. A rail of buttons sits at the side; the panel for the chosen button opens next
-   to it (click it again to close it). The text takes the room that is left, and the chat is always there on the right. */
 @media (min-width: 640px) {
-  .write { height: 100dvh; min-height: 0; }
   .write__switcher { flex: 0 1 280px; }
   /* The article switcher gives way before the header takes a second row (a tablet, where the buttons are finger-sized). */
   .write--doc .write__bar .write__switcher { flex: 1 1 120px; max-width: 280px; }
-  .write__actions { margin-left: auto; }
-  .write__main { position: relative; min-height: 0; padding: 0; display: grid; grid-template-columns: 76px minmax(0, 1fr) minmax(260px, 320px); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
-  .write__rail { grid-column: 1; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) var(--sp-3); border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; }
-  .write__rail button[data-tab='text'], .write__rail button[data-tab='chat'] { display: none; }
-  /* On a tablet the panel floats over the text column instead of taking room from it. */
-  .write__panel { display: block; position: absolute; top: 0; bottom: 0; left: 76px; z-index: 3; width: min(340px, 60vw); min-width: 0; overflow: auto; padding: var(--sp-5); box-sizing: border-box; background: var(--bg, var(--surface)); border-right: 1px solid var(--border); box-shadow: 6px 0 18px rgba(0, 0, 0, 0.12); }
-  .write__main[data-open='false'] .write__panel { display: none; }
-  .write__pane--text { display: flex; grid-column: 2; min-height: 0; padding: var(--sp-5); }
-  .write__pane--text { flex-direction: column; }
   .write__editor textarea { flex: 1; min-height: 120px; resize: none; }
   .write__backdrop { min-height: 120px; }
   .write__dock { flex: none; max-height: 52%; display: flex; flex-direction: column; }
   .write__dockbody { max-height: none; flex: 1 1 auto; }
-  .write__empty { grid-column: 2; padding: var(--sp-5); }
-  .write__pane--chat { display: flex; flex-direction: column; grid-column: 3; min-height: 0; padding: var(--sp-5); border-left: 1px solid var(--border); }
-    .write__pane--chat .write__chat { flex: 1; overflow: auto; min-height: 0; }
-  /* AppShell marks the shown pane: keep it a column, or `.write__pane.is-shown` makes it a block that grows past the window and cannot be scrolled. */
-  .write--shell .write__pane--text.is-shown, .write--shell .write__pane--chat.is-shown { display: flex; }
+  .write__empty { margin: auto; padding: var(--sp-5); }
+  .write--doc .write__pane--text.is-shown, .write--doc .write__pane--chat.is-shown { display: flex; }
 }
-
-/* Desktop: the open panel takes its own column beside the text. */
-@media (min-width: 960px) {
-  .write__main { grid-template-columns: 76px var(--panel-w, 340px) minmax(0, 1fr) minmax(320px, 400px); }
-  .write__main[data-open='false'] { --panel-w: 0px; }
-  .write__panel { position: static; grid-column: 2; width: auto; box-shadow: none; }
-  .write__pane--text { grid-column: 3; }
-  .write__empty { grid-column: 3; }
-  .write__pane--chat { grid-column: 4; }
-}
-
-
-/* Rows: one line of content on the left, small icon actions on the right. */
-.write__rows { list-style: none; margin: var(--sp-3) 0 var(--sp-4); padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
-.write__rows > li { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 .write__rowicon { flex: none; color: var(--muted); padding-top: var(--sp-2); }
-.write__rowmain { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.write__rowacts { flex: none; display: inline-flex; gap: var(--sp-1); align-items: center; }
 .write__choice .write__rowmain { color: var(--text); }
-.write .write__iconbtn, .write .email__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: var(--sp-2); margin: 0; background: transparent; border-color: transparent; color: var(--muted); }
-.write .write__iconbtn:hover:not(:disabled), .write .email__iconbtn:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
-/* A narrow window: a finger's size. After the rule above, which would otherwise undo it. */
-@media (max-width: 959px) { .write .write__iconbtn { min-width: 44px; min-height: 44px; } }
-.write__editable { cursor: text; border-radius: var(--r-item); padding: 0 var(--sp-1); margin: 0 -2px; }
-.write__editable:hover { background: var(--tint-1); box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent); }
-.write__editable.is-empty { color: var(--muted); font-style: italic; }
-.write__editing { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; }
-.write__headingtext { font-weight: 600; }
-.write__purpose { font-size: var(--fs-sm); color: var(--muted); }
-.write__wide { width: 100%; box-sizing: border-box; margin-bottom: var(--sp-3); }
-
-/* Primary actions: one per section. */
-.write .write__primary, .write .plan-primary, .write .reply__primary { background: var(--accent-solid); border: 1px solid var(--accent-solid); color: var(--on-accent); font-weight: 600; }
-.write .write__primary:disabled, .write .reply__primary:disabled { opacity: 0.5; }
 .write__resolvebar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin: var(--sp-3) 0 var(--sp-4); }
 .write__notes { list-style: none; margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--accent-a08); border-radius: var(--r-control); font-size: var(--fs-sm); }
 .write__notes li { margin: var(--sp-1) 0; }
-
-/* Issue categories. */
-.write__batch { padding: 0 0 var(--sp-2); }
 .write .write__batchbtn { min-height: 30px; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
-
-/* The rail badge counts what needs attention. */
-.write__rail button { position: relative; }
-.write__railbadge { position: absolute; top: 2px; right: 6px; min-width: 18px; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--danger-solid); color: var(--on-accent); font-size: var(--fs-2xs); line-height: 16px; text-align: center; }
-
 /* The box under the text: comments and sources for the text under the cursor. */
 .write .write__dockhead { display: flex; align-items: baseline; gap: var(--sp-4); width: 100%; border: none; border-bottom: 1px solid var(--border); border-radius: var(--r-control) var(--r-control) 0 0; background: transparent; padding: var(--sp-3) var(--sp-4); text-align: left; min-height: 0; }
 .write__seg { display: inline-flex; border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: var(--r-control); overflow: hidden; flex: none; }
@@ -355,73 +125,21 @@
 .write__dsrc { margin: var(--sp-2) 0 0 var(--sp-3); padding-left: var(--sp-3); border-left: 2px solid color-mix(in srgb, var(--border) 70%, transparent); display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
 .write__dsrcname { font-weight: 600; }
 .write__dsrc .write__reason { flex-basis: 100%; margin: 0; }
-
-/* Model picker with a dropdown on its right. */
-.write__model { position: relative; display: inline-flex; flex: 1 1 140px; min-width: 0; align-items: stretch; }
-.write__model input { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-3); }
-.write .write__chev { min-height: 0; padding: 0 var(--sp-3); border-top-left-radius: 0; border-bottom-left-radius: 0; background: transparent; border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); border-left: none; color: var(--muted); }
-.write__menu--right { left: auto; right: 0; min-width: 100%; width: max-content; max-width: min(320px, 90vw); }
-.write__menu--right button { white-space: nowrap; }
-
-/* Chat composer. */
-.write__switch2 { display: inline-flex; gap: var(--sp-3); align-items: center; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
-.write .write__send { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); }
-.write .write__send:hover:not(:disabled) { background: var(--accent-solid); color: var(--on-accent); }
 .write__linkform { display: grid; gap: var(--sp-3); margin-top: var(--sp-3); }
 .write__linkform > * { min-width: 0; width: 100%; box-sizing: border-box; }
-
-.write__subhead { font-size: var(--fs-sm); margin: var(--sp-5) 0 var(--sp-3); }
-.write__field { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .write__found { margin: var(--sp-3) 0 var(--sp-2); padding-left: var(--sp-3); border-left: 2px solid var(--border); display: grid; gap: var(--sp-2); }
-
 /* the repository box that opens from the chat menu */
 .write__repobox { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin-top: var(--sp-3); }
 .write__repobox input { flex: 1 1 180px; min-width: 0; }
 .write__chip { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-sm); background: var(--surface, transparent); }
 .write__chipx { border: none; background: none; cursor: pointer; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-md); line-height: 1; }
-
-
-/* A labelled box that a screen draws itself. */
-.details__field input, .details__field textarea, .details__field select, .details__picker input, .local-setup__form input, .local-setup__form select { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border-control); border-radius: var(--r-control); }
-
-/* Settings: a checkbox sits in line with its words; the connection buttons do not wrap */
-.write__form label:has(> input[type='checkbox']) { display: flex; align-items: center; gap: var(--sp-3); }
-.write__connection .write__primary { white-space: nowrap; flex-shrink: 0; }
-/* the form's full-width buttons must not squeeze the second one of this row: each takes its own width and wraps */
-.write__connection .write__rowacts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
-.write__connection .write__rowacts button { width: auto; }
-.write__form label:has(> input[type='checkbox']) > input[type='checkbox'] { flex: none; margin: 0; }
-
-/* Questions put to the writer from inside the page (dialogs.tsx) */
-.write.write__dialog-backdrop { position: fixed; inset: 0; min-height: 0; background: rgba(0, 0, 0, 0.35); flex-direction: row; align-items: center; justify-content: center; z-index: 50; padding: var(--sp-5); }
-.write__dialog { background: var(--bg); color: inherit; border: 1px solid var(--border); border-radius: var(--r-card); padding: var(--sp-5); width: min(440px, 100%); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); }
-.write__dialog p { margin: 0 0 var(--sp-4); }
-.write__dialog .write__dialog-title { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); }
-.write__dialog .write__rowacts { gap: var(--sp-3); }
-.write .write__primary.write__primary--danger { background: var(--danger-solid); border-color: var(--danger-solid); color: var(--on-accent); }
-.write__dialog input { width: 100%; margin-bottom: var(--sp-4); }
-
-/* Write opened from the desktop app: a bar to go back, then the page itself */
-.write-host__bar { padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--border); background: var(--surface); }
-/* Write inside the desktop app sits under the bar above, so it fills what is left of the window instead of a whole window of its own (which pushed the page taller than the window and cut off the bottom of the chat box). */
-.write-host { display: flex; flex-direction: column; min-height: 100dvh; }
-@media (min-width: 640px) {
-  /* From tablet width Write is exactly one window tall (see .write above), so under the bar the host is one window tall and Write takes what is left. */
-  .write-host { height: 100dvh; min-height: 0; }
-  .write-host > .write { height: auto; flex: 1 1 0; min-height: 0; }
-}
-
 /* The text pane: a toggle between the article and its outline. */
 .write__viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); align-self: flex-start; margin-bottom: var(--sp-3); }
 .write__outlineview { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: var(--sp-2) var(--sp-1); }
 .write__textview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .write__textview.is-hidden { display: none; }
-
 /* Ideas: one scratchpad. */
 .write textarea.write__scratch { display: block; width: 100%; box-sizing: border-box; min-height: 50dvh; resize: vertical; line-height: 1.5; }
-
-/* Issues: one row per group (name, count, chevron); its list opens under it. */
-.write__rows:empty { display: none; }
 .write__groups { display: flex; flex-direction: column; margin: var(--sp-3) 0; border-top: 1px solid var(--border); }
 .write__group { border-bottom: 1px solid var(--border); min-width: 0; }
 .write .write__issuerow { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--control-h); padding: var(--sp-3) var(--sp-2); border: 0; border-radius: var(--r-item); background: transparent; text-align: left; font-size: var(--fs-sm); font-weight: 600; }
@@ -434,7 +152,6 @@
 .write__batchhead { display: flex; align-items: center; gap: var(--sp-3); }
 .write__reasonhead { font-weight: 500; font-size: var(--fs-sm); margin: var(--sp-3) 0 0; color: var(--muted); }
 .write__revtext { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: var(--sp-1); }
-
 /* The box under the text: its panes are chosen with tabs that wrap instead of running off the edge. */
 .write__dock { overflow: hidden; }
 .write__docktabsbar { display: flex; align-items: stretch; padding: var(--sp-2) var(--sp-2) 0; border-bottom: 1px solid var(--border); min-width: 0; }
@@ -447,7 +164,6 @@
 .write .write__docktabs button.is-on { border-bottom-color: var(--accent); font-weight: 600; }
 .write__dockadd > .write__seg { max-width: 100%; }
 .write__dockscroll, .write__dockbody { min-width: 0; }
-
 /* The outline as text: a plain box, one heading per line. */
 .write__outlineedit { display: flex; flex-direction: column; gap: var(--sp-3); height: 100%; }
 /* One fixed line height, so the marks laid over the box line up with its lines. */
@@ -459,70 +175,33 @@
 .write .write__outlinego { pointer-events: auto; border: none; background: transparent; min-height: 0; height: 28px; padding: 0 var(--sp-2); margin-left: var(--sp-1); color: var(--muted); cursor: pointer; line-height: 1; }
 .write .write__outlinego:hover { color: var(--accent); }
 .write__outlinebar { display: flex; gap: var(--sp-4); align-items: baseline; justify-content: space-between; font-size: var(--fs-sm); }
-
 /* Nothing selected: the box is its one line of help. */
 .write .write__dock.is-idle { flex: none; padding-right: var(--sp-7); }
 .write p.write__dockhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-4); margin: 0; padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
 .write p.write__dockhead .write__dockfor { flex: 1 1 14rem; white-space: normal; }
-
 /* The comments on the selected text: one box of free text. */
 .write .write__commenttext { width: 100%; min-height: 96px; resize: vertical; font-family: inherit; line-height: 1.6; }
-
 /* An earlier version shown in the main text window. */
 .write__versionview { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: var(--sp-2) var(--sp-1); }
 .write__versionview .write__pre { max-height: none; }
-
 /* Shows or hides the box under the text. */
 .write .write__dockchev { position: absolute; top: 5px; right: 8px; z-index: 3; width: 24px; height: 24px; min-height: 0; padding: 0; border: none; border-radius: var(--r-item); background: transparent; line-height: 1; font-size: var(--fs-lg); color: var(--muted); cursor: pointer; }
 .write .write__dockchev:hover { color: var(--accent); background: var(--accent-a08, rgba(80, 120, 255, 0.12)); }
 .write .write__dockchev--show { top: auto; bottom: 8px; right: 22px; background: var(--surface); border: 1px solid var(--border); }
 .write .write__dockhead { padding-right: 40px; }
 .write__dock { position: relative; }
-.write__pane--text { position: relative; }
-
 .write__danger { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--border); display: grid; gap: 6px; }
-.write .write__dangerbtn { justify-self: start; }
-.write .write__dangerbtn:disabled { opacity: 0.55; }
-
-.write__srcclaims { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
-.write__srcclaims > li { display: flex; gap: var(--sp-3); align-items: baseline; border: none; padding: 0; }
-.write .write__srcclaims .write__link { text-align: left; }
-
-/* Handles between the panes: drag one to change the sizes. They only exist where the panes sit side by side (not on a phone). */
-.write__split { display: none; }
-body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col-resize; }
 @media (min-width: 640px) {
-  /* Normal sizes follow the screen (so the text keeps room on a small one); a size the writer dragged to wins, but never takes more than half the screen. */
-  .write__main { --panel-w: min(var(--panel-size, clamp(260px, 26vw, 340px)), 45vw); --chat-w: min(var(--chat-size, clamp(260px, 34vw, 320px)), 50vw); grid-template-columns: 76px minmax(0, 1fr) var(--chat-w); }
-  .write__panel { width: min(var(--panel-size, 340px), 60vw); }
-  .write__split { display: block; position: absolute; z-index: 6; touch-action: none; background: transparent; transition: background 0.12s; }
-  .write__split:hover, .write__split:focus-visible, body.write--resizing .write__split { background: var(--accent-a08, rgba(80, 120, 255, 0.18)); outline: none; }
-  .write__split--x { top: 0; bottom: 0; width: 9px; cursor: col-resize; }
-  .write__split--y { left: 0; right: 0; top: 0; height: 9px; cursor: row-resize; z-index: 2; }
-  .write__split--panel { left: calc(76px + min(var(--panel-size, 340px), 60vw) - 4px); }
-  .write__split--chat { right: calc(var(--chat-w) - 5px); }
   .write__dock { position: relative; }
 }
-@media (min-width: 960px) {
-  .write__main { --chat-w: min(var(--chat-size, clamp(280px, 28vw, 400px)), 50vw); grid-template-columns: 76px var(--panel-w) minmax(0, 1fr) var(--chat-w); }
-  .write__panel { width: auto; }
-  .write__split--panel { left: calc(76px + var(--panel-w) - 4px); }
-}
-
-/* The corner buttons of the text pane stay under the floating side panel instead of showing through it. */
-.write__pane--text { isolation: isolate; }
 /* A narrow side panel: dates stay whole, and the Save version button goes under its text instead of squeezing it. */
 .write__hline time { white-space: nowrap; }
 .write .write__hchange { overflow-wrap: break-word; word-break: normal; }
 .write__working { flex-wrap: wrap; }
-.write__form .write__model input { width: auto; flex: 1 1 auto; }
-.write__form .write__model .write__chev { width: auto; flex: none; }
-
 /* A source's name: the file name first, its path after it as far as there is room (the full address is the hover text). */
 .write__srcname { display: flex; flex: 1 1 100%; min-width: 0; gap: var(--sp-3); align-items: baseline; }
 .write__srcfile { flex: none; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .write__srcdir { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted, inherit); opacity: 0.7; font-size: 0.85em; }
-
 /* A file's mappings: the code line and, under it, the claim it backs; each is one line, cut with … when there is no room (the full text is the hover text). */
 .write__srccount { cursor: pointer; font: inherit; font-size: inherit; }
 /* The claim count is a button, not an alpha-style pill: normal case, compact, in the accent colour. */
@@ -536,158 +215,30 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write__srclines { flex: none; color: var(--muted); font-size: 0.8em; font-variant-numeric: tabular-nums; }
 .write__srcclaim { padding-left: var(--sp-3); }
 .write__srcclaim .write__link { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.write__rows strong { font-weight: 500; }
-
 /* A claim in the issues list is shown whole: cut to one line, claims that start alike cannot be told apart. */
 .write .write__linkline { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-
-.write__title { font-weight: 700; letter-spacing: -0.01em; }
-.write :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* Finish: one corner radius for controls, softer chat bubbles, calmer headings and status bar. */
-.write:where(:not(.write--shell)) button, :where(.write--shell) button, .write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea, .write__import { border-radius: 8px; }
-.write__line { border-radius: var(--r-card); padding: var(--sp-4) var(--sp-4); line-height: 1.55; }
-.write__panehead, .write__panel h2, .write__pane--chat h2 { font-size: var(--fs-md); font-weight: 650; letter-spacing: -0.005em; }
-.write__status { font-size: var(--fs-sm); background: transparent; }
-.write__compose textarea { padding: var(--sp-4) var(--sp-4); }
-.write .write__primary { box-shadow: 0 1px 2px var(--shadow); }
-.write__list li, .write__dock { border-radius: var(--r-card); }
-
-/* Phone header: the name and Publish share a row, the article switcher sits under them. */
+.write__dock { border-radius: var(--r-card); }
 @media (max-width: 639px) {
-  .write__bar { padding: var(--sp-2) var(--sp-4); gap: var(--sp-3); }
-  .write--shell .app__header-badge { display: none; }
-  .write__bar .app__header-actions button { padding: 0 var(--sp-3); }
-  .write__bar .write__headerspend .write__spend > summary { padding: var(--sp-1) var(--sp-3); }
-  .write__bar .write__headerspend { order: 2; }
-  .write__title { order: 1; flex: 1 1 auto; margin: 0; }
-  .write__actions { order: 2; margin-left: auto; }
   .write__export { order: 2; margin-left: auto; }
   .write__bar .write__export ~ .site-nav { margin-left: 0; }
   .write__switcher { order: 3; }
-  .write__bar .write__actions .app__header-actions { gap: var(--sp-2); }
-  .write__status { padding: var(--sp-1) var(--sp-4); gap: var(--sp-3); font-size: var(--fs-xs); }
   .write__counts { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
-  .write .write__count { flex: 0 0 auto; border: 1px solid var(--border); border-radius: 999px; padding: 4px 8px; text-decoration: none; }
   .write__count-long { display: none; }
   .write__count-short { display: inline; }
-  .write__sample { padding: var(--sp-1) var(--sp-4); font-size: var(--fs-xs); }
 }
-
-/* Inside the desktop app: the way back is a slim strip, not a bar of its own. */
-.write-host__bar { padding: var(--sp-2) var(--sp-4); background: var(--bg); border-bottom: none; }
-.write-host__bar button { min-height: 28px; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); background: transparent; border-color: transparent; color: var(--muted); }
-.write-host__bar button:hover { color: var(--text); background: var(--tint-2); }
 /* No article yet: a quiet, centred line in the reading face instead of a stray grey sentence. */
 .write__empty { font-family: var(--write-serif); font-size: var(--fs-lg); line-height: 1.6; text-align: center; align-self: center; justify-self: center; max-width: 28rem; }
 .write__empty:empty { display: none; }
-
-/* Panels: checkboxes take the accent, forms breathe a little more, and the rare destructive action is an outline until it is pointed at. */
-.write input[type='checkbox'], .write input[type='radio'] { accent-color: var(--accent-solid); }
-.write__form { gap: var(--sp-4); }
-.write__form > label, .write__field > label { font-weight: 500; font-size: var(--fs-sm); }
-.write .write__dangerbtn { background: transparent; color: var(--red); border-color: var(--red); font-weight: 500; }
-.write .write__dangerbtn:hover:not(:disabled) { background: var(--danger-solid); border-color: var(--danger-solid); color: var(--on-accent); }
 .write__danger { margin-top: 24px; }
-
-/* Settings forms: words and help on one line, the control under them at full width; ticks line up on the left. */
-.write__connection { border: 0; margin: 0; padding: 0; min-width: 0; }
-.write__connection > legend { padding: 0; margin-bottom: var(--sp-3); }
-.write__form label:not(:has(> input[type='checkbox'])) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: 500; }
-.write__form label > :is(input, select, textarea, .write__model) { flex: 1 0 100%; }
-.write__form label:has(> input[type='checkbox']) { font-size: var(--fs-sm); font-weight: 400; }
-#root .write .write__form label:has(> input[type='checkbox']) { display: flex; justify-content: flex-start; }
-.write__form .write__allsrc > summary { min-height: var(--control-h); display: flex; align-items: center; cursor: pointer; }
-.write__form .write__allsrc > label { margin-bottom: var(--sp-4); }
-
-/* A line that records an interface action: no bubble, smaller and quieter, so it reads as a log entry beside the conversation. */
-.write__line--record { background: transparent; border: 0; border-left: 2px solid var(--border); border-radius: 0; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); cursor: default; }
-.write__line--record.write__line--you { justify-self: end; border-left: 0; border-right: 2px solid var(--border); text-align: right; }
-
 .write__activity summary { cursor: pointer; }
-/* The row is a flex box (for its height), which drops the browser's own open and closed marker. */
-.write__form .write__allsrc > summary::before { content: '▸'; margin-right: var(--sp-3); color: var(--muted); }
-.write__form .write__allsrc[open] > summary::before { content: '▾'; }
 .write__activity pre { white-space: pre-wrap; font: inherit; font-size: var(--fs-sm); color: var(--muted); margin: var(--sp-3) 0; }
-
-/* Claims settle one by one under the bar of a check. */
-.write__results { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-xs); line-height: 1.4; }
-.write__results li { padding-left: var(--sp-5); position: relative; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: write-result-in 0.25s ease-out; }
-.write__results li::before { content: '•'; position: absolute; left: 2px; }
-.write__results li.is-good::before { color: var(--accent); }
-.write__results li.is-bad { color: var(--text); }
-@keyframes write-result-in { from { opacity: 0; transform: translateY(2px); } }
-@media (prefers-reduced-motion: reduce) { .write__results li { animation: none; } }
-
-/* The alpha pill beside the name, and the website menu pushed to the right edge of the header. */
-.write__bar .write__badge, .write--setup .write__badge { display: inline-block; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.03em; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); border: 1px solid var(--amber); color: var(--amber); text-transform: uppercase; cursor: default; margin-right: var(--sp-3); }
-.write__bar .site-nav { margin-left: auto; }
-@media (max-width: 639px) { .write__title { flex: 0 0 auto; } .write__bar .write__badge { display: none; } .write__bar .site-nav { order: 2; margin-left: 0; } }
-
-/* Chat text: smaller and airier. Short lines, section names in the accent colour, a label on summary lines. */
-.write__chat { gap: var(--sp-4); }
-.write__line { font-size: var(--fs-md); line-height: 1.5; padding: var(--sp-3) var(--sp-4); white-space: normal; max-width: 92%; }
-.write__line--aielia { justify-self: start; }
-.write__lines { display: grid; gap: var(--sp-2); }
-.write__ln--gap { height: 4px; }
-.write__ln { overflow-wrap: anywhere; white-space: pre-wrap; }
-.write__ln--bullet { padding-left: 1.1em; text-indent: -0.8em; }
-.write__ln--bullet::before { content: '•'; display: inline-block; width: 0.8em; text-indent: 0; color: var(--muted); }
-.write__lab { font-weight: 650; }
-.write__name { color: var(--accent); font-weight: 600; }
-.write__line--record .write__ln { line-height: 1.4; }
-
-.write__resend { margin-top: var(--sp-2); opacity: 0.55; }
-.write__resend:hover, .write__resend:focus-visible { opacity: 1; }
-
-.brand-link { color: inherit; text-decoration: none; }
-
-/* The key page (first visit, or "Add your key" from the sample): the app's own header over one centred card. */
-.write--setup { min-height: 100dvh; }
-.write__setup { width: 100%; max-width: 30rem; margin: 0 auto; padding: var(--sp-7) var(--sp-5) 48px; box-sizing: border-box; display: grid; gap: var(--sp-5); align-content: start; }
-.write__setupcard { display: grid; gap: var(--sp-4); padding: var(--sp-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06); }
-.write__setupcard h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.01em; }
-.write__setupcard .write__muted { margin: 0; }
 .write .write__setupback { justify-self: start; min-height: 0; padding: 0; color: var(--muted); font-size: var(--fs-sm); }
-.write__setupcard .write__connection { display: grid; gap: var(--sp-5); min-width: 0; margin: 0; padding: 0; border: 0; }
-.write__setupcard .write__connection > legend { display: none; }
-.write__setupcard .write__connection label { display: grid; gap: var(--sp-3); font-size: var(--fs-sm); font-weight: 600; }
-.write__setupcard .write__connection select, .write__setupcard .write__connection input { width: 100%; box-sizing: border-box; font-weight: 400; }
-.write__setupcard .write__connection p { margin: 0; font-size: var(--fs-sm); }
-.write__setupcard .write__rowacts { display: grid; }
-.write .write__setupcard .write__primary { width: 100%; }
-.write__setupfoot { font-size: var(--fs-xs); line-height: 1.5; color: var(--muted); }
-.write__setupfoot p { margin: var(--sp-3) 0 0; }
-.write__setupfoot a { color: var(--accent); }
-.write__setupcard a { color: var(--accent); }
-.write__setupcard .write__muted a { font-weight: 600; }
-
-/* One size for form controls everywhere in Write: the same height and text size for a select, a text box and the like, so neighbours line up. */
-.write:where(:not(.write--shell)) select, .write:where(:not(.write--shell)) input:not([type='checkbox']):not([type='radio']):not([type='file']), :where(.write--shell) select, :where(.write--shell) input:where(:not([type='checkbox']):not([type='radio']):not([type='file'])) { font-size: var(--fs-sm); min-height: var(--control-h); box-sizing: border-box; }
-.write__bar .write__title, .write--setup .write__title { margin: 0 var(--sp-3) 0 0; }
-.write .write__primary { white-space: nowrap; }
-.write .write__title, .write .write__title .app-switcher__button { line-height: normal; }
-/* A screen with no chat column (AppShell without `chat`): the column takes no room. */
-.write__main[data-chat='none'] { --chat-w: 0px; }
-
-/* On a touch screen every control is at least var(--control-h) (44px) to hit (`#root` outweighs the more exact rules above). */
-@media (pointer: coarse) {
-  /* 44px controls still fit the header's height. */
-  #root .write__bar { padding-block: var(--sp-1); }
-  #root .write button, #root .write summary, #root .write [role='tab'], #root .write [role='menuitem'] { min-height: var(--control-h); min-width: var(--control-h); }
-  #root .write select, #root .write input:not([type='checkbox']):not([type='radio']):not([type='file']) { min-height: var(--control-h); }
-  #root .write label:has(> input[type='checkbox']) { display: inline-flex; min-height: var(--control-h); min-width: var(--control-h); align-items: center; justify-content: center; gap: 6px; }
-  #root .write .write__editable, #root .write__disclaimer a { display: inline-flex; align-items: center; min-height: var(--control-h); min-width: var(--control-h); }
-}
-
 /* The article page on a phone: the header is one row (the article switcher takes what the buttons leave), the menus of the header open
    against the header rather than their own button (which would put them off the screen), and the article starts higher up. The warning for a
    visitor without a key wraps instead of being cut. */
 .write__sample-phone { display: none; }
 @media (max-width: 639px) {
   .write--doc > .write__bar { position: relative; flex-wrap: wrap; gap: var(--sp-2); }
-  /* `#root` outweighs the touch rule in index.css that makes the link a box of its own. The ⋯ menu still leads to the website. */
-  #root .write--doc .write__title .brand-link { display: none; }
   .write--doc .write__bar .write__title { margin: 0; }
   .write--doc .write__bar .write__switcher { order: 1; flex: 1 1 0; min-width: 88px; position: static; }
   .write--doc .write__bar .write__export { position: static; margin-left: 0; }
@@ -700,8 +251,4 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
   .write--doc .write__sample-phone { display: inline; }
   .write--doc .write__sample--write .write__sample-text { white-space: normal; }
 }
-
-/* Settings inside a side panel: it is as long as its content (not the window), the panel scrolls, and Save and Cancel stay in view. */
-.write--shell .write__panel .settings { height: auto; max-width: none; }
-.write--shell .write__panel .settings__body { flex: none; overflow: visible; }
-.write--shell .write__panel .settings__footer { position: sticky; bottom: calc(-1 * var(--sp-5)); z-index: 1; background: var(--bg); }
+}

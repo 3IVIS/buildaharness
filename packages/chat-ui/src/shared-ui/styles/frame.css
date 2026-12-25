@@ -1,0 +1,149 @@
+/* The frame of a screen (AppShell and Splitter): header, banners, rail, side panel, main pane, chat column and the desktop app’s host bar. */
+@layer shared, app;
+@layer shared {
+.write { --write-serif: 'Iowan Old Style', Charter, 'Palatino Linotype', Georgia, serif; display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); color: var(--text); font: var(--fs-md)/1.5 system-ui, sans-serif; overflow-x: hidden; }
+/* Header: the name and the article switcher on the left, the actions on the right. */
+.write__bar { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; box-sizing: border-box; min-height: var(--header-h); padding: var(--sp-2) var(--sp-5); border-bottom: 1px solid var(--border); background: var(--surface); }
+/* The spend badge: always last, at the right end. */
+.write__headerspend { margin-left: auto; flex: none; }
+.write__actions ~ .write__headerspend, .write__bar .site-nav ~ .write__headerspend { margin-left: 0; }
+.write__title { font-size: var(--fs-md); margin: 0 var(--sp-3) 0 0; }
+.write__actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.write__sample { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin: 0; padding: var(--sp-2) var(--sp-5); background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); font-size: var(--fs-sm); line-height: 1.35; }
+.write__sample-text { flex: 1 1 auto; min-width: 0; }
+.write .write__sample-text a { color: var(--accent); }
+.write__sample-short { display: none; }
+@media (max-width: 639px) {
+  /* On a phone the banner is one line. */
+  .write__sample-long { display: none; }
+  .write .write__sample { flex-wrap: nowrap; }
+  .write__sample-short { display: inline; }
+  .write__sample-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .write__spendtokens { display: none; }
+}
+.write__status { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-4); margin: 0; padding: var(--sp-3) var(--sp-5); color: var(--muted); font-size: var(--fs-md); border-bottom: 1px solid var(--border); background: var(--tint-1); }
+.write .write__count { background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.write .write__count:hover { color: var(--text); }
+/* The rail: one button per panel. */
+.write__rail button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-1); min-height: 52px; font-size: var(--fs-2xs); line-height: 1.1; background: none; border: 1px solid transparent; border-radius: var(--r-control); }
+.write__rail button.is-on { background: var(--accent-solid); color: var(--on-accent); border-color: var(--accent-solid); }
+.write .write__rail button:hover:not(.is-on) { background: var(--tint-2); }
+.write__main { flex: 1; padding: var(--sp-4) var(--sp-5) var(--sp-6); display: block; }
+.write__pane { display: none; }
+.write__pane.is-shown { display: block; }
+.write__panel { display: contents; }
+.write.is-dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.write.is-working .write__pane--text::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 3; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 200% 100%; animation: write-glint 1.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .write.is-working .write__pane--text::before { animation: none; }
+  .write.is-working .write__pane--text::before { background: var(--accent); opacity: 0.5; }
+}
+.write--shell .write__panel a { color: var(--accent); }
+.write .proxy-notice { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); line-height: 1.4; color: var(--muted); }
+.write .proxy-notice a { color: var(--accent); }
+@media (max-width: 639px) {
+  /* Phones: one panel at a time, picked from a bottom bar; nothing scrolls sideways. Write's chat takes the whole height between the header
+     and the bar; the other screens open theirs as a sheet over the lower part. */
+  .write__rail { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-1); padding: var(--sp-3) var(--sp-1) calc(6px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); }
+  .write__rail button { font-size: var(--fs-2xs); padding: var(--sp-2) 0; }
+  .write__main { padding-bottom: 92px; }
+  .write__main[data-tab='chat'] { padding-bottom: calc(60dvh + 24px); }
+  .write__pane--chat.is-shown { position: fixed; left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom)); height: 60dvh; z-index: 4; display: flex; flex-direction: column; box-sizing: border-box; padding: var(--sp-4) var(--sp-5); background: var(--surface); border-top: 1px solid var(--border); border-radius: var(--r-card) var(--r-card) 0 0; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18); }
+  .write:not(.write--shell):has(> .write__main[data-tab='chat']) { height: 100dvh; min-height: 0; }
+  .write:not(.write--shell) > .write__main[data-tab='chat'] { display: flex; flex-direction: column; min-height: 0; padding: 0 0 calc(58px + env(safe-area-inset-bottom)); }
+  .write:not(.write--shell) > .write__main[data-tab='chat'] > .write__pane--text { display: none; }
+  .write:not(.write--shell) > .write__main[data-tab='chat'] > .write__pane--chat.is-shown { position: static; flex: 1 1 0; min-height: 0; height: auto; padding: var(--sp-3) var(--sp-4) var(--sp-2); border: 0; border-radius: 0; box-shadow: none; }
+}
+@media (min-width: 640px) {
+  /* Tablet and desktop: the header and status bar stay put. A rail of buttons sits at the side; the panel for the chosen button opens next
+     to it (click it again to close it). The text takes the room that is left, and the chat is always there on the right. */
+  .write { height: 100dvh; min-height: 0; }
+  .write__actions { margin-left: auto; }
+  .write__main { position: relative; min-height: 0; padding: 0; display: grid; grid-template-columns: 76px minmax(0, 1fr) minmax(260px, 320px); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+  .write__rail { grid-column: 1; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) var(--sp-3); border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto; }
+  .write__rail button[data-tab='text'], .write__rail button[data-tab='chat'] { display: none; }
+  /* On a tablet the panel floats over the text column instead of taking room from it. */
+  .write__panel { display: block; position: absolute; top: 0; bottom: 0; left: 76px; z-index: 3; width: min(340px, 60vw); min-width: 0; overflow: auto; padding: var(--sp-5); box-sizing: border-box; background: var(--bg, var(--surface)); border-right: 1px solid var(--border); box-shadow: 6px 0 18px rgba(0, 0, 0, 0.12); }
+  .write__main[data-open='false'] .write__panel { display: none; }
+  .write__pane--text { display: flex; grid-column: 2; min-height: 0; padding: var(--sp-5); }
+  .write__pane--text { flex-direction: column; }
+  .write__pane--chat { display: flex; flex-direction: column; grid-column: 3; min-height: 0; padding: var(--sp-5); border-left: 1px solid var(--border); }
+  /* AppShell marks the shown pane: keep it a column, or `.write__pane.is-shown` makes it a block that grows past the window and cannot be scrolled. */
+  .write--shell .write__pane--text.is-shown, .write--shell .write__pane--chat.is-shown { display: flex; }
+}
+@media (min-width: 960px) {
+  /* Desktop: the open panel takes its own column beside the text. */
+  .write__main { grid-template-columns: 76px var(--panel-w, 340px) minmax(0, 1fr) minmax(320px, 400px); }
+  .write__main[data-open='false'] { --panel-w: 0px; }
+  .write__panel { position: static; grid-column: 2; width: auto; box-shadow: none; }
+  .write__pane--text { grid-column: 3; }
+  .write__pane--chat { grid-column: 4; }
+}
+/* Issue categories. */
+.write__batch { padding: 0 0 var(--sp-2); }
+/* The rail badge counts what needs attention. */
+.write__rail button { position: relative; }
+.write__railbadge { position: absolute; top: 2px; right: 6px; min-width: 18px; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--danger-solid); color: var(--on-accent); font-size: var(--fs-2xs); line-height: 16px; text-align: center; }
+/* Write opened from the desktop app: a bar to go back, then the page itself */
+.write-host__bar { padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--border); background: var(--surface); }
+/* Write inside the desktop app sits under the bar above, so it fills what is left of the window instead of a whole window of its own (which pushed the page taller than the window and cut off the bottom of the chat box). */
+.write-host { display: flex; flex-direction: column; min-height: 100dvh; }
+@media (min-width: 640px) {
+  /* From tablet width Write is exactly one window tall (see .write above), so under the bar the host is one window tall and Write takes what is left. */
+  .write-host { height: 100dvh; min-height: 0; }
+  .write-host > .write { height: auto; flex: 1 1 0; min-height: 0; }
+}
+.write__pane--text { position: relative; }
+/* Handles between the panes: drag one to change the sizes. They only exist where the panes sit side by side (not on a phone). */
+.write__split { display: none; }
+body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col-resize; }
+@media (min-width: 640px) {
+  /* Normal sizes follow the screen (so the text keeps room on a small one); a size the writer dragged to wins, but never takes more than half the screen. */
+  .write__main { --panel-w: min(var(--panel-size, clamp(260px, 26vw, 340px)), 45vw); --chat-w: min(var(--chat-size, clamp(260px, 34vw, 320px)), 50vw); grid-template-columns: 76px minmax(0, 1fr) var(--chat-w); }
+  .write__panel { width: min(var(--panel-size, 340px), 60vw); }
+  .write__split { display: block; position: absolute; z-index: 6; touch-action: none; background: transparent; transition: background 0.12s; }
+  .write__split:hover, .write__split:focus-visible, body.write--resizing .write__split { background: var(--accent-a08, rgba(80, 120, 255, 0.18)); outline: none; }
+  .write__split--x { top: 0; bottom: 0; width: 9px; cursor: col-resize; }
+  .write__split--y { left: 0; right: 0; top: 0; height: 9px; cursor: row-resize; z-index: 2; }
+  .write__split--panel { left: calc(76px + min(var(--panel-size, 340px), 60vw) - 4px); }
+  .write__split--chat { right: calc(var(--chat-w) - 5px); }
+}
+@media (min-width: 960px) {
+  .write__main { --chat-w: min(var(--chat-size, clamp(280px, 28vw, 400px)), 50vw); grid-template-columns: 76px var(--panel-w) minmax(0, 1fr) var(--chat-w); }
+  .write__panel { width: auto; }
+  .write__split--panel { left: calc(76px + var(--panel-w) - 4px); }
+}
+/* The corner buttons of the text pane stay under the floating side panel instead of showing through it. */
+.write__pane--text { isolation: isolate; }
+.write__title { font-weight: 700; letter-spacing: -0.01em; }
+.write__panel h2, .write__pane--chat h2 { font-size: var(--fs-md); font-weight: 650; letter-spacing: -0.005em; }
+.write__status { font-size: var(--fs-sm); background: transparent; }
+@media (max-width: 639px) {
+  /* Phone header: the name and Publish share a row, the article switcher sits under them. */
+  .write__bar { padding: var(--sp-2) var(--sp-4); gap: var(--sp-3); }
+  .write__bar .write__headerspend .write__spend > summary { padding: var(--sp-1) var(--sp-3); }
+  .write__bar .write__headerspend { order: 2; }
+  .write__title { order: 1; flex: 1 1 auto; margin: 0; }
+  .write__actions { order: 2; margin-left: auto; }
+  .write__status { padding: var(--sp-1) var(--sp-4); gap: var(--sp-3); font-size: var(--fs-xs); }
+  .write .write__count { flex: 0 0 auto; border: 1px solid var(--border); border-radius: 999px; padding: 4px 8px; text-decoration: none; }
+  .write__sample { padding: var(--sp-1) var(--sp-4); font-size: var(--fs-xs); }
+}
+/* Inside the desktop app: the way back is a slim strip, not a bar of its own. */
+.write-host__bar { padding: var(--sp-2) var(--sp-4); background: var(--bg); border-bottom: none; }
+.write-host__bar button { min-height: 28px; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); background: transparent; border-color: transparent; color: var(--muted); }
+.write-host__bar button:hover { color: var(--text); background: var(--tint-2); }
+/* The alpha pill beside the name, and the website menu pushed to the right edge of the header. */
+.write__bar .write__badge, .write--setup .write__badge { display: inline-block; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.03em; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); border: 1px solid var(--amber); color: var(--amber); text-transform: uppercase; cursor: default; margin-right: var(--sp-3); }
+.write__bar .site-nav { margin-left: auto; }
+@media (max-width: 639px) {
+  .write__title { flex: 0 0 auto; }
+  .write__bar .write__badge { display: none; }
+  .write__bar .site-nav { order: 2; margin-left: 0; }
+}
+.brand-link { color: inherit; text-decoration: none; }
+.write__bar .write__title, .write--setup .write__title { margin: 0 var(--sp-3) 0 0; }
+.write .write__title { line-height: normal; }
+/* A screen with no chat column (AppShell without `chat`): the column takes no room. */
+.write__main[data-chat='none'] { --chat-w: 0px; }
+}

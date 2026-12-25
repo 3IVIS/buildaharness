@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
 import { readDraft, useDraft, writeDraft } from './shared-ui/drafts'
 import { saveFile } from './save-file'
 import { appEmailLines } from './composer-commands'
@@ -7,6 +7,7 @@ import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import { SiteNav } from './components/SiteNav'
 import { AppShell } from './shared-ui/AppShell'
+import { ChatPane, type ChatLine } from './shared-ui/ChatPane'
 import { applyStoredTheme, applyTheme } from './shared-ui/theme'
 import { SpendBadge } from './shared-ui/SpendBadge'
 import { ModelPicker } from './shared-ui/ModelPicker'
@@ -26,8 +27,7 @@ import { BACK_VIEW, useBackCloses } from './shared-ui/back-layers'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
 import { keepFocus } from './planner/keep-focus'
 import { Hint } from './shared-ui/Hint'
-import { DictationButton } from './shared-ui/Dictation'
-import './write/write.css'
+import './shared-ui/styles/index.css'
 import {
   PersonalAssistant,
   nodeDisplayName,
@@ -76,9 +76,6 @@ import {
   isGoalGraphEnabled,
   isPlanGraphEnabled,
   planToSnapshot,
-  TERMS_URL,
-  PRIVACY_URL,
-  AI_DISCLOSURE,
   suggestedModels,
   CLI_DEFAULT_LABEL,
   composeAttachedMessage,
@@ -100,7 +97,6 @@ import {
   FileSystemExperienceStore,
   IndexedDBAdapter,
   InMemoryReminderStore,
-  formatElapsed,
   isFirstRun as sharedIsFirstRun,
   newId,
   defaultModelForBackend,
@@ -507,7 +503,6 @@ function ChatApp(): React.JSX.Element {
   const turnAbortRef = useRef<AbortController | null>(null)
   // Stop pressed by keyboard: the message box takes the keyboard once it is usable again.
   const toComposer = useRef(false)
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
   // Settings saved while a turn runs wait here and are applied the moment it ends (rebuilding the assistant mid-turn would pull it out from under the turn).
   const queuedSettingsRef = useRef<Partial<AssistantConfig> | null>(null)
   const [view, setView] = useState<'chat' | 'write' | 'email' | 'plan' | 'routines'>('chat')
@@ -632,7 +627,6 @@ function ChatApp(): React.JSX.Element {
   // One conversation per install: the id is remembered so a reload (or reopening the app) shows the chat again instead of starting a new, empty one. "New chat" clears this session's data, it does not need a new id.
   const sessionIdRef = useRef(rememberedSessionId())
   const [currentId, setCurrentId] = useState(sessionIdRef.current)
-  const bottomRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   // R1 (mid-task steering) — one channel per session (the CLI keeps its own in cli.ts: each surface owns its
   // channel, the logic that drains it is in assistant.turn()). A ref, not state: enqueue()/poll() mutate it directly and nothing here needs
@@ -1062,20 +1056,6 @@ function ChatApp(): React.JSX.Element {
     void import('@tauri-apps/api/app').then((m) => m.getVersion()).then(setAppVersion, () => undefined)
   }, [])
 
-  useEffect(() => {
-    if (turnStartedAt === null) return
-    setElapsedSeconds(0)
-    const timer = setInterval(() => setElapsedSeconds(Math.floor((Date.now() - turnStartedAt) / 1000)), 1000)
-    return () => clearInterval(timer)
-  }, [turnStartedAt])
-
-  useEffect(() => {
-    // Not for an empty chat: on a phone it would scroll the first-visit example's caption out of view.
-    // The message list only: scrollIntoView would also move any frame around it that can be scrolled, and the header with it.
-    const list = bottomRef.current?.parentElement
-    if (entries.length > 0 && list) list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' })
-  }, [entries])
-
   /** A line in the chat that says what is wrong and offers no Retry. */
   function showErrorLine(content: string): void {
     setEntries((prev) => [...prev, { id: newId(), kind: 'error', content, retryable: false, retryMessage: '', retryApproved: false }])
@@ -1351,23 +1331,13 @@ function ChatApp(): React.JSX.Element {
     )
   }
 
-  function handleSubmit(e: React.FormEvent): void {
+  /** The keys the chat takes before the pane's own: the command list's, and Escape out of an edit. */
+  function handleComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (commands.onKeyDown(e)) return true
+    if (e.key !== 'Escape' || !editing) return false
     e.preventDefault()
-    submitMessage()
-  }
-
-  /** Enter submits (matching the old single-line <input>'s behavior); Shift+Enter inserts a real newline, which a plain <input> can never hold — see the <textarea> below. */
-  function handleComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
-    if (commands.onKeyDown(e)) return
-    if (e.key === 'Escape' && editing) { e.preventDefault(); cancelEdit(); return }
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      submitMessage()
-    }
-  }
-
-  function handleComposerInput(e: React.ChangeEvent<HTMLTextAreaElement>): void {
-    setInput(e.target.value)
+    cancelEdit()
+    return true
   }
 
   function handleApprove(entryId: string, pendingMessage: string, pendingActionId?: string): void {
@@ -1538,6 +1508,145 @@ function ChatApp(): React.JSX.Element {
     return <ChatList filter={filter} filtered={Boolean(shownProject)} conversations={listed} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
   }
 
+  const lines: ChatLine[] = []
+  const say = (key: string, from: 'you' | 'aielia', node: React.ReactNode, more?: Partial<ChatLine>): void => {
+    lines.push({ id: lines.length, key, from, text: '', node, ...more })
+  }
+  const card = (key: string, node: React.ReactNode): void => say(key, 'aielia', node, { bare: true })
+  entries.forEach((entry, entryIndex) => {
+    switch (entry.kind) {
+      case 'user':
+        return say(entry.id, 'you', <ChatMessageBubble role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); setPictures(sent.pictures ?? []); composerRef.current?.focus() } : undefined} />)
+      case 'explain':
+        return say(entry.id, 'aielia', <ExplainBubble command={entry.command} lines={entry.lines} />)
+      case 'assistant':
+        return say(entry.id, 'aielia', (
+          <ChatMessageBubble
+            role="assistant"
+            content={entry.content}
+            riskLevel={entry.riskLevel}
+            proposerKind={entry.proposerKind}
+            onRegenerate={latest && entryIndex > latest.at && entries.slice(entryIndex + 1).every((e) => e.kind === 'explain') ? () => void replaceLatestExchange(latest.message) : undefined}
+            onWhy={() => explainReply('/why', entryIndex)}
+            onSources={entry.sources?.length ? () => explainReply('/sources', entryIndex) : undefined}
+            version={latest && entryIndex > latest.at && !entries.slice(entryIndex + 1).some((e) => e.kind === 'assistant') && version ? { ...version, onShow: (i) => void showVersion(i) } : undefined}
+          />
+        ), { extra: (
+          <>
+          {entry.contradictionNotice && <p className="turn-notice" role="note">{entry.contradictionNotice}</p>}
+          {entry.reviewNotice && <p className="turn-notice" role="note">{entry.reviewNotice}</p>}
+          {entry.auditNotice && <p className="turn-notice" role="note">{entry.auditNotice}</p>}
+          {entry.pausedNote && <p className="turn-notice" role="note">{entry.pausedNote}</p>}
+          {/* R7: next-step options only under the newest reply, and only while nothing is in flight — picking one fills the composer as an editable draft, it never sends. */}
+          {entryIndex === entries.length - 1 && !busy && entry.nextSteps && entry.nextSteps.length > 0 && (
+            <NextStepChips
+              steps={entry.nextSteps}
+              onPick={(description) => {
+                setInput(description)
+                composerRef.current?.focus()
+              }}
+            />
+          )}
+          </>
+        ) })
+      case 'stopped':
+        return card(entry.id, <div className="app__stopped" role="status">Stopped</div>)
+      case 'error':
+        return say(entry.id, 'aielia', (
+          <ChatMessageBubble
+            role="error"
+            content={entry.content}
+            onRetry={entry.retryable ? () => handleRetryEntry(entry) : undefined}
+            onConnect={entry.connect ? askSetup : undefined}
+          />
+        ))
+      case 'approval':
+        return card(entry.id, (
+          <ApprovalCard
+            pendingMessage={entry.pendingMessage}
+            reason={entry.reason}
+            riskLevel={entry.riskLevel}
+            pendingActionKind={entry.pendingActionKind}
+            resolution={entry.resolution}
+            fullDetail={entry.pendingActionKind === 'write' && entry.pendingActionId ? () => assistantRef.current?.getStagedWriteInFull?.(entry.pendingActionId!) ?? Promise.resolve(undefined) : undefined}
+            onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
+            onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
+          />
+        ))
+      case 'clarification':
+        return card(entry.id, (
+          <AskQuestionCard
+            draftKey={`chat:ask:${entry.pendingClarificationId}`}
+            questions={entry.questions}
+            resolution={entry.resolution}
+            answer={entry.answer}
+            onSubmit={(response) => handleAskSubmit(entry.id, entry.pendingMessage, entry.pendingClarificationId, response)}
+          />
+        ))
+      case 'escalation':
+        return card(entry.id, (
+          <EscalationBanner
+            reason={entry.reason}
+            onRetry={entry.tried ? undefined : () => { setEntries((prev) => prev.map((e) => (e.id === entry.id && e.kind === 'escalation' ? { ...e, tried: true } : e))); handleRetry(entry.pendingMessage, false) }}
+            onSettings={entry.reason.includes(RAISE_IN_SETTINGS) ? () => void handleOpenSettings(`input[aria-label="${config.sessionCallLimit === undefined ? 'Session cost limit (USD)' : 'Session call limit'}"]`) : undefined}
+          />
+        ))
+      case 'plan_approval':
+        return card(entry.id, (
+          <PlanApprovalCard
+            draftKey={`chat:plan-approval:${entry.planApprovalId}`}
+            planApproval={entry.planApproval}
+            resolution={entry.resolution}
+            onApprove={() => handlePlanApprove(entry.id, entry.pendingMessage, entry.planApprovalId)}
+            onApproveTrusted={() => handlePlanApproveTrusted(entry.id, entry.pendingMessage, entry.planApprovalId)}
+            onApproveWithEdits={(edits) => handlePlanApproveWithEdits(entry.id, entry.pendingMessage, entry.planApprovalId, edits)}
+            onDecline={() => handlePlanDecline(entry.id, entry.pendingMessage, entry.planApprovalId)}
+            onViewGraph={planGraphModeEnabled ? () => setPlanVizOpenPersisted(true) : undefined}
+          />
+        ))
+    }
+  })
+  if (busy && streamingText) say('streaming', 'aielia', <ChatMessageBubble role="assistant" content={streamingText} />)
+
+  // What the turn is doing, as the shared working block says it; the step counter and the plan position are its sentence.
+  const step = progress?.planPosition
+    // Phase 3.2: a plan-driven turn shows live position instead of the generic step counter for the duration of the run — harness-internal node detail is still available via /why once the turn finishes.
+    ? `${progress.planPosition.templateName ?? 'custom plan'} — step ${progress.planPosition.stepIndex} of ${progress.planPosition.stepCount} (${progress.planPosition.completionPct.toFixed(0)}%)${progress.currentNode ? ` — ${nodeDisplayName(progress.currentNode)}` : ''}`
+    : progress ? `Step ${progress.stepsUsed} of ${progress.maxSteps}${progress.currentNode ? ` — ${nodeDisplayName(progress.currentNode)}` : ''}` : 'thinking'
+
+  const demo = showDemo && entries.length === 0 && conversations.length === 0
+  // What comes after the working block: the tool calls made so far and what was sent meanwhile. The example is for a first visit: someone with saved chats has had theirs.
+  const afterLines = demo || queuedUserMessages.length > 0 || (busy && liveToolSteps.length > 0) ? (
+    <>
+      {demo && (
+        <li className="app__demo">
+          <div className="app__demo-note">{DEMO_NOTE}</div>
+          <div className="write__line write__line--you"><ChatMessageBubble role="user" content={DEMO_USER_MESSAGE} /></div>
+          <ApprovalCard
+            pendingMessage={DEMO_USER_MESSAGE}
+            reason={DEMO_APPROVAL_REASON}
+            riskLevel="HIGH"
+            illustrative
+            onApprove={() => setShowDemo(false)}
+            onDeny={() => setShowDemo(false)}
+          />
+        </li>
+      )}
+      {busy && liveToolSteps.length > 0 && (
+        <li className="app__tool-steps">
+          {liveToolSteps.map((t, i) => (
+            <div key={i} className="app__tool-step">⚙ {t.summary}</div>
+          ))}
+        </li>
+      )}
+      {queuedUserMessages.map((m) => (
+        <li key={m.id} className="write__line write__line--you"><ChatMessageBubble role="user" content={m.content} /></li>
+      ))}
+    </>
+  ) : undefined
+
+  const inputOff = !goalGraphModeEnabled && busy
+
   return (
     <AppShell
       app="chat"
@@ -1589,226 +1698,91 @@ function ChatApp(): React.JSX.Element {
       )}
       {keyMissing && <KeyNotice onAddKey={askSetup} />}
       {reminderBar.bar}
-      {title !== undefined && entries.length > 0 && (
-        <h2 className="app__chat-title"><EditableText draftKey={`chat:name:${currentId}`} label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
-      )}
-      {projects.items.length > 0 && (
-        <select className="app__chat-project" aria-label="Project of this chat" title="Project of this chat" value={projects.of[currentId] ?? ''} disabled={busy} onChange={(e) => void keepProjects(fileChat(projects, currentId, e.target.value || undefined))}>
-          <option value="">No project</option>
-          {projects.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      )}
-      <div className="app__messages">
-        {/* The example is for a first visit: someone with saved chats has had theirs. */}
-        {showDemo && entries.length === 0 && conversations.length === 0 && (
-          <div className="app__demo">
-            <div className="app__demo-note">{DEMO_NOTE}</div>
-            <ChatMessageBubble role="user" content={DEMO_USER_MESSAGE} />
-            <ApprovalCard
-              pendingMessage={DEMO_USER_MESSAGE}
-              reason={DEMO_APPROVAL_REASON}
-              riskLevel="HIGH"
-              illustrative
-              onApprove={() => setShowDemo(false)}
-              onDeny={() => setShowDemo(false)}
-            />
-          </div>
-        )}
-        {entries.map((entry, entryIndex) => {
-          switch (entry.kind) {
-            case 'user':
-              return <ChatMessageBubble key={entry.id} role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); setPictures(sent.pictures ?? []); composerRef.current?.focus() } : undefined} />
-            case 'explain':
-              return <ExplainBubble key={entry.id} command={entry.command} lines={entry.lines} />
-            case 'assistant':
-              return (
-                <Fragment key={entry.id}>
-                <ChatMessageBubble
-                  role="assistant"
-                  content={entry.content}
-                  riskLevel={entry.riskLevel}
-                  proposerKind={entry.proposerKind}
-                  onRegenerate={latest && entryIndex > latest.at && entries.slice(entryIndex + 1).every((e) => e.kind === 'explain') ? () => void replaceLatestExchange(latest.message) : undefined}
-                  onWhy={() => explainReply('/why', entryIndex)}
-                  onSources={entry.sources?.length ? () => explainReply('/sources', entryIndex) : undefined}
-                  version={latest && entryIndex > latest.at && !entries.slice(entryIndex + 1).some((e) => e.kind === 'assistant') && version ? { ...version, onShow: (i) => void showVersion(i) } : undefined}
-                />
-                {entry.contradictionNotice && <p className="turn-notice" role="note">{entry.contradictionNotice}</p>}
-                {entry.reviewNotice && <p className="turn-notice" role="note">{entry.reviewNotice}</p>}
-                {entry.auditNotice && <p className="turn-notice" role="note">{entry.auditNotice}</p>}
-                {entry.pausedNote && <p className="turn-notice" role="note">{entry.pausedNote}</p>}
-                {/* R7: next-step options only under the newest reply, and only while nothing is in flight — picking one fills the composer as an editable draft, it never sends. */}
-                {entryIndex === entries.length - 1 && !busy && entry.nextSteps && entry.nextSteps.length > 0 && (
-                  <NextStepChips
-                    steps={entry.nextSteps}
-                    onPick={(description) => {
-                      setInput(description)
-                      composerRef.current?.focus()
-                    }}
-                  />
-                )}
-                </Fragment>
-              )
-            case 'stopped':
-              return <div key={entry.id} className="app__stopped" role="status">Stopped</div>
-            case 'error':
-              return (
-                <ChatMessageBubble
-                  key={entry.id}
-                  role="error"
-                  content={entry.content}
-                  onRetry={entry.retryable ? () => handleRetryEntry(entry) : undefined}
-                  onConnect={entry.connect ? askSetup : undefined}
-                />
-              )
-            case 'approval':
-              return (
-                <ApprovalCard
-                  key={entry.id}
-                  pendingMessage={entry.pendingMessage}
-                  reason={entry.reason}
-                  riskLevel={entry.riskLevel}
-                  pendingActionKind={entry.pendingActionKind}
-                  resolution={entry.resolution}
-                  fullDetail={entry.pendingActionKind === 'write' && entry.pendingActionId ? () => assistantRef.current?.getStagedWriteInFull?.(entry.pendingActionId!) ?? Promise.resolve(undefined) : undefined}
-                  onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
-                  onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
-                />
-              )
-            case 'clarification':
-              return (
-                <AskQuestionCard
-                  key={entry.id}
-                  draftKey={`chat:ask:${entry.pendingClarificationId}`}
-                  questions={entry.questions}
-                  resolution={entry.resolution}
-                  answer={entry.answer}
-                  onSubmit={(response) => handleAskSubmit(entry.id, entry.pendingMessage, entry.pendingClarificationId, response)}
-                />
-              )
-            case 'escalation':
-              return (
-                <EscalationBanner
-                  key={entry.id}
-                  reason={entry.reason}
-                  onRetry={entry.tried ? undefined : () => { setEntries((prev) => prev.map((e) => (e.id === entry.id && e.kind === 'escalation' ? { ...e, tried: true } : e))); handleRetry(entry.pendingMessage, false) }}
-                  onSettings={entry.reason.includes(RAISE_IN_SETTINGS) ? () => void handleOpenSettings(`input[aria-label="${config.sessionCallLimit === undefined ? 'Session cost limit (USD)' : 'Session call limit'}"]`) : undefined}
-                />
-              )
-            case 'plan_approval':
-              return (
-                <PlanApprovalCard
-                  key={entry.id}
-                  draftKey={`chat:plan-approval:${entry.planApprovalId}`}
-                  planApproval={entry.planApproval}
-                  resolution={entry.resolution}
-                  onApprove={() => handlePlanApprove(entry.id, entry.pendingMessage, entry.planApprovalId)}
-                  onApproveTrusted={() => handlePlanApproveTrusted(entry.id, entry.pendingMessage, entry.planApprovalId)}
-                  onApproveWithEdits={(edits) => handlePlanApproveWithEdits(entry.id, entry.pendingMessage, entry.planApprovalId, edits)}
-                  onDecline={() => handlePlanDecline(entry.id, entry.pendingMessage, entry.planApprovalId)}
-                  onViewGraph={planGraphModeEnabled ? () => setPlanVizOpenPersisted(true) : undefined}
-                />
-              )
-          }
-        })}
-        {busy && streamingText && <ChatMessageBubble role="assistant" content={streamingText} />}
-        {busy && (!streamingText || progress) && (
-          <div className="app__typing">
-            {progress
-              ? progress.planPosition
-                // Phase 3.2: a plan-driven turn shows live position instead of the generic
-                // step counter for the duration of the run — harness-internal node detail is
-                // still available via /why once the turn finishes.
-                ? `${progress.planPosition.templateName ?? 'custom plan'} — step ${progress.planPosition.stepIndex} of ${progress.planPosition.stepCount} (${progress.planPosition.completionPct.toFixed(0)}%)${progress.currentNode ? ` — ${nodeDisplayName(progress.currentNode)}…` : ''}`
-                : `Step ${progress.stepsUsed} of ${progress.maxSteps}${progress.currentNode ? ` — ${nodeDisplayName(progress.currentNode)}…` : ''}`
-              : 'thinking…'}
-            {` · ${formatElapsed(elapsedSeconds)}`}
-          </div>
-        )}
-        {busy && liveToolSteps.length > 0 && (
-          <div className="app__tool-steps">
-            {liveToolSteps.map((step, i) => (
-              <div key={i} className="app__tool-step">⚙ {step.summary}</div>
-            ))}
-          </div>
-        )}
-        {queuedUserMessages.map((m) => (
-          <ChatMessageBubble key={m.id} role="user" content={m.content} />
-        ))}
-        <div ref={bottomRef} />
-      </div>
-      {/* Phase 3.2: persistent, visible only while a durable plan is actually active — chat-ui
-          had zero plan awareness before this (closes a total gap, not an enhancement). */}
-      {activePlanStatus && planState?.mode !== 'drafting' && planState?.mode !== 'awaiting_approval' && activePlanStatus.tasks.some((t) => t.status !== 'COMPLETE') && (
-        <div className="app__plan-strip">
-          Following plan: {activePlanStatus.templateName ?? 'custom plan'} — step{' '}
-          {activePlanStatus.tasks.filter((t) => t.status === 'COMPLETE').length + 1} of {activePlanStatus.tasks.length}{' '}
-          ({activePlanStatus.completionPct.toFixed(0)}%)
-        </div>
-      )}
-      {/* P7 of the internal plan — persistent banner while exclusively
-          drafting or staged for approval (P1/P2), distinct from app__plan-strip above (which only
-          ever shows an already-*active*, executing plan). The awaiting_approval step already gets
-          its own full PlanApprovalCard in the message list above, so this banner stays terse there
-          and only carries the full live-draft summary (rationale/reviewNotes) while drafting. */}
-      {planState && (planState.mode === 'drafting' || planState.mode === 'awaiting_approval') && (
-        <div className="plan-mode-banner">
-          {planState.mode === 'drafting' ? (
-            <>
-              Drafting a plan{planState.templateName ? ` — ${planState.templateName}` : ''}
-              {planState.rationale ? `: ${planState.rationale}` : ''} ({planState.tasks.length} task
-              {planState.tasks.length === 1 ? '' : 's'} so far) — refine it below, or start a new conversation to stop.
-            </>
-          ) : (
-            'Plan staged for approval — see the approval card above.'
-          )}
-        </div>
-      )}
-      {undoNotice && <div className="app__notice" role="status">{undoNotice}</div>}
-      {editing && (
-        <div className="app__editing" role="status">
-          Editing your last message: sending replaces it and its reply. <button type="button" className="write__link" onClick={() => { cancelEdit(); composerRef.current?.focus() }}>Cancel</button>
-        </div>
-      )}
-      {commands.list}
-      <AttachmentChips files={files} pictures={pictures} onRemove={(i) => { setFiles((prev) => prev.filter((_, at) => at !== i)); keepAtChips(i) }} onRemovePicture={(i) => { setPictures((prev) => prev.filter((_, at) => at !== i)); keepAtChips(files.length + i) }} />
-      {(reading || fileNotes.length > 0) && <div className="app__notice" role="status">{reading ? 'Reading the file…' : fileNotes.join(' ')}</div>}
-      <form className="app__composer" onSubmit={handleSubmit}>
-        <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
-        <button type="button" className="app__attach" aria-label="Attach files" title={modelAcceptsImages(config.llmBackend, config.model) ? 'Attach files (text, PDF, Word or pictures)' : 'Attach files (text, PDF or Word)'} onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
-        <DictationButton value={input} onText={setInput} disabled={!goalGraphModeEnabled && busy} />
-        <textarea
-          ref={composerRef}
-          value={input}
-          onChange={handleComposerInput}
-          onKeyDown={handleComposerKeyDown}
-          onPaste={(e) => { const pasted = Array.from(e.clipboardData.files); if (pasted.length > 0) { e.preventDefault(); void addFiles(pasted) } }}
-          placeholder={keyMissing ? 'Add your key…' : planState?.mode === 'drafting' ? 'Refine the plan…' : 'Message Aielia…'}
-          rows={1}
-          disabled={!goalGraphModeEnabled && busy}
-        />
-        {busy && stoppable && (
-          <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={(e) => { turnAbortRef.current?.abort(); toComposer.current = e.detail === 0 }}>Stop</button>
-        )}
-        {(!busy || !stoppable || goalGraphModeEnabled) && (
-          <button type="submit" aria-label={keyMissing ? undefined : 'Send'} title={keyMissing ? undefined : 'Send'} className={keyMissing ? undefined : 'app__send'} disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0 && pictures.length === 0))}>{keyMissing ? 'Add your key' : <Icon d={ICON_PATHS.write} />}</button>
-        )}
-      </form>
-      <div className="app__composer-bar">
-        {overriddenKeys.has('model') || busy
+      <ChatPane
+        className="app__chat"
+        shown
+        title={title !== undefined && entries.length > 0 ? <EditableText draftKey={`chat:name:${currentId}`} label="Chat name" value={title} onSave={(next) => void handleRename(next)} /> : undefined}
+        modelSlot={
+          overriddenKeys.has('model') || busy
           ? <span className="write__muted" title="The model that answers">{model || CLI_DEFAULT_LABEL}</span>
-          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} clearable={config.llmBackend !== 'local'} onChange={(m) => void handleSaveSettings({ model: m || undefined })} />}
-        <span className="app__mode-group">
-        <select className="app__mode" aria-label="When I ask for a change" title={chatMode === 'answer' ? CHAT_MODES.hints.answer : CHAT_MODES.hints.auto} value={chatMode} onChange={(e) => { const next = chatModeOf(e.target.value) === 'answer' ? 'answer' : 'auto'; setChatMode(next); keepChatMode(next) }}>
-          {CHAT_MODES.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-        <Hint text={CHAT_MODES.hints[chatMode]!} />
-        </span>
-      </div>
-      <div className="app__composer-disclaimer">
-        {AI_DISCLOSURE}{' '}
-        <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms</a> · <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy</a>
-      </div>
+          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} clearable={config.llmBackend !== 'local'} onChange={(m) => void handleSaveSettings({ model: m || undefined })} />
+        }
+        head={projects.items.length > 0 && (
+          <select className="app__chat-project" aria-label="Project of this chat" title="Project of this chat" value={projects.of[currentId] ?? ''} disabled={busy} onChange={(e) => void keepProjects(fileChat(projects, currentId, e.target.value || undefined))}>
+            <option value="">No project</option>
+            {projects.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
+        lines={lines}
+        afterLines={afterLines}
+        chatId={currentId}
+        followKey={`${streamingText?.length ?? 0}:${liveToolSteps.length}:${queuedUserMessages.length}`}
+        emptyText=""
+        busy={inputOff}
+        progress={busy ? { kind: 'other', plan: { steps: [] }, label: step, stage: 0, startedAt: turnStartedAt ?? Date.now(), longNote: 'This one takes a while.' } : null}
+        onStop={stoppable ? () => turnAbortRef.current?.abort() : undefined}
+        onStopByKeyboard={() => { toComposer.current = true }}
+        toolbar={<>
+        {/* Phase 3.2: persistent, visible only while a durable plan is actually active — chat-ui
+            had zero plan awareness before this (closes a total gap, not an enhancement). */}
+        {activePlanStatus && planState?.mode !== 'drafting' && planState?.mode !== 'awaiting_approval' && activePlanStatus.tasks.some((t) => t.status !== 'COMPLETE') && (
+          <div className="app__plan-strip">
+            Following plan: {activePlanStatus.templateName ?? 'custom plan'} — step{' '}
+            {activePlanStatus.tasks.filter((t) => t.status === 'COMPLETE').length + 1} of {activePlanStatus.tasks.length}{' '}
+            ({activePlanStatus.completionPct.toFixed(0)}%)
+          </div>
+        )}
+        {/* P7 of the internal plan — persistent banner while exclusively
+            drafting or staged for approval (P1/P2), distinct from app__plan-strip above (which only
+            ever shows an already-*active*, executing plan). The awaiting_approval step already gets
+            its own full PlanApprovalCard in the message list above, so this banner stays terse there
+            and only carries the full live-draft summary (rationale/reviewNotes) while drafting. */}
+        {planState && (planState.mode === 'drafting' || planState.mode === 'awaiting_approval') && (
+          <div className="plan-mode-banner">
+            {planState.mode === 'drafting' ? (
+              <>
+                Drafting a plan{planState.templateName ? ` — ${planState.templateName}` : ''}
+                {planState.rationale ? `: ${planState.rationale}` : ''} ({planState.tasks.length} task
+                {planState.tasks.length === 1 ? '' : 's'} so far) — refine it below, or start a new conversation to stop.
+              </>
+            ) : (
+              'Plan staged for approval — see the approval card above.'
+            )}
+          </div>
+        )}
+        {undoNotice && <div className="app__notice" role="status">{undoNotice}</div>}
+        {editing && (
+          <div className="app__editing" role="status">
+            Editing your last message: sending replaces it and its reply. <button type="button" className="write__link" onClick={() => { cancelEdit(); composerRef.current?.focus() }}>Cancel</button>
+          </div>
+        )}
+        {commands.list}
+        <AttachmentChips files={files} pictures={pictures} onRemove={(i) => { setFiles((prev) => prev.filter((_, at) => at !== i)); keepAtChips(i) }} onRemovePicture={(i) => { setPictures((prev) => prev.filter((_, at) => at !== i)); keepAtChips(files.length + i) }} />
+        {(reading || fileNotes.length > 0) && <div className="app__notice" role="status">{reading ? 'Reading the file…' : fileNotes.join(' ')}</div>}
+        <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+        </>}
+        input={input}
+        onInput={setInput}
+        inputRef={composerRef}
+        inputDisabled={inputOff}
+        inputPlaceholder={keyMissing ? 'Add your key…' : planState?.mode === 'drafting' ? 'Refine the plan…' : 'Message Aielia…'}
+        onInputKeyDown={handleComposerKeyDown}
+        onInputPaste={(e) => { const pasted = Array.from(e.clipboardData.files); if (pasted.length > 0) { e.preventDefault(); void addFiles(pasted) } }}
+        onDropFiles={(dropped) => void addFiles(dropped)}
+        filesOnlyDrop
+        leading={<button type="button" className="write__iconbtn app__attach" aria-label="Attach files" title={modelAcceptsImages(config.llmBackend, config.model) ? 'Attach files (text, PDF, Word or pictures)' : 'Attach files (text, PDF or Word)'} onClick={() => filePickerRef.current?.click()}><Icon d={ICON_PATHS.attach} /></button>}
+        mode={{
+          value: chatMode,
+          options: CHAT_MODES.options,
+          hints: CHAT_MODES.hints,
+          onChange: (value) => { const next = chatModeOf(value) === 'answer' ? 'answer' : 'auto'; setChatMode(next); keepChatMode(next) },
+          help: <Hint text={CHAT_MODES.hints[chatMode]!} />,
+        }}
+        sendLabel={keyMissing ? 'Add your key' : undefined}
+        canSend={keyMissing || (!inputOff && !reading && (input.trim() !== '' || files.length > 0 || pictures.length > 0))}
+        hideSend={busy && stoppable && !goalGraphModeEnabled}
+        onSend={submitMessage}
+      />
     </div>
     </AppShell>
   )

@@ -6,6 +6,7 @@ import { PRIVACY_URL, TERMS_URL } from '@buildaharness/aielia'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AI_DISCLOSURE, CLI_DEFAULT_LABEL, NAME_CLOSE, NAME_OPEN, modelLabel, checklistAt, elapsedText, stageSentence, workPlan, type WorkKind, type ResultLine } from '@buildaharness/aielia'
 import { ICON_PATHS, Icon, IconButton } from './icons'
+import './chat-pane.css'
 
 /** A background model call as the chat shows it: its kind (which checklist), the stage it is at, and a finer step inside the stage. */
 export interface WorkProgress {
@@ -71,6 +72,10 @@ export interface ChatLine<U = unknown> {
   node?: React.ReactNode
   extra?: React.ReactNode
   id: number
+  /** The React key, for a host whose lines have their own ids. */
+  key?: string
+  /** No box of its own: a card or a status that brings its look. */
+  bare?: boolean
   from: 'you' | 'aielia'
   text: string
   model?: string
@@ -93,6 +98,8 @@ export interface ChatModeBox {
   /** What hovering the box says, by mode. */
   hints?: ModeOptions['hints']
   onChange: (value: string) => void
+  /** Drawn beside the box, such as a "?" that explains the choice where hovering cannot. */
+  help?: React.ReactNode
 }
 
 export interface ChatPaneProps {
@@ -102,7 +109,7 @@ export interface ChatPaneProps {
   suggestions?: string[]
   onModel?: (model: string) => void
   /** The pane's heading (default "Chat") and a short line under it. */
-  title?: string
+  title?: React.ReactNode
   subtitle?: string
   /** What the message box is called (default "Message"). */
   inputLabel?: string
@@ -124,6 +131,8 @@ export interface ChatPaneProps {
   progress?: WorkProgress | null
   /** Stops the job that is running, at its next step. */
   onStop?: () => void
+  /** Called before `onStop` when the Stop button was pressed by keyboard, for a host whose message box is off until the job ends. */
+  onStopByKeyboard?: () => void
   shown: boolean
   onSend: () => void
   /** Sends the last message again in place of it and its reply. */
@@ -139,6 +148,30 @@ export interface ChatPaneProps {
   inputPlaceholder?: string
   /** The class of the pane, so a host's stylesheet can place it. */
   className?: string
+  /** In place of the model picker, for a host that draws its own. */
+  modelSlot?: React.ReactNode
+  /** More in the heading, after the model. */
+  head?: React.ReactNode
+  /** List items after the lines and the working block; while given, the empty line is left out. */
+  afterLines?: React.ReactNode
+  /** Something else that grows at the bottom, to follow as new lines are. */
+  followKey?: unknown
+  /** Which conversation the lines belong to: another one opens at its latest line, wherever the writer had scrolled. */
+  chatId?: string
+  inputRef?: React.Ref<HTMLTextAreaElement>
+  /** A key in the message box, before the pane's own; true when the host has taken it. */
+  onInputKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean
+  onInputPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void
+  inputDisabled?: boolean
+  /** The first buttons under the message box. */
+  leading?: React.ReactNode
+  /** Whether Send (and Enter) may go; left out, when not busy and something is typed. */
+  canSend?: boolean
+  /** Words on the send button in place of the arrow, such as "Add your key". */
+  sendLabel?: string
+  hideSend?: boolean
+  /** Only a drag of files is taken; a drag of text is left to the message box. */
+  filesOnlyDrop?: boolean
 }
 
 /** The chat: always visible on a wide screen. The model is picked next to the title; every answer says which model wrote it. */
@@ -147,29 +180,34 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
   // unless they have just sent a message.
   const list = useRef<HTMLUListElement | null>(null)
   const atBottom = useRef(true)
+  const shownChat = useRef(p.chatId)
   const lastFrom = p.lines.at(-1)?.from
   const working = Boolean(p.progress)
   const lastYours = [...p.lines].reverse().find((l) => l.from === 'you' && !l.record)?.id
   const { stage, detail, streamed, finishing } = p.progress ?? {}
+  const canSend = p.canSend ?? (!p.busy && Boolean(p.input.trim()))
   useLayoutEffect(() => {
     const el = list.current
-    if (el && (atBottom.current || lastFrom === 'you')) { el.scrollTop = el.scrollHeight; atBottom.current = true }
-  }, [p.lines.length, lastFrom, working, stage, detail, streamed, finishing])
+    if (shownChat.current !== p.chatId) { shownChat.current = p.chatId; atBottom.current = true }
+    // An empty chat stays at its top, where what it shows instead begins.
+    if (el && (p.lines.length > 0 || working) && (atBottom.current || lastFrom === 'you')) { el.scrollTop = el.scrollHeight; atBottom.current = true }
+  }, [p.lines.length, lastFrom, working, stage, detail, streamed, finishing, p.followKey, p.chatId])
   return (
     <section
       className={`${p.className ?? 'write__pane write__pane--chat'} ${p.shown ? 'is-shown' : ''}`}
       aria-label="Chat"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const files = Array.from(e.dataTransfer.files); if (files.length > 0) p.onDropFiles?.(files) }}
+      onDragOver={(e) => { if (!p.filesOnlyDrop || e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+      onDrop={(e) => { if (p.filesOnlyDrop && e.dataTransfer.files.length === 0) return; e.preventDefault(); e.stopPropagation(); const files = Array.from(e.dataTransfer.files); if (files.length > 0) p.onDropFiles?.(files) }}
     >
       <header className="write__chathead">
         <h2 className="write__panehead">{p.title ?? 'Chat'}{p.subtitle && <small className="write__panesub">{p.subtitle}</small>}</h2>
-        {p.onModel && <ModelPicker label="Model for the chat" value={p.model ?? ''} suggestions={p.suggestions ?? []} onChange={p.onModel} placeholder={CLI_DEFAULT_LABEL} />}
+        {p.modelSlot ?? (p.onModel && <ModelPicker label="Model for the chat" value={p.model ?? ''} suggestions={p.suggestions ?? []} onChange={p.onModel} placeholder={CLI_DEFAULT_LABEL} />)}
+        {p.head}
         {p.onClose && <IconButton label="Close the chat" icon="close" className="write__chatclose" onClick={p.onClose} />}
       </header>
       <ul className="write__chat" aria-live="polite" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {p.lines.map((l) => (
-          <li key={l.id} className={`write__line write__line--${l.from}${l.record ? ' write__line--record' : ''}`} title={l.record ? RECORD_HINT : undefined}>
+          <li key={l.key ?? l.id} className={`write__line write__line--${l.from}${l.record ? ' write__line--record' : ''}${l.bare ? ' write__line--bare' : ''}`} title={l.record ? RECORD_HINT : undefined}>
             {l.node ?? (isAnswer(l) ? <Markdown text={l.text} links="shown" keepLines /> : <LineText text={l.text} answer={l.from === 'aielia'} />)}
             {l.extra}
             {l.id === lastYours && p.onResend && !p.busy && !working && (
@@ -184,20 +222,25 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
             )}
           </li>
         ))}
-        {p.progress && <WorkTicker progress={p.progress} onStop={p.onStop} />}
-        {p.lines.length === 0 && !p.progress && <li className="write__muted">{p.empty ?? p.emptyText ?? 'Talk to Aielia.'}</li>}
+        {p.progress && <WorkTicker progress={p.progress} onStop={p.onStop} onStopByKeyboard={p.onStopByKeyboard} />}
+        {p.afterLines}
+        {p.lines.length === 0 && !p.progress && !p.afterLines && <li className="write__muted">{p.empty ?? p.emptyText ?? 'Talk to Aielia.'}</li>}
       </ul>
       {p.toolbar}
       <div className={`write__compose${p.progress && !p.progress.finishing ? ' is-working' : ''}`}>
         <textarea
+          ref={p.inputRef}
+          disabled={p.inputDisabled}
+          onPaste={p.onInputPaste}
           aria-label={p.inputLabel ?? 'Message'}
           value={p.input}
           rows={p.inputRows ?? 3}
           onChange={(e) => p.onInput(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Escape' && p.progress && !p.progress.finishing) { e.preventDefault(); p.onStop?.() } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!p.busy && p.input.trim()) p.onSend() } }}
+          onKeyDown={(e) => { if (p.onInputKeyDown?.(e)) return; if (e.key === 'Escape' && p.progress && !p.progress.finishing) { e.preventDefault(); p.onStop?.() } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (canSend) p.onSend() } }}
           placeholder={p.inputPlaceholder ?? 'Message Aielia. Enter sends, Shift+Enter starts a new line.'}
         />
         <div className="write__composebar">
+          {p.leading}
           {p.mode && (
             <label className="write__switch2" title={p.mode.hints?.[p.mode.value]}>
               <select aria-label="When I ask for a change" title={p.mode.hints?.[p.mode.value]} value={p.mode.value} onChange={(e) => p.mode?.onChange(e.target.value)}>
@@ -205,8 +248,9 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
               </select>
             </label>
           )}
-          <DictationButton value={p.input} onText={p.onInput} />
-          <button type="button" className={`write__iconbtn write__send${p.progress && !p.progress.finishing ? ' is-working' : ''}`} aria-label="Send" title="Send" onClick={p.onSend} disabled={p.busy || !p.input.trim()}><Icon d={ICON_PATHS.write} /></button>
+          {p.mode?.help}
+          <DictationButton value={p.input} onText={p.onInput} disabled={p.inputDisabled} />
+          {!p.hideSend && <button type="button" className={`${p.sendLabel ? '' : 'write__iconbtn '}write__send${p.progress && !p.progress.finishing ? ' is-working' : ''}`} aria-label={p.sendLabel ? undefined : 'Send'} title={p.sendLabel ? undefined : 'Send'} onClick={p.onSend} disabled={!canSend}>{p.sendLabel ?? <Icon d={ICON_PATHS.write} />}</button>}
         </div>
       </div>
       {p.spend}
@@ -224,7 +268,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
  * the checklist for the kind of job, and a running time once it has gone on a few seconds. It is the last line of the chat and is gone
  * when the answer arrives, so only the result stays.
  */
-function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () => void }): React.JSX.Element {
+function WorkTicker({ progress, onStop, onStopByKeyboard }: { progress: WorkProgress; onStop?: () => void; onStopByKeyboard?: () => void }): React.JSX.Element {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -245,7 +289,7 @@ function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () 
         {elapsed && <span className="write__workelapsed" aria-hidden="true" title="How long this has been running">{elapsed}</span>}
         {onStop && !progress.finishing && !progress.stopping && <button type="button" className="write__stop" title="Stop after the step it is on (Esc)" onClick={(e) => {
           // By keyboard, the message box is where to go on: the button goes.
-          if (e.detail === 0) e.currentTarget.closest('section')?.querySelector('textarea')?.focus()
+          if (e.detail === 0) { e.currentTarget.closest('section')?.querySelector('textarea')?.focus(); onStopByKeyboard?.() }
           onStop()
         }}>Stop</button>}
       </div>
