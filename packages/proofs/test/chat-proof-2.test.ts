@@ -179,9 +179,9 @@ describe.skipIf(problem)('gap 10: every reasoning layer of Aielia is a feature o
     expect(await s.features.set('approval_staging', false)).toMatchObject({ ok: false })
   })
 
-  // Documented difference (D-F1): a pin Aielia reads as on for any word but an off word ("enabled", "banana"); the part reads only on/off words and holds the rest off.
+  // Documented difference (D-F1): a pin Aielia reads as on for any word but an off word ("banana"); the part reads only on/off words and holds the rest off.
   it('D-F1: a pin that is neither an on nor an off word', async () => {
-    const s = await states(undefined, { AUDIT_SEMANTIC_HYPOTHESES: 'enabled' })
+    const s = await states(undefined, { AUDIT_SEMANTIC_HYPOTHESES: 'banana' })
     expect(s.aieliaOn.semantic_hypotheses).toBe(true)
     expect(s.designOn.semantic_hypotheses).toBe(false)
   })
