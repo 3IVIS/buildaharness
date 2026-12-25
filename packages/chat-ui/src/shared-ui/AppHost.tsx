@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
  * a way back to the chat. `load` changes when the services must be built again (`useCallback` it); `reload` builds them again anyway,
  * after all the data was deleted.
  */
-export function AppHost<T>({ name, opening, load, onClose, backClass, bodyClass, children }: {
+export function AppHost<T>({ name, opening, load, onClose, backClass, bodyClass, keepWhileLoading, children }: {
   name: string
   /** What is said while the services open. */
   opening: string
@@ -13,6 +13,8 @@ export function AppHost<T>({ name, opening, load, onClose, backClass, bodyClass,
   onClose: () => void
   backClass?: string
   bodyClass?: string
+  /** The open screen stays up while `load` changes, so what is on it is not lost. */
+  keepWhileLoading?: boolean
   children: (opened: T, reload: () => void) => React.ReactNode
 }): React.JSX.Element {
   const [opened, setOpened] = useState<{ value: T } | undefined>()
@@ -21,11 +23,11 @@ export function AppHost<T>({ name, opening, load, onClose, backClass, bodyClass,
 
   useEffect(() => {
     let live = true
-    setOpened(undefined)
+    if (!keepWhileLoading) setOpened(undefined)
     setError(undefined)
     load().then((value) => { if (live) setOpened({ value }) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
-  }, [load, fresh])
+  }, [load, fresh, keepWhileLoading])
 
   const reload = (): void => { setOpened(undefined); setFresh((n) => n + 1) }
   const waiting = error ? <p role="alert">{name} could not start: {error}</p> : <p>{opening}</p>
