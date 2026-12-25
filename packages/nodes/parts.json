@@ -7540,6 +7540,7 @@
           "memoryPanelActionFlow",
           "submitChatMessage",
           "declineApprovalFlow",
+          "RUNNING_NOTICE",
           "UNDO_NOTICE_PENDING",
           "UNDO_NOTICE_EXCHANGE",
           "UNDO_NOTICE_MS"

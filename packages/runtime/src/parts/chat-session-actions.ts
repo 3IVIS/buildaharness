@@ -7,7 +7,7 @@ import { declineHandling, decideSubmit } from './chat-app-state'
 export interface SessionAssistant<Entry> {
   getTranscript(sessionId: string): Promise<Entry[]>
   clearSession(sessionId: string): Promise<unknown>
-  undoLastTurn(sessionId: string): Promise<{ undone: boolean }>
+  undoLastTurn(sessionId: string): Promise<{ undone: boolean; inProgress?: boolean }>
 }
 
 export interface SessionPorts<Assistant> {
@@ -18,6 +18,8 @@ export interface SessionPorts<Assistant> {
 export const UNDO_NOTICE_PENDING = 'Removed the request that was waiting for approval.'
 export const UNDO_NOTICE_EXCHANGE = 'Removed the last exchange (your message and the reply).'
 export const UNDO_NOTICE_MS = 5000
+/** A request of the conversation is being carried out: nothing was removed, and it is not said to have been stopped. */
+export const RUNNING_NOTICE = 'A request in this chat is being carried out right now, so nothing was changed. Try again when it has finished.'
 
 /** Removes the last exchange. `plan` is the shared decision (planUndo) over the transcript as it stands before. */
 export async function undoLastTurnFlow<Entry>(
@@ -28,18 +30,19 @@ export async function undoLastTurnFlow<Entry>(
   const plan = p.plan(await assistant.getTranscript(p.sessionId()))
   if (plan.nothingToUndo) return
   const { wasPendingApproval } = plan
-  if (!(await assistant.undoLastTurn(p.sessionId())).undone) return
-  p.notice(wasPendingApproval ? UNDO_NOTICE_PENDING : UNDO_NOTICE_EXCHANGE)
+  const result = await assistant.undoLastTurn(p.sessionId())
+  if (!result.undone && !result.inProgress) return
+  p.notice(result.inProgress ? RUNNING_NOTICE : wasPendingApproval ? UNDO_NOTICE_PENDING : UNDO_NOTICE_EXCHANGE)
   ;(p.later ?? ((fn, ms) => void setTimeout(fn, ms)))(() => p.notice(null), UNDO_NOTICE_MS)
-  p.dropEntries(wasPendingApproval)
+  if (result.undone) p.dropEntries(wasPendingApproval)
 }
 
 /** Ends the conversation, then resets what the screen derived from it. */
 export async function clearConversationFlow(p: SessionPorts<{ clearSession(sessionId: string): Promise<unknown> }> & { reset(): void }): Promise<void> {
   const assistant = p.assistant()
   if (!assistant) return
-  await assistant.clearSession(p.sessionId())
-  p.reset()
+  const result = (await assistant.clearSession(p.sessionId())) as { inProgress?: boolean } | undefined
+  if (!result?.inProgress) p.reset()
 }
 
 /** The transcript as a file, unless there is nothing in it. */

@@ -88,6 +88,12 @@ export interface ActionClaims {
   inspect<T>(id: string, look: (state: ClaimState | undefined) => Promise<T>): Promise<T | 'busy'>
   /** To be called inside `inspect`: the action will never be offered or run again. */
   drop(id: string): Promise<void>
+  /**
+   * Ends requests that are no longer wanted (their conversation was deleted or taken back): under all their locks at once, each one
+   * not yet carried out is written as dropped, then `discard` removes it. `busy`, and nothing changed, when any is being answered.
+   * `change` runs while the locks are held, so nothing can be approved between it and the drop.
+   */
+  revoke<T>(ids: readonly string[], discard: (id: string) => Promise<void>, change: () => Promise<T>): Promise<{ busy: true } | { busy: false; value: T }>
   /** To be called inside `inspect`: the person was shown that the last try failed. */
   seen(id: string): Promise<void>
 }
@@ -98,12 +104,18 @@ export function createActionClaims(options: ActionClaimsOptions): ActionClaims {
   const keyOf = (id: string): string => `action-claim:${id}`
   const read = async (id: string): Promise<ClaimState | undefined> => ((await store.get(keyOf(id))) as ClaimState | null | undefined) ?? undefined
   const write = (id: string, state: ClaimState): Promise<unknown> => store.set(keyOf(id), state)
+  /** Null when another still holds it after the tries; rejects where no lock can be had. */
+  const acquire = async (id: string): Promise<(() => Promise<void>) | null> => {
+    let release: (() => Promise<void>) | null = null
+    for (let tried = 1; !(release = await lock.claim(keyOf(id))) && tried < attempts; tried++) await new Promise((resolve) => setTimeout(resolve, waitMs))
+    return release
+  }
 
   return {
     async run(id, approved, isStaged, work) {
       let release: (() => Promise<void>) | null = null
       try {
-        for (let tried = 1; !(release = await lock.claim(keyOf(id))) && tried < attempts; tried++) await new Promise((resolve) => setTimeout(resolve, waitMs))
+        release = await acquire(id)
         if (!release) return { refused: 'in_progress' }
       } catch {
         if (approved) return { refused: 'no_lock' }
@@ -144,6 +156,29 @@ export function createActionClaims(options: ActionClaimsOptions): ActionClaims {
         return await look(await read(id))
       } finally {
         await release?.()
+      }
+    },
+    async revoke(ids, discard, change) {
+      const unique = [...new Set(ids)]
+      const releases: (() => Promise<void>)[] = []
+      try {
+        for (const id of unique) {
+          try {
+            const release = await acquire(id)
+            if (!release) return { busy: true }
+            releases.push(release)
+          } catch {
+            break // no locks here: nothing can be approved either
+          }
+        }
+        for (const id of unique) {
+          if ((await read(id))?.status === 'done') continue
+          await write(id, { status: 'dropped', approved: false })
+          await discard(id)
+        }
+        return { busy: false, value: await change() }
+      } finally {
+        for (const release of releases) await release()
       }
     },
     async drop(id) {

@@ -74,6 +74,7 @@ import { joinContextSources, type TurnContextSource,
   webLocksClaim,
   type ActionClaims,
   type ClaimLock,
+  type ClaimRefusal,
 } from '@buildaharness/runtime'
 import { quotableRequest } from './attachments.js'
 import type { ExternalToolsContext } from './external-tools.js'
@@ -108,7 +109,7 @@ import { episodicDigestEnabled, type SessionDigest } from './episodic-digest.js'
 import { recallPointerBlock, storeDigestReader } from './recall-tool.js'
 import { semanticCompactionEnabled, summarizeOlderMessages } from './semantic-compaction.js'
 import { MemoryReviewer, memoryReviewerEnabled } from './memory-reviewer.js'
-import { AgentLoop, OneLoopPause, type BatchBudgetTrace } from './agent-loop.js'
+import { AgentLoop, OneLoopPause, toolLoopPendingKey, type BatchBudgetTrace } from './agent-loop.js'
 import type { TurnIntentClassification, FactCategory } from './turn-intent-classifier.js'
 import { PendingApprovals, APPROVAL_REFUSALS, type PendingApprovalView } from './pending-approval.js'
 import { ActionApprovalService, type ResumeOptions } from './action-approval-service.js'
@@ -170,6 +171,9 @@ export type { PlanMode } from './plan-store.js'
  * The order of one turn (the shared `turn_sequencer` part runs it). A stage ends the turn by finishing it with a result; the statuses it may
  * stop at to wait for a person are listed as `pauses`.
  */
+/** The result of an answer that was not carried out: it says so, and there is nothing to retry. */
+const refusal = (why: ClaimRefusal): AssistantTurnResult => ({ status: 'ok', reply: APPROVAL_REFUSALS[why], approvalRefused: why, proposerKind: 'posthoc' })
+
 export const TURN_DESIGN: TurnDesign = {
   stages: [
     { id: 'goal_scope' },
@@ -747,6 +751,7 @@ export class PersonalAssistant {
       transcript: (sessionId) => this.session.getTranscript(sessionId),
       record: (id) => this.actionApproval.stagedRecord(id),
       discard: (id) => this.actionApproval.discardStaged(id),
+      discardLoop: (id) => this.memory.delete(toolLoopPendingKey(id)),
       reason: (record) => this.actionApproval.stagedReason(record),
     })
     this.agentLoop.onToolAction = (clause) => this.actionApproval.recordAction(clause)
@@ -914,7 +919,13 @@ export class PersonalAssistant {
    */
   async turn(userMessage: string, options: TurnOptions = {}): Promise<AssistantTurnResult> {
     const id = options.pendingActionId
-    if (!id) return this.runOneTurn(userMessage, options)
+    if (!id) {
+      // A yes to a whole message is claimed too: a card left open after its chat was deleted, undone or answered runs nothing.
+      const sessionId = options.sessionId ?? 'default'
+      const gate = options.approved === true && !options.pendingClarificationId && !options.planApprovalId ? await this.pendingApprovals.gateOf(sessionId, userMessage) : undefined
+      if (!gate) return this.runOneTurn(userMessage, options)
+      return this.answerOnce(gate, true, () => this.runOneTurn(userMessage, options), () => this.pendingApprovals.gateStands(sessionId, userMessage, gate))
+    }
     return this.answerOnce(id, options.approved === true, async () => {
       try {
         return await this.runOneTurn(userMessage, options)
@@ -926,9 +937,17 @@ export class PersonalAssistant {
   }
 
   /** Claims the staged action before `work` may carry it out; a second answer, from here or elsewhere, is told so and does nothing. */
-  private async answerOnce(id: string, approved: boolean, work: () => Promise<AssistantTurnResult>): Promise<AssistantTurnResult> {
-    const outcome = await this.actionClaims.run(id, approved, () => this.actionApproval.isStaged(id), work)
-    return 'value' in outcome ? outcome.value : { status: 'ok', reply: APPROVAL_REFUSALS[outcome.refused], approvalRefused: outcome.refused, proposerKind: 'posthoc' }
+  private async answerOnce(id: string, approved: boolean, work: () => Promise<AssistantTurnResult>, stands?: () => Promise<boolean>): Promise<AssistantTurnResult> {
+    let ran = false
+    // A message-level request has no record: it stands until it has been run once.
+    const isStaged = stands ? async () => !ran && stands() : () => this.actionApproval.isStaged(id)
+    const outcome = await this.actionClaims.run(id, approved, isStaged, async () => {
+      const result = await work()
+      // Only a run that finished uses a message-level request up: after a failed one the person may try again.
+      ran = true
+      return result
+    })
+    return 'value' in outcome ? outcome.value : refusal(outcome.refused)
   }
 
   private async runOneTurn(userMessage: string, options: TurnOptions): Promise<AssistantTurnResult> {
@@ -967,6 +986,8 @@ export class PersonalAssistant {
     if (!started.admitted) return started.result
 
     const answered = options.pendingActionId
+    // A request staged by a turn whose conversation is deleted or undone while it runs is never offered.
+    const revocations = await this.pendingApprovals.revocations(sessionId)
     if (answered) await this.pendingApprovals.answering(sessionId, answered, options.approved === true)
     else await this.pendingApprovals.newMessage(sessionId)
 
@@ -979,9 +1000,9 @@ export class PersonalAssistant {
       if (answered) await this.pendingApprovals.answered(sessionId, answered)
       // A request that waits for a yes is remembered, so it can be shown again when the conversation is reopened.
       if (delivered.status === 'needs_approval' && delivered.pendingActionId) {
-        await this.pendingApprovals.waiting(sessionId, { pendingActionId: delivered.pendingActionId, kind: delivered.pendingActionKind ?? 'write', reason: delivered.reason ?? '', userMessage })
+        if (!(await this.pendingApprovals.waiting(sessionId, { pendingActionId: delivered.pendingActionId, kind: delivered.pendingActionKind ?? 'write', reason: delivered.reason ?? '', userMessage }, revocations))) return refusal('dropped')
       } else if (delivered.status === 'needs_approval' && !answered) {
-        await this.pendingApprovals.gated(sessionId, userMessage)
+        if (!(await this.pendingApprovals.gated(sessionId, userMessage, revocations))) return refusal('dropped')
       }
       return delivered
     }, {
@@ -1049,15 +1070,22 @@ export class PersonalAssistant {
   }
 
   /** Deletes one conversation and its search entries, and takes it off the list. What was learned about the person is kept. */
-  async deleteConversation(sessionId: string): Promise<void> {
+  async deleteConversation(sessionId: string): Promise<{ inProgress: true } | undefined> {
     // The messages and their search entries go first, with no model call in front of them: a digest or review of a chat being
     // deleted takes seconds, and a reload in that window left the chat searchable and openable.
     this.sourcesRead.clear(sessionId)
     this.memoryReviewer.abort()
     this.memoryReviewer.trigger.reset(sessionId)
-    await this.session.clearSession(sessionId)
+    const ended = await this.pendingApprovals.revoke(sessionId, () => this.session.clearSession(sessionId))
+    if (ended.busy) return { inProgress: true }
     await this.memoryService.endDigestConversation(sessionId)
     await this.conversations.remove(sessionId)
+    return undefined
+  }
+
+  /** Ends every request a conversation has waiting, as deleting it would, and nothing else (a surface about to delete all its data). */
+  async endWaitingRequests(sessionId: string): Promise<{ inProgress: boolean }> {
+    return { inProgress: (await this.pendingApprovals.revoke(sessionId, async () => undefined)).busy }
   }
 
   /**
@@ -1075,12 +1103,14 @@ export class PersonalAssistant {
    */
   async recordDeclinedRequest(sessionId: string, userMessage: string, reason: string): Promise<void> {
     this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'declined message-level gate' })
-    await this.pendingApprovals.declinedMessage(sessionId)
+    await this.pendingApprovals.declinedMessage(sessionId, userMessage)
     return this.session.recordDeclinedRequest(sessionId, userMessage, reason)
   }
 
   /** Ends the current conversation — see AssistantSession.clearSession's doc comment for exactly what is and isn't cleared. */
-  async clearSession(sessionId: string): Promise<void> {
+  async clearSession(sessionId: string): Promise<{ inProgress: true } | undefined> {
+    // Asked first, so nothing is digested or reviewed for a conversation that cannot be ended now.
+    if ((await this.endWaitingRequests(sessionId)).inProgress) return { inProgress: true }
     // The order of the end of a conversation is the shared part's (forget what it read, digest, last review, delete, consolidate unawaited).
     await clearSessionSequence({
       forgetSources: () => this.sourcesRead.clear(sessionId),
@@ -1097,6 +1127,7 @@ export class PersonalAssistant {
       consolidateOn: () => this.consolidateOnNewSession && memoryConsolidationEnabled(),
       consolidate: () => this.proposeMemoryConsolidation(sessionId),
     })
+    return undefined
   }
 
   /** M5: propose memory consolidation (applies nothing). `manual` forces the model pass past the cost gate. Usage is recorded against the spend state like any other call. */
@@ -1241,7 +1272,7 @@ export class PersonalAssistant {
    * Takes the latest exchange back so another can be made in its place (a changed message, another reply), keeping the replaced one as a
    * version that `showExchangeVersion` can bring back (exchange-versions.ts).
    */
-  async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; removedReminders?: string[] }> {
+  async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; inProgress?: boolean; removedReminders?: string[] }> {
     const versions = await versionsAfterReplacing(this.memory, sessionId, await this.session.getTranscript(sessionId))
     const result = await this.undoLastTurn(sessionId, options)
     if (result.undone && versions) await this.memory.set(exchangeVersionsKey(sessionId), versions)
@@ -1265,8 +1296,12 @@ export class PersonalAssistant {
   }
 
   /** Removes the most recent exchange from conversation history — see AssistantSession.undoLastTurn's doc comment. */
-  async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; removedReminders?: string[] }> {
-    const result = await this.session.undoLastTurn(sessionId)
+  async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; inProgress?: boolean; removedReminders?: string[] }> {
+    // With nothing to take back, nothing waiting is ended either.
+    if ((await this.session.getTranscript(sessionId)).length === 0) return { undone: false }
+    const ended = await this.pendingApprovals.revoke(sessionId, () => this.session.undoLastTurn(sessionId))
+    if (ended.busy) return { undone: false, inProgress: true }
+    const result = ended.value
     // A replaced exchange takes the reminders it set with it (the new one sets its own), and their words are returned so the person can be
     // told. `/undo` leaves them, and says so.
     if (!result.undone || !options.removeReminders) return result
