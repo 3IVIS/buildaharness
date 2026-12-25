@@ -99,6 +99,19 @@ function withFields(task: WorkplanTask, fields: Record<string, unknown>, by: Wor
 /** Starts the reason for an operation of the wrong shape; its rest is the validator's words, for the model's retry only. */
 export const SHAPE_REASON = 'not a valid operation at '
 
+const RANGES: Record<string, string> = {
+  duration: 'Working days must be a whole number from 0 to 36600.',
+  lag: 'Lag must be a whole number of working days from -36600 to 36600.',
+}
+
+/** Why a change made by hand was refused, in words for the person: tasks by their names, and no field paths or validator words. */
+export function planRefusalText(plan: Workplan, reasons: readonly { reason: string }[]): string {
+  return reasons.map(({ reason }) => {
+    if (reason.startsWith(SHAPE_REASON)) return RANGES[reason.slice(SHAPE_REASON.length).split(':')[0]!] ?? 'That value is not allowed here.'
+    return plan.tasks.reduce((said, t) => said.split(`${t.id} "${t.title}"`).join(`"${t.title.trim() || 'Untitled task'}"`), reason)
+  }).join('; ')
+}
+
 export function workplanRules(by: WorkplanAuthor): OperationRules<WorkplanItem, WorkplanOperation> {
   return {
     apply(draft, raw) {
@@ -198,7 +211,9 @@ export function workplanRules(by: WorkplanAuthor): OperationRules<WorkplanItem, 
       const problem = dependencyProblem(tasks, linksIn(draft), WORKPLAN_DEPENDENCY)
       if (!problem) return []
       if (problem.reason === 'circle') return [circleText(tasks, problem.circle)]
-      return ['a dependency would join a task with a task above or below it']
+      const link = linksIn(draft).find((l) => 'linkId' in problem && l.id === problem.linkId)
+      if (!link) return ['a task cannot depend on itself']
+      return [`a task cannot depend on a task above or below it: ${named(tasks, link.to.id)} depends on ${named(tasks, link.from.id)}`]
     },
   }
 }
