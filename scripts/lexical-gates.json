@@ -676,7 +676,7 @@
     "packages/harness/src/harness-runtime.ts": 1,
     "packages/runtime/src/openai-compatible-client.ts": 3,
     "packages/runtime/src/parts/self-update.ts": 1,
-    "packages/runtime/src/web-html.ts": 11,
+    "packages/runtime/src/web-html.ts": 12,
     "packages/runtime/src/web.ts": 1,
     "packages/runtime/src/parts/repo-index.ts": 3,
     "packages/runtime/src/mail/mail-flags.ts": 1,

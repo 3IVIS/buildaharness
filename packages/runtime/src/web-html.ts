@@ -133,6 +133,38 @@ function plainText(html: string): string {
   return text ? `${text}\n` : ''
 }
 
+/**
+ * A table of data becomes a Markdown table. One used to lay a page out (a single column or row, long cells, lists or tables inside) is left
+ * to be read as the text it holds.
+ */
+function dataTables(html: string): string {
+  return html.replace(/<table\b[^>]*>((?:(?!<table\b)[\s\S])*?)<\/table\s*>/gi, (table: string, body: string) => {
+    if (/<(ul|ol|h[1-6]|pre)\b/i.test(body) || body.includes('\u0000')) return table
+    const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi)].map((row) =>
+      [...row[1]!.matchAll(/<(td|th)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].map((cell) => cell[2]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|')),
+    ).filter((cells) => cells.length > 0)
+    const width = Math.max(0, ...rows.map((r) => r.length))
+    if (rows.length < 2 || width < 2 || rows.some((r) => r.length < 2 || r.some((c) => c.length > 200))) return table
+    const line = (cells: string[]): string => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`
+    return `\n\n${[line(rows[0]!), line(Array<string>(width).fill('---')), ...rows.slice(1).map(line)].join('\n')}\n\n`
+  })
+}
+
+/** Marks each list item: numbered in a numbered list, a dash otherwise. */
+function listItems(html: string): string {
+  const lists: { numbered: boolean; next: number }[] = []
+  return html.replace(/<(\/?)(ol|ul|li)\b([^>]*)>(\s*)/gi, (tag: string, closing: string, name: string, attrs: string, space: string) => {
+    if (name.toLowerCase() === 'li') {
+      if (closing) return tag
+      const list = lists[lists.length - 1]
+      return list?.numbered ? `\n${list.next++}. ` : '\n- '
+    }
+    if (closing) lists.pop()
+    else lists.push({ numbered: name.toLowerCase() === 'ol', next: Number(attr(attrs, 'start') ?? 1) || 1 })
+    return tag.slice(0, tag.length - space.length) + space
+  })
+}
+
 export function htmlToMarkdown(html: string): string {
   if (tagCount(html) > MAX_TAGS) return plainText(html)
   let h = quoteSafe(html.replace(/<!--[\s\S]*?-->/g, ''))
@@ -153,7 +185,7 @@ export function htmlToMarkdown(html: string): string {
 
   // HTML treats line breaks and runs of spaces in the source as one space; real breaks come from tags. (Code blocks were taken out above.)
   h = h.replace(/\s+/g, ' ')
-  h = h
+  h = listItems(h)
     .replace(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, (_m, a: string, text: string) => {
       const href = attr(a, 'href')
       const label = text.replace(/<[^>]+>/g, '').trim()
@@ -163,7 +195,7 @@ export function htmlToMarkdown(html: string): string {
     .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, (_m, _t: string, x: string) => (x.trim() ? `*${x.trim()}*` : ''))
     .replace(/<code\b[^>]*>([\s\S]*?)<\/code\s*>/gi, (_m, x: string) => (x.trim() ? `\`${x.replace(/<[^>]+>/g, '')}\`` : ''))
     .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_m, n: string, x: string) => `\n\n${'#'.repeat(Number(n))} ${x.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}\n\n`)
-    .replace(/<li\b[^>]*>\s*/gi, '\n- ')
+    .replace(/^[\s\S]*$/, dataTables)
     .replace(/<blockquote\b[^>]*>/gi, '\n\n> ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|section|ul|ol|table|tr|blockquote|figure|figcaption|dd|dt|dl)\s*>/gi, '\n\n')
@@ -179,6 +211,7 @@ export function htmlToMarkdown(html: string): string {
     .replace(/^(- ?)+$/gm, '')
     .replace(/^\|( \|)*$/gm, '')
     .replace(/(^- .*)\n\n(?=- )/gm, '$1\n')
+    .replace(/(^\d+\. .*)\n\n(?=\d+\. )/gm, '$1\n')
     .trim()
     .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => blocks[Number(i)])
     .replace(/\n{3,}/g, '\n\n')
