@@ -29,7 +29,7 @@
   .connect-row:not(.is-disabled):hover { border-color: var(--accent); }
   .connect-row__text { flex: 1; min-width: 0; }
   /* The box (padding, border, fill) is the shared button's. */
-  .connect-row__title { display: block; width: 100%; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .connect-row__title { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   .connect-row:not(.is-disabled) .connect-row__title { color: var(--accent); }
   .connect-row:not(.is-disabled) .connect-row__title:hover { text-decoration: underline; }
   .connect-row__title:disabled { cursor: default; color: var(--muted); }
