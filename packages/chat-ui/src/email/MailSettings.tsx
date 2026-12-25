@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
+import { SpendCapField } from '../shared-ui/SpendCapField'
 import { getKept, setKept, useKept } from './kept'
 import { VoiceSettings } from './VoiceSettings'
 import { REVIEW_WINDOWS, reviewWindowLabel, type DisconnectResult, type MailPermissions, type MailPrivacy, type ReviewWindow } from '@buildaharness/aielia'
@@ -32,7 +33,6 @@ export function MailSettings(p: Props): React.JSX.Element {
   const [deleted, setDeleted] = useKept<boolean>('settings', 'deleted', () => false)
   const [failed, setFailed] = useKept<string | null>('settings', 'failed', () => null)
   const [busy] = useKept<boolean>('settings', 'busy', () => false)
-  const [badCap, setBadCap] = useState(false)
   // "Keep" gives the keyboard back to the button that asked; a finished disconnect or delete hands it to what says so.
   const kept = useRef<string | null>(null)
   const keep = (what: string) => (): void => { kept.current = what; setConfirm(null) }
@@ -93,19 +93,10 @@ export function MailSettings(p: Props): React.JSX.Element {
         {p.offerFactsCheck && <label><input type="checkbox" checked={p.permissions.checkDraftFacts !== false} onChange={(e) => p.onPermissions({ ...p.permissions, checkDraftFacts: e.target.checked })} /> Check the facts of reply drafts against the thread (extra AI calls)</label>}
         <p className="email-settings__note">Sending a message always needs your approval.</p>
         {p.spentUsd !== undefined && <p className="email-settings__note">Spent on mail so far: ${p.spentUsd.toFixed(2)}</p>}
-        <label>Spending cap in dollars (empty means none)
-          <input key={p.permissions.spendCapUsd ?? 'none'} aria-label="Spending cap" inputMode="decimal" defaultValue={p.permissions.spendCapUsd ?? ''} onBlur={(e) => {
-            const typed = e.target.value.trim()
-            const n = Number(typed)
-            // Only an empty field takes the cap off: a slip such as "1,50" must not.
-            const bad = !!typed && !(Number.isFinite(n) && n > 0)
-            setBadCap(bad)
-            if (bad) return
-            const { spendCapUsd: _drop, ...rest } = p.permissions
-            p.onPermissions(typed ? { ...rest, spendCapUsd: n } : rest)
-          }} />
-        </label>
-        {badCap && <p role="alert">That is not an amount, so the cap was not changed. Write it like 1.50, or leave it empty for none.</p>}
+        <SpendCapField label="Spending cap in dollars (empty means none)" app="email" capUsd={p.permissions.spendCapUsd} onCap={(spendCapUsd) => {
+          const { spendCapUsd: _drop, ...rest } = p.permissions
+          p.onPermissions(spendCapUsd === undefined ? rest : { ...rest, spendCapUsd })
+        }} />
       </fieldset>
       {failed && <p role="alert">{failed}</p>}
       <div className="email-settings__foot">
