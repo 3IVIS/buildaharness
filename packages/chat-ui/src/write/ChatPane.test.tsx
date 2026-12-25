@@ -62,15 +62,20 @@ describe('ChatPane: scrolling', () => {
   it('leaves a writer who scrolled up alone, but opens another chat at its latest line', () => {
     const lines = [{ id: 1, from: 'aielia' as const, text: 'One' }]
     const { rerender, container } = render(<ChatPane {...base} chatId="a" lines={lines} progress={null} />)
+    // jsdom has no layout; the list of another chat is another element, so the sizes are given to every list.
+    Object.defineProperty(HTMLUListElement.prototype, 'scrollHeight', { configurable: true, get: () => 600 })
+    Object.defineProperty(HTMLUListElement.prototype, 'clientHeight', { configurable: true, get: () => 100 })
     const list = container.querySelector<HTMLUListElement>('.write__chat')!
-    Object.defineProperty(list, 'scrollHeight', { value: 600 })
-    Object.defineProperty(list, 'clientHeight', { value: 100 })
     list.scrollTop = 0
     fireEvent.scroll(list)
     rerender(<ChatPane {...base} chatId="a" lines={[...lines, { id: 2, from: 'aielia', text: 'Two' }]} progress={null} />)
     expect(list.scrollTop).toBe(0)
     rerender(<ChatPane {...base} chatId="b" lines={[{ id: 1, from: 'aielia', text: 'Other' }]} progress={null} />)
-    expect(list.scrollTop).toBe(600)
+    const other = container.querySelector<HTMLUListElement>('.write__chat')!
+    expect(other).not.toBe(list) // a new element, so a screen reader does not read the opened chat out as new lines
+    expect(other.scrollTop).toBe(600)
+    Reflect.deleteProperty(HTMLUListElement.prototype, 'scrollHeight')
+    Reflect.deleteProperty(HTMLUListElement.prototype, 'clientHeight')
   })
 })
 

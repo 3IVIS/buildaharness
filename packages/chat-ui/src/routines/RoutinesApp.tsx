@@ -534,6 +534,7 @@ function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onImport, o
           <input ref={file} type="file" hidden accept=".json,application/json" aria-label="Import routines" onChange={(e) => { const picked = e.target.files?.[0]; e.target.value = ''; if (picked) onImport(picked) }} />
         </div>
       )}
+      {phone && rows.length === 0 && <p className="write__muted">No routine yet. Make one on a computer.</p>}
       <ul ref={list} className="write__rows" aria-label="Routines">
         {rows.map((r) => (
           <li key={r.id} className={`routine-row${r.id === openId ? ' is-open' : ''}`}>
