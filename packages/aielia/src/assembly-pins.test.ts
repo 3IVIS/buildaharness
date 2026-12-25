@@ -14,7 +14,7 @@ const sets: Record<string, [AssistantConfig, AssistantFeatures]> = {
   'default cli': [DEFAULT_CONFIG, CLI_FEATURES],
   'default desktop': [DEFAULT_CONFIG, DESKTOP_FEATURES],
   'limits web': [{ ...DEFAULT_CONFIG, llmBackend: 'openai', sessionCallLimit: 3, activeProject: 'p', goalGraphSuggestMode: 'disabled' } as AssistantConfig, WEB_FEATURES],
-  'no features': [{ ...DEFAULT_CONFIG, sessionCostLimitUsd: 1 } as AssistantConfig, { spendCap: false, ambiguityGuard: false, activeProject: false, consolidateOnNewSession: false }],
+  'no features': [{ ...DEFAULT_CONFIG, sessionCostLimitUsd: 1 } as AssistantConfig, { spendCap: false, ambiguityGuard: false, activeProject: false, consolidateOnNewSession: false, limitsInSettings: false }],
 }
 
 describe('pinned: buildAssistantOptions values', () => {
@@ -44,6 +44,7 @@ describe('pinned: buildAssistantOptions values', () => {
           "llmClient": {},
           "model": "gpt-5-mini",
           "spendCap": {
+            "raiseIn": "settings",
             "sessionCallLimit": 3,
           },
         },

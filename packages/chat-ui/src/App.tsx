@@ -6,6 +6,7 @@ import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import { SiteNav } from './components/SiteNav'
 import { AppShell } from './shared-ui/AppShell'
+import { applyStoredTheme, applyTheme } from './shared-ui/theme'
 import { SpendBadge } from './shared-ui/SpendBadge'
 import { ModelPicker } from './shared-ui/ModelPicker'
 import { EditableText } from './shared-ui/EditableText'
@@ -46,6 +47,7 @@ import {
   formatMemoryExport,
   defaultMemoryExportFilename,
   formatSpendCapStatus,
+  RAISE_IN_SETTINGS,
   DESKTOP_FEATURES,
   WEB_FEATURES,
   planUndo,
@@ -114,6 +116,7 @@ import {
   gatherHealthChecks,
   isReplyEntry,
   loadMemoryPanelData,
+  MEMORY_MODE_OPTIONS,
   memoryPanelActions,
   loadDiagnosticsData,
   writeFlagPref,
@@ -443,6 +446,24 @@ function keepChatMode(mode: 'auto' | 'answer'): void {
 
 const COMPOSER_KEY = 'composer:chat'
 
+// "Set up later" lasts while this tab goes to another app and back; opening the page anew, or reloading it, asks again.
+const SETUP_PUT_OFF_KEY = 'aielia.setupLater'
+function putOffSetup(): void {
+  try { sessionStorage.setItem(SETUP_PUT_OFF_KEY, '1') } catch { /* asked again on the way back */ }
+}
+function setupPutOff(): boolean {
+  try {
+    const [entry] = performance.getEntriesByType?.('navigation') ?? []
+    if ((entry as PerformanceNavigationTiming | undefined)?.type === 'reload') sessionStorage.removeItem(SETUP_PUT_OFF_KEY)
+    return sessionStorage.getItem(SETUP_PUT_OFF_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** The words of the fact a memory list's number stands for, to name it in a question. */
+const factText = (facts: readonly { text: string }[] | undefined, selector: string): string => facts?.[Number(selector) - 1]?.text ?? 'this fact'
+
 export function App(): React.JSX.Element {
   // The in-page questions (the desktop webview's window.confirm cannot be relied on), styled as on the other screens.
   return <DialogProvider><ChatApp /></DialogProvider>
@@ -527,6 +548,12 @@ function ChatApp(): React.JSX.Element {
   // comment). Default OFF: the composer/Send button stay disabled while busy, byte-identical to
   // today (INV-43).
   const goalGraphModeEnabled = isGoalGraphEnabled(config.goalGraphMode)
+  // Read from the page's store until the settings are loaded, so the default does not wipe the saved theme for a moment.
+  const themeKnown = useRef(false)
+  useEffect(() => {
+    if (config.theme === undefined && !themeKnown.current) applyStoredTheme()
+    else { themeKnown.current = true; applyTheme(config.theme) }
+  }, [config.theme])
   // Hosted /chat only (VITE_ASSISTANT_REQUIRE_KEY): until the visitor adds their own key, steer them to add it
   // instead of letting a message go to a model that can't answer. False on every other build.
   const keyMissing = isKeyMissing(requiresOwnKey(import.meta.env), isTauri(), config)
@@ -657,21 +684,31 @@ function ChatApp(): React.JSX.Element {
   }
   const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
 
+  /** A removal is asked about first: one press must not take away what Aielia knows. */
+  async function askThen(question: string, yes: string, danger: boolean, action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> {
+    if (await dialogs.confirm(question, { yes, danger, ...(danger ? { title: `${yes}?` } : {}) })) await runMemoryAction(action)
+  }
+
   const memoryPanelHandlers = {
     onConfirm: (selector: string) => void runMemoryAction((a) => memoryActions(a).confirm(selector)),
     onReject: (selector: string) => void runMemoryAction((a) => memoryActions(a).reject(selector)),
-    onForget: (selector: string, erase?: boolean) => void runMemoryAction((a) => memoryActions(a).forget(selector, erase)),
+    onForget: (selector: string, erase?: boolean) => void askThen(
+      erase
+        ? `Erase “${factText(memoryPanelData?.summary.facts, selector)}” for good? It is also removed from the history, so it cannot be undone.`
+        : `Forget “${factText(memoryPanelData?.summary.facts, selector)}”? Aielia stops using it.`,
+      erase ? 'Erase' : 'Forget', Boolean(erase), (a) => memoryActions(a).forget(selector, erase)),
     onUndo: (seq: number) => void runMemoryAction((a) => memoryActions(a).undo(seq)),
-    onForgetArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).forgetArchived(selector)),
+    onForgetArchived: (selector: string) => void askThen(`Erase “${factText(memoryPanelData?.archive, selector)}” for good? This cannot be undone.`, 'Erase', true, (a) => memoryActions(a).forgetArchived(selector)),
     onAcceptProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).acceptProposal(selector)),
     onDismissProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).dismissProposal(selector)),
     onRestoreArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).restoreArchived(selector)),
-    onForgetDigests: (id?: string) => void runMemoryAction((a) => memoryActions(a).forgetDigests(id)),
+    onForgetDigests: (id?: string) => void askThen(id === undefined ? 'Forget all session summaries? This cannot be undone.' : 'Forget this session summary? This cannot be undone.', 'Forget', true, (a) => memoryActions(a).forgetDigests(id)),
     // The Memory panel's counterpart of /memory export: the same JSON, as a download (D4).
     onExport: () => void runMemoryAction((a) => memoryActions(a).exportMemory(saveMemoryExport)),
     onConsolidate: () => void runMemoryAction((a) => memoryActions(a).consolidate()),
     onSetEnabled: (enabled: boolean) => void runMemoryAction((a) => memoryActions(a).setEnabled(enabled)),
-    onSetMode: (mode: MemoryWriteMode) => void runMemoryAction((a) => memoryActions(a).setMode(mode, keepMemoryMode)),
+    // The command line names the mode by the word it is typed with; here it is named as the list names it.
+    onSetMode: (mode: MemoryWriteMode) => void runMemoryAction(async (a) => { await memoryActions(a).setMode(mode, keepMemoryMode); return `What may be saved: ${MEMORY_MODE_OPTIONS.find((o) => o.value === mode)?.label.split(': ')[0] ?? mode}.` }),
   }
 
   const showPanel = (tab: string): void => setGoTo({ tab })
@@ -812,6 +849,12 @@ function ChatApp(): React.JSX.Element {
 
   /** A request still waiting for a yes when this conversation was left comes back as its card; one that cannot be offered again is said so. Call after the stored messages are shown. */
   async function showPendingApproval(assistant: PersonalAssistant, id: string): Promise<void> {
+    const question = await assistant.getPendingQuestion?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting question:', error); return undefined })
+    if (question && sessionIdRef.current === id) {
+      const card: ChatEntry = { id: `question-${question.pendingClarificationId}`, kind: 'clarification', pendingMessage: question.userMessage, pendingClarificationId: question.pendingClarificationId, questions: question.questions }
+      setShowDemo(false)
+      setEntries((prev) => (prev.some((e) => e.kind === 'clarification' && e.pendingClarificationId === question.pendingClarificationId) ? prev : [...prev, card]))
+    }
     const pending = await assistant.getPendingApproval?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting request:', error); return undefined })
     if (!pending || sessionIdRef.current !== id) return
     setShowDemo(false)
@@ -910,7 +953,7 @@ function ChatApp(): React.JSX.Element {
         setOverriddenKeys(resolved.overriddenKeys)
         setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
         if (store instanceof TauriConfigStore) setApiKeyMigrationNotice(store.consumeMigrationNotice())
-        setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])))
+        setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])) && !setupPutOff())
       },
       configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
       showProblem: showErrorLine,
@@ -987,7 +1030,9 @@ function ChatApp(): React.JSX.Element {
 
   useEffect(() => {
     // Not for an empty chat: on a phone it would scroll the first-visit example's caption out of view.
-    if (entries.length > 0) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    // The message list only: scrollIntoView would also move any frame around it that can be scrolled, and the header with it.
+    const list = bottomRef.current?.parentElement
+    if (entries.length > 0 && list) list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' })
   }, [entries])
 
   /** A line in the chat that says what is wrong and offers no Retry. */
@@ -1269,6 +1314,7 @@ function ChatApp(): React.JSX.Element {
   /** Enter submits (matching the old single-line <input>'s behavior); Shift+Enter inserts a real newline, which a plain <input> can never hold — see the <textarea> below. */
   function handleComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
     if (commands.onKeyDown(e)) return
+    if (e.key === 'Escape' && editing) { e.preventDefault(); cancelEdit(); return }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       submitMessage()
@@ -1364,7 +1410,7 @@ function ChatApp(): React.JSX.Element {
       <SetupWizard
         isDesktop={isTauri()}
         onComplete={(patch) => handleSaveSettings(config.llmBackend === 'local' && patch.llmBackend !== 'local' ? { model: undefined, ...patch } : patch)}
-        onSkip={() => setNeedsSetup(false)}
+        onSkip={() => { putOffSetup(); setNeedsSetup(false) }}
       />
     )
   }
@@ -1394,7 +1440,6 @@ function ChatApp(): React.JSX.Element {
     if (tab === 'goals') return <GoalsPanel state={goalGraphState} onCancel={showMain} />
     if (tab === 'settings') {
       return (
-        <>
         <SettingsScreen
           config={config}
           overriddenKeys={overriddenKeys}
@@ -1418,9 +1463,9 @@ function ChatApp(): React.JSX.Element {
           onOpenGoals={() => void handleOpenGoals()}
           onExport={() => void handleExportTranscript()}
           canExport={entries.length > 0}
-        />
-        <ToolServers servers={toolServers} available={config.llmBackend !== 'claude-cli'} busy={busy} fetchImpl={toolServerFetch} onChange={handleToolServers} />
-        </>
+        >
+          <ToolServers servers={toolServers} available={config.llmBackend !== 'claude-cli'} busy={busy} fetchImpl={toolServerFetch} onChange={handleToolServers} />
+        </SettingsScreen>
       )
     }
     if (searching) return <SearchPanel search={handleSearchTranscript} onCancel={() => setSearching(false)} onOpen={(id) => { setSearching(false); void handleOpenConversation(id) }} />
@@ -1445,7 +1490,7 @@ function ChatApp(): React.JSX.Element {
         onEdit={() => setEditedProject(projects.items.find((p) => p.id === shownProject))}
       />
     )
-    return <ChatList filter={filter} conversations={listed} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
+    return <ChatList filter={filter} filtered={Boolean(shownProject)} conversations={listed} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
   }
 
   return (
@@ -1494,7 +1539,7 @@ function ChatApp(): React.JSX.Element {
           snapshot={planSnapshot}
           fullscreen={planVizFullscreen}
           onToggleFullscreen={() => setPlanVizFullscreenPersisted(!planVizFullscreen)}
-          onClose={() => setPlanVizOpenPersisted(false)}
+          onClose={() => { setPlanVizOpenPersisted(false); document.querySelector<HTMLElement>('.app__plan-graph-link')?.focus() }}
         />
       )}
       {keyMissing && <KeyNotice onAddKey={() => setNeedsSetup(true)} />}
@@ -1580,6 +1625,7 @@ function ChatApp(): React.JSX.Element {
                   riskLevel={entry.riskLevel}
                   pendingActionKind={entry.pendingActionKind}
                   resolution={entry.resolution}
+                  fullDetail={entry.pendingActionKind === 'write' && entry.pendingActionId ? () => assistantRef.current?.getStagedWriteInFull?.(entry.pendingActionId!) ?? Promise.resolve(undefined) : undefined}
                   onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
                   onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
                 />
@@ -1600,7 +1646,8 @@ function ChatApp(): React.JSX.Element {
                 <EscalationBanner
                   key={entry.id}
                   reason={entry.reason}
-                  onRetry={() => handleRetry(entry.pendingMessage, false)}
+                  onRetry={entry.tried ? undefined : () => { setEntries((prev) => prev.map((e) => (e.id === entry.id && e.kind === 'escalation' ? { ...e, tried: true } : e))); handleRetry(entry.pendingMessage, false) }}
+                  onSettings={entry.reason.includes(RAISE_IN_SETTINGS) ? () => void handleOpenSettings() : undefined}
                 />
               )
             case 'plan_approval':
@@ -1647,7 +1694,7 @@ function ChatApp(): React.JSX.Element {
       </div>
       {/* Phase 3.2: persistent, visible only while a durable plan is actually active — chat-ui
           had zero plan awareness before this (closes a total gap, not an enhancement). */}
-      {activePlanStatus && (
+      {activePlanStatus && planState?.mode !== 'drafting' && planState?.mode !== 'awaiting_approval' && activePlanStatus.tasks.some((t) => t.status !== 'COMPLETE') && (
         <div className="app__plan-strip">
           Following plan: {activePlanStatus.templateName ?? 'custom plan'} — step{' '}
           {activePlanStatus.tasks.filter((t) => t.status === 'COMPLETE').length + 1} of {activePlanStatus.tasks.length}{' '}
@@ -1675,7 +1722,7 @@ function ChatApp(): React.JSX.Element {
       {undoNotice && <div className="app__notice" role="status">{undoNotice}</div>}
       {editing && (
         <div className="app__editing" role="status">
-          Editing your last message: sending replaces it and its reply. <button type="button" className="write__link" onClick={cancelEdit}>Cancel</button>
+          Editing your last message: sending replaces it and its reply. <button type="button" className="write__link" onClick={() => { cancelEdit(); composerRef.current?.focus() }}>Cancel</button>
         </div>
       )}
       {commands.list}
@@ -1691,7 +1738,7 @@ function ChatApp(): React.JSX.Element {
           onChange={handleComposerInput}
           onKeyDown={handleComposerKeyDown}
           onPaste={(e) => { const pasted = Array.from(e.clipboardData.files); if (pasted.length > 0) { e.preventDefault(); void addFiles(pasted) } }}
-          placeholder={keyMissing ? 'Add your AI key to chat…' : planState?.mode === 'drafting' ? 'Refine the plan…' : 'Message Aielia…'}
+          placeholder={keyMissing ? 'Add your key…' : planState?.mode === 'drafting' ? 'Refine the plan…' : 'Message Aielia…'}
           rows={1}
           disabled={!goalGraphModeEnabled && busy}
         />
@@ -1705,11 +1752,13 @@ function ChatApp(): React.JSX.Element {
       <div className="app__composer-bar">
         {overriddenKeys.has('model') || busy
           ? <span className="write__muted" title="The model that answers">{model || CLI_DEFAULT_LABEL}</span>
-          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} onChange={(m) => void handleSaveSettings({ model: m })} />}
+          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} clearable={config.llmBackend !== 'local'} onChange={(m) => void handleSaveSettings({ model: m || undefined })} />}
+        <span className="app__mode-group">
         <select className="app__mode" aria-label="When I ask for a change" title={chatMode === 'answer' ? CHAT_MODES.hints.answer : CHAT_MODES.hints.auto} value={chatMode} onChange={(e) => { const next = chatModeOf(e.target.value) === 'answer' ? 'answer' : 'auto'; setChatMode(next); keepChatMode(next) }}>
           {CHAT_MODES.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         <Hint text={CHAT_MODES.hints[chatMode]!} />
+        </span>
       </div>
       <div className="app__composer-disclaimer">
         {AI_DISCLOSURE}{' '}

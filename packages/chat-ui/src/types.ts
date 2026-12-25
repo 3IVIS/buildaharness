@@ -57,6 +57,8 @@ export type ChatEntry =
       id: string
       kind: 'escalation'
       reason: string
+      /** "Try again" was pressed: the card stays as the record of what happened. */
+      tried?: boolean
       /** The message that led to this escalation — there's no pendingActionId to resume (see
        * agent-loop.ts's REQUIRE_APPROVAL-with-nothing-concrete-to-stage comment), so the only
        * way forward is resubmitting the same message as a brand new turn. */

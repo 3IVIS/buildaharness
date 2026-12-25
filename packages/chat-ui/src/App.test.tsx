@@ -357,7 +357,7 @@ describe('App', () => {
       render(<App />)
 
       expect(await screen.findByText('Bring your own AI key to chat.')).toBeInTheDocument()
-      const input = screen.getByPlaceholderText('Add your AI key to chat…')
+      const input = screen.getByPlaceholderText('Add your key…')
       await user.type(input, 'hello there')
       // One "Add your key" button is the notice's, the other replaces Send in the composer.
       const buttons = screen.getAllByRole('button', { name: 'Add your key' })

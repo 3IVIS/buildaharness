@@ -41,7 +41,7 @@ function Unlock({ onOpen }: { onOpen: () => void }): React.JSX.Element {
       <div className="keylock-screen__card">
         <h1>Your keys are locked</h1>
         <form className="keylock" onSubmit={(e) => { e.preventDefault(); void unlock() }}>
-          <label>Passphrase<input aria-label="Passphrase" type="password" autoComplete="current-password" autoFocus disabled={!can} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
+          <label className="keylock__field">Passphrase<input aria-label="Passphrase" type="password" autoComplete="current-password" autoFocus disabled={!can} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
           {error && <p role="alert" className="keylock__error">{error}</p>}
           <div className="keylock__row">
             <button type="submit" className="keylock__primary" disabled={!can || busy || !passphrase}>{busy ? 'Unlocking…' : 'Unlock'}</button>

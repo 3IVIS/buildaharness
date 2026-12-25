@@ -1,7 +1,7 @@
 import { auditReply, replyAuditEnabled } from './reply-audit.js'
 import { withSideCallPolicy } from './side-call-policy.js'
 import { containsActionRecord, stripActionRecord, FORGED_ACTION_RECORD_NOTE } from './action-record.js'
-import { deriveConsequentialTools } from '@buildaharness/harness'
+import { deriveConsequentialTools, STALLED_RUN_REASON } from '@buildaharness/harness'
 import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
 import { resolveEscalationPlan, injectionDetectionEnabled, resolveOptInPlan, optInLayerEnabled } from './layer-policy-wiring.js'
 import {
@@ -16,7 +16,7 @@ import { joinContextSources, type TurnContextSource,
   InMemoryAdapter,
   IndexedDBAdapter,
   DexieExperienceStore,
-  InMemoryReminderStore, createConversationList, type Conversation, type ConversationList,
+  InMemoryReminderStore, createConversationList, type Conversation, type ConversationList, conversationTitle,
   type MemoryAdapter,
   type ILLMClient,
   type ChatMessage,
@@ -531,6 +531,15 @@ const CONSOLIDATION_WORDING: ConsolidationWording = {
 
 const ANSWER_ONLY_NOTE = '\n\nThe person chose "Just answer": you cannot set reminders, change files, run commands or send anything now. Do not say you did. If they ask for a change, say that the mode box by the message has to be set back to Auto.'
 
+/** A question waiting for the person, as `getPendingQuestion` gives it back. */
+export interface PendingQuestion {
+  pendingClarificationId: string
+  questions: NonNullable<AssistantTurnResult['questions']>
+  userMessage: string
+}
+
+const pendingQuestionKey = (sessionId: string): string => `pending-question:${sessionId}`
+
 /**
  * A light, everyday-use wrapper around HarnessRuntime: one harness run per chat turn,
  * one real LLM call per turn (skipped entirely while a HIGH-risk action awaits approval).
@@ -998,6 +1007,11 @@ export class PersonalAssistant {
       // What happens to the finished result (shared `turn_delivery` part): sources, forged record, log, the audit and its one correction, next steps, spend, close.
       const delivered = await this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
       if (answered) await this.pendingApprovals.answered(sessionId, answered)
+      if (delivered.status === 'needs_clarification' && delivered.pendingClarificationId && delivered.questions) {
+        await this.memory.set(pendingQuestionKey(sessionId), { pendingClarificationId: delivered.pendingClarificationId, questions: delivered.questions, userMessage, messages: (await this.session.getTranscript(sessionId)).length })
+      } else if (delivered.status !== 'cancelled') {
+        await this.memory.delete(pendingQuestionKey(sessionId))
+      }
       // A request that waits for a yes is remembered, so it can be shown again when the conversation is reopened.
       if (delivered.status === 'needs_approval' && delivered.pendingActionId) {
         if (!(await this.pendingApprovals.waiting(sessionId, { pendingActionId: delivered.pendingActionId, kind: delivered.pendingActionKind ?? 'write', reason: delivered.reason ?? '', userMessage }, revocations))) return refusal('dropped')
@@ -1273,10 +1287,20 @@ export class PersonalAssistant {
    * version that `showExchangeVersion` can bring back (exchange-versions.ts).
    */
   async replaceLatestExchange(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; inProgress?: boolean; removedReminders?: string[] }> {
-    const versions = await versionsAfterReplacing(this.memory, sessionId, await this.session.getTranscript(sessionId))
+    const transcript = await this.session.getTranscript(sessionId)
+    const versions = await versionsAfterReplacing(this.memory, sessionId, transcript)
+    const titled = await this.titledByFirstMessage(sessionId, transcript)
     const result = await this.undoLastTurn(sessionId, options)
+    // A chat named by the very message being replaced is named again by the one that replaces it (noteConversation). A typed name stays.
+    if (result.undone && titled && !(await this.session.getTranscript(sessionId)).some((m) => m.role === 'user')) await this.conversations.remove(sessionId)
     if (result.undone && versions) await this.memory.set(exchangeVersionsKey(sessionId), versions)
     return result
+  }
+
+  private async titledByFirstMessage(sessionId: string, transcript: ChatMessage[]): Promise<boolean> {
+    const first = transcript.find((m) => m.role === 'user')?.content
+    const title = (await this.conversations.list()).find((c) => c.id === sessionId)?.title
+    return first !== undefined && title === conversationTitle(quotableRequest(first))
   }
 
   /** Which version of the latest exchange is the current one; undefined when there is only one. */
@@ -1289,6 +1313,9 @@ export class PersonalAssistant {
     const transcript = await this.session.getTranscript(sessionId)
     const switched = await switchExchangeVersion(this.memory, sessionId, transcript, index)
     if (!switched) return undefined
+    const titled = await this.titledByFirstMessage(sessionId, transcript)
+    const first = switched.transcript.find((m) => m.role === 'user')?.content
+    if (titled && first) await this.conversations.rename(sessionId, conversationTitle(quotableRequest(first)))
     await this.memory.set(`${TRANSCRIPT_PREFIX}${sessionId}`, switched.transcript)
     await this.memory.set(exchangeVersionsKey(sessionId), switched.versions)
     await this.session.reindexReplaced(sessionId, transcript.slice(switched.versions.at), switched.transcript.slice(switched.versions.at))
@@ -1327,6 +1354,19 @@ export class PersonalAssistant {
   /** The request of this conversation that is still waiting for a yes (or why it no longer is), for a surface that reopens the conversation. Approve it with `turn(userMessage, { approved, pendingActionId, sessionId })`. */
   async getPendingApproval(sessionId: string): Promise<PendingApprovalView | undefined> {
     return this.pendingApprovals.view(sessionId)
+  }
+
+  /** The whole text of a staged write, where its question showed only the first lines. */
+  getStagedWriteInFull(pendingActionId: string): Promise<string | undefined> {
+    return this.actionApproval.stagedWriteInFull(pendingActionId)
+  }
+
+  /** A question asked of the person and not yet answered, so a surface can show it again after the chat was left or the page reloaded. */
+  async getPendingQuestion(sessionId: string): Promise<PendingQuestion | undefined> {
+    const kept = (await this.memory.get(pendingQuestionKey(sessionId))) as (PendingQuestion & { messages: number }) | undefined | null
+    // Anything said or undone since has moved the conversation on.
+    if (!kept || (await this.session.getTranscript(sessionId)).length !== kept.messages) return undefined
+    return { pendingClarificationId: kept.pendingClarificationId, questions: kept.questions, userMessage: kept.userMessage }
   }
 
   /** Read-only snapshot of what this session/assistant has learned — see MemoryService.getMemorySummary's doc comment. Used by `/memory`. */
@@ -1816,7 +1856,9 @@ export class PersonalAssistant {
       const built = { sessionId, transcriptKey, userMessage, draftReply, classification, activePlan, goalThreadId }
       const result = await runHarnessStageWithPorts({
         reads: { sources: ctx.sources, batchBudgetTrace: ctx.batchBudgetTrace, proposedSources: oneLoopSources, proposedBatchBudget: oneLoopBatchBudget },
-        run: (sources) => this.harnessBridge.run({
+        run: async (sources) => {
+          this.agentLoop.takeModelFailure()
+          const outcome = await this.harnessBridge.run({
           sessionId,
           userMessage,
           facts,
@@ -1847,7 +1889,12 @@ export class PersonalAssistant {
             return (usageTotal?.inputTokens ?? 0) + (usageTotal?.outputTokens ?? 0)
           },
           ...notes.callbacks(),
-        }),
+          })
+          // A run that gave up because the model service failed is that failure, not a reply: the surface shows it, with Retry.
+          const failure = this.agentLoop.takeModelFailure()
+          if (failure !== undefined && outcome.status === 'completed' && outcome.layerActivity.some((a) => a.layer === 'recovery' && a.reason === STALLED_RUN_REASON)) throw failure
+          return outcome
+        },
         usageTotal: () => ctx.usage.total(),
         onUsage: accumulateUsage,
         buildPaused: async (base, outcome) => this.responseService.buildPausedResult({

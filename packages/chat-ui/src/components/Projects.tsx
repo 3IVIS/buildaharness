@@ -58,7 +58,8 @@ export function ProjectEditor({ project, onSave, onDelete, onCancel }: { project
       <div className="project-editor__actions">
         <button type="submit">Save</button>
         <button type="button" className="write__link" onClick={() => { done(); onCancel() }}>Cancel</button>
-        {onDelete && <IconButton label="Delete this project" icon="close" onClick={onDelete} />}
+        {/* In words: a "×" beside Cancel reads as "close". */}
+        {onDelete && <button type="button" className="write__link project-editor__delete" aria-label="Delete this project" onClick={onDelete}>Delete project</button>}
       </div>
     </form>
   )

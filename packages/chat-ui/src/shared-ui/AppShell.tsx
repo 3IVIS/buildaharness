@@ -5,6 +5,7 @@ import { APP_LABEL, availableApps, type AppId } from '../app-switch'
 import { ChatPane, type ChatPaneProps } from './ChatPane'
 import { DialogProvider } from './dialogs'
 import { RailNav, type RailTab } from './RailNav'
+import { applyStoredTheme } from './theme'
 import { Splitter } from './Splitter'
 import { currentLayout, useLayout } from './useLayout'
 import '../write/write.css'
@@ -70,6 +71,8 @@ function readSize(store: KeyValuePort | undefined, key: string): number | undefi
  * classes, so the narrow layouts are those of write.css: on a phone the rail is a bottom bar, one pane shows at a time and the chat is a sheet.
  */
 export function AppShell(p: AppShellProps): React.JSX.Element {
+  // A screen opened on its own has no Settings of Chat's to read the theme from.
+  useEffect(() => { if (!document.documentElement.dataset.theme) applyStoredTheme() }, [])
   const [tab, setTab] = useState('main')
   const [panelOpen, setPanelOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
@@ -111,6 +114,34 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   const tabOf = (id: string): string => (id === 'text' ? 'main' : id)
   const on = (id: string): boolean => sideTabOn({ tab: current, open: panelOpen }, id, FIXED_TABS)
   const isOn = (id: string): boolean => on(tabOf(id)) || (id === MORE_TAB.id && more.some((t) => on(t.id)))
+  // A side panel closes on Escape, and one lying over the page also on a press beside it.
+  useEffect(() => {
+    if (!open || !wide()) return
+    const close = (): void => {
+      const inside = main.current?.querySelector('.write__panel')?.contains(document.activeElement)
+      setPanelOpen(false)
+      if (inside) main.current?.querySelector<HTMLElement>('.write__rail [aria-pressed="true"]')?.focus()
+    }
+    const escape = (e: KeyboardEvent): void => {
+      // A field, a menu or a dialog that has a use for Escape keeps it.
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      const at = document.activeElement
+      if (at instanceof HTMLElement && at.matches('input, textarea, select') && (at as HTMLInputElement).value !== '') return
+      if (document.querySelector('[role="dialog"], [aria-expanded="true"][aria-haspopup], details[open] > [class*="pop"], [role="tooltip"]')) return
+      close()
+    }
+    const away = (e: Event): void => {
+      const panel = main.current?.querySelector('.write__panel')
+      if (!panel || getComputedStyle(panel).position !== 'absolute' && getComputedStyle(panel).position !== 'fixed') return
+      // The rail opens and closes it itself; a dialog or a menu drawn on the page belongs to what is in the panel.
+      const at = e.target as Element
+      if (panel.contains(at) || !main.current?.contains(at) || at.closest('nav, [role="separator"]')) return
+      close()
+    }
+    window.addEventListener('keydown', escape)
+    document.addEventListener('pointerdown', away, true)
+    return () => { window.removeEventListener('keydown', escape); document.removeEventListener('pointerdown', away, true) }
+  }, [open])
   function pick(id: string): void {
     const next = pickSideTab({ tab: current, open: panelOpen }, tabOf(id), { wide: wide(), fixed: FIXED_TABS })
     setTab(next.tab)

@@ -161,6 +161,8 @@ body {
 .app__messages {
   flex: 1;
   overflow-y: auto;
+  /* Holds what is placed out of the flow inside a message (the words for screen readers), which would otherwise stretch the whole frame. */
+  position: relative;
   /* A readable column: long replies do not stretch across a wide window. */
   padding: var(--sp-5) max(20px, calc((100% - 760px) / 2));
   display: flex;
@@ -233,6 +235,8 @@ body {
 }
 
 .app__composer button { flex: none; white-space: nowrap; }
+/* The mode and its "?" stay together on one row. */
+.app__mode-group { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 .escalation-banner__retry { margin-top: var(--sp-3); }
 
@@ -594,6 +598,7 @@ body {
 
 .plan-approval-card__task {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
   font-size: var(--fs-sm);
@@ -605,11 +610,16 @@ body {
 }
 
 .plan-approval-card__task-description {
-  flex: 1;
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
+.plan-approval-card__drop { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; }
+
 .plan-approval-card__task-edit {
-  flex: 1;
+  flex: 1 1 12rem;
+  min-width: 0;
   background: var(--bg);
   border: 1px solid var(--border-control);
   border-radius: var(--r-item);
@@ -935,9 +945,10 @@ body {
   border-top: none;
   border-radius: 0 0 var(--r-control) var(--r-control);
   padding: var(--sp-3) var(--sp-4);
-  margin-top: -6px;
   overflow-wrap: anywhere;
 }
+.search-panel__result-row[aria-expanded='true'] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.search-panel__result-detail .write__link { color: var(--accent); text-decoration: underline; min-height: var(--control-h); }
 
 .search-panel__result-snippet mark,
 .search-panel__result-detail mark {
@@ -1186,7 +1197,8 @@ body {
 .next-steps__chip:hover { border-color: currentColor; }
 .next-steps__chip:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .goals-panel__suggestions { list-style: none; margin: 0; padding: 0 0 0 var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-xs); }
-.goals-panel__suggestion-confidence { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; opacity: .7; }
+.goals-panel__suggestion-confidence { opacity: .7; }
+.goals-panel__suggestions-title { font-size: var(--fs-xs); color: var(--muted); }
 
 /* First-launch setup wizard (SetupWizard.tsx) */
 .setup {
@@ -1270,6 +1282,10 @@ body {
   background: var(--amber-a08);
 }
 .setup__safety summary { cursor: pointer; font-weight: 600; }
+.setup a { overflow-wrap: anywhere; }
+.setup__key-row button { flex: none; min-height: var(--control-h); padding: 0 var(--sp-4); border: 1px solid var(--border-control); border-radius: var(--r-control); background: var(--tint-2); color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.setup__key-row button:disabled { opacity: 0.5; cursor: default; }
+.setup__back, .setup__skip { min-height: var(--control-h); }
 
 /* Heads-up notices (contradiction with an earlier fact, change-review conflict), shown under the assistant reply they belong to — the browser counterpart of the CLI's trailing notice lines. */
 .turn-notice { margin: var(--sp-2) 0 var(--sp-3); padding: 0 var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
@@ -1301,8 +1317,12 @@ body {
   z-index: 20;
 }
 .plan-viz-panel--fullscreen { width: 100vw; }
-.plan-viz-panel__header { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); }
-.plan-viz-panel__title { flex: 1; font-weight: 600; }
+.plan-viz-panel__header { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); }
+.plan-viz-panel__title { flex: 1; font-weight: 600; white-space: nowrap; }
+.plan-viz-panel__header button { white-space: nowrap; min-height: var(--control-h); min-width: var(--control-h); }
+/* A phone has no room beside it; a wider window keeps the chat clear of the docked drawer. */
+@media (max-width: 639px) { .plan-viz-panel { width: 100vw; } }
+@media (min-width: 640px) { .write--shell:has(.plan-viz-panel:not(.plan-viz-panel--fullscreen)) .write__main { padding-right: min(520px, 50vw); box-sizing: border-box; } }
 .plan-viz-panel__frame { flex: 1; border: 0; width: 100%; }
 .plan-viz-panel__empty { padding: var(--sp-5); color: var(--muted); }
 .app__plan-graph-link, .plan-approval-card__graph-link {
@@ -1494,7 +1514,8 @@ body {
 .project-editor { display: flex; flex-direction: column; gap: var(--sp-4); }
 .project-editor label { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .project-editor input, .project-editor textarea { font: inherit; color: var(--text); width: 100%; box-sizing: border-box; }
-.project-editor__actions { display: flex; align-items: center; gap: var(--sp-4); }
+.project-editor__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
+.project-editor__actions .project-editor__delete { margin-left: auto; color: var(--danger); }
 .app__chat-project { align-self: flex-start; margin: 0 max(12px, calc((100% - 760px) / 2)); max-width: 220px; font-size: var(--fs-xs); color: var(--muted); }
 @media (pointer: coarse) {
   #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: var(--control-h); min-width: var(--control-h); }
@@ -1505,6 +1526,7 @@ body {
 .tool-servers ul { list-style: none; margin: 0 0 var(--sp-3); padding: 0; }
 .tool-servers li { padding: var(--sp-3) 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .tool-servers li label { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); }
+.tool-servers__about { max-height: 8em; overflow: auto; white-space: pre-wrap; }
 .tool-servers__add { display: flex; flex-direction: column; gap: var(--sp-3); }
 .tool-servers__add label { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
 .tool-servers__add input { font: inherit; width: 100%; box-sizing: border-box; }
@@ -1540,7 +1562,7 @@ body {
 }
 /* secondary, where the rules above made every button of a row primary */
 .approval-card__actions button.approval-card__deny, .plan-approval-card__actions button.plan-approval-card__secondary,
-.plan-approval-card__actions button.plan-approval-card__decline, .app__composer button.app__stop, .app__composer .dictation__choices button {
+.plan-approval-card__actions button.plan-approval-card__decline, .app__composer button.app__stop {
   background: var(--tint-2); border-color: var(--border); color: var(--text); font-weight: 500;
 }
 /* quiet */
@@ -1561,6 +1583,7 @@ body {
   .app__composer-bar .write__model { flex: 1 0 auto; max-width: 100%; }
   /* As wide as the model's name; a name too long to share the row gets one of its own rather than being cut. */
   .app__composer-bar .write__model input { field-sizing: content; min-width: 8rem; }
+  .app__composer-bar .app__mode-group { flex: none; }
   .app__composer-bar .app__mode { flex: none; field-sizing: content; }
   /* A shorter footer, and more of the row for the model's name. */
   .app__composer { padding: var(--sp-3) var(--sp-3) var(--sp-2); gap: var(--sp-2); }
@@ -1568,3 +1591,5 @@ body {
   .app__composer-bar .hint { margin-left: var(--sp-2); margin-right: var(--sp-2); }
   .app__composer-disclaimer { padding: var(--sp-2) var(--sp-3) var(--sp-2); }
 }
+
+.approval-card__all { display: block; margin-top: var(--sp-2); min-height: var(--control-h); padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font: inherit; font-size: var(--fs-sm); cursor: pointer; }

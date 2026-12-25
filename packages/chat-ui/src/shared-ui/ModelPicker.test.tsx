@@ -14,4 +14,18 @@ describe('ModelPicker', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Model' }))
   })
+
+  it('lets an emptied box stand where the default can be chosen, and Escape puts typed text back', async () => {
+    const user = userEvent.setup()
+    const chosen: string[] = []
+    render(<ModelPicker label="Model" value="a" suggestions={[]} clearable onChange={(m) => chosen.push(m)} />)
+    const box = screen.getByRole('textbox', { name: 'Model' })
+    await user.type(box, 'zz')
+    await user.keyboard('{Escape}')
+    expect(box).toHaveValue('a')
+    expect(chosen).toEqual([])
+    await user.clear(box)
+    await user.keyboard('{Enter}')
+    expect(chosen).toEqual([''])
+  })
 })

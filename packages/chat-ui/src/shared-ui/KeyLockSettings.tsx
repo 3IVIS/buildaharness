@@ -51,8 +51,8 @@ export function KeyLockSettings({ onChange }: { onChange?: () => void }): React.
   return (
     <div className="keylock" role="group" aria-label="Lock saved keys">
       <p className="keylock__muted">Every Aielia key saved in this browser is encrypted, and you are asked for the passphrase once in each browser tab. It stays open in that tab until you close it. A forgotten passphrase cannot be recovered: you would remove the keys and enter them again.</p>
-      <label>Passphrase<input aria-label="Passphrase" type="password" autoComplete="new-password" value={first} onChange={(e) => setFirst(e.target.value)} onKeyDown={onEnter} /></label>
-      <label>Repeat it<input aria-label="Repeat the passphrase" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} onKeyDown={onEnter} /></label>
+      <label className="keylock__field">Passphrase<input aria-label="Passphrase" type="password" autoComplete="new-password" value={first} onChange={(e) => setFirst(e.target.value)} onKeyDown={onEnter} /></label>
+      <label className="keylock__field">Repeat it<input aria-label="Repeat the passphrase" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} onKeyDown={onEnter} /></label>
       {error && <p role="alert" className="keylock__error">{error}</p>}
       <div className="keylock__row">
         <button type="button" className="keylock__primary" disabled={busy || !first || !again} onClick={lock}>Lock keys</button>

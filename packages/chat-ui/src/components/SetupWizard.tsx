@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { LOCAL_SERVER_DEFAULT_URL } from '@buildaharness/runtime'
 import { listServerModels } from '../server-models'
 import {
@@ -54,6 +54,11 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
   const [error, setError] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const focusKey = useCallback((box: HTMLInputElement | null) => {
+    if (!box) return
+    box.focus({ preventScroll: true })
+    window.scrollTo?.(0, 0)
+  }, [])
 
   async function finish(patch: Partial<AssistantConfig>): Promise<void> {
     setBusy(true)
@@ -165,7 +170,8 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
                 autoCorrect="off"
                 autoCapitalize="off"
                 spellCheck={false}
-                autoFocus
+                // Without scrolling to it: the title and "Back" above it must be what the step opens on.
+                ref={focusKey}
                 disabled={busy}
               />
               <button type="button" onClick={() => setShowKey((s) => !s)}>{showKey ? 'Hide' : 'Show'}</button>

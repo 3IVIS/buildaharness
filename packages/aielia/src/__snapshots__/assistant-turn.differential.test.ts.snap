@@ -8946,6 +8946,7 @@ exports[`turn order differential snapshots > a stop that arrives after the reply
    "tools": "__undefined__",
    "options": [
     "onUsage",
+    "signal",
     "structuredOutput",
     "timeoutMs"
    ]
@@ -8964,7 +8965,8 @@ exports[`turn order differential snapshots > a stop that arrives after the reply
    ],
    "options": [
     "model",
-    "onUsage"
+    "onUsage",
+    "signal"
    ]
   }
  ],
@@ -9421,6 +9423,7 @@ exports[`turn order differential snapshots > a stop while the turn is running is
    "tools": "__undefined__",
    "options": [
     "onUsage",
+    "signal",
     "structuredOutput",
     "timeoutMs"
    ]
@@ -9439,7 +9442,8 @@ exports[`turn order differential snapshots > a stop while the turn is running is
    ],
    "options": [
     "model",
-    "onUsage"
+    "onUsage",
+    "signal"
    ]
   },
   {

@@ -1,5 +1,8 @@
 import { callTypeLabel } from '@buildaharness/aielia'
+import { useState } from 'react'
 import { useDismiss } from './useDismiss'
+import { placeBy } from './place-by'
+import './spend.css'
 
 interface Props {
   usd: number
@@ -13,10 +16,11 @@ interface Props {
 /** What has been spent, always in the status line; opening it says where it went. */
 export function SpendBadge({ usd, tokens, byType, hostName = 'browser' }: Props): React.JSX.Element {
   const box = useDismiss()
+  const [place, setPlace] = useState<React.CSSProperties | undefined>(undefined)
   return (
-    <details ref={box} className="write__spend">
+    <details ref={box} className="write__spend" onToggle={(e) => setPlace(e.currentTarget.open ? placeBy(e.currentTarget, 320) : undefined)}>
       <summary title={`Spent so far in this ${hostName}`} aria-label={`Spent so far in this ${hostName}: $${usd.toFixed(2)}${tokens === undefined ? '' : `, ${tokens.toLocaleString('en-US')} tokens`}`}><span>{tokens !== undefined && <span className="write__spendtokens">{`${tokens.toLocaleString('en-US')} tokens · `}</span>}${usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}</span></summary>
-      <div className="write__spendpop">
+      <div className="write__spendpop" style={place}>
         <div className="write__muted">Spent so far in this {hostName}: ${usd.toFixed(2)}</div>
         {tokens !== undefined && <div className="write__muted">{tokens.toLocaleString('en-US')} tokens used in total</div>}
         {byType.length === 0 ? <div className="write__muted">Nothing yet.</div> : (
