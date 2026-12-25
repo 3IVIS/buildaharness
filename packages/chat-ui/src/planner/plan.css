@@ -32,7 +32,7 @@
   .plan-start textarea { width: 100%; box-sizing: border-box; resize: vertical; }
   .plan-today__when { display: block; margin: 0; }
   .plan-empty { text-align: center; margin-top: 8dvh; }
-  .plan-title { margin: 0 0 var(--sp-1); font-size: var(--fs-xl); line-height: 1.25; }
+  .plan-title { margin: 0 0 var(--sp-1); font-size: var(--fs-xl); line-height: 1.25; overflow-wrap: anywhere; }
   .plan-title :is(input, button) { min-height: 0; padding-block: 0; }
   .plan-primary { padding: var(--sp-3) var(--sp-5); border-radius: var(--r-control); cursor: pointer; }
   .plan-row { display: flex; }
@@ -264,12 +264,25 @@
 
   /* Printing: the plan's title, its end date and the view that is open, over as many pages as it takes. */
   @media print {
+    /* Paper is light whatever the screen's theme: the light palette of shared-ui (base.css, tokens.css). */
+    :root:has(:where(.plan-shell, .routines)) {
+      color-scheme: light; --bg: #fff; --surface: #ffffff; --border: #d6d8de; --text: #1c2029; --muted: #5d6573; --accent: #2f5fc4; --accent-solid: #2f5fc4; --on-amber: #fff;
+      --tint-1: rgba(0, 0, 0, 0.03); --tint-2: rgba(0, 0, 0, 0.06); --accent-a08: rgba(47, 95, 196, 0.08); --accent-a10: rgba(47, 95, 196, 0.1); --accent-a18: rgba(47, 95, 196, 0.16); --accent-a35: rgba(47, 95, 196, 0.3);
+      --amber-a08: rgba(138, 75, 0, 0.08); --amber-a18: rgba(138, 75, 0, 0.16); --red-a08: rgba(179, 45, 61, 0.08); --red-a18: rgba(179, 45, 61, 0.16); --shadow: rgba(0, 0, 0, 0.15);
+      --danger: #b32d3d; --warn: #8a4b00; --ok: #1f7a44; --border-control: #848a9f;
+    }
     html:has(:where(.plan-shell, .routines)), body:has(:where(.plan-shell, .routines)) { background: #fff; }
     .write--shell:where(.plan-shell, .routines), .write--shell:where(.plan-shell, .routines) .write__main, .write--shell:where(.plan-shell, .routines) .write__pane--text, .plan-frame, .plan-cols, .plan-main { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; padding: 0 !important; container-type: normal; }
     .write--shell:where(.plan-shell, .routines) { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .write--shell:where(.plan-shell, .routines) .write__bar, .write--shell:where(.plan-shell, .routines) .write__sample, .write--shell:where(.plan-shell, .routines) .write__status, .write--shell:where(.plan-shell, .routines) .write__rail, .write--shell:where(.plan-shell, .routines) .write__panel, .write--shell:where(.plan-shell, .routines) .write__pane--chat, .write--shell:where(.plan-shell, .routines) [role='separator'],
     .view-tabs, .plan-filter, .plan-bar, .plan-headline__move, .plan-proposal, .plan-dock, .outline__bar, .outline__menu > div, .timeline__bar, .timeline__link { display: none !important; }
     .timeline__scroll { overflow: visible; }
+    /* The chart takes the page's width; its places are shares of it (Timeline.tsx). */
+    .timeline__sheet, .timeline__chart svg { width: 100% !important; }
+    .timeline__chart svg * { vector-effect: non-scaling-stroke; }
+    /* The graph is drawn whole, over as many pages as it takes, not through a box that scrolls. */
+    .graph, .graph__scroll { display: block !important; flex: none !important; height: auto !important; min-height: 0 !important; overflow: visible !important; border: 0; }
+    .graph__box { break-inside: avoid; }
     /* Unseen but still in their places: the rows are a grid, and a cell taken out would move every later one into the wrong column. */
     .outline__handle, .outline__row > .outline__menu:not(.outline__status, .outline__links) { visibility: hidden; }
     .outline__row, .timeline__name { break-inside: avoid; }
