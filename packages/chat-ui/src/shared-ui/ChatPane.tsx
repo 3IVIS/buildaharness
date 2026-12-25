@@ -205,7 +205,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
         {p.head}
         {p.onClose && <IconButton label="Close the chat" icon="close" className="write__chatclose" onClick={p.onClose} />}
       </header>
-      <ul className="write__chat" aria-live="polite" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
+      <ul key={p.chatId} className="write__chat" aria-live="polite" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {p.lines.map((l) => (
           <li key={l.key ?? l.id} className={`write__line write__line--${l.from}${l.record ? ' write__line--record' : ''}${l.bare ? ' write__line--bare' : ''}`} title={l.record ? RECORD_HINT : undefined}>
             {l.node ?? (isAnswer(l) ? <Markdown text={l.text} links="shown" keepLines /> : <LineText text={l.text} answer={l.from === 'aielia'} />)}

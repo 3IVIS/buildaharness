@@ -52,6 +52,6 @@
 }
 @media (max-width: 639px) {
   /* `#root` outweighs the touch rule above that makes the link a box of its own. The ⋯ menu still leads to the website. */
-  #root .write--doc .write__title .brand-link { display: none; }
+  #root .write--doc .write__title .brand-link, #root .write:has(.app__header-actions) .write__title .brand-link { display: none; }
 }
 }
