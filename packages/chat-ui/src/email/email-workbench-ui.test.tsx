@@ -1,7 +1,11 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox, type LocalMailActions } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
+import { resetKept } from './kept'
+
+// What is kept outside the screens would otherwise carry from one case into the next.
+beforeEach(() => { resetKept() })
 
 const config = resolveConfig({ llmBackend: 'anthropic', apiKey: 'k' }).config
 const seen: Array<{ system: string; user: string }> = []

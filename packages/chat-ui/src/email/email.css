@@ -514,3 +514,7 @@
 .write.email-shell .email-account { flex: 0 1 180px; min-width: 0; min-height: var(--email-h); }
 .email-shell .write__actions .write-host__working { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .email-todo__menu > summary { width: 44px; min-height: 44px; } .email-todo__items select { min-height: 44px; } }
+
+/* What is going out, or did not: under the header, over the mail. */
+.mail-outbox { padding: 4px 16px; }
+.mail-outbox p { margin: 4px 0; }

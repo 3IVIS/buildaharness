@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { IMAP_PRESETS, ImapSignInError, type ImapSignInInput, type ImapSuggestion } from '@buildaharness/aielia'
 import { monitorLog } from './monitor'
+import { forgetKept, getKept, setKept, useKept } from './kept'
 import './local-setup.css'
 
 interface Props {
@@ -18,17 +19,18 @@ const OTHER = 'other'
  * keychain and the field is cleared, whatever the outcome. It is never logged (the monitor shows "(hidden)" for a password field).
  */
 export function ImapSignInForm({ onSubmit, onCancel, loadSuggestions }: Props): React.JSX.Element {
-  const [preset, setPreset] = useState(IMAP_PRESETS[0]!.id)
-  const [address, setAddress] = useState('')
+  // Everything but the password is kept when the form is left, so it need not be typed again; a sign-in still running keeps its outcome.
+  const [preset, setPreset] = useKept<string>('imap', 'preset', () => IMAP_PRESETS[0]!.id)
+  const [address, setAddress] = useKept<string>('imap', 'address', () => '')
   const [password, setPassword] = useState('')
-  const [imapHost, setImapHost] = useState('')
-  const [smtpHost, setSmtpHost] = useState('')
-  const [days, setDays] = useState<7 | 30 | 90 | 365>(30)
-  const [user, setUser] = useState('')
+  const [imapHost, setImapHost] = useKept<string>('imap', 'imapHost', () => '')
+  const [smtpHost, setSmtpHost] = useKept<string>('imap', 'smtpHost', () => '')
+  const [days, setDays] = useKept<7 | 30 | 90 | 365>('imap', 'days', () => 30)
+  const [user, setUser] = useKept<string>('imap', 'user', () => '')
   const [suggestions, setSuggestions] = useState<ImapSuggestion[] | undefined>()
   const [suggestError, setSuggestError] = useState<string | undefined>()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | undefined>()
+  const [busy, setBusy] = useKept<boolean>('imap', 'busy', () => false)
+  const [error, setError] = useKept<string | undefined>('imap', 'error', () => undefined)
   const typed = preset === OTHER
 
   const fill = (g: ImapSuggestion): void => {
@@ -43,11 +45,13 @@ export function ImapSignInForm({ onSubmit, onCancel, loadSuggestions }: Props): 
   }
 
   const submit = async (): Promise<void> => {
-    setBusy(true); setError(undefined)
+    if (getKept('imap', 'busy', () => false)) return
+    setKept('imap', 'busy', true, () => false); setError(undefined)
     monitorLog('imap_sign_in_started', { preset: typed ? 'other' : preset })
     try {
       await onSubmit({ ...(typed ? { imapHost, smtpHost } : { preset }), address, ...(user ? { user } : {}), password, windowDays: days })
       monitorLog('imap_sign_in_done', { preset: typed ? 'other' : preset })
+      forgetKept('imap') // signed in: the next account starts from an empty form
     } catch (e) {
       const code = e instanceof ImapSignInError ? e.code : 'unknown'
       monitorLog('imap_sign_in_failed', { code })

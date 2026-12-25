@@ -1,8 +1,9 @@
 import './workbench.css'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
   initialChoices, isNew, movePlan, newDest, plannedCount, reviewGroups, setMany, setThread, type Choices, type FilingMoveReport, type FilingUndoReport, type FilingView, type MovePlan,
 } from '@buildaharness/aielia'
+import { getKept, objectId, setKept, useKept } from './kept'
 
 /**
  * The folder suggestions for informative mail, where the owner decides: tick or untick each email or a whole folder's worth, change the folder of
@@ -12,23 +13,23 @@ import {
 export interface FilingMover { move(plan: MovePlan): Promise<FilingMoveReport>; undo(actionIds: readonly string[]): Promise<FilingUndoReport> }
 
 export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen?: (threadId: string) => void; mover?: FilingMover }): React.JSX.Element {
-  const [report, setReport] = useState<FilingMoveReport | undefined>()
-  const [undone, setUndone] = useState<FilingUndoReport | undefined>()
-  const [working, setWorking] = useState(false)
-  const [failed, setFailed] = useState<string | undefined>()
-  // The ref stops a second click before the first re-render: a move must never be sent twice.
-  const inFlight = useRef(false)
+  // What was ticked, and what a move did, are kept with the suggestions themselves: this list is drawn again when the chat or mailbox is.
+  const at = `filing:${objectId(view)}`
+  const [report, setReport] = useKept<FilingMoveReport | undefined>(at, 'report', () => undefined)
+  const [undone, setUndone] = useKept<FilingUndoReport | undefined>(at, 'undone', () => undefined)
+  const [working, setWorking] = useKept<boolean>(at, 'working', () => false)
+  const [failed, setFailed] = useKept<string | undefined>(at, 'failed', () => undefined)
   const act = async (fn: () => Promise<void>): Promise<void> => {
-    if (inFlight.current) return
-    inFlight.current = true
-    setWorking(true)
+    // Read where it is kept: it stops a second click before the first re-render, and one on a list drawn again. A move is never sent twice.
+    if (getKept(at, 'working', () => false)) return
+    setKept(at, 'working', true, () => false)
     setFailed(undefined)
-    try { await fn() } catch (e) { setFailed(e instanceof Error ? e.message : String(e)) } finally { inFlight.current = false; setWorking(false) }
+    try { await fn() } catch (e) { setFailed(e instanceof Error ? e.message : String(e)) } finally { setWorking(false) }
   }
-  const [choices, setChoices] = useState<Choices>(() => initialChoices(view))
-  const [reviewing, setReviewing] = useState(false)
+  const [choices, setChoices] = useKept<Choices>(at, 'choices', () => initialChoices(view))
+  const [reviewing, setReviewing] = useKept<boolean>(at, 'reviewing', () => false)
   // Folded groups, by destination. With many groups they start folded (as the sender list does), with a few they start open; the owner's own folding wins.
-  const [folded, setFolded] = useState<Record<string, boolean>>({})
+  const [folded, setFolded] = useKept<Record<string, boolean>>(at, 'folded', () => ({}))
   const groups = useMemo(() => reviewGroups(view, choices), [view, choices])
   const plan = useMemo(() => movePlan(view, choices), [view, choices])
   const newNames = useMemo(() => view.groups.filter((g) => g.isNew).map((g) => g.folder), [view])

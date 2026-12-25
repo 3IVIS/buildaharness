@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Folder, Message } from '@buildaharness/aielia'
 import { readMailSnoozes, snoozeChoices, type MailAction, type MailSnooze, type MailboxAbilities, type MailboxActions, type MailboxVerb } from '@buildaharness/runtime/mail'
 import { MailIcon } from './mail-ui'
+import { objectId, useKept } from './kept'
 
 const messages = (n: number): string => `${n} message${n === 1 ? '' : 's'}`
 
@@ -32,33 +33,45 @@ const SNOOZE_KEY = 'aielia-email-snoozed'
 const WAKE_EVERY_MS = 30_000
 
 /** The changes made from the screen: run them, keep the folder counts and the conversations that left the list right, offer Undo for the last one, and bring snoozed mail back. `keep` is false for the invented mailbox, which starts over each time. */
-export function useMailActions(actions: MailboxActions, folders: readonly Folder[], onChange: () => void, keep = true) {
-  const [snoozed, setSnoozedState] = useState<MailSnooze[]>(() => { try { return keep ? readMailSnoozes(localStorage.getItem(SNOOZE_KEY)) : [] } catch { return [] } })
+export function useMailActions(actions: MailboxActions, folders: readonly Folder[], onChange: () => void, keep = true, scope = `actions:${objectId(actions)}`) {
+  // Kept outside the screen: a change that finishes after the screen was drawn again must still be remembered and reported.
+  const stored = (): MailSnooze[] | undefined => { try { return readMailSnoozes(localStorage.getItem(SNOOZE_KEY)) } catch { return undefined } }
+  const [snoozed, setSnoozedState] = useKept<MailSnooze[]>(keep ? 'snooze' : `snooze:${objectId(actions)}`, 'list', () => (keep ? stored() ?? [] : []))
+  /** The list as it is now, not as it was when this screen was drawn. */
+  const current = (): MailSnooze[] => (keep ? stored() ?? snoozed : snoozes.current)
   const snoozes = useRef(snoozed)
+  snoozes.current = snoozed
   const setSnoozed = (next: MailSnooze[]): void => {
     snoozes.current = next
     setSnoozedState(next)
     if (keep) try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(next)) } catch { /* no storage: they stay until the app closes */ }
   }
-  const [undo, setUndo] = useState<{ action: MailAction; text: string; threads: string[] }>()
-  const [problem, setProblem] = useState<string>()
+  const [offered, setOffered] = useKept<{ action: MailAction; text: string; threads: string[]; by: number } | undefined>(scope, 'undo', () => undefined)
+  // Undo is only offered on the mailbox that made the change; a mailbox read again cannot take it back.
+  const undo = offered?.by === objectId(actions) ? offered : undefined
+  const setUndo = (next: (u: typeof offered) => typeof offered): void => setOffered(next)
+  const [problem, setProblem] = useKept<string | undefined>(scope, 'problem', () => undefined)
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
-  const [undone, setUndone] = useState<ReadonlySet<string>>(new Set())
+  const [undone, setUndone] = useKept<ReadonlySet<string>>(scope, 'undone', () => new Set())
 
   /** `quiet` is for marking read on open: no bar, since the person did not ask for a change. */
   const apply = async (verb: MailboxVerb, on: readonly Pick<Message, 'id' | 'accountId' | 'threadId'>[], quiet = false): Promise<MailAction | undefined> => {
     if (on.length === 0) return undefined
     if (!quiet) setProblem(undefined)
-    const r = await actions.apply(on[0]!.accountId, verb, on.map((m) => m.id))
+    let r: Awaited<ReturnType<MailboxActions['apply']>>
+    try { r = await actions.apply(on[0]!.accountId, verb, on.map((m) => m.id)) } catch (e) {
+      if (!quiet) setProblem(`That could not be done: ${e instanceof Error ? e.message : String(e)}`)
+      return undefined
+    }
     if (r.error && !quiet) setProblem(r.error)
     if (!r.action) return undefined
     const action = r.action
-    if (r.snoozed?.length) setSnoozed([...snoozes.current, ...r.snoozed])
+    if (r.snoozed?.length) setSnoozed([...current(), ...r.snoozed])
     setUnread((u) => unreadDelta(u, action))
     const threads = verb.type === 'read' ? [] : [...new Set(on.map((m) => m.threadId))]
     if (threads.length) setGone((g) => new Set([...g, ...threads]))
-    if (!quiet) setUndo({ action, text: doneText(verb, action.entries.length, folders), threads })
+    if (!quiet) setUndo(() => ({ action, text: doneText(verb, action.entries.length, folders), threads, by: objectId(actions) }))
     onChange()
     return action
   }
@@ -73,7 +86,7 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
       const all = await actions.undo(last.action.id)
       setUndone((u) => new Set([...u, last.action.id]))
       const stayed = new Set(all.conflicts.map((c) => c.messageId))
-      setSnoozed(snoozes.current.filter((s) => s.actionId !== last.action.id || stayed.has(s.messageId)))
+      setSnoozed(current().filter((s) => s.actionId !== last.action.id || stayed.has(s.messageId)))
       setGone((g) => new Set([...g].filter((t) => !last.threads.includes(t))))
       const left = new Set(all.conflicts.map((c) => c.messageId))
       setUnread((u) => unreadDelta(u, { ...last.action, entries: last.action.entries.filter((e) => !left.has(e.messageId)) }, -1))
@@ -84,13 +97,13 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
   }
   const waking = useRef(false)
   const wake = async (): Promise<void> => {
-    const asked = snoozes.current
+    const asked = current()
     if (waking.current || !asked.some((s) => s.until <= new Date().toISOString())) return
     waking.current = true
     try {
       const r = await actions.wake(asked)
       // Snoozes made while this ran are kept beside what is still waiting.
-      setSnoozed([...r.pending, ...snoozes.current.filter((s) => !asked.includes(s))])
+      setSnoozed([...r.pending, ...current().filter((s) => !asked.some((a) => a.messageId === s.messageId && a.actionId === s.actionId))])
       if (r.threadIds.length) {
         setUnread((u) => r.actions.reduce((acc, a) => unreadDelta(acc, a), u))
         setGone((g) => new Set([...g].filter((t) => !r.threadIds.includes(t))))

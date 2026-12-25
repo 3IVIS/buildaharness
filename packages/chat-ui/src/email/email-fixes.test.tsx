@@ -1,9 +1,13 @@
 // Defects found by trying the Email screen with a real model, on the invented mailbox: a typed reply lost when another message was clicked,
 // To do corrections lost on restart, the answer's markdown and its list of mail, and a few words.
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
 import { createSampleMailbox, type SampleMailbox } from './sample-mode'
 import { SampleMailboxView } from './SampleMailboxView'
+import { resetKept } from './kept'
+
+// What is kept outside the screens would otherwise carry from one case into the next.
+beforeEach(() => { resetKept() })
 
 afterEach(() => { cleanup(); localStorage.clear() })
 

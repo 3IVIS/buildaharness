@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useKept } from './kept'
 import type { AccountPermissions } from '@buildaharness/aielia'
 
 /**
@@ -10,7 +10,8 @@ export function AccountSwitches({ address, permissions, onChange }: {
   permissions: AccountPermissions
   onChange: (next: AccountPermissions) => Promise<void>
 }): React.JSX.Element {
-  const [error, setError] = useState<string | undefined>()
+  // Kept: the sheet may be closed before the save is refused.
+  const [error, setError] = useKept<string | undefined>(`switch:${address}`, 'error', () => undefined)
   const run = (fn: () => Promise<void>): void => { setError(undefined); void fn().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))) }
   const row = (key: keyof AccountPermissions, label: string, note: string): React.JSX.Element => (
     <label>
