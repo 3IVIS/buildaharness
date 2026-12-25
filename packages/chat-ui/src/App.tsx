@@ -611,6 +611,12 @@ function ChatApp(): React.JSX.Element {
   // empty-but-loaded graph (state.threads.length === 0).
   const [goalGraphState, setGoalGraphState] = useState<GoalGraphState | null>(null)
   const assistantRef = useRef<PersonalAssistant | null>(null)
+  /** The project the assistant was built with: the `/project` setting, else the desktop app's workspace folder. A turn outside a chat project goes back to it. */
+  const defaultProjectRef = useRef<string>()
+  const keepAssistant = (assistant: PersonalAssistant): void => {
+    assistantRef.current = assistant
+    defaultProjectRef.current = assistant.getActiveProject?.()
+  }
   const configStoreRef = useRef<ConfigStore | null>(null)
   // Why there is no assistant when a saved spend limit is unusable (see spendLimitProblem).
   const configProblemRef = useRef<string | undefined>(undefined)
@@ -981,7 +987,7 @@ function ChatApp(): React.JSX.Element {
       configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
       showProblem: showErrorLine,
       buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
-      setAssistant: (assistant) => { assistantRef.current = assistant },
+      setAssistant: keepAssistant,
       getTranscript: (assistant) => {
         // A conversation kept by an earlier version is not on the list yet.
         void (async () => { await finishDeletes(assistant, JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]); await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
@@ -1017,7 +1023,7 @@ function ChatApp(): React.JSX.Element {
         configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
         showProblem: showErrorLine,
         buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
-        setAssistant: (assistant) => { assistantRef.current = assistant },
+        setAssistant: keepAssistant,
         setNeedsSetup,
         showChat: () => { setView('chat'); showMain() },
       },
@@ -1029,7 +1035,7 @@ function ChatApp(): React.JSX.Element {
     saveToolServers(next)
     setToolServers(next)
     if (configProblemRef.current) return
-    void buildAssistant(config, applyDesktopHost).then((assistant) => { assistantRef.current = assistant }, (error) => console.error('[could not apply the tool servers]', error))
+    void buildAssistant(config, applyDesktopHost).then(keepAssistant, (error) => console.error('[could not apply the tool servers]', error))
   }
 
   /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
@@ -1078,7 +1084,7 @@ function ChatApp(): React.JSX.Element {
     const turnSession = sessionIdRef.current
     // What the chat's project adds to this turn, and the name its memory is filed under.
     openProject = projectOf(projects, turnSession)
-    assistantRef.current?.setActiveProject?.(openProject?.name ?? config.activeProject ?? '')
+    assistantRef.current?.setActiveProject?.(openProject?.name ?? (config.activeProject || defaultProjectRef.current || ''))
     return runChatTurn<PersonalAssistant, AssistantTurnResult, AssistantToolStep, AssistantProgress, { id: string; content: string }, { message: string; reason: string }, AssistantConfig>(
       {
         assistant: () => assistantRef.current,

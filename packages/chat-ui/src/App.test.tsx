@@ -865,6 +865,18 @@ describe('App', () => {
     })
   })
 
+  it('a turn outside a chat project keeps the project the assistant was built with (the desktop app: the workspace folder)', async () => {
+    const create = vi.mocked(PersonalAssistant.create)
+    const fake = create.getMockImplementation()!
+    const setActiveProject = vi.fn()
+    create.mockImplementationOnce(async (options) => Object.assign(await fake(options), { getActiveProject: () => '/home/me/workspace', setActiveProject }))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'hello{Enter}')
+    await screen.findByText('echo: hello')
+    expect(setActiveProject).toHaveBeenLastCalledWith('/home/me/workspace')
+  })
+
   describe('Delete everything', () => {
     it('removes the key and token every screen keeps, not only the chat\'s', async () => {
       const user = userEvent.setup()

@@ -226,7 +226,7 @@ export class FactMemoryService<F extends ServiceFact, S, C extends { beliefIds: 
   async status(sessionId: string): Promise<FactMemoryStatus> {
     const { facts } = await this.loadFacts(sessionId, { record: false })
     const project = this.p.currentProject()
-    const live = facts.filter((f) => !f.retiredAt && (f.project === undefined || f.project === project))
+    const live = facts.filter((f) => !f.retiredAt && (!f.project || f.project === project))
     const pending = await this.p.repo.list<{ flagged?: boolean }>(this.p.keys.pending)
     const audit = await this.p.repo.list<unknown>(this.p.keys.audit)
     const consolidation = (await this.p.raw.get(this.p.keys.consolidationState)) as { lastSeq?: number; at?: string } | undefined
@@ -530,7 +530,7 @@ export class FactMemoryService<F extends ServiceFact, S, C extends { beliefIds: 
     // Computed here, from the read above, so the turn needs no extra await for the classifier's key context.
     const keys = this.knownKeys(durableFacts)
     const project = this.p.currentProject()
-    const inScope = facts.filter((f) => f.project === undefined || f.project === project)
+    const inScope = facts.filter((f) => !f.project || f.project === project)
     if (this.p.flags.budgetedRender()) {
       const rendered = renderFactsBlock(inScope as (F & MemoryFactShape)[], this.p.budgetChars(), this.p.render as RenderOptions<F & MemoryFactShape>)
       if (!record) return { facts, factsBlock: rendered.block, knownFactKeys: keys }

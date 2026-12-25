@@ -248,6 +248,14 @@ describe('MemoryService project scoping', () => {
   })
 })
 
+describe('MemoryService facts filed under no project', () => {
+  it('still reach the model once a project is named (the apps filed every fact under an empty label)', async () => {
+    const { service, memory } = newService(new QueuedStructuredLLMClient([]), () => '/repo/a')
+    await memory.set(DURABLE_FACTS_KEY, [userFact({ text: 'untagged fact', category: 'project', project: '' })])
+    expect((await service.loadFacts('s1')).factsBlock).toContain('untagged fact')
+  })
+})
+
 describe('MemoryService confirm/reject', () => {
   it('confirmPendingFact promotes by 0-based index and removes it from the pending store', async () => {
     const llm = new QueuedStructuredLLMClient([EMPTY_CHECK, EMPTY_CHECK])
