@@ -23,6 +23,7 @@ import { StartPlan } from './StartPlan'
 import { Graph } from './Graph'
 import { localDay, Outline } from './Outline'
 import { Timeline } from './Timeline'
+import { takeReturnToConnection } from '../shared-ui/connection-return'
 import { keepFocus, taskElement, viewButton } from './keep-focus'
 import type { PlanServices } from './plan-services'
 import './plan.css'
@@ -61,7 +62,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const { plans, settings } = services
   // On a phone one pane shows at a time: the task's details have a tab of their own and the graph is only looked at.
   const phone = useLayout() === 'phone'
-  const [goTo, setGoTo] = useState<{ tab: string } | undefined>()
+  const [goTo, setGoTo] = useState<{ tab: string; focus?: string } | undefined>()
   const conn = services.connection
   const [list, setList] = useState<PlanRef[] | undefined>()
   const [plan, setPlan] = useState<Workplan | undefined>()
@@ -107,6 +108,10 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     })
   }, [conn, settings, show, run])
   useEffect(() => conn.spend.subscribe(() => setSpendTick((n) => n + 1)), [conn])
+
+  useEffect(() => {
+    if (takeReturnToConnection()) setGoTo({ tab: 'settings', focus: '.write__panel select[aria-label="Provider"]' })
+  }, [])
 
   const create = (): void => void run(async () => show((await plans.create()).id))
 
@@ -178,6 +183,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       if (fresh) setPlan((open) => (open?.id === id ? fresh : open))
     },
   })
+  // Nor does it outstay the person moving on: another view, another task, a message to the chat.
+  useEffect(() => setError(undefined), [view, chosen, chat.busy])
   const { proposal } = plannerChat
   // A job started before this screen was closed and opened again shows what it changed when it ends.
   const openPlanId = plan?.id
@@ -309,12 +316,12 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       chatIcon={CHAT_ICON}
       phoneBar={['task']}
       goTo={goTo}
+      onTab={() => setError(undefined)}
       chat={{ ...chat, toolbar, onLineAction: () => {
-        setGoTo({ tab: 'settings' })
-        setTimeout(() => document.querySelector<HTMLElement>('.write__panel input[type="password"]')?.focus(), 0)
+        setGoTo({ tab: 'settings', focus: '.write__panel input[type="password"]' })
       } }}
       spend={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
-      panel={(tab) => tab === 'task'
+      panel={(tab) => <>{phone && error && <p role="alert">{error}</p>}{tab === 'task'
         ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)
         : tab === 'plans'
         ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); dropDrafts(`plan:${id}:`); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={fileError} /></>
@@ -328,7 +335,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             <ConnectionSpendSettings app="plan" ready={capRead} connection={connection?.value} onSaveConnection={connection?.onSave} onForgetConnection={connection?.onForget} capUsd={cap} onCap={saveCap} />
             <YourData busy={chat.busy} onDeleteAll={deleteAll} />
           </>
-        )}
+        )}</>}
     >
       <div className="plan-frame">
         <div className="plan-cols">

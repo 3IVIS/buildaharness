@@ -222,6 +222,8 @@ describe('SettingsScreen', () => {
     await user.type(screen.getByLabelText('Session call limit'), '1.5')
     expect(screen.getByLabelText('Session call limit')).toHaveValue('1.5')
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByText('Enter a whole number above 0, or leave it empty for no limit.')).toBeTruthy()
+    expect(screen.getByText('To save, correct the session call limit.')).toBeTruthy()
     await user.clear(screen.getByLabelText('Session call limit'))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(onSave).toHaveBeenCalledWith({ sessionCostLimitUsd: 0.05 })

@@ -64,3 +64,14 @@ describe('the Chat screen', () => {
     expect(readFileSync(resolve(__dirname, '../App.tsx'), 'utf8')).not.toMatch(/\b(window|globalThis)\.(prompt|confirm|alert)\(/)
   })
 })
+
+describe('a dialog closed by a press beside it', () => {
+  it('gives the focus back to the button that asked', async () => {
+    const user = userEvent.setup()
+    mount()
+    await user.click(screen.getByRole('button', { name: 'Ask' }))
+    await user.click(screen.getByRole('dialog').parentElement!)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ask' })).toHaveFocus()
+  })
+})

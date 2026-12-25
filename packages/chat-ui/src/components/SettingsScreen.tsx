@@ -150,7 +150,7 @@ function NumberField({ label, value, integer, disabled, placeholder, onChange, o
           onChange(next.value)
         }}
       />
-      {bad && <span className="settings__warning" role="alert">Enter {integer ? 'a whole number' : 'a number'} above 0 (with a point for decimals), or leave it empty for no limit.</span>}
+      {bad && <span className="settings__warning" role="alert">{integer ? 'Enter a whole number above 0' : 'Enter a number above 0 (with a point for decimals)'}, or leave it empty for no limit.</span>}
     </>
   )
 }
@@ -711,6 +711,7 @@ export function SettingsScreen({
       </div>
 
       <div className="settings__footer">
+        {(badNumbers.cost || badNumbers.calls) && <span className="settings__warning">To save, correct the {[badNumbers.cost && 'session cost limit', badNumbers.calls && 'session call limit'].filter(Boolean).join(' and the ')}.</span>}
         <button type="button" className="settings__save" onClick={() => void handleSave()} disabled={disabled || Boolean(badNumbers.cost || badNumbers.calls)}>
           {saveButtonLabel({ saving, busy })}
         </button>

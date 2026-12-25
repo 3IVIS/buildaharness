@@ -26,7 +26,8 @@ export function FilterBar({ plan, filter, onFilter }: { plan: Workplan; filter: 
           </label>
         )}
         <button type="button" disabled={!picked && !filter.text} onClick={(e) => {
-          e.currentTarget.closest('.plan-filter')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+          // The button goes off with the last filter. The menu's own button takes the keyboard: a text box would bring up a phone's keys.
+          e.currentTarget.closest('details')?.querySelector('summary')?.focus()
           onFilter(NO_PLAN_FILTER)
         }}>Show everything</button>
       </RowMenu>

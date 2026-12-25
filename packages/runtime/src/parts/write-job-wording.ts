@@ -2,6 +2,8 @@
 // to the model, the wording of an edit, a draft, a suggestion, a check, a verification and a publish. The screen runs the jobs and draws the lines;
 // every sentence and every decision here is testable without it. Lines that need the app's own diff wording take it as an argument.
 
+import { RATE_LIMITED_MARK } from '../model-error'
+
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
 // ---- the end of a job
@@ -147,6 +149,7 @@ export function prepareSummary(args: { filled: readonly string[]; styleReason?: 
     : args.hadLinks > 0 ? `found no new links between sections (${args.hadLinks} already ${args.hadLinks === 1 ? 'is' : 'are'} listed in the Links tab)`
     : 'found no links between sections'
   const failed = Boolean(args.styleReason) || args.linksStatus === 'failed'
+  if (failed && `${args.styleReason}${args.linksReason}`.includes(RATE_LIMITED_MARK)) return `I ${s} and ${l}.`
   return `I ${s} and ${l}. ${failed ? 'Check your key and the model in Settings, or pick another model next to the chat, then try again.' : 'Edit anything that is off.'}`
 }
 

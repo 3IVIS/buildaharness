@@ -1346,6 +1346,8 @@ describe('finding sources', () => {
     await userEvent.click(await within(dock).findByRole('button', { name: 'Find sources for this claim' }))
     const found = await within(dock).findByRole('group', { name: 'Pages that may back this claim' })
     expect(within(found).getByText('Benchmark report')).toBeInTheDocument()
+    expect((await screen.findAllByText(/The search found 1 page, listed under the claim/)).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Nothing in the article changed/)).toBeNull()
     await userEvent.click(within(found).getByRole('button', { name: /Use Benchmark report as a source/ }))
     await waitFor(async () => expect((await s.service.get(id)).meta.sources[0]).toMatchObject({ address: 'https://example.com/report', passage: 'p99 was 18 ms in the benchmark.' }))
     expect(screen.queryByRole('group', { name: 'Pages that may back this claim' })).toBeNull()

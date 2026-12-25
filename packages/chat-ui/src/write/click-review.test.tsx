@@ -186,3 +186,34 @@ describe('what is said where nothing is open or a model is not there', () => {
     }
   })
 })
+
+describe('re-check findings', () => {
+  it('closing the version question saves no version and says nothing was done', async () => {
+    const m = await make(async () => ({}))
+    await open(m.s)
+    await userEvent.click(rail('History'))
+    const before = (await m.s.service.history(m.id)).length
+    await userEvent.click(screen.getByRole('button', { name: /Save version/ }))
+    await userEvent.keyboard('{Escape}')
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(await m.s.service.history(m.id)).toHaveLength(before)
+    expect(screen.queryByText(/Saving the version/)).toBeNull()
+  })
+
+  it('takes the saved theme', async () => {
+    localStorage.setItem('buildaharness.personal-assistant.config', JSON.stringify({ theme: 'light' }))
+    const m = await make(async () => ({}))
+    await open(m.s)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    delete document.documentElement.dataset.theme
+  })
+
+  it('Escape closes the side panel', async () => {
+    const m = await make(async () => ({}))
+    await open(m.s)
+    await userEvent.click(rail('History'))
+    expect(document.querySelector('.write__main')!.getAttribute('data-open')).toBe('true')
+    await userEvent.keyboard('{Escape}')
+    expect(document.querySelector('.write__main')!.getAttribute('data-open')).toBe('false')
+  })
+})

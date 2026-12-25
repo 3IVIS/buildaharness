@@ -301,6 +301,8 @@
   /* A narrow screen has no room beside the chip: the box lies along the bottom. */
   .outline__menu.outline__links > div { position: fixed; top: auto; left: 8px; right: 8px; bottom: 72px; max-height: 60vh; overflow: auto; }
   .outline__links ul { width: auto; }
+  /* The plan pane holds the box in its own layer: raised, or the chat column beside it is painted over the box. */
+  .write__pane--text:has(details.outline__links[open]) { z-index: 8; }
 }
 @media (pointer: coarse) {
   .outline__menu.outline__links summary { display: inline-flex; min-width: 40px; justify-content: center; }
@@ -329,4 +331,10 @@
   .write--shell:has(.plan-frame) .write__pane--chat .write__compose { gap: var(--sp-2); }
   .write--shell:has(.plan-frame) .write__pane--chat .write__compose textarea { height: 3.5rem; }
   .write--shell:has(.plan-frame) .write__pane--chat .write__disclaimer { margin-top: var(--sp-2); }
+}
+
+/* A narrow pane beside the bars: less room spent on indent and gaps, more on the names. */
+@container (max-width: 26rem) {
+  .timeline__names { width: 62%; }
+  .timeline__name { gap: var(--sp-1); padding-left: calc(var(--depth, 0) * 6px); }
 }

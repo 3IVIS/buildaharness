@@ -5,6 +5,7 @@ import { resolveConfig, type WorkplanOperation } from '@buildaharness/aielia'
 import { PlanApp } from './PlanApp'
 import { createPlanServices, type PlanServices } from './plan-services'
 import { headline } from './Details'
+import { returnToConnection } from '../shared-ui/connection-return'
 
 /** The findings of the Plan click-through review, each as the person met it. What only layout can show is in e2e/planner.spec.ts. */
 
@@ -82,7 +83,10 @@ describe('Plan click-through findings', () => {
     for (const name of ['Move up', 'Indent', 'Outdent']) expect((menu.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true)
     expect((menu.getByRole('button', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(screen.getByLabelText('Actions for 2 Drive'))
-    fireEvent.click(within(screen.getByLabelText('Actions for 2 Drive').closest('details')!).getByRole('button', { name: 'Indent' }))
+    // Drive depends on Pack, so it cannot go under it: off in the menu, and the keyboard's indent says why.
+    expect((within(screen.getByLabelText('Actions for 2 Drive').closest('details')!).getByRole('button', { name: 'Indent' }) as HTMLButtonElement).disabled).toBe(true)
+    title('2').focus()
+    fireEvent.keyDown(title('2'), { key: 'Tab' })
     expect((await screen.findByRole('alert')).textContent).toBe('a task cannot depend on a task above or below it: "Drive" depends on "Pack"')
   })
 
@@ -110,7 +114,7 @@ describe('Plan click-through findings', () => {
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter tasks' }), { target: { value: 'Pack' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show everything' }))
-    expect(focused()).toBe('Filter tasks')
+    expect(focused()).toBe('Filters')
 
     tab('Today')
     const tick = screen.getAllByRole('checkbox', { name: /^Mark .* done$/ })[0]!
@@ -231,5 +235,64 @@ describe('Plan click-through findings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Add key' }))
     await waitFor(() => expect((document.activeElement as HTMLInputElement).type).toBe('password'))
+  })
+})
+
+describe('Plan re-check findings', () => {
+  it('F7: on a phone a bad Working days value is refused where it was typed', async () => {
+    await open({ width: 390 })
+    fireEvent.click(title('1'))
+    fireEvent.click(screen.getByRole('button', { name: 'Task' }))
+    const box = await screen.findByRole('spinbutton', { name: 'Working days' })
+    fireEvent.change(box, { target: { value: '100000' } })
+    fireEvent.blur(box)
+    await waitFor(() => expect(screen.getAllByRole('alert').some((a) => a.closest('section.write__pane.is-shown') && a.textContent === 'Working days must be a whole number from 0 to 36600.')).toBe(true))
+  })
+
+  it('Enter in a dependency’s "Why" saves it and keeps the keyboard', async () => {
+    const { load } = await open()
+    fireEvent.click(title('2'))
+    const why = await screen.findByRole('textbox', { name: 'Why, 1 Pack' })
+    why.focus()
+    fireEvent.change(why, { target: { value: 'boxes first' } })
+    fireEvent.keyDown(why, { key: 'Enter' })
+    await waitFor(async () => expect((await load()).links[0]!.reason).toBe('boxes first'))
+    expect(document.activeElement).toBe(why)
+  })
+
+  it('a refused import does not stay through another view', async () => {
+    await open()
+    tab('Plans')
+    fireEvent.change(screen.getByLabelText('Plan file'), { target: { files: [new File(['{bad'], 'x.json')] } })
+    await screen.findByText(/Nothing was imported/)
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    await waitFor(() => expect(screen.queryByText(/Nothing was imported/)).toBeNull())
+  })
+
+  it('a screen built anew after the connection was saved opens at the connection again', async () => {
+    returnToConnection()
+    const services = await createPlanServices(resolveConfig({}).config, { memory: new InMemoryAdapter({ scope: 'thread', namespace: `plan-back-${Math.random()}` }), hostName: 'browser' })
+    render(<PlanApp services={services} connection={{ value: { provider: 'openrouter', apiKey: 'sk' }, onSave: () => {} }} />)
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Provider'))
+  })
+
+  it('F15: Add key focuses the key field once it is there, as a browser draws it', async () => {
+    const services = await createPlanServices(resolveConfig({}).config, { memory: new InMemoryAdapter({ scope: 'thread', namespace: `plan-key2-${Math.random()}` }), hostName: 'browser' })
+    await services.plans.create('Move')
+    render(<PlanApp services={services} connection={{ value: { provider: 'openrouter', apiKey: '' }, onSave: () => {} }} />)
+    fireEvent.change(await screen.findByPlaceholderText('Message Aielia'), { target: { value: 'Venue is booked' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    const add = await screen.findByRole('button', { name: 'Add key' })
+    // Outside act, React schedules as it does in a browser: the panel is drawn after the click's own timers were queued.
+    const flags = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    const was = flags.IS_REACT_ACT_ENVIRONMENT
+    flags.IS_REACT_ACT_ENVIRONMENT = false
+    try {
+      add.click()
+      await new Promise((r) => setTimeout(r, 300))
+      expect((document.activeElement as HTMLInputElement).type).toBe('password')
+    } finally {
+      flags.IS_REACT_ACT_ENVIRONMENT = was
+    }
   })
 })

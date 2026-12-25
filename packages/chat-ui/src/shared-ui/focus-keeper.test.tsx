@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { flushSync } from 'react-dom'
+import { useKeepFocus } from './focus-keeper'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { DialogProvider, useDialogs } from './dialogs'
@@ -47,5 +49,51 @@ describe('the keyboard when a control goes away', () => {
     render(<DialogProvider><Ask /></DialogProvider>)
     await user.click(screen.getByRole('button', { name: 'Ask' }))
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+  })
+})
+
+function Page(): React.JSX.Element {
+  const [shown, setShown] = useState({ tool: true, part: true })
+  return (
+    <DialogProvider>
+      <div className="write">
+        <header className="write__bar"><a href="#home">Home</a></header>
+        <nav className="write__rail"><button type="button" aria-pressed="true">Settings</button></nav>
+        {shown.tool && <button type="button" onClick={() => setShown((s) => ({ ...s, tool: false }))}>Gone</button>}
+        {shown.part && <section aria-label="Part"><ul aria-label="List">{shown.tool ? null : <li>x</li>}</ul></section>}
+        <button type="button" onClick={() => setShown((s) => ({ ...s, part: false }))}>Drop part</button>
+      </div>
+    </DialogProvider>
+  )
+}
+
+describe('the keyboard is never left on the whole page', () => {
+  it('goes to the open tab’s button when only the page frame is left', async () => {
+    const user = userEvent.setup()
+    render(<Page />)
+    const rail = screen.getByRole('button', { name: 'Settings' })
+    rail.getClientRects = () => [{}] as unknown as DOMRectList
+    await user.click(screen.getByRole('button', { name: 'Gone' }))
+    await waitFor(() => expect(rail).toHaveFocus())
+  })
+})
+
+function Blink(): React.JSX.Element {
+  useKeepFocus()
+  const [off, setOff] = useState(false)
+  return <button type="button" disabled={off} onClick={() => { setOff(true); queueMicrotask(() => setTimeout(() => setOff(false), 0)) }}>Save</button>
+}
+
+describe('a control off for an instant', () => {
+  it('has the keyboard again even when it was on again before anyone looked', async () => {
+    render(<Blink />)
+    const button = screen.getByRole('button', { name: 'Save' })
+    button.focus()
+    await act(async () => { flushSync(() => fireEvent.click(button)) })
+    button.blur()
+    flushSync(() => undefined)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(button).toBeEnabled()
+    expect(button).toHaveFocus()
   })
 })

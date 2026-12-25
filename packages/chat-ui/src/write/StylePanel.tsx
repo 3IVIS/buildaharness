@@ -35,7 +35,7 @@ export function StylePanel({ meta, hasText, reading = { state: 'idle' }, busy, o
         <p className="write__muted">
           {!hasText ? 'This fills in by itself once the article is about a page long, or when you paste or import text.'
             : reading.state === 'reading' ? 'Reading the text to fill this in…'
-            : reading.state === 'failed' ? `Could not read the text to fill this in: ${reading.error ?? 'the model gave no answer'}. Check your key and the model in Settings, then try “Fill the empty lines from the text”.`
+            : reading.state === 'failed' ? `Could not read the text to fill this in: ${reading.error ?? 'the model gave no answer'}. ${reading.error?.includes('(HTTP 429)') ? 'Then try' : 'Check your key and the model in Settings, then try'} “Fill the empty lines from the text”.`
             : 'Not filled in yet. It fills in by itself once the article is about a page long, or press “Fill the empty lines from the text”.'}
         </p>
       )}

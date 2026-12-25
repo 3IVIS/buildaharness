@@ -66,6 +66,16 @@ describe('App — stopping a running turn', () => {
     expect(fake.turn.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
   })
 
+  it('Stop pressed by keyboard leaves the keyboard in the message box', async () => {
+    const { user, input } = await setup()
+    await user.type(input, 'do something slow')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    ;(await screen.findByRole('button', { name: 'Stop' })).focus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('button', { name: 'Send' })
+    await vi.waitFor(() => expect(input).toHaveFocus())
+  })
+
   it('Settings can be opened mid-turn and Back returns to the running chat', async () => {
     const { user, input } = await setup()
     await user.type(input, 'do something slow')

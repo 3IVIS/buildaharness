@@ -522,6 +522,17 @@ describe('App', () => {
     expect(document.querySelector('.bubble--user')!.textContent).not.toContain('the budget is 40')
   })
 
+  it('removing an attachment leaves the keyboard on the next one, then in the message box', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = await screen.findByPlaceholderText('Message Aielia…')
+    await user.upload(screen.getByLabelText('Files to attach'), [new File(['a'], 'a.txt', { type: 'text/plain' }), new File(['b'], 'b.txt', { type: 'text/plain' })])
+    await user.click(await screen.findByRole('button', { name: 'Remove a.txt' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove b.txt' })).toHaveFocus())
+    await user.click(screen.getByRole('button', { name: 'Remove b.txt' }))
+    await waitFor(() => expect(box).toHaveFocus())
+  })
+
   it('has the mode box by the message, and "Just answer" is passed on with the turn (CH-3)', async () => {
     const user = userEvent.setup()
     render(<App />)
