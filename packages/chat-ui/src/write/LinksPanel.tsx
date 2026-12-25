@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { DEPENDENCY_KINDS, DEPENDENCY_LABEL, dependenciesOf, type ArticleMeta, type DependencyKind } from '@buildaharness/aielia'
-import { IconButton } from './icons'
+import { IconButton } from '../shared-ui/icons'
 
 interface Props {
   meta: ArticleMeta

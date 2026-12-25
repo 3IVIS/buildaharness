@@ -70,7 +70,7 @@ describe('AL8a escalation wiring', () => {
 })
 
 import { harnessGatePolicy, injectionDetectionEnabled, decisionNote } from './layer-policy-wiring.js'
-import { buildWhyChain } from './node-display-names.js'
+import { buildWhyChain } from '@buildaharness/runtime'
 
 describe('AL8b injection + rendering', () => {
   it('injection detection cannot be skipped when untrusted content is in context and a tool-capable step exists', () => {

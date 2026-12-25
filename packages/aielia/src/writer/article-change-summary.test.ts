@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { NAME_CLOSE, NAME_OPEN, describeSectionChange as describeMarked, summarizeSectionChange } from './article-change-summary.js'
+import { NAME_CLOSE, NAME_OPEN, describeSectionChange as describeMarked, summarizeSectionChange } from '@buildaharness/runtime'
 
 /** The text with the name marks shown as “…”, as the tests were written. */
 const describe_ = (c: ReturnType<typeof summarizeSectionChange>): string => describeMarked(c).split(NAME_OPEN).join('“').split(NAME_CLOSE).join('”')

@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { syncAccount } from './sync.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { syncAccount } from '../mail-contract.js'
 import { EmailActionLog, TurnCeiling, undoAction, type ActionContext } from './action-log.js'
 import { OrganiseSession, SnoozeStore, confirmPending, type OrganiseDeps } from './organise-tools.js'
 import { InMemoryTriageStore, type TriageThread } from './triage.js'
 import { InMemoryJunkStore, JUNK_SYSTEM_PROMPT, classifyJunk, exactJunkVerdict, learnJunkSignals, overrideJunk, parseJunkAnswer, proposeJunkMoves, type JunkModel } from './junk.js'
-import { generateLabelledCorpus, scoreVerdicts, threadMessages, type Verdict } from './labelled-corpus.js'
-import { junkFolderOnlyBaseline } from './eval-baselines.js'
+import { generateLabelledCorpus, scoreVerdicts, threadMessages, type Verdict } from '../mail-testkit-contract.js'
+import { junkFolderOnlyBaseline } from '../mail-testkit-contract.js'
 
 const NOW = '2026-11-18T00:00:00.000Z'
 async function setup(opts: { aieliaMayRead?: boolean; excludedSenders?: string[] } = {}) {

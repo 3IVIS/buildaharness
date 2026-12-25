@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { normalizePlanNodes } from './normalize.js'
+import { normalizePlanNodes } from '@buildaharness/runtime'
 import { MALFORMED_PLANS, checkNormalized, normalizePlan, randomPlan, rng } from './testkit/generators.js'
-import type { VizNode } from './types.js'
-import { VIZ_STATUSES } from './types.js'
+import type { VizNode } from '@buildaharness/runtime'
+import { VIZ_STATUSES } from '@buildaharness/runtime'
 
 function garbagePlan(seed: number): VizNode[] {
   const r = rng(seed)

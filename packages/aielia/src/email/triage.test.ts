@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { createScriptedLLMClient } from '../scripted-llm-client.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
-import { hostileMessages } from './hostile-set.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
+import { hostileMessages } from '../mail-testkit-contract.js'
 import {
   InMemoryTriageStore, overrideTriage, triageThreads, parseTriageAnswer, TRIAGE_SYSTEM_PROMPT, type TriageModel, type TriageThread,
 } from './triage.js'
-import type { Message, Thread } from './model.js'
+import type { Message, Thread } from '../mail-contract.js'
 
 const NOW = '2026-11-13T10:00:00.000Z'
 const mb = generateSyntheticMailbox({ seed: 3, perCategory: 1 })

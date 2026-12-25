@@ -4,7 +4,8 @@ import { useDismiss } from '../shared-ui/useDismiss'
 import { MailIcon } from './mail-ui'
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
 import { FOLLOW_UP_DAYS } from '@buildaharness/runtime/mail'
-import { folderGroups, plainTodoReason, reasonFor, smartFolders, type SmartFolderId } from './todo-view'
+import { folderGroups, reasonFor, smartFolders, type SmartFolderId } from '@buildaharness/aielia'
+import { plainTodoReason } from '@buildaharness/runtime/mail'
 
 interface ViewProps {
   items: readonly ScoredTodo[]

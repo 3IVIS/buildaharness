@@ -1,12 +1,12 @@
 import { MAIL_SUMMARISE_SYSTEM_PROMPT as shared_MAIL_SUMMARISE_SYSTEM_PROMPT } from '../mail-contract.js'
 /** The prompt text is the one in the mail contract; declared here so the spend-type scan sees it. */
 export const MAIL_SUMMARISE_SYSTEM_PROMPT = shared_MAIL_SUMMARISE_SYSTEM_PROMPT
-import type { EmailCache } from './cache.js'
-import type { Account } from './model.js'
-import { resolveContext, type MailContext } from './mail-context.js'
-import { searchMail, type SearchScope } from './mail-search.js'
-import type { EmailProvider } from './provider.js'
-import { isLocalOnlyAccount } from './providers/local-mail.js'
+import type { EmailCache } from '../mail-contract.js'
+import type { Account } from '../mail-contract.js'
+import { resolveContext, type MailContext } from '../mail-contract.js'
+import { searchMail, type SearchScope } from '../mail-contract.js'
+import type { EmailProvider } from '../mail-contract.js'
+import { isLocalOnlyAccount } from '../mail-contract.js'
 import { evaluateToolPolicy, mailToolClass, type ToolPolicyControlState, type ToolPolicyResult } from '../tool-policy.js'
 import { runMailReadTool as runReadTool, type MailReadToolDeps, type MailToolResult as MailToolResultOf, type MailReadPorts } from '../mail-contract.js'
 

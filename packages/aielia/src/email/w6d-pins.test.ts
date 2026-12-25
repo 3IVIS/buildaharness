@@ -1,17 +1,17 @@
 import { describe, it, expect } from 'vitest'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { InMemoryEmailCache } from './cache.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { syncAccount } from './sync.js'
-import { generateLabelledCorpus, threadMessages } from './labelled-corpus.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { syncAccount } from '../mail-contract.js'
+import { generateLabelledCorpus, threadMessages } from '../mail-testkit-contract.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
 import { EmailActionLog, TurnCeiling, type ActionContext } from './action-log.js'
 import { OrganiseSession, SnoozeStore, type OrganiseDeps } from './organise-tools.js'
 import {
   InMemoryTriageStore, TRIAGE_SYSTEM_PROMPT, overrideTriage, parseTriageAnswer, triageThreads, type TriageThread,
 } from './triage.js'
-import { catchUpParts, catchUpSummary, estimateCatchUp, needsResponse, runCatchUp, threadsToReview } from './catch-up.js'
+import { catchUpParts, catchUpSummary, estimateCatchUp, needsResponse, runCatchUp, threadsToReview } from '../mail-contract.js'
 import {
   InMemorySenderStore, SENDER_SYSTEM_PROMPT, buildSenderProfiles, classifySenders, parseSenderAnswer, setSenderKind,
 } from './sender-profile.js'
@@ -22,14 +22,14 @@ import {
   RULE_JUDGE_SYSTEM_PROMPT, RULE_PROPOSE_SYSTEM_PROMPT, RuleStore, applyRulesToNewMail, approveRule, describeRule, exactMatch, learnExactRules,
   markFiledNeedsAction, matchActiveRules, pauseRule, previewRuleOnExisting, proposeDescribedRules, proposeRules, proposeUserStatedRule, recordUserMove, rejectRule, rescanFiled,
 } from './rules.js'
-import type { RuleGate } from './rule-gate.js'
-import { buildTodoList, groupFor, groupTodo, recordCorrection, scoreTriage, sortTodo } from './todo.js'
+import type { RuleGate } from '../mail-contract.js'
+import { buildTodoList, groupFor, groupTodo, recordCorrection, scoreTriage, sortTodo } from '../mail-contract.js'
 import { GAP_CLOSE, GAP_OPEN, UNVERIFIED_MARK, DRAFT_SYSTEM_PROMPT, acceptDraftEdit, draftReply, findGaps, rejectDraftEdit, saveReplyDraft, suggestDraftEdit } from './draft.js'
 import { MAIL_READ_TOOLS, MAIL_SUMMARISE_SYSTEM_PROMPT, runMailReadTool, type MailToolDeps } from './mail-tools.js'
-import { addChip, EMPTY_MAIL_CONTEXT } from './mail-context.js'
-import { MAIL_UNTRUSTED_PROMPT, structuralMailFlags, findLinkMismatches, assessMail } from './untrusted.js'
-import { buildMailModelInput } from './model-input.js'
-import type { Message, Triage } from './model.js'
+import { addChip, EMPTY_MAIL_CONTEXT } from '../mail-contract.js'
+import { MAIL_UNTRUSTED_PROMPT, structuralMailFlags, findLinkMismatches, assessMail } from '../mail-contract.js'
+import { buildMailModelInput } from '../mail-contract.js'
+import type { Message, Triage } from '../mail-contract.js'
 
 /**
  * W6-D pins, recorded from the code as it was before the logic modules moved to the shared mail part (golden file

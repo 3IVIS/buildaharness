@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { LiveSteeringChannel } from './live-steering-channel.js'
+import { MessageInbox as LiveSteeringChannel } from '@buildaharness/runtime'
 
 describe('LiveSteeringChannel', () => {
   it('starts empty', () => {

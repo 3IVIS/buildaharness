@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { syncAccount } from './sync.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { syncAccount } from '../mail-contract.js'
 import { InMemoryTriageStore, type TriageModel } from './triage.js'
-import { catchUpSummary, estimateCatchUp, runCatchUp } from './catch-up.js'
-import { generateLabelledCorpus } from './labelled-corpus.js'
-import { windowSince } from './review-window.js'
+import { catchUpSummary, estimateCatchUp, runCatchUp } from '../mail-contract.js'
+import { generateLabelledCorpus } from '../mail-testkit-contract.js'
+import { windowSince } from '../mail-contract.js'
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 async function setup(opts: { aieliaMayRead?: boolean } = {}) {

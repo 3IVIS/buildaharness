@@ -11,7 +11,7 @@ import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
 import { executeEmailTool } from '@buildaharness/runtime'
 import { stagePendingAction } from './file-tools.js'
 import { declaredToolDefinition } from './tool-declarations.js'
-import { checkOutgoingText } from './outgoing-text-check.js'
+import { checkOutgoingText } from './mail-contract.js'
 import { isLikelyEmailAddress, type SendEmail } from './email.js'
 
 export const SEND_EMAIL_TOOL: ToolDefinition = declaredToolDefinition('send_email')

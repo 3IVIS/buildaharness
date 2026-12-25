@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { currentTodo, settleSheet, swipeOutcome, SWIPE_THRESHOLD, type SheetState, type SwipeAction, type TodoFlow, type TodoFlowStep } from './phone-gestures'
+import { currentTodo, settleSheet, swipeOutcome, SWIPE_THRESHOLD, type SheetState, type SwipeAction, type TodoFlow, type TodoFlowStep } from '@buildaharness/runtime'
 
 /** The chat as a draggable sheet over a message. Drag the handle; it settles closed, half or full. */
 export function PhoneSheet({ state, onState, children }: { state: SheetState; onState: (s: SheetState) => void; children: React.ReactNode }): React.JSX.Element {

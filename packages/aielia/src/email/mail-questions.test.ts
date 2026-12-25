@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { OfflineEmailSession } from './offline-session.js'
-import { generateLabelledCorpus } from './labelled-corpus.js'
-import { buildQuestionSet } from './mail-question-set.js'
+import { generateLabelledCorpus } from '../mail-testkit-contract.js'
+import { buildQuestionSet } from '../mail-testkit-contract.js'
 import { MAIL_READ_TOOLS, MAIL_READ_TOOL_NAMES, runMailReadTool } from './mail-tools.js'
 import { MAIL_TOOL_CLASSES, evaluateToolPolicy } from '../tool-policy.js'
-import { InMemoryEmailCache } from './cache.js'
-import { syncAccount } from './sync.js'
-import { FakeEmailProvider } from './fake-provider.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { syncAccount } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
 
 const NOW = () => '2026-11-02T00:00:00.000Z'
 const corpus = generateLabelledCorpus({ seed: 6 })

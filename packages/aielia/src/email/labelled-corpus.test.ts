@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { generateLabelledCorpus, scoreVerdicts, threadMessages } from './labelled-corpus.js'
-import { junkFolderOnlyBaseline, ruleLeaks, ungatedBulkSenderRules, unansweredQuestionBaseline } from './eval-baselines.js'
-import { FolderKindSchema } from './model.js'
+import { generateLabelledCorpus, scoreVerdicts, threadMessages } from '../mail-testkit-contract.js'
+import { junkFolderOnlyBaseline, ruleLeaks, ungatedBulkSenderRules, unansweredQuestionBaseline } from '../mail-testkit-contract.js'
+import { FolderKindSchema } from '../mail-contract.js'
 
 describe('labelled corpus', () => {
   const c = generateLabelledCorpus()

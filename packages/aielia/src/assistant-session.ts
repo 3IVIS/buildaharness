@@ -11,7 +11,7 @@ import {
 } from '@buildaharness/harness'
 import { SessionStore, RESUME_ATTEMPT_CAP, resumeAttemptsKey } from '@buildaharness/runtime'
 import type { MemoryAdapter, ChatMessage, TokenUsage, FsBackend, SessionPort, PlanModeState, IndexedMessage, TranscriptHit } from '@buildaharness/runtime'
-import { compactTranscript, compactTranscriptSemantic, messagesAboutToBeCompacted } from './transcript-compaction.js'
+import { compactTranscript, compactTranscriptSemantic, messagesAboutToBeCompacted } from '@buildaharness/runtime'
 import {
   stagePendingAction,
   sweepAbandonedPendingActions,

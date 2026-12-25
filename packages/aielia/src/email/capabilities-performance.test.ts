@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { groupConversations } from './conversation.js'
-import { InMemoryEmailCache } from './cache.js'
+import { groupConversations } from '../mail-contract.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
 import { InMemoryTriageStore } from './triage.js'
-import { estimateCatchUp, runCatchUp } from './catch-up.js'
-import { searchMail } from './mail-search.js'
-import type { Message, Thread } from './model.js'
+import { estimateCatchUp, runCatchUp } from '../mail-contract.js'
+import { searchMail } from '../mail-contract.js'
+import type { Message, Thread } from '../mail-contract.js'
 
 /** Generous bounds: the point is that nothing is quadratic, not a benchmark of this machine. */
 const N = 50_000

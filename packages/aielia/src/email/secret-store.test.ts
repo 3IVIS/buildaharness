@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { webcrypto } from 'node:crypto'
 import { IDBFactory } from 'fake-indexeddb'
-import { InMemorySecretStore, IndexedDbSecretStore, SecretStoreError } from './secret-store.js'
-import { ShortLivedTokenSource, RefreshTokenSource, SignInNeededError, TOKEN_EXPIRY_SKEW_MS } from './token-source.js'
-import { networkFromFetch } from './network.js'
-import type { NetworkPort } from './network.js'
+import { InMemorySecretStore, IndexedDbSecretStore, SecretStoreError } from '../mail-contract.js'
+import { ShortLivedTokenSource, RefreshTokenSource, SignInNeededError, TOKEN_EXPIRY_SKEW_MS } from '../mail-contract.js'
+import { networkFromFetch } from '../mail-contract.js'
+import type { NetworkPort } from '../mail-contract.js'
 
 const crypto = webcrypto as unknown as Crypto
 const TOKEN = 'ya29.super-secret-token-value'

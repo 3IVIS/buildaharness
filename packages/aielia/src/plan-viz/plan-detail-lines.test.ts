@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { planDetailLines } from './plan-detail-lines.js'
-import type { VizNode } from './types.js'
+import { planDetailLines } from '@buildaharness/runtime'
+import type { VizNode } from '@buildaharness/runtime'
 
 const nodes: VizNode[] = [
   { id: 'a', label: 'Gather the quarterly numbers from every regional office', status: 'done', deps: [] },

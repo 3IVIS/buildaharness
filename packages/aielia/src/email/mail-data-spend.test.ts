@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
-import { InMemorySecretStore } from './secret-store.js'
-import { deleteAllMailData, type RemovableSettings } from './mail-data.js'
-import { saveReviewWindow } from './review-window.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { InMemorySecretStore } from '../mail-contract.js'
+import { deleteAllMailData, type RemovableSettings } from '../mail-contract.js'
+import { saveReviewWindow } from '../mail-contract.js'
 import { createMailSpendMeter } from '../mail-spend-bridge.js'
 
 class MapSettings implements RemovableSettings {

@@ -1,7 +1,7 @@
-import { EmailProviderError } from '../provider.js'
-import { SignInNeededError } from '../token-source.js'
+import { EmailProviderError } from '../../mail-contract.js'
+import { SignInNeededError } from '../../mail-contract.js'
 import type { MailInvoke } from '../tauri-mail-client.js'
-import type { ImapCommand, ImapTransport } from './imap.js'
+import type { ImapCommand, ImapTransport } from '../../mail-contract.js'
 
 /**
  * The page's side of the desktop IMAP and SMTP commands (`mail_imap_run`, `mail_smtp_send`, packages/desktop/src-tauri/

@@ -1,7 +1,7 @@
 import { createInboxReconciler, reconcileSteering, type Delivery, type ILLMClient, type MemoryAdapter, type TokenUsage } from '@buildaharness/runtime'
 import { AsyncFnUpdateChannel, type CallerUpdate, type UpdateChannel } from '@buildaharness/harness'
-import { LiveSteeringChannel, type SteeringEvent } from './live-steering-channel.js'
-import { classifyScopeUrgency } from './scope-urgency-classifier.js'
+import { MessageInbox as LiveSteeringChannel, type InboxMessage as SteeringEvent } from '@buildaharness/runtime'
+import { classifyScopeUrgency } from '@buildaharness/runtime'
 import {
   loadGoalGraphRecord,
   saveGoalGraphRecord,

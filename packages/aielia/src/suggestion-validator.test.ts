@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { suggestionFromJSON, suggestionFingerprint, isNoopSuggestion, type HarnessSuggestion } from './harness-suggestion.js'
+import { suggestionFromJSON, suggestionFingerprint, isNoopSuggestion, type HarnessSuggestion } from '@buildaharness/runtime'
 import { validateSuggestion, type ValidationContext } from './suggestion-validator.js'
 import type { SurfaceSpec } from './harness-surfaces.js'
 

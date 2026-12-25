@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseUndoActionCommand } from './undo-action-command.js'
+import { parseUndoActionCommand } from '@buildaharness/runtime'
 
 describe('parseUndoActionCommand', () => {
   it('lists with no argument', () => {

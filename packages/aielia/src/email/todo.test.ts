@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import type { Message, Thread, Triage } from './model.js'
+import type { Message, Thread, Triage } from '../mail-contract.js'
 import {
   buildTodoList, groupTodo, groupFor, recordCorrection, replyItemId, waitingItemId, scoreTriage, type TodoThread, type ScoredTodo,
-} from './todo.js'
+} from '../mail-contract.js'
 
 const ME = 'me@example.com'
 const NOW = '2026-11-13T10:00:00.000Z'

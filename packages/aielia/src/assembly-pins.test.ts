@@ -3,7 +3,7 @@ import type { ILLMClient } from '@buildaharness/runtime'
 import { DEFAULT_CONFIG, type AssistantConfig } from './config.js'
 import { buildAssistantOptions, CLI_FEATURES, DESKTOP_FEATURES, WEB_FEATURES, type AssistantFeatures } from './assistant-options.js'
 import { formatDoctorReport, type DoctorCheck } from './cli-session.js'
-import { redactUrlCredentials } from './redact-url.js'
+import { redactUrlCredentials } from '@buildaharness/runtime'
 import { AIELIA_IDENTITY } from './config-identity.js'
 
 // Pins taken from the code before app_assembly, doctor and redaction became shared parts. They must pass unchanged after.

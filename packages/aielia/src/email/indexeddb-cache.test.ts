@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { IDBFactory, IDBKeyRange as FakeKeyRange } from 'fake-indexeddb'
 import { IndexedDbEmailCache, invertForSort } from './indexeddb-cache.js'
-import { CACHE_CONFORMANCE_CHECKS, conformanceMessage } from './cache-conformance.js'
+import { CACHE_CONFORMANCE_CHECKS, conformanceMessage } from '../mail-testkit-contract.js'
 
 // The cache uses the IDBKeyRange global (the browser has it); in Node it comes from fake-indexeddb.
 ;(globalThis as { IDBKeyRange?: unknown }).IDBKeyRange = FakeKeyRange

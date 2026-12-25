@@ -5,7 +5,7 @@ export const RULE_PROPOSE_SYSTEM_PROMPT = shared_RULE_PROPOSE_SYSTEM_PROMPT
 /** The prompt text is the one in the mail contract; declared here so the spend-type scan sees it. */
 export const RULE_JUDGE_SYSTEM_PROMPT = shared_RULE_JUDGE_SYSTEM_PROMPT
 import { applyRulesToNewMailWith, previewRuleOnExistingWith, type ApplyNewMailResult, type RuleMatchDeps } from '../mail-contract.js'
-import type { Message } from './model.js'
+import type { Message } from '../mail-contract.js'
 import { runMailOrganiseTool, type OrganiseDeps, type PendingChange } from './organise-tools.js'
 
 export {

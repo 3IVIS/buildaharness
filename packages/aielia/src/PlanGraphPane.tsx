@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 import { Box, Text, useInput } from 'ink'
 import { renderPlan, toLines } from './plan-viz/plan-raster.js'
-import { navModelFrom, planNavigator, type NavKey, type NavState } from './plan-viz/plan-nav.js'
-import { followSelection, scrollIndicators, type Viewport } from './plan-viz/plan-viewport.js'
-import { planDetailLines } from './plan-viz/plan-detail-lines.js'
-import type { VizNode } from './plan-viz/types.js'
+import { navModelFrom, planNavigator, type PlanNavKey as NavKey, type NavState } from '@buildaharness/runtime'
+import { followSelection, scrollIndicators, type Viewport } from '@buildaharness/runtime'
+import { planDetailLines } from '@buildaharness/runtime'
+import type { VizNode } from '@buildaharness/runtime'
 
 /** Width at which the detail drawer docks to the right instead of being toggled. */
 export const DRAWER_DOCK_COLUMNS = 120

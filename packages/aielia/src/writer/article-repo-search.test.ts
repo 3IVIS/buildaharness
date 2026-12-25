@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { ChatMessage, ILLMClient, LLMStructuredResponse } from '@buildaharness/runtime'
 import { ArticleService, createMemoryArticleStore } from './article-service.js'
-import { githubRepoReader, type RepoReader } from './repo-reader.js'
+import { githubRepoReader, type RepoReader } from '@buildaharness/runtime'
 
 const NOW = '2026-10-19T10:00:00.000Z'
 const MD = '# Post\n\nWrite waits 800 milliseconds before saving.\n\nThe cache holds 100 items.\n'

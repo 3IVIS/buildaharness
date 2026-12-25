@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { existingDest, initialChoices, movePlan, newDest, plannedCount, reviewGroups, setMany, setThread } from './filing-review.js'
+import { existingDest, initialChoices, movePlan, newDest, plannedCount, reviewGroups, setMany, setThread } from '../mail-contract.js'
 import type { FilingView } from './filing-suggestions.js'
 
 const row = (id: string) => ({ threadId: id, subject: `S ${id}`, sender: 'a@b.c', reason: 'r' })

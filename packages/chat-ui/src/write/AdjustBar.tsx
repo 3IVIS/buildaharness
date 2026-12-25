@@ -1,6 +1,6 @@
 import { useDraft } from '../shared-ui/drafts'
 import { useId } from 'react'
-import { ICON_PATHS, Icon } from './icons'
+import { ICON_PATHS, Icon } from '../shared-ui/icons'
 import { PARAMETER_GROUPS, adjustmentChoices, adjustmentFromText, type ParameterGroup } from '@buildaharness/aielia'
 
 export type ChatAction = 'check' | 'verify' | 'prepare'

@@ -2,7 +2,7 @@ import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { ANSWER_UNREADABLE, askAndApply } from '@buildaharness/runtime'
 import type { ArticleMeta } from './article-model.js'
 import { renderStyleGuide } from './article-style.js'
-import { CHAT_HISTORY_NOTE, chatHistoryMessages, type ChatTurn } from './writer-chat-history.js'
+import { CHAT_HISTORY_NOTE, chatHistoryMessages, type ChatTurn } from '@buildaharness/runtime'
 
 /**
  * Reworks the outline of an article from the writer's instruction ("add a section on costs after Latency", "merge the last two sections",

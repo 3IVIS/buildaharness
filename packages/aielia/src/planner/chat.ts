@@ -6,7 +6,7 @@ import type { CapturePort, CaptureTurnStatus, ChatModeId, ChatOutcome, CaptureSt
 import { buildAssistantOptions, type AssistantPlatform } from '../assistant-options.js'
 import type { PersonalAssistantOptions } from '../assistant.js'
 import type { AssistantConfig } from '../config.js'
-import { TurnAbortedError } from '../turn-abort.js'
+import { TurnAbortedError } from '@buildaharness/runtime'
 import { capturePlanEntries } from './capture.js'
 import { changePlanByMessage } from './changes.js'
 import type { PlanChangeOutcome, PlanChangePort } from './changes.js'

@@ -4,7 +4,7 @@ import { proposeSuggestion } from './article-suggestions.js'
 import { renderSourcesForModel } from './article-sources.js'
 import { renderStyleGuide } from './article-style.js'
 import { renderWriterChatBlock } from './writer-chat-state.js'
-import { CHAT_HISTORY_NOTE, chatHistoryMessages, type ChatTurn } from './writer-chat-history.js'
+import { CHAT_HISTORY_NOTE, chatHistoryMessages, type ChatTurn } from '@buildaharness/runtime'
 
 /**
  * Turns the writer's instruction ("fix the figure as C1 asks", "tighten the intro") into suggested changes: exact quoted

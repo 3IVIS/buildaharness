@@ -3,7 +3,7 @@ import { renderInk, type TestInkInstance } from './ink-test-render.js'
 import { PlanGraphPane } from './PlanGraphPane.js'
 import { PlanGraphBridge } from './tui-app.js'
 import { NINE_TASK_PLAN, withStatus } from './plan-viz/testkit/generators.js'
-import type { VizNode } from './plan-viz/types.js'
+import type { VizNode } from '@buildaharness/runtime'
 
 const UP = '\x1b[A'
 const DOWN = '\x1b[B'

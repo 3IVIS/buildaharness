@@ -20,7 +20,7 @@ import type { AgentLoop, BatchPendingState, ToolLoopPendingState, ToolLoopResult
 import { shellApprovalReason, buildBatchBudgetTrace, looksLikeUnparsedToolCall, toolLoopPendingKey } from './agent-loop.js'
 import type { AssistantToolStep } from './tool-step.js'
 import type { AssistantTrace } from './assistant-types.js'
-import { classifyAndTraceExecutionMode } from './execution-mode.js'
+import { classifyAndTraceExecutionMode } from '@buildaharness/runtime'
 import type { TraceEvent } from './trace-events.js'
 import { SYNTHESIS_SYSTEM_PROMPT } from './system-prompt.js'
 import type { DebugLogEntry } from './debug-log.js'

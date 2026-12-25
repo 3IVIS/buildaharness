@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { checkNoOverlap, checkRanksDownward } from './grid-oracles.js'
+import { checkNoOverlap, checkRanksDownward } from '@buildaharness/runtime/plan-viewer/testkit'
 import {
   MALFORMED_PLANS, NAMED_PLANS, NINE_TASK_PLAN, checkNormalized, edgesOf, isAcyclic, isConnected, normalizePlan, randomPlan, ranksOf, rng, templatePlans, toyLayout, withGoal, withStatus,
 } from './generators.js'
-import { VIZ_STATUSES } from './types.js'
+import { VIZ_STATUSES } from '@buildaharness/runtime'
 
 describe('seeded generators', () => {
   it('rng is deterministic per seed and differs across seeds', () => {

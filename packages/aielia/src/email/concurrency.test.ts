@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { mapLimit } from './concurrency.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { InMemoryEmailCache } from './cache.js'
-import { syncAccount } from './sync.js'
-import { generateLabelledCorpus } from './labelled-corpus.js'
+import { mapLimit } from '@buildaharness/runtime'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { syncAccount } from '../mail-contract.js'
+import { generateLabelledCorpus } from '../mail-testkit-contract.js'
 import { sampleTriageModel } from './offline-session.js'
 import { InMemoryTriageStore, triageThreads, type TriageThread } from './triage.js'
-import { runCatchUp } from './catch-up.js'
+import { runCatchUp } from '../mail-contract.js'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

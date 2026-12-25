@@ -1,8 +1,8 @@
 import type { ChangeSummary } from '@buildaharness/aielia'
-import { EditableText } from './EditableText'
-import { Hint } from './Hint'
+import { EditableText } from '../shared-ui/EditableText'
+import { Hint } from '../components/Hint'
 import { describeVersionChange as describeChange } from '@buildaharness/runtime'
-import { ICON_PATHS, Icon, IconButton } from './icons'
+import { ICON_PATHS, Icon, IconButton } from '../shared-ui/icons'
 
 export interface VersionRow {
   index: number

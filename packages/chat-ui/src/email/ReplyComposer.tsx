@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { EmailSendError, MAYBE_SENT_WARNING, acceptDraftEdit, rejectDraftEdit, type EmailReplyDraft, type SendCoordinator, type StagedSend } from '@buildaharness/aielia'
 import type { StagedMessage } from '@buildaharness/runtime/mail'
-import { pendingSuggestions, stagedFromDraft } from './reply-compose'
+import { pendingSuggestions, stagedFromDraft } from '@buildaharness/aielia'
 import { clearOutgoingError, deliver, nextId, useOutgoing, outgoingOf, type Outgoing } from './kept'
 
 /** What the composer writes: a reply drafted by Aielia (with its suggestions), a reply typed by hand, or a new message (no thread). */

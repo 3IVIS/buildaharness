@@ -7,7 +7,7 @@ import {
   type AccountRecord, type AccountStore, type AccountPermissions, type ImapPlatform, type ImapSignInInput, type ImapSuggestion,
 } from '../mail-contract.js'
 import { TauriImapTransport } from './providers/tauri-imap-transport.js'
-import type { EmailProvider } from './provider.js'
+import type { EmailProvider } from '../mail-contract.js'
 import type { MailInvoke } from './tauri-mail-client.js'
 
 export { ImapSignInError, resolveImapServer, describeImapFailure, suggestImapSettings }

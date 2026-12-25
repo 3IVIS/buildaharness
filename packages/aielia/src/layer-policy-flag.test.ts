@@ -3,7 +3,7 @@ import {
   DEFAULT_LAYER_POLICY_MODE, resolveLayerPolicyMode, normalizeLayerPolicyMode, isAdaptivePolicyEnabled, isPolicyRecordingEnabled,
 } from './layer-policy-flag.js'
 import { envOverridesFromProcessEnv, parseConfigValue } from './cli-config.js'
-import { classifyExecutionMode } from './execution-mode.js'
+import { classifyExecutionMode } from '@buildaharness/runtime'
 import { resolveTurnTier } from '@buildaharness/harness'
 
 afterEach(() => { vi.restoreAllMocks() })

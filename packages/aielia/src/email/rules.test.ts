@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
-import { FakeEmailProvider } from './fake-provider.js'
-import { syncAccount } from './sync.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { syncAccount } from '../mail-contract.js'
 import { EmailActionLog, TurnCeiling, type ActionContext } from './action-log.js'
 import { OrganiseSession, SnoozeStore, confirmPending, type OrganiseDeps } from './organise-tools.js'
 import {
@@ -9,8 +9,8 @@ import {
   matchActiveRules, pauseRule, previewRuleOnExisting, proposeDescribedRules, proposeRules, proposeUserStatedRule, recordUserMove, rejectRule,
   type RuleModel,
 } from './rules.js'
-import type { Folder, Message } from './model.js'
-import type { RuleGate } from './rule-gate.js'
+import type { Folder, Message } from '../mail-contract.js'
+import type { RuleGate } from '../mail-contract.js'
 
 /** These tests are about matching and filing, not eligibility (see rule-gate.test.ts), so the gate lets everything through. */
 const gate: RuleGate = { check: async () => ({ eligible: true }) }

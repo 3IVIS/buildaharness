@@ -3,7 +3,7 @@ import { runMailReadTool } from './mail-tools.js'
 import { runMailOrganiseTool } from './organise-tools.js'
 import { SendCoordinator } from './send.js'
 import { draftReply, type EmailReplyDraft } from './draft.js'
-import { parseEmailCommand, formatEmailCommand, type EmailCommand } from './email-command.js'
+import { parseEmailCommand, formatEmailCommand, type EmailCommand } from '../mail-contract.js'
 
 /**
  * `/email` over the fake provider and the invented sample mailbox, with no network and no model. The session is the shared part

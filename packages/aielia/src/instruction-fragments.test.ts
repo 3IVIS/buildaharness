@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   EMPTY_FRAGMENTS, FRAGMENT_PHASES, FRAGMENT_SLOT_CAP, PROTECTED_BASE_PARAGRAPH,
   loadInstructionFragments, parseFragments, renderFragmentBlock, withInstructionFragments,
-} from './instruction-fragments.js'
+} from '@buildaharness/runtime'
 import { SYSTEM_PROMPT } from './system-prompt.js'
 
 describe('instruction fragments', () => {

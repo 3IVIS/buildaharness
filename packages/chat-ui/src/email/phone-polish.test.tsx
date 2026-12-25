@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { resolve } from 'node:path'
 import { PhoneSheet, SwipeRow, PhoneTodoFlow, FloatingAielia, ConfirmBar } from './PhoneParts'
-import { settleSheet, swipeOutcome, applySwipe, undoSwipe, emptySwipeLog, startTodoFlow, stepTodoFlow } from './phone-gestures'
+import { settleSheet, swipeOutcome, applySwipe, undoSwipe, emptySwipeLog, startTodoFlow, stepTodoFlow } from '@buildaharness/runtime'
 import { registerEmailServiceWorker } from './register-sw'
 
 afterEach(() => { cleanup() })

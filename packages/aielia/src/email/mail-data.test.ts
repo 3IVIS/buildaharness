@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache } from './cache.js'
-import { InMemorySecretStore } from './secret-store.js'
-import { DEFAULT_MAIL_PERMISSIONS, deleteAllMailData, disconnectAccount, loadMailPermissions, mailPrivacyKey, revokeInstructions, saveMailPermissions, type RemovableSettings } from './mail-data.js'
-import { loadMailPrivacy, saveMailPrivacy } from './privacy.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { InMemorySecretStore } from '../mail-contract.js'
+import { DEFAULT_MAIL_PERMISSIONS, deleteAllMailData, disconnectAccount, loadMailPermissions, mailPrivacyKey, revokeInstructions, saveMailPermissions, type RemovableSettings } from '../mail-contract.js'
+import { loadMailPrivacy, saveMailPrivacy } from '../mail-contract.js'
 import { MAIL_ACTIVITY_KEY } from './mail-spend.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
 import { InMemoryTriageStore, triageThreads } from './triage.js'
-import { applyMailPrivacy, DEFAULT_MAIL_PRIVACY } from './privacy.js'
+import { applyMailPrivacy, DEFAULT_MAIL_PRIVACY } from '../mail-contract.js'
 
 class MapSettings implements RemovableSettings {
   readonly map = new Map<string, unknown>()

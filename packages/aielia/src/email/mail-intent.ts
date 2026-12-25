@@ -1,5 +1,5 @@
 import { askText } from '../shared-parts.js'
-import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
+import { MAIL_UNTRUSTED_PROMPT } from '../mail-contract.js'
 
 /**
  * What a chat message about mail asks for, judged by a model (no word or phrase matching): do something now (`edit`: draft, file,

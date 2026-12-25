@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { InMemoryAdapter } from '@buildaharness/runtime'
 import { readMailIntent, MAIL_INTENT_SYSTEM_PROMPT, type MailIntentModel } from './mail-intent.js'
-import { buildMailSystemPrompt, createMemoryMailChatPort, notesFor, recordMailNote, removeMailNote } from './mail-chat.js'
-import { EMAIL_SUBCOMMANDS, formatEmailCommand, parseEmailCommand } from './email-command.js'
-import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
+import { buildMailSystemPrompt, createMemoryMailChatPort, notesFor, recordMailNote, removeMailNote } from '../mail-contract.js'
+import { EMAIL_SUBCOMMANDS, formatEmailCommand, parseEmailCommand } from '../mail-contract.js'
+import { MAIL_UNTRUSTED_PROMPT } from '../mail-contract.js'
 import { COMMAND_REGISTRY, commandKey } from '../commands.js'
 
 const client = (reply: string | Error, seen: { system: string; user: string }[] = []): MailIntentModel =>

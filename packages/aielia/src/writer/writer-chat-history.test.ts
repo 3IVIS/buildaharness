@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { ChatMessage, ILLMClient } from '@buildaharness/runtime'
-import { chatHistoryMessages } from './writer-chat-history.js'
+import { chatHistoryMessages } from '@buildaharness/runtime'
 import { suggestEdits } from './article-edit-suggest.js'
 import { createArticleMeta } from './article-model.js'
 

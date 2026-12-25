@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { ChatMessage } from '@buildaharness/runtime'
-import { compactTranscript, compactTranscriptSemantic, SUMMARY_HEADER } from './transcript-compaction.js'
+import { compactTranscript, compactTranscriptSemantic, SUMMARY_HEADER } from '@buildaharness/runtime'
 
 function messages(n: number, contentLength = 10): ChatMessage[] {
   return Array.from({ length: n }, (_, i) => ({
