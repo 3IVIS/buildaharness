@@ -278,7 +278,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       draftRef.current = b.markdown
       sentenceRef.current = null
     },
-    [service],
+    [service, setBundle],
   )
 
   useEffect(() => {
@@ -308,7 +308,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         await reload(first.id)
       }
     })().catch((err) => setNotice(String(err)))
-  }, [service, port, refreshList, reload, services.permissions, setNotice, inSample, dialogs])
+  }, [service, port, refreshList, reload, services.permissions, setNotice, inSample, dialogs, setActiveId])
 
   // The chat comes back after a reload. It is saved only once the saved one has been read, so the empty start never overwrites it.
   const chatRead = useRef(false)
@@ -640,7 +640,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       setStyleReading({ id, state: r.reason ? 'failed' : 'idle', error: r.reason })
       if (id === activeIdRef.current) setBundle(await service.get(id))
     }, (e) => setStyleReading({ id, state: 'failed', error: e instanceof Error ? e.message : String(e) }))
-  }, [service, services.models, activeId, bundle])
+  }, [service, services.models, activeId, bundle, setBundle])
 
   /** The scratchpad is saved quietly as the writer types, without the busy line. */
   // When a job has changed the article, the passage that changed is lit for a moment (not when the writer is the one typing).

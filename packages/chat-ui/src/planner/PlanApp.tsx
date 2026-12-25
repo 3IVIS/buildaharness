@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useSaveBeforeLeaving } from './leave-save'
+import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
 import { comparePlans, filterPlanTasks, NO_PLAN_FILTER, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
@@ -55,7 +55,6 @@ export function PlanApp(props: PlanAppProps): React.JSX.Element {
 }
 
 function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: PlanAppProps): React.JSX.Element {
-  useSaveBeforeLeaving()
   const { plans, settings } = services
   // On a phone one pane shows at a time: the task's details have a tab of their own and the graph is only looked at.
   const phone = useLayout() === 'phone'
@@ -118,8 +117,10 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const edit: Edit = async (label, ops) => {
     if (!plan) return false
     setError(undefined)
+    const stored = noteUnsaved(plan.id, label, ops)
     try {
       const done = await plans.apply(plan.id, ops, { by: 'person', label })
+      stored()
       if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
       setPlan((open) => (open?.id === done.plan.id ? done.plan : open))
       return true
@@ -128,6 +129,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       return false
     }
   }
+  useSaveBeforeLeaving(plan?.id, (label, ops) => void edit(label, ops))
   const selected = plan && chosen?.plan === plan.id ? chosen.id : undefined
   const showTask = (id: string): void => {
     if (!plan) return

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { SAVES_ON_LEAVE } from './leave-save'
+import { noteUnsaved, SAVES_ON_LEAVE } from './leave-save'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
 import { Hint } from '../components/Hint'
@@ -125,11 +125,16 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
     latest.current = next
     onPlan(next)
   }
-  function change(label: string, make: Change, after?: () => void): void {
+  /** `field`: a change to a task's own fields, whose `make` only builds the change and so may be asked twice. */
+  function change(label: string, make: Change, after?: () => void, field = false): void {
+    // noted now, before it waits its turn: a reload would drop it (see leave-save.ts)
+    const now = field ? make(latest.current) : undefined
+    const stored = now ? noteUnsaved(latest.current.id, label, now) : undefined
     run(async () => {
       const ops = make(latest.current)
       if (!ops) return
       const done = await plans.apply(latest.current.id, ops, { by: 'person', label })
+      stored?.()
       if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
       after?.()
       keep(done.plan)
@@ -314,7 +319,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     label={`Title of task ${number}`}
                     value={task.title}
                     placeholder="Untitled task"
-                    onSave={(title) => change('rename task', (p) => (p.tasks.some((t) => t.id === task.id) ? [{ op: 'update_task', id: task.id, title }] : undefined))}
+                    onSave={(title) => change('rename task', (p) => (p.tasks.some((t) => t.id === task.id) ? [{ op: 'update_task', id: task.id, title }] : undefined), undefined, true)}
                     onCommand={(press, field) => {
                       const cmd = outlineCommand(press, field)
                       return cmd ? { run: () => command(cmd, task.id), saveFirst: cmd !== 'undo' && cmd !== 'redo' } : undefined
@@ -346,7 +351,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                           inputMode="numeric"
                           onSave={(text) => {
                             const duration = text.trim() === '' ? null : Number(text)
-                            change('set duration', () => [{ op: 'update_task', id: task.id, duration }])
+                            change('set duration', () => [{ op: 'update_task', id: task.id, duration }], undefined, true)
                           }}
                         />d
                       </>
@@ -356,7 +361,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     {hasChildren ? <StatusMark status={status} title={`${STATUS_WORDS[status]}, from its subtasks`} /> : (
                       <RowMenu className="outline__status" label={`Status of ${name}: ${STATUS_WORDS[task.status]}`} summary={<StatusMark status={task.status} title={STATUS_WORDS[task.status]} />}>
                         {(Object.keys(STATUS_WORDS) as WorkplanStatus[]).map((value) => (
-                          <button key={value} type="button" aria-pressed={value === task.status} onClick={() => change('set status', () => [{ op: 'update_task', id: task.id, status: value }])}><StatusIcon status={value} /> {STATUS_WORDS[value]}</button>
+                          <button key={value} type="button" aria-pressed={value === task.status} onClick={() => change('set status', () => [{ op: 'update_task', id: task.id, status: value }], undefined, true)}><StatusIcon status={value} /> {STATUS_WORDS[value]}</button>
                         ))}
                       </RowMenu>
                     )}

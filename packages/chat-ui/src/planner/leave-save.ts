@@ -1,33 +1,47 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import type { WorkplanOperation } from '@buildaharness/aielia'
 
 /** Marks a field of the plan that is stored when it is left. */
 export const SAVES_ON_LEAVE = 'data-saves-on-leave'
 
+const UNSAVED_KEY = 'aielia-plan.unsaved'
+interface Unsaved { plan: string; label: string; ops: WorkplanOperation[] }
+
 /**
- * A reload or a close does not leave the focused field, so what was typed there was lost. Before the page goes, that field is left (which
- * stores it), and the browser is asked to confirm, so the write has finished by the time anyone says yes. Untouched fields ask nothing.
+ * Storing an edit takes several steps, and a reload or close cuts them off. A change to a task's own fields is therefore noted at once, in
+ * the same turn, and forgotten when it is stored; a note still there at the next load is stored then. Only such changes: doing one twice
+ * does no harm, which is not so for adding or removing. Returns how to forget the note.
  */
-export function useSaveBeforeLeaving(): void {
+export function noteUnsaved(plan: string, label: string, ops: WorkplanOperation[]): () => void {
+  if (!ops.every((op) => op.op === 'update_task')) return () => undefined
+  const note = JSON.stringify({ plan, label, ops } satisfies Unsaved)
+  try { window.localStorage.setItem(UNSAVED_KEY, note) } catch { return () => undefined }
+  return () => { if (window.localStorage.getItem(UNSAVED_KEY) === note) window.localStorage.removeItem(UNSAVED_KEY) }
+}
+
+/**
+ * A reload or a close does not leave the focused field: it is left here, which stores it (see `noteUnsaved`). And what was noted but never
+ * stored is stored when its plan is next opened.
+ */
+export function useSaveBeforeLeaving(openPlan: string | undefined, store: (label: string, ops: WorkplanOperation[]) => void): void {
+  const storing = useRef(store)
+  storing.current = store
   useEffect(() => {
-    let entered: { field: Element; value: string } | undefined
-    const enter = (e: FocusEvent): void => {
-      const field = e.target
-      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) entered = { field, value: field.value }
-    }
-    const leaving = (e: Event): void => {
+    const leaving = (): void => {
       const field = document.activeElement
-      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || !field.hasAttribute(SAVES_ON_LEAVE)) return
-      if (entered?.field !== field || entered.value === field.value) return
-      field.blur()
-      e.preventDefault()
+      if (field instanceof HTMLElement && field.hasAttribute(SAVES_ON_LEAVE)) field.blur()
     }
-    document.addEventListener('focusin', enter)
     window.addEventListener('beforeunload', leaving)
     window.addEventListener('pagehide', leaving)
     return () => {
-      document.removeEventListener('focusin', enter)
       window.removeEventListener('beforeunload', leaving)
       window.removeEventListener('pagehide', leaving)
     }
   }, [])
+  useEffect(() => {
+    if (!openPlan) return
+    let left: Unsaved | null = null
+    try { left = JSON.parse(window.localStorage.getItem(UNSAVED_KEY) ?? 'null') as Unsaved | null } catch { window.localStorage.removeItem(UNSAVED_KEY) }
+    if (left?.plan === openPlan) storing.current(left.label, left.ops)
+  }, [openPlan])
 }

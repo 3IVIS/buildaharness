@@ -194,7 +194,6 @@ test('text still in a field survives a reload', async ({ page }) => {
   await newPlan(page)
   await page.getByRole('button', { name: 'or add the first task' }).click()
   await title(page, '1').pressSequentially('Typed and not left')
-  page.once('dialog', (dialog) => void dialog.accept())
   await page.reload()
   await expect(title(page, '1')).toHaveValue('Typed and not left')
 })
