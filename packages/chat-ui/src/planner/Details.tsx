@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SAVES_ON_LEAVE } from './leave-save'
+import { useLeaveField } from '../shared-ui/drafts'
+import { StaleDraft } from '../shared-ui/StaleDraft'
 import { planToday, WORKPLAN_DEPENDENCY, workplanView, type PlanToday, type Workplan, type WorkplanFinding, type WorkplanLink, type WorkplanOperation, type WorkplanStatus, type WorkplanTask, type WorkplanView } from '@buildaharness/aielia'
 import { checkDependency, outlineRows } from '@buildaharness/runtime'
 import { IconButton } from '../shared-ui/icons'
@@ -38,6 +40,8 @@ export function refusal(plan: Workplan, view: WorkplanView, from: string, to: st
 }
 
 interface BoxProps {
+  /** Names the plan, the item and the field: what is typed is kept under it. */
+  id: string
   value: string
   label: string
   onSave: (text: string) => void
@@ -47,20 +51,19 @@ interface BoxProps {
   shown?: string
 }
 
-/** A labelled field saved on leaving it (or Enter in a one-line one). It starts again from the stored value whenever that changes. */
-function Box({ value, label, onSave, type = 'text', lines, shown = label }: BoxProps): React.JSX.Element {
-  const [tries, setTries] = useState(0)
-  const leave = (el: HTMLInputElement | HTMLTextAreaElement): void => {
-    if (el.value === value) return
-    onSave(el.value)
-    setTries((n) => n + 1) // a refused value goes back to the stored one
-  }
-  const key = `${value}\n${tries}`
-  const common = { [SAVES_ON_LEAVE]: true, defaultValue: value, 'aria-label': label, onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => leave(e.currentTarget) }
+/** A labelled field saved on leaving it (or Enter in a one-line one). */
+function Box(p: BoxProps): React.JSX.Element {
+  return <KeyedBox key={p.id} {...p} />
+}
+
+function KeyedBox({ id, value, label, onSave, type = 'text', lines, shown = label }: BoxProps): React.JSX.Element {
+  const field = useLeaveField(id, value, onSave)
+  const common = { [SAVES_ON_LEAVE]: true, value: field.text, 'aria-label': label, onBlur: field.commit, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => field.set(e.target.value) }
   return (
     <label className="details__field">
       <span>{shown}</span>
-      {lines ? <textarea key={key} rows={lines} {...common} /> : <input key={key} type={type} {...common} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />}
+      {lines ? <textarea rows={lines} {...common} /> : <input type={type} {...common} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />}
+      {field.stale && <StaleDraft saved={value} focused typed={field.text} onKeepMine={field.keepMine} onUseSaved={field.revert} />}
     </label>
   )
 }
@@ -77,9 +80,10 @@ export function TaskDetails({ plan, taskId, edit, onClose, onArticle, today = lo
   if (!task) return null
   const view = workplanView(plan, today)
   const parent = plan.tasks.some((t) => t.parentId === task.id)
-  const set = (label: string, fields: Omit<Extract<WorkplanOperation, { op: 'update_task' }>, 'op' | 'id'>): void => void edit(label, [{ op: 'update_task', id: task.id, ...fields }])
+  const set = (label: string, fields: Omit<Extract<WorkplanOperation, { op: 'update_task' }>, 'op' | 'id'>): Promise<boolean> => edit(label, [{ op: 'update_task', id: task.id, ...fields }])
+  const at = (field: string): string => `plan:${plan.id}:task:${task.id}:${field}`
   const optional = (value: string | undefined, box: React.JSX.Element) => (all || value ? <div data-optional>{box}</div> : null)
-  const day = (key: 'notBefore' | 'due' | 'actualStart' | 'actualFinish', label: string) => optional(task[key], <Box type="date" label={label} value={task[key] ?? ''} onSave={(v) => set(`set ${label.toLowerCase()}`, { [key]: v || null })} />)
+  const day = (key: 'notBefore' | 'due' | 'actualStart' | 'actualFinish', label: string) => optional(task[key], <Box id={at(key)} type="date" label={label} value={task[key] ?? ''} onSave={(v) => set(`set ${label.toLowerCase()}`, { [key]: v || null })} />)
   const hidden = !all && [task.notBefore, task.due, task.owner, task.doneWhen, task.notes, ...(parent ? [] : [task.actualStart, task.actualFinish])].some((v) => !v)
 
   // Links written on a task above this one hold it too.
@@ -92,7 +96,7 @@ export function TaskDetails({ plan, taskId, edit, onClose, onArticle, today = lo
         <h3>Task {nameOf(plan, view, task.id)}</h3>
         <IconButton label="Close details" icon="close" onClick={onClose} />
       </div>
-      <Box label="Title" value={task.title} onSave={(title) => set('rename task', { title })} />
+      <Box id={at('title')} label="Title" value={task.title} onSave={(title) => set('rename task', { title })} />
       <div className="details__grid">
         {parent ? <p className="write__muted">{STATUS_WORDS[view.status[task.id]!]}. Status, duration and actual dates come from the subtasks.</p> : (
           <>
@@ -102,19 +106,19 @@ export function TaskDetails({ plan, taskId, edit, onClose, onArticle, today = lo
                 {Object.entries(STATUS_WORDS).map(([value, word]) => <option key={value} value={value}>{word}</option>)}
               </select>
             </label>
-            {task.status === 'blocked' && <Box label="Blocked because" value={task.blockedReason ?? ''} onSave={(v) => set('set blocked reason', { blockedReason: v.trim() || null })} />}
-            <Box type="number" label={task.durationGuess ? 'Working days (a guess)' : 'Working days'} value={task.duration === undefined ? '' : String(task.duration)} onSave={(v) => set('set duration', { duration: v.trim() === '' ? null : Number(v) })} />
+            {task.status === 'blocked' && <Box id={at('blockedReason')} label="Blocked because" value={task.blockedReason ?? ''} onSave={(v) => set('set blocked reason', { blockedReason: v.trim() || null })} />}
+            <Box id={at('duration')} type="number" label={task.durationGuess ? 'Working days (a guess)' : 'Working days'} value={task.duration === undefined ? '' : String(task.duration)} onSave={(v) => set('set duration', { duration: v.trim() === '' ? null : Number(v) })} />
             {day('actualStart', 'Started')}
             {day('actualFinish', 'Finished')}
           </>
         )}
         {day('notBefore', 'Not before')}
         {day('due', 'Due')}
-        {optional(task.owner, <Box label="Owner" value={task.owner ?? ''} onSave={(v) => set('set owner', { owner: v.trim() || null })} />)}
+        {optional(task.owner, <Box id={at('owner')} label="Owner" value={task.owner ?? ''} onSave={(v) => set('set owner', { owner: v.trim() || null })} />)}
       </div>
       {!plan.projectStart && (task.notBefore || task.due) && <p className="write__muted">Dates count only once the plan has a project start (Settings).</p>}
-      {optional(task.doneWhen, <Box label="Done when" lines={2} value={task.doneWhen} onSave={(doneWhen) => set('set done when', { doneWhen })} />)}
-      {optional(task.notes, <Box label="Notes" lines={3} value={task.notes} onSave={(notes) => set('set notes', { notes })} />)}
+      {optional(task.doneWhen, <Box id={at('doneWhen')} label="Done when" lines={2} value={task.doneWhen} onSave={(doneWhen) => set('set done when', { doneWhen })} />)}
+      {optional(task.notes, <Box id={at('notes')} label="Notes" lines={3} value={task.notes} onSave={(notes) => set('set notes', { notes })} />)}
       {hidden && <button type="button" className="write__link details__add" onClick={() => setAll(true)}>+ add date / owner / note</button>}
       {onArticle && <p><button type="button" className="write__link details__add" onClick={() => onArticle(task)}>{task.refs?.some((r) => r.app === 'write') ? 'Open article' : 'Write article'}</button></p>}
       {task.origin === 'model' && <p className="write__muted">Added by Aielia.</p>}
@@ -127,12 +131,12 @@ export function TaskDetails({ plan, taskId, edit, onClose, onArticle, today = lo
 
 /** The "Depends on" or "Blocks" list of one task, with its picker. */
 /** One dependency's lag, note, confirmation and removal. `other` names it in the labels. */
-export function LinkFields({ link: l, other, edit, onRemove }: { link: WorkplanLink; other: string; edit: Edit; /** Moves the keyboard somewhere that stays: the button pressed goes with the link. */ onRemove: () => void }): React.JSX.Element {
+export function LinkFields({ planId, link: l, other, edit, onRemove }: { planId: string; link: WorkplanLink; other: string; edit: Edit; /** Moves the keyboard somewhere that stays: the button pressed goes with the link. */ onRemove: () => void }): React.JSX.Element {
   return (
     <div className="link-fields">
       <span className="details__other">{other}</span>
-      <Box type="number" shown="Lag (days)" label={`Lag in working days, ${other}`} value={String(l.lag)} onSave={(v) => { if (v.trim() !== '') void edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) }} />
-      <Box shown="Why" label={`Why, ${other}`} value={l.reason ?? ''} onSave={(v) => void edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} />
+      <Box type="number" shown="Lag (days)" label={`Lag in working days, ${other}`} value={String(l.lag)} onSave={(v) => (v.trim() !== '' ? edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) : undefined)} id={`plan:${planId}:link:${l.id}:lag`} />
+      <Box shown="Why" label={`Why, ${other}`} value={l.reason ?? ''} onSave={(v) => edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} id={`plan:${planId}:link:${l.id}:reason`} />
       {l.origin === 'proposed' && <button type="button" className="write__link link-fields__confirm" onClick={() => void edit('confirm dependency', [{ op: 'add_link', from: l.from.id, to: l.to.id }])}>Proposed by Aielia: confirm</button>}
       <IconButton label={`Remove the link with ${other}`} icon="close" className="link-fields__remove" onClick={() => { onRemove(); void edit('remove dependency', [{ op: 'remove_link', id: l.id }]) }} />
     </div>
@@ -163,7 +167,7 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
         {links.map((l) => {
           const other = nameOf(plan, view, way === 'before' ? l.from.id : l.to.id)
           return (
-            <li key={l.id}><LinkFields link={l} other={other} edit={edit} onRemove={() => opener.current?.focus()} /></li>
+            <li key={l.id}><LinkFields planId={plan.id} link={l} other={other} edit={edit} onRemove={() => opener.current?.focus()} /></li>
           )
         })}
       </ul>
@@ -261,12 +265,12 @@ export function IssuesPanel({ plan, onShow, today = localDay() }: { plan: Workpl
 /** The plan's dates and working days. */
 export function CalendarSettings({ plan, edit }: { plan: Workplan; edit: Edit }): React.JSX.Element {
   const { workingDays, holidays } = plan.calendar
-  const set = (label: string, fields: Omit<Extract<WorkplanOperation, { op: 'set_calendar' }>, 'op'>): void => void edit(label, [{ op: 'set_calendar', ...fields }])
+  const set = (label: string, fields: Omit<Extract<WorkplanOperation, { op: 'set_calendar' }>, 'op'>): Promise<boolean> => edit(label, [{ op: 'set_calendar', ...fields }])
   return (
     <section className="calendar" aria-label="Calendar">
       <h3>Calendar</h3>
-      <Box type="date" label="Project start" value={plan.projectStart ?? ''} onSave={(v) => set('set project start', { projectStart: v || null })} />
-      <Box type="date" label="Deadline" value={plan.deadline ?? ''} onSave={(v) => set('set deadline', { deadline: v || null })} />
+      <Box id={`plan:${plan.id}:projectStart`} type="date" label="Project start" value={plan.projectStart ?? ''} onSave={(v) => set('set project start', { projectStart: v || null })} />
+      <Box id={`plan:${plan.id}:deadline`} type="date" label="Deadline" value={plan.deadline ?? ''} onSave={(v) => set('set deadline', { deadline: v || null })} />
       <fieldset>
         <legend>Working days</legend>
         {FIRST_MONDAY.map((d) => (
@@ -285,7 +289,7 @@ export function CalendarSettings({ plan, edit }: { plan: Workplan; edit: Edit })
           </li>
         ))}
       </ul>
-      <Box type="date" label="Add a holiday" value="" onSave={(v) => { if (v && !holidays.includes(v)) set('add holiday', { holidays: [...holidays, v].sort() }) }} />
+      <Box id={`plan:${plan.id}:holiday`} type="date" label="Add a holiday" value="" onSave={(v) => (v && !holidays.includes(v) ? set('add holiday', { holidays: [...holidays, v].sort() }) : undefined)} />
     </section>
   )
 }

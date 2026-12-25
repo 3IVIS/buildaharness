@@ -2,12 +2,13 @@ import { useState } from 'react'
 import type { ExternalServer } from '@buildaharness/aielia'
 import { addServer, readServer } from '../tool-servers'
 import { IconButton } from '../shared-ui/icons'
+import { useDraft } from '../shared-ui/drafts'
 
 /** Settings: the outside tool servers (MCP). `onChange` keeps the new list and rebuilds the assistant with it. */
 export function ToolServers({ servers, available, busy, fetchImpl, onChange }: { servers: readonly ExternalServer[]; /** False where the chosen model connection cannot take outside tools. */ available: boolean; busy: boolean; fetchImpl?: () => Promise<typeof fetch | undefined>; onChange: (servers: ExternalServer[]) => void }): React.JSX.Element {
-  const [url, setUrl] = useState('')
-  const [name, setName] = useState('')
-  const [token, setToken] = useState('')
+  const { value: url, set: setUrl } = useDraft('chat:tool-server:url', '')
+  const { value: name, set: setName } = useDraft('chat:tool-server:name', '')
+  const { value: token, set: setToken } = useDraft('chat:tool-server:token', '', { memoryOnly: true })
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
 

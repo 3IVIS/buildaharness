@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, SAVES_ON_LEAVE } from './leave-save'
+import { useLeaveField } from '../shared-ui/drafts'
+import { StaleDraft } from '../shared-ui/StaleDraft'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
 import { Hint } from '../components/Hint'
@@ -115,22 +117,22 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   }, [plan, closed])
 
   /** Changes run one after another, each worked out from the plan the one before it left. */
-  function run(task: () => Promise<void>): void {
-    queue.current = queue.current.then(async () => {
+  function run(task: () => Promise<void>): Promise<void> {
+    return (queue.current = queue.current.then(async () => {
       setError(undefined)
       await task()
-    }).catch((e) => setError(e instanceof Error ? e.message : String(e)))
+    }).catch((e) => setError(e instanceof Error ? e.message : String(e))))
   }
   function keep(next: Workplan): void {
     latest.current = next
     onPlan(next)
   }
   /** `field`: a change to a task's own fields, whose `make` only builds the change and so may be asked twice. */
-  function change(label: string, make: Change, after?: () => void, field = false): void {
+  function change(label: string, make: Change, after?: () => void, field = false): Promise<void> {
     // noted now, before it waits its turn: a reload would drop it (see leave-save.ts)
     const now = field ? make(latest.current) : undefined
     const stored = now ? noteUnsaved(latest.current.id, label, now) : undefined
-    run(async () => {
+    return run(async () => {
       const ops = make(latest.current)
       if (!ops) return
       const done = await plans.apply(latest.current.id, ops, { by: 'person', label })
@@ -313,6 +315,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     : <span className="outline__twist" />}
                   <span className="outline__number">{number}</span>
                   <Field
+                    key={`title:${task.id}`}
+                    id={`plan:${plan.id}:outline:${task.id}:title`}
                     wraps
                     className="outline__title"
                     data-title={task.id}
@@ -332,7 +336,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                         <ul>
                           {before.map((l) => (
                             <li key={l.id}>
-                              <LinkFields link={l} other={`${view.numbers[l.from.id]} ${plan.tasks.find((t) => t.id === l.from.id)?.title.trim() || 'Untitled task'}`} edit={edit} onRemove={() => Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === task.id)?.focus()} />
+                              <LinkFields planId={plan.id} link={l} other={`${view.numbers[l.from.id]} ${plan.tasks.find((t) => t.id === l.from.id)?.title.trim() || 'Untitled task'}`} edit={edit} onRemove={() => Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === task.id)?.focus()} />
                             </li>
                           ))}
                         </ul>
@@ -344,6 +348,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                       <>
                         {task.durationGuess && <span title="A guess by the model">~</span>}
                         <Field
+                          key={`days:${task.id}`}
+                          id={`plan:${plan.id}:outline:${task.id}:days`}
                           className="outline__days"
                           label={`Working days for ${name}`}
                           value={task.duration === undefined ? '' : String(task.duration)}
@@ -351,7 +357,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                           inputMode="numeric"
                           onSave={(text) => {
                             const duration = text.trim() === '' ? null : Number(text)
-                            change('set duration', () => [{ op: 'update_task', id: task.id, duration }], undefined, true)
+                            return change('set duration', () => [{ op: 'update_task', id: task.id, duration }], undefined, true)
                           }}
                         />d
                       </>
@@ -395,6 +401,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
 type Press = React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
 
 interface FieldProps {
+  /** Names the plan, the task and the field: what is typed is kept under it. */
+  id: string
   value: string
   label: string
   placeholder: string
@@ -403,28 +411,18 @@ interface FieldProps {
   /** A long text goes onto more lines instead of being cut; it still holds no line breaks. */
   wraps?: boolean
   'data-title'?: string
-  onSave: (text: string) => void
+  /** Returns the save's promise. */
+  onSave: (text: string) => unknown
   onCommand?: (press: Press, field: { text: string; edited: boolean }) => { run: () => boolean; saveFirst: boolean } | undefined
   onRelease?: () => void
 }
 
 /** A borderless field edited in place, saved on leaving it, on Enter and before a command. Escape puts the saved value back. */
-function Field({ value, label, onSave, onCommand, onRelease, inputMode, wraps, ...rest }: FieldProps): React.JSX.Element {
-  const [text, setText] = useState(value)
-  const sent = useRef(value)
+function Field({ id, value, label, onSave, onCommand, onRelease, inputMode, wraps, ...rest }: FieldProps): React.JSX.Element {
+  const field = useLeaveField(id, value, onSave, { normalize: (typed) => (inputMode === 'numeric' && !/^\s*\d{0,5}\s*$/.test(typed) ? undefined : typed) })
+  const { text, commit: save } = field
   /** After Escape the next Tab moves the focus as usual, so the outline is not a trap for the keyboard. */
   const released = useRef(false)
-  useEffect(() => {
-    setText(value)
-    sent.current = value
-  }, [value])
-
-  function save(): void {
-    if (text === sent.current) return
-    if (inputMode === 'numeric' && !/^\s*\d{0,5}\s*$/.test(text)) return setText(sent.current)
-    sent.current = text
-    onSave(text)
-  }
 
   const Box = wraps ? 'textarea' : 'input'
   const box = (
@@ -437,7 +435,7 @@ function Field({ value, label, onSave, onCommand, onRelease, inputMode, wraps, .
       value={text}
       onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         released.current = false
-        setText(e.target.value.replace(/[\r\n]+/g, ' '))
+        field.set(e.target.value.replace(/[\r\n]+/g, ' '))
       }}
       onBlur={() => {
         released.current = false
@@ -449,7 +447,7 @@ function Field({ value, label, onSave, onCommand, onRelease, inputMode, wraps, .
         if (wraps && e.key === 'Enter') e.preventDefault()
         if (e.key === 'Escape') {
           e.preventDefault()
-          setText(sent.current)
+          field.revert()
           released.current = true
           onRelease?.()
           return
@@ -467,5 +465,6 @@ function Field({ value, label, onSave, onCommand, onRelease, inputMode, wraps, .
     />
   )
   // The hidden copy of the text behind the box gives it its height (plan.css).
-  return wraps ? <span className="outline__name" data-text={text || rest.placeholder}>{box}</span> : box
+  const shown = wraps ? <span className="outline__name" data-text={text || rest.placeholder}>{box}</span> : box
+  return field.stale ? <>{shown}<StaleDraft saved={value} focused typed={text} onKeepMine={field.keepMine} onUseSaved={field.revert} /></> : shown
 }

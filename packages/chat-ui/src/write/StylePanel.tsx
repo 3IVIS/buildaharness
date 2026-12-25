@@ -8,7 +8,7 @@ interface Props {
   /** What the automatic reading of the text is doing: working, failed (with the reason), or not running. */
   reading?: { state: 'reading' | 'failed' | 'idle'; error?: string }
   busy: boolean
-  onBrief(brief: Brief): void
+  onBrief(brief: Brief): unknown
   /** Reads the style from the text again, filling only what is empty. */
   onDerive(): void
 }
@@ -44,7 +44,7 @@ export function StylePanel({ meta, hasText, reading = { state: 'idle' }, busy, o
           <li key={f.key}>
             <div className="write__rowmain">
               <div className="write__reason">{f.label}</div>
-              <EditableText label={f.label} value={brief[f.key] ?? ''} placeholder={f.hint} multiline allowEmpty onSave={(v) => onBrief({ ...brief, [f.key]: v })} />
+              <EditableText draftKey={`write:${meta.id}:brief:${f.key}`} label={f.label} value={brief[f.key] ?? ''} placeholder={f.hint} multiline allowEmpty onSave={(v) => onBrief({ ...brief, [f.key]: v })} />
             </div>
           </li>
         ))}

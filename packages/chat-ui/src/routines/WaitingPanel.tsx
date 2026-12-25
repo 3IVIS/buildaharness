@@ -5,13 +5,10 @@ import { mailStepPreview } from '@buildaharness/runtime/mail'
 import { plainReason } from './reasons'
 import type { RoutinesServices } from './routines-services'
 import { MAYBE_SENT, runWhen } from './RunsPanel'
-import { beginSending, endSending, useSending } from './sending'
+import { beginSending, endSending, useSending, type WaitingNote } from './sending'
+import { useDraft } from '../shared-ui/drafts'
 
-/** Why the last Approve, Edit or Discard of a run did not do what was asked. */
-export interface WaitingNote {
-  name: string
-  text: string
-}
+export type { WaitingNote } from './sending'
 
 interface Props {
   services: RoutinesServices
@@ -20,12 +17,8 @@ interface Props {
   notes: Record<string, WaitingNote>
   onNote: (runId: string, note: WaitingNote | undefined) => void
   /** Runs a change and reloads the screen. */
-  act: (task: () => Promise<void>) => Promise<void>
+  act: (task: () => Promise<void>) => Promise<unknown>
 }
-
-// Unsaved rewrites, by run, kept while the panel or the screen is away: without them the card came back with the old text and Approve
-// sent that. Gone on Save, Cancel or a reload of the page.
-const unsaved = new Map<string, { subject: string; body: string }>()
 
 // the runner's words when another press, tick or process holds the routine
 const BUSY = 'it is running just now'
@@ -69,6 +62,13 @@ const draftFields = (content: Record<string, unknown>): { subject: string; body:
   return { subject: typeof draft.subject === 'string' ? draft.subject : '', body: typeof draft.body === 'string' ? draft.body : '' }
 }
 
+/** A rewrite being typed, and the email it was started from. */
+interface Rewrite {
+  subject: string
+  body: string
+  from: { subject: string; body: string }
+}
+
 interface ItemProps extends Pick<Props, 'services' | 'onNote' | 'act'> {
   run: RoutineRun
   routine: Routine
@@ -84,12 +84,13 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
   const inFlight = useSending().get(run.id)
   const sending = !!inFlight
   const shown = inFlight ?? loaded
-  const [draft, setDraftShown] = useState(() => unsaved.get(run.id))
-  const setDraft = (next: { subject: string; body: string } | undefined): void => {
-    if (next) unsaved.set(run.id, next)
-    else unsaved.delete(run.id)
-    setDraftShown(next)
-  }
+  // An unsaved rewrite is kept: without it the card came back with the old text and Approve sent that. Gone on Save or Cancel.
+  const stored = shown ? draftFields(shown.content) : undefined
+  const rewrite = useDraft<Rewrite | null>(`routines:waiting:${run.id}`, null)
+  const draft = rewrite.value ?? undefined
+  const setDraft = (next: Rewrite | undefined): void => (next ? rewrite.set(next) : rewrite.clear())
+  // the email changed under the rewrite (another tab, a run again): it is not put over the newer one unasked
+  const changed = draft && stored && (draft.from.subject !== stored.subject || draft.from.body !== stored.body) ? stored : undefined
   // leaving the editor gives the keyboard back to the button that opened it
   const editButton = useRef<HTMLButtonElement>(null)
   const left = useRef(false)
@@ -103,7 +104,7 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
   useEffect(() => { if (!sending) load().catch(() => setShown(undefined)) }, [load, sending])
 
   /** A refusal or failure is said here, on the item, not behind this panel. */
-  const attempt = (prefix: string, task: () => Promise<void>): Promise<void> => act(async () => {
+  const attempt = (prefix: string, task: () => Promise<void>): Promise<unknown> => act(async () => {
     onNote(run.id, undefined)
     try {
       await task()
@@ -125,8 +126,8 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
       else throw new Error(why)
     }).finally(() => endSending(run.id)).then(onDone)
   }
-  const save = (w: WaitingStep, next: { subject: string; body: string }): void => void attempt('Not saved', async () => {
-    const answer = await services.runner().editDraft(run.id, { stepId: w.stepId, fingerprint: w.fingerprint }, next)
+  const save = (w: WaitingStep, next: Rewrite): void => void attempt('Not saved', async () => {
+    const answer = await services.runner().editDraft(run.id, { stepId: w.stepId, fingerprint: w.fingerprint }, { subject: next.subject, body: next.body })
     if (!answer.ok) throw new Error(answer.reason)
     await load()
     leave()
@@ -144,6 +145,7 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
         <form className="write__form" onSubmit={(e) => { e.preventDefault(); save(shown, draft) }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); leave() } }}>
           <label>Subject<input autoFocus value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></label>
           <label>Message<textarea rows={8} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /></label>
+          {changed && <p className="write__muted" role="status">This email changed after you started editing. Saved now: “{changed.subject}: {changed.body}”. Saving puts yours in its place.</p>}
           <button type="submit" className="plan-primary">Save changes</button>
           <button type="button" className="write__link" onClick={leave}>Cancel</button>
         </form>
@@ -152,7 +154,7 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
           <pre className="routine-text">{mailStepPreview(shown) ?? JSON.stringify(shown.content, null, 2)}</pre>
           {!services.canSend && <p className="write__muted">Email cannot be sent from here, so it stays waiting.</p>}
           <button type="button" className="plan-primary" disabled={!services.canSend || sending} onClick={(e) => { e.currentTarget.closest('li')?.focus(); approve(shown) }}>Approve</button>{' '}
-          <button ref={editButton} type="button" className="write__link" disabled={sending} onClick={() => setDraft(draftFields(shown.content))}>Edit</button>{' '}
+          <button ref={editButton} type="button" className="write__link" disabled={sending} onClick={() => setDraft({ ...draftFields(shown.content), from: draftFields(shown.content) })}>Edit</button>{' '}
         </>
       )}
       {!draft && <button type="button" className="write__link" disabled={sending} onClick={discard}>Discard</button>}

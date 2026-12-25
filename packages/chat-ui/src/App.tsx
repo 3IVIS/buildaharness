@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
+import { dropDraft, dropDrafts, readDraft, useDraft, writeDraft } from './shared-ui/drafts'
 import { downloadBlob } from './download-blob'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
@@ -440,6 +441,8 @@ function keepChatMode(mode: 'auto' | 'answer'): void {
   try { localStorage.setItem(CHAT_MODE_KEY, mode) } catch { /* private window: the choice lasts until the page closes */ }
 }
 
+const COMPOSER_KEY = 'composer:chat'
+
 export function App(): React.JSX.Element {
   // The in-page questions (the desktop webview's window.confirm cannot be relied on), styled as on the other screens.
   return <DialogProvider><ChatApp /></DialogProvider>
@@ -453,7 +456,11 @@ function ChatApp(): React.JSX.Element {
   // message or starts a new chat. Kept separate from `entries` so Export/Undo stay disabled
   // and its card never collides with a real approval card. See demo-seed.ts.
   const [showDemo, setShowDemo] = useState<boolean>(() => !isTauri())
-  const [input, setInput] = useState('')
+  // The message being typed: kept outside the screen, so leaving it, a reload or a close does not lose it.
+  const { value: input } = useDraft(COMPOSER_KEY, '')
+  const setInput = useCallback((next: string | ((current: string) => string)): void => {
+    writeDraft(COMPOSER_KEY, typeof next === 'function' ? next(readDraft<string>(COMPOSER_KEY)?.value ?? '') : next, '')
+  }, [])
   // Files waiting to be sent with the next message, and what could not be taken.
   const [files, setFiles] = useState<AttachedFile[]>([])
   // The same box as in Write and Plan: whether a message may change something (a reminder, a file) or is only answered.
@@ -758,6 +765,8 @@ function ChatApp(): React.JSX.Element {
       deleteData: async () => {
         const assistant = assistantRef.current
         for (const id of new Set([...((await assistant?.listConversations?.()) ?? []).map((c) => c.id), sessionIdRef.current])) await assistant?.endWaitingRequests?.(id).catch(() => undefined)
+        dropDrafts('chat:')
+        dropDraft(COMPOSER_KEY)
         await deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY, TOOL_SERVERS_KEY] })
       },
       reload: () => window.location.reload(),
@@ -1491,7 +1500,7 @@ function ChatApp(): React.JSX.Element {
       {keyMissing && <KeyNotice onAddKey={() => setNeedsSetup(true)} />}
       {reminderBar.bar}
       {title !== undefined && entries.length > 0 && (
-        <h2 className="app__chat-title"><EditableText label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
+        <h2 className="app__chat-title"><EditableText draftKey={`chat:name:${currentId}`} label="Chat name" value={title} onSave={(next) => void handleRename(next)} /></h2>
       )}
       {projects.items.length > 0 && (
         <select className="app__chat-project" aria-label="Project of this chat" title="Project of this chat" value={projects.of[currentId] ?? ''} disabled={busy} onChange={(e) => void keepProjects(fileChat(projects, currentId, e.target.value || undefined))}>
@@ -1579,6 +1588,7 @@ function ChatApp(): React.JSX.Element {
               return (
                 <AskQuestionCard
                   key={entry.id}
+                  draftKey={`chat:ask:${entry.pendingClarificationId}`}
                   questions={entry.questions}
                   resolution={entry.resolution}
                   answer={entry.answer}
@@ -1597,6 +1607,7 @@ function ChatApp(): React.JSX.Element {
               return (
                 <PlanApprovalCard
                   key={entry.id}
+                  draftKey={`chat:plan-approval:${entry.planApprovalId}`}
                   planApproval={entry.planApproval}
                   resolution={entry.resolution}
                   onApprove={() => handlePlanApprove(entry.id, entry.pendingMessage, entry.planApprovalId)}

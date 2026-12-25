@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useDraft } from '../shared-ui/drafts'
 import type { AttachedFile } from '@buildaharness/aielia'
 import { AttachmentChips } from './Attachments'
 import { attachFiles } from '../attach-files'
@@ -21,9 +22,12 @@ export function ProjectPicker({ projects, value, onPick, onNew, onEdit }: { proj
 
 /** A project's name, instructions and files. */
 export function ProjectEditor({ project, onSave, onDelete, onCancel }: { project: Project; onSave: (project: Project) => void; onDelete?: () => void; onCancel: () => void }): React.JSX.Element {
-  const [name, setName] = useState(project.name)
-  const [instructions, setInstructions] = useState(project.instructions)
-  const [files, setFiles] = useState<AttachedFile[]>(project.files)
+  // What is typed survives the panel or screen being left, until Save, Cancel or Delete. A new project has no id of its own yet.
+  const key = `chat:project:${onDelete ? project.id : 'new'}`
+  const { value: name, set: setName, clear: clearName, stale: nameChanged } = useDraft(`${key}:name`, project.name)
+  const { value: instructions, set: setInstructions, clear: clearInstructions, stale: instructionsChanged } = useDraft(`${key}:instructions`, project.instructions)
+  const { value: files, set: setFiles, clear: clearFiles } = useDraft<AttachedFile[]>(`${key}:files`, project.files, { memoryOnly: true })
+  const done = (): void => { clearName(); clearInstructions(); clearFiles() }
   const [notes, setNotes] = useState<string[]>([])
   const picker = useRef<HTMLInputElement>(null)
 
@@ -41,17 +45,18 @@ export function ProjectEditor({ project, onSave, onDelete, onCancel }: { project
   }
 
   return (
-    <form className="project-editor" aria-label="Project" onSubmit={(e) => { e.preventDefault(); onSave({ ...project, name, instructions, files }) }}>
+    <form className="project-editor" aria-label="Project" onSubmit={(e) => { e.preventDefault(); done(); onSave({ ...project, name, instructions, files }) }}>
       <h2 className="write__panehead">{onDelete ? 'Project' : 'New project'}</h2>
       <label>Name<input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
       <label>Instructions for its chats<textarea rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} /></label>
-      <AttachmentChips files={files} onRemove={(i) => setFiles((prev) => prev.filter((_, at) => at !== i))} />
+      {(nameChanged || instructionsChanged) && <p className="write__muted" role="status">This project changed after you started editing. Saving puts yours over it; Cancel shows the saved one.</p>}
+      <AttachmentChips files={files} onRemove={(i) => setFiles(files.filter((_, at) => at !== i))} />
       {notes.length > 0 && <p className="write__muted" role="status">{notes.join(' ')}</p>}
       <input ref={picker} type="file" multiple hidden aria-label="Files of the project" onChange={(e) => { void add(Array.from(e.target.files ?? [])); e.target.value = '' }} />
       <button type="button" onClick={() => picker.current?.click()}>Add files</button>
       <div className="project-editor__actions">
         <button type="submit">Save</button>
-        <button type="button" className="write__link" onClick={onCancel}>Cancel</button>
+        <button type="button" className="write__link" onClick={() => { done(); onCancel() }}>Cancel</button>
         {onDelete && <IconButton label="Delete this project" icon="close" onClick={onDelete} />}
       </div>
     </form>

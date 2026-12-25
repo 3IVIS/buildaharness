@@ -19,6 +19,8 @@ interface Props {
   onDoubleClick(at: number): void
   /** A passage a job has just written, lit for a moment so the eye finds it. */
   flash?: { start: number; end: number } | null
+  /** The text is being written into the box by a job. */
+  readOnly?: boolean
 }
 
 const TINT_KEY = 'aielia-write.tint'
@@ -37,7 +39,7 @@ function loadTint(): boolean {
  * text area, laid out the same way and scrolled with it, so the writer types in a plain text area and the marks follow the words. Nothing changes
  * the layout of the text. The copy is hidden from screen readers; the line under the text and the box under that say the same in words.
  */
-export function MarkedText({ textRef, value, pieces, onChange, onSelection, onGrow, onShrink, onPress, onDoubleClick, selection, flash }: Props): React.JSX.Element {
+export function MarkedText({ textRef, value, pieces, onChange, onSelection, onGrow, onShrink, onPress, onDoubleClick, selection, flash, readOnly }: Props): React.JSX.Element {
   const back = useRef<HTMLDivElement | null>(null)
   const [tint, setTint] = useState(loadTint)
   const shown = tint ? pieces : []
@@ -71,6 +73,7 @@ export function MarkedText({ textRef, value, pieces, onChange, onSelection, onGr
         ref={textRef}
         aria-label="Article text"
         value={value}
+        readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => { if (e.altKey && e.shiftKey && e.key === 'ArrowUp') { e.preventDefault(); onGrow() } else if (e.altKey && e.shiftKey && e.key === 'ArrowDown') { e.preventDefault(); onShrink() } }}
         onMouseDown={(e) => { if (e.detail <= 1) onPress(); else e.preventDefault() /* the browser would select a word; the double-click selects a sentence */ }}

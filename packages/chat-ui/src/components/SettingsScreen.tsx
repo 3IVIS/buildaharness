@@ -2,7 +2,8 @@ import { Hint } from './Hint'
 import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
 import { keyLock } from '../shared-ui/key-lock'
 import { editedSecret, selectStored } from '../stored-secret'
-import { useReducer, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { useDraft } from '../shared-ui/drafts'
 import { createWebTools } from '../web-context'
 import {
   validateConfig,
@@ -33,6 +34,10 @@ const LAYER_GROUPS: readonly [LayerGroup, string][] = [
   ['opt_in', 'Off by default'],
   ['floor', 'Safety floor'],
 ]
+
+type Unsaved = Record<string, { from: unknown; to: unknown }>
+const NONE_UNSAVED: Unsaved = {}
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 const BACKEND_LABEL = LLM_BACKEND_LABEL
 const MODEL_PLACEHOLDER = LLM_MODEL_PLACEHOLDER
@@ -165,7 +170,17 @@ export function SettingsScreen({
   onExport,
   canExport,
 }: Props): React.JSX.Element {
-  const [{ form, error, saving, pickedWorkspace }, dispatch] = useReducer(settingsFormReducer<AssistantConfig>, config, initialSettingsForm<AssistantConfig>)
+  // Changes not saved yet survive the panel or screen being left. In memory only (some are keys). A setting changed elsewhere since wins.
+  const unsaved = useDraft<Unsaved>('chat:settings', NONE_UNSAVED, { memoryOnly: true })
+  const [{ form, error, saving, pickedWorkspace }, dispatch] = useReducer(settingsFormReducer<AssistantConfig>, config, (c) => initialSettingsForm<AssistantConfig>({
+    ...c,
+    ...Object.fromEntries(Object.entries(unsaved.value).filter(([k, e]) => same(c[k as keyof AssistantConfig], e.from)).map(([k, e]) => [k, e.to])),
+  }))
+  useEffect(() => {
+    const changed = Object.entries(form).filter(([k, v]) => !same(config[k as keyof AssistantConfig], v))
+    unsaved.set(changed.length === 0 ? NONE_UNSAVED : Object.fromEntries(changed.map(([k, v]) => [k, { from: config[k as keyof AssistantConfig], to: v }])))
+  }, [form, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cancel = (): void => { unsaved.clear(); onCancel() }
   const errorRef = useRef<HTMLDivElement>(null)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const keyState = keyLock.state()
@@ -245,7 +260,7 @@ export function SettingsScreen({
   return (
     <div className="settings">
       <div className="settings__header">
-        <button type="button" className="settings__back" onClick={onCancel}>← Back</button>
+        <button type="button" className="settings__back" onClick={cancel}>← Back</button>
         <div className="settings__title">Settings</div>
       </div>
 
@@ -640,7 +655,7 @@ export function SettingsScreen({
         <button type="button" className="settings__save" onClick={() => void handleSave()} disabled={disabled}>
           {saveButtonLabel({ saving, busy })}
         </button>
-        <button type="button" className="settings__cancel" onClick={onCancel}>Cancel</button>
+        <button type="button" className="settings__cancel" onClick={cancel}>Cancel</button>
       </div>
     </div>
   )

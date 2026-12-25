@@ -23,13 +23,13 @@ interface Props {
   onClearNotes(): void
   onAccept(id: string): void
   onReject(id: string): void
-  onEditSuggestion(id: string, text: string): void
+  onEditSuggestion(id: string, text: string): unknown
   onCommentState(id: string, state: 'addressed' | 'dismissed'): void
-  onEditComment(id: string, text: string): void
+  onEditComment(id: string, text: string): unknown
   onClearSection(id: string): void
   onConfirmLink(id: string): void
   onRemoveLink(id: string): void
-  onEditCorrection(id: string, text: string): void
+  onEditCorrection(id: string, text: string): unknown
   onJump(start: number): void
   /** The text the box under the text is about, when the issues are for that text alone: its title already says it, so rows do not repeat it. */
   scope?: string
@@ -127,7 +127,7 @@ export function IssuesPanel(p: Props): React.JSX.Element {
                   {b.category === 'suggestions' && meta.suggestions.filter((s) => s.state === 'pending').map((s) => (
                     <li key={s.id}>
                       <div className="write__rowmain">
-                        <del>{s.span.quote}</del> → <ins><EditableText label={`Replacement text for ${s.span.quote}`} value={s.replacement} multiline allowEmpty onSave={(v) => p.onEditSuggestion(s.id, v)} /></ins>
+                        <del>{s.span.quote}</del> → <ins><EditableText draftKey={`write:${p.meta.id}:${p.scope ?? 'all'}:suggestion:${s.id}`} label={`Replacement text for ${s.span.quote}`} value={s.replacement} multiline allowEmpty onSave={(v) => p.onEditSuggestion(s.id, v)} /></ins>
                         <div className="write__reason">{s.reason}{s.model ? ` · ${s.model}` : ''}</div>
                       </div>
                       <span className="write__rowacts"><IconButton label="Accept" icon="check" onClick={() => p.onAccept(s.id)} /><IconButton label="Reject" icon="close" onClick={() => p.onReject(s.id)} /></span>
@@ -140,7 +140,7 @@ export function IssuesPanel(p: Props): React.JSX.Element {
                       <li key={c.id}>
                         <div className="write__rowmain">
                           {c.label ? <strong>{c.label}{c.reviewer ? ` (${c.reviewer})` : ''}: </strong> : null}
-                          <EditableText label={`Comment ${c.label ?? c.id}`} value={c.text} multiline onSave={(v) => p.onEditComment(c.id, v)} />
+                          <EditableText draftKey={`write:${p.meta.id}:${p.scope ?? 'all'}:comment:${c.id}`} label={`Comment ${c.label ?? c.id}`} value={c.text} multiline onSave={(v) => p.onEditComment(c.id, v)} />
                           {c.span && !isScope(c.span.quote) && <div className="write__reason">on “{c.span.quote.length > 80 ? `${c.span.quote.slice(0, 80)}…` : c.span.quote}”</div>}
                           {c.decision && <div className="write__reason">You decided: {c.decision}</div>}
                         </div>
@@ -199,7 +199,7 @@ export function IssuesPanel(p: Props): React.JSX.Element {
               <ul className="write__rows">
                 {meta.corrections.map((c) => (
                   <li key={c.id}>
-                    <div className="write__rowmain"><EditableText label="Correction" value={c.note} multiline onSave={(v) => p.onEditCorrection(c.id, v)} />{c.supersedes && <div className="write__reason">replaces: {c.supersedes}</div>}</div>
+                    <div className="write__rowmain"><EditableText draftKey={`write:${p.meta.id}:${p.scope ?? 'all'}:correction:${c.id}`} label="Correction" value={c.note} multiline onSave={(v) => p.onEditCorrection(c.id, v)} />{c.supersedes && <div className="write__reason">replaces: {c.supersedes}</div>}</div>
                   </li>
                 ))}
               </ul>

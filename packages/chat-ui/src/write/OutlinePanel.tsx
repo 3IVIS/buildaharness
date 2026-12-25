@@ -1,3 +1,4 @@
+import { mergeText } from '@buildaharness/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { applyOutlineText, expandOutlineSelection, outlineOf, outlineToText } from '@buildaharness/aielia'
 
@@ -29,8 +30,19 @@ export function OutlinePanel({ markdown, onChange, onOpen, onSelect }: Props): R
   // What this panel last produced: a change of the article that is not that comes from elsewhere (the text, the chat), and replaces what is shown.
   const produced = useRef<string | null>(null)
 
+  const before = useRef(markdown)
   useEffect(() => {
+    const was = before.current
+    before.current = markdown
     if (markdown === produced.current) return
+    // Typed and not yet in the article: put together with the change from elsewhere, not replaced by it.
+    if (timer.current) {
+      const both = mergeText(outlineToText(was), latest.current.text, outlineToText(markdown)).text
+      setText(both)
+      latest.current.text = both
+      apply(both)
+      return
+    }
     setText(outlineToText(markdown))
   }, [markdown])
 
@@ -41,6 +53,13 @@ export function OutlinePanel({ markdown, onChange, onOpen, onSelect }: Props): R
     return next
   }
   useEffect(() => () => { if (timer.current) { clearTimeout(timer.current); apply(latest.current.text) } }, [])
+  // A reload or close within the pause: the typed outline goes into the article, which notes it at once.
+  useEffect(() => {
+    const leaving = (): void => { if (timer.current) apply(latest.current.text) }
+    window.addEventListener('beforeunload', leaving)
+    window.addEventListener('pagehide', leaving)
+    return () => { window.removeEventListener('beforeunload', leaving); window.removeEventListener('pagehide', leaving) }
+  }, [])
 
   /** The heading at the nth heading line, once what was typed has reached the article. */
   function headingAt(index: number): number | undefined {

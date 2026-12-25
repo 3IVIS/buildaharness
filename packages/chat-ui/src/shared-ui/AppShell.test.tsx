@@ -65,7 +65,7 @@ describe('BatchPreview', () => {
 describe('ConnectionSpendSettings', () => {
   it('saves a cap, and keeps the old one when the amount is mistyped', () => {
     const onCap = vi.fn()
-    render(<DialogProvider><ConnectionSpendSettings connection={{ provider: 'openrouter', apiKey: '' }} onSaveConnection={() => undefined} capUsd={5} onCap={onCap} /></DialogProvider>)
+    render(<DialogProvider><ConnectionSpendSettings connection={{ provider: 'openrouter', apiKey: '' }} onSaveConnection={() => undefined} app="test" capUsd={5} onCap={onCap} /></DialogProvider>)
     const cap = screen.getByRole('textbox', { name: 'Spending cap' }) as HTMLInputElement
     fireEvent.change(cap, { target: { value: 'ten' } })
     fireEvent.blur(cap)

@@ -1,10 +1,18 @@
 import { useCallback, useRef, useState } from 'react'
 import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
 import { IconButton } from '../shared-ui/icons'
+import { useDraft } from '../shared-ui/drafts'
 import { StepEditor } from './StepEditor'
 
+const stepDraftKey = (routineId: string, stepId: string): string => `routines:${routineId}:step:${stepId}`
+
+/** A step with typed changes that were neither saved nor cancelled says so. */
+function Unsaved({ draftKey }: { draftKey: string }): React.JSX.Element | null {
+  return useDraft<unknown>(draftKey, null).held ? <span>Unsaved changes</span> : null
+}
+
 /** The routine's steps as a flow. Click a step to edit it; drag it, or press Alt with an arrow key on it, to move it. Without `onChange` it is only read. */
-export function StepList({ routine, onChange }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => void }): React.JSX.Element {
+export function StepList({ routine, onChange }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => unknown }): React.JSX.Element {
   const [removed, setRemoved] = useState<{ id: string; title: string; users: string[] } | undefined>()
   const [editing, setEditing] = useState<string | undefined>()
   const [adding, setAdding] = useState(false)
@@ -91,6 +99,7 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange?: (
                 {card.condition && <span>{card.condition}</span>}
                 {card.asksFirst && <span>Asks first</span>}
                 {card.leaves && <span>{card.leaves}</span>}
+                {onChange && editing !== card.id && <Unsaved draftKey={stepDraftKey(routine.id, card.id)} />}
               </div>
               {onChange && editing === card.id && (
                 <StepEditor
@@ -98,7 +107,8 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange?: (
                   card={card}
                   last={cards.length}
                   takeFocus={added === card.id}
-                  onSave={(set) => { closeStep(card.id); if (Object.keys(set).length) onChange([{ op: 'update_step', id: card.id, set }]) }}
+                  draftKey={stepDraftKey(routine.id, card.id)}
+                  onSave={(set) => { closeStep(card.id); return Object.keys(set).length ? onChange([{ op: 'update_step', id: card.id, set }]) : undefined }}
                   onMove={(to) => move(card.id, to)}
                   onClose={() => closeStep(card.id)}
                 />

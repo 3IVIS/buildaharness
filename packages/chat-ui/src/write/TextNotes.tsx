@@ -1,3 +1,6 @@
+import { mergeText } from '@buildaharness/runtime'
+import { useDraft, useLeaveField } from '../shared-ui/drafts'
+import { StaleDraft } from '../shared-ui/StaleDraft'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { lookupNote, claimsInRange, commentsInRange, effectiveSourceStatus, matchFolderFiles, sourcesForClaim, textUnitAt, type ArticleMeta } from '@buildaharness/aielia'
 import { ICON_PATHS, Icon, IconButton } from './icons'
@@ -35,7 +38,8 @@ interface Props {
   onAdd(kind: NoteKind, text: string): void
   onFiles(files: File[]): void
   /** The comments on the selected text after the writer edited them as free text: the ones reworded, the new ones, the ones taken out. */
-  onSaveComments(changes: CommentChanges): void
+  /** Returns the save's promise: what was typed is kept until it is stored. */
+  onSaveComments(changes: CommentChanges): unknown
   onDetach(claimId: string, sourceId: string): void
   onConfirm(claimId: string, sourceId: string): void
   onRead(sourceId: string): void
@@ -75,6 +79,24 @@ const PANES: { id: DockPane; label: string }[] = [
   { id: 'history', label: 'History' },
 ]
 
+/** The open comments on one piece of text, as free text. What is typed is kept until stored; a comment added meanwhile is put together with it. */
+function CommentBox({ id, saved, onSave }: { id: string; saved: string; onSave: (text: string) => unknown }): React.JSX.Element {
+  const field = useLeaveField(id, saved, onSave, { merge: mergeText })
+  return (
+    <>
+      <textarea
+        aria-label="Comments on this text"
+        className="write__commenttext"
+        value={field.text}
+        placeholder="Write comments on this text. Leave a blank line between one comment and the next."
+        onChange={(e) => field.set(e.target.value)}
+        onBlur={field.commit}
+      />
+      {field.stale && <StaleDraft saved={saved} focused typed={field.text} onKeepMine={field.keepMine} onUseSaved={field.revert} />}
+    </>
+  )
+}
+
 /**
  * Comments and sources for the text under the cursor, at the bottom of the page. Click in the text or highlight a phrase, a sentence, a
  * paragraph or a section: its comments and sources show here. One line adds to it: type a comment, paste a link or passage, or state your own
@@ -83,7 +105,7 @@ const PANES: { id: DockPane; label: string }[] = [
 export function TextNotes({ issues, issuesCount, links, history, meta, markdown, selection, grownUnit, busy, model, height, onHide, onHeight, onAdd, onFiles, onSaveComments, onDetach, onConfirm, onRead, onAcceptNew, onLines, onVerify, folder, onPickFolder, onUseFolderFile, onCloseFolder, onCheck, canSearch, candidates, onFindSources, onUseCandidate, onDismissCandidates }: Props): React.JSX.Element {
   const [collapsed, setCollapsed] = useState(false)
   const [pane, setPane] = useState<DockPane>('comments')
-  const [text, setText] = useState('')
+  const { value: text, set: setText } = useDraft(`write:${meta.id}:add`, '')
   const [over, setOver] = useState(false)
   const picker = useRef<HTMLInputElement | null>(null)
   const [fileQuery, setFileQuery] = useState('')
@@ -94,12 +116,9 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
   const unitLabel = grownUnit ? grownUnit[0].toUpperCase() + grownUnit.slice(1) : selection && selection.start === selection.end ? 'Sentence' : 'Selected text'
   const comments = unit ? commentsInRange(meta, unit) : []
   const open = comments.filter((c) => c.state === 'open')
-  const [commentText, setCommentText] = useState('')
-  const shownKey = `${unit?.start ?? -1}:${open.map((c) => `${c.id}=${c.text}`).join('|')}`
-  useEffect(() => { setCommentText(commentsToText(open.map((c) => c.text))) }, [shownKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  function saveComments(): void {
-    const changes = commentChanges(open, commentText)
-    if (changes.edit.length > 0 || changes.add.length > 0 || changes.remove.length > 0) onSaveComments(changes)
+  const saveComments = (typed: string): unknown => {
+    const changes = commentChanges(open, typed)
+    return changes.edit.length > 0 || changes.add.length > 0 || changes.remove.length > 0 ? onSaveComments(changes) : undefined
   }
 
   function submit(): void {
@@ -174,15 +193,7 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
             <div className="write__dockscroll">
               {pane === 'comments' && (
                 <>
-                  <textarea
-                    aria-label="Comments on this text"
-                    className="write__commenttext"
-                    value={commentText}
-                    disabled={!unit}
-                    placeholder={unit ? 'Write comments on this text. Leave a blank line between one comment and the next.' : 'Click in the text first'}
-                    onChange={(e) => setCommentText(e.target.value)}
-                    onBlur={saveComments}
-                  />
+                  <CommentBox key={`${meta.id}:${unit.quote}`} id={`write:${meta.id}:comments:${unit.quote}`} saved={commentsToText(open.map((c) => c.text))} onSave={saveComments} />
                   {comments.filter((c) => c.state !== 'open').length > 0 && (
                     <ul className="write__rows" aria-label="Comments dealt with">
                       {comments.filter((c) => c.state !== 'open').map((c) => (

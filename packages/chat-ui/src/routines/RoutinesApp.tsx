@@ -16,8 +16,10 @@ import { ScheduleEditor } from './ScheduleEditor'
 import { StepList } from './StepList'
 import { watchRoutineChanges } from './changes'
 import { RunsPanel } from './RunsPanel'
-import { WaitingPanel, type WaitingNote } from './WaitingPanel'
-import { useSending } from './sending'
+import { WaitingPanel } from './WaitingPanel'
+import { useSending, useWaitingNotes, noteWaiting } from './sending'
+import { dropDraft, dropDrafts, KEEP_DRAFT } from '../shared-ui/drafts'
+import { resetChatSessions } from '../shared-ui/useChatColumn'
 import { readableRun } from './reasons'
 import { TryOut } from './TryOut'
 import { EmptyState, Starters } from './EmptyState'
@@ -93,12 +95,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const [running, setRunning] = useState(false)
   // a test goes on as if the watched page had changed, so that the steps after the question are seen
   const [pretendChanged, setPretendChanged] = useState(true)
-  // why an Approve, Edit or Discard failed, by run; kept while the Waiting panel is closed
-  const [waitingNotes, setWaitingNotes] = useState<Record<string, WaitingNote>>({})
-  const noteWaiting = useCallback((runId: string, note: WaitingNote | undefined): void => setWaitingNotes((all) => {
-    const { [runId]: _old, ...rest } = all
-    return note ? { ...rest, [runId]: note } : rest
-  }), [])
+  // why an Approve, Edit or Discard of a run did not do what was asked: kept outside the screen, which may be gone when it is known
+  const waitingNotes = useWaitingNotes()
   // the run a button just made is shown opened, so a test's email is in front of the person
   const [justRan, setJustRan] = useState<string | undefined>()
 
@@ -122,10 +120,10 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     if (read === reads.current) setLoaded(state)
   }, [store, services, desktop])
 
-  const settle = useCallback((task: () => Promise<void>): Promise<void> => {
+  const settle = useCallback((task: () => Promise<void>): Promise<string | undefined> => {
     setError(undefined)
     setNotice(undefined)
-    return task().catch((e) => setError(e instanceof Error ? e.message : String(e)))
+    return task().then(() => undefined, (e) => { setError(e instanceof Error ? e.message : String(e)); return KEEP_DRAFT })
   }, [])
   const run = useCallback((task: () => Promise<void>): void => void settle(task), [settle])
 
@@ -174,11 +172,12 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const undoButton = useRef<HTMLButtonElement>(null)
   const redoButton = useRef<HTMLButtonElement>(null)
   const stepsTab = useRef<HTMLButtonElement>(null)
-  const refocus = useRef<'undo' | 'redo'>(undefined)
+  // `before`: the list as it was at the press, so that an effect still pending from before the press does not take it
+  const refocus = useRef<{ which: 'undo' | 'redo'; before: unknown }>(undefined)
   const last = [...undoable].reverse().find((u) => u.routineId === routine?.id)
   const undo = (): void => {
     if (!last) return
-    refocus.current = 'undo'
+    refocus.current = { which: 'undo', before: redoable }
     setUndoable((all) => all.filter((u) => u !== last))
     setRedoable((all) => [...all, last])
     chat.undo(last.routineId, last.actionId)
@@ -186,15 +185,15 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const again = [...redoable].reverse().find((u) => u.routineId === routine?.id)
   const redo = (): void => {
     if (!again) return
-    refocus.current = 'redo'
+    refocus.current = { which: 'redo', before: redoable }
     setRedoable((all) => all.filter((u) => u !== again))
     chat.redo(again.routineId, again.actionId)
   }
   // the chat says what it did, so a chat reply also refreshes what was spent
   const replies = chat.column.busy
   useEffect(() => {
-    if (replies || !refocus.current) return
-    const [same, other] = refocus.current === 'undo' ? [undoButton, redoButton] : [redoButton, undoButton]
+    if (replies || !refocus.current || refocus.current.before === redoable) return
+    const [same, other] = refocus.current.which === 'undo' ? [undoButton, redoButton] : [redoButton, undoButton]
     // Undo leads to Redo and back: the one just pressed stays first only while there is more of it
     const to = same.current ?? other.current ?? stepsTab.current
     refocus.current = undefined
@@ -219,7 +218,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     await refresh()
   })
   /** Every edit is the same typed operations a chat change uses, logged so that it can be undone. */
-  const change = (id: string, ops: RoutineOperation[]): void => run(async () => {
+  const change = (id: string, ops: RoutineOperation[]): Promise<unknown> => settle(async () => {
     const before = await store.get(id)
     const batch = routineChangeBatch({ store, log: services.log }, id)
     const preview = await batch.preview(ops)
@@ -272,7 +271,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     title.current?.querySelector<HTMLElement>('[role="button"]')?.focus()
   }, [picked, routine])
   /** A change made on the Waiting panel; the screen is read again even when it was refused. */
-  const act = (task: () => Promise<void>): Promise<void> => settle(async () => {
+  const act = (task: () => Promise<void>): Promise<unknown> => settle(async () => {
     try {
       await task()
     } finally {
@@ -325,6 +324,9 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const exportAll = (): void => exportRoutines(undefined, 'aielia-routines.json')
   const deleteAll = (): void => run(async () => {
     await services.deleteAllData()
+    resetChatSessions('routines')
+    dropDrafts('routines:')
+    dropDraft('composer:routines')
     setOpenId(undefined)
     await refresh()
     onDeleted?.()
@@ -377,10 +379,10 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
           <>
             {phone ? <><h2 className="plan-title">{nameOf(open.name)}</h2><p>{routine.description}</p></> : <>
             <h2 ref={title} className="plan-title" onKeyDown={keepFocus}>
-              <EditableText label="Routine name" value={open.name} placeholder="Untitled routine" onSave={(name) => change(routine.id, [{ op: 'update_routine', name }])} />
+              <EditableText draftKey={`routines:${routine.id}:name`} label="Routine name" value={open.name} placeholder="Untitled routine" onSave={(name) => change(routine.id, [{ op: 'update_routine', name }])} />
             </h2>
             <p onKeyDown={keepFocus}>
-              <EditableText label="Description" value={routine.description} placeholder="Add a description" allowEmpty multiline onSave={(description) => change(routine.id, [{ op: 'update_routine', description }])} />
+              <EditableText draftKey={`routines:${routine.id}:description`} label="Description" value={routine.description} placeholder="Add a description" allowEmpty multiline onSave={(description) => change(routine.id, [{ op: 'update_routine', description }])} />
             </p>
             </>}
             <p className="routine-status">{statusOf(routine)}</p>
@@ -413,7 +415,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
             {blocked && (
               <p className="write__muted routine-note" role="note">{notHere.test.length > 0 ? `${notHere.test.join('; ').replace(/^./, (c) => c.toUpperCase())}.` : `It can be tested here, not run: ${notHere.run.join('; ')}.`}{!desktop && ' Aielia on your computer does more.'}</p>
             )}
-            {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} steps={readers} compared={new Set(routine.steps.flatMap((s) => (s.type === 'changed_since_last' ? [s.input] : [])))} busy={running} onRun={(given, lastTime) => start(routine.id, () => services.tryOut(routine.id, given, { pretendChanged, ...(lastTime && { lastTime }) }))} />}
+            {!phone && tryable && open.problems.length === 0 && <TryOut key={routine.id} draftKey={`routines:${routine.id}:try`} steps={readers} compared={new Set(routine.steps.flatMap((s) => (s.type === 'changed_since_last' ? [s.input] : [])))} busy={running} onRun={(given, lastTime) => start(routine.id, () => services.tryOut(routine.id, given, { pretendChanged, ...(lastTime && { lastTime }) }))} />}
             {loaded.offReasons[routine.id] && <p role="alert">This routine was {loaded.offReasons[routine.id]}. See Runs for why.</p>}
             {open.problems.length > 0 && (
               <>

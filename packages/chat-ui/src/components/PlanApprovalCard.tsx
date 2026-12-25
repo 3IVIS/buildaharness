@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useId } from 'react'
+import { useDraft } from '../shared-ui/drafts'
 import type { AssistantTurnResult, PlanApprovalEdits } from '@buildaharness/aielia'
 
 type PlanApprovalSnapshot = NonNullable<AssistantTurnResult['planApproval']>
 
 interface Props {
+  /** Where edits being typed are kept while the card is away. */
+  draftKey?: string
   planApproval: PlanApprovalSnapshot
   resolution?: 'approved' | 'approved_trusted' | 'approved_with_edits' | 'declined'
   onApprove: () => void
@@ -14,6 +17,9 @@ interface Props {
   onViewGraph?: () => void
 }
 
+interface Edits { editing: boolean; cancelled: string[]; edited: Record<string, string> }
+const NO_EDITS: Edits = { editing: false, cancelled: [], edited: {} }
+
 /**
  * P7 of the internal plan — the interactive counterpart to
  * `AssistantTurnResult.status === 'needs_plan_approval'` (P2's mandatory whole-plan approval
@@ -21,10 +27,12 @@ interface Props {
  * submit" pattern: `cancelled`/`edited` here is local UI state, collapsed into a
  * `PlanApprovalEdits` only when the user actually confirms edits, never sent implicitly.
  */
-export function PlanApprovalCard({ planApproval, resolution, onApprove, onApproveTrusted, onApproveWithEdits, onDecline, onViewGraph }: Props): React.JSX.Element {
-  const [editing, setEditing] = useState(false)
-  const [cancelled, setCancelled] = useState<Set<string>>(new Set())
-  const [edited, setEdited] = useState<Record<string, string>>({})
+export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove, onApproveTrusted, onApproveWithEdits, onDecline, onViewGraph }: Props): React.JSX.Element {
+  const own = useId()
+  const kept = useDraft<Edits>(draftKey ?? own, NO_EDITS, { memoryOnly: draftKey === undefined })
+  const { editing, edited } = kept.value
+  const cancelled = new Set(kept.value.cancelled)
+  const setEditing = (on: boolean): void => kept.set({ ...kept.value, editing: on })
 
   if (resolution) {
     const label =
@@ -44,12 +52,10 @@ export function PlanApprovalCard({ planApproval, resolution, onApprove, onApprov
   }
 
   function toggleCancel(taskId: string): void {
-    setCancelled((prev) => {
-      const next = new Set(prev)
-      if (next.has(taskId)) next.delete(taskId)
-      else next.add(taskId)
-      return next
-    })
+    const next = new Set(cancelled)
+    if (next.has(taskId)) next.delete(taskId)
+    else next.add(taskId)
+    kept.set({ ...kept.value, cancelled: [...next] })
   }
 
   function handleConfirmEdits(): void {
@@ -83,7 +89,7 @@ export function PlanApprovalCard({ planApproval, resolution, onApprove, onApprov
                 type="text"
                 className="plan-approval-card__task-edit"
                 value={edited[task.id] ?? task.description}
-                onChange={(e) => setEdited((prev) => ({ ...prev, [task.id]: e.target.value }))}
+                onChange={(e) => kept.set({ ...kept.value, edited: { ...edited, [task.id]: e.target.value } })}
               />
             ) : (
               <span className="plan-approval-card__task-description">{task.description}</span>
@@ -106,7 +112,7 @@ export function PlanApprovalCard({ planApproval, resolution, onApprove, onApprov
         {editing ? (
           <>
             <button type="button" onClick={handleConfirmEdits}>Confirm edits &amp; approve</button>
-            <button type="button" className="plan-approval-card__secondary" onClick={() => { setEditing(false); setCancelled(new Set()); setEdited({}) }}>
+            <button type="button" className="plan-approval-card__secondary" onClick={kept.clear}>
               Cancel edits
             </button>
           </>

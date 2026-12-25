@@ -70,7 +70,10 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     setProposalState(next)
     keepWaiting()
   }
+  // Read on opening, and again when a job ends that another visit of this screen started.
+  const [jobRunning, setJobRunning] = useState(false)
   useEffect(() => {
+    if (jobRunning) return
     void settings.getSetting(WAITING_KEY).then((kept) => {
       const waiting = (kept ?? {}) as Waiting
       // What this visit already produced is newer than what was kept.
@@ -81,7 +84,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
         setProposalState(waiting.proposal)
       }
     })
-  }, [settings])
+  }, [settings, jobRunning])
   const current = useRef<{ plan?: string; selected?: string }>({})
   current.current = { plan: plan?.id, selected }
 
@@ -140,6 +143,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
   }
 
   const chat = useChatColumn({
+    name: 'plan',
     send: (message, turn) => {
       const kind: PlanWorkKind = turn.mode === 'answer' ? 'answer' : 'change'
       return job(kind, turn, async (_id, port) => {
@@ -167,6 +171,8 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     emptyText: 'Describe your project and Aielia drafts a plan, or tell it what changed.',
     inputPlaceholder: 'Message Aielia',
   })
+
+  useEffect(() => setJobRunning(chat.busy), [chat.busy])
 
   return {
     chat,
