@@ -6,7 +6,7 @@ import type { ILLMClient } from '@buildaharness/runtime'
  * Rust). No file or shell tools, whatever the chat has switched on. The Tauri modules are imported when this runs, so a plain browser build
  * never loads them.
  */
-export async function desktopLlm(config: AssistantConfig): Promise<ILLMClient> {
-  const [{ TauriClaudeCliLLMClient }, { createTauriFetch }] = await Promise.all([import('./tauri-claude-cli-llm-client'), import('./tauri-http')])
+export async function desktopModel(config: AssistantConfig): Promise<ILLMClient> {
+  const [{ TauriClaudeCliLLMClient }, { createTauriFetch }] = await Promise.all([import('../tauri-claude-cli-llm-client'), import('../tauri-http')])
   return createLlmClient(config, { fetchImpl: createTauriFetch({ modelEndpoint: true }), claudeCli: () => new TauriClaudeCliLLMClient() })
 }

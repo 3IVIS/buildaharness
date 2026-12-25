@@ -32,7 +32,7 @@
 .write .routine-row .write__reason { font-size: var(--fs-xs); margin-top: var(--sp-1); }
 /* on the open row's tint the muted grey is too faint */
 .write .routine-row.is-open .write__reason { color: color-mix(in srgb, var(--muted), var(--text) 35%); }
-.write .routine-delete-all { width: auto; margin-top: var(--sp-5); color: var(--danger); border-color: currentColor; }
+.write .routine-delete-all { width: auto; margin-top: var(--sp-5); }
 .write .routine-waiting-count { font-size: inherit; }
 
 .write p.routine-schedule, .write .routine-schedule { margin: var(--sp-3) 0; font-size: var(--fs-sm); color: var(--muted); }

@@ -1,10 +1,10 @@
 import { AIELIA_IDENTITY, createRoutineFiles, DESKTOP_FEATURES, type AssistantConfig } from '@buildaharness/aielia'
 import { IndexedDBAdapter, type ILLMClient, type LockFiles, type MemoryAdapter } from '@buildaharness/runtime'
-import { desktopLlm } from '../desktop-llm'
 import { createWebTools } from '../web-context'
 import { desktopRoutineMail, type RoutineMail } from './desktop-mail'
 import { routinesChat } from './routines-chat'
 import { createRoutinesServices, type RoutinesServices } from './routines-services'
+import { desktopModel } from '../shared-ui/desktop-model'
 
 /** What the screen needs from the desktop app. A test passes its own. */
 export interface RoutinesKit {
@@ -71,7 +71,7 @@ export async function desktopRoutinesKit(config: AssistantConfig): Promise<Routi
   return {
     files: createTauriRoutineFiles(),
     home: await path.homeDir(),
-    llm: await desktopLlm(config),
+    llm: await desktopModel(config),
     web: await createWebTools(config, true),
     mail: await desktopRoutineMail(core.invoke, localStorageSettings()),
     local: (namespace) => new IndexedDBAdapter({ namespace }),

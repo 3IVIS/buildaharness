@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ConnectionSettings } from './ConnectionSettings'
-import { DialogProvider } from '../shared-ui/dialogs'
-import { answerDialog, declineDialog } from './dialog-test-utils'
+import { DialogProvider } from './dialogs'
+import { answerDialog, declineDialog } from '../write/dialog-test-utils'
 
 describe('connection settings', () => {
   it('saves only when something changed and a key is present, and offers the optional page-reading fields', async () => {

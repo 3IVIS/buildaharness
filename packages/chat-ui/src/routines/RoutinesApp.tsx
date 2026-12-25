@@ -10,8 +10,8 @@ import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
 import { RowMenu } from '../planner/RowMenu'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { EditableText } from '../shared-ui/EditableText'
-import { ConnectionSettings } from '../write/ConnectionSettings'
-import type { WriteConnection } from '../write/write-config'
+import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
+import type { Connection } from '../shared-ui/connection'
 import type { RoutinesServices } from './routines-services'
 import { ScheduleEditor } from './ScheduleEditor'
 import { StepList } from './StepList'
@@ -19,14 +19,15 @@ import { watchRoutineChanges } from './changes'
 import { RunsPanel } from './RunsPanel'
 import { WaitingPanel } from './WaitingPanel'
 import { useSending, useWaitingNotes, noteWaiting } from './sending'
-import { dropDraft, dropDrafts, KEEP_DRAFT } from '../shared-ui/drafts'
-import { resetChatSessions } from '../shared-ui/useChatColumn'
+import { KEEP_DRAFT } from '../shared-ui/drafts'
 import { readableRun } from './reasons'
 import { TryOut } from './TryOut'
 import { EmptyState, Starters } from './EmptyState'
 import { focusLost } from './focus'
 import '../planner/plan.css'
 import './routines.css'
+import { DeleteAll } from '../shared-ui/DeleteAll'
+import { forgetScreen } from '../shared-ui/forget-screen'
 
 const LIST_ICON = 'M4 5h16M4 12h10M4 19h13'
 const WAITING_ICON = 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18'
@@ -38,7 +39,7 @@ export interface RoutinesAppProps {
   services: RoutinesServices
   appSwitch?: (target: AppId) => void
   /** The page's own connection. A host with its own leaves it out. */
-  connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
+  connection?: { value: Connection; onSave: (c: Connection) => void; onForget?: () => void }
   /** All data was just deleted: the host forgets what it holds of its own. */
   onDeleted?: () => void
   /** A standing note above the screen (the sample says what it is). */
@@ -366,9 +367,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const exportAll = (): void => exportRoutines(undefined, 'aielia-routines.json')
   const deleteAll = (): void => run(async () => {
     await services.deleteAllData()
-    resetChatSessions('routines')
-    dropDrafts('routines:')
-    dropDraft('composer:routines')
+    forgetScreen('routines')
     setOpenId(undefined)
     await refresh()
     onDeleted?.()
@@ -575,15 +574,11 @@ function EmailMeSwitch({ services }: { services: RoutinesServices }): React.JSX.
 }
 
 function Settings({ services, desktop, connection, onDeleteAll, appSettings }: { appSettings?: React.ReactNode; services: RoutinesServices; desktop: boolean; connection: RoutinesAppProps['connection']; onDeleteAll: () => void }): React.JSX.Element {
-  const dialogs = useDialogs()
   // saving disables the button just pressed: the keyboard goes back to the top of the connection
   const connectionBox = useRef<HTMLDivElement>(null)
-  const saveConnection = (c: WriteConnection): void => {
+  const saveConnection = (c: Connection): void => {
     connection!.onSave(c)
     setTimeout(() => { if (focusLost()) connectionBox.current?.querySelector('select')?.focus() })
-  }
-  async function remove(): Promise<void> {
-    if (await dialogs.confirm('Delete every routine and run record kept here? This cannot be undone.', { yes: 'Delete' })) onDeleteAll()
   }
   return (
     <>
@@ -597,7 +592,7 @@ function Settings({ services, desktop, connection, onDeleteAll, appSettings }: {
           : 'Your routines, run records and AI key are kept in this browser. Test and Run now send the text of model steps to your model provider. This page reads no other sites and sends no email.'}
           {' '}Chat sends your message and the open routine to your model provider; asking about a run also sends its recent runs, which can include page or mail text. Editing by hand sends nothing. <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a></p>
       </section>
-      <button type="button" className="routine-delete-all" onClick={() => void remove()}>Delete all routines</button>
+      <DeleteAll className="write__dangerbtn routine-delete-all" label="Delete all routines" question="Delete every routine and run record kept here? This cannot be undone." yes="Delete" onDeleteAll={onDeleteAll} />
     </>
   )
 }

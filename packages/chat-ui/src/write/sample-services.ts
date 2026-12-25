@@ -1,6 +1,6 @@
 import { createSampleMode, type ILLMClient } from '@buildaharness/runtime'
 import { PersonalAssistant, WEB_FEATURES, buildAssistantOptions, createMemoryArticleStore } from '@buildaharness/aielia'
-import { toAssistantConfig } from './write-config'
+import { toAssistantConfig } from '../shared-ui/connection'
 import { assembleWriteServices, type WriteServices } from './write-services'
 import { buildSampleBundle, buildSampleChat, SAMPLE_ARTICLE_ID } from './sample-article'
 import { CHAT_LINES_KEY } from './WriteApp'

@@ -4,8 +4,8 @@ import {
   type AssistantConfig,
   type SecretStore,
 } from '@buildaharness/aielia'
-import { desktopLlm } from '../desktop-llm'
 import type { ILLMClient } from '@buildaharness/runtime'
+import { desktopModel } from '../shared-ui/desktop-model'
 
 /** The Tauri `invoke`, passed in so tests can fake it and a plain browser build never loads the Tauri modules. */
 export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
@@ -54,7 +54,7 @@ export async function desktopEmailPlatform(config: AssistantConfig, invokeFn?: I
   const invoke = invokeFn ?? (core!.invoke as Invoke)
   return {
     secrets: new SessionFallbackSecretStore(tauriSecretStore(invoke), onSessionOnly),
-    llm: await desktopLlm(config),
+    llm: await desktopModel(config),
     tools: EMAIL_CHAT_TOOLS,
     hostName: 'app',
   }

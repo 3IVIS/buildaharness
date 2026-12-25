@@ -1,7 +1,7 @@
 import type { AssistantConfig } from '@buildaharness/aielia'
-import { desktopLlm } from '../desktop-llm'
 import { createWebTools, pageReader } from '../web-context'
 import { planMemory, type PlanPlatform } from './plan-services'
+import { desktopModel } from '../shared-ui/desktop-model'
 
 /**
  * Plan inside the desktop app: the app's own model connection (the Claude CLI session, or a key kept by the OS), with model calls and pages
@@ -12,7 +12,7 @@ export async function desktopPlanPlatform(config: AssistantConfig): Promise<Plan
   const web = config.enableWeb ? await createWebTools(config, true) : undefined
   return {
     memory: planMemory(),
-    llm: await desktopLlm(config),
+    llm: await desktopModel(config),
     webTools: web,
     readPage: web && pageReader(web),
     hostName: 'app',

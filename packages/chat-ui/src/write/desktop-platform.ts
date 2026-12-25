@@ -2,10 +2,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { folderFromListing, type ArticleStore, type AssistantConfig, type FolderReader } from '@buildaharness/aielia'
 import { isStoredSecret, storedSecret } from '../stored-secret'
 import type { Invoke } from '../email/desktop-platform'
-import { desktopLlm } from '../desktop-llm'
 import { createWebTools, pageReader } from '../web-context'
 import { indexedDbArticleStore, type WritePlatform } from './write-services'
 import { saveWithDialog } from '../save-file'
+import { desktopModel } from '../shared-ui/desktop-model'
 
 /**
  * Write inside the desktop app: what the Tauri shell can do that a browser tab cannot. The model client is the app's (the Claude CLI session, or a
@@ -23,7 +23,7 @@ export async function desktopWritePlatform(config: AssistantConfig): Promise<Wri
   return {
     store: keychainGithubToken(indexedDbArticleStore(), invoke as Invoke),
     // No file or shell tools for Write's own model calls, whatever the chat has switched on.
-    llm: await desktopLlm(config),
+    llm: await desktopModel(config),
     // A link the writer adds is read whatever the web setting says; searching the web on its own follows the setting.
     fetchWeb: pageReader(web),
     searchWeb: config.enableWeb && config.braveApiKey ? web.search : undefined,

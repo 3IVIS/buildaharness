@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
-import { dropDraft, dropDrafts, readDraft, useDraft, writeDraft } from './shared-ui/drafts'
+import { readDraft, useDraft, writeDraft } from './shared-ui/drafts'
 import { saveFile } from './save-file'
 import { appEmailLines } from './composer-commands'
 import { rememberUserUrls } from './user-urls'
@@ -181,6 +181,7 @@ import { getAssistantTestHooks } from './assistant-test-hooks'
 import { DEMO_USER_MESSAGE, DEMO_APPROVAL_REASON, DEMO_NOTE } from './demo-seed'
 import { checkWebSearchReachable, checkClaudeAvailable, checkWorkspaceConfigured, checkDataDirWritable } from './gui-doctor-checks'
 import type { ChatEntry } from './types'
+import { forgetScreen } from './shared-ui/forget-screen'
 
 /**
  * Full conversation content (user messages, assistant replies, real tool calls with their
@@ -830,7 +831,6 @@ function ChatApp(): React.JSX.Element {
 
   /** Browser only: wipes everything the chat keeps in this browser, then reloads into a fresh start. */
   const handleDeleteAllData = async (): Promise<void> => {
-    if (!(await dialogs.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings, and every saved key and token, including those of Write, Email, Plan, Routines and your tool servers, and the passphrase over them. Your articles, plans and routines are kept. This cannot be undone.', { yes: 'Delete everything', danger: true }))) return
     await deleteAllDataFlow({
       ...session,
       confirm: () => true,
@@ -838,8 +838,7 @@ function ChatApp(): React.JSX.Element {
       deleteData: async () => {
         const assistant = assistantRef.current
         for (const id of new Set([...((await assistant?.listConversations?.()) ?? []).map((c) => c.id), sessionIdRef.current])) await assistant?.endWaitingRequests?.(id).catch(() => undefined)
-        dropDrafts('chat:')
-        dropDraft(COMPOSER_KEY)
+        forgetScreen('chat')
         await deleteChatData({ localKeys: [SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] })
         // Every saved key and token, the other screens' copies too.
         deleteStoredKeys()

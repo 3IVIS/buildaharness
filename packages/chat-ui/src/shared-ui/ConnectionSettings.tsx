@@ -1,13 +1,13 @@
-import { useDraft } from '../shared-ui/drafts'
+import { useDraft } from './drafts'
 import { SETUP_GUIDES } from '@buildaharness/aielia'
-import { useDialogs } from '../shared-ui/dialogs'
+import { useDialogs } from './dialogs'
 import { Hint } from '../components/Hint'
-import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
-import type { WriteConnection } from './write-config'
+import { KeyLockSettings } from './KeyLockSettings'
+import type { Connection } from './connection'
 
 interface Props {
-  value: WriteConnection
-  onSave: (c: WriteConnection) => void
+  value: Connection
+  onSave: (c: Connection) => void
   /** Absent on the first visit, when there is nothing to forget. */
   onForget?: () => void
   /** The optional page-reading and search fields. Left out on the first visit, which asks only how to reach a model; they are in Settings. */
@@ -18,15 +18,15 @@ interface Props {
 export function ConnectionSettings({ value, onSave, onForget, showWeb = true }: Props): React.JSX.Element {
   const dialogs = useDialogs()
   // Typed keys survive the panel being left, in memory only (they are secrets). A connection saved meanwhile replaces them.
-  const kept = useDraft<WriteConnection>(showWeb ? 'connection' : 'connection:basic', value, { memoryOnly: true })
+  const kept = useDraft<Connection>(showWeb ? 'connection' : 'connection:basic', value, { memoryOnly: true })
   const draft = kept.stale ? value : kept.value
-  const set = (patch: Partial<WriteConnection>): void => kept.set({ ...draft, ...patch })
+  const set = (patch: Partial<Connection>): void => kept.set({ ...draft, ...patch })
   const dirty = JSON.stringify(draft) !== JSON.stringify(value)
   return (
     <fieldset className="write__form write__connection">
       <legend className="write__panehead">Connection<Hint text="Kept in this browser only, separate from the Chat page. Aielia has no account of its own." /></legend>
       <label>Provider
-        <select aria-label="Provider" value={draft.provider} onChange={(e) => set({ provider: e.target.value as WriteConnection['provider'] })}>
+        <select aria-label="Provider" value={draft.provider} onChange={(e) => set({ provider: e.target.value as Connection['provider'] })}>
           <option value="openrouter">OpenRouter (recommended)</option>
           <option value="anthropic">Anthropic</option>
           <option value="openai">OpenAI</option>

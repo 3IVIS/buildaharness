@@ -1,7 +1,7 @@
 import { createConnectionSharing } from '@buildaharness/runtime'
 import { keyStorage } from './shared-ui/key-lock'
 import type { AssistantConfig } from '@buildaharness/aielia'
-import type { WriteConnection } from './write/write-config'
+import type { Connection } from './shared-ui/connection'
 
 /**
  * /chat and /write are served from the same origin and keep their settings apart. When one of them has a model connection and the other
@@ -27,12 +27,12 @@ const sharing = createConnectionSharing({
 export const markSettingsShared = (): void => sharing.markShared()
 
 /** The model connection and search key in the chat page's saved settings, in Write's shape; undefined when the chat page has none. */
-export function connectionFromChat(chat: Partial<AssistantConfig> | Record<string, unknown> | undefined): WriteConnection | undefined {
+export function connectionFromChat(chat: Partial<AssistantConfig> | Record<string, unknown> | undefined): Connection | undefined {
   return sharing.connectionFromChat(chat as Record<string, unknown> | undefined)
 }
 
 /** Write's first start: a copy of the chat page's connection, if there is one and Write has never been set up or cleared. */
-export const writeConnectionFromChat = (): WriteConnection | undefined => sharing.connectionFromChatOnce()
+export const writeConnectionFromChat = (): Connection | undefined => sharing.connectionFromChatOnce()
 
 export const PLAN_KEY = 'aielia-plan.connection'
 export const PLAN_SEEDED_KEY = 'aielia-plan.settings-shared'
@@ -50,13 +50,13 @@ const planSharing = pageSharing(PLAN_KEY, PLAN_SEEDED_KEY)
 
 export const markPlanSettingsShared = (): void => planSharing.markShared()
 /** Plan's first start: a copy of the chat page's connection, on the same terms as Write's. */
-export const planConnectionFromChat = (): WriteConnection | undefined => planSharing.connectionFromChatOnce()
+export const planConnectionFromChat = (): Connection | undefined => planSharing.connectionFromChatOnce()
 
 export const ROUTINES_KEY = 'aielia-routines.connection'
 export const ROUTINES_SEEDED_KEY = 'aielia-routines.settings-shared'
 const routinesSharing = pageSharing(ROUTINES_KEY, ROUTINES_SEEDED_KEY)
 export const markRoutinesSettingsShared = (): void => routinesSharing.markShared()
-export const routinesConnectionFromChat = (): WriteConnection | undefined => routinesSharing.connectionFromChatOnce()
+export const routinesConnectionFromChat = (): Connection | undefined => routinesSharing.connectionFromChatOnce()
 
 /** The chat page's first start: a copy of Write's connection, if the chat page has no connection of its own. */
 export const seedChatFromWrite = (): void => sharing.seedChatFromOther()

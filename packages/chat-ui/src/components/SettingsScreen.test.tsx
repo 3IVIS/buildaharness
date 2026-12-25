@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { DEFAULT_CONFIG, type AssistantConfig } from '@buildaharness/aielia'
 import { ANTHROPIC_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL } from '@buildaharness/runtime'
 import { SettingsScreen } from './SettingsScreen'
+import { DialogProvider } from '../shared-ui/dialogs'
 import { OPENROUTER_DEFAULT_MODEL } from '@buildaharness/runtime'
 
 function renderSettings(overrides: Partial<React.ComponentProps<typeof SettingsScreen>> = {}) {
@@ -23,6 +24,8 @@ function renderSettings(overrides: Partial<React.ComponentProps<typeof SettingsS
       healthChecks={null}
       {...overrides}
     />,
+    // Delete all asks through the page's dialogs.
+    { wrapper: DialogProvider },
   )
   return { onSave, onCancel, ...result }
 }
@@ -164,7 +167,10 @@ describe('SettingsScreen', () => {
   it('offers Delete all my data only when a handler is given (the browser), and calls it', async () => {
     const onDeleteAll = vi.fn()
     const { unmount } = renderSettings({ onDeleteAll })
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Delete all my data' }))
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Delete all my data' }))
+    expect(onDeleteAll).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Delete everything' }))
     expect(onDeleteAll).toHaveBeenCalledTimes(1)
     unmount()
     renderSettings({})
