@@ -60,12 +60,14 @@ interface Props {
   onExplain?: (runId: string) => void
   /** Runs the routine as it is now, the way that run was started; absent where it cannot. */
   again?: { can: (run: RoutineRun) => boolean; run: (run: RoutineRun) => void }
+  /** Goes to the approvals, from a run that waits for one. */
+  onWaiting?: () => void
   /** A run just made: shown opened. */
   opened?: string
 }
 
 /** A routine's past runs, newest first; each opens to its steps. Run outputs can hold page text, so they are shown as text only. */
-export function RunsPanel({ routine, runs, onExplain, again, opened }: Props): React.JSX.Element {
+export function RunsPanel({ routine, runs, onExplain, again, opened, onWaiting }: Props): React.JSX.Element {
   if (!runs.length) return <p className="write__muted">No runs yet. Test runs the steps without sending anything.</p>
   const stepOf = (stepId: string) => routine.steps.find((s) => s.id === stepId)
   const nameOf = (stepId: string): string => stepName(routine, stepId)
@@ -74,9 +76,10 @@ export function RunsPanel({ routine, runs, onExplain, again, opened }: Props): R
     <ul className="write__rows routine-runs" aria-label="Runs">
       {[...runs].sort((a, b) => b.startedAt - a.startedAt).map((run) => (
         <li key={run.id}>
-          <details open={run.id === opened || undefined}>
+          <details data-run={run.id} open={run.id === opened || undefined}>
             <summary><span className={`routine-badge ${BADGES[run.state][1]}`}>{BADGES[run.state][0]}</span> {runWhen(run)} · {runHeadline(routine, run)}{run.trigger === 'test' && run.state !== 'done' ? ' (test)' : ''}{money(run.costUsd)}</summary>
             <p className="routine-actions">
+              {onWaiting && run.state === 'waiting_for_approval' && <button type="button" className="write__link" onClick={onWaiting}>Review and approve</button>}
               {again && over(run) && <button type="button" className="write__link" disabled={!again.can(run)} onClick={() => again.run(run)}>Run again</button>}
               {onExplain && <button type="button" className="write__link" onClick={() => onExplain(run.id)}>Explain this run</button>}
             </p>

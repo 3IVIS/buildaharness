@@ -12,6 +12,8 @@ interface Props {
   onSave: (set: Record<string, unknown>) => unknown
   onMove: (index: number) => void
   onClose: () => void
+  /** Left without saving. */
+  onCancel?: () => void
   /** A step just added: the keyboard goes to its first field. */
   takeFocus?: boolean
 }
@@ -20,7 +22,7 @@ const list = (text: string): string[] => text.split(/[,;\n]/).map((t) => t.trim(
 const text = (value: unknown): string => (value === undefined ? '' : Array.isArray(value) ? value.join(', ') : String(value))
 
 /** One step's parameters. Nothing is stored until Save; a field left empty that the step can do without is removed. */
-export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose, takeFocus }: Props): React.JSX.Element {
+export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose, onCancel, takeFocus }: Props): React.JSX.Element {
   const values = step as unknown as Record<string, unknown>
   // What was typed, with the step it was typed over: kept when the editor goes away without Save or Cancel.
   const kept = useDraft<{ typed: Record<string, unknown>; from: RoutineStep } | null>(draftKey, null)
@@ -30,7 +32,7 @@ export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose
   useEffect(() => { if (takeFocus) form.current?.querySelector<HTMLElement>('input, textarea, select')?.focus() }, [takeFocus])
   const value = (key: string): unknown => (key in draft ? draft[key] : values[key])
   const put = (key: string, next: unknown): void => kept.set({ typed: { ...draft, [key]: next }, from: kept.value?.from ?? step })
-  const cancel = (): void => { kept.clear(); onClose() }
+  const cancel = (): void => { kept.clear(); onClose(); onCancel?.() }
 
   function save(event: React.FormEvent): void {
     event.preventDefault()
