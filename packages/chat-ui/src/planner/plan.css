@@ -275,7 +275,6 @@
     .write--shell:where(.plan-shell, .routines) .write__link, .write--shell:where(.plan-shell, .routines) .plan-switch__one, .write--shell:where(.plan-shell, .routines) summary, .write--shell:where(.plan-shell, .routines) select, .write--shell:where(.plan-shell, .routines) input:not([type='checkbox']):not([type='radio']), .plan-main button:not(.timeline__item, .timeline__title, .outline__twist) { min-height: 40px; }
     .outline__menu summary { display: flex; align-items: center; justify-content: center; }
     .write--shell:where(.plan-shell, .routines) .write__link { display: inline-flex; align-items: center; }
-    .write--shell:where(.plan-shell, .routines) .write__disclaimer a { display: inline-block; padding: var(--sp-4) var(--sp-2); }
     /* the shared touch rules give every touch button a finger size; a bar keeps its drawn size and takes its touch area from ::after. */
     #root .write--shell:where(.plan-shell, .routines) button.timeline__item { min-height: 0; min-width: 0; }
     .timeline__item::after { content: ''; position: absolute; inset: -12px -4px; }
