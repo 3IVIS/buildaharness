@@ -5,6 +5,7 @@ import { mailStepPreview } from '@buildaharness/runtime/mail'
 import { plainReason } from './reasons'
 import type { RoutinesServices } from './routines-services'
 import { MAYBE_SENT, runWhen } from './RunsPanel'
+import { beginSending, endSending, useSending } from './sending'
 
 /** Why the last Approve, Edit or Discard of a run did not do what was asked. */
 export interface WaitingNote {
@@ -21,6 +22,9 @@ interface Props {
   /** Runs a change and reloads the screen. */
   act: (task: () => Promise<void>) => Promise<void>
 }
+
+// the runner's words when another press, tick or process holds the routine
+const BUSY = 'it is running just now'
 
 /** What waits for a yes, each as the exact email that would be sent. */
 export function WaitingPanel({ services, waiting, notes, onNote, act }: Props): React.JSX.Element {
@@ -71,7 +75,11 @@ interface ItemProps extends Pick<Props, 'services' | 'onNote' | 'act'> {
 
 function WaitingItem({ services, run, routine, note, onNote, act, onDone }: ItemProps): React.JSX.Element {
   const name = routine.name || 'Untitled routine'
-  const [shown, setShown] = useState<WaitingStep | undefined>()
+  const [loaded, setShown] = useState<WaitingStep | undefined>()
+  // while its send is on the way the run shows what was said yes to, and takes no second press
+  const inFlight = useSending().get(run.id)
+  const sending = !!inFlight
+  const shown = inFlight ?? loaded
   const [draft, setDraft] = useState<{ subject: string; body: string } | undefined>()
   // leaving the editor gives the keyboard back to the button that opened it
   const editButton = useRef<HTMLButtonElement>(null)
@@ -83,7 +91,7 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
   })
   const leave = (): void => { left.current = true; setDraft(undefined) }
   const load = useCallback(async () => setShown(await services.runner().waiting(run.id)), [services, run])
-  useEffect(() => { load().catch(() => setShown(undefined)) }, [load])
+  useEffect(() => { if (!sending) load().catch(() => setShown(undefined)) }, [load, sending])
 
   /** A refusal or failure is said here, on the item, not behind this panel. */
   const attempt = (prefix: string, task: () => Promise<void>): Promise<void> => act(async () => {
@@ -94,15 +102,20 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
       onNote(run.id, { name, text: `${prefix}: ${e instanceof Error ? e.message : String(e)}` })
     }
   })
-  const approve = (w: WaitingStep): void => void attempt('Not sent', async () => {
-    const answer = await services.runner().approve(run.id, { stepId: w.stepId, fingerprint: w.fingerprint })
-    if (!answer.ok) throw new Error(answer.reason)
-    if (answer.run.state !== 'failed') return
-    const why = plainReason(routine, answer.run, answer.run.reason ?? 'it failed')
-    // after a send that may have gone out, "Not sent" would be a claim nobody can make
-    if (answer.run.maybeSent) onNote(run.id, { name, text: `${MAYBE_SENT} ${why}` })
-    else throw new Error(why)
-  }).then(onDone)
+  const approve = (w: WaitingStep): void => {
+    if (!beginSending(run.id, w)) return
+    void attempt('Not sent', async () => {
+      const answer = await services.runner().approve(run.id, { stepId: w.stepId, fingerprint: w.fingerprint })
+      // refused because someone else holds it: whether it gets sent is theirs to say, so nothing is claimed here
+      if (!answer.ok && answer.reason === BUSY) return onNote(run.id, { name, text: 'It is being worked on just now. Look again in a moment.' })
+      if (!answer.ok) throw new Error(answer.reason)
+      if (answer.run.state !== 'failed') return
+      const why = plainReason(routine, answer.run, answer.run.reason ?? 'it failed')
+      // after a send that may have gone out, "Not sent" would be a claim nobody can make
+      if (answer.run.maybeSent) onNote(run.id, { name, text: `${MAYBE_SENT} ${why}` })
+      else throw new Error(why)
+    }).finally(() => endSending(run.id)).then(onDone)
+  }
   const save = (w: WaitingStep, next: { subject: string; body: string }): void => void attempt('Not saved', async () => {
     const answer = await services.runner().editDraft(run.id, { stepId: w.stepId, fingerprint: w.fingerprint }, next)
     if (!answer.ok) throw new Error(answer.reason)
@@ -129,11 +142,12 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
         <>
           <pre className="routine-text">{mailStepPreview(shown) ?? JSON.stringify(shown.content, null, 2)}</pre>
           {!services.canSend && <p className="write__muted">Email cannot be sent from here, so it stays waiting.</p>}
-          <button type="button" className="plan-primary" disabled={!services.canSend} onClick={() => approve(shown)}>Approve</button>{' '}
-          <button ref={editButton} type="button" className="write__link" onClick={() => setDraft(draftFields(shown.content))}>Edit</button>{' '}
+          <button type="button" className="plan-primary" disabled={!services.canSend || sending} onClick={(e) => { e.currentTarget.closest('li')?.focus(); approve(shown) }}>Approve</button>{' '}
+          <button ref={editButton} type="button" className="write__link" disabled={sending} onClick={() => setDraft(draftFields(shown.content))}>Edit</button>{' '}
         </>
       )}
-      {!draft && <button type="button" className="write__link" onClick={discard}>Discard</button>}
+      {!draft && <button type="button" className="write__link" disabled={sending} onClick={discard}>Discard</button>}
+      {sending && <p className="write__muted" role="status">Sending…</p>}
     </li>
   )
 }
