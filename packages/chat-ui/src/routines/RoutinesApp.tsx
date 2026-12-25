@@ -17,6 +17,7 @@ import { StepList } from './StepList'
 import { watchRoutineChanges } from './changes'
 import { RunsPanel } from './RunsPanel'
 import { WaitingPanel, type WaitingNote } from './WaitingPanel'
+import { useSending } from './sending'
 import { readableRun } from './reasons'
 import { TryOut } from './TryOut'
 import { EmptyState, Starters } from './EmptyState'
@@ -129,6 +130,9 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const run = useCallback((task: () => Promise<void>): void => void settle(task), [settle])
 
   useEffect(() => run(refresh), [run, refresh])
+  // a send started before this screen was closed and opened again shows its outcome when it ends
+  const sending = useSending()
+  useEffect(() => { refresh().catch(() => {}) }, [sending, refresh])
   // a run in the background or a change on the command line shows without reopening the screen
   useEffect(() => watchRoutineChanges(() => { refresh().catch(() => {}) }), [refresh])
 
