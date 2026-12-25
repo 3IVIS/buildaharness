@@ -388,30 +388,57 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       else { say(`No draft: ${r.reason} A plain follow-up is in the reply instead.`); put(FOLLOW_UP_PLAIN) }
     })
   }
-  const [decided, setDecided] = useKept<{ sender: string; text: string; action?: Awaited<ReturnType<typeof mail.apply>>; threads: string[] } | undefined>(scope, 'decided', () => undefined)
-  const allowSender = (s: ScreenedSender): void => { setDecisions((d) => decideSender(d, s.sender, 'allow', clock())); setDecided({ sender: s.sender, text: `Allowed ${s.sender}.`, threads: [] }); keepFocus('.new-senders > summary') }
+  /**
+   * The person's last decision that is not (only) a mail change, so the one Undo bar can take it back. It is data, not a closure, so it still works
+   * on a screen drawn again. `over` is the mail change the bar offered when the decision was made: the decision is newer, so it is offered instead.
+   */
+  type Decided =
+    | { kind: 'sender'; sender: string; text: string; action?: Awaited<ReturnType<typeof mail.apply>>; threads: string[] }
+    | { kind: 'notSpam'; threadId: string; text: string; over?: string }
+    | { kind: 'noReply'; threadId: string; itemId: string; previous: TodoCorrection[]; text: string; over?: string }
+  const [decided, setDecided] = useKept<Decided | undefined>(scope, 'decided', () => undefined)
+  const notSpam = (threadId: string): void => {
+    const subject = spamItems.find((s) => s.threadId === threadId)?.subject || '(no subject)'
+    setSpamKept((k) => new Set([...k, threadId]))
+    setDecided({ kind: 'notSpam', threadId, text: `Marked “${subject}” as not spam.`, ...(mail.undo ? { over: mail.undo.action.id } : {}) })
+    keepFocus()
+  }
+  const noReply = (item: ScoredTodo): void => {
+    const threadId = item.threadId
+    if (!threadId) return
+    // An earlier answer for this conversation (before a later message of theirs or yours) is replaced, and put back by Undo.
+    const previous = corrections.filter((c) => c.threadId === threadId && c.kind === 'no_reply_needed')
+    setCorrections((c) => recordCorrection(c, { threadId, kind: 'no_reply_needed', at: clock() }))
+    setDecided({ kind: 'noReply', threadId, itemId: item.id, previous, text: `No reply needed: “${item.title}” is off your To do list.`, ...(mail.undo ? { over: mail.undo.action.id } : {}) })
+  }
+  const allowSender = (s: ScreenedSender): void => { setDecisions((d) => decideSender(d, s.sender, 'allow', clock())); setDecided({ kind: 'sender', sender: s.sender, text: `Allowed ${s.sender}.`, threads: [] }); keepFocus('.new-senders > summary') }
   /** The person's own press: the block is kept, and where the mailbox allows it their inbox mail goes to Junk. */
   const blockSender = async (s: ScreenedSender): Promise<void> => {
     setDecisions((d) => decideSender(d, s.sender, 'block', clock()))
     if (s.messages.some((m) => m.id === openId)) setOpenId(undefined)
     const action = can.move && has('junk') ? await mail.apply({ type: 'junk' }, s.messages) : undefined
-    setDecided({ sender: s.sender, text: `Blocked ${s.sender}${action ? ' and moved their mail to Junk' : ''}.`, ...(action ? { action } : {}), threads: [...new Set(s.messages.map((m) => m.threadId))] })
+    setDecided({ kind: 'sender', sender: s.sender, text: `Blocked ${s.sender}${action ? ' and moved their mail to Junk' : ''}.`, ...(action ? { action } : {}), threads: [...new Set(s.messages.map((m) => m.threadId))] })
     keepFocus('.new-senders > summary')
   }
   const undoDecision = (): void => {
     if (!decided) return
-    setDecisions((d) => forgetSender(d, decided.sender))
-    if (decided.action) void mail.takeBack({ action: decided.action, threads: decided.threads })
+    if (decided.kind === 'notSpam') setSpamKept((k) => new Set([...k].filter((t) => t !== decided.threadId)))
+    else if (decided.kind === 'noReply') setCorrections((c) => [...c.filter((x) => x.threadId !== decided.threadId || x.kind !== 'no_reply_needed'), ...decided.previous])
+    else {
+      setDecisions((d) => forgetSender(d, decided.sender))
+      if (decided.action) void mail.takeBack({ action: decided.action, threads: decided.threads })
+    }
     setDecided(undefined)
   }
   /** A block taken back: the bar no longer says it stands. */
   const unblock = (sender: string): void => {
     setDecisions((d) => forgetSender(d, sender))
-    if (decided?.sender === sender) setDecided(undefined)
+    if (decided?.kind === 'sender' && decided.sender === sender) setDecided(undefined)
     keepFocus('.new-senders > summary')
   }
   /** One bar offers the way back: a sender decision's own undo also takes the decision back, not only the move. */
-  const undoBar = decided && (!mail.undo || mail.undo.action.id === decided.action?.id)
+  const decidedShown = !!decided && (!mail.undo || mail.undo.action.id === (decided.kind === 'sender' ? decided.action?.id : decided.over))
+  const undoBar = decided && decidedShown
     ? { text: decided.text, run: undoDecision }
     : mail.undo ? { text: mail.undo.text, run: () => void mail.undoLast() } : undefined
   const pressUndo = (): void => { undoBar?.run(); keepFocus() }
@@ -597,7 +624,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   ]
   // A change the chat applied has its Undo there, so the list's bar would offer the same thing twice: beside the mail (tablet, desktop) it is
   // left out, and on a phone it goes while the chat is over the mail (`mail-done__twin`).
-  const inChat = !decided && !!mail.undo && Object.values(proposals).some((s) => s.status === 'done' && s.actionId === mail.undo!.action.id)
+  const inChat = !decidedShown && !!mail.undo && Object.values(proposals).some((s) => s.status === 'done' && s.actionId === mail.undo!.action.id)
   const listUndo = inChat && !phone ? undefined : undoBar
   // What is going out, or did not, is said under the header wherever the person is, unless its own composer is on the screen saying it.
   const outgoing = useOutgoing()
@@ -664,7 +691,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             followDays={followDays}
             onFollowDays={setFollowDays}
             onFollowUp={followUp}
-            onNoReply={(item) => { if (item.threadId) setCorrections((c) => recordCorrection(c, { threadId: item.threadId!, kind: 'no_reply_needed', at: clock() })) }}
+            onNoReply={noReply}
+            {...(decidedShown && decided?.kind === 'noReply' ? { last: { text: decided.text, itemId: decided.itemId, onUndo: undoDecision } } : {})}
             onNotUrgent={(item) => { if (item.threadId) setCorrections((c) => recordCorrection(c.filter((x) => x.threadId !== item.threadId), { threadId: item.threadId!, kind: 'not_urgent', at: new Date().toISOString() })) }}
           />
         }
@@ -699,7 +727,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             {serverHits?.error && serverHits.query === query.trim() && <p role="status" className="mailpane__none">The server could not be searched: {serverHits.error}</p>}
             {query.trim() && serverHits && !serverHits.error && serverHits.query === query.trim() && extra.length === 0 && <p role="status" className="mailpane__note">Searched the server too: no other matches.</p>}
             <div className="mailpane__groups">
-            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(canRun ? { readOnlyNote: 'Only listed: nothing is moved' } : {})} onMoveAll={() => void act({ type: 'junk' }, inFolder.filter((m) => spamItems.some((s) => s.threadId === m.threadId)))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
+            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(canRun ? { readOnlyNote: 'Only listed: nothing is moved' } : {})} onMoveAll={() => void act({ type: 'junk' }, inFolder.filter((m) => spamItems.some((s) => s.threadId === m.threadId)))} onNotSpam={notSpam} />}
             {folder?.kind === 'inbox' && <NewSenders
               fresh={screened.fresh} blocked={screened.blocked} blockedList={[...blockedSenders].sort()} moves={can.move && folders.some((f) => f.kind === 'junk')}
               onAllow={allowSender} onBlock={(s) => void blockSender(s)} onUnblock={unblock}
@@ -725,7 +753,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             </div>
             {(listUndo || mail.problem || (sent && !open)) && (
               <div className="mail-done">
-                {listUndo && <div className={inChat ? 'mail-done__twin' : undefined}><ConfirmBar text={listUndo.text} onUndo={pressUndo} /></div>}
+                {listUndo && <div className={inChat ? 'mail-done__twin' : decidedShown && decided?.kind === 'noReply' ? 'mail-done__todo-twin' : undefined}><ConfirmBar text={listUndo.text} onUndo={pressUndo} /></div>}
                 {mail.problem && (
                   <div role="alert" className="mail-done__problem mail-done__dismissable">
                     <span>{mail.problem}</span>

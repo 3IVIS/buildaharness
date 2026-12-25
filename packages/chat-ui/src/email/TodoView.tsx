@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { ConfirmBar } from './PhoneParts'
 import { useDismiss } from '../shared-ui/useDismiss'
 import { MailIcon } from './mail-ui'
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
@@ -22,10 +23,12 @@ interface ViewProps {
   /** Draft a follow-up on a waiting item; nothing is sent. */
   onFollowUp?: (item: ScoredTodo) => void
   onNoReply?: (item: ScoredTodo) => void
+  /** The way back from the last thing done here: this panel can cover the mail, where the other Undo bar is. */
+  last?: { text: string; itemId: string; onUndo: () => void }
 }
 
 /** The to-do list as the four groups; each item shows its reason, and can be dragged (or moved with the select) to another group. */
-export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent, followDays, onFollowDays, onFollowUp, onNoReply, onTask, who }: ViewProps): React.JSX.Element {
+export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent, followDays, onFollowDays, onFollowUp, onNoReply, onTask, who, last }: ViewProps): React.JSX.Element {
   const groups = folderGroups(items, folder)
   // A choice redraws the list and takes the menu with it: the keyboard goes to the same item's button, or to the one now in its place.
   const root = useRef<HTMLDivElement>(null)
@@ -75,6 +78,12 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
           </ul>
         </section>
       ))}
+      {last && (
+        <div className="mail-done email-todo__undo">
+          {/* The keyboard follows the item back to where it was. */}
+          <ConfirmBar text={last.text} onUndo={() => { chosen.current = { id: last.itemId, at: 0 }; last.onUndo() }} />
+        </div>
+      )}
     </div>
   )
 }
