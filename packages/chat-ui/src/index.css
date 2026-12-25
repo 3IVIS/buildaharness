@@ -1034,13 +1034,15 @@
   .write__main:has(.app--framed) .write__panel-pane.is-shown { display: block; overflow: auto; padding: var(--sp-4); }
 }
 /* The conversation is the shared chat pane (ChatPane), here in the main pane and in a readable column. */
-.app__chat { --column: max(20px, calc((100% - 760px) / 2)); flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.app__chat { --column: var(--sp-5); flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .app__chat .write__chathead { flex-wrap: wrap; margin: 0; padding: var(--sp-3) var(--column) 0; }
 /* A chat's own name can be long; it wraps rather than pushing the model off the row. */
 .app__chat .write__chathead h2 { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .app__chat .write__chathead .write__model { flex: 0 1 260px; }
 /* Only the messages scroll. `position` holds what is placed out of the flow inside a message (the words for screen readers), which would otherwise stretch the whole frame. */
 .app__chat .write__chat { flex: 1; min-height: 0; overflow-y: auto; position: relative; margin: 0; padding: var(--sp-5) var(--column); }
+/* The column takes the whole width; a reply keeps to a length that can be read. */
+.app__chat .write__line:not(.write__line--you) { justify-self: start; width: min(100%, 85ch); }
 .app__chat .write__compose { padding: var(--sp-4) var(--column) var(--sp-2); border-top: 1px solid var(--border); }
 .app__chat .write__compose textarea { resize: none; max-height: 200px; overflow-y: auto; }
 /* The "?" sits level with the mode box it explains. */
@@ -1049,6 +1051,7 @@
 .app__chat .write__line:has(> .bubble--error) { border-color: var(--red); }
 /* The first-visit example's message is on your side, as yours are. */
 .app__demo > .write__line--you { align-self: flex-end; }
+.app__demo > :not(.write__line--you) { max-width: 85ch; }
 .app__chat .write__disclaimer { margin: 0; padding: 0 var(--column) var(--sp-4); }
 @media (max-width: 639px) {
   .app__chat { --column: 12px; }
