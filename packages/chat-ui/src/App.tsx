@@ -46,6 +46,7 @@ import {
   formatMemoryExport,
   defaultMemoryExportFilename,
   formatSpendCapStatus,
+  RAISE_IN_SETTINGS,
   DESKTOP_FEATURES,
   WEB_FEATURES,
   planUndo,
@@ -1600,7 +1601,8 @@ function ChatApp(): React.JSX.Element {
                 <EscalationBanner
                   key={entry.id}
                   reason={entry.reason}
-                  onRetry={() => handleRetry(entry.pendingMessage, false)}
+                  onRetry={entry.tried ? undefined : () => { setEntries((prev) => prev.map((e) => (e.id === entry.id && e.kind === 'escalation' ? { ...e, tried: true } : e))); handleRetry(entry.pendingMessage, false) }}
+                  onSettings={entry.reason.includes(RAISE_IN_SETTINGS) ? () => void handleOpenSettings() : undefined}
                 />
               )
             case 'plan_approval':

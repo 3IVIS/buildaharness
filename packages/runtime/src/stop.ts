@@ -28,34 +28,43 @@ function check(gate: AbortGate): void {
  */
 export function gateLlmClient(client: ILLMClient, gate: AbortGate): ILLMClient {
   // Each method hands straight through while no signal is armed (the CLI, scripts, resumed approvals), so a turn that cannot be stopped sees no extra async hops.
+  // While one is armed the call carries it, so a backend that honours it cuts the request off instead of running (and being billed) to its end.
+  const carrying = (options?: ChatOptions): ChatOptions => ({ ...options, signal: options?.signal ?? gate.signal })
+  const guarded = async <T>(work: () => Promise<T>): Promise<T> => {
+    check(gate)
+    let out: T
+    try {
+      out = await work()
+    } catch (error) {
+      check(gate)
+      throw error
+    }
+    check(gate)
+    return out
+  }
   return {
     callChat(messages: ChatMessage[], options?: ChatOptions): AsyncIterable<string> {
       if (!gate.signal) return client.callChat(messages, options)
       return (async function* () {
         check(gate)
-        for await (const token of client.callChat(messages, options)) {
+        try {
+          for await (const token of client.callChat(messages, carrying(options))) {
+            check(gate)
+            yield token
+          }
+        } catch (error) {
           check(gate)
-          yield token
+          throw error
         }
       })()
     },
     callChatSync(messages: ChatMessage[], options?: ChatOptions): Promise<string> {
       if (!gate.signal) return client.callChatSync(messages, options)
-      return (async () => {
-        check(gate)
-        const out = await client.callChatSync(messages, options)
-        check(gate)
-        return out
-      })()
+      return guarded(() => client.callChatSync(messages, carrying(options)))
     },
     callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions): Promise<LLMStructuredResponse> {
       if (!gate.signal) return client.callChatStructured(messages, tools, options)
-      return (async () => {
-        check(gate)
-        const out = await client.callChatStructured(messages, tools, options)
-        check(gate)
-        return out
-      })()
+      return guarded(() => client.callChatStructured(messages, tools, carrying(options)))
     },
   }
 }

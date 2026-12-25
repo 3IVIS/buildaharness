@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatOptions, ILLMClient } from './llm-client'
 import { gateLlmClient, raceAbort, stoppableLlmClient, TurnAbortedError, type AbortGate } from './stop'
+import { LLMClient } from './llm-client'
 
 /** A client whose calls never finish unless the test lets them; records the signal each call was given. */
 function client(answer: Promise<string> = Promise.resolve('ok')) {
@@ -56,5 +57,33 @@ describe('raceAbort and stoppableLlmClient', () => {
   it('returns the client itself with no signal', () => {
     const { c } = client()
     expect(stoppableLlmClient(c)).toBe(c)
+  })
+})
+
+describe('a stopped turn and the request in flight', () => {
+  it('hands the turn\'s signal to the call, and reports the cut-off request as a stop', async () => {
+    const gate: { signal?: AbortSignal } = {}
+    const controller = new AbortController()
+    gate.signal = controller.signal
+    let seen: AbortSignal | undefined
+    const client = gateLlmClient({
+      callChat: async function* () {},
+      callChatSync: async () => '',
+      callChatStructured: (_m, _t, o) => new Promise((_resolve, reject) => { seen = o?.signal; o?.signal?.addEventListener('abort', () => reject(new Error('AbortError'))) }),
+    }, gate)
+    const work = client.callChatStructured([], [])
+    controller.abort()
+    await expect(work).rejects.toBeInstanceOf(TurnAbortedError)
+    expect(seen).toBe(controller.signal)
+  })
+})
+
+describe('the proxy client', () => {
+  it('passes the signal to fetch', async () => {
+    const signals: (AbortSignal | null | undefined)[] = []
+    const client = new LLMClient({ proxyUrl: 'http://x', authToken: 't', fetchImpl: (async (_u: unknown, init?: RequestInit) => { signals.push(init?.signal); return new Response(JSON.stringify({ content: [] })) }) as typeof fetch })
+    const { signal } = new AbortController()
+    await client.callChatStructured([{ role: 'user', content: 'hi' }], [], { signal })
+    expect(signals).toEqual([signal])
   })
 })

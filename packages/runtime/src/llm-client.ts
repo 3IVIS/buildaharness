@@ -39,7 +39,7 @@ export interface ChatOptions {
   timeoutMs?: number
   /**
    * Cuts the call off when it aborts: the request is cancelled rather than left to run to its end. Honoured by AnthropicLLMClient,
-   * OpenAICompatibleLLMClient and the Node Claude CLI client; other backends ignore it (callers also stop waiting for them).
+   * OpenAICompatibleLLMClient, the proxy's LLMClient and the Node Claude CLI client; other backends ignore it (callers also stop waiting for them).
    */
   signal?: AbortSignal
   /**
@@ -177,6 +177,7 @@ export class LLMClient implements ILLMClient {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${this.authToken}`,
       },
+      ...(options.signal ? { signal: options.signal } : {}),
       body: JSON.stringify({
         model,
         messages: shaped ? shaped.messages : messages.map(withOpenAiImages),
@@ -285,6 +286,7 @@ export class LLMClient implements ILLMClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
       body: JSON.stringify(body),
+      ...(options.signal ? { signal: options.signal } : {}),
     })
     if (!response.ok) {
       throw new FlowExecutionError({ nodeId: 'llm-client', message: modelHttpErrorMessage(response.status), cause: { status: response.status } })

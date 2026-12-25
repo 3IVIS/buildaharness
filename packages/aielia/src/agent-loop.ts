@@ -17,6 +17,7 @@ import type {
   ToolDefinition,
   ReminderStore,
 } from '@buildaharness/runtime'
+import { needsConnection } from '@buildaharness/runtime'
 import {
   wrapUntrusted, withInjectionWarning, createToolRegistry, stageProposedCalls, adoptStagedCall, describeStagedResult, type StagedReasons,
   stepToolLoop, runToolIterations as runSharedToolIterations, withFallbackReply as withSharedFallbackReply, persistPausedLoop as persistSharedPausedLoop,
@@ -194,7 +195,19 @@ export function shellApprovalReason(command: string, cwd: string): string {
 /** See createOneLoopProposer's maxIterations doc comment. */
 const RECOVERY_HEADROOM = 4
 
+/** The model service refusing or not answering (a key, a limit, a server, the network), not something a step of the run did. */
+const isModelServiceError = (err: unknown): boolean => typeof (err as { cause?: { status?: unknown } } | null)?.cause?.status === 'number' || needsConnection(err)
+
 export class AgentLoop {
+  private modelFailure: unknown
+
+  /** The error of the harness-driven proposer's last model call, when the service itself failed and no later call got through; read once. */
+  takeModelFailure(): unknown {
+    const failure = this.modelFailure
+    this.modelFailure = undefined
+    return failure
+  }
+
   constructor(
     private readonly memory: MemoryAdapter,
     private readonly llmClient: ILLMClient,
@@ -292,10 +305,19 @@ export class AgentLoop {
       messages: input.messages,
       maxIterations: input.maxIterations,
       controlPlane: controlPlaneState,
-      step: (dispatched) => this.runToolIterationStep(
-        input.messages, input.tools, input.sessionId, input.userMessage, input.sources, dispatched,
-        input.onToken, input.onToolStep, input.onUsage, undefined, input.riskHint ?? 'LOW', controlPlaneState,
-      ),
+      step: async (dispatched) => {
+        try {
+          const done = await this.runToolIterationStep(
+            input.messages, input.tools, input.sessionId, input.userMessage, input.sources, dispatched,
+            input.onToken, input.onToolStep, input.onUsage, undefined, input.riskHint ?? 'LOW', controlPlaneState,
+          )
+          this.modelFailure = undefined
+          return done
+        } catch (err) {
+          this.modelFailure = isModelServiceError(err) ? err : undefined
+          throw err
+        }
+      },
       fallback: (result) => this.withFallbackReply(result, undefined, input.onToken),
       notes: {
         review: { prefix: REVIEW_NOTE_PREFIX, message: noteMessages.review },

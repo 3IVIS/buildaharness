@@ -27,7 +27,7 @@ export { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_APPROVAL_REASON, D
 export { parseUndoActionCommand, type UndoActionCommand } from './undo-action-command.js'
 export { factStatusLabel } from './fact-extraction.js'
 export { parseProjectCommand, type ProjectCommand } from './project-command.js'
-export { formatSpendCapStatus } from './spend-cap.js'
+export { formatSpendCapStatus, RAISE_IN_SETTINGS } from './spend-cap.js'
 export { buildAssistantOptions, CLI_FEATURES, DESKTOP_FEATURES, WEB_FEATURES, type AssistantPlatform, type AssistantFeatures } from './assistant-options.js'
 export { checkProxyHealth } from './proxy-health.js'
 export { redactUrlCredentials } from './redact-url.js'

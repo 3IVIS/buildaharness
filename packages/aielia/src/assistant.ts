@@ -1,7 +1,7 @@
 import { auditReply, replyAuditEnabled } from './reply-audit.js'
 import { withSideCallPolicy } from './side-call-policy.js'
 import { containsActionRecord, stripActionRecord, FORGED_ACTION_RECORD_NOTE } from './action-record.js'
-import { deriveConsequentialTools } from '@buildaharness/harness'
+import { deriveConsequentialTools, STALLED_RUN_REASON } from '@buildaharness/harness'
 import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
 import { resolveEscalationPlan, injectionDetectionEnabled, resolveOptInPlan, optInLayerEnabled } from './layer-policy-wiring.js'
 import {
@@ -1816,7 +1816,9 @@ export class PersonalAssistant {
       const built = { sessionId, transcriptKey, userMessage, draftReply, classification, activePlan, goalThreadId }
       const result = await runHarnessStageWithPorts({
         reads: { sources: ctx.sources, batchBudgetTrace: ctx.batchBudgetTrace, proposedSources: oneLoopSources, proposedBatchBudget: oneLoopBatchBudget },
-        run: (sources) => this.harnessBridge.run({
+        run: async (sources) => {
+          this.agentLoop.takeModelFailure()
+          const outcome = await this.harnessBridge.run({
           sessionId,
           userMessage,
           facts,
@@ -1847,7 +1849,12 @@ export class PersonalAssistant {
             return (usageTotal?.inputTokens ?? 0) + (usageTotal?.outputTokens ?? 0)
           },
           ...notes.callbacks(),
-        }),
+          })
+          // A run that gave up because the model service failed is that failure, not a reply: the surface shows it, with Retry.
+          const failure = this.agentLoop.takeModelFailure()
+          if (failure !== undefined && outcome.status === 'completed' && outcome.layerActivity.some((a) => a.layer === 'recovery' && a.reason === STALLED_RUN_REASON)) throw failure
+          return outcome
+        },
         usageTotal: () => ctx.usage.total(),
         onUsage: accumulateUsage,
         buildPaused: async (base, outcome) => this.responseService.buildPausedResult({
