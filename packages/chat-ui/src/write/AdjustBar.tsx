@@ -1,4 +1,5 @@
-import { useId, useState } from 'react'
+import { useDraft } from '../shared-ui/drafts'
+import { useId } from 'react'
 import { ICON_PATHS, Icon } from './icons'
 import { PARAMETER_GROUPS, adjustmentChoices, adjustmentFromText, type ParameterGroup } from '@buildaharness/aielia'
 
@@ -11,10 +12,10 @@ export type ChatAction = 'check' | 'verify' | 'prepare'
  */
 export function AdjustBar({ disabled, checkLabel, verifyLabel, repos = [], onRepoVerify, onPickRepoFolder, onRemoveRepo, onSend, onAction }: { disabled: boolean; checkLabel: string; verifyLabel: string; /** Repositories already handed to the article. */ repos?: string[]; /** Runs the check against a repository: the address typed (empty means the ones already attached). Absent: the option is not offered. */ onRepoVerify?: (address: string) => void; onPickRepoFolder?: () => void; onRemoveRepo?: (name: string) => void; onSend: (message: string) => void; onAction: (action: ChatAction) => void }): React.JSX.Element {
   const listId = useId()
-  const [paramId, setParamId] = useState('')
-  const [value, setValue] = useState('')
+  const { value: paramId, set: setParamId } = useDraft('write:adjust:paramId', '')
+  const { value, set: setValue } = useDraft('write:adjust:value', '')
   const repoMode = paramId === 'action:verify_repo'
-  const [repoAddress, setRepoAddress] = useState('')
+  const { value: repoAddress, set: setRepoAddress } = useDraft('write:adjust:repoAddress', '')
   const other = paramId === 'other'
   const group = PARAMETER_GROUPS.find((g) => g.id === paramId)?.id as ParameterGroup | undefined
 

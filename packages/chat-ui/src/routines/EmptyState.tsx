@@ -1,15 +1,15 @@
-import { useState } from 'react'
+import { useDraft } from '../shared-ui/drafts'
 import { ROUTINE_STARTERS, type RoutineStarter } from '@buildaharness/aielia'
 
 /** The empty screen: say what should happen, or begin from a starter. */
 export function EmptyState({ desktop, onSay, onStarter, onNew }: { desktop: boolean; /** Absent where there is no chat. */ onSay?: (message: string) => void; onStarter: (starter: RoutineStarter) => void; onNew: () => void }): React.JSX.Element {
-  const [text, setText] = useState('')
+  const { value: text, set: setText, clear } = useDraft('routines:empty', '')
   return (
     <div className="plan-empty">
       <h2>No routine yet</h2>
       <p className="write__muted">A routine is a fixed list of steps with a schedule. It is kept {desktop ? 'on this computer' : 'in this browser'}.</p>
       {onSay && (
-        <form className="write__form" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSay(text.trim()) }}>
+        <form className="write__form" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSay(text.trim()); clear() } }}>
           <label>What should happen, and when?<textarea rows={3} value={text} placeholder="Every Monday at 9, tell me if the price on a page changed" onChange={(e) => setText(e.target.value)} /></label>
           <button type="submit" className="plan-primary" disabled={!text.trim()}>Draft it</button>
         </form>

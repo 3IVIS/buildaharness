@@ -12,7 +12,7 @@ interface Props {
   plan: Workplan
   plans: PlanServices['plans']
   onPlan: (next: Workplan) => void
-  run: (task: () => Promise<void>) => void
+  run: (task: () => Promise<void>) => unknown
   /** When the version being compared with was saved. */
   comparing?: string
   onCompare: (version: WorkplanSnapshot | undefined) => void
@@ -28,16 +28,16 @@ export function HistoryPanel({ plan, plans, onPlan, run, comparing, onCompare }:
     setVersions(await plans.snapshots(plan.id))
     setChanges(await plans.history(plan.id))
   }, [plans, plan.id])
-  useEffect(() => run(read), [read, run, plan.revision])
+  useEffect(() => { run(read) }, [read, run, plan.revision])
 
-  const save = (): void => run(async () => {
+  const save = (): void => void run(async () => {
     const label = await dialogs.ask('Name this version (optional)?')
     // Closing the question saves nothing.
     if (label === undefined) return
     await plans.saveSnapshot(plan.id, label)
     await read()
   })
-  const restore = (index: number): void => run(async () => {
+  const restore = (index: number): void => void run(async () => {
     const done = await plans.restoreSnapshot(plan.id, index)
     if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
     onPlan(done.plan)

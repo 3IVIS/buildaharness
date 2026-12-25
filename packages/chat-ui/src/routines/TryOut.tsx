@@ -1,4 +1,5 @@
-import { Fragment, useState } from 'react'
+import { Fragment } from 'react'
+import { useDraft } from '../shared-ui/drafts'
 import { ROUTINE_STEP_LABELS, type RoutineStep } from '@buildaharness/aielia'
 
 /** What a pasted text stands in for: the key the runner reads it by. */
@@ -6,13 +7,15 @@ const keyOf = (step: RoutineStep): string => (step.type === 'fetch_page' ? step.
 const askFor = (step: RoutineStep): string =>
   step.type === 'fetch_page' ? `What the page says (${step.url})` : step.type === 'web_search' ? `What the search found (${step.query})` : 'The mail it would read'
 
+const NONE: Record<string, string> = {}
+
 /**
  * A test for steps that cannot be done here: the person pastes what each would have read, and the rest runs on it. A step whose text is
  * compared with last time also takes what it said then, so that the difference is shown.
  */
-export function TryOut({ steps, compared, busy, onRun }: { steps: RoutineStep[]; /** Ids of steps whose text a later step compares. */ compared: ReadonlySet<string>; busy: boolean; onRun: (given: Record<string, string>, lastTime?: Record<string, string>) => void }): React.JSX.Element {
-  const [given, setGiven] = useState<Record<string, string>>({})
-  const [before, setBefore] = useState<Record<string, string>>({})
+export function TryOut({ draftKey, steps, compared, busy, onRun }: { /** Where the pasted texts are kept. */ draftKey: string; steps: RoutineStep[]; /** Ids of steps whose text a later step compares. */ compared: ReadonlySet<string>; busy: boolean; onRun: (given: Record<string, string>, lastTime?: Record<string, string>) => void }): React.JSX.Element {
+  const { value: given, set: setGiven } = useDraft<Record<string, string>>(`${draftKey}:given`, NONE)
+  const { value: before, set: setBefore } = useDraft<Record<string, string>>(`${draftKey}:before`, NONE)
   const ready = steps.every((s) => given[keyOf(s)]?.trim())
   return (
     <details className="routine-tryout">

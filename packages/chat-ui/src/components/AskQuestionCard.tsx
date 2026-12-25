@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { useDraft } from '../shared-ui/drafts'
 import { emptyDraft, orderedOptions, draftToAnswer, type AskAnswer, type AskQuestion, type AskResponse, type QuestionDraft } from '@buildaharness/aielia'
 
 interface Props {
+  /** Where an answer being typed is kept while the card is away. */
+  draftKey?: string
   questions: AskQuestion[]
   resolution?: 'answered'
   /** Set alongside `resolution: 'answered'` — see ChatEntry's 'clarification' doc comment. */
@@ -22,11 +25,12 @@ function summarizeAnswer(answer: AskAnswer | undefined): string {
   }
 }
 
-export function AskQuestionCard({ questions, resolution, answer, onSubmit }: Props): React.JSX.Element {
+export function AskQuestionCard({ draftKey, questions, resolution, answer, onSubmit }: Props): React.JSX.Element {
   const [index, setIndex] = useState(0)
-  const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>(() =>
-    Object.fromEntries(questions.map((q) => [q.id, { ...emptyDraft(), showEdit: false }])),
-  )
+  const none: Record<string, QuestionDraft> = Object.fromEntries(questions.map((q) => [q.id, { ...emptyDraft(), showEdit: false }]))
+  const own = useId()
+  const kept = useDraft<Record<string, QuestionDraft>>(draftKey ?? own, none, { memoryOnly: draftKey === undefined })
+  const drafts = kept.value
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null)
 
   if (resolution === 'answered') {
@@ -57,7 +61,7 @@ export function AskQuestionCard({ questions, resolution, answer, onSubmit }: Pro
   const allAnswered = answers.every((a) => a !== null)
 
   function updateDraft(questionId: string, patch: Partial<QuestionDraft>): void {
-    setDrafts((prev) => ({ ...prev, [questionId]: { ...prev[questionId], ...patch } }))
+    kept.set({ ...drafts, [questionId]: { ...drafts[questionId], ...patch } })
   }
 
   function selectOption(label: string): void {

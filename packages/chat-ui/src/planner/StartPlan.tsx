@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useDraft } from '../shared-ui/drafts'
 
 /** The starting screen of an empty plan: the project in the person's words, drafted by Aielia. `other` is the way without it. */
 export function StartPlan({ busy, onDescribe, other }: { busy: boolean; onDescribe: (text: string) => void; other: React.ReactNode }): React.JSX.Element {
-  const [text, setText] = useState('')
+  const { value: text, set: setText, clear } = useDraft('plan:start', '')
   const send = (): void => {
     if (busy || !text.trim()) return
     onDescribe(text.trim())
-    setText('')
+    clear()
   }
   return (
     <form className="plan-start" onSubmit={(e) => { e.preventDefault(); send() }}>

@@ -112,7 +112,7 @@ const LISTS: { list: PlanRecordList; title: string; one: string }[] = [
 ]
 
 /** The plan's record: click a line to change it, or remove it. */
-export function DecisionsPanel({ plan, onOp }: { plan: Workplan; onOp: (op: PlanRecordOp, ...args: string[]) => void }): React.JSX.Element {
+export function DecisionsPanel({ plan, onOp }: { plan: Workplan; onOp: (op: PlanRecordOp, ...args: string[]) => unknown }): React.JSX.Element {
   if (LISTS.every(({ list }) => plan.record[list].length === 0)) return <p className="write__muted">Nothing recorded yet. What you decide in the chat is kept here.</p>
   return (
     <>
@@ -122,7 +122,7 @@ export function DecisionsPanel({ plan, onOp }: { plan: Workplan; onOp: (op: Plan
           <ul className="write__rows">
             {plan.record[list].map((e) => (
               <li key={e.id} className="plan-row">
-                <EditableText key={`${e.id}:${e.text}`} value={e.text} label={one} onSave={(text) => onOp(`edit${one}` as PlanRecordOp, e.id, text)} />
+                <EditableText key={e.id} draftKey={`plan:${plan.id}:${list}:${e.id}`} value={e.text} label={one} onSave={(text) => onOp(`edit${one}` as PlanRecordOp, e.id, text)} />
                 <IconButton label={`Remove ${one.toLowerCase()}: ${e.text}`} icon="close" onClick={() => onOp(`delete${one}` as PlanRecordOp, e.id)} />
               </li>
             ))}

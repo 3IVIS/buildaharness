@@ -27,3 +27,11 @@ if (typeof navigator !== 'undefined' && !('locks' in navigator)) {
     },
   })
 }
+
+// Typed text is kept outside the screens (shared-ui/drafts.ts); one test's must not be another's.
+if (typeof window !== 'undefined') {
+  const { afterEach } = await import('vitest')
+  const { dropDrafts } = await import('./shared-ui/drafts')
+  const { resetChatSessions } = await import('./shared-ui/useChatColumn')
+  afterEach(() => { resetChatSessions(); dropDrafts() })
+}

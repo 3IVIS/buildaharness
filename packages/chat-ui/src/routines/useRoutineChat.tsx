@@ -56,7 +56,10 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
   const openId = useRef<string | undefined>(undefined)
   openId.current = routine?.id
 
+  // Read on opening, and again when a job ends that another visit of this screen started.
+  const [jobRunning, setJobRunning] = useState(false)
   useEffect(() => {
+    if (jobRunning) return
     void services.chatMemory.get(WAITING_KEY).then((kept) => {
       const waiting = (kept ?? {}) as { proposal?: Offered | null; pending?: typeof pending.current | null }
       // what this visit already produced is newer than what was kept
@@ -66,7 +69,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
         setProposalState(waiting.proposal)
       }
     })
-  }, [services])
+  }, [services, jobRunning])
 
   // The port keeps the routine the turn started on, so opening another one meanwhile does not move the change.
   const portFor = (routineId: string | undefined): RoutineChatPort => ({
@@ -113,6 +116,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
   const [, setPicked] = useState(0)
   const connected = services.chat?.()
   const column = useChatColumn({
+    name: 'routines',
     send,
     thread: routine?.id ?? '',
     keptThreads: {
@@ -135,6 +139,8 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     emptyText: 'Say what should happen and when, and Aielia drafts a routine. Or ask why a run ended as it did.',
     inputPlaceholder: 'Message Aielia',
   })
+
+  useEffect(() => setJobRunning(column.busy), [column.busy])
 
   // A preview of a change shows only beside the routine it would change.
   const shown = proposal && proposal.thread === (routine?.id ?? '') ? proposal.value : undefined

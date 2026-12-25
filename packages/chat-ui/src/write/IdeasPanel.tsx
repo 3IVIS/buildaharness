@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
+import { mergeText } from '@buildaharness/runtime'
+import { useLeaveField } from '../shared-ui/drafts'
+import { StaleDraft } from '../shared-ui/StaleDraft'
 import type { ArticleMeta } from '@buildaharness/aielia'
 
 interface Props {
   meta: ArticleMeta
-  onSave(text: string): void
+  /** Returns the save's promise. */
+  onSave(text: string): unknown
 }
 
 /** What a scratchpad starts with in an article that kept a list of ideas before: the ideas still waiting, one under the other. */
@@ -13,32 +17,25 @@ export const scratchpadOf = (meta: ArticleMeta): string => meta.scratchpad ?? (m
  * Ideas: a scratchpad. Click and write; nothing else to fill in. It is saved as you pause and kept with the article, and Aielia reads it
  * when it answers or proposes text.
  */
-export function IdeasPanel({ meta, onSave }: Props): React.JSX.Element {
-  const saved = scratchpadOf(meta)
-  const [text, setText] = useState(saved)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const dirty = useRef(false)
-  // Another article, or a note added from the chat, replaces the text; the writer's own typing does not.
-  useEffect(() => { if (!dirty.current) setText(saved) }, [saved, meta.id])
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+export function IdeasPanel(props: Props): React.JSX.Element {
+  return <Scratchpad key={props.meta.id} {...props} />
+}
 
-  const change = (value: string): void => {
-    setText(value)
-    dirty.current = true
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => { dirty.current = false; onSave(value) }, 600)
-  }
-  const leave = (): void => {
-    if (!dirty.current) return
-    if (timer.current) clearTimeout(timer.current)
-    dirty.current = false
-    onSave(text)
-  }
+function Scratchpad({ meta, onSave }: Props): React.JSX.Element {
+  const saved = scratchpadOf(meta)
+  // Kept as typed, whatever happens to this panel or page; a note added meanwhile (from the chat) is put together with it.
+  const field = useLeaveField(`write:${meta.id}:ideas`, saved, onSave, { merge: mergeText })
+  useEffect(() => {
+    if (!field.held) return
+    const timer = setTimeout(field.commit, 600)
+    return () => clearTimeout(timer)
+  }, [field.text, field.held, saved, field.commit])
 
   return (
     <>
       <h2 className="write__panehead">Ideas</h2>
-      <textarea aria-label="Scratchpad" className="write__scratch" value={text} onChange={(e) => change(e.target.value)} onBlur={leave} placeholder="Jot down points, facts, quotes, angles…" spellCheck />
+      <textarea aria-label="Scratchpad" className="write__scratch" value={field.text} onChange={(e) => field.set(e.target.value)} onBlur={field.commit} placeholder="Jot down points, facts, quotes, angles…" spellCheck />
+      {field.stale && <StaleDraft saved={saved} focused typed={field.text} onKeepMine={field.keepMine} onUseSaved={field.revert} />}
     </>
   )
 }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
+import { dropDraft, dropDrafts, KEEP_DRAFT } from '../shared-ui/drafts'
+import { resetChatSessions } from '../shared-ui/useChatColumn'
 import { comparePlans, filterPlanTasks, NO_PLAN_FILTER, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
@@ -64,6 +66,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const [plan, setPlan] = useState<Workplan | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [cap, setCap] = useState<number | undefined>()
+  const [capRead, setCapRead] = useState(false)
   const [model, setModel] = useState(conn.models.chat())
   const [, setSpendTick] = useState(0)
   // Task ids repeat between plans, so the chosen one is kept with its plan.
@@ -77,9 +80,9 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   // A task another app asks for. It is outside text, so it is added only when the person says so.
   const [offered, setOffered] = useState(() => incomingHandoff('new_task'))
 
-  const run = useCallback((task: () => Promise<void>): void => {
+  const run = useCallback((task: () => Promise<void>): Promise<string | undefined> => {
     setError(undefined)
-    task().catch((e) => setError(e instanceof Error ? e.message : String(e)))
+    return task().then(() => undefined, (e) => { setError(e instanceof Error ? e.message : String(e)); return KEEP_DRAFT })
   }, [])
 
   const show = useCallback(async (id: string | undefined): Promise<void> => {
@@ -99,15 +102,16 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       const last = await settings.getSetting(OPEN_KEY)
       await show(typeof last === 'string' ? last : undefined)
       setCap((await conn.permissions.get()).spendCapUsd)
+      setCapRead(true)
     })
   }, [conn, settings, show, run])
   useEffect(() => conn.spend.subscribe(() => setSpendTick((n) => n + 1)), [conn])
 
-  const create = (): void => run(async () => show((await plans.create()).id))
+  const create = (): void => void run(async () => show((await plans.create()).id))
 
-  function rename(title: string): void {
+  function rename(title: string): Promise<unknown> | undefined {
     if (!plan) return
-    run(async () => {
+    return run(async () => {
       const done = await plans.apply(plan.id, [{ op: 'update_plan', title: title.trim() }], { by: 'person', label: 'rename plan' })
       if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
       await show(plan.id)
@@ -140,8 +144,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     if (phone) setGoTo({ tab: 'task' })
   }
 
-  function saveCap(usd: number | undefined): void {
-    run(async () => {
+  function saveCap(usd: number | undefined): Promise<unknown> {
+    return run(async () => {
       await conn.permissions.set({ ...(await conn.permissions.get()), spendCapUsd: usd })
       setCap(usd)
     })
@@ -170,15 +174,21 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     },
   })
   const { proposal } = plannerChat
+  // A job started before this screen was closed and opened again shows what it changed when it ends.
+  const openPlanId = plan?.id
+  useEffect(() => {
+    if (chat.busy || !openPlanId) return
+    void plans.load(openPlanId).then((fresh) => { if (fresh) setPlan((open) => (open?.id === openPlanId ? fresh : open)) }, () => undefined)
+  }, [chat.busy, openPlanId, plans])
   // On a phone the chat covers the plan, so new proposed changes bring the plan to the front.
   useEffect(() => { if (phone && proposal) setGoTo({ tab: 'main' }) }, [phone, proposal])
-  const recordOp = (op: PlanRecordOp, ...args: string[]): void => run(async () => {
+  const recordOp = (op: PlanRecordOp, ...args: string[]): Promise<unknown> => run(async () => {
     if (!plan) return
     const done = await plans.applyRecordOp(plan.id, op, ...args)
     if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
     setPlan((open) => (open?.id === done.plan.id ? done.plan : open))
   })
-  const importFile = (text: string, format: 'markdown' | 'json', target: ImportTarget): void => run(async () => {
+  const importFile = (text: string, format: 'markdown' | 'json', target: ImportTarget): void => void run(async () => {
     if (target === 'open' && plan) {
       const done = await plans.importInto(plan.id, text, format)
       if (!done.ok) throw new Error(`Nothing was imported: ${done.reasons.map((r) => r.reason).join('; ')}`)
@@ -189,8 +199,11 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       await show(done.plan.id)
     }
   })
-  const deleteAll = (): void => run(async () => {
+  const deleteAll = (): void => void run(async () => {
     await services.deleteAllData()
+    resetChatSessions('plan')
+    dropDrafts('plan:')
+    dropDraft('composer:plan')
     window.localStorage.removeItem('aielia.plan.panelWidth')
     window.localStorage.removeItem('aielia.plan.chatWidth')
     onDeleted?.()
@@ -271,7 +284,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         : (
           <>
             {plan && <CalendarSettings key={plan.id} plan={plan} edit={edit} />}
-            <ConnectionSpendSettings connection={connection?.value} onSaveConnection={connection?.onSave} onForgetConnection={connection?.onForget} capUsd={cap} onCap={saveCap} />
+            <ConnectionSpendSettings app="plan" ready={capRead} connection={connection?.value} onSaveConnection={connection?.onSave} onForgetConnection={connection?.onForget} capUsd={cap} onCap={saveCap} />
             <YourData busy={chat.busy} onDeleteAll={deleteAll} />
           </>
         )}
@@ -296,7 +309,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
           </div>
         ) : (
           <>
-            <h2 className="plan-title"><EditableText key={plan.id} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
+            <h2 className="plan-title"><EditableText key={plan.id} draftKey={`plan:${plan.id}:title`} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
             <p className="write__muted plan-headline">
               {headline(plan)}
               {!proposal && overdue > 0 && <>{' '}<span className="plan-headline__move">· <button type="button" className="write__link plan-overdue" title="Move unfinished work to today" disabled={chat.busy} onClick={() => void plannerChat.moveToToday()}>Move to today</button></span></>}

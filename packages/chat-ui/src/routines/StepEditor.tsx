@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { useDraft, KEEP_DRAFT } from '../shared-ui/drafts'
 import { ROUTINE_STEP_LABELS, type RoutineStep, type StepCard, type StepRefChoice } from '@buildaharness/aielia'
 
 interface Props {
+  /** Where what is typed is kept until it is saved or cancelled. */
+  draftKey: string
   step: RoutineStep
   card: StepCard
   last: number
-  onSave: (set: Record<string, unknown>) => void
+  /** Returns the save's promise: what was typed is kept until it is stored. */
+  onSave: (set: Record<string, unknown>) => unknown
   onMove: (index: number) => void
   onClose: () => void
   /** A step just added: the keyboard goes to its first field. */
@@ -16,13 +20,17 @@ const list = (text: string): string[] => text.split(/[,;\n]/).map((t) => t.trim(
 const text = (value: unknown): string => (value === undefined ? '' : Array.isArray(value) ? value.join(', ') : String(value))
 
 /** One step's parameters. Nothing is stored until Save; a field left empty that the step can do without is removed. */
-export function StepEditor({ step, card, last, onSave, onMove, onClose, takeFocus }: Props): React.JSX.Element {
+export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose, takeFocus }: Props): React.JSX.Element {
   const values = step as unknown as Record<string, unknown>
-  const [draft, setDraft] = useState<Record<string, unknown>>({})
+  // What was typed, with the step it was typed over: kept when the editor goes away without Save or Cancel.
+  const kept = useDraft<{ typed: Record<string, unknown>; from: RoutineStep } | null>(draftKey, null)
+  const draft = kept.value?.typed ?? {}
+  const changed = !!kept.value && JSON.stringify(kept.value.from) !== JSON.stringify(step)
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => { if (takeFocus) form.current?.querySelector<HTMLElement>('input, textarea, select')?.focus() }, [takeFocus])
   const value = (key: string): unknown => (key in draft ? draft[key] : values[key])
-  const put = (key: string, next: unknown): void => setDraft((d) => ({ ...d, [key]: next }))
+  const put = (key: string, next: unknown): void => kept.set({ typed: { ...draft, [key]: next }, from: kept.value?.from ?? step })
+  const cancel = (): void => { kept.clear(); onClose() }
 
   function save(event: React.FormEvent): void {
     event.preventDefault()
@@ -34,7 +42,10 @@ export function StepEditor({ step, card, last, onSave, onMove, onClose, takeFocu
       else if (raw === '' && (key === 'onlyIf' || key === 'folder' || key === 'from' || key === 'about')) set[key] = null
       else set[key] = raw
     }
-    onSave(set)
+    const saved = onSave(set)
+    // kept until it is stored: a refused change leaves what was typed to try again
+    if (saved && typeof (saved as PromiseLike<unknown>).then === 'function') void (saved as PromiseLike<unknown>).then((r) => { if (r !== KEEP_DRAFT) kept.clear() })
+    else kept.clear()
   }
 
   const input = (key: string, label: string, type = 'text'): React.JSX.Element => (
@@ -100,15 +111,16 @@ export function StepEditor({ step, card, last, onSave, onMove, onClose, takeFocu
   }
 
   return (
-    <form ref={form} className="write__form" aria-label={`Edit step ${card.number}`} noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
+    <form ref={form} className="write__form" aria-label={`Edit step ${card.number}`} noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') cancel() }}>
       {input('title', `Title (empty: ${ROUTINE_STEP_LABELS[step.type]})`)}
       {fields()}
       {pick('onlyIf', 'Only if', card.choices.yesNo, 'Always run')}
+      {changed && <p className="write__muted" role="status">This step changed after you started editing. Saving puts what you typed over it; Cancel shows the saved one.</p>}
       <button type="submit" className="plan-primary">Save step</button>
       <div className="routine-actions">
         <button type="button" className="write__link" disabled={card.number === 1} onClick={() => onMove(card.number - 2)}>Move up</button>
         <button type="button" className="write__link" disabled={card.number === last} onClick={() => onMove(card.number)}>Move down</button>
-        <button type="button" className="write__link" onClick={onClose}>Cancel</button>
+        <button type="button" className="write__link" onClick={cancel}>Cancel</button>
       </div>
     </form>
   )

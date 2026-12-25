@@ -16,7 +16,7 @@ import { suggestIdeas } from './article-ideas.js'
 import { proposeSourceLinks, textUnitAt, type TextRange } from './article-source-links.js'
 import { proposeDependencies, type DependencyProposal } from './article-dependencies.js'
 import { type ChatTurn } from './writer-chat-history.js'
-import { textFingerprint, acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, restoreApproved, restoreVersion } from '@buildaharness/runtime'
+import { textFingerprint, acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, restoreApproved, restoreVersion, mergeText } from '@buildaharness/runtime'
 import { addSnapshot, writeRetention, AUTOSAVE_LABEL, isLargeChange } from './article-history.js'
 import { checkIntegrity, computeReadiness, createSnapshot, restoreSnapshot, type Problem, type Readiness, type Snapshot } from './article-rules.js'
 import { applyOutlineText, outlineToText } from './article-outline.js'
@@ -77,7 +77,12 @@ export interface ArticleServiceOptions {
   wrapArticleText?: () => Promise<boolean>
 }
 
+/** The label of the version that keeps what was stored when typed text took the place of the same words. */
+export const CHANGED_WHILE_TYPING = 'Changed while you were typing'
+
 export interface UpdateOutcome {
+  /** The typed text and a change stored meanwhile touched the same words; the typed words stayed and the stored text was kept as a version. */
+  conflict?: boolean
   bundle: ArticleBundle
   changedSectionIds: string[]
   removedSections: string[]
@@ -206,11 +211,23 @@ export class ArticleService {
    * `analyze` is false, the model judgements: extract claims, run the automatic checks on text the model wrote, and judge what
    * the edit means for the other sections. A failed model step leaves its part as it was and is reported in the outcome.
    */
-  async updateText(id: string, markdown: string, options: { analyze?: boolean; model?: string } = {}): Promise<UpdateOutcome> {
-    const before = await this.get(id)
+  async updateText(id: string, typed: string, options: { analyze?: boolean; model?: string; /** The text `typed` was written over. When the stored text has moved on since (a job changed it), both changes are kept. */ base?: string } = {}): Promise<UpdateOutcome> {
+    let before = await this.get(id)
+    let markdown = typed
+    let conflict = false
+    if (options.base !== undefined && options.base !== before.markdown) {
+      const merged = mergeText(options.base, typed, before.markdown)
+      markdown = merged.text
+      conflict = merged.conflict
+      // Where both changed the same words the typed ones stay, and the stored text is kept as a version first.
+      if (conflict) {
+        before = { ...before, snapshots: addSnapshot(before.snapshots, createSnapshot('checkpoint', before.markdown, before.meta, this.now(), CHANGED_WHILE_TYPING)) }
+        await this.store.save(id, before)
+      }
+    }
     const oldById = new Map(before.meta.sections.map((s) => [s.id, s]))
     // The order of the steps (structure and save first, then the model judgements and a second save) is the runtime `text-update-flow` part's.
-    return runTextUpdate<ArticleBundle, ArticleMeta, ArticleBundle['snapshots'], Section, UpdateOutcome, NonNullable<UpdateOutcome['resolution']>>(before, markdown, options, {
+    const outcome = await runTextUpdate<ArticleBundle, ArticleMeta, ArticleBundle['snapshots'], Section, UpdateOutcome, NonNullable<UpdateOutcome['resolution']>>(before, markdown, options, {
       reconcile: (b, md) => {
         const rec = reconcileSections(b.meta.sections, md, newSectionId)
         const changedSectionIds = changedSectionIdsOf({ markdown: b.markdown, sections: b.meta.sections }, { markdown: md, sections: rec.sections })
@@ -244,6 +261,7 @@ export class ArticleService {
       },
       finishOutcome: (outcome, bundle, resolution) => { outcome.resolution = resolution; outcome.bundle = bundle },
     })
+    return conflict ? { ...outcome, conflict } : outcome
   }
 
   /** Claim extraction and the automatic checks over the whole article: the first pass for a new article, or on request. Model steps that fail are reported and leave their part as it was. */
@@ -626,8 +644,8 @@ export class ArticleService {
    * A version the page saves by itself (a sentence finished, a section started, the writer moved on to another sentence). The working text is set to
    * `markdown` first so the version's text and its sections agree; nothing is saved when it is the same text as the latest version.
    */
-  async autosave(id: string, markdown: string): Promise<boolean> {
-    const b = (await this.updateText(id, markdown, { analyze: false })).bundle
+  async autosave(id: string, markdown: string, base?: string): Promise<boolean> {
+    const b = (await this.updateText(id, markdown, { analyze: false, base })).bundle
     if (b.snapshots.at(-1)?.markdown === b.markdown) return false
     await this.store.save(id, { ...b, snapshots: addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), AUTOSAVE_LABEL)) })
     return true

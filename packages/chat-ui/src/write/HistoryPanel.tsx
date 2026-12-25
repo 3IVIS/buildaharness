@@ -20,12 +20,14 @@ interface Props {
   onView(index: number): void
   onCompare(index: number): void
   onRestore(index: number): void
-  onRename(index: number, label: string): void
+  onRename(index: number, label: string): unknown
+  /** The article shown, to keep a name being typed apart from another article's. */
+  articleId?: string
 }
 
 export { describeChange }
 
-export function HistoryPanel({ versions, working, busy, onSave, onView, onCompare, onRestore, onRename }: Props): React.JSX.Element {
+export function HistoryPanel({ articleId, versions, working, busy, onSave, onView, onCompare, onRestore, onRename }: Props): React.JSX.Element {
   return (
     <>
       <h2 className="write__panehead">History</h2>
@@ -52,7 +54,7 @@ export function HistoryPanel({ versions, working, busy, onSave, onView, onCompar
                 {v.kind === 'published' && <span className="write__badge">published</span>}
                 <span className="write__hchange">{describeChange(v.change)}</span>
               </div>
-              {v.label && <div className="write__hname"><EditableText label="Version name" value={v.label} onSave={(t) => onRename(v.index, t)} /></div>}
+              {v.label && <div className="write__hname"><EditableText draftKey={articleId ? `write:${articleId}:version:${v.index}` : undefined} label="Version name" value={v.label} onSave={(t) => onRename(v.index, t)} /></div>}
             </div>
             <div className="write__hactions">
               <IconButton label="View" icon="view" onClick={() => onView(v.index)} />

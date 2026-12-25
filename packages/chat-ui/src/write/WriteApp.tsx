@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createThrottledSink, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT } from '../shared-ui/drafts'
+import { movedCursor, textKey } from './box-text'
+import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
-import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
+import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, CHANGED_WHILE_TYPING, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import { clearHandoff, incomingHandoff } from '../handoff'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
@@ -105,6 +107,9 @@ const sectionAt = sectionUnderCursor
 
 let lineId = 0
 
+/** Said when typed words took the place of the same words changed by someone else. */
+const TYPED_OVER = `You and Aielia changed the same words. Yours are kept; the other text is in History (“${CHANGED_WHILE_TYPING}”).`
+
 /** Where the chat lines are kept, so a reload does not erase the conversation. */
 export const CHAT_LINES_KEY = 'chat-lines'
 /** Everything the chat shows is stored; the cap only keeps a years-long chat from growing without end. */
@@ -159,6 +164,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [bundle, setBundleState] = useState<ArticleBundle | undefined>()
   const [draft, setDraft] = useState('')
   const draftShown = draft
+  /** The article the box holds and the stored text the box was last in step with. */
+  const savedRef = useRef<{ id: string; text: string } | undefined>(undefined)
+  /** A draft being written by a job is shown in the box as it arrives; the box takes no typing meanwhile. */
+  const [writing, setWriting] = useState(false)
   const [tab, setTab] = useState<Tab>(() => (isWide() ? 'style' : 'text'))
   const [view, setView] = useState<TextView>('text')
   // The issue groups a count in the status line asked to see; `n` makes asking again count.
@@ -207,6 +216,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
    * Only an action that calls the model leaves a trace in the chat. An action that does not (opening, renaming, saving a setting)
    * reports in the banner. A job that might call the model holds its lines until it has finished and drops them if no call was made.
    */
+  const sayInChatRef = useRef<(text: string) => void>(() => undefined)
   const jobTrace = useRef<{ mode: 'chat' | 'held'; held: ChatLine[] } | null>(null)
   const trace = useCallback((from: 'you' | 'aielia', text: string): void => {
     const line: ChatLine = { id: ++lineId, record: true, from, text }
@@ -223,6 +233,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     if (jobTrace.current) trace('aielia', text)
     else setBannerText({ text, inChat: false })
   }, [trace])
+  sayInChatRef.current = sayInChat
   const setNotice = useCallback((text: string | null): void => {
     if (!text) { setBannerText(null); return }
     sayInChat(text)
@@ -245,7 +256,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   useEffect(() => services.spend.subscribe(() => setSpendTick((n) => n + 1)), [services.spend])
   const [chat, setChat] = useState<ChatLine[]>([])
   const [activityTick, setActivityTick] = useState(0)
-  const [chatInput, setChatInput] = useState('')
+  const { value: chatInput } = useDraft('composer:write', '')
+  const setChatInput = useCallback((text: string): void => writeDraft('composer:write', text, ''), [])
   // What earlier jobs took, for the estimate shown before "Check all" and "Resolve all".
   const [jobRecords, setJobRecords] = useState<readonly JobRecord[]>([])
   useEffect(() => { void services.activity.read().then(setJobRecords, () => undefined) }, [services.activity, activityTick])
@@ -263,22 +275,72 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const permsRef = useRef<WritePermissions | undefined>(undefined)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const textRef = useRef<HTMLTextAreaElement | null>(null)
+  const cursor = useRef<{ start: number; end: number } | undefined>()
+  /** Puts a text in the box that the writer did not type, keeping the cursor where it was in the words. */
+  const setBox = useCallback((text: string): void => {
+    const box = textRef.current
+    if (box && document.activeElement === box && box.value !== text) cursor.current = { start: movedCursor(box.value, text, box.selectionStart), end: movedCursor(box.value, text, box.selectionEnd) }
+    draftRef.current = text
+    setWriting(false)
+    setDraft(text)
+  }, [])
+  useLayoutEffect(() => {
+    if (cursor.current) textRef.current?.setSelectionRange(cursor.current.start, cursor.current.end)
+    cursor.current = undefined
+  }, [draft])
   const chatModel = services.models.chat()
   const inSample = Boolean(sample)
 
   const refreshList = useCallback(async () => setArticles(await service.list()), [service])
   /** The open article's record. Work started on another article reports its own, which is not shown here. */
   const setBundle = useCallback((b: ArticleBundle | undefined): void => { if (!b || b.meta.id === activeIdRef.current) setBundleState(b) }, [])
+  /**
+   * Stores what is in the box, or what was noted as typed, over whatever is stored now (the service puts the two together), and brings the
+   * box up to date. Everything that saves the text goes through here.
+   */
+  const saveText = useCallback(async (id: string, options: { analyze?: boolean; model?: string } = {}) => {
+    const note = readDraft<string>(textKey(id))
+    const held = savedRef.current?.id === id ? savedRef.current : undefined
+    if (!note && !held) return undefined
+    const text = note?.value ?? held!.text
+    const out = await service.updateText(id, text, { ...options, base: note ? (JSON.parse(note.base) as string) : held!.text })
+    adopt(id, text, out.bundle.markdown)
+    if (out.conflict) sayInChatRef.current(TYPED_OVER)
+    return out
+  }, [service]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** `sent` is now stored as `stored`; what was typed after `sent` stays in the box, on top of `stored`. */
+  function adopt(id: string, sent: string, stored: string): void {
+    const note = readDraft<string>(textKey(id))
+    const box = note && note.value !== sent ? mergeText(sent, note.value, stored).text : stored
+    if (box === stored) dropDraft(textKey(id))
+    else putDraft(textKey(id), { base: JSON.stringify(stored), value: box })
+    if (savedRef.current?.id !== id) return
+    savedRef.current = { id, text: stored }
+    if (box !== draftRef.current) setBox(box)
+  }
   const reload = useCallback(
     async (id: string) => {
-      const b = await service.get(id)
+      let b = await service.get(id)
+      // Typed and not stored (while a job ran, or before a reload or a close): put together with what is stored now, never dropped.
+      let note = readDraft<string>(textKey(id))
+      const merged = (): ReturnType<typeof mergeText> | undefined => (note && note.value !== b.markdown ? mergeText(JSON.parse(note.base) as string, note.value, b.markdown) : undefined)
+      if (merged()?.conflict) {
+        await service.saveVersion(id, CHANGED_WHILE_TYPING)
+        sayInChatRef.current(TYPED_OVER)
+        b = await service.get(id)
+        note = readDraft<string>(textKey(id))
+      }
       if (id !== activeIdRef.current) return
       setBundle(b)
-      setDraft(b.markdown)
-      draftRef.current = b.markdown
+      const both = merged()
+      savedRef.current = { id, text: b.markdown }
+      setBox(both?.text ?? b.markdown)
       sentenceRef.current = null
+      if (!both || both.text === b.markdown) return dropDraft(textKey(id))
+      putDraft(textKey(id), { base: JSON.stringify(b.markdown), value: both.text })
+      enqueue(() => saveText(id, { analyze: false }).then(async () => setBundle(await service.get(id))))
     },
-    [service, setBundle],
+    [service, setBundle, setBox, saveText], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   useEffect(() => {
@@ -369,7 +431,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       reloadActive: async () => { const id = activeIdRef.current; if (id) await reload(id) },
       showHeld: (lines) => { setChat((c) => [...c, ...lines]); setBannerText(null) },
       attachUsage: (mark, usage) => setChat((c) => attachUsageToLastReply(c, mark, usage)),
-      end: () => setBusy(null),
+      // A job that failed part way leaves nothing of its half-written draft in the box.
+      end: () => { setBusy(null); setWriting((was) => { if (was) setDraft(draftRef.current); return false }) },
       finishProgress: () => setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p)),
       clearProgress: (started) => setProgress((p) => (started === null ? null : p && p.startedAt === started ? null : p)),
     }, label, work, { announce, doneNote, kind, saysDone, callFailed: () => callFailed.current || services.modelError?.() !== undefined })
@@ -383,8 +446,21 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   async function flushDraft(): Promise<void> {
     if (!activeId) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
-    await service.updateText(activeId, draft, { analyze: false })
+    const id = activeId
+    const saved = queue.current.then(() => saveText(id, { analyze: false }))
+    queue.current = saved.then(() => undefined, () => undefined)
+    await saved
   }
+  /** The service as the chat's own flows see it: saving the open article's text saves the box, over what is stored now. */
+  const boxService = useMemo(() => new Proxy(service, {
+    get(target, name) {
+      if (name === 'updateText') {
+        return (id: string, text: string, options?: { analyze?: boolean; model?: string }) => (savedRef.current?.id === id ? saveText(id, options) : target.updateText(id, text, options))
+      }
+      const member = Reflect.get(target, name, target) as unknown
+      return typeof member === 'function' ? member.bind(target) : member
+    },
+  }), [service, saveText])
 
   /** Runs a change to the article that starts from the saved text, then shows the result. */
   // Growing the selection by sentence, paragraph, section: the earlier selections are kept so it can shrink back.
@@ -435,13 +511,18 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   folderRef.current = folder
   const [candidates, setCandidates] = useState<Record<string, { title: string; url: string; snippet: string }[]>>({})
 
-  const change = (label: string, work: (id: string, step: Step) => Promise<void>, kind: WorkKind = 'change'): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
+  /** `on`: the article a field belongs to, which may no longer be the open one. Resolves to `KEEP_DRAFT` when it did not get done. */
+  const change = (label: string, work: (id: string, step: Step) => Promise<void>, kind: WorkKind = 'change', on: string | undefined = activeId): Promise<unknown> => {
+    if (!on) { sayInChat('Open or create an article first.'); return Promise.resolve(KEEP_DRAFT) }
     const last = workPlan(kind, label).steps.length - 1
-    void run(label, async (step) => { step('', 0); await flushDraft(); step('', 1); await work(activeId, step); step.quiet('', last); await reload(activeId) }, true, ' The article is updated.', kind)
+    let done = false
+    return run(label, async (step) => { step('', 0); await flushDraft(); step('', 1); await work(on, step); done = true; step.quiet('', last); await reload(on) }, true, ' The article is updated.', kind).then(() => (done ? undefined : KEEP_DRAFT))
   }
 
   async function select(id: string): Promise<void> {
+    // What was typed in the article being left is stored now, not after its pause.
+    const left = savedRef.current?.id
+    if (left && left !== id && readDraft(textKey(left))) { if (saveTimer.current) clearTimeout(saveTimer.current); enqueue(() => saveText(left)) }
     setActiveId(id)
     await port.setActive(id)
     await reload(id)
@@ -462,19 +543,27 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     lastTyped.current = Date.now()
     if (flash) setFlash(null)
     setDraft(value)
+    // The box's own article: while another one is being opened, the box still holds the last one.
+    const saved = savedRef.current
+    if (!saved) return
+    const id = saved.id
+    putDraft(textKey(id), { base: readDraft(textKey(id))?.base ?? JSON.stringify(saved.text), value })
     // A version is saved by itself when a sentence is finished, a section started, or the writer moves on to change another sentence.
     const step = autosaveStep(prev, value, sentenceRef.current)
     sentenceRef.current = step.sentenceStart
-    if (activeId && step.moment) {
-      const id = activeId
+    if (step.moment) {
       const text = step.moment === 'before' ? prev : value
-      enqueue(async () => { if (await service.autosave(id, text)) setVersionsTick((t) => t + 1) })
+      enqueue(async () => {
+        const note = readDraft(textKey(id))
+        const base = note ? (JSON.parse(note.base) as string) : savedRef.current?.id === id ? savedRef.current.text : undefined
+        if (await service.autosave(id, text, base)) setVersionsTick((t) => t + 1)
+        adopt(id, text, (await service.get(id)).markdown)
+      })
     }
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
-      if (!activeId) return
       // Structure only (no model call) unless the writer allowed automatic checks: sections re-anchor, suggestions refresh.
-      enqueue(() => service.updateText(activeId, value, { analyze: permsRef.current?.autoCheck === true }).then((o) => { setBundle(o.bundle); void refreshList() }))
+      enqueue(() => saveText(id, { analyze: permsRef.current?.autoCheck === true }).then((o) => { if (o) setBundle(o.bundle); void refreshList() }))
     }, 800)
   }
 
@@ -509,7 +598,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     await run('Deleting', async () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
       await queue.current.catch(() => undefined)
+      savedRef.current = undefined
       await services.deleteAllData()
+      dropDrafts('write:')
+      dropDraft('composer:write')
       for (const key of LOCAL_KEYS) { try { localStorage.removeItem(key) } catch { /* nothing was stored */ } }
       chatRead.current = false
       setArticles([]); setActiveId(undefined); setBundle(undefined); setDraft(''); draftRef.current = ''
@@ -676,11 +768,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     document.addEventListener('visibilitychange', back)
   }, [busy])
 
-  const saveScratchpad = (text: string): void => {
-    if (!activeId) return
-    const id = activeId
-    void service.setScratchpad(id, text).then(async () => { if (id === activeIdRef.current) setBundle(await service.get(id)) }, (err) => setNotice(String(err)))
-  }
+  const saveScratchpad = (id: string, text: string): Promise<unknown> =>
+    service.setScratchpad(id, text).then(
+      async () => { if (id === activeIdRef.current) setBundle(await service.get(id)) },
+      (err) => { setNotice(String(err)); return KEEP_DRAFT },
+    )
 
   // ---- links
   const removeLink = async (linkId: string, origin: string): Promise<void> => {
@@ -717,7 +809,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const pickFolder = (): void => pickFolderFlow({ run: (label, work) => run(label, work), pickFolder: services.pickFolder, sayInChat, setFolder })
   const useFolderFile = (path: string): void => useFolderFileFlow({ folder, change: (label, work) => change(label, work), service, autoModel: () => services.models.auto(), setNotice: (t) => setNotice(t), placeSource }, path)
 
-  const readSourceNow = (sourceId: string): void => change('Reading the page', async (id) => {
+  const readSourceNow = (sourceId: string): void => void change('Reading the page', async (id) => {
     const r = await service.readSource(id, sourceId, services.models.auto())
     setNotice(sourceReadNotice(r))
   })
@@ -744,11 +836,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, [activeId])
 
   // ---- issues in batches
-  const resolveCategory = (category: IssueCategory): void => change('Working on it', async (id) => {
+  const resolveCategory = (category: IssueCategory): void => void change('Working on it', async (id) => {
     const r = await service.resolveCategory(id, category, { model: chatModel })
     setNotes([{ category, done: r.done, note: r.note }])
   }, 'resolve')
-  const resolveAll = (): void => change(`Resolving with ${modelLabel(chatModel)}`, async (id, step) => {
+  const resolveAll = (): void => void change(`Resolving with ${modelLabel(chatModel)}`, async (id, step) => {
     const reports = await service.resolveAll(id, { model: chatModel, onProgress: (done, total, category) => step.quiet(`${category}`, 1, [done, total]), shouldStop: step.stopped })
     setNotes(reports.filter((r) => r.done > 0 || r.note).map((r) => ({ category: r.category, done: r.done, note: r.note })))
   }, 'resolve')
@@ -768,7 +860,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   )
   /** A check started from the chat, with the model chosen there. The result is said in the chat, with the model's name. */
   const checkFromChat = (announce = true): void => checkFromChatFlow(
-    { ...jobScreen(), service, takeDraft: () => { if (saveTimer.current) clearTimeout(saveTimer.current); return draft }, factualStatuses: (b) => b.meta.claims.filter((c) => c.kind === 'factual').map((c) => effectiveSourceStatus(c, b.meta.sources)) },
+    { ...jobScreen(), service: boxService, takeDraft: () => { if (saveTimer.current) clearTimeout(saveTimer.current); return draftRef.current }, factualStatuses: (b) => b.meta.claims.filter((c) => c.kind === 'factual').map((c) => effectiveSourceStatus(c, b.meta.sources)) },
     announce,
   )
 
@@ -776,7 +868,13 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const streamInto = (): { push: (token: string) => void; end: () => void } => createThrottledSink<string>((text) => setProgress((p) => (p ? { ...p, streamed: text } : p)), { start: '', merge: (all, token) => all + token })
 
   /** Shows text as it arrives in the box of the article it is written for (not stored: the finished text is stored and reloaded when the job ends). */
-  const typeInto = (target: () => string | undefined) => (): { push: (text: string) => void; end: () => void } => createThrottledSink<string>((text) => { if (activeIdRef.current === target()) setDraft(text) })
+  const typeInto = (target: () => string | undefined) => (): { push: (text: string) => void; end: () => void } => createThrottledSink<string>((text) => {
+    const id = target()
+    // Never over something typed: the writer's words stay, and the finished draft is put together with them.
+    if (!id || activeIdRef.current !== id || savedRef.current?.id !== id || readDraft(textKey(id))) return
+    setWriting(true)
+    setDraft(text)
+  })
 
   /** One chat message, the same path whether typed or composed by the Adjust control. `mode` overrides the chat's mode for this message. */
   /**
@@ -793,7 +891,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     // The article this message is about, which the turn itself may change (it can create one and write into it).
     let about = activeId
     await sendChatTurn({
-      service, services, addLine, sayInChat, setChatInput, noteCallFailed: () => { callFailed.current = true }, chatRun: (label, work, kind, saysDone) => chatRun(label, work, kind as WorkKind, saysDone),
+      service: boxService, services, addLine, sayInChat, setChatInput, noteCallFailed: () => { callFailed.current = true }, chatRun: (label, work, kind, saysDone) => chatRun(label, work, kind as WorkKind, saysDone),
       flushDraft, checkFromChat, verifyFromChat, refreshList, select: (id: string) => { about = id; return select(id) }, reload, setBundle: (b) => setBundle(b as ArticleBundle),
       showCurrent: () => { setViewing(null); setShowHistory(false); setVersionsTick((t) => t + 1) },
       streamInto, typeInto: typeInto(() => about), describeChange: describeSectionChange, summarizeChange: summarizeSectionChange,
@@ -834,13 +932,13 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
                 onClearNotes={() => setNotes([])}
                 onAccept={(sid) => change('Applying', async (id) => { const r = await service.acceptSuggestionAndUpdate(id, sid, undefined, { analyze: false }); if (!r.ok) setNotice(r.reason) })}
                 onReject={(sid) => change('Saving', async (id) => { await service.rejectSuggestionById(id, sid) })}
-                onEditSuggestion={(sid, t) => change('Saving', async (id) => { await service.editSuggestion(id, sid, t) })}
+                onEditSuggestion={(sid, t) => change('Saving', async (id) => { await service.editSuggestion(id, sid, t) }, 'change', m.id)}
                 onCommentState={(cid, st) => change('Saving', async (id) => { await service.setCommentState(id, cid, st) })}
-                onEditComment={(cid, t) => change('Saving', async (id) => { await service.editComment(id, cid, { text: t }) })}
+                onEditComment={(cid, t) => change('Saving', async (id) => { await service.editComment(id, cid, { text: t }) }, 'change', m.id)}
                 onClearSection={(sid) => change('Saving', async (id) => { await service.setReview(id, sid, 'clean') })}
                 onConfirmLink={(lid) => change('Saving', async (id) => { await service.confirmDependency(id, lid) })}
                 onRemoveLink={(lid) => change('Saving', async (id) => { await service.removeDependency(id, lid) })}
-                onEditCorrection={(cid, t) => change('Saving', async (id) => { await service.editCorrection(id, cid, { note: t }) })}
+                onEditCorrection={(cid, t) => change('Saving', async (id) => { await service.editCorrection(id, cid, { note: t }) }, 'change', m.id)}
                 onJump={jumpTo}
               />
   return (
@@ -876,10 +974,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
           {ready && meta ? (
             <>
               <section className={`write__pane write__panel-pane ${tab === 'style' ? 'is-shown' : ''}`} aria-label="Style">
-                <StylePanel meta={meta} hasText={bundle.markdown.trim().length > 0} reading={styleReading && styleReading.id === activeId ? styleReading : undefined} busy={busy !== null} onBrief={(b) => change('Saving the brief', async (id) => { await service.setBrief(id, b) })} onDerive={deriveStyle} />
+                <StylePanel meta={meta} hasText={bundle.markdown.trim().length > 0} reading={styleReading && styleReading.id === activeId ? styleReading : undefined} busy={busy !== null} onBrief={(b) => change('Saving the brief', async (id) => { await service.setBrief(id, b) }, 'change', meta.id)} onDerive={deriveStyle} />
               </section>
               <section className={`write__pane write__panel-pane ${tab === 'ideas' ? 'is-shown' : ''}`} aria-label="Ideas">
-                <IdeasPanel meta={meta} onSave={saveScratchpad} />
+                <IdeasPanel meta={meta} onSave={(text) => saveScratchpad(meta.id, text)} />
               </section>
               <section className={`write__pane write__panel-pane ${tab === 'issues' ? 'is-shown' : ''}`} aria-label="Issues">
                 <h2 className="write__panehead">Issues</h2>
@@ -896,7 +994,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
                 />
               </section>
               <section className={`write__pane write__panel-pane ${tab === 'history' ? 'is-shown' : ''}`} aria-label="History">
-                <HistoryPanel versions={versions} working={working} busy={busy !== null} onSave={saveVersion} onView={(i) => openVersion(i, 'view')} onCompare={(i) => openVersion(i, 'compare')} onRestore={restoreVersion} onRename={(i, l) => change('Saving', async (id) => { await service.renameVersion(id, i, l) })} />
+                <HistoryPanel articleId={meta.id} versions={versions} working={working} busy={busy !== null} onSave={saveVersion} onView={(i) => openVersion(i, 'view')} onCompare={(i) => openVersion(i, 'compare')} onRestore={restoreVersion} onRename={(i, l) => change('Saving', async (id) => { await service.renameVersion(id, i, l) }, 'change', meta.id)} />
               </section>
             </>
           ) : (
@@ -929,7 +1027,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
             )}
             {view === 'preview' && !(viewing && showHistory) && <PreviewView markdown={draft} onEdit={jumpTo} />}
             <div className={`write__textview ${view !== 'text' || (viewing && showHistory) ? 'is-hidden' : ''}`}>
-            <MarkedText flash={flash} textRef={textRef} value={draft} pieces={textPieces(meta, draft)} onChange={onType} onSelection={(r) => { setSelection(r); const g = grownTo.current; if (!g || g.start !== r.start || g.end !== r.end) { growth.current = []; grownTo.current = undefined; setGrownUnit(undefined) } }} onGrow={growSelection} onShrink={shrinkSelection} onPress={pressText} onDoubleClick={doubleClickText} selection={selection} />
+            <MarkedText readOnly={writing} flash={flash} textRef={textRef} value={draft} pieces={textPieces(meta, draft)} onChange={onType} onSelection={(r) => { setSelection(r); const g = grownTo.current; if (!g || g.start !== r.start || g.end !== r.end) { growth.current = []; grownTo.current = undefined; setGrownUnit(undefined) } }} onGrow={growSelection} onShrink={shrinkSelection} onPress={pressText} onDoubleClick={doubleClickText} selection={selection} />
             </div>
             {!dockOn && <button type="button" className="write__dockchev write__dockchev--show" aria-label="Show the box under the text" title="Show the box under the text" onClick={toggleDock}>⌃</button>}
             {dockOn && <TextNotes
@@ -952,7 +1050,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
                 for (const e of c.edit) await service.editComment(id, e.id, { text: e.text })
                 for (const t of c.add) { if (!selection) { setNotice('Select some text in the article to attach a new comment to it.'); break } const r = await service.addComment(id, selection, t); if (!r.ok) setNotice(r.reason) }
                 for (const rid of c.remove) await service.deleteComment(id, rid)
-              })}
+              }, 'change', meta.id)}
               onDetach={(claimId, sourceId) => change('Saving', async (id) => { await service.detachSource(id, claimId, sourceId) })}
               onConfirm={(claimId, sourceId) => change('Saving', async (id) => { const link = meta.links.find((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === sourceId); if (link) await service.confirmDependency(id, link.id) })}
               onRead={readSourceNow}

@@ -6,6 +6,8 @@ import { ModelPicker } from './ModelPicker'
 import { ConnectionSettings } from './ConnectionSettings'
 import { Hint } from './Hint'
 import { ProxyNotice } from '../components/ProxyNotice'
+import { useLeaveField } from '../shared-ui/drafts'
+import { StaleDraft } from '../shared-ui/StaleDraft'
 import type { WriteConnection } from './write-config'
 
 interface Props {
@@ -32,10 +34,16 @@ interface Props {
   showPublish?: boolean
 }
 
+const capOf = (typed: string): number | undefined => { const read = readSpendCap(typed); return read.ok ? read.capUsd : undefined }
+
 export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoModel, onSave, connection, github, hostName = 'browser', onDeleteAll, busy, activity, activityTick, showPublish = false }: Props): React.JSX.Element {
-  const [cap, setCap] = useState<string>('')
   const [ghToken, setGhToken] = useState<string>(github?.token ?? '')
-  useEffect(() => setCap(perms?.spendCapUsd !== undefined ? String(perms.spendCapUsd) : ''), [perms])
+  const savedCap = perms?.spendCapUsd !== undefined ? String(perms.spendCapUsd) : ''
+  // A mistyped amount keeps the cap there was.
+  const cap = useLeaveField('write:spend-cap', savedCap, (typed) => (perms ? onSave({ ...perms, spendCapUsd: capOf(typed) }) : undefined), {
+    ready: !!perms,
+    normalize: (typed) => (readSpendCap(typed).ok ? typed : undefined),
+  })
   const [report, setReport] = useState<string | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -68,8 +76,9 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       )}
       {autoModel === chatModel && <p className="write__warn">Same model as the chat<Hint text="A different, smaller model gives you a second opinion and costs less." /></p>}
       <label>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." />
-        <input aria-label="Spending cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={() => { const read = readSpendCap(cap); void save({ spendCapUsd: read.ok ? read.capUsd : undefined }) }} />
+        <input aria-label="Spending cap" inputMode="decimal" value={cap.text} onChange={(e) => cap.set(e.target.value)} onBlur={cap.commit} />
       </label>
+      {cap.stale && <StaleDraft saved={savedCap || 'no limit'} focused typed={cap.text} onKeepMine={cap.keepMine} onUseSaved={cap.revert} />}
       <ProxyNotice bare />
       {onDeleteAll && (
         <div className="write__danger">

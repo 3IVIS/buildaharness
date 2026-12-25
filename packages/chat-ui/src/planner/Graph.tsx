@@ -279,7 +279,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
       {chosen && (
         <section className="graph__link" aria-label="Dependency">
           <ul>
-            {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} onRemove={() => scroller.current?.focus()} />}</li>)}
+            {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields planId={plan.id} link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} onRemove={() => scroller.current?.focus()} />}</li>)}
           </ul>
           <button type="button" className="write__link" onClick={() => { scroller.current?.focus(); setPicked(undefined) }}>Close</button>
         </section>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useDraft } from '../shared-ui/drafts'
 import { SETUP_GUIDES } from '@buildaharness/aielia'
 import { useDialogs } from './dialogs'
 import { Hint } from './Hint'
@@ -17,8 +17,10 @@ interface Props {
 /** The few things this page needs to reach a model and the web. Stored in this browser only, apart from the Chat page's settings. */
 export function ConnectionSettings({ value, onSave, onForget, showWeb = true }: Props): React.JSX.Element {
   const dialogs = useDialogs()
-  const [draft, setDraft] = useState<WriteConnection>(value)
-  const set = (patch: Partial<WriteConnection>): void => setDraft((d) => ({ ...d, ...patch }))
+  // Typed keys survive the panel being left, in memory only (they are secrets). A connection saved meanwhile replaces them.
+  const kept = useDraft<WriteConnection>(showWeb ? 'connection' : 'connection:basic', value, { memoryOnly: true })
+  const draft = kept.stale ? value : kept.value
+  const set = (patch: Partial<WriteConnection>): void => kept.set({ ...draft, ...patch })
   const dirty = JSON.stringify(draft) !== JSON.stringify(value)
   return (
     <fieldset className="write__form write__connection">
