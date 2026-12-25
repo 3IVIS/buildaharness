@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { parseModelJson } from '../parts/model-json'
 import { buildMailModelInput } from './mail-input'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
-import { folderExcluded } from './privacy'
+import { domainOf, folderExcluded } from './privacy'
 import type { Account, FilingAction, FilingMatch, FilingRule, Folder, Message } from './model'
 
 /**
@@ -68,7 +68,6 @@ export class RuleStore {
 
 export const ruleKey = (m: FilingMatch, a: FilingAction): string => JSON.stringify([m, a.type, a.target ?? ''])
 
-const domainOf = (address: string): string => address.slice(address.lastIndexOf('@') + 1).toLowerCase()
 const listIdOf = (m: Message): string | undefined => {
   const raw = Object.entries(m.headers).find(([k]) => k.toLowerCase() === 'list-id')?.[1]?.trim()
   return raw ? raw.toLowerCase() : undefined

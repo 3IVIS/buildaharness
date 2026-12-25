@@ -4,7 +4,7 @@ import { judgeBatch, readBatchEntries, type JudgeSpec } from '../parts/judge-bat
 import { buildMailModelInput } from './mail-input'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
 import type { Account, Folder, Message } from './model'
-import { mayReadMessage } from './privacy'
+import { domainOf, mayReadMessage } from './privacy'
 import type { TriageStore, TriageThread } from './mail-triage'
 import { previewChange } from './mail-change'
 import type { EmailCache } from './mail-cache'
@@ -64,7 +64,6 @@ export interface JunkSignals {
 }
 
 const addr = (a: string): string => a.trim().toLowerCase()
-const domainOf = (a: string): string => addr(a).split('@')[1] ?? ''
 
 export interface LearnJunkOptions {
   /** A sender needs at least this many junk messages (default 2); a domain needs `minDomain` messages from at least two addresses (default 3). */
