@@ -80,6 +80,6 @@ describe('GuardedProvider', () => {
 
   it('the refusal message names the switch and says nothing reached the server', async () => {
     const g = new GuardedProvider(new FakeEmailProvider(), () => DEFAULT_PERMISSIONS)
-    await expect(g.send('d')).rejects.toThrow(/switch: send.*Nothing was sent to the mail server/)
+    await expect(g.send('d')).rejects.toThrow(/turn on "Send mail" in Email settings.*Nothing was sent to the mail server/)
   })
 })

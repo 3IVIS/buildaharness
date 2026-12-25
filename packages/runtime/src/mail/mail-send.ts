@@ -120,7 +120,7 @@ interface Entry {
 }
 
 const KIND = 'mail_send'
-export const MAYBE_SENT_WARNING = 'An earlier attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.'
+export const MAYBE_SENT_WARNING = 'The last attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.'
 
 /** Refused by our own switch, before anything reached the server. Every other failure of `send` may have delivered the message. */
 const certainlyNotSent = (e: unknown): boolean => e instanceof EmailProviderError && e.code === 'not_permitted'

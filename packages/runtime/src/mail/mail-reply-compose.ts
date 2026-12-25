@@ -37,9 +37,15 @@ export function replyAllRecipients(account: { address: string }, message: { from
 
 const addressText = (a: Address): string => (a.name ? `${a.name} <${a.address}>` : a.address)
 
+/** A message's date as a person reads it; one that cannot be read is kept as it is. */
+const dateText = (iso: string): string => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 /** What a forwarded message starts as: the subject marked, room to write, and the original under its own heading. */
 export function forwardDraft(message: { from: Address; to: Address[]; date: string; subject: string; textBody: string }): { subject: string; body: string } {
   const subject = /^(fwd?|fw):\s/i.test(message.subject) ? message.subject : `Fwd: ${message.subject}`
-  const head = ['---------- Forwarded message ----------', `From: ${addressText(message.from)}`, `Date: ${message.date}`, `Subject: ${message.subject}`, `To: ${message.to.map(addressText).join(', ')}`]
+  const head = ['---------- Forwarded message ----------', `From: ${addressText(message.from)}`, `Date: ${dateText(message.date)}`, `Subject: ${message.subject}`, `To: ${message.to.map(addressText).join(', ')}`]
   return { subject, body: `\n\n${head.join('\n')}\n\n${message.textBody}` }
 }
