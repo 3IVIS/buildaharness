@@ -218,7 +218,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     try {
       let box = loaded.current.get(rec.id)
       if (!box) {
-        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, canMove: () => rec.permissions.move, canSend: () => rec.permissions.send, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
+        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, canMove: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.move, canSend: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.send, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(rec.id, box)
       }
@@ -248,7 +248,8 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     const rec = saved.find((a) => a.id === id)
     if (!rec || !remoteKitState) return
     setBusy(true)
-    try { await run('reopenImap', { id }); await openRemote(rec, accounts.providerOf(id)!) }
+    // The record as it is stored now: the one in the list may be older than a switch set since.
+    try { const { record } = await run('reopenImap', { id }); await openRemote(record, accounts.providerOf(id)!) }
     catch (e) { setNotice(`Could not open ${rec.displayName}: ${e instanceof Error ? e.message : String(e)}`); setBusy(false) }
   }
 
@@ -367,11 +368,16 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     await backToSample()
   }
 
-  // The provider reads its switches from this very record object on every call, so it is changed in place: a switch takes effect at once.
+  // The live provider and what the screen offers both follow the switches. One turned off stops at once, before it is saved (and stays off if
+  // saving fails); one turned on counts only once it is saved.
   const setPermissions = async (rec: AccountRecord, next: AccountPermissions): Promise<void> => {
     if (!remoteKitState) return
+    accounts.restrictSwitches(rec.id, next)
+    for (const k of ['move', 'send', 'delete'] as const) if (!next[k]) rec.permissions[k] = false
+    setSwitchVersion((v) => v + 1)
     const { record: saved } = await run('setSwitches', { id: rec.id, permissions: next })
     Object.assign(rec.permissions, saved.permissions)
+    setSaved((all) => all.map((a) => (a.id === rec.id ? saved : a)))
     setSwitchVersion((v) => v + 1)
   }
 
@@ -385,7 +391,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
 
   const appSwitch = appSwitchHandler('email', { desktop: (target) => (target === 'chat' ? onClose() : onSwitch?.(target)), desktopApp: true })
 
-  if (error) return <div className="write-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p role="alert">Email could not start: {error}</p></div>
+  if (error) return <div className="write-host write local-setup-page"><div className="local-setup"><h2>Email could not start</h2><p role="alert">Email could not start: {error}</p><div className="local-setup__actions"><button type="button" onClick={onClose}>← Back to chat</button></div></div></div>
   if (!mailbox) return <div className="write-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p>Opening Email…</p></div>
   if (setup && connect === 'chooser') {
     return (
@@ -439,7 +445,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   )
   return (
     <div className="write-host">
-      {notice && <p role="status" className="write-host__notice">{notice}</p>}
+      {notice && <div role="status" className="write-host__notice"><span>{notice}</span><button type="button" className="email__iconbtn" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(undefined)}>×</button></div>}
       {showSettings && (
         <SettingsSheet onClose={toggleSettings}>
           <MailSettings
