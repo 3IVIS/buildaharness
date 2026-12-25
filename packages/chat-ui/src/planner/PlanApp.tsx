@@ -312,6 +312,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   return (
     <AppShell
       app="plan"
+      className="plan-shell"
       notice={notice}
       appSwitch={appSwitch}
       store={window.localStorage}

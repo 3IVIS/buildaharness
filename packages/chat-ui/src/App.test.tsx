@@ -865,6 +865,41 @@ describe('App', () => {
     })
   })
 
+  it('a turn outside a chat project keeps the project the assistant was built with (the desktop app: the workspace folder)', async () => {
+    const create = vi.mocked(PersonalAssistant.create)
+    const fake = create.getMockImplementation()!
+    const setActiveProject = vi.fn()
+    create.mockImplementationOnce(async (options) => Object.assign(await fake(options), { getActiveProject: () => '/home/me/workspace', setActiveProject }))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'hello{Enter}')
+    await screen.findByText('echo: hello')
+    expect(setActiveProject).toHaveBeenLastCalledWith('/home/me/workspace')
+  })
+
+  it('/email never claims that no mail account is connected: the chat does not know, and says where mail is worked on', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), '/email review{Enter}')
+    expect(await screen.findByText(/on its Email screen/)).toBeInTheDocument()
+    expect(screen.queryByText(/No mail account is connected/)).toBeNull()
+  })
+
+  describe('Delete everything', () => {
+    it('removes the key and token every screen keeps, not only the chat\'s', async () => {
+      const user = userEvent.setup()
+      const others = ['aielia-write.connection', 'aielia-plan.connection', 'aielia-routines.connection', 'aielia-email.connection', 'aielia.tool-servers']
+      for (const key of others) localStorage.setItem(key, JSON.stringify({ provider: 'openrouter', apiKey: 'sk-copy' }))
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      render(<App />)
+      await user.click(await screen.findByRole('button', { name: 'Settings' }))
+      await user.click(await screen.findByRole('button', { name: 'Delete all my data' }))
+      await user.click(await screen.findByRole('button', { name: 'Delete everything' }))
+      await waitFor(() => expect(others.filter((key) => localStorage.getItem(key) !== null)).toEqual([]))
+      expect(localStorage.getItem('buildaharness.personal-assistant.config')).toBeNull()
+    })
+  })
+
   describe('/search UI (T6)', () => {
     /** Search is at the top of the Chats list. */
     const openSearch = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {

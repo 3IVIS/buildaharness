@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
-import { downloadBlob } from '../download-blob'
+import { saveFile } from '../save-file'
 import { AppShell } from '../shared-ui/AppShell'
 import { currentLayout, useLayout } from '../shared-ui/useLayout'
 import { useRoutineChat } from './useRoutineChat'
@@ -338,12 +338,11 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     if (await dialogs.confirm(`Delete "${name}" with its run records? This cannot be undone.`, { yes: 'Delete' })) remove(id)
   }
   const exportRoutines = (ids: string[] | undefined, file: string): void => run(async () => {
-    downloadBlob(new Blob([await store.exportItems(ids)], { type: 'application/json' }), file)
+    await saveFile(file, await store.exportItems(ids), 'application/json')
   })
   /** This page runs no schedules: the routine goes to the computer as a file, with the command that reads it in. */
   const moveToComputer = (id: string): void => run(async () => {
-    downloadBlob(new Blob([await store.exportItems([id])], { type: 'application/json' }), 'aielia-routine.json')
-    setNotice('Downloaded aielia-routine.json. On your computer, run "aielia routines import aielia-routine.json", or use Import routines in the Aielia app. It arrives switched off.')
+    if (await saveFile('aielia-routine.json', await store.exportItems([id]), 'application/json')) setNotice('Downloaded aielia-routine.json. On your computer, run "aielia routines import aielia-routine.json", or use Import routines in the Aielia app. It arrives switched off.')
   })
   // the steps a test here cannot do but a pasted text can stand in for; offered when nothing else is in the way
   const readers = routine?.steps.filter((s) => (s.type === 'fetch_page' || s.type === 'web_search' || s.type === 'read_mail')

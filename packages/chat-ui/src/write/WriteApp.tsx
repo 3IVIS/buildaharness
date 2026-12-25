@@ -8,7 +8,7 @@ import { clearHandoff, incomingHandoff } from '../handoff'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
-import { downloadBlob } from '../download-blob'
+import { saveFile } from '../save-file'
 import { readFileText } from './file-text'
 import { readWordFile } from './word-import'
 import { applyJobEvent, isStopped, jobStep, type Step } from './work-step'
@@ -26,7 +26,8 @@ import { SourcesPanel } from './SourcesPanel'
 import { OutlinePanel } from './OutlinePanel'
 import { SettingsPane } from './SettingsPane'
 import { Splitter } from './Splitter'
-import type { WriteConnection } from './write-config'
+import { clearConnection, type WriteConnection } from './write-config'
+import { markSettingsShared } from '../shared-settings'
 import { TextNotes, looksLikeLink, type NoteKind } from './TextNotes'
 import { DialogProvider, useDialogs } from './dialogs'
 import { useEscapeCloses } from '../shared-ui/useEscapeCloses'
@@ -672,12 +673,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   // ---- delete all data
   async function deleteAllData(): Promise<void> {
-    if (!(await dialogs.confirm('Delete everything stored in this page? Every article with its versions, comments and sources, the chat, your settings and the spending record are removed. This cannot be undone. Export an article first if you want to keep it.', { yes: 'Delete everything' }))) return
+    if (!(await dialogs.confirm('Delete everything stored in this page? Every article with its versions, comments and sources, the chat, your settings, the keys and tokens saved for Write and the spending record are removed. This cannot be undone. Export an article first if you want to keep it.', { yes: 'Delete everything' }))) return
     await run('Deleting', async () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
       await queue.current.catch(() => undefined)
       savedRef.current = undefined
       await services.deleteAllData()
+      // A page with its own connection forgets it too, and does not copy the chat's again.
+      if (connection) { clearConnection(); markSettingsShared() }
       dropDrafts('write:')
       dropDraft('composer:write')
       for (const key of LOCAL_KEYS) { try { localStorage.removeItem(key) } catch { /* nothing was stored */ } }
@@ -744,7 +747,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     return exportArticleFlow({
     activeId, format, prepare: withSources ? (markdown, as) => (meta ? markdownWithSources(markdown, meta, as === 'markdown') : markdown) : undefined, sayInChat: (text) => { done = text; sayInChat(text) }, run: (label, work) => run(label, work), flushDraft, service, meta: () => bundle?.meta, saveFile: services.saveFile,
     // A browser tab gets a download link.
-    download: (name, data, mime) => downloadBlob(new Blob([data as BlobPart], { type: mime }), name),
+    download: (name, data, mime) => void saveFile(name, data, mime),
     after: activeId ? () => keepExported(activeId, done) : undefined,
     })
   }

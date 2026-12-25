@@ -147,8 +147,6 @@
 .write__hline time { font-weight: 600; font-size: var(--fs-sm); }
 .write__hname { font-size: var(--fs-sm); color: var(--muted); }
 .write__hactions { display: inline-flex; gap: var(--sp-2); }
-.write .write__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 34px; padding: var(--sp-2); margin: 0; }
-@media (max-width: 959px) { .write .write__iconbtn { min-width: 44px; min-height: 44px; } }
 .write__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin-bottom: var(--sp-5); }
 .write__form > *, .write__adjust > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .write__form textarea, .write__form input:not([type='checkbox']):not([type='radio']), .write__form select, .write__form button { width: 100%; box-sizing: border-box; }
@@ -320,6 +318,8 @@
 .write__choice .write__rowmain { color: var(--text); }
 .write .write__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: var(--sp-2); margin: 0; background: transparent; border-color: transparent; color: var(--muted); }
 .write .write__iconbtn:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
+/* A narrow window: a finger's size. After the rule above, which would otherwise undo it. */
+@media (max-width: 959px) { .write .write__iconbtn { min-width: 44px; min-height: 44px; } }
 .write__editable { cursor: text; border-radius: var(--r-item); padding: 0 var(--sp-1); margin: 0 -2px; }
 .write__editable:hover { background: var(--tint-1); box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent); }
 .write__editable.is-empty { color: var(--muted); font-style: italic; }

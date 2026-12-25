@@ -1519,7 +1519,7 @@ body {
 .project-editor input, .project-editor textarea { font: inherit; color: var(--text); width: 100%; box-sizing: border-box; }
 .project-editor__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
 .project-editor__actions .project-editor__delete { margin-left: auto; color: var(--danger); }
-.app__chat-project { align-self: flex-start; margin: 0 max(12px, calc((100% - 760px) / 2)); max-width: 220px; font-size: var(--fs-xs); color: var(--muted); }
+.app__chat-project { align-self: flex-start; margin: 0 max(12px, calc((100% - 760px) / 2)); max-width: 220px; }
 @media (pointer: coarse) {
   #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: var(--control-h); min-width: var(--control-h); }
 }
@@ -1547,6 +1547,8 @@ body {
   color: var(--text); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm);
 }
 .settings__field input:disabled, .settings__field select:disabled { opacity: 0.5; }
+/* The chat's project is a quiet line over the composer: the shared box, smaller and muted. */
+.app__chat-project { font-size: var(--fs-xs); color: var(--muted); }
 :root input[type='checkbox'], :root input[type='radio'] { width: 18px; height: 18px; flex: none; accent-color: var(--accent-solid); }
 :root input[type='checkbox'] { min-height: 0; }
 @media (max-width: 639px) { :root input:not([type='checkbox']):not([type='radio']), :root select, :root textarea { font-size: var(--fs-md); } }

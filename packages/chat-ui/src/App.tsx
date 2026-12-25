@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
 import { dropDraft, dropDrafts, readDraft, useDraft, writeDraft } from './shared-ui/drafts'
-import { downloadBlob } from './download-blob'
+import { saveFile } from './save-file'
+import { appEmailLines } from './composer-commands'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
@@ -13,7 +14,7 @@ import { EditableText } from './shared-ui/EditableText'
 import { Icon, ICON_PATHS } from './shared-ui/icons'
 import { ChatList } from './components/ChatList'
 import { ToolServers } from './components/ToolServers'
-import { loadToolServers, saveToolServers, TOOL_SERVERS_KEY } from './tool-servers'
+import { loadToolServers, saveToolServers } from './tool-servers'
 import { ProjectEditor, ProjectPicker } from './components/Projects'
 import { createProjectStore, fileChat, projectContext, projectOf, removeProject, saveProject, NO_PROJECTS, type Project, type Projects, type ProjectStore } from './projects'
 import { AttachmentChips } from './components/Attachments'
@@ -43,7 +44,6 @@ import {
   DEFAULT_ESCALATION_REASON,
   parseProjectCommand,
   parseEmailCommand,
-  formatEmailCommand,
   parseUndoActionCommand,
   formatUndoLogListing,
   formatMemoryExport,
@@ -156,10 +156,8 @@ import { AskQuestionCard } from './components/AskQuestionCard'
 import { PlanVizPanel } from './components/PlanVizPanel'
 import { PlanApprovalCard } from './components/PlanApprovalCard'
 import { EscalationBanner } from './components/EscalationBanner'
-import { deleteChatData } from './delete-chat-data'
+import { deleteChatData, deleteStoredKeys } from './delete-chat-data'
 import { useServerModels } from './server-models'
-import { CHAT_KEY } from './shared-settings'
-import { keyStorage } from './shared-ui/key-lock'
 import { SettingsScreen } from './components/SettingsScreen'
 import { SetupWizard } from './components/SetupWizard'
 import { KeyNotice } from './components/KeyNotice'
@@ -618,6 +616,12 @@ function ChatApp(): React.JSX.Element {
   // empty-but-loaded graph (state.threads.length === 0).
   const [goalGraphState, setGoalGraphState] = useState<GoalGraphState | null>(null)
   const assistantRef = useRef<PersonalAssistant | null>(null)
+  /** The project the assistant was built with: the `/project` setting, else the desktop app's workspace folder. A turn outside a chat project goes back to it. */
+  const defaultProjectRef = useRef<string>()
+  const keepAssistant = (assistant: PersonalAssistant): void => {
+    assistantRef.current = assistant
+    defaultProjectRef.current = assistant.getActiveProject?.()
+  }
   const configStoreRef = useRef<ConfigStore | null>(null)
   // Why there is no assistant when a saved spend limit is unusable (see spendLimitProblem).
   const configProblemRef = useRef<string | undefined>(undefined)
@@ -695,7 +699,11 @@ function ChatApp(): React.JSX.Element {
     await configStoreRef.current?.save({ memoryWriteMode: mode })
     setConfig((prev) => ({ ...prev, memoryWriteMode: mode }))
   }
-  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
+  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => {
+    saveFile(defaultMemoryExportFilename(), formatMemoryExport(data), 'application/json').then(
+      (saved) => { if (!saved) setMemoryPanelMessage('Not saved.') },
+      (error: unknown) => setMemoryPanelMessage(`The memory could not be saved: ${error instanceof Error ? error.message : String(error)}`))
+  }
 
   /** A removal is asked about first: one press must not take away what Aielia knows. */
   async function askThen(question: string, yes: string, danger: boolean, action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> {
@@ -822,7 +830,7 @@ function ChatApp(): React.JSX.Element {
 
   /** Browser only: wipes everything the chat keeps in this browser, then reloads into a fresh start. */
   const handleDeleteAllData = async (): Promise<void> => {
-    if (!(await dialogs.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.', { yes: 'Delete everything', danger: true }))) return
+    if (!(await dialogs.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings, and every saved key and token, including those of Write, Email, Plan, Routines and your tool servers, and the passphrase over them. Your articles, plans and routines are kept. This cannot be undone.', { yes: 'Delete everything', danger: true }))) return
     await deleteAllDataFlow({
       ...session,
       confirm: () => true,
@@ -832,7 +840,9 @@ function ChatApp(): React.JSX.Element {
         for (const id of new Set([...((await assistant?.listConversations?.()) ?? []).map((c) => c.id), sessionIdRef.current])) await assistant?.endWaitingRequests?.(id).catch(() => undefined)
         dropDrafts('chat:')
         dropDraft(COMPOSER_KEY)
-        await deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY, TOOL_SERVERS_KEY] })
+        await deleteChatData({ localKeys: [SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY] })
+        // Every saved key and token, the other screens' copies too.
+        deleteStoredKeys()
       },
       reload: () => window.location.reload(),
     })
@@ -957,9 +967,13 @@ function ChatApp(): React.JSX.Element {
     setLivePlanTasks([])
   }
 
-  /** GUI equivalent of /export — downloads the transcript as a markdown file via a throwaway Blob URL (works the same in a plain browser tab and inside the Tauri webview, so desktop doesn't need a separate native-save-dialog path). */
+  /** GUI equivalent of /export — saves the transcript as a markdown file (save-file.ts). */
   const handleExportTranscript = (): Promise<void> =>
-    exportTranscriptFlow({ ...session, save: (transcript) => downloadBlob(new Blob([formatTranscriptMarkdown(transcript)], { type: 'text/markdown' }), defaultExportFilename()) })
+    exportTranscriptFlow({
+      ...session,
+      save: (transcript) => void saveFile(defaultExportFilename(), formatTranscriptMarkdown(transcript), 'text/markdown')
+        .catch((error: unknown) => showErrorLine(`The conversation could not be saved: ${error instanceof Error ? error.message : String(error)}`)),
+    })
 
   /** GUI equivalent of /undo: the shared planUndo decides what is there to remove (an answered exchange, or only the request waiting for approval), and the matching entries leave the screen. */
   const handleUndoLastTurn = (): Promise<void> =>
@@ -986,7 +1000,7 @@ function ChatApp(): React.JSX.Element {
       configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
       showProblem: showErrorLine,
       buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
-      setAssistant: (assistant) => { assistantRef.current = assistant },
+      setAssistant: keepAssistant,
       getTranscript: (assistant) => {
         // A conversation kept by an earlier version is not on the list yet.
         void (async () => { await finishDeletes(assistant, JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]); await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
@@ -1022,7 +1036,7 @@ function ChatApp(): React.JSX.Element {
         configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
         showProblem: showErrorLine,
         buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
-        setAssistant: (assistant) => { assistantRef.current = assistant },
+        setAssistant: keepAssistant,
         setNeedsSetup,
         showChat: () => { setView('chat'); showMain() },
       },
@@ -1034,7 +1048,7 @@ function ChatApp(): React.JSX.Element {
     saveToolServers(next)
     setToolServers(next)
     if (configProblemRef.current) return
-    void buildAssistant(config, applyDesktopHost).then((assistant) => { assistantRef.current = assistant }, (error) => console.error('[could not apply the tool servers]', error))
+    void buildAssistant(config, applyDesktopHost).then(keepAssistant, (error) => console.error('[could not apply the tool servers]', error))
   }
 
   /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
@@ -1083,7 +1097,7 @@ function ChatApp(): React.JSX.Element {
     const turnSession = sessionIdRef.current
     // What the chat's project adds to this turn, and the name its memory is filed under.
     openProject = projectOf(projects, turnSession)
-    assistantRef.current?.setActiveProject?.(openProject?.name ?? config.activeProject ?? '')
+    assistantRef.current?.setActiveProject?.(openProject?.name ?? (config.activeProject || defaultProjectRef.current || ''))
     return runChatTurn<PersonalAssistant, AssistantTurnResult, AssistantToolStep, AssistantProgress, { id: string; content: string }, { message: string; reason: string }, AssistantConfig>(
       {
         assistant: () => assistantRef.current,
@@ -1174,7 +1188,11 @@ function ChatApp(): React.JSX.Element {
       activeProject: () => assistantRef.current?.getActiveProject(),
       parseProject: parseProjectCommand,
       saveActiveProject: (project) => { void handleSaveSettings({ activeProject: project }) },
-      parseEmail: parseEmailCommand, formatEmail: (parsed) => formatEmailCommand(parsed, false),
+      parseEmail: parseEmailCommand, formatEmail: (parsed) => {
+        const desktop = isTauri()
+        if (parsed.kind === 'run' && desktop) setView('email')
+        return appEmailLines(parsed, desktop)
+      },
       assistantReady: () => assistantRef.current !== null,
       parseUndo: parseUndoActionCommand,
       listUndoLog: async () => formatUndoLogListing(await assistantRef.current!.listUndoLogEntries()),

@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react'
-import { readSpendCap } from '@buildaharness/runtime'
 import { editedSecret, selectStored } from '../stored-secret'
 import { CLI_DEFAULT_LABEL, activityReport, summarizeActivity, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
 import { ModelPicker } from './ModelPicker'
 import { ConnectionSettings } from './ConnectionSettings'
 import { Hint } from './Hint'
 import { ProxyNotice } from '../components/ProxyNotice'
-import { useLeaveField } from '../shared-ui/drafts'
-import { StaleDraft } from '../shared-ui/StaleDraft'
+import { SpendCapField } from '../shared-ui/SpendCapField'
 import type { WriteConnection } from './write-config'
 
 interface Props {
@@ -34,23 +32,14 @@ interface Props {
   showPublish?: boolean
 }
 
-const capOf = (typed: string): number | undefined => { const read = readSpendCap(typed); return read.ok ? read.capUsd : undefined }
-
 export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoModel, onSave, connection, github, hostName = 'browser', onDeleteAll, busy, activity, activityTick, showPublish = false }: Props): React.JSX.Element {
   const [ghToken, setGhToken] = useState<string>(github?.token ?? '')
-  const savedCap = perms?.spendCapUsd !== undefined ? String(perms.spendCapUsd) : ''
-  // A mistyped amount keeps the cap there was.
-  const cap = useLeaveField('write:spend-cap', savedCap, (typed) => (perms ? onSave({ ...perms, spendCapUsd: capOf(typed) }) : undefined), {
-    ready: !!perms,
-    normalize: (typed) => (readSpendCap(typed).ok ? typed : undefined),
-  })
   const [report, setReport] = useState<string | undefined>(undefined)
   useEffect(() => {
     let live = true
     void activity?.read().then((r) => { if (live) setReport(activityReport(summarizeActivity(r))) }, () => undefined)
     return () => { live = false }
   }, [activity, activityTick])
-  const [capRefused, setCapRefused] = useState(false)
   if (!perms) return <p className="write__muted">Loading…</p>
   const save = (next: Partial<WritePermissions>): Promise<void> => onSave({ ...perms, ...next })
   return (
@@ -76,16 +65,12 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
         </details>
       )}
       {autoModel === chatModel && <p className="write__warn">Same model as the chat<Hint text="A different, smaller model gives you a second opinion and costs less." /></p>}
-      <label>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." />
-        <input aria-label="Spending cap" inputMode="decimal" value={cap.text} onChange={(e) => { setCapRefused(false); cap.set(e.target.value) }} onBlur={() => { setCapRefused(!readSpendCap(cap.text).ok); cap.commit() }} />
-      </label>
-      {capRefused && <p className="write__warn" role="alert">That is not an amount, so the cap was not changed. Type a number above 0, like 5 or 0.50, or leave it empty for no limit.</p>}
-      {cap.stale && <StaleDraft saved={savedCap || 'no limit'} focused typed={cap.text} onKeepMine={cap.keepMine} onUseSaved={cap.revert} />}
+      <SpendCapField label={<>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." /></>} app="write" ready={!!perms} capUsd={perms.spendCapUsd} onCap={(spendCapUsd) => save({ spendCapUsd })} />
       <ProxyNotice bare />
       {onDeleteAll && (
         <div className="write__danger">
           <button type="button" className="write__dangerbtn" onClick={onDeleteAll} disabled={busy}>Delete all my data</button>
-          <p className="write__muted">Removes every article with its versions, comments and sources, the chat, your settings and the spending record from this {hostName}. Your key stays.</p>
+          <p className="write__muted">Removes every article with its versions, comments and sources, the chat, your settings, {connection ? 'the keys and tokens saved for Write' : 'the GitHub token'} and the spending record from this {hostName}.{connection ? '' : ' The app’s own AI key stays.'}</p>
         </div>
       )}
     </div>
