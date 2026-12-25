@@ -656,6 +656,8 @@ export function SettingsScreen({
           {saveButtonLabel({ saving, busy })}
         </button>
         <button type="button" className="settings__cancel" onClick={cancel}>Cancel</button>
+        {/* what is shown may be kept from an earlier visit: it is not in force until Save */}
+        {unsaved.held && <span className="settings__unsaved" role="status">Not saved yet</span>}
       </div>
     </div>
   )

@@ -28,6 +28,17 @@ function renderSettings(overrides: Partial<React.ComponentProps<typeof SettingsS
 }
 
 describe('SettingsScreen', () => {
+  it('says a change is not saved when it is shown again after the screen was left another way', async () => {
+    const first = renderSettings()
+    expect(screen.queryByText('Not saved yet')).toBeNull()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Search the web/i }))
+    first.unmount()
+    renderSettings()
+    expect(screen.getByRole('checkbox', { name: /Search the web/i })).toBeChecked()
+    expect(screen.getByText('Not saved yet')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  })
+
   it('renders the currently resolved config values on open', () => {
     renderSettings({ config: { ...DEFAULT_CONFIG, proxyUrl: 'http://example:1234' } })
     expect(screen.getByDisplayValue('http://example:1234')).toBeInTheDocument()

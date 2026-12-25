@@ -24,9 +24,9 @@ export function ProjectPicker({ projects, value, onPick, onNew, onEdit }: { proj
 export function ProjectEditor({ project, onSave, onDelete, onCancel }: { project: Project; onSave: (project: Project) => void; onDelete?: () => void; onCancel: () => void }): React.JSX.Element {
   // What is typed survives the panel or screen being left, until Save, Cancel or Delete. A new project has no id of its own yet.
   const key = `chat:project:${onDelete ? project.id : 'new'}`
-  const { value: name, set: setName, clear: clearName, stale: nameChanged } = useDraft(`${key}:name`, project.name)
-  const { value: instructions, set: setInstructions, clear: clearInstructions, stale: instructionsChanged } = useDraft(`${key}:instructions`, project.instructions)
-  const { value: files, set: setFiles, clear: clearFiles } = useDraft<AttachedFile[]>(`${key}:files`, project.files, { memoryOnly: true })
+  const { value: name, set: setName, clear: clearName, stale: nameChanged, held: nameHeld } = useDraft(`${key}:name`, project.name)
+  const { value: instructions, set: setInstructions, clear: clearInstructions, stale: instructionsChanged, held: instructionsHeld } = useDraft(`${key}:instructions`, project.instructions)
+  const { value: files, set: setFiles, clear: clearFiles, held: filesHeld } = useDraft<AttachedFile[]>(`${key}:files`, project.files, { memoryOnly: true })
   const done = (): void => { clearName(); clearInstructions(); clearFiles() }
   const [notes, setNotes] = useState<string[]>([])
   const picker = useRef<HTMLInputElement>(null)
@@ -54,6 +54,7 @@ export function ProjectEditor({ project, onSave, onDelete, onCancel }: { project
       {notes.length > 0 && <p className="write__muted" role="status">{notes.join(' ')}</p>}
       <input ref={picker} type="file" multiple hidden aria-label="Files of the project" onChange={(e) => { void add(Array.from(e.target.files ?? [])); e.target.value = '' }} />
       <button type="button" onClick={() => picker.current?.click()}>Add files</button>
+      {(nameHeld || instructionsHeld || filesHeld) && <p className="write__muted" role="status">Not saved yet.</p>}
       <div className="project-editor__actions">
         <button type="submit">Save</button>
         <button type="button" className="write__link" onClick={() => { done(); onCancel() }}>Cancel</button>

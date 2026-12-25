@@ -826,6 +826,7 @@ body {
   margin: -4px 0 var(--sp-4);
 }
 
+.settings__unsaved { align-self: center; color: var(--warn); font-size: var(--fs-sm); }
 .settings__footer {
   display: flex;
   gap: var(--sp-3);
