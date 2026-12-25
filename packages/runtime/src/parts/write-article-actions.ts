@@ -5,6 +5,7 @@
 import { folderFileNotice, sourcePlacedNotice } from './write-job-wording'
 
 const OPEN_FIRST = 'Open or create an article first.'
+const NO_NAME = 'No name was typed, so nothing changed.'
 
 // ---- create and rename
 
@@ -25,9 +26,11 @@ export const createArticleNamed = (p: CreateArticlePorts, name: string): Promise
   })
 
 /** Asks for a name, then makes the article; an empty answer does nothing. */
-export async function createArticleFlow(p: CreateArticlePorts & { askName(): Promise<string | undefined | null> }): Promise<void> {
-  const title = (await p.askName())?.trim()
-  if (!title) return
+export async function createArticleFlow(p: CreateArticlePorts & { askName(): Promise<string | undefined | null>; sayInChat?(text: string): void }): Promise<void> {
+  const typed = await p.askName()
+  const title = typed?.trim()
+  // An empty OK is said; Cancel (no answer at all) stays quiet.
+  if (!title) { if (typeof typed === 'string') p.sayInChat?.(NO_NAME); return }
   await createArticleNamed(p, title)
 }
 
@@ -43,8 +46,9 @@ export async function renameArticleFlow(p: {
 }): Promise<void> {
   const id = p.activeId
   if (!id) { p.sayInChat(OPEN_FIRST); return }
-  const name = (await p.askName(p.currentName(id)))?.trim()
-  if (!name) return
+  const typed = await p.askName(p.currentName(id))
+  const name = typed?.trim()
+  if (!name) { if (typeof typed === 'string') p.sayInChat(NO_NAME); return }
   await p.run('Renaming', async () => { await p.service.rename(id, name); await p.refreshList() }, ' The article has its new name.')
 }
 
@@ -207,7 +211,7 @@ export function deriveStyleFlow<B>(p: {
     const r = await p.service.deriveStyleFromText(id, p.autoModel())
     p.setStyleReading({ id, state: r.reason ? 'failed' : 'idle', error: r.reason })
     p.setBundle(await p.service.get(id))
-    p.setNotice(r.filled.length > 0 ? `Filled in: ${r.filled.join(', ')}. Edit anything that is off.` : 'I found nothing to add to the style.')
+    p.setNotice(r.filled.length > 0 ? `Filled in: ${r.filled.join(', ')}. Edit anything that is off.` : r.reason ? `The style could not be read from the text: ${r.reason}` : 'I found nothing to add to the style.')
   }, 'style')
 }
 

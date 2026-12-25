@@ -250,7 +250,10 @@ export async function exportArticleFlow(p: ExportPorts): Promise<void> {
       ? { name: exportFileName(p.meta()), mime: 'application/json', data: JSON.stringify(await p.service.exportArticle(id), null, 2) }
       : exportDocument(format, await p.service.get(id).then((a) => (p.prepare ? p.prepare(a.markdown, format) : a.markdown)), { name: p.meta()?.name, title: p.meta()?.title, generator: 'Aielia Write', aiGenerated: true })
     if (p.saveFile) {
-      if ((await p.saveFile(file.name, file.data)) === false) return
+      if ((await p.saveFile(file.name, file.data)) === false) {
+        p.sayInChat('The export was cancelled, so no file was saved.')
+        return
+      }
       p.sayInChat(`The article was saved as ${file.name}.`)
     } else {
       p.download(file.name, file.data, file.mime)

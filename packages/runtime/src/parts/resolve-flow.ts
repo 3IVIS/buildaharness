@@ -48,12 +48,12 @@ export function acceptedReport<C extends string>(category: C, accepted: number, 
 
 /** What a batch of checks reports. */
 export function checkedReport<C extends string>(category: C, checked: number, total: number, model?: string): ResolveReportOf<C> {
-  return { category, done: checked, note: `${checked} of ${total} checked${model ? ` (${model})` : ''}.` }
+  return { category, done: checked, note: total === 0 ? '' : `${checked} of ${total} checked${model ? ` (${model})` : ''}.` }
 }
 
 /** What dismissing or confirming a count of items reports. */
 export function countReport<C extends string>(category: C, n: number, verb: string): ResolveReportOf<C> {
-  return { category, done: n, note: `${n} ${verb}.` }
+  return { category, done: n, note: n === 0 ? '' : `${n} ${verb}.` }
 }
 
 // ---- the actions of each category as data
