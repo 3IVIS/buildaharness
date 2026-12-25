@@ -557,3 +557,6 @@
   .write.email-shell .write__bar:has(.write__headerspend, .email-account, .write-host__working) .write__headerspend { margin-left: auto; }
   .write.email-shell .write__bar .email-account { flex: 0 1 45%; }
 }
+
+/* The disclaimer's two links keep a finger-wide target without pushing its two lines apart. */
+@media (pointer: coarse) { #root .write.email-shell .achat .write__disclaimer a { display: inline-block; min-height: 0; min-width: 0; padding: var(--sp-4) var(--sp-2); margin: calc(-1 * var(--sp-4)) 0; } }
