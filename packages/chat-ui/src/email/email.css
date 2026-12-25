@@ -512,7 +512,7 @@
 /* The host's own controls in the header, after the search. */
 .email-shell .write__actions { flex-wrap: nowrap; align-items: center; }
 .write.email-shell .email-account { flex: 0 1 180px; min-width: 0; min-height: var(--email-h); }
-.email-shell .write__actions .write-host__working { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.write-host > .write-host__working { margin: 0; padding: var(--sp-2) var(--sp-5); font-size: var(--fs-sm); color: var(--muted); }
 @media (pointer: coarse) { .email-todo__menu > summary { width: 44px; min-height: 44px; } .email-todo__items select { min-height: 44px; } }
 
 /* What is going out, or did not: under the header, over the mail. */
@@ -552,11 +552,13 @@
 
 /* On a phone the search and the account's controls get a row of their own where the spend badge or an account takes the first one. */
 @media (max-width: 639px) {
-  .write.email-shell .write__bar:has(.write__headerspend, .email-account, .write-host__working) { flex-wrap: wrap; }
-  .write.email-shell .write__bar:has(.write__headerspend, .email-account, .write-host__working) .write__actions { order: 4; flex: 1 1 100%; }
-  .write.email-shell .write__bar:has(.write__headerspend, .email-account, .write-host__working) .write__headerspend { margin-left: auto; }
+  .write.email-shell .write__bar:has(.write__headerspend, .email-account) { flex-wrap: wrap; }
+  .write.email-shell .write__bar:has(.write__headerspend, .email-account) .write__actions { order: 4; flex: 1 1 100%; }
+  .write.email-shell .write__bar:has(.write__headerspend, .email-account) .write__headerspend { margin-left: auto; }
   .write.email-shell .write__bar .email-account { flex: 0 1 45%; }
 }
 
 /* The disclaimer's two links keep a finger-wide target without pushing its two lines apart. */
 @media (pointer: coarse) { #root .write.email-shell .achat .write__disclaimer a { display: inline-block; min-height: 0; min-width: 0; padding: var(--sp-4) var(--sp-2); margin: calc(-1 * var(--sp-4)) 0; } }
+.reply:focus { outline: none; }
+.write.email-shell .write__main[data-tab='chat'] .mail-done__twin { display: none; }

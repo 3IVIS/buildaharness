@@ -135,6 +135,8 @@ describe('Email host: the settings screen', () => {
     await waitFor(() => expect(document.querySelector('.email-settings__status')?.textContent ?? '').toMatch(/Done\.|Saved\./), { timeout: 4000 })
     // The same is said beside the settings button, so it stays visible when the panel is closed.
     expect(document.querySelector('.write-host__working')?.textContent ?? '').toMatch(/Done:|Saved for/)
+    // On a line of its own, not in the header's controls, where it squeezed the search box away (M2).
+    expect(document.querySelector('.write__bar .write-host__working')).toBeNull()
   })
 
   it('a draft is checked for facts by default, and not when switched off', async () => {

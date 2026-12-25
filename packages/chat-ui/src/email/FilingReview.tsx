@@ -40,15 +40,17 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
   const picked = plannedCount(plan)
   const all = groups.flatMap((g) => g.rows.map((r) => r.threadId))
 
-  if (report && mover) {
+  // What a move did is said even after moving was switched off: the mail it moved stays moved.
+  if (report) {
     return (
       <div className="fr">
         <p className="wb__lead">{report.total === 0 ? 'Nothing was moved.' : `Moved ${report.total} ${report.total === 1 ? 'message' : 'messages'}:`}</p>
         {report.moved.length > 0 && <ul className="wb__list">{report.moved.map((m) => <li key={m.folder}>{m.messages} → {m.folder}</li>)}</ul>}
-        {report.error && <p className="wb__note" role="alert">{report.error}</p>}
+        {report.error && <p className="wb__note" role="alert">{report.total === 0 ? report.error : `The rest were not moved. ${report.error.replace(' Nothing was sent to the mail server.', '')}`}</p>}
         {undone && <p className="wb__note" role="status">{undone.restored} put back in the inbox.{undone.left > 0 ? ` ${undone.left} left as they are: changed or removed since.` : ''}{undone.error ? ` ${undone.error}` : ''}</p>}
         {failed && <p className="wb__note" role="alert">{failed}</p>}
-        {report.actionIds.length > 0 && (!undone || undone.error) && (
+        {report.actionIds.length > 0 && !mover && !undone && <p className="wb__muted">Moving mail is switched off for this mailbox. Switch it on to undo this here.</p>}
+        {mover && report.actionIds.length > 0 && (!undone || undone.error) && (
           <div className="fr__foot">
             <span className="wb__muted">Undo is available until the app closes.</span>
             <button type="button" className="wb__link" disabled={working} onClick={() => void act(async () => setUndone(await mover.undo(report.actionIds)))}>{working ? 'Undoing…' : 'Undo'}</button>
@@ -113,7 +115,8 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
           </ul>
           {plan.needsFolder.map((n) => <p key={n.name} className="wb__muted">{n.threadIds.length} want a new folder “{n.name}”, which does not exist yet, so they are not included.</p>)}
           <p className="wb__muted">{plan.staying} stay in the inbox.</p>
-          {!mover && <p className="wb__note" role="status">Moving mail is switched off for this mailbox, so nothing has been changed.</p>}
+          {!mover && !working && !failed && <p className="wb__note" role="status">Moving mail is switched off for this mailbox, so nothing has been changed.</p>}
+          {!mover && working && <p className="wb__note" role="status">Moving mail was switched off while this was moving. What was moved is listed here in a moment.</p>}
           {failed && <p className="wb__note" role="alert">{failed}</p>}
           <div className="fr__foot">
             <button type="button" className="wb__link" disabled={working} onClick={() => setReviewing(false)}>Back to the list</button>
