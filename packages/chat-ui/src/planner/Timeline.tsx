@@ -4,11 +4,12 @@ import { outlineRows, projectDays, timelineDrag, timelineLayout, TIMELINE_DAY_WI
 import { IconButton } from '../shared-ui/icons'
 import { useLayout } from '../shared-ui/useLayout'
 import { refusal, type Edit } from './Details'
-import { localDay, shortDay } from './Outline'
+import { localDay } from '../shared-ui/dates'
+import { shortDay } from './Outline'
 import { Hint } from '../components/Hint'
 import { inBar } from './bar-slot'
 import { useClosed } from './useClosed'
-import { useUndoKeys } from './useUndoKeys'
+import { stepPlan, useUndoKeys } from './useUndoKeys'
 
 const ZOOMS: TimelineZoom[] = ['day', 'week', 'month']
 const ZOOM_WORDS: Record<TimelineZoom, string> = { day: 'Days', week: 'Weeks', month: 'Months' }
@@ -226,11 +227,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
   }
 
   function step(way: 'undo' | 'redo'): void {
-    plans[way](plan.id).then((done) => {
-      if (!done.ok) return setSaid(done.reason)
-      setSaid(`${way === 'undo' ? 'Undid' : 'Redid'}: ${done.label}`)
-      onPlan(done.plan)
-    }).catch((e) => setSaid(e instanceof Error ? e.message : String(e)))
+    stepPlan(plans, plan.id, way, setSaid, onPlan).catch((e) => setSaid(e instanceof Error ? e.message : String(e)))
   }
 
   useUndoKeys(step)

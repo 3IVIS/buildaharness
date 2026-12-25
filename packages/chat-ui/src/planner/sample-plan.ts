@@ -1,6 +1,7 @@
 import { createSampleMode, InMemoryAdapter } from '@buildaharness/runtime'
 import type { AssistantConfig } from '@buildaharness/aielia'
 import { createPlanServices, type PlanServices } from './plan-services'
+import { localDay } from '../shared-ui/dates'
 
 /** What the page says wherever a model would have answered. */
 export const SAMPLE_MESSAGE = 'This is only a sample, so Aielia is not answering here. Add your AI key in Settings to try this on your own plan'
@@ -9,8 +10,7 @@ const sample = createSampleMode({ backend: 'sample', message: SAMPLE_MESSAGE })
 
 /** A day `offset` days from `today`, as the plan writes days, so the sample never looks long overdue. */
 function dayFrom(today: Date, offset: number): string {
-  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return localDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset))
 }
 
 /** The office move, as the Markdown the app itself imports and exports. */

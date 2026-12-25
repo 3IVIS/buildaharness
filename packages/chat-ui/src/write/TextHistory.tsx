@@ -1,4 +1,5 @@
 import { revisionsOfText, type SelectionRange, type VersionText } from '@buildaharness/aielia'
+import { formatWhen } from '../shared-ui/dates'
 
 interface Props {
   markdown: string
@@ -21,7 +22,7 @@ export function TextHistory({ markdown, selection, versions }: Props): React.JSX
         {before.map((v, i) => (
           <li key={v.index}>
             <div className="write__rowmain">
-              <div className="write__hline"><strong>{v.label ?? (v.kind === 'published' ? 'Published' : 'Saved')}</strong><time dateTime={v.at}>{v.at ? new Date(v.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</time></div>
+              <div className="write__hline"><strong>{v.label ?? (v.kind === 'published' ? 'Published' : 'Saved')}</strong><time dateTime={v.at}>{v.at ? formatWhen(v.at) : ''}</time></div>
               <div className="write__revtext">{v.text === undefined ? <span className="write__muted">This {r.unit} was not present in this version{i === before.length - 1 ? ' or any earlier one' : ''}.</span> : clip(v.text)}</div>
             </div>
           </li>
