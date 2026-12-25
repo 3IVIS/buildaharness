@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { SAVES_ON_LEAVE } from './leave-save'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
 import { Hint } from '../components/Hint'
@@ -424,6 +425,7 @@ function Field({ value, label, onSave, onCommand, onRelease, inputMode, wraps, .
   const box = (
     <Box
       {...rest}
+      {...{ [SAVES_ON_LEAVE]: true }}
       {...(wraps && { rows: 1 })}
       aria-label={label}
       inputMode={inputMode}

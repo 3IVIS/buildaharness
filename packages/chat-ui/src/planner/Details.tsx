@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { SAVES_ON_LEAVE } from './leave-save'
 import { planToday, WORKPLAN_DEPENDENCY, workplanView, type PlanToday, type Workplan, type WorkplanFinding, type WorkplanLink, type WorkplanOperation, type WorkplanStatus, type WorkplanTask, type WorkplanView } from '@buildaharness/aielia'
 import { checkDependency, outlineRows } from '@buildaharness/runtime'
 import { IconButton } from '../shared-ui/icons'
@@ -55,7 +56,7 @@ function Box({ value, label, onSave, type = 'text', lines, shown = label }: BoxP
     setTries((n) => n + 1) // a refused value goes back to the stored one
   }
   const key = `${value}\n${tries}`
-  const common = { defaultValue: value, 'aria-label': label, onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => leave(e.currentTarget) }
+  const common = { [SAVES_ON_LEAVE]: true, defaultValue: value, 'aria-label': label, onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => leave(e.currentTarget) }
   return (
     <label className="details__field">
       <span>{shown}</span>

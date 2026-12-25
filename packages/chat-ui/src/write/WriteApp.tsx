@@ -152,8 +152,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const { service, port } = services
   const dialogs = useDialogs()
   const [articles, setArticles] = useState<ArticleItem[]>([])
-  const [activeId, setActiveId] = useState<string | undefined>()
-  const [bundle, setBundle] = useState<ArticleBundle | undefined>()
+  const [activeId, setActiveIdState] = useState<string | undefined>()
+  // Which article is open right now, for work that finishes later: it must not put its article into the box of another one.
+  const activeIdRef = useRef<string | undefined>(undefined)
+  const setActiveId = useCallback((id: string | undefined): void => { activeIdRef.current = id; setActiveIdState(id) }, [])
+  const [bundle, setBundleState] = useState<ArticleBundle | undefined>()
   const [draft, setDraft] = useState('')
   const draftShown = draft
   const [tab, setTab] = useState<Tab>(() => (isWide() ? 'style' : 'text'))
@@ -264,9 +267,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const inSample = Boolean(sample)
 
   const refreshList = useCallback(async () => setArticles(await service.list()), [service])
+  /** The open article's record. Work started on another article reports its own, which is not shown here. */
+  const setBundle = useCallback((b: ArticleBundle | undefined): void => { if (!b || b.meta.id === activeIdRef.current) setBundleState(b) }, [])
   const reload = useCallback(
     async (id: string) => {
       const b = await service.get(id)
+      if (id !== activeIdRef.current) return
       setBundle(b)
       setDraft(b.markdown)
       draftRef.current = b.markdown
@@ -635,8 +641,6 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       if (id === activeIdRef.current) setBundle(await service.get(id))
     }, (e) => setStyleReading({ id, state: 'failed', error: e instanceof Error ? e.message : String(e) }))
   }, [service, services.models, activeId, bundle])
-  const activeIdRef = useRef(activeId)
-  activeIdRef.current = activeId
 
   /** The scratchpad is saved quietly as the writer types, without the busy line. */
   // When a job has changed the article, the passage that changed is lit for a moment (not when the writer is the one typing).
@@ -771,8 +775,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   /** Collects the words of a streaming answer and shows them a few times a second, not once for every word. */
   const streamInto = (): { push: (token: string) => void; end: () => void } => createThrottledSink<string>((text) => setProgress((p) => (p ? { ...p, streamed: text } : p)), { start: '', merge: (all, token) => all + token })
 
-  /** Shows text as it arrives in the article's own box (not stored: the finished text is stored and reloaded when the job ends). */
-  const typeInto = (): { push: (text: string) => void; end: () => void } => createThrottledSink<string>(setDraft)
+  /** Shows text as it arrives in the box of the article it is written for (not stored: the finished text is stored and reloaded when the job ends). */
+  const typeInto = (target: () => string | undefined) => (): { push: (text: string) => void; end: () => void } => createThrottledSink<string>((text) => { if (activeIdRef.current === target()) setDraft(text) })
 
   /** One chat message, the same path whether typed or composed by the Adjust control. `mode` overrides the chat's mode for this message. */
   /**
@@ -786,11 +790,13 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   })
 
   async function sendChat(override?: string, mode?: ChatMode, base?: ChatLine[], textNow?: string): Promise<void> {
+    // The article this message is about, which the turn itself may change (it can create one and write into it).
+    let about = activeId
     await sendChatTurn({
       service, services, addLine, sayInChat, setChatInput, noteCallFailed: () => { callFailed.current = true }, chatRun: (label, work, kind, saysDone) => chatRun(label, work, kind as WorkKind, saysDone),
-      flushDraft, checkFromChat, verifyFromChat, refreshList, select, reload, setBundle: (b) => setBundle(b as ArticleBundle),
+      flushDraft, checkFromChat, verifyFromChat, refreshList, select: (id: string) => { about = id; return select(id) }, reload, setBundle: (b) => setBundle(b as ArticleBundle),
       showCurrent: () => { setViewing(null); setShowHistory(false); setVersionsTick((t) => t + 1) },
-      streamInto, typeInto, describeChange: describeSectionChange, summarizeChange: summarizeSectionChange,
+      streamInto, typeInto: typeInto(() => about), describeChange: describeSectionChange, summarizeChange: summarizeSectionChange,
       failureText: (what, e) => failureText(what, e, services.backend),
     }, { draft: draftShown, chatInput, chat, mode: mode ?? effectiveMode, view: view === 'outline' ? 'outline' : 'text', activeId }, { override, mode, base, textNow, nameOpen: NAME_OPEN, nameClose: NAME_CLOSE })
   }

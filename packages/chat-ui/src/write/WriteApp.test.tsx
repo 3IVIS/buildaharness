@@ -656,6 +656,63 @@ describe('chat: model, check and adjust', () => {
     expect(b.snapshots.find((x) => x.label === 'Before a chat edit: Make it stronger')?.markdown).toBe(MD2) // the text as it was
     expect(b.meta.suggestions.filter((x) => x.state === 'pending')).toHaveLength(0) // nothing is left waiting to accept
   })
+  it('a chat edit that finishes after another article is opened changes its own article, and leaves the open one alone', async () => {
+    let finish = (): void => undefined
+    const gate = new Promise<void>((resolve) => { finish = resolve })
+    const base = llm({ capture: { articleId: null, ops: [] }, edits: { suggestions: [{ quote: 'It is quick.', replacement: 'It is very quick.', reason: 'stronger' }] } })
+    const slow = { ...base, callChatStructured: async (...args: Parameters<ILLMClient['callChatStructured']>) => { if (args[0].some((m) => typeof m.content === 'string' && m.content.includes(MARK.edits))) await gate; return base.callChatStructured(...args) } } as ILLMClient
+    const s = await assembleWriteServices({ store: createMemoryArticleStore(), llm: slow, buildAssistant: async () => ({ turn: async () => ({ reply: 'Noted.' }), setModel: () => undefined }) as unknown as PersonalAssistant })
+    await s.service.create('Holiday notes', 'Pack the tent.')
+    await s.service.create('Latency', MD2)
+    const list = await s.service.list()
+    const idOf = async (needle: string): Promise<string> => (await Promise.all(list.map(async (a) => ((await s.service.get(a.id)).markdown.includes(needle) ? a.id : '')))).join('')
+    const holiday = await idOf('tent')
+    const latency = await idOf('p99')
+    await s.port.setActive(latency)
+    render(<WriteApp services={s} />)
+    const box = await waitForText()
+    await waitFor(() => expect(box.value).toBe(MD2))
+    await userEvent.click(rail('Chat'))
+    await userEvent.selectOptions(screen.getByLabelText('When I ask for a change'), 'edit')
+    await userEvent.type(screen.getByLabelText('Message'), 'Make it stronger{Enter}')
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: /Holiday notes/ }))
+    await waitFor(() => expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).toBe('Pack the tent.'))
+    finish()
+    await waitFor(async () => expect((await s.service.get(latency)).markdown).toContain('It is very quick.'))
+    await screen.findByText(/Made 1 change/)
+    expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).toBe('Pack the tent.')
+    await userEvent.type(screen.getByLabelText('Article text'), ' Book the ferry.')
+    await waitFor(async () => expect((await s.service.get(holiday)).markdown).toBe('Pack the tent. Book the ferry.'))
+    expect((await s.service.get(latency)).markdown).toContain('It is very quick.')
+  })
+  it('a first draft still being written is not typed into another article that is opened meanwhile', async () => {
+    let finish = (): void => undefined
+    const gate = new Promise<void>((resolve) => { finish = resolve })
+    const base = llm({ capture: { articleId: null, ops: [] }, draft: { name: 'Quick post', markdown: '# Post\n## Intro\nIt is quick.' } })
+    let asked = false
+    const slow = { ...base, callChat: async function* (...args: Parameters<ILLMClient['callChat']>) { asked = true; await gate; yield* base.callChat(...args) } } as ILLMClient
+    const s = await assembleWriteServices({ store: createMemoryArticleStore(), llm: slow, buildAssistant: async () => ({ turn: async () => ({ reply: 'Noted.' }), setModel: () => undefined }) as unknown as PersonalAssistant })
+    await s.service.create('Holiday notes', 'Pack the tent.')
+    await s.service.create('Empty', '')
+    const list = await s.service.list()
+    const bundles = await Promise.all(list.map(async (a) => ({ id: a.id, text: (await s.service.get(a.id)).markdown })))
+    const empty = bundles.find((b) => !b.text.includes('tent'))!.id
+    await s.port.setActive(empty)
+    render(<WriteApp services={s} />)
+    await waitForText()
+    await userEvent.click(rail('Chat'))
+    await userEvent.selectOptions(screen.getByLabelText('When I ask for a change'), 'edit')
+    await userEvent.type(screen.getByLabelText('Message'), 'Write a quick post{Enter}')
+    await waitFor(() => expect(asked).toBe(true))
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: /Holiday notes/ }))
+    await waitFor(() => expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).toBe('Pack the tent.'))
+    finish()
+    await waitFor(async () => expect((await s.service.get(empty)).markdown).toContain('It is quick.'))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).toBe('Pack the tent.')
+  })
   it('"Edit the article" on an empty article writes the draft into the article, not into the chat', async () => {
     const s = await services({ capture: { articleId: null, ops: [] }, draft: { name: 'Quick post', markdown: '# Post\n## Intro\nIt is quick.' } }, MD2)
     render(<WriteApp services={s} />)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSaveBeforeLeaving } from './leave-save'
 import { comparePlans, filterPlanTasks, NO_PLAN_FILTER, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
@@ -54,6 +55,7 @@ export function PlanApp(props: PlanAppProps): React.JSX.Element {
 }
 
 function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: PlanAppProps): React.JSX.Element {
+  useSaveBeforeLeaving()
   const { plans, settings } = services
   // On a phone one pane shows at a time: the task's details have a tab of their own and the graph is only looked at.
   const phone = useLayout() === 'phone'
