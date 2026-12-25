@@ -27,6 +27,7 @@ import { LocalMailSetup } from './LocalMailSetup'
 import { monitorLog, startEmailMonitor } from './monitor'
 import { SampleMailboxView } from './SampleMailboxView'
 import { SettingsSheet } from './SettingsSheet'
+import { forgetKept, privacyChanged, useKept } from './kept'
 import { MailIcon } from './mail-ui'
 import '../write/write.css'
 
@@ -95,7 +96,8 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const [saved, setSaved] = useState<AccountRecord[]>([])
   const remote = useRef(new Map<string, { rec: AccountRecord; provider: EmailProvider }>())
   const loaded = useRef(new Map<string, SampleMailbox>())
-  const [notice, setNotice] = useState<string | undefined>()
+  // Kept outside the screen: a setting that could not be saved is still said after another app was opened and Email again.
+  const [notice, setNotice] = useKept<string | undefined>('host', 'notice', () => undefined)
   /** What the host is doing in the background, shown beside the settings button so it stays visible when the settings panel is closed. */
   const [working, setWorking] = useState<string | undefined>()
   const workingToken = useRef(0)
@@ -176,7 +178,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       }
       setKit(localKit ?? (await tauriLocalKit())); setSetup(true)
     } catch (e) { setNotice(`Reading the mail on this computer is not available: ${e instanceof Error ? e.message : String(e)}`) }
-  }, [localKit, remoteKitState, run])
+  }, [localKit, remoteKitState, run, setNotice])
 
   const [chosen, setChosen] = useState<{ ids: string[]; labels: Record<string, string>; active: string } | undefined>()
 
@@ -285,7 +287,9 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     if (JSON.stringify(before) === JSON.stringify(next)) return
     showAccount(id, { privacy: next })
     // The open provider's own account record is changed first (the app's `onPrivacy` above), so a task already running stops reading what was just excluded.
+    const boxId = loaded.current.get(mailboxKey(id))?.provider.account.id
     const { record: updated } = await run('setPrivacy', { id, privacy: next })
+    for (const b of new Set([id, mailboxKey(id), boxId])) if (b) privacyChanged(`box:${b}`)
     if (updated) setSaved((all) => all.map((a) => (a.id === id ? updated : a)))
     await reload(id)
   }
@@ -332,9 +336,11 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   /** Sign out (or stop using a local account) and forget what was stored for it. */
   const disconnect = async (accountId: string): Promise<DisconnectResult> => {
     const key = mailboxKey(accountId)
+    const boxId = loaded.current.get(key)?.provider.account.id
     const result = await run('disconnect', { id: accountId })
     remote.current.delete(key); loaded.current.delete(key)
     forgetOnScreen(accountId)
+    for (const id of new Set([accountId, key, boxId])) if (id) forgetKept(`box:${id}`)
     setSaved((a) => a.filter((x) => x.id !== accountId))
     setSettingsAccounts((a) => a.filter((x) => x.id !== accountId))
     const ids = chosen?.ids.filter((x) => x !== key) ?? []
@@ -353,6 +359,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const deleteAll = async (): Promise<void> => {
     await run('deleteAll')
     forgetOnScreen()
+    forgetKept()
     permissionsRef.current = DEFAULT_MAIL_PERMISSIONS
     setMailPermissions(DEFAULT_MAIL_PERMISSIONS)
     remote.current.clear(); loaded.current.clear()
@@ -390,14 +397,20 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     )
   }
   if (setup && connect === 'imap') {
-    return <div className="write-host write local-setup-page"><ImapSignInForm onSubmit={signInWithImap} onCancel={() => setConnect('chooser')} {...(kit?.listImapSuggestions ? { loadSuggestions: kit.listImapSuggestions } : {})} /></div>
+    return (
+      <div className="write-host write local-setup-page">
+        <ImapSignInForm onSubmit={signInWithImap} onCancel={() => setConnect('chooser')} {...(kit?.listImapSuggestions ? { loadSuggestions: kit.listImapSuggestions } : {})} />
+        {/* Signed in, and then the mail could not be read. */}
+        {notice && <p role="alert">{notice}</p>}
+      </div>
+    )
   }
   if (setup && kit) {
     return (
       <div className="write-host write local-setup-page">
         <LocalMailSetup
           source={kit.source} {...(kit.listAccountNames ? { listAccountNames: kit.listAccountNames } : {})} {...(kit.openFullDiskAccessSettings ? { openFullDiskAccessSettings: kit.openFullDiskAccessSettings } : {})} {...(kit.appName ? { appName: kit.appName } : {})} {...(kit.revealApp ? { revealApp: kit.revealApp } : {})} {...(kit.restartApp ? { restartApp: kit.restartApp } : {})}
-          onUse={(ids, labels) => void chooseAccounts(ids, labels)}
+          onUse={(ids, labels) => void chooseAccounts(ids, labels).catch((e: unknown) => setNotice(`Those accounts could not be used: ${e instanceof Error ? e.message : String(e)}`))}
           onSignIn={() => { if (remoteKitState) setConnect('chooser'); else { setSetup(false); setNotice('Signing in to an account is not available in the desktop app yet. Reading the mail Apple Mail already has works without it.') } }}
           onCancel={() => setSetup(false)}
         />
@@ -433,14 +446,15 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
             accounts={settingsAccounts} permissions={permissions} offerFactsCheck {...(meter.current ? { spentUsd: meter.current.spentUsd() } : {})}
             onPrivacy={(id, next) => void changePrivacy(id, next).catch(saveFailed)}
             onPermissions={(next) => void changePermissions(next).catch(saveFailed)}
-            onReviewWindow={(id, next) => void changeWindow(id, next).catch(saveFailed)}
+            onReviewWindow={(id, next) => void changeWindow(id, next).catch((e: unknown) => { saveFailed(e); showAccount(id, { windowStatus: 'Could not save.' }); setWorking(undefined) })}
             onDisconnect={disconnect}
             onDeleteAll={deleteAll}
           />
           {signedIn && <AccountSwitches key={signedIn.id} address={signedIn.address} permissions={signedIn.permissions} onChange={(next) => setPermissions(signedIn, next)} />}
         </SettingsSheet>
       )}
-      <SampleMailboxView headerExtra={headerControls} key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} onAllowRead={() => void allowReading().catch(saveFailed)} appSwitch={appSwitch} {...(onModel && llm ? { model: { value: config.model ?? '', suggestions: config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend), onChange: onModel } } : {})} />
+      {/* One screen per account: nothing typed or chosen for one is shown for, or saved to, another. */}
+      <SampleMailboxView headerExtra={headerControls} key={`${mailbox.provider.account.id}:${mailboxVersion}`} sample={mailbox} spendNotice={spendNotice} {...(meter.current ? { spend: meter.current } : {})} onConnect={() => void openSetup()} onAllowRead={() => void allowReading().catch(saveFailed)} appSwitch={appSwitch} {...(onModel && llm ? { model: { value: config.model ?? '', suggestions: config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend), onChange: onModel } } : {})} />
     </div>
   )
 }

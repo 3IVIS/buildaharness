@@ -18,8 +18,14 @@ function keepInside(e: KeyboardEvent, sheet: HTMLElement | null): void {
 export function SettingsSheet({ children, onClose }: { children: React.ReactNode; onClose: () => void }): React.JSX.Element {
   const anchor = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
-  const latest = useRef(onClose)
-  latest.current = onClose
+  // Fields are saved when they are left: the one being typed in is left first, since closing the sheet would drop it.
+  const leave = (): void => {
+    const at = document.activeElement
+    if (at instanceof HTMLElement && anchor.current?.contains(at)) at.blur()
+    onClose()
+  }
+  const latest = useRef(leave)
+  latest.current = leave
   const [top, setTop] = useState(0)
   useEffect(() => {
     const place = (): void => {
@@ -54,7 +60,7 @@ export function SettingsSheet({ children, onClose }: { children: React.ReactNode
     <div className="email-settings-anchor" ref={anchor}>
       <div className="email-settings-panel write" role="dialog" aria-label="Email settings" style={{ top }}>
         <div className="email-settings__bar">
-          <button ref={close} type="button" className="email__iconbtn email-settings__close" aria-label="Close settings" title="Close" onClick={onClose}>×</button>
+          <button ref={close} type="button" className="email__iconbtn email-settings__close" aria-label="Close settings" title="Close" onClick={leave}>×</button>
         </div>
         {children}
       </div>
