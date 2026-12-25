@@ -106,7 +106,7 @@
 .plan-bar .plan-filter input[type='search'] { width: 10rem; min-width: 0; flex: 0 1 auto; }
 .outline__menu { position: relative; }
 .outline__menu summary { list-style: none; cursor: pointer; padding: 0 var(--sp-3); }
-.outline__menu div { position: absolute; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; padding: var(--sp-2); background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: var(--r-control); }
+.outline__menu > div { position: absolute; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; padding: var(--sp-2); background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: var(--r-control); }
 .outline__menu button { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: var(--sp-3) var(--sp-3); cursor: pointer; }
 
 .plan-headline { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
@@ -141,7 +141,7 @@
 
 .plan-filter { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
 .plan-filter .outline__menu summary { padding: var(--sp-2) var(--sp-4); border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: var(--r-item); font-size: var(--fs-sm); }
-.plan-filter .outline__menu div { left: 0; right: auto; gap: var(--sp-2); padding: var(--sp-3); }
+.plan-filter .outline__menu > div { left: 0; right: auto; gap: var(--sp-2); padding: var(--sp-3); }
 .plan-filter .outline__menu label { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; }
 .plan-compare { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
 .timeline__was { position: absolute; height: 5px; border-radius: 2px; background: currentColor; opacity: 0.3; pointer-events: none; }
@@ -153,7 +153,7 @@
 .timeline__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
 .timeline__bar > [role='group'] { display: flex; gap: var(--sp-2); }
 .timeline__body { display: flex; align-items: flex-start; }
-.timeline__names { list-style: none; margin: 0; padding: var(--sp-6) 0 0; width: min(18rem, 40%); flex: none; }
+.timeline__names { list-style: none; margin: 0; padding: var(--sp-6) 0 0; width: min(18rem, max(40%, min(14rem, 55%))); flex: none; }
 .timeline__name { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-width: 0; padding-left: calc(var(--depth, 0) * 16px); }
 .timeline__name--selected { background: color-mix(in srgb, var(--accent-solid) 15%, transparent); }
 .timeline__title { flex: 1; min-width: 0; min-height: 0; padding: 0 var(--sp-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
@@ -200,6 +200,8 @@
 .graph__line { fill: none; stroke: color-mix(in srgb, currentColor 55%, transparent); stroke-width: 1.5; }
 .graph__arrow--critical .graph__line { stroke: var(--accent-solid); stroke-width: 2.5; }
 .graph__arrow--proposed .graph__line { stroke-dasharray: 5 4; }
+.graph__arrow:focus { outline: none; }
+.graph__arrow:focus-visible .graph__line { stroke: var(--accent-solid); }
 .graph__arrow--picked .graph__line, .graph__arrow:focus-visible .graph__line { stroke-width: 4; }
 .graph-head { fill: color-mix(in srgb, currentColor 55%, transparent); }
 .graph-head-critical { fill: var(--accent-solid); }
@@ -232,6 +234,8 @@
 
 .plan-files { margin-top: var(--sp-4); }
 .plan-files > button { display: block; }
+/* #root: index.css makes touch links inline by id, which would run these together. */
+#root .plan-files > button.write__link { display: flex; }
 
 /* Phone: tighter edges and larger targets; the frame itself is write.css. */
 @media (max-width: 639px) {
@@ -242,7 +246,7 @@
   .outline__twist, .outline__menu summary { min-width: 28px; min-height: 32px; }
   .plan-switch__one { min-height: 40px; }
   .timeline__over .timeline__name { gap: var(--sp-1); padding-left: calc(var(--depth, 0) * 8px); }
-  .timeline__over .outline__number { display: none; }
+  .timeline__over .outline__number { min-width: 0; font-size: var(--fs-2xs); }
   .timeline__over .outline__twist { width: 1.2em; min-width: 1.2em; min-height: 0; padding: 0; flex: none; }
   .timeline__over .timeline__title { flex: 0 1 auto; min-height: 22px; padding: 0 var(--sp-1); }
 }
@@ -253,8 +257,10 @@
   .write--shell, .write--shell .write__main, .write--shell .write__pane--text, .plan-frame, .plan-cols, .plan-main { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; padding: 0 !important; container-type: normal; }
   .write--shell { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .write--shell .write__bar, .write--shell .write__sample, .write--shell .write__status, .write--shell .write__rail, .write--shell .write__panel, .write--shell .write__pane--chat, .write--shell [role='separator'],
-  .plan-switch, .plan-filter, .plan-bar, .plan-overdue, .plan-proposal, .plan-dock, .outline__bar, .outline__handle, .outline__menu:not(.outline__status, .outline__links), .outline__menu > div, .timeline__bar, .timeline__link { display: none !important; }
+  .plan-switch, .plan-filter, .plan-bar, .plan-headline__move, .plan-proposal, .plan-dock, .outline__bar, .outline__menu > div, .timeline__bar, .timeline__link { display: none !important; }
   .timeline__scroll { overflow: visible; }
+  /* Unseen but still in their places: the rows are a grid, and a cell taken out would move every later one into the wrong column. */
+  .outline__handle, .outline__row > .outline__menu:not(.outline__status, .outline__links) { visibility: hidden; }
   .outline__row, .timeline__name { break-inside: avoid; }
 }
 
@@ -291,7 +297,7 @@
 .outline__menu.outline__links summary { display: inline-block; max-width: 100%; padding: 0; vertical-align: middle; }
 .outline__links ul { list-style: none; margin: 0; padding: var(--sp-2); width: 17rem; max-width: 100%; text-align: left; }
 .outline__links li { white-space: normal; }
-@media (max-width: 639px) {
+@media (max-width: 1023px) {
   /* A narrow screen has no room beside the chip: the box lies along the bottom. */
   .outline__menu.outline__links > div { position: fixed; top: auto; left: 8px; right: 8px; bottom: 72px; max-height: 60vh; overflow: auto; }
   .outline__links ul { width: auto; }
@@ -314,3 +320,13 @@
 /* Long notes scroll in their own box, so the buttons stay in sight and everything can still be read before adding. */
 .plan-offer p.plan-offer__notes { max-height: 30dvh; overflow-y: auto; }
 .plan-offer button, .write .details button.details__add { min-height: 40px; }
+
+/* On a phone the plan's chat takes the whole screen above the bottom bar, and its chips lie in one line, so the conversation keeps the room. */
+@media (max-width: 639px) {
+  .write--shell:has(.plan-frame) .write__pane--chat.is-shown { top: 0; height: auto; border-radius: 0; padding-block: var(--sp-3) var(--sp-2); }
+  .write--shell:has(.plan-frame) .write__pane--chat .plan-toolbar { flex: none; flex-direction: row; overflow-x: auto; margin-bottom: var(--sp-2); }
+  .write--shell:has(.plan-frame) .write__pane--chat .plan-chip { flex: none; }
+  .write--shell:has(.plan-frame) .write__pane--chat .write__compose { gap: var(--sp-2); }
+  .write--shell:has(.plan-frame) .write__pane--chat .write__compose textarea { height: 3.5rem; }
+  .write--shell:has(.plan-frame) .write__pane--chat .write__disclaimer { margin-top: var(--sp-2); }
+}
