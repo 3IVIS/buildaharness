@@ -204,7 +204,10 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
     mode: chatModeOf(asked, WRITE_MODE_VALUES) ?? 'answer',
     read: async () => {
       let read: WriterReading | undefined
-      await p.chatRun('Reading your message', async (step) => { read = await services.intent(text, { articleHasText: !!(activeId && draft.trim()), lastReply }, { signal: step.signal }) }, 'other', false)
+      await p.chatRun('Reading your message', async (step) => {
+        const got = await services.intent(text, { articleHasText: !!(activeId && draft.trim()), lastReply }, { signal: step.signal })
+        if (!step.signal.aborted) read = got
+      }, 'other', false)
       // No reading at all means the job was stopped or failed (the reader itself answers `answer` when the model fails): the message goes nowhere.
       return read ?? null
     },
@@ -234,11 +237,16 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
   let refNote = ''
   if (links.length > 0) {
     // Its own status line, so the writer sees the pages being read and not only the change that follows.
-    await p.chatRun('Reading the pages you pointed to', async () => {
-      const refs = await services.readReferences(links)
-      ask = text + refs.block
-      refNote = unreadPagesNote(refs.failed)
+    let stopped = true
+    await p.chatRun('Reading the pages you pointed to', async (step) => {
+      try {
+        const refs = await services.readReferences(links)
+        ask = text + refs.block
+        refNote = unreadPagesNote(refs.failed)
+      } finally { stopped = step.signal.aborted }
     }, 'other', false)
+    // Stopped while the pages were read: the change that would follow is a job of its own, so it must not be started.
+    if (stopped) return
   }
   const drafting = needsDraft(how, scope, Boolean(activeId), Boolean(draft.trim()), rewriting)
   const kind = chatWorkKind(how, drafting)

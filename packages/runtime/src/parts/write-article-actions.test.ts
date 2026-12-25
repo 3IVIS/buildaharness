@@ -27,11 +27,11 @@ describe('create and rename', () => {
   it('renames with the current name offered, and needs an open article', async () => {
     const log: string[] = []
     const said: string[] = []
-    const base = { sayInChat: (t: string) => said.push(t), currentName: (id: string) => `name of ${id}`, run: runner(log), service: { rename: async (id: string, n: string) => { log.push(`rename:${id}:${n}`) } }, refreshList: async () => { log.push('list') } }
+    const base = { sayInChat: (t: string) => said.push(t), currentName: (id: string) => `name of ${id}`, run: runner(log), service: { rename: async (id: string, n: string) => { log.push(`rename:${id}:${n}`) } }, refreshList: async () => { log.push('list') }, reload: async (id: string) => { log.push(`reload:${id}`) } }
     const asked: string[] = []
     await renameArticleFlow({ ...base, activeId: 'a1', askName: async (initial) => { asked.push(initial); return ' New ' } })
     expect(asked).toEqual(['name of a1'])
-    expect(log).toEqual(['run:Renaming| The article has its new name.', 'rename:a1:New', 'list'])
+    expect(log).toEqual(['run:Renaming| The article has its new name.', 'rename:a1:New', 'reload:a1', 'list'])
     await renameArticleFlow({ ...base, activeId: undefined, askName: async () => 'x' })
     expect(said).toEqual(['Open or create an article first.'])
   })

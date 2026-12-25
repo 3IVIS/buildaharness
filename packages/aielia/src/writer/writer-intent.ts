@@ -53,29 +53,25 @@ export async function readWriterIntent(
   signal?: AbortSignal,
 ): Promise<WriterIntent> {
   if (!input.message.trim()) return { ...ANSWER_INTENT, links: [] }
-  try {
-    // The shared intent reader makes the one call and turns every failure (call, JSON, shape) into the careful answer: an answer.
-    return await classifyIntent<WriterIntent>({
-      client: withCallType(llmClient, 'intent'),
-      message: JSON.stringify({
-        message: input.message,
-        articleHasText: input.articleHasText,
-        assistantLastReply: input.lastReply ? input.lastReply.slice(0, MAX_REPLY_CHARS) : null,
-      }),
-      system: SYSTEM_PROMPT,
-      schema: INTENT_SCHEMA,
-      read: (parsed) => {
-        const raw = parsed as { intent?: unknown; links?: unknown; scope?: unknown } | undefined
-        const intent: ChatIntent = INTENTS.includes(raw?.intent as ChatIntent) ? (raw!.intent as ChatIntent) : 'answer'
-        return { intent, links: webAddresses(raw?.links, MAX_LINKS), scope: raw?.scope === 'outline' || raw?.scope === 'both' ? raw.scope : 'text' }
-      },
-      failSafe: () => ({ ...ANSWER_INTENT, links: [] }),
-      model,
-      onUsage,
-      signal,
-    })
-  } catch {
-    // A stop was never an error here: the writer gets the careful answer, as before.
-    return { ...ANSWER_INTENT, links: [] }
-  }
+  // The shared intent reader makes the one call and turns every failure (call, JSON, shape) into the careful answer: an answer.
+  // A stop is not a failure: it throws, so that nothing goes on to reply to a message the writer stopped.
+  return classifyIntent<WriterIntent>({
+    client: withCallType(llmClient, 'intent'),
+    message: JSON.stringify({
+      message: input.message,
+      articleHasText: input.articleHasText,
+      assistantLastReply: input.lastReply ? input.lastReply.slice(0, MAX_REPLY_CHARS) : null,
+    }),
+    system: SYSTEM_PROMPT,
+    schema: INTENT_SCHEMA,
+    read: (parsed) => {
+      const raw = parsed as { intent?: unknown; links?: unknown; scope?: unknown } | undefined
+      const intent: ChatIntent = INTENTS.includes(raw?.intent as ChatIntent) ? (raw!.intent as ChatIntent) : 'answer'
+      return { intent, links: webAddresses(raw?.links, MAX_LINKS), scope: raw?.scope === 'outline' || raw?.scope === 'both' ? raw.scope : 'text' }
+    },
+    failSafe: () => ({ ...ANSWER_INTENT, links: [] }),
+    model,
+    onUsage,
+    signal,
+  })
 }

@@ -281,6 +281,53 @@ describe('header and article menu', () => {
     await waitFor(async () => expect((await base.service.get(article!.id)).snapshots.filter((v) => v.kind === 'published')).toHaveLength(1))
   })
 
+  it('files the first export after a rename under the new name', async () => {
+    const saved: string[] = []
+    const base = await services({}, MD)
+    render(<WriteApp services={{ ...base, saveFile: async (name) => { saved.push(name) } }} />)
+    await waitForText()
+    await openMenu()
+    await userEvent.click(screen.getByRole('button', { name: /Rename this article/ }))
+    await answerDialog('Q3 write-up')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Article' })).toHaveTextContent('Q3 write-up'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Markdown/ }))
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(saved[0]).toBe('Q3 write-up.md')
+  })
+
+  for (const during of ['intent', 'check'] as const) {
+    it(`makes no further model call after Stop (${during})`, async () => {
+      const seen: string[] = []
+      let release: () => void = () => undefined
+      const held = new Promise<void>((r) => { release = r })
+      const hold = during === 'intent' ? MARK.intent : MARK.claims
+      const scripted = llm({ intent: { intent: during === 'intent' ? 'edit' : 'check' }, claims: { claims: [{ quote: 'The p99 was 18 ms.', kind: 'factual', matchesId: null, sure: true }] }, resolve: { affected: [] } })
+      const counted = { ...scripted, callChatStructured: async (...args: Parameters<ILLMClient['callChatStructured']>) => {
+        const sys = args[0].find((m) => m.role === 'system')!.content as string
+        seen.push(sys.slice(0, 30))
+        if (sys.includes(hold)) await held
+        return scripted.callChatStructured(...args)
+      } } as ILLMClient
+      const turns = vi.fn(async () => ({ reply: 'Noted.' }))
+      const s = await assembleWriteServices({ store: createMemoryArticleStore(), llm: counted, buildAssistant: async () => ({ turn: turns, setModel: () => undefined }) as unknown as PersonalAssistant })
+      await s.service.create('Post', MD)
+      render(<WriteApp services={s} />)
+      await waitForText()
+      await userEvent.click(rail('Chat'))
+      await userEvent.type(screen.getByLabelText('Message'), 'do it{Enter}')
+      await waitFor(() => expect(seen.some((x) => hold.startsWith(x))).toBe(true))
+      const before = seen.length
+      await userEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+      release()
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull())
+      await new Promise((r) => setTimeout(r, 100))
+      expect(seen.length).toBe(before)
+      expect(turns).not.toHaveBeenCalled()
+    })
+  }
+
   it('switches between articles from the menu', async () => {
     const s = await services({}, MD)
     await s.service.create('Second article', '# Second\n\ntext\n')

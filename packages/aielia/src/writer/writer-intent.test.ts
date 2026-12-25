@@ -58,3 +58,13 @@ describe('readWriterIntent', () => {
     expect(await read({ intent: 'edit', links: [], scope: 'everything' })).toBe('text')
   })
 })
+
+describe('readWriterIntent and Stop', () => {
+  it('throws for a stop instead of reading the message as a question', async () => {
+    const stop = new AbortController()
+    const hung = { callChatStructured: () => new Promise(() => undefined) } as unknown as ILLMClient
+    const reading = readWriterIntent({ message: 'shorten it', articleHasText: true }, hung, undefined, undefined, stop.signal)
+    stop.abort()
+    await expect(reading).rejects.toMatchObject({ name: 'TurnAbortedError' })
+  })
+})

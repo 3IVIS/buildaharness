@@ -100,7 +100,25 @@ export function stoppableLlmClient(client: ILLMClient, signal?: AbortSignal): IL
         }
       })()
     },
-    callChatSync: (messages, options) => raceAbort(client.callChatSync(messages, withSignal(options)), signal),
-    callChatStructured: (messages, tools, options) => raceAbort(client.callChatStructured(messages, tools, withSignal(options)), signal),
+    // Checked before the call is started: once stopped, no further call is made.
+    callChatSync: (messages, options) => (signal.aborted ? Promise.reject(new TurnAbortedError()) : raceAbort(client.callChatSync(messages, withSignal(options)), signal)),
+    callChatStructured: (messages, tools, options) => (signal.aborted ? Promise.reject(new TurnAbortedError()) : raceAbort(client.callChatStructured(messages, tools, withSignal(options)), signal)),
+  }
+}
+
+/**
+ * Refuses to start a call once the gate's signal has aborted; a call already running is left to finish and keeps its result. For a job
+ * that ends at its next step boundary, whose inner steps must not go on calling the model meanwhile. With no signal it is a pass-through.
+ */
+export function refuseAfterStop(client: ILLMClient, gate: AbortGate): ILLMClient {
+  return {
+    callChat(messages: ChatMessage[], options?: ChatOptions): AsyncIterable<string> {
+      if (!gate.signal?.aborted) return client.callChat(messages, options)
+      return (async function* (): AsyncIterable<string> {
+        throw new TurnAbortedError()
+      })()
+    },
+    callChatSync: (messages, options) => (gate.signal?.aborted ? Promise.reject(new TurnAbortedError()) : client.callChatSync(messages, options)),
+    callChatStructured: (messages, tools, options) => (gate.signal?.aborted ? Promise.reject(new TurnAbortedError()) : client.callChatStructured(messages, tools, options)),
   }
 }

@@ -193,6 +193,29 @@ describe('sendChatTurn', () => {
   })
 })
 
+describe('sendChatTurn and Stop', () => {
+  // A job whose Stop is pressed while its work runs: the signal of that job is aborted, the next job has a new one.
+  const stoppedDuring = (label: string) => async (l: string, work: (s: TurnStep) => Promise<void>) => {
+    const ac = new AbortController()
+    const s = Object.assign(vi.fn(), { quiet: vi.fn(), signal: ac.signal }) as unknown as TurnStep
+    const running = work(s)
+    if (l === label) ac.abort()
+    await running
+  }
+  for (const label of ['Reading your message', 'Reading the pages you pointed to']) {
+    it(`does nothing more once stopped during "${label}"`, async () => {
+      const chat = vi.fn()
+      const record = vi.fn()
+      const t = turn({ chatRun: stoppedDuring(label), services: { ...turn().ports.services, chat, record, intent: async () => ({ intent: 'edit', links: ['http://x'], scope: 'text' }) } })
+      await sendChatTurn(t.ports, state({ mode: 'auto' }), { override: 'use x', ...names })
+      expect(chat).not.toHaveBeenCalled()
+      expect(record).not.toHaveBeenCalled()
+      expect(t.c.calls).toEqual([])
+      expect(t.c.added.map((x) => x.from)).toEqual(['you'])
+    })
+  }
+})
+
 describe('resendLastTurn', () => {
   const lines = [{ id: 1, from: 'you', text: 'one' }, { id: 2, from: 'aielia', text: 'done', undo: { articleId: 'a', label: 'v2', after: textFingerprint('now') }, session: true }]
   const base = (over: Record<string, unknown> = {}) => {
