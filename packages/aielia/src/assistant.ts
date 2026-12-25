@@ -69,6 +69,11 @@ import { joinContextSources, type TurnContextSource,
   type PendingFactPorts,
   type MemoryChangePorts,
   TRANSCRIPT_PREFIX,
+  createActionClaims,
+  processClaim,
+  webLocksClaim,
+  type ActionClaims,
+  type ClaimLock,
 } from '@buildaharness/runtime'
 import { quotableRequest } from './attachments.js'
 import type { ExternalToolsContext } from './external-tools.js'
@@ -105,7 +110,7 @@ import { semanticCompactionEnabled, summarizeOlderMessages } from './semantic-co
 import { MemoryReviewer, memoryReviewerEnabled } from './memory-reviewer.js'
 import { AgentLoop, OneLoopPause, type BatchBudgetTrace } from './agent-loop.js'
 import type { TurnIntentClassification, FactCategory } from './turn-intent-classifier.js'
-import { PendingApprovals, type PendingApprovalView } from './pending-approval.js'
+import { PendingApprovals, APPROVAL_REFUSALS, type PendingApprovalView } from './pending-approval.js'
 import { ActionApprovalService, type ResumeOptions } from './action-approval-service.js'
 import { PlanService } from './plan-service.js'
 import { PlanDraftingService } from './plan-drafting-service.js'
@@ -350,6 +355,12 @@ export interface PersonalAssistantOptions {
   /** Stores an in-flight harness run's checkpoint so a crash/reload mid-turn can resume instead of losing the turn. */
   checkpointStore?: CheckpointStore
   /**
+   * The lock under which a staged action is claimed, shared by everyone who shares `memory`, so it is carried out at most once.
+   * `create()` in a browser uses the Web Locks (none: nothing can be approved); otherwise the default holds within this process,
+   * and a host whose processes share a folder passes a file lock.
+   */
+  actionLock?: ClaimLock
+  /**
    * Caps both the harness's plan-driven main loop (auto-raised there via
    * `Math.max(maxSteps, initialTasks.length)` so a decomposed plan is never starved) and the
    * ReAct-style tool loop's round-trips (AgentLoop.runToolLoop) — one shared per-turn step
@@ -579,6 +590,8 @@ export class PersonalAssistant {
   private readonly agentLoop: AgentLoop
   private readonly actionApproval: ActionApprovalService
   private readonly pendingApprovals: PendingApprovals
+  /** One execution per staged action, across every assistant that shares this store and lock. */
+  private readonly actionClaims: ActionClaims
   /** Set when the reply was already logged by the reply-ready hook this turn (see AssistantSession.replyReadyHook). */
   private replyLoggedEarly = false
   /** Automatic correction retries still allowed for the current user message; resumed (approval) turns share it so a retry cannot chain. */
@@ -720,7 +733,16 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    const actionLock = options.actionLock ?? processClaim(this.memory)
+    this.actionClaims = createActionClaims({ lock: actionLock, store: this.memory })
     this.pendingApprovals = new PendingApprovals({
+      claims: this.actionClaims,
+      lock: actionLock,
+      keep: async (sessionId, userMessage, note) => {
+        const transcriptKey = `transcript:${sessionId}`
+        await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
+        await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: note })
+      },
       memory: this.memory,
       transcript: (sessionId) => this.session.getTranscript(sessionId),
       record: (id) => this.actionApproval.stagedRecord(id),
@@ -729,7 +751,7 @@ export class PersonalAssistant {
     })
     this.agentLoop.onToolAction = (clause) => this.actionApproval.recordAction(clause)
     this.loopPause = createLoopPause({
-      resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume),
+      resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.answerOnce(id, approved, () => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume)),
       resumeOptions: (live, handleLoopPause) => ({ onToken: live.onToken, onToolStep: live.onToolStep, handleLoopPause: (result) => handleLoopPause(result) }),
       appendUserMessage: (sessionId, transcriptKey, userMessage) => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage }),
       trace: (event) => this.onTrace?.(event),
@@ -863,7 +885,10 @@ export class PersonalAssistant {
     const experienceStore = options.experienceStore ?? await DexieExperienceStore.create({ namespace: 'personal-assistant' })
     const checkpointStore = options.checkpointStore ?? new IndexedDBAdapter({ namespace: 'personal-assistant-checkpoints' })
 
-    return new PersonalAssistant({ ...options, memory, experienceStore, checkpointStore })
+    // Shared between the tabs of this origin, which share the stores above.
+    const actionLock = options.actionLock ?? webLocksClaim()
+
+    return new PersonalAssistant({ ...options, memory, experienceStore, checkpointStore, actionLock })
   }
 
   /**
@@ -888,6 +913,25 @@ export class PersonalAssistant {
    * matching turn_end without instrumenting each one individually.
    */
   async turn(userMessage: string, options: TurnOptions = {}): Promise<AssistantTurnResult> {
+    const id = options.pendingActionId
+    if (!id) return this.runOneTurn(userMessage, options)
+    return this.answerOnce(id, options.approved === true, async () => {
+      try {
+        return await this.runOneTurn(userMessage, options)
+      } catch (err) {
+        await this.pendingApprovals.failed(options.sessionId ?? 'default', id).catch(() => undefined)
+        throw err
+      }
+    })
+  }
+
+  /** Claims the staged action before `work` may carry it out; a second answer, from here or elsewhere, is told so and does nothing. */
+  private async answerOnce(id: string, approved: boolean, work: () => Promise<AssistantTurnResult>): Promise<AssistantTurnResult> {
+    const outcome = await this.actionClaims.run(id, approved, () => this.actionApproval.isStaged(id), work)
+    return 'value' in outcome ? outcome.value : { status: 'ok', reply: APPROVAL_REFUSALS[outcome.refused], approvalRefused: outcome.refused, proposerKind: 'posthoc' }
+  }
+
+  private async runOneTurn(userMessage: string, options: TurnOptions): Promise<AssistantTurnResult> {
     const sessionId = options.sessionId ?? 'default'
     let writesBefore = 0
     this.agentLoop.answerOnly = this.turnInterpreter.answerOnly = options.answerOnly === true
@@ -936,6 +980,8 @@ export class PersonalAssistant {
       // A request that waits for a yes is remembered, so it can be shown again when the conversation is reopened.
       if (delivered.status === 'needs_approval' && delivered.pendingActionId) {
         await this.pendingApprovals.waiting(sessionId, { pendingActionId: delivered.pendingActionId, kind: delivered.pendingActionKind ?? 'write', reason: delivered.reason ?? '', userMessage })
+      } else if (delivered.status === 'needs_approval' && !answered) {
+        await this.pendingApprovals.gated(sessionId, userMessage)
       }
       return delivered
     }, {
@@ -945,7 +991,6 @@ export class PersonalAssistant {
         return { status: 'cancelled', reply: null, reason: 'Stopped by user', proposerKind: this.lastProposerKind }
       },
       onError: (err) => {
-        if (answered) void this.pendingApprovals.failed(sessionId, answered).catch(() => undefined)
         const message = err instanceof Error ? err.message : String(err)
         this.onTrace?.({ kind: 'error', message })
         this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: `[threw] ${message}` })
@@ -988,8 +1033,9 @@ export class PersonalAssistant {
 
   /** Notes that a conversation was used: a surface calls it after a turn. One with no message of the person's (all undone) leaves the list. */
   async noteConversation(sessionId: string): Promise<void> {
-    const first = (await this.session.getTranscript(sessionId)).find((m) => m.role === 'user')
-    if (first) await this.conversations.touch(sessionId, quotableRequest(first.content))
+    // A message still waiting for a yes is not in the conversation yet, but it is the person's: the chat stays reachable.
+    const first = (await this.session.getTranscript(sessionId)).find((m) => m.role === 'user')?.content ?? (await this.pendingApprovals.waitingMessage(sessionId))
+    if (first) await this.conversations.touch(sessionId, quotableRequest(first))
     else await this.conversations.remove(sessionId)
   }
 
@@ -1029,6 +1075,7 @@ export class PersonalAssistant {
    */
   async recordDeclinedRequest(sessionId: string, userMessage: string, reason: string): Promise<void> {
     this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'declined message-level gate' })
+    await this.pendingApprovals.declinedMessage(sessionId)
     return this.session.recordDeclinedRequest(sessionId, userMessage, reason)
   }
 

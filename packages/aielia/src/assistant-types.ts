@@ -1,3 +1,4 @@
+import type { ClaimRefusal } from '@buildaharness/runtime'
 import type { NextStepSuggestion } from './next-step-proposer.js'
 import type { RiskState, LayerActivityEvent, AskQuestion, TaskStatus } from '@buildaharness/harness'
 import type { TokenUsage } from '@buildaharness/runtime'
@@ -85,6 +86,8 @@ export interface AssistantTurnResult {
   pendingActionId?: string
   /** Which kind of action `pendingActionId` refers to — a write shows path + content preview, a shell command shows the exact command + resolved cwd, an email shows recipient + subject + body, a batch confirmation shows the projected remaining search count, a revert (staged only via /undo-action, never by the model) shows which paths will be restored/removed. */
   pendingActionKind?: 'write' | 'shell' | 'email' | 'batch' | 'revert' | 'external'
+  /** Set when an answer to a staged action was not carried out (already answered, being answered elsewhere, left unfinished): `reply` says so, and there is nothing to retry. */
+  approvalRefused?: ClaimRefusal
   /** Real read_file/list_directory calls made while producing this reply, in call order. Only set when fileTools is configured and at least one such call happened this turn. */
   sources?: AssistantSource[]
   /**

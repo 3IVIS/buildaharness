@@ -45,4 +45,22 @@ describe('App: a waiting approval of a reopened chat', () => {
     await user.click(approve)
     await waitFor(async () => expect(await backend.readTextFile('/workspace/a.md')).toBe('proposed words'), { timeout: 10000 })
   }, 30000)
+
+  it('keeps the message of a request that had nothing staged, says it was dropped, and does not run it', async () => {
+    const user = userEvent.setup()
+    setAssistantTestHooks({
+      makeLlmClient: () => createScriptedLLMClient({ classify: () => ({ riskLevel: 'HIGH', requiresApproval: true }), responses: ['Deleted.'], streamChunks: ['Deleted.'] }),
+    })
+    render(<App />)
+    await user.type(await screen.findByPlaceholderText('Message Aielia…'), 'delete everything')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByRole('button', { name: 'Approve' }, { timeout: 10000 })
+    await user.click(screen.getAllByRole('button', { name: 'New chat' })[0]!)
+    await user.click(screen.getByRole('button', { name: 'Chats' }))
+    await user.click(await screen.findByRole('button', { name: /^delete everything/ }))
+    await screen.findByText(/It has been dropped and nothing was done/, {}, { timeout: 10000 })
+    expect(screen.getAllByText('delete everything').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByText('Deleted.')).toBeNull()
+  }, 30000)
 })

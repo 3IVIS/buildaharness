@@ -55,7 +55,8 @@ import { runApprovedShellCommand } from './shell-executor.js'
 import { createResendSender, type SendEmail } from './email.js'
 import { createSmtpSender } from './email-smtp.js'
 import { braveSearch } from '@buildaharness/runtime/web'
-import { FileSystemAdapter, InMemoryReminderStore } from '@buildaharness/runtime'
+import { createFileLock, FileSystemAdapter, InMemoryReminderStore, type LockFiles } from '@buildaharness/runtime'
+import { nodeProcessAlive } from '@buildaharness/app-node'
 import { watchDueReminders } from './due-reminders.js'
 import { resolveConfig, validateConfig, ConfigValidationError, type AssistantConfig, type ConfigStore } from './config.js'
 import {
@@ -227,6 +228,8 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
       workspaceRoot,
       features: CLI_FEATURES,
       ...stores,
+      // Two terminals share this data folder: a staged action is claimed through a lock file there, so only one carries it out.
+      actionLock: createFileLock({ files: backend as LockFiles, dir: join(dataDir, 'locks'), owner: { pid: process.pid }, isAlive: nodeProcessAlive }),
       fileTools: { backend, workspaceRoot },
       webTools: config.enableWeb ? { search } : undefined,
       // executeCommand is the real child_process.spawn-based implementation (shell-executor.ts) —

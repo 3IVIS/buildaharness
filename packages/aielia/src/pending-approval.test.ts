@@ -46,7 +46,7 @@ describe('a waiting approval of a reopened conversation', () => {
     await again.turn('Write a.md with hello', { sessionId: 's', approved: true, pendingActionId: id })
     expect(backend.files.get(`${ROOT}/a.md`)).toBe('hello')
     expect(await again.getPendingApproval('s')).toBeUndefined()
-    await expect(again.turn('Write a.md with hello', { sessionId: 's', approved: true, pendingActionId: id })).rejects.toThrow()
+    expect(await again.turn('Write a.md with hello', { sessionId: 's', approved: true, pendingActionId: id })).toMatchObject({ status: 'ok', approvalRefused: 'approved' })
   })
 
   it('is not offered after a decline, and belongs only to its own conversation', async () => {

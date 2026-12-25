@@ -39,7 +39,8 @@ export type ChatEntry =
       pendingMessage: string
       reason: string
       riskLevel?: RiskLevel
-      resolution?: 'approved' | 'denied'
+      /** `closed`: the answer was not carried out here (already answered or being answered elsewhere); the reply below says which. */
+      resolution?: 'approved' | 'denied' | 'closed'
       /** Set when this pause came from a staged write_file/run_shell_command/batch-research
        * action (AssistantTurnResult.pendingActionId) rather than the message-level risk gate.
        * Both Approve and Deny must resume via `turn(pendingMessage, { approved, pendingActionId })`

@@ -695,17 +695,18 @@ const r = await approvals.approve(p.id, p.fingerprint)                  // what 
 
 What an app keeps while it resolves staged actions by id after a yes in the conversation: a guard that refuses a second overlapping resolution of one id, the record of what was carried out (so a reply claiming an action can be checked against it), where the request now being approved began, the output of recent commands (a long one cut in the middle), the sessions where network containment refused a command, and the wording of a decline, a chain summary, the prompt for the next action of a chain, the containment note and a batch decline. Also the replies to a carried-out write, undo or email (what was done, never a diff), the status line of a command, the debug-log name of any applied action, the running token total and whether an earlier message of a paused loop proposed a staged tool.
 
-- **Import:** `@buildaharness/runtime`: `createApprovalLedger`, `describeAppliedAction`, `formatDuration`, `networkContainmentNote`, `declineReply`, `chainSummaryReply`, `loggedToolResult`, `chainedApprovalReason`, `batchDeclineReply`, `appliedActionReply`, `shellStatusLine`, `appliedToolCallLabel`, `addTokenUsage`, `proposedAnyOf`
-- **Types:** `AppliedActionFields`, `ChainedAction`, `ApprovalLedgerOptions`, `ApprovalLedger`, `AppliedForReply`
+- **Import:** `@buildaharness/runtime`: `createApprovalLedger`, `describeAppliedAction`, `formatDuration`, `networkContainmentNote`, `declineReply`, `chainSummaryReply`, `loggedToolResult`, `chainedApprovalReason`, `batchDeclineReply`, `appliedActionReply`, `shellStatusLine`, `appliedToolCallLabel`, `addTokenUsage`, `proposedAnyOf`, `createActionClaims`, `webLocksClaim`, `processClaim`
+- **Types:** `AppliedActionFields`, `ChainedAction`, `ApprovalLedgerOptions`, `ApprovalLedger`, `AppliedForReply`, `ClaimLock`, `ClaimState`, `ClaimRefusal`, `ActionClaims`, `ActionClaimsOptions`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** closed. exclusive throws when the id is already being resolved; nothing else throws. Throws: `Error`.
-- **Limits:** Loading, applying and discarding a staged record, the model call that explains a command's output and the tool loop that continues are the app's. The guard lives in one process. No model call. Exports to a framework do not carry it (support is missing).
+- **Limits:** Loading, applying and discarding a staged record, the model call that explains a command's output and the tool loop that continues are the app's. The ledger's own guard lives in one process; `createActionClaims` covers every holder of the same lock and store. No model call. Exports to a framework do not carry it (support is missing).
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `createApprovalLedger` | The state of the resolution of one service. |  | ApprovalLedger |
 | `createApprovalLedger` | Run the work unless this id is already being resolved (then throw); the id is released however the work ends. | id: string | none |
+| `createActionClaims` | One execution per staged action across tabs and processes that share a store: `run` claims the action under a shared lock before anything is done and refuses a second answer; `inspect` tells being carried out from left unfinished. |  | ActionClaims |
 | `createApprovalLedger` | Record an applied action's clause and detail. | clause: string, detail?: string |  |
 | `createApprovalLedger` | The first action of a request starts a chain; a chained action leaves the start where it is. | sessionId: string, chained: boolean |  |
 | `describeAppliedAction` | One short clause for an applied write, command or email; undefined for another kind. | applied: any | string |

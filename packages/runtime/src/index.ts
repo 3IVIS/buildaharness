@@ -528,6 +528,8 @@ export { createLayerSwitches, LayerSettingError } from './parts/layer-switches'
 export type { LayerRowBase, LayerChoices, AppliedLayers, LayerSwitchesOptions, LayerSwitches } from './parts/layer-switches'
 export { describeAppliedAction, formatDuration, networkContainmentNote, declineReply, chainSummaryReply, loggedToolResult, chainedApprovalReason, createApprovalLedger, batchDeclineReply, appliedActionReply, shellStatusLine, appliedToolCallLabel, addTokenUsage, proposedAnyOf } from './parts/approval-resolution'
 export type { AppliedActionFields, ChainedAction, ApprovalLedgerOptions, ApprovalLedger, AppliedForReply } from './parts/approval-resolution'
+export { createActionClaims, webLocksClaim, processClaim } from './parts/approval-claim'
+export type { ClaimLock, ClaimState, ClaimRefusal, ActionClaims, ActionClaimsOptions } from './parts/approval-claim'
 export { resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval } from './parts/pending-resolution'
 export type { PendingResolutionPorts, BatchResolutionPorts, ChainedApprovalPorts, LoopContinuation, StagedShape, AppliedShape } from './parts/pending-resolution'
 // Operations declared as a table over a record store (parts.article_ops).

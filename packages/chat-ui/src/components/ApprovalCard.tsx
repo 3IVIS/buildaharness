@@ -8,7 +8,7 @@ interface Props {
    * 'approval' doc comment. Takes precedence over riskLevel for the header label, the same
    * label the CLI prints (approvalLabels in turn-presentation.ts). */
   pendingActionKind?: 'write' | 'shell' | 'email' | 'batch' | 'revert' | 'external'
-  resolution?: 'approved' | 'denied'
+  resolution?: 'approved' | 'denied' | 'closed'
   /** Read-only sample (the /chat first-load demo): render an explanatory line instead of
    * live Approve/Deny buttons — a visitor with no key configured can't actually resolve it. */
   illustrative?: boolean
@@ -33,7 +33,7 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
   return (
     <div className="approval-card">
       <div className="approval-card__header">
-        {resolution === 'approved' ? 'Approved' : resolution === 'denied' ? 'Denied' : 'Needs approval'}{label ? ` — ${label}` : ''}
+        {resolution === 'approved' ? 'Approved' : resolution === 'denied' ? 'Denied' : resolution === 'closed' ? 'Closed' : 'Needs approval'}{label ? ` — ${label}` : ''}
       </div>
       {pendingMessage && <blockquote className="approval-card__pending">{pendingMessage}</blockquote>}
       <div className="approval-card__reason">{headline}</div>
@@ -51,7 +51,7 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
           high-risk request waits here until you approve it.
         </div>
       ) : resolution ? (
-        <div className="approval-card__resolution">{resolution === 'approved' ? 'Approved.' : 'Denied.'}</div>
+        <div className="approval-card__resolution">{resolution === 'approved' ? 'Approved.' : resolution === 'denied' ? 'Denied.' : 'Not carried out here.'}</div>
       ) : (
         <div className="approval-card__actions">
           <button type="button" onClick={onApprove}>Approve</button>
