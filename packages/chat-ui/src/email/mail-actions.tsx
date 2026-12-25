@@ -132,11 +132,13 @@ interface BarProps {
   onDo: (verb: MailboxVerb) => void
   /** A phone's row: archive and delete stay, everything else is in the one menu, with `extra` first. */
   compact?: boolean
+  /** Whether any of the messages is unread: the phone's menu then offers "Mark read", otherwise "Mark unread". */
+  unread?: boolean
   extra?: ReadonlyArray<{ label: string; run: () => void }>
 }
 
 /** Archive, delete and the rest, as icons: the same for the open message and for selected rows. Only what the account can do is offered. */
-export function MailActionButtons({ can, folders, here, onDo, compact = false, extra = [] }: BarProps): React.JSX.Element | null {
+export function MailActionButtons({ can, folders, here, onDo, compact = false, unread = false, extra = [] }: BarProps): React.JSX.Element | null {
   const has = (kind: Folder['kind']): boolean => here?.kind !== kind && folders.some((f) => f.kind === kind && (!here || f.accountId === here.accountId))
   if (!can.move) return null
   const targets = folders.filter((f) => f.id !== here?.id && (!here || f.accountId === here.accountId) && (f.kind === 'custom' || f.kind === 'inbox'))
@@ -175,8 +177,8 @@ export function MailActionButtons({ can, folders, here, onDo, compact = false, e
           >
             <option value="">More…</option>
             {extra.map((x, i) => <option key={x.label} value={`extra:${i}`}>{x.label}</option>)}
-            {compact && <option value="unread">Mark unread</option>}
-            <option value="read">Mark read</option>
+            {compact && !unread && <option value="unread">Mark unread</option>}
+            {(!compact || unread) && <option value="read">Mark read</option>}
             {has('junk') && <option value="junk">Move to Junk</option>}
             {targets.map((f) => <option key={f.id} value={f.id}>Move to {f.name}</option>)}
             {compact && canSnooze && (

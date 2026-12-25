@@ -308,6 +308,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const closeWriting = useRef<() => void>()
   const startMessage = (key: string, account: string, draft: ComposerDraft, messageId?: string): void => {
     setSent(undefined)
+    // Undo of a discard would write over what is now started under the same key.
+    setDecided((d) => (d?.kind === 'discard' && d.composing.key === key ? undefined : d))
     focusReply.current = true
     setAsked((n) => n + 1)
     const next: Composing = { key, accountId: account, draft: kept.get(key) ?? draft, ...(messageId ? { messageId, folderId: allMail.find((m) => m.id === messageId)?.folderIds[0] ?? folder?.id } : {}) }
@@ -345,6 +347,17 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const done = (text: string): void => { kept.delete(at.key); begun.delete(at.key); forget(); setComposing((c) => (c?.key === at.key ? undefined : c)); setSent(text); setMoved((n) => n + 1) }
     const close = (): void => { forget(); setComposing(undefined); setClosed((n) => n + 1) }
     closeWriting.current = close
+    // Unlike Close, the text goes too. It is held by the Undo bar until the next change takes the bar.
+    const discard = (): void => {
+      const draft = kept.get(at.key) ?? at.draft
+      kept.delete(at.key)
+      begun.delete(at.key)
+      clearOutgoingError(scope, at.key)
+      close()
+      setSent(undefined)
+      setDecided({ kind: 'discard', composing: { ...at, draft, rev: (at.rev ?? 0) + 1 }, text: 'Message discarded.', ...(mail.undo ? { over: mail.undo.action.id } : {}) })
+      keepFocus('.phone-confirm button')
+    }
     const attached = at.draft.forwarding && !!open?.attachments.length
     const where = sample.sample
       ? 'Sample mailbox: nothing is really sent. The message only appears in the sample’s Sent folder.'
@@ -364,6 +377,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
           keepFocus()
         }}
         onClose={() => { close(); keepFocus() }}
+        onDiscard={discard}
       />
     )
   }
@@ -396,6 +410,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     | { kind: 'sender'; sender: string; text: string; action?: Awaited<ReturnType<typeof mail.apply>>; threads: string[] }
     | { kind: 'notSpam'; threadId: string; text: string; over?: string }
     | { kind: 'noReply'; threadId: string; itemId: string; previous: TodoCorrection[]; text: string; over?: string }
+    | { kind: 'discard'; composing: Composing; text: string; over?: string }
   const [decided, setDecided] = useKept<Decided | undefined>(scope, 'decided', () => undefined)
   const notSpam = (threadId: string): void => {
     const subject = spamItems.find((s) => s.threadId === threadId)?.subject || '(no subject)'
@@ -423,6 +438,12 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const undoDecision = (): void => {
     if (!decided) return
     if (decided.kind === 'notSpam') setSpamKept((k) => new Set([...k].filter((t) => t !== decided.threadId)))
+    else if (decided.kind === 'discard') {
+      const at = decided.composing
+      kept.set(at.key, at.draft)
+      begun.set(at.key, at)
+      reopen(at.key)
+    }
     else if (decided.kind === 'noReply') setCorrections((c) => [...c.filter((x) => x.threadId !== decided.threadId || x.kind !== 'no_reply_needed'), ...decided.previous])
     else {
       setDecisions((d) => forgetSender(d, decided.sender))
@@ -441,7 +462,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const undoBar = decided && decidedShown
     ? { text: decided.text, run: undoDecision }
     : mail.undo ? { text: mail.undo.text, run: () => void mail.undoLast() } : undefined
-  const pressUndo = (): void => { undoBar?.run(); keepFocus() }
+  // A message brought back takes the keyboard itself.
+  const pressUndo = (): void => { const back = decidedShown && decided?.kind === 'discard'; undoBar?.run(); if (!back) keepFocus() }
   /** The person's writing style as it is kept now, for the drafting model. */
   const voiceFor = async (account: string): Promise<{ voice?: string }> => {
     const voice = renderWholeVoiceForPrompt(await loadVoiceProfile(localStorageSettings(), account))
@@ -509,6 +531,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   }
 
   const openThread = (tid: string): void => {
+    setSent(undefined)
     if (canRun) { void resultOf(app.start('locate', { threadId: tid })).then((at) => { if (at) { setFolderId(at.folderId); setOpenId(at.messageId) } }); return }
     setFolderId(inbox?.id)
     setOpenId(sample.inbox.find((m) => m.threadId === tid)?.id)
@@ -594,7 +617,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (next) { setSent(undefined); setOpenId(next.id) }
   }
   /** Another folder: what failed in the last one is not said over it. */
-  const goFolder = (id: string): void => { mail.say(undefined); setFolderId(id) }
+  const goFolder = (id: string): void => { mail.say(undefined); setSent(undefined); setFolderId(id) }
   const has = (kind: Folder['kind']): boolean => folder?.kind !== kind && folders.some((f) => f.kind === kind)
   const writes = can.send || can.saveDraft
   const canSnooze = has('archive') && folder?.kind !== 'trash' && folder?.kind !== 'junk'
@@ -625,7 +648,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   // A change the chat applied has its Undo there, so the list's bar would offer the same thing twice: beside the mail (tablet, desktop) it is
   // left out, and on a phone it goes while the chat is over the mail (`mail-done__twin`).
   const inChat = !decidedShown && !!mail.undo && Object.values(proposals).some((s) => s.status === 'done' && s.actionId === mail.undo!.action.id)
-  const listUndo = inChat && !phone ? undefined : undoBar
+  // A discarded reply's Undo stands under the mail it answered: on a narrow screen the list is not there to show it.
+  const discardedOverMail = !!open && decidedShown && decided?.kind === 'discard'
+  const listUndo = (inChat && !phone) || discardedOverMail ? undefined : undoBar
   // What is going out, or did not, is said under the header wherever the person is, unless its own composer is on the screen saying it.
   const outgoing = useOutgoing()
   const shownKey = writing ? (composing && composing.messageId === open?.id ? composing.key : open ? resumable.get(open.id)?.key : undefined) : undefined
@@ -738,7 +763,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
               {shown.length > 0
                 ? <MessageList
                     key={folder?.id}
-                    messages={shown} threaded={threaded} height={listHeight} activeId={openId} onOpen={(id) => { setSent(undefined); setOpenId(id) }}
+                    messages={shown} threaded={threaded} {...(folder?.kind === 'sent' || folder?.kind === 'drafts' ? { recipientsIn: folder.id } : {})} height={listHeight} activeId={openId} onOpen={(id) => { setSent(undefined); setOpenId(id) }}
                     {...(can.move ? { selectionActions: (ids: string[], clear: () => void) => <MailActionButtons can={can} folders={folders} {...(folder ? { here: folder } : {})} onDo={(verb) => { clear(); void act(verb, byId(ids)) }} /> } : {})}
                     {...(can.move && phone ? { wrapRow: (ids: string[], row: React.ReactNode, style: React.CSSProperties, key: string) => (
                       <SwipeRow
@@ -787,7 +812,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                     )}
                     <MailActionButtons
                       can={can} folders={folders} {...(folder ? { here: folder } : {})} onDo={(verb) => void act(verb, openRow)}
-                      compact={phone}
+                      compact={phone} unread={openRow.some((m) => !m.flags.read)}
                       extra={phone && (can.send || can.saveDraft) ? [...(everyone(open) ? [{ label: 'Reply all', run: () => replyAll(open) }] : []), { label: 'Forward', run: () => forward(open) }] : []}
                     />
                   </div>
@@ -803,6 +828,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                 )}
               </div>
               {sent && <p role="status" className="mail-done__sent">{sent}</p>}
+              {discardedOverMail && <div className="mail-done"><ConfirmBar text={decided!.text} onUndo={pressUndo} /></div>}
             </>
           ) : writing ? <div ref={writingAt}>{writing}</div> : <ReaderEmpty unread={unread} />
         }
