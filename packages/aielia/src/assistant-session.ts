@@ -322,6 +322,7 @@ export class AssistantSession {
     // Under the memory write lock, so a fact write already in progress cannot put the list back afterwards.
     await withMemoryWriteLock(() => this.memory.delete(`facts:${sessionId}`))
     await this.memory.delete(`plan:${sessionId}`)
+    await this.memory.delete(`pending-approval:${sessionId}`)
     await this.memory.delete(exchangeVersionsKey(sessionId))
     const planFs = this.undoWorkspace()
     if (planFs) await deletePlanFiles(planFs, sessionId)

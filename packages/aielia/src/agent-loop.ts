@@ -180,7 +180,7 @@ export interface BatchPendingState {
  * commandMayLeaveWorkspace's doc comment (shell-tools.ts) for exactly what it does and doesn't
  * catch.
  */
-function shellApprovalReason(command: string, cwd: string): string {
+export function shellApprovalReason(command: string, cwd: string): string {
   return sharedShellApprovalReason(command, cwd, commandMayLeaveWorkspace(command))
 }
 

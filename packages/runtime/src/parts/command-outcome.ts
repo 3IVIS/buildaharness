@@ -111,6 +111,8 @@ export interface MountPorts<Store, Persisted, Resolved extends { config: unknown
   getTranscript(a: Assistant): Promise<unknown>
   restoreEntries(transcript: unknown): Stored[]
   showStored(entries: Stored[]): void
+  /** After the stored messages are shown (or there were none): what else of the conversation is still open. */
+  shownStored?(a: Assistant): Promise<void>
   planGraphEnabled(config: Resolved['config']): boolean
   loadPlanGraph(a: Assistant): Promise<void>
   warn?(message: string, err: unknown): void
@@ -136,6 +138,7 @@ export async function mountChatApp<Store, Persisted, Resolved extends { config: 
   try {
     const stored = p.restoreEntries(await p.getTranscript(assistant))
     if (!p.cancelled() && stored.length > 0) p.showStored(stored)
+    if (!p.cancelled()) await p.shownStored?.(assistant)
   } catch (err) {
     warn('Could not restore the earlier conversation:', err)
   }

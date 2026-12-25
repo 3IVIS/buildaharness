@@ -29,11 +29,21 @@ export function Hint({ text }: { text: string }): React.JSX.Element {
     if (!tip) return
     const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') hide() }
     window.addEventListener('keydown', onKey)
-    window.addEventListener('scroll', hide, true)
+    // Moving to the "?" by keyboard scrolls its pane, after the focus that opened this: a focused "?" keeps its explanation and moves it
+    // along, until it is scrolled out of sight. Otherwise a scroll closes it.
+    const onScroll = (e: Event): void => {
+      const anchor = ref.current
+      if (!anchor || document.activeElement !== anchor) { hide(); return }
+      const r = anchor.getBoundingClientRect()
+      const pane = e.target instanceof Element && e.target.contains(anchor) ? e.target.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
+      if (r.bottom < Math.max(0, pane.top) || r.top > Math.min(window.innerHeight, pane.bottom)) hide()
+      else show()
+    }
+    window.addEventListener('scroll', onScroll, true)
     // A tap elsewhere closes it, also where that does not take the focus away.
     const away = (e: Event): void => { if (!ref.current?.contains(e.target as Node)) hide() }
     document.addEventListener('pointerdown', away, true)
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('scroll', hide, true); document.removeEventListener('pointerdown', away, true) }
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('scroll', onScroll, true); document.removeEventListener('pointerdown', away, true) }
   }, [tip])
 
   return (
