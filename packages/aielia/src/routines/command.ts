@@ -1,5 +1,6 @@
 // `aielia routines` and `/routines`: the argument handling and what is said, for any surface that types commands. Turning
 // on and approving are the person's own typed commands. The runner and store come in as ports. No node:* and no DOM imports.
+import { usdText } from './overview.js'
 import { mailStepPreview } from '@buildaharness/runtime/mail'
 import { approvalCode, recurrenceWords } from '@buildaharness/runtime'
 import { routineProblems } from './checks.js'
@@ -87,7 +88,7 @@ const when = (at: number) => new Date(at).toISOString().slice(0, 16).replace('T'
 
 /** One line for a run, with what to type when it waits. */
 export function routineRunLine(run: RoutineRun, name: string): string {
-  const cost = run.costUsd ? `, $${run.costUsd.toFixed(2)}` : ''
+  const cost = run.costUsd ? `, ${usdText(run.costUsd)}` : ''
   const why = run.reason ? `: ${run.reason}` : ''
   const sent = run.maybeSent ? ' (it may have been sent; check before doing anything)' : ''
   const next = run.state === 'waiting_for_approval' ? ` (see: routines approve ${run.id})` : ''

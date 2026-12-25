@@ -6,8 +6,8 @@ import type { ILLMClient } from '@buildaharness/runtime'
 import { DEFAULT_CONFIG } from '../config.js'
 import type { EmailMessage } from '../email.js'
 import { createCliRoutines, runRoutinesDaemon } from './cli-host.js'
-import { parseRoutinesCommand, runRoutinesCommand } from './command.js'
-import { createRoutine, type Routine } from './model.js'
+import { parseRoutinesCommand, routineRunLine, runRoutinesCommand } from './command.js'
+import { createRoutine, type Routine, type RoutineRun } from './model.js'
 
 let dir: string | undefined
 afterEach(async () => { if (dir) await rm(dir, { recursive: true, force: true }); dir = undefined })
@@ -111,5 +111,12 @@ describe('routines commands', () => {
     expect((await h.store.runsOf('seeds')).map((r) => r.state)).toEqual(['done'])
     await h.run('pause')
     expect((await h.run('list')).text).toContain('paused')
+  })
+})
+
+describe('what a run cost', () => {
+  it('shows a cost under a cent, on the run line as on the screens', () => {
+    const run = { id: 'r1', routineId: 'seeds', trigger: 'manual', state: 'done', startedAt: 0, costUsd: 0.002 } as unknown as RoutineRun
+    expect(routineRunLine(run, 'Seed news')).toContain(', $0.002')
   })
 })

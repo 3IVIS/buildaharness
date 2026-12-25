@@ -1,6 +1,7 @@
 // What the answer turn of the Routines chat is given: the open routine, what stops it being turned on, and its recent runs. Everything a
 // step saw or produced is marked as outside content. The turn has no tools: a run can hold mail or page text, and nothing here may be sent
 // anywhere. Pure: no node:* and no DOM imports.
+import { usdText } from './overview.js'
 import { stepOutputText } from './step-cards.js'
 import { recurrenceWords, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted } from '@buildaharness/runtime'
 import type { TurnContextSource } from '@buildaharness/runtime'
@@ -30,7 +31,7 @@ function runText(routine: Routine, run: RoutineRun, maxChars: number): string {
   const number = (stepId: string) => routine.steps.findIndex((s) => s.id === stepId) + 1 || stepId
   const lines = run.steps.map((s) => `  step ${number(s.stepId)}: ${s.state}${s.output ? `: ${clip(stepOutputText(s.output), maxChars)}` : ''}`)
   return [
-    `Run started ${when(run.startedAt)} (${run.trigger}): ${run.state}${run.reason ? `, ${run.reason}` : ''}${run.maybeSent ? ', an email may have been sent' : ''}${run.costUsd !== undefined ? `, cost $${run.costUsd.toFixed(3)}` : ''}`,
+    `Run started ${when(run.startedAt)} (${run.trigger}): ${run.state}${run.reason ? `, ${run.reason}` : ''}${run.maybeSent ? ', an email may have been sent' : ''}${run.costUsd !== undefined ? `, cost ${usdText(run.costUsd)}` : ''}`,
     ...lines,
   ].join('\n')
 }
