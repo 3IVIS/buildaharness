@@ -199,3 +199,9 @@ describe('createFeatures', () => {
     expect(resolveFeatures([{ ...def, badPin: undefined }], {}, { SUP: 'maybe' })[0]).toMatchObject({ value: false, source: 'pinned' })
   })
 })
+
+describe('the switch words are the ones every switch reads', () => {
+  it.each([['enabled', true], ['disabled', false]] as const)('takes %j', (word, value) => {
+    expect(parseFeatureValue({ id: 'x', kind: 'switch' } as unknown as FeatureDef, word)).toEqual({ ok: true, value })
+  })
+})

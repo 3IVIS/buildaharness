@@ -5,8 +5,9 @@
  */
 export type FlagEnv = Record<string, string | undefined>
 
-const OFF_WORDS = ['0', 'false', 'off', 'no', 'disabled']
-const ON_WORDS = ['1', 'true', 'on', 'yes', 'enabled']
+/** The words that switch something off and on, for every reader of a switch (lower case, trimmed). */
+export const OFF_WORDS: readonly string[] = ['0', 'false', 'off', 'no', 'disabled']
+export const ON_WORDS: readonly string[] = ['1', 'true', 'on', 'yes', 'enabled']
 
 /** The environment to read: the one passed, else the process's (none in a browser: empty). */
 export function flagEnv(env?: FlagEnv): FlagEnv {

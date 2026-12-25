@@ -204,3 +204,9 @@ describe('one rule for an address at staging and at sending', () => {
     expect(() => parseAddressList(value)).toThrow(/not a valid email address/)
   })
 })
+
+describe('switchFromEnv', () => {
+  it('reads "enabled" as on, as the other switches do', () => {
+    expect(switchFromEnv({ A: 'enabled' }, ['A'], false)).toBe(true)
+  })
+})
