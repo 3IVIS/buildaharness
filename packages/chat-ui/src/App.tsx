@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
 import { readDraft, useDraft, writeDraft } from './shared-ui/drafts'
-import { forgetRunning, forgetUnanswered, keepQueued, noteRunning, queued, unanswered, unqueue } from './unanswered'
+import { forgetUnanswered, keepQueued, keepUnanswered, noteRunning, queued, removeUnanswered, unanswered, unqueue } from './unanswered'
 import { saveFile } from './save-file'
 import { appEmailLines } from './composer-commands'
 import { rememberUserUrls } from './user-urls'
@@ -903,12 +903,10 @@ function ChatApp(): React.JSX.Element {
     setEntries((prev) => (prev.some((e) => e.id === entry.id || (e.kind === 'approval' && entry.kind === 'approval' && e.pendingActionId === entry.pendingActionId)) ? prev : [...prev, entry]))
   }
 
-  /** A message whose reply was cut off, and any still queued behind it, come back marked as unanswered. */
+  /** Messages that got no reply (cut off, failed, stopped or still queued) come back marked as unanswered. */
   async function showUnanswered(assistant: PersonalAssistant, id: string): Promise<void> {
-    const found = await unanswered(id, await assistant.getTranscript(id))
-    if (found === 'running' || sessionIdRef.current !== id) return
-    const { cut } = found
-    const lost = [...(cut ? [cut] : []), ...found.queued]
+    const lost = await unanswered(id, await assistant.getTranscript(id))
+    if (lost === 'running' || sessionIdRef.current !== id) return
     if (lost.length === 0) return
     setShowDemo(false)
     setEntries((prev) => {
@@ -916,7 +914,7 @@ function ChatApp(): React.JSX.Element {
       const next = [...prev]
       lost.forEach((content, i) => {
         const last = next.at(-1)
-        if (i === 0 && cut && last?.kind === 'user' && last.content === content) next[next.length - 1] = { ...last, unanswered: true }
+        if (i === 0 && last?.kind === 'user' && last.content === content) next[next.length - 1] = { ...last, unanswered: true }
         else next.push({ id: `unanswered-${id}-${i}`, kind: 'user', content, unanswered: true })
       })
       return next
@@ -928,7 +926,6 @@ function ChatApp(): React.JSX.Element {
   function sendAgain(entryId: string, message: string): void {
     if (busy) return
     if (keyMissing) return askSetup()
-    unqueue(sessionIdRef.current, message)
     setEntries((prev) => [...prev.filter((e) => e.id !== entryId), { id: newId(), kind: 'user', content: message }])
     void runTurn(message, false)
   }
@@ -1019,11 +1016,15 @@ function ChatApp(): React.JSX.Element {
     const last = entries.at(-1)
     if (last?.kind === 'user' && last.unanswered) {
       setEntries((prev) => prev.filter((e) => e.id !== last.id))
-      unqueue(sessionIdRef.current, last.content)
-      forgetRunning(sessionIdRef.current)
+      removeUnanswered(sessionIdRef.current, last.content)
       return
     }
-    return undoLastTurnFlow({ ...session, plan: planUndo, notice: setUndoNotice, dropEntries: (wasPendingApproval) => setEntries((prev) => removeUndoneEntries(prev, wasPendingApproval)) })
+    return undoLastTurnFlow({ ...session, plan: planUndo, notice: setUndoNotice, dropEntries: (wasPendingApproval) => setEntries((prev) => {
+      const left = removeUndoneEntries(prev, wasPendingApproval)
+      // A failed message that leaves the screen with what was undone is taken back too.
+      for (const e of prev) if (e.kind === 'user' && !left.includes(e)) removeUnanswered(sessionIdRef.current, e.content)
+      return left
+    }) })
   }
 
   useEffect(() => {
@@ -1131,7 +1132,8 @@ function ChatApp(): React.JSX.Element {
   ): Promise<void> {
     let connectFailure = false
     const turnSession = sessionIdRef.current
-    // A message is noted until its turn ends; an answer to a card has its own record.
+    let answered = false
+    // A message is noted until it is answered; an answer to a card has its own record.
     const ended = pendingActionId || pendingClarificationId || planApprovalId
       ? undefined
       : noteRunning(turnSession, message, () => assistantRef.current?.getTranscript(turnSession))
@@ -1161,6 +1163,8 @@ function ChatApp(): React.JSX.Element {
         present: (result, text, toolSteps, assistant) => {
           // What to show is decided once, in turn-presentation.ts (the CLI prints the same decision); this only renders it.
           const shown = presentTurnResult(result)
+          // A card waiting for a yes or for details is kept by the assistant; a stop or a failure leaves the message unanswered.
+          answered = result.status !== 'cancelled' && result.status !== 'escalated'
           // The card must not go on saying "Approved" for an answer that was not carried out here.
           if (result.approvalRefused) setEntries((prev) => prev.map((e) => (e.kind === 'approval' && e.pendingActionId === pendingActionId ? { ...e, resolution: 'closed' as const } : e)))
           return { draft: turnEntryFor(shown, text, { result, toolSteps, memoryInjection: assistant.getLastMemoryInjection(), defaultEscalationReason: DEFAULT_ESCALATION_REASON }) as ChatEntryDraft, isReply: isReplyEntry(shown) }
@@ -1183,7 +1187,11 @@ function ChatApp(): React.JSX.Element {
         },
         addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft, ...(draft.kind === 'error' && connectFailure ? { connect: true } : {}) } as ChatEntry]),
         // What was held back while the turn ran is released after the reply entry, which is already queued.
-        heldBack: () => ({ queuedMessages: queuedUserMessagesRef.current, declines: pendingDeclinesRef.current.splice(0), settings: queuedSettingsRef.current, steeringEnabled: goalGraphModeEnabled }),
+        heldBack: () => {
+          // Messages queued into a turn that gave no reply were not answered by it either.
+          if (!answered) for (const m of queuedUserMessagesRef.current) keepUnanswered(turnSession, m.content)
+          return { queuedMessages: queuedUserMessagesRef.current, declines: pendingDeclinesRef.current.splice(0), settings: queuedSettingsRef.current, steeringEnabled: goalGraphModeEnabled }
+        },
         clearQueuedMessages: () => { queuedUserMessagesRef.current = []; setQueuedUserMessages([]); keepQueued(sessionIdRef.current, []) },
         clearQueuedSettings: () => { queuedSettingsRef.current = null },
         recordDecline: (m, r) => void recordDecline(m, r),
@@ -1193,7 +1201,12 @@ function ChatApp(): React.JSX.Element {
       },
       message,
       { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits, answerOnly: chatMode === 'answer' },
-    ).finally(() => { ended?.(); void noteConversation(turnSession); void reminderBar.refresh() })
+    ).finally(() => {
+      ended?.(answered)
+      // A chat whose only message got no reply is listed too, so it can be found again.
+      void noteConversation(turnSession, ended && !answered ? message : undefined)
+      void reminderBar.refresh()
+    })
   }
 
   async function drainSteeringChannel(): Promise<void> {
@@ -1275,6 +1288,8 @@ function ChatApp(): React.JSX.Element {
       setTimeout(() => setUndoNotice(null), 10_000)
     }
     void reminderBar.refresh()
+    // What leaves the screen with the replaced exchange is not waiting for a reply any more.
+    for (const e of entries.slice(latest.at)) if (e.kind === 'user') removeUnanswered(sessionIdRef.current, e.content)
     setEntries((prev) => [...prev.slice(0, latest.at), { id: newId(), kind: 'user', content: message }])
     void runTurn(message, false)
   }
