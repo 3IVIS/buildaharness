@@ -29,6 +29,17 @@ describe('AppShell', () => {
     expect(screen.getByRole('separator', { name: 'Side panel width' })).toBeTruthy()
   })
 
+  it('closes a side panel on Escape from a box to tick, and keeps it over a field with text, as Write does', () => {
+    render(<AppShell app="plan" tabs={[{ id: 'pantry', label: 'Pantry', icon: 'M0 0' }]} panel={() => <><input type="checkbox" aria-label="tick" /><input aria-label="words" defaultValue="rye" /></>} mainTab={{ label: 'Recipes', icon: 'M0 0' }}><p>bread</p></AppShell>)
+    fireEvent.click(screen.getByRole('button', { name: 'Pantry' }))
+    screen.getByLabelText('words').focus()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByRole('main').getAttribute('data-open')).toBe('true')
+    screen.getByLabelText('tick').focus()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByRole('main').getAttribute('data-open')).toBe('false')
+  })
+
   it('sends a chat message with the mode and shows the reply', async () => {
     const send = vi.fn(async () => ({ text: 'Added rye.' }))
     render(<Recipes send={send} />)
