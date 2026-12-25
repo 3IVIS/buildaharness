@@ -1,0 +1,65 @@
+/* Forms: settings, the connection form and the key page. */
+@layer shared, app;
+@layer shared {
+/* First-launch setup wizard (SetupWizard.tsx) */
+.setup {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6);
+}
+.setup a { overflow-wrap: anywhere; }
+.proxy-notice { margin: var(--sp-3) var(--sp-5) 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; }
+.proxy-notice a { color: var(--accent); }
+.tool-servers ul { list-style: none; margin: 0 0 var(--sp-3); padding: 0; }
+.tool-servers li { padding: var(--sp-3) 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.tool-servers li label { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); }
+.write__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin-bottom: var(--sp-5); }
+.write__form > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.write__form textarea, .write__form input:not([type='checkbox']):not([type='radio']), .write__form select, .write__form button { width: 100%; box-sizing: border-box; }
+.write__allsrc { margin-top: var(--sp-4); font-size: var(--fs-sm); }
+/* A labelled box that a screen draws itself. */
+.details__field input, .details__field textarea, .details__field select, .details__picker input, .local-setup__form input, .local-setup__form select { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border-control); border-radius: var(--r-control); }
+/* Settings: a checkbox sits in line with its words; the connection buttons do not wrap */
+.write__form label:has(> input[type='checkbox']) { display: flex; align-items: center; gap: var(--sp-3); }
+.write__connection .write__primary { white-space: nowrap; flex-shrink: 0; }
+/* the form's full-width buttons must not squeeze the second one of this row: each takes its own width and wraps */
+.write__connection .write__rowacts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.write__connection .write__rowacts button { width: auto; }
+.write__form label:has(> input[type='checkbox']) > input[type='checkbox'] { flex: none; margin: 0; }
+.write__form .write__model input { width: auto; flex: 1 1 auto; }
+.write__form .write__model .write__chev { width: auto; flex: none; }
+.write__form { gap: var(--sp-4); }
+.write__form > label { font-weight: 500; font-size: var(--fs-sm); }
+/* Settings forms: words and help on one line, the control under them at full width; ticks line up on the left. */
+.write__connection { border: 0; margin: 0; padding: 0; min-width: 0; }
+.write__connection > legend { padding: 0; margin-bottom: var(--sp-3); }
+.write__form label:not(:has(> input[type='checkbox'])) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: 500; }
+.write__form label > :is(input, select, textarea, .write__model) { flex: 1 0 100%; }
+.write__form label:has(> input[type='checkbox']) { font-size: var(--fs-sm); font-weight: 400; }
+.write__form .write__allsrc > summary { min-height: var(--control-h); display: flex; align-items: center; cursor: pointer; }
+.write__form .write__allsrc > label { margin-bottom: var(--sp-4); }
+/* The row is a flex box (for its height), which drops the browser's own open and closed marker. */
+.write__form .write__allsrc > summary::before { content: '▸'; margin-right: var(--sp-3); color: var(--muted); }
+.write__form .write__allsrc[open] > summary::before { content: '▾'; }
+/* The key page (first visit, or "Add your key" from the sample): the app's own header over one centred card. */
+.write--setup { min-height: 100dvh; }
+.write__setup { width: 100%; max-width: 30rem; margin: 0 auto; padding: var(--sp-7) var(--sp-5) 48px; box-sizing: border-box; display: grid; gap: var(--sp-5); align-content: start; }
+.write__setupcard { display: grid; gap: var(--sp-4); padding: var(--sp-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06); }
+.write__setupcard h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.01em; }
+.write__setupcard .write__muted { margin: 0; }
+.write__setupcard .write__connection { display: grid; gap: var(--sp-5); min-width: 0; margin: 0; padding: 0; border: 0; }
+.write__setupcard .write__connection > legend { display: none; }
+.write__setupcard .write__connection label { display: grid; gap: var(--sp-3); font-size: var(--fs-sm); font-weight: 600; }
+.write__setupcard .write__connection select, .write__setupcard .write__connection input { width: 100%; box-sizing: border-box; font-weight: 400; }
+.write__setupcard .write__connection p { margin: 0; font-size: var(--fs-sm); }
+.write__setupcard .write__rowacts { display: grid; }
+.write .write__setupcard .write__primary { width: 100%; }
+.write__setupfoot { font-size: var(--fs-xs); line-height: 1.5; color: var(--muted); }
+.write__setupfoot p { margin: var(--sp-3) 0 0; }
+.write__setupfoot a { color: var(--accent); }
+.write__setupcard a { color: var(--accent); }
+.write__setupcard .write__muted a { font-weight: 600; }
+}

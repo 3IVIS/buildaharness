@@ -1,0 +1,55 @@
+/* What holds in every app unless a screen's own rule is more exact: finger-sized controls on touch, disabled and focused controls, field text of 16px on a phone. In the screens' layer, so that exactness decides between them. */
+@layer shared, app;
+@layer app {
+@media (pointer: coarse) {
+  /* On a touch screen every control is at least var(--control-h) (44px) to hit. `#root` outweighs a screen's own rules. */
+  #root .brand-link, #root .site-nav a { display: inline-flex; align-items: center; min-height: var(--control-h); min-width: var(--control-h); }
+  #root button.site-nav__toggle, #root button.chat-list__delete, #root button.write__chev, #root button.bubble__action, #root button.bubble__copy, #root button.write__link, #root .app__reminder button, #root .app__repeat { display: inline-block; min-width: var(--control-h); min-height: var(--control-h); }
+  #root button.bubble__action, #root button.bubble__copy { display: inline-flex; }
+  #root .write__model input, #root .memory-panel__field select, #root .site-nav__menu button, #root .settings__field input:not([type='checkbox']), #root .settings__field select { min-height: var(--control-h); }
+  #root .write__spend summary, #root .settings__layer-group summary, #root .settings__layer-more summary { min-height: var(--control-h); min-width: var(--control-h); display: flex; align-items: center; }
+  #root label:has(> input[type='checkbox']) { display: flex; min-height: var(--control-h); align-items: center; }
+  /* A finger's size around the mode box's "?" without making the row taller. */
+  #root .app__chat .write__composebar .hint { position: relative; }
+  #root .app__chat .write__composebar .hint::after { content: ''; position: absolute; inset: -14px; }
+  /* The layer rows read from the left (forms.css centres a checkbox's label). */
+  #root .settings__body .settings__layer > label.settings__layer-row { justify-content: flex-start; }
+  #root .settings__layer-group summary { gap: var(--sp-2); }
+  .bubble__versions button { min-width: var(--control-h); min-height: var(--control-h); }
+  #root .chat-list__projects select, #root .app__chat-project, #root .project-editor button, #root .project-editor input, #root .chat-list__projects button { min-height: var(--control-h); min-width: var(--control-h); }
+  #root .tool-servers button, #root .tool-servers summary, #root .tool-servers__add input, #root .tool-servers li label { min-height: var(--control-h); min-width: var(--control-h); }
+}
+@media (max-width: 639px) {
+  /* Not for Write's and Email's own menus and text boxes, nor the boxed ones of a details form: those keep their size. */
+  :root:root input:not([type='checkbox']):not([type='radio']), :root:root select:where(:not(.write:where(:not(.write--shell)) select, .write:where(:not(.write--shell)) input, .write:where(:not(.write--shell)) textarea, .details__field input, .details__field textarea, .details__field select, .details__picker input, .local-setup__form input, .local-setup__form select)), :root textarea:where(:not(.write:where(:not(.write--shell)) select, .write:where(:not(.write--shell)) input, .write:where(:not(.write--shell)) textarea, .details__field input, .details__field textarea, .details__field select, .details__picker input, .local-setup__form input, .local-setup__form select)) { font-size: var(--fs-md); }
+}
+/* A focused field: the accent border (a boxed field keeps its own), and the keyboard ring of `:focus-visible` where the browser draws one. */
+.write:where(:not(.write--shell)) select:focus, :root :where(.write--shell) select:focus:where(:not(.details__field input, .details__field textarea, .details__field select, .details__picker input, .local-setup__form input, .local-setup__form select)), .write:where(:not(.write--shell)) input:focus, :root :where(.write--shell) input:focus:where(:not(.details__field input, .details__field textarea, .details__field select, .details__picker input, .local-setup__form input, .local-setup__form select)), .write:where(:not(.write--shell)) textarea:focus, :where(.write--shell) textarea:focus:where(:not(.details__field input, .details__field textarea, .details__field select, .details__picker input, .local-setup__form input, .local-setup__form select)) { border-color: var(--accent); }
+.write:where(:not(.write--shell)) select:focus, :root :where(.write--shell) select:focus:where(:not(:focus-visible)), .write:where(:not(.write--shell)) input:focus, :root :where(.write--shell) input:focus:where(:not(:focus-visible)), .write:where(:not(.write--shell)) textarea:focus, :where(.write--shell) textarea:focus:where(:not(:focus-visible)) { outline: none; }
+.write:where(:not(.write--shell)) button:disabled, :where(.write--shell) button:disabled { opacity: 0.5; cursor: default; }
+/* One banner in every app: a screen's own stylesheet does not make it taller. */
+.write.write--shell .write__sample:has(.write__sample-short) { flex-wrap: nowrap; padding-block: var(--sp-2); }
+.write.write--shell .write__sample:has(.write__sample-short) .write__sample-text { flex: 1 1 auto; }
+.write.write--shell .write__sample:has(.write__sample-short) .write__sample-add { flex: 0 0 auto; min-height: 0; padding: var(--sp-1) var(--sp-4); }
+.write .write__sample-add { flex: 0 0 auto; min-height: 0; line-height: 1.3; background: var(--accent-solid); color: var(--on-accent); border: 1px solid var(--accent-solid); border-radius: var(--r-item); padding: var(--sp-1) var(--sp-4); font: inherit; font-weight: 600; cursor: pointer; }
+.write .write__link:hover { text-decoration-color: var(--accent); }
+.write .write__dangerbtn:disabled { opacity: 0.55; }
+/* One size for form controls everywhere in Write: the same height and text size for a select, a text box and the like, so neighbours line up. */
+.write:where(:not(.write--shell)) select, .write:where(:not(.write--shell)) input:not([type='checkbox']):not([type='radio']):not([type='file']) { font-size: var(--fs-sm); min-height: var(--control-h); box-sizing: border-box; }
+.write .write__title .app-switcher__button { line-height: normal; }
+/* In a settings form a tick box's line reads from the left, also on a touch screen (where a tick box's label is otherwise centred). */
+#root .write .write__form label:has(> input[type='checkbox']) { display: flex; justify-content: flex-start; }
+@media (pointer: coarse) {
+  /* On a touch screen every control is at least var(--control-h) (44px) to hit (`#root` outweighs the more exact rules above). */
+  /* 44px controls still fit the header's height. */
+  #root .write__bar { padding-block: var(--sp-1); }
+  #root .write button, #root .write summary, #root .write [role='tab'], #root .write [role='menuitem'] { min-height: var(--control-h); min-width: var(--control-h); }
+  #root .write select, #root .write input:not([type='checkbox']):not([type='radio']):not([type='file']) { min-height: var(--control-h); }
+  #root .write label:has(> input[type='checkbox']) { display: inline-flex; min-height: var(--control-h); min-width: var(--control-h); align-items: center; justify-content: center; gap: 6px; }
+  #root .write .write__editable, #root .write__disclaimer a { display: inline-flex; align-items: center; min-height: var(--control-h); min-width: var(--control-h); }
+}
+@media (max-width: 639px) {
+  /* `#root` outweighs the touch rule above that makes the link a box of its own. The ⋯ menu still leads to the website. */
+  #root .write--doc .write__title .brand-link { display: none; }
+}
+}

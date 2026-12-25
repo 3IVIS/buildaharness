@@ -75,8 +75,8 @@ const RAIL_ICONS: Record<Tab, string> = {
   settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1',
 }
 
-/** The desktop layout starts at 960 px (see write.css). jsdom has no matchMedia, which reads as a phone. */
-/** The side rail layout (tablet and desktop) starts at 640 px; below that the rail is a bottom bar and the chat is a sheet. See write.css. */
+/** The desktop layout starts at 960 px (see shared-ui/styles/frame.css). jsdom has no matchMedia, which reads as a phone. */
+/** The side rail layout (tablet and desktop) starts at 640 px; below that the rail is a bottom bar and the chat is a sheet. See shared-ui/styles/frame.css. */
 /** How far down the box the line holding `at` starts, counting wrapped lines: the text before it is laid out in a hidden copy of the box. */
 function topOfPosition(ta: HTMLTextAreaElement, at: number): number {
   const cs = getComputedStyle(ta)

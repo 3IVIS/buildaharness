@@ -1,0 +1,113 @@
+/* The palette of the five screens and what every page gets: box sizing, the page, focus and reduced motion. */
+@layer shared, app;
+@layer shared {
+/* The one palette of the five screens. Dark is the default; `prefers-color-scheme: light` switches to light unless the
+   user pinned a theme in Settings, which sets data-theme="dark"|"light" on <html>. Danger, warning and success colours are in
+   shared-ui/tokens.css; --red, --amber and --green are their older names. */
+:root {
+  color-scheme: dark;
+  --bg: #14161a;
+  --surface: #1b1e23;
+  --border: #2c3038;
+  --text: #e7e9ee;
+  --muted: #9aa1ad;
+  --accent: #6f9cf2;
+  --accent-solid: #3b6fd6;
+  --on-amber: #1a1200;
+  --tint-1: rgba(255, 255, 255, 0.03);
+  --tint-2: rgba(255, 255, 255, 0.06);
+  --accent-a08: rgba(111, 156, 242, 0.08);
+  --accent-a10: rgba(111, 156, 242, 0.1);
+  --accent-a18: rgba(111, 156, 242, 0.18);
+  --accent-a35: rgba(111, 156, 242, 0.35);
+  --amber-a08: rgba(240, 160, 75, 0.08);
+  --amber-a18: rgba(240, 160, 75, 0.18);
+  --red-a08: rgba(240, 123, 134, 0.08);
+  --red-a18: rgba(240, 123, 134, 0.18);
+  --shadow: rgba(0, 0, 0, 0.35);
+  --on-accent: #fff;
+  --on-accent-dim: rgba(255, 255, 255, 0.8);
+  --on-accent-border: rgba(255, 255, 255, 0.4);
+  --amber: var(--warn);
+  --red: var(--danger);
+  --green: var(--ok);
+  --line: var(--border);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f6f4;
+  --surface: #ffffff;
+  --border: #d6d8de;
+  --text: #1c2029;
+  --muted: #5d6573;
+  --accent: #2f5fc4;
+  --accent-solid: #2f5fc4;
+  --on-amber: #fff;
+  --tint-1: rgba(0, 0, 0, 0.03);
+  --tint-2: rgba(0, 0, 0, 0.06);
+  --accent-a08: rgba(47, 95, 196, 0.08);
+  --accent-a10: rgba(47, 95, 196, 0.1);
+  --accent-a18: rgba(47, 95, 196, 0.16);
+  --accent-a35: rgba(47, 95, 196, 0.3);
+  --amber-a08: rgba(138, 75, 0, 0.08);
+  --amber-a18: rgba(138, 75, 0, 0.16);
+  --red-a08: rgba(179, 45, 61, 0.08);
+  --red-a18: rgba(179, 45, 61, 0.16);
+  --shadow: rgba(0, 0, 0, 0.15);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+      color-scheme: light;
+      --bg: #f6f6f4;
+      --surface: #ffffff;
+      --border: #d6d8de;
+      --text: #1c2029;
+      --muted: #5d6573;
+      --accent: #2f5fc4;
+      --accent-solid: #2f5fc4;
+      --on-amber: #fff;
+      --tint-1: rgba(0, 0, 0, 0.03);
+      --tint-2: rgba(0, 0, 0, 0.06);
+      --accent-a08: rgba(47, 95, 196, 0.08);
+      --accent-a10: rgba(47, 95, 196, 0.1);
+      --accent-a18: rgba(47, 95, 196, 0.16);
+      --accent-a35: rgba(47, 95, 196, 0.3);
+      --amber-a08: rgba(138, 75, 0, 0.08);
+      --amber-a18: rgba(138, 75, 0, 0.16);
+      --red-a08: rgba(179, 45, 61, 0.08);
+      --red-a18: rgba(179, 45, 61, 0.16);
+      --shadow: rgba(0, 0, 0, 0.15);
+    }
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+.brand-link { color: inherit; text-decoration: none; }
+/* Said by a screen reader, not shown. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:root input[type='checkbox'], :root input[type='radio'] { width: 18px; height: 18px; flex: none; accent-color: var(--accent-solid); }
+:root input[type='checkbox'] { min-height: 0; }
+/* The element defaults. On a screen made of AppShell (.write--shell) they carry no class weight, so that screen's own classes always win. Write and Email keep the weight they had. */
+.write:where(:not(.write--shell)) button, :where(.write--shell) button, .write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea { font: inherit; color: var(--text); border-radius: 6px; padding: 6px 10px; }
+.write:where(:not(.write--shell)) button, :where(.write--shell) button { background: var(--tint-2); border: 1px solid var(--border); }
+/* Text boxes blend into the page: no grey fill, only a soft outline that sharpens when the box is in use. */
+.write:where(:not(.write--shell)) select, :where(.write--shell) select, .write:where(:not(.write--shell)) input, :where(.write--shell) input, .write:where(:not(.write--shell)) textarea, :where(.write--shell) textarea { background: transparent; border: 1px solid var(--border-control); }
+.write:where(:not(.write--shell)) input::placeholder, :where(.write--shell) input::placeholder, .write:where(:not(.write--shell)) textarea::placeholder, :where(.write--shell) textarea::placeholder { color: var(--muted); opacity: 0.8; }
+.write:where(:not(.write--shell)) button, :where(.write--shell) button { cursor: pointer; min-height: var(--control-h); }
+}

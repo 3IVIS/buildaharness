@@ -1,2 +1,5 @@
-/* A line with no box of its own: a card or a status that brings its look. */
-.write__line.write__line--bare { background: transparent; border: 0; padding: 0; max-width: 100%; justify-self: stretch; }
+@layer shared, app;
+@layer shared {
+  /* A line with no box of its own: a card or a status that brings its look. */
+  .write__line.write__line--bare { background: transparent; border: 0; padding: 0; max-width: 100%; justify-self: stretch; }
+}
