@@ -1,5 +1,5 @@
 import { act, render, screen, fireEvent } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DictationButton, DICTATION_NOTICE } from './Dictation'
 
 class FakeRecognition {
@@ -40,6 +40,19 @@ describe('DictationButton', () => {
     expect(text).toBe('Buy milk')
     fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('puts the listening note above the whole compose box, not over it', () => {
+    w.SpeechRecognition = FakeRecognition
+    localStorage.setItem('aielia.dictationNotice', '1')
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const top = this.hasAttribute('data-popup-over') ? 400 : 600
+      return { top, bottom: top + 40, left: 0, right: 40 } as DOMRect
+    })
+    render(<div data-popup-over><DictationButton value="" onText={() => undefined} /></div>)
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+    expect(screen.getByRole('status').style.bottom).toBe(`${window.innerHeight - 400 + 6}px`)
+    rect.mockRestore()
   })
 
   it('says why it stopped', () => {

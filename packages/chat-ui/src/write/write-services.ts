@@ -24,7 +24,7 @@ import {
   type WritePermissions,
   type WriterChatPort,
 } from '@buildaharness/aielia'
-import { createActivityLog, createWriteConnection, IndexedDBAdapter, raceStop, readReferencePages, writeChatTurn, writeRecordTurn, type ILLMClient } from '@buildaharness/runtime'
+import { createActivityLog, createWriteConnection, IndexedDBAdapter, raceStop, readReferencePages, refuseAfterStop, writeChatTurn, writeRecordTurn, type AbortGate, type ILLMClient } from '@buildaharness/runtime'
 import { getAssistantTestHooks } from '../assistant-test-hooks'
 import { createProxyWebTools, pageReader } from '../web-context'
 import { browserFolderPicker } from './folder-access'
@@ -49,6 +49,8 @@ export interface WriteServices {
   /** One chat turn about the article currently open. `model` is the model that answered. */
   chat(message: string, activeArticleId: string | undefined, live?: { onToken?: (token: string) => void; signal?: AbortSignal }): Promise<{ reply: string; model: string; stopped?: boolean; failed?: boolean }>
   /** The last model call that failed since this was cleared, if one did. */
+  /** Set to the running job's signal, so a Stop refuses the article steps' further model calls. */
+  stopGate?: AbortGate
   modelError?(): string | undefined
   clearModelError?(): void
   /**
@@ -132,7 +134,9 @@ export async function assembleWriteServices(parts: {
     onChatModel: (m) => assistant?.setModel?.(m),
   })
   const { llm, models } = conn
-  const service = serializeByArticle(new ArticleService({ store, llm, fetchWeb: parts.fetchWeb, searchWeb: parts.searchWeb, modelFor: (role) => (role === 'writer' ? models.chat() : models.auto()) }))
+  // The signal of the job running now: once the writer presses Stop, the article steps start no further model call.
+  const stopGate: AbortGate = {}
+  const service = serializeByArticle(new ArticleService({ store, llm: refuseAfterStop(llm, stopGate), fetchWeb: parts.fetchWeb, searchWeb: parts.searchWeb, modelFor: (role) => (role === 'writer' ? models.chat() : models.auto()) }))
   const port = createArticleChatPort(store, service)
   const built = await parts.buildAssistant(port, llm, models.chat())
   assistant = built
@@ -152,9 +156,10 @@ export async function assembleWriteServices(parts: {
       record: (m) => {
         const seen = Object.create(llm) as typeof llm
         seen.callChatStructured = async (...args: Parameters<typeof llm.callChatStructured>) => { const r = await llm.callChatStructured(...args); mirrorPost('capture', 'raw', { chars: r.content.length, head: r.content.slice(0, 500) }); return r }
-        return recordWriterMessage({ message: m, port }, seen, models.chat())
+        return recordWriterMessage({ message: m, port }, refuseAfterStop(seen, { signal: live?.signal }), models.chat())
       },
     }, message, activeArticleId, live),
+    stopGate,
     modelError: conn.modelError,
     clearModelError: conn.clearModelError,
     async undoLastTurn() { await built.undoLastTurn(SESSION_ID) },

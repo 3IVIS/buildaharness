@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatOptions, ILLMClient } from './llm-client'
-import { gateLlmClient, raceAbort, stoppableLlmClient, TurnAbortedError, type AbortGate } from './stop'
+import { gateLlmClient, raceAbort, refuseAfterStop, stoppableLlmClient, TurnAbortedError, type AbortGate } from './stop'
 import { LLMClient } from './llm-client'
 
 /** A client whose calls never finish unless the test lets them; records the signal each call was given. */
@@ -88,5 +88,39 @@ describe('the proxy client', () => {
     expect(signals[0]?.aborted).toBe(false)
     controller.abort()
     expect(signals[0]?.aborted).toBe(true)
+  })
+})
+
+describe('no call is started after a stop', () => {
+  const counting = () => {
+    let calls = 0
+    const c = { callChat: async function* () { calls++ }, callChatSync: async () => { calls++; return '' }, callChatStructured: async () => { calls++; return { content: '' } } } as unknown as ILLMClient
+    return { c, calls: () => calls }
+  }
+  const drain = async (it: AsyncIterable<string>) => { for await (const _ of it) void _ }
+
+  it('stoppableLlmClient and refuseAfterStop both refuse before the backend is reached', async () => {
+    const ac = new AbortController()
+    ac.abort()
+    const { c, calls } = counting()
+    for (const wrapped of [stoppableLlmClient(c, ac.signal), refuseAfterStop(c, { signal: ac.signal })]) {
+      await expect(wrapped.callChatSync([])).rejects.toBeInstanceOf(TurnAbortedError)
+      await expect(wrapped.callChatStructured([])).rejects.toBeInstanceOf(TurnAbortedError)
+      await expect(drain(wrapped.callChat([]))).rejects.toBeInstanceOf(TurnAbortedError)
+    }
+    expect(calls()).toBe(0)
+  })
+
+  it('refuseAfterStop lets a call already running finish, and passes through with no signal', async () => {
+    const gate: AbortGate = {}
+    const ac = new AbortController()
+    const { c, calls } = counting()
+    const wrapped = refuseAfterStop(c, gate)
+    await wrapped.callChatSync([])
+    gate.signal = ac.signal
+    const running = wrapped.callChatStructured([])
+    ac.abort()
+    await expect(running).resolves.toEqual({ content: '' })
+    expect(calls()).toBe(2)
   })
 })

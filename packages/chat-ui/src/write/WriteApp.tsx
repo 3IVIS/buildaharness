@@ -471,7 +471,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     switchedByWriter.current = false
     const explained = async (step: Step): Promise<void> => {
       saidInJob.current = []
-      await work(step)
+      const gate = services.stopGate
+      if (gate) gate.signal = step.signal
+      try { await work(step) } finally { if (gate) gate.signal = undefined }
       const failed = explain ? services.modelError?.() : undefined
       if (failed && !saidInJob.current.some((t) => t.includes(failed.replace(/[.\s]+$/, '')))) setNotice(failureText(`${label} did not work`, new Error(failed), services.backend))
     }
@@ -611,7 +613,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const createArticle = (): Promise<void> => createArticleFlow({ ...articlePorts, sayInChat, askName: () => dialogs.ask('Name of the new article?') })
 
   const renameArticle = (): Promise<void> => renameArticleFlow({
-    ...articlePorts, activeId, sayInChat,
+    ...articlePorts, activeId, sayInChat, reload,
     currentName: (id) => { const current = articles.find((a) => a.id === id); return current?.name ?? current?.title ?? '' },
     askName: (initial) => dialogs.ask('New name for this article?', { initial }),
   })

@@ -101,4 +101,76 @@ describe('App — messages with no reply yet', { timeout: 30_000 }, () => {
     expect(screen.queryByText('second')).not.toBeInTheDocument()
     expect(running.assistant.turn).toHaveBeenCalledTimes(1)
   })
+
+  const send = async (user: ReturnType<typeof userEvent.setup>, message: string) => {
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), message)
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+  }
+  const started = async (fake: ReturnType<typeof fakeAssistant>) => {
+    const user = await open(fake)
+    await waitFor(() => expect(fake.assistant.getTranscript).toHaveBeenCalled())
+    return user
+  }
+  const failing = () => {
+    const fake = fakeAssistant()
+    fake.assistant.turn.mockImplementation(async () => { throw new Error('500 internal server error') })
+    return fake
+  }
+
+  it('keeps a cut-off message after something else was sent and the page loaded again', async () => {
+    let user = await started(fakeAssistant())
+    await send(user, 'book the train')
+    closePage()
+    const fake = fakeAssistant()
+    user = await started(fake)
+    await screen.findByText(/Not answered/)
+    fake.release()
+    await send(user, 'what time is it')
+    await screen.findByText('echo: what time is it')
+    closePage()
+    await started(fakeAssistant())
+    await screen.findByText(/Not answered/)
+    expect(screen.getByText('book the train')).toBeInTheDocument()
+  })
+
+  it('takes back only the queued message on Undo, not the cut-off one', async () => {
+    let user = await started(fakeAssistant())
+    await send(user, 'first')
+    await send(user, 'second')
+    closePage()
+    user = await started(fakeAssistant())
+    await waitFor(() => expect(screen.getAllByText(/Not answered/)).toHaveLength(2))
+    await user.click(screen.getByRole('button', { name: 'Undo last exchange' }))
+    await waitFor(() => expect(screen.queryByText('second')).not.toBeInTheDocument())
+    closePage()
+    await started(fakeAssistant())
+    await screen.findByText(/Not answered/)
+    expect(screen.getByText('first')).toBeInTheDocument()
+    expect(screen.queryByText('second')).not.toBeInTheDocument()
+  })
+
+  for (const [how, make] of [
+    ['failed', failing],
+    ['was stopped', () => { const fake = fakeAssistant(); fake.assistant.turn.mockImplementation(async () => ({ status: 'cancelled', reply: '', riskLevel: 'LOW' })); return fake }],
+  ] as const) {
+    it(`keeps a message whose turn ${how}, once, until a retry succeeds`, async () => {
+      const first = make()
+      let user = await started(first)
+      await send(user, 'book the train')
+      await waitFor(() => expect(first.assistant.noteConversation).toHaveBeenCalledWith(expect.anything(), 'book the train'))
+      closePage()
+      const fake = fakeAssistant()
+      user = await started(fake)
+      await screen.findByText(/Not answered/)
+      fake.release()
+      await user.click(screen.getByRole('button', { name: 'Send again' }))
+      await screen.findByText('echo: book the train')
+      expect(screen.getAllByText('book the train')).toHaveLength(1)
+      closePage()
+      await started(fakeAssistant())
+      await new Promise((r) => setTimeout(r, 200))
+      expect(screen.queryByText(/Not answered/)).not.toBeInTheDocument()
+      expect(Object.keys(localStorage).filter((k) => k.includes('chat:running:'))).toEqual([])
+    })
+  }
 })
