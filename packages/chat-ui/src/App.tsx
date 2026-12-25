@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
 import { readDraft, useDraft, writeDraft } from './shared-ui/drafts'
+import { forgetRunning, forgetUnanswered, keepQueued, noteRunning, queued, unanswered, unqueue } from './unanswered'
 import { saveFile } from './save-file'
 import { appEmailLines } from './composer-commands'
 import { rememberUserUrls } from './user-urls'
@@ -778,9 +779,9 @@ function ChatApp(): React.JSX.Element {
     await keepProjects(removeProject(projects, project.id))
   }
 
-  async function noteConversation(id: string): Promise<void> {
+  async function noteConversation(id: string, unansweredMessage?: string): Promise<void> {
     try {
-      await assistantRef.current?.noteConversation(id)
+      await assistantRef.current?.noteConversation(id, unansweredMessage)
     } catch (error) {
       console.error('[could not list the chat]', error)
     }
@@ -873,6 +874,7 @@ function ChatApp(): React.JSX.Element {
     const stored = restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry)
     setEntries((prev) => (prev.length > 0 ? prev : stored))
     await showPendingApproval(assistant, id)
+    await showUnanswered(assistant, id)
     if (sessionIdRef.current !== id) return
     setPlanState(await assistant.getPlanState(id))
     if (planGraphModeEnabled) void refreshPlanGraph()
@@ -901,6 +903,48 @@ function ChatApp(): React.JSX.Element {
     setEntries((prev) => (prev.some((e) => e.id === entry.id || (e.kind === 'approval' && entry.kind === 'approval' && e.pendingActionId === entry.pendingActionId)) ? prev : [...prev, entry]))
   }
 
+  /** A message whose reply was cut off, and any still queued behind it, come back marked as unanswered. */
+  async function showUnanswered(assistant: PersonalAssistant, id: string): Promise<void> {
+    const found = await unanswered(id, await assistant.getTranscript(id))
+    if (found === 'running' || sessionIdRef.current !== id) return
+    const { cut } = found
+    const lost = [...(cut ? [cut] : []), ...found.queued]
+    if (lost.length === 0) return
+    setShowDemo(false)
+    setEntries((prev) => {
+      if (prev.some((e) => e.kind === 'user' && e.unanswered)) return prev
+      const next = [...prev]
+      lost.forEach((content, i) => {
+        const last = next.at(-1)
+        if (i === 0 && cut && last?.kind === 'user' && last.content === content) next[next.length - 1] = { ...last, unanswered: true }
+        else next.push({ id: `unanswered-${id}-${i}`, kind: 'user', content, unanswered: true })
+      })
+      return next
+    })
+    // A chat whose first message was cut off is listed too, so it can be found again.
+    await noteConversation(id, lost[0])
+  }
+
+  function sendAgain(entryId: string, message: string): void {
+    if (busy) return
+    if (keyMissing) return askSetup()
+    unqueue(sessionIdRef.current, message)
+    setEntries((prev) => [...prev.filter((e) => e.id !== entryId), { id: newId(), kind: 'user', content: message }])
+    void runTurn(message, false)
+  }
+
+  /** Takes a queued message back before the running reply has picked it up. */
+  function removeQueued(id: string, content: string): void {
+    if (!steeringChannelRef.current.remove(content)) {
+      setUndoNotice('Aielia has already picked that message up, so it cannot be removed.')
+      setTimeout(() => setUndoNotice(null), 10_000)
+      return
+    }
+    queuedUserMessagesRef.current = queuedUserMessagesRef.current.filter((m) => m.id !== id)
+    setQueuedUserMessages(queuedUserMessagesRef.current)
+    unqueue(sessionIdRef.current, content)
+  }
+
   async function handleDeleteConversation(conversation: Conversation): Promise<void> {
     const assistant = assistantRef.current
     if (!assistant || busy) return
@@ -926,6 +970,7 @@ function ChatApp(): React.JSX.Element {
           continue
         }
         await pictureStore?.removeSession(id)
+        forgetUnanswered(id)
         const kept = await projectStore?.load()
         if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
         localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
@@ -969,8 +1014,17 @@ function ChatApp(): React.JSX.Element {
     })
 
   /** GUI equivalent of /undo: the shared planUndo decides what is there to remove (an answered exchange, or only the request waiting for approval), and the matching entries leave the screen. */
-  const handleUndoLastTurn = (): Promise<void> =>
-    undoLastTurnFlow({ ...session, plan: planUndo, notice: setUndoNotice, dropEntries: (wasPendingApproval) => setEntries((prev) => removeUndoneEntries(prev, wasPendingApproval)) })
+  const handleUndoLastTurn = async (): Promise<void> => {
+    // An unanswered message is only on the screen: taking it back drops it, never the exchange before it.
+    const last = entries.at(-1)
+    if (last?.kind === 'user' && last.unanswered) {
+      setEntries((prev) => prev.filter((e) => e.id !== last.id))
+      unqueue(sessionIdRef.current, last.content)
+      forgetRunning(sessionIdRef.current)
+      return
+    }
+    return undoLastTurnFlow({ ...session, plan: planUndo, notice: setUndoNotice, dropEntries: (wasPendingApproval) => setEntries((prev) => removeUndoneEntries(prev, wasPendingApproval)) })
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -1004,12 +1058,15 @@ function ChatApp(): React.JSX.Element {
         setShowDemo(false)
         setEntries((prev) => (prev.length > 0 ? prev : stored))
       },
-      shownStored: (assistant) => showPendingApproval(assistant, sessionIdRef.current),
+      shownStored: async (assistant) => {
+        await showPendingApproval(assistant, sessionIdRef.current)
+        await showUnanswered(assistant, sessionIdRef.current)
+      },
       planGraphEnabled: (config) => isPlanGraphEnabled(config.planGraphMode),
       loadPlanGraph: async (assistant) => setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current)),
     })
     return () => { cancelled = true }
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- runs once, when the page opens
 
   const handleSaveSettings = (patch: Partial<AssistantConfig>): Promise<void> =>
     saveChatSettings(
@@ -1074,6 +1131,10 @@ function ChatApp(): React.JSX.Element {
   ): Promise<void> {
     let connectFailure = false
     const turnSession = sessionIdRef.current
+    // A message is noted until its turn ends; an answer to a card has its own record.
+    const ended = pendingActionId || pendingClarificationId || planApprovalId
+      ? undefined
+      : noteRunning(turnSession, message, () => assistantRef.current?.getTranscript(turnSession))
     // What the chat's project adds to this turn, and the name its memory is filed under.
     openProject = projectOf(projects, turnSession)
     assistantRef.current?.setActiveProject?.(openProject?.name ?? (config.activeProject || defaultProjectRef.current || ''))
@@ -1123,7 +1184,7 @@ function ChatApp(): React.JSX.Element {
         addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft, ...(draft.kind === 'error' && connectFailure ? { connect: true } : {}) } as ChatEntry]),
         // What was held back while the turn ran is released after the reply entry, which is already queued.
         heldBack: () => ({ queuedMessages: queuedUserMessagesRef.current, declines: pendingDeclinesRef.current.splice(0), settings: queuedSettingsRef.current, steeringEnabled: goalGraphModeEnabled }),
-        clearQueuedMessages: () => { queuedUserMessagesRef.current = []; setQueuedUserMessages([]) },
+        clearQueuedMessages: () => { queuedUserMessagesRef.current = []; setQueuedUserMessages([]); keepQueued(sessionIdRef.current, []) },
         clearQueuedSettings: () => { queuedSettingsRef.current = null },
         recordDecline: (m, r) => void recordDecline(m, r),
         saveSettings: (patch) => void handleSaveSettings(patch),
@@ -1132,12 +1193,15 @@ function ChatApp(): React.JSX.Element {
       },
       message,
       { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits, answerOnly: chatMode === 'answer' },
-    ).finally(() => { void noteConversation(turnSession); void reminderBar.refresh() })
+    ).finally(() => { ended?.(); void noteConversation(turnSession); void reminderBar.refresh() })
   }
 
   async function drainSteeringChannel(): Promise<void> {
-    for (const event of steeringChannelRef.current.poll()) {
-      await runTurn(event.message, false)
+    const waiting = steeringChannelRef.current.poll().map((event) => event.message)
+    for (const [i, message] of waiting.entries()) {
+      // Those not yet started stay kept: a reload now would lose them.
+      keepQueued(sessionIdRef.current, waiting.slice(i + 1))
+      await runTurn(message, false)
     }
   }
 
@@ -1317,8 +1381,10 @@ function ChatApp(): React.JSX.Element {
           resetComposer()
           queuedUserMessagesRef.current = enqueueMessage(queuedUserMessagesRef.current, { id: newId(), content: message })
           setQueuedUserMessages(queuedUserMessagesRef.current)
+          keepQueued(sessionIdRef.current, [...queued(sessionIdRef.current), message])
         },
         send: (message) => {
+          keepQueued(sessionIdRef.current, [])
           takeFiles()
           setShowDemo(false)
           resetComposer()
@@ -1516,7 +1582,12 @@ function ChatApp(): React.JSX.Element {
   entries.forEach((entry, entryIndex) => {
     switch (entry.kind) {
       case 'user':
-        return say(entry.id, 'you', <ChatMessageBubble role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); setPictures(sent.pictures ?? []); composerRef.current?.focus() } : undefined} />)
+        return say(entry.id, 'you', <ChatMessageBubble role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); setPictures(sent.pictures ?? []); composerRef.current?.focus() } : undefined} />, entry.unanswered ? { extra: (
+          <div className="app__unsent" role="note">
+            <span>Not answered: it was cut off before a reply was finished.</span>
+            <button type="button" className="write__link" disabled={busy} onClick={() => sendAgain(entry.id, entry.content)}>Send again</button>
+          </div>
+        ) } : undefined)
       case 'explain':
         return say(entry.id, 'aielia', <ExplainBubble command={entry.command} lines={entry.lines} />)
       case 'assistant':
@@ -1640,7 +1711,13 @@ function ChatApp(): React.JSX.Element {
         </li>
       )}
       {queuedUserMessages.map((m) => (
-        <li key={m.id} className="write__line write__line--you"><ChatMessageBubble role="user" content={m.content} /></li>
+        <li key={m.id} className="write__line write__line--you">
+          <ChatMessageBubble role="user" content={m.content} />
+          <div className="app__unsent">
+            <span>Queued: not sent yet</span>
+            <button type="button" className="write__iconbtn" aria-label="Remove queued message" title="Remove queued message" onClick={() => removeQueued(m.id, m.content)}><Icon d={ICON_PATHS.close} size={16} /></button>
+          </div>
+        </li>
       ))}
     </>
   ) : undefined

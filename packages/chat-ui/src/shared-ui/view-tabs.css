@@ -1,0 +1,7 @@
+@layer shared, app;
+@layer shared {
+.view-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border); }
+.write .view-tabs__tab { width: auto; margin: 0 0 -1px; padding: var(--sp-2) var(--sp-3); border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.write .view-tabs__tab[aria-pressed='true'] { color: inherit; border-bottom-color: var(--accent); font-weight: 600; }
+@media (pointer: coarse) { .write .view-tabs__tab { min-height: var(--control-h); } }
+}

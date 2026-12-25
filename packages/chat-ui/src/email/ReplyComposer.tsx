@@ -34,6 +34,8 @@ interface ComposerProps {
   onChange?: (draft: ComposerDraft) => void
   onSent?: (result: { status: 'sent' | 'held'; messageId: string }) => void
   onClose?: () => void
+  /** Throws the message away. Closing keeps the text; this is the one way not to. The caller offers Undo. */
+  onDiscard?: () => void
   /** Where the draft is kept, so a send or save in progress, and why it failed, are still known when this composer is drawn again. */
   keptAt?: { scope: string; key: string }
 }
@@ -97,7 +99,7 @@ export function SendApproval({ staged, note, sending, onApprove, onCancel }: { s
 }
 
 /** The message being written, under the open mail or on its own: editable text, Cc/Bcc, suggestions to accept or reject, and a send that always goes through the approval. */
-export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScreen, onChange, onSent, onClose, keptAt }: ComposerProps): React.JSX.Element {
+export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScreen, onChange, onSent, onClose, onDiscard, keptAt }: ComposerProps): React.JSX.Element {
   const [draft, setDraft] = useState<ComposerDraft>(initial)
   const [staged, setStaged] = useState<StagedSend | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -197,6 +199,7 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
       {busy && <p role="status" className="reply__note">{out?.how === 'save' ? 'Saving to Drafts…' : 'Sending…'}</p>}
       {note && !staged && <p className="reply__note">{note}</p>}
       <div className="reply__actions">
+        {onDiscard && <button type="button" className="reply__discard" onClick={onDiscard} disabled={busy}>Discard</button>}
         {coordinator
           ? <button ref={reviewButton} type="button" className="reply__primary" onClick={() => void review()} disabled={staged !== null || busy}>Review and send</button>
           : <button type="button" className="reply__primary" onClick={() => void save()} disabled={busy}>Save to Drafts</button>}

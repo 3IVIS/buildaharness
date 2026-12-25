@@ -7,6 +7,8 @@
 .outline__menu { position: relative; }
 .outline__menu summary { list-style: none; cursor: pointer; padding: 0 var(--sp-3); }
 .outline__menu > div { right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; }
+/* A phone's bottom bar lies over the page: a menu brought into view stops above it. */
+@media (max-width: 639px) { .outline__menu > div { scroll-margin-bottom: calc(64px + env(safe-area-inset-bottom) + var(--sp-3)); } }
 .outline__menu button { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: var(--sp-3) var(--sp-3); cursor: pointer; }
 .write__menu { z-index: 20; top: calc(100% + 4px); left: 0; margin: 0; list-style: none; min-width: 100%; max-width: min(420px, 90vw); }
 .write__menu li { margin: 0; }

@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { FirstRun } from './FirstRun'
 import { SampleMailboxView } from './SampleMailboxView'
@@ -18,6 +19,8 @@ function Root(): React.JSX.Element {
   const [settingUp, setSettingUp] = useState(false)
   const [sample, setSample] = useState<SampleMailbox | undefined>()
   const [error, setError] = useState<string | undefined>()
+  // The browser's Back returns from the Connect screen to the mailbox rather than leaving the page.
+  useBackCloses(settingUp, () => setSettingUp(false), BACK_VIEW)
 
   useEffect(() => {
     if (settingUp) return

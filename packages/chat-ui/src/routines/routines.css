@@ -77,9 +77,7 @@
   .routine-actions .outline__menu summary { padding: var(--sp-2) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); }
   .routine-actions .outline__menu div { left: 0; right: auto; }
   .routine-removed { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; }
-  .routine-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border); margin: var(--sp-4) 0; }
-  .write .routine-tab { width: auto; margin: 0 0 -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
-  .write .routine-tab[aria-pressed='true'] { color: inherit; border-bottom-color: var(--accent); font-weight: 600; }
+  .plan-main > .view-tabs { margin: var(--sp-4) 0; }
 
   /* A run: one row with its state, opened to its steps. */
   .write .write__rows.routine-runs > li { display: block; padding: var(--sp-3) 0; }

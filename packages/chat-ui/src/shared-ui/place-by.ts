@@ -16,3 +16,23 @@ export function placeBy(anchor: Element, width: number): { left: number; width: 
   const above = under < 220 && over > under
   return { left, width: wide, maxWidth: wide, right: 'auto', top: above ? 'auto' : at.bottom + 6, bottom: above ? vh - at.top + 6 : 'auto', maxHeight: Math.max(120, above ? over : under) }
 }
+
+/**
+ * Slides a popup drawn beside its button back inside the window, and inside any box that scrolls it, so opening one never scrolls the page sideways.
+ */
+export function keepInside(popup: HTMLElement): void {
+  popup.style.translate = ''
+  const at = popup.getBoundingClientRect()
+  let left = 0
+  let right = document.documentElement.clientWidth || window.innerWidth
+  // A fixed popup is not cut by the boxes around it.
+  for (let box = getComputedStyle(popup).position === 'fixed' ? null : popup.parentElement; box && box !== document.body; box = box.parentElement) {
+    const x = getComputedStyle(box).overflowX
+    if (!x || x === 'visible') continue
+    const r = box.getBoundingClientRect()
+    left = Math.max(left, r.left)
+    right = Math.min(right, r.right)
+  }
+  const by = at.right > right ? Math.max(left - at.left, right - EDGE - at.right) : at.left < left ? left + EDGE - at.left : 0
+  if (by) popup.style.translate = `${Math.round(by)}px 0`
+}

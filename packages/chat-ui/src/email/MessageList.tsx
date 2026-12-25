@@ -33,6 +33,8 @@ interface Props {
   onConfirmPreview?: () => void
   onCancelPreview?: () => void
   folderName?: (id: string) => string
+  /** The Sent or Drafts folder being shown: its rows name who the message is to, since the sender is always you. */
+  recipientsIn?: string
   /** Height of the scroll area in px (the real page measures it; tests pass it). */
   height?: number
   now?: Date
@@ -153,6 +155,10 @@ export function MessageList(p: Props): React.JSX.Element {
             const label = triageLabel(p.triage?.[item.threadId])
             const mark = p.marks?.[item.id]
             const cls = ['mlist__row', item.unread ? 'is-unread' : '', selected.has(item.id) ? 'is-selected' : '', i === active ? 'is-active' : '', item.id === p.activeId ? 'is-open' : '', hot.has(item.id) ? 'is-affected' : ''].filter(Boolean).join(' ')
+            // A search hit from another folder still names its sender.
+            const outgoing = p.recipientsIn !== undefined && item.latest.folderIds.includes(p.recipientsIn)
+            const person = outgoing ? item.latest.to[0] : item.latest.from
+            const who = outgoing ? `To: ${item.latest.to.map((a) => a.name ?? a.address).join(', ') || '(no recipient)'}` : (item.latest.from.name ?? item.latest.from.address)
             const node = (
               <div
                 key={r.key}
@@ -187,10 +193,10 @@ export function MessageList(p: Props): React.JSX.Element {
                   else { select(new Set()); p.onOpen?.(item.id) }
                 }}
               >
-                <Avatar name={item.latest.from.name} address={item.latest.from.address} />
+                <Avatar name={person?.name} address={person?.address ?? ''} />
                 <span className="mlist__main">
                   <span className="mlist__top">
-                    <span className="mlist__from">{item.latest.from.name ?? item.latest.from.address}{item.count > 1 ? ` (${item.count})` : ''}</span>
+                    <span className="mlist__from">{who}{item.count > 1 ? ` (${item.count})` : ''}</span>
                     <time className="mlist__time" dateTime={item.latest.date}>{mailTime(item.latest.date, p.now)}</time>
                   </span>
                   <span className="mlist__bottom">

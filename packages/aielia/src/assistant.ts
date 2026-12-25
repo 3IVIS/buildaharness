@@ -1067,9 +1067,9 @@ export class PersonalAssistant {
   }
 
   /** Notes that a conversation was used: a surface calls it after a turn. One with no message of the person's (all undone) leaves the list. */
-  async noteConversation(sessionId: string): Promise<void> {
+  async noteConversation(sessionId: string, unansweredMessage?: string): Promise<void> {
     // A message still waiting for a yes is not in the conversation yet, but it is the person's: the chat stays reachable.
-    const first = (await this.session.getTranscript(sessionId)).find((m) => m.role === 'user')?.content ?? (await this.pendingApprovals.waitingMessage(sessionId))
+    const first = (await this.session.getTranscript(sessionId)).find((m) => m.role === 'user')?.content ?? (await this.pendingApprovals.waitingMessage(sessionId)) ?? unansweredMessage
     if (first) await this.conversations.touch(sessionId, quotableRequest(first))
     else await this.conversations.remove(sessionId)
   }

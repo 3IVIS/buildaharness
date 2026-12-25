@@ -57,3 +57,22 @@ describe('menu arrow keys', () => {
     expect(document.activeElement).toBe(opener)
   })
 })
+
+describe('a row menu near the edge', () => {
+  it('slides back inside the box that scrolls it, and stays put where it fits', () => {
+    render(<div style={{ overflowX: 'auto' }} data-testid="pane"><RowMenu label="More"><button type="button">One</button></RowMenu></div>)
+    const menu = screen.getByLabelText('More').parentElement as HTMLDetailsElement
+    const body = menu.querySelector('div')!
+    const at = (left: number, width: number) => () => ({ left, right: left + width, width }) as DOMRect
+    screen.getByTestId('pane').getBoundingClientRect = at(0, 400)
+    const open = (): void => { menu.open = true; fireEvent(menu, new Event('toggle')) }
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(768)
+    body.getBoundingClientRect = at(300, 192)
+    open()
+    expect(body.style.translate).toBe('-100px 0')
+    body.getBoundingClientRect = at(100, 192)
+    open()
+    expect(body.style.translate).toBe('')
+    vi.restoreAllMocks()
+  })
+})

@@ -30,6 +30,7 @@ import { forgetConnection } from './write-config'
 import { TextNotes, looksLikeLink, type NoteKind } from './TextNotes'
 import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
+import { panelOverlays } from '../shared-ui/panel-overlays'
 import { takeReturnToConnection } from '../shared-ui/connection-return'
 import type { WriteServices } from './write-services'
 import { SiteNav } from '../components/SiteNav'
@@ -441,6 +442,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   // An earlier version stays on screen while the article is saved underneath it; only opening another article ends the view.
   useEffect(() => { setViewing(null); setShowHistory(false) }, [activeId])
   useBackCloses(!!viewing && showHistory, () => { setShowHistory(false); setViewing(null) }, BACK_VIEW)
+  // The banner that says how to leave a version goes when the version is left, however that was.
+  const versionNotice = useRef('')
+  const versionShown = !!viewing && showHistory
+  useEffect(() => {
+    if (!versionShown) setBannerText((b) => (b && b.text === versionNotice.current ? null : b))
+  }, [versionShown])
 
   /**
    * Every action is a short conversation in the chat: the writer's action as a line, the progress as the last line while it runs, then
@@ -777,8 +784,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     change('Saving the version', async (id) => { await service.saveVersion(id, label) })
   }
   const openVersion = (index: number, mode: 'view' | 'compare'): void => openVersionFlow({
-    activeId, sayInChat, run: (label, work) => run(label, work), flushDraft, service,
-    show: (v) => setViewing(v as Parameters<typeof setViewing>[0]), showHistory: () => setShowHistory(true), bringTextForward: () => { if (!isWide()) setTab('text') },
+    activeId, sayInChat: (text) => { versionNotice.current = text; sayInChat(text) }, run: (label, work) => run(label, work), flushDraft, service,
+    show: (v) => setViewing(v as Parameters<typeof setViewing>[0]), showHistory: () => setShowHistory(true),
+    // On a phone the text takes the panel's place; on a tablet the panel lies over the text, so it is closed.
+    bringTextForward: () => { if (!isWide()) setTab('text'); else if (panelOverlays(document.querySelector('.write__panel'))) setRailOpen(false) },
   }, index, mode)
   const restoreVersion = async (index: number): Promise<void> => {
     if (!(await dialogs.confirm('Restore this version as your working article? The article as it is now is saved first, so nothing is lost.', { yes: 'Restore', title: 'Restore this version?' }))) return

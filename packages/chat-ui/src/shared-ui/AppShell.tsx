@@ -4,6 +4,8 @@ import { clampSide, DEFAULT_LAYOUT_METRICS, pickSideTab, sideRoom, sideTabOn, ty
 import { AppSwitcher } from '../components/AppSwitcher'
 import { APP_LABEL, availableApps, type AppId } from '../app-switch'
 import { BackScope, useBackCloses } from './back-layers'
+import { IconButton } from './icons'
+import { panelOverlays } from './panel-overlays'
 import { ChatPane, type ChatPaneProps } from './ChatPane'
 import { DialogProvider } from './dialogs'
 import { RailNav, type RailTab } from './RailNav'
@@ -184,7 +186,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
     const close = closePanel
     const away = (e: Event): void => {
       const panel = main.current?.querySelector('.write__panel')
-      if (!panel || getComputedStyle(panel).position !== 'absolute' && getComputedStyle(panel).position !== 'fixed') return
+      if (!panel || !panelOverlays(panel)) return
       // The rail opens and closes it itself; a dialog or a menu drawn on the page belongs to what is in the panel.
       const at = e.target as Element
       if (panel.contains(at) || !main.current?.contains(at) || at.closest('nav, [role="separator"]')) return
@@ -227,6 +229,8 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
           {open && <Splitter label="Side panel width" axis="x" grow={1} className="write__split--panel" measure={p.splits?.panel?.measure ?? (() => width('.write__panel'))} limits={p.splits?.panel?.limits ?? limits('.write__pane--chat')} onSize={(px) => resize('panel', px)} onReset={() => resize('panel', undefined)} />}
           {hasChat && <Splitter label="Chat width" axis="x" grow={-1} className="write__split--chat" measure={p.splits?.chat?.measure ?? (() => width('.write__pane--chat'))} limits={p.splits?.chat?.limits ?? limits(open ? '.write__panel' : undefined)} onSize={(px) => resize('chat', px)} onReset={() => resize('chat', undefined)} />}
           <aside className="write__panel" aria-label="Side panel">
+            {/* A panel that stays open on a press beside it needs its own way out where it lies over the page (styles/frame.css shows it there). */}
+            {open && p.keepOnPressAway && <IconButton label="Close the panel" icon="close" className="write__panelclose" onClick={closePanel} />}
             <BackScope on={overMain}>
             {paneTabs.map((t) => (
               <section key={t.id} className={`write__pane write__panel-pane ${current === t.id ? 'is-shown' : ''}`} aria-label={t.label}>

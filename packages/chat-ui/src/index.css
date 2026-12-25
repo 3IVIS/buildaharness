@@ -1036,13 +1036,21 @@
 /* The conversation is the shared chat pane (ChatPane), here in the main pane and in a readable column. */
 .app__chat { --column: var(--sp-5); flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .app__chat .write__chathead { flex-wrap: wrap; margin: 0; padding: var(--sp-3) var(--column) 0; }
-/* A chat's own name can be long; it wraps rather than pushing the model off the row. */
-.app__chat .write__chathead h2 { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* A chat's own name can be long; it takes one line, cut with an ellipsis, so the header stays one row. */
+.app__chat .write__chathead h2 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Room is left for the model box beside it. */
+@media (min-width: 640px) { .app__chat .write__chathead h2 { max-width: calc(100% - 260px - var(--sp-4)); } }
+#root .app__chat .write__chathead h2 .write__editable { display: block; max-width: 100%; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; line-height: var(--control-h); }
 .app__chat .write__chathead .write__model { flex: 0 1 260px; }
 /* Only the messages scroll. `position` holds what is placed out of the flow inside a message (the words for screen readers), which would otherwise stretch the whole frame. */
 .app__chat .write__chat { flex: 1; min-height: 0; overflow-y: auto; position: relative; margin: 0; padding: var(--sp-5) var(--column); }
 /* The column takes the whole width; a reply keeps to a length that can be read. */
 .app__chat .write__line:not(.write__line--you) { justify-self: start; width: min(100%, 85ch); }
+/* A reply with code or a table takes the whole column, so neither scrolls sideways beside empty space; its prose keeps its length. */
+.app__chat .write__line:not(.write__line--you):has(.md pre, .md table) { width: 100%; max-width: 100%; }
+.app__chat .write__line:has(.md pre, .md table) .md > :not(.bubble__code, .bubble__table-scroll) { max-width: 85ch; }
+/* A message with no reply yet: cut off by a reload, or waiting behind the running one. */
+.app__unsent { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); white-space: normal; }
 .app__chat .write__compose { padding: var(--sp-4) var(--column) var(--sp-2); border-top: 1px solid var(--border); }
 .app__chat .write__compose textarea { resize: none; max-height: 200px; overflow-y: auto; }
 /* The "?" sits level with the mode box it explains. */
@@ -1056,9 +1064,10 @@
 @media (max-width: 639px) {
   .app__chat { --column: 12px; }
   .app__chat .write__compose { padding-top: var(--sp-3); gap: var(--sp-2); }
-  /* As wide as the model's name; one too long to share the row gets its own rather than being cut. */
-  .app__chat .write__chathead .write__model { flex: 1 0 auto; max-width: 100%; }
-  .app__chat .write__model input { field-sizing: content; min-width: 8rem; }
+  /* The name and the model share one row. */
+  .app__chat .write__chathead h2 { flex: 1 1 6rem; }
+  .app__chat .write__chathead .write__model { flex: 0 1 auto; max-width: 60%; }
+  .app__chat .write__chathead .write__model input { field-sizing: content; min-width: 6rem; text-overflow: ellipsis; }
   .app__chat .write__disclaimer { padding-bottom: var(--sp-2); }
 }
 .chat-list__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }

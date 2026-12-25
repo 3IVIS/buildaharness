@@ -1,4 +1,6 @@
+import { forwardRef } from 'react'
 export const ICON_PATHS = {
+  download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   view: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   compare: 'M7 7h11l-3-3M17 17H6l3 3',
   restore: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
@@ -34,10 +36,10 @@ export function Icon({ d, size = 18 }: { d: string; size?: number }): React.JSX.
 }
 
 /** A small icon-only button. The label is what a screen reader says and what the tooltip shows. */
-export function IconButton({ label, icon, onClick, disabled, className }: { label: string; icon: keyof typeof ICON_PATHS; onClick: () => void; disabled?: boolean; className?: string }): React.JSX.Element {
+export const IconButton = forwardRef<HTMLButtonElement, { label: string; icon: keyof typeof ICON_PATHS; onClick: () => void; disabled?: boolean; className?: string }>(function IconButton({ label, icon, onClick, disabled, className }, ref) {
   return (
-    <button type="button" className={`write__iconbtn${className ? ` ${className}` : ''}`} aria-label={label} title={label} onClick={onClick} disabled={disabled}>
+    <button ref={ref} type="button" className={`write__iconbtn${className ? ` ${className}` : ''}`} aria-label={label} title={label} onClick={onClick} disabled={disabled}>
       <Icon d={ICON_PATHS[icon]} />
     </button>
   )
-}
+})
