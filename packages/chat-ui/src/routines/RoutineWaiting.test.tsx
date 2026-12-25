@@ -42,6 +42,22 @@ const press = (name: string) => {
 const refused = async () => { throw new Error('the mail server said no') }
 
 describe('waiting emails', () => {
+  it('keeps an unsaved rewrite while another tab is looked at, so the old text cannot be approved by mistake', async () => {
+    await waitingApp()
+    await openWaiting()
+    press('Edit')
+    const box = () => within(screen.getByRole('list', { name: 'Waiting' })).getByLabelText('Message')
+    fireEvent.change(box(), { target: { value: 'Do not order yet.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.queryByRole('list', { name: 'Waiting' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Waiting (1)' }))
+    await screen.findByRole('list', { name: 'Waiting' })
+    await waitFor(() => expect(box()).toHaveValue('Do not order yet.'))
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await screen.findByRole('button', { name: 'Approve' })
+  })
+
   it('keeps a failed Approve on the Waiting panel, in the step\'s own name', async () => {
     await waitingApp(refused)
     await openWaiting()

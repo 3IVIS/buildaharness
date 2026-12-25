@@ -23,6 +23,10 @@ interface Props {
   act: (task: () => Promise<void>) => Promise<void>
 }
 
+// Unsaved rewrites, by run, kept while the panel or the screen is away: without them the card came back with the old text and Approve
+// sent that. Gone on Save, Cancel or a reload of the page.
+const unsaved = new Map<string, { subject: string; body: string }>()
+
 // the runner's words when another press, tick or process holds the routine
 const BUSY = 'it is running just now'
 
@@ -80,7 +84,12 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
   const inFlight = useSending().get(run.id)
   const sending = !!inFlight
   const shown = inFlight ?? loaded
-  const [draft, setDraft] = useState<{ subject: string; body: string } | undefined>()
+  const [draft, setDraftShown] = useState(() => unsaved.get(run.id))
+  const setDraft = (next: { subject: string; body: string } | undefined): void => {
+    if (next) unsaved.set(run.id, next)
+    else unsaved.delete(run.id)
+    setDraftShown(next)
+  }
   // leaving the editor gives the keyboard back to the button that opened it
   const editButton = useRef<HTMLButtonElement>(null)
   const left = useRef(false)
