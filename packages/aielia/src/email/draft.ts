@@ -7,7 +7,7 @@ import { checkClaimSupport } from '../writer/article-support.js'
 import { acceptSuggestion, proposeSuggestion, rejectSuggestion } from '../writer/article-suggestions.js'
 import { draftReplyWith, findGaps, saveReplyDraftOf, type DraftFlag, type DraftReplyInputOf, type EmailReplyDraftOf } from '../mail-contract.js'
 import { renderVoiceForPrompt, type RecipientKind, type VoiceProfile } from './voice.js'
-import type { EmailProvider } from './provider.js'
+import type { EmailProvider } from '../mail-contract.js'
 
 /**
  * Reply drafting and the facts check (A6). The drafting itself, the marked gaps, the thread as source set and the marks for claims the thread

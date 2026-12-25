@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { InMemoryAdapter, type FsBackend } from '@buildaharness/runtime'
 import type { ChatMessage, ILLMClient, LLMStructuredResponse } from '@buildaharness/runtime'
-import { LiveSteeringChannel } from './live-steering-channel.js'
+import { MessageInbox as LiveSteeringChannel } from '@buildaharness/runtime'
 import { createSteeringReconcileChannel } from './goal-graph-reconcile.js'
 import { getGoalGraphState } from './goal-graph-service.js'
 import { resolveTurnGoalThread } from './goal-thread-identity.js'

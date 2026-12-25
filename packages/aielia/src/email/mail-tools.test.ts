@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { createScriptedLLMClient } from '../scripted-llm-client.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
-import { InMemoryEmailCache } from './cache.js'
-import { addChip, chipLabel, removeChip, resolveContext, EMPTY_MAIL_CONTEXT, type MailContext } from './mail-context.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
+import { InMemoryEmailCache } from '../mail-contract.js'
+import { addChip, chipLabel, removeChip, resolveContext, EMPTY_MAIL_CONTEXT, type MailContext } from '../mail-contract.js'
 import { MAIL_READ_TOOLS, MAIL_READ_TOOL_NAMES, runMailReadTool, type MailToolDeps } from './mail-tools.js'
 import { MAIL_TOOL_CLASSES } from '../tool-policy.js'
-import type { TodoItem } from './model.js'
+import type { TodoItem } from '../mail-contract.js'
 
 const mb = generateSyntheticMailbox({ seed: 5, perCategory: 1 })
 async function setup(over: Partial<MailToolDeps['account']> = {}, context: MailContext = EMPTY_MAIL_CONTEXT, extra: Partial<MailToolDeps> = {}): Promise<MailToolDeps> {

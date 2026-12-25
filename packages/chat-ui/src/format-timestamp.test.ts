@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatTimestamp } from './format-timestamp'
+import { formatTimestamp } from '@buildaharness/runtime'
 
 describe('formatTimestamp', () => {
   const now = new Date(2026, 9, 6, 15, 0, 0)

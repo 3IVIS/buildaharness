@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { displayWidth as oracleWidth } from './testkit/display-width.js'
-import { displayWidth, fitLabel, sanitizeLabel } from './plan-width.js'
+import { displayWidth as oracleWidth } from '@buildaharness/runtime/plan-viewer/testkit'
+import { displayWidth, fitLabel, sanitizeLabel } from '@buildaharness/runtime'
 
 describe('plan-width', () => {
   it('agrees with the independent oracle implementation', () => {

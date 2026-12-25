@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { OAuthSignIn, OAuthError, GOOGLE_OAUTH_ENDPOINTS, pkceChallenge, type OAuthCrypto } from './oauth.js'
-import { InMemorySecretStore } from './secret-store.js'
-import { SignInNeededError } from './token-source.js'
-import type { NetworkPort, NetworkRequest } from './network.js'
+import { OAuthSignIn, OAuthError, GOOGLE_OAUTH_ENDPOINTS, pkceChallenge, type OAuthCrypto } from '../mail-contract.js'
+import { InMemorySecretStore } from '../mail-contract.js'
+import { SignInNeededError } from '../mail-contract.js'
+import type { NetworkPort, NetworkRequest } from '../mail-contract.js'
 
 const crypto = (globalThis as unknown as { crypto: OAuthCrypto }).crypto
 

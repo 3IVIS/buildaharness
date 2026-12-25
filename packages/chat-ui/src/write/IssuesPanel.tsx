@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { IssueCategory } from '@buildaharness/aielia'
 import { collectIssues, effectiveSourceStatus, issueCount, type ArticleMeta } from '@buildaharness/aielia'
 import { claimWhy } from '@buildaharness/runtime'
-import { EditableText } from './EditableText'
-import { IconButton } from './icons'
+import { EditableText } from '../shared-ui/EditableText'
+import { IconButton } from '../shared-ui/icons'
 
 export interface ResolveNote {
   category: IssueCategory

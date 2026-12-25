@@ -2,6 +2,8 @@ import { postModelRequest, readModelJson, sseData } from './model-request'
 import { withOpenAiImages } from './anthropic-message-shape'
 import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS } from './request-timeout'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolCallResult, ToolDefinition } from './llm-client'
+// Some models wrap a JSON reply in a code fence even under response_format json_object; removed on the structured-output path only.
+import { stripJsonCodeFence } from './parts/claude-cli-protocol'
 
 export interface OpenAICompatibleLLMClientOptions {
   apiKey: string
@@ -49,19 +51,6 @@ export const DEEPSEEK_EXTRA_BODY: Record<string, unknown> = { thinking: { type: 
 export const OPENROUTER_EXTRA_HEADERS: Record<string, string> = {
   'HTTP-Referer': 'https://myaielia.com',
   'X-Title': 'Aielia',
-}
-
-/**
- * Mirrors personal-assistant's claude-cli-prompt.ts stripJsonCodeFence (duplicated rather than
- * imported — runtime sits below personal-assistant in the dependency graph): some models routinely
- * wrap a JSON reply in a ```json ... ``` fence even under response_format: json_object, which is a
- * hint, not a hard guarantee, on several OpenRouter-routed models. Applied only to the
- * structuredOutput path, never to a plain callChat/callChatStructured-without-schema result.
- */
-function stripJsonCodeFence(content: string): string {
-  const trimmed = content.trim()
-  const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
-  return match ? match[1] : trimmed
 }
 
 function parseToolCalls(toolCalls: unknown): ToolCallResult[] | undefined {

@@ -5,7 +5,8 @@ import { StaleDraft } from '../shared-ui/StaleDraft'
 import { planToday, WORKPLAN_DEPENDENCY, workplanView, type PlanToday, type Workplan, type WorkplanFinding, type WorkplanLink, type WorkplanOperation, type WorkplanStatus, type WorkplanTask, type WorkplanView } from '@buildaharness/aielia'
 import { checkDependency, outlineRows } from '@buildaharness/runtime'
 import { IconButton } from '../shared-ui/icons'
-import { localDay, shortDay, STATUS_WORDS } from './Outline'
+import { localDay } from '../shared-ui/dates'
+import { shortDay, STATUS_WORDS } from './Outline'
 import { keepFocus } from './keep-focus'
 
 /** Makes one change by hand, as one undo step; `false` when it was refused. */

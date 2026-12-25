@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { Folder, Message } from './model.js'
+import type { Folder, Message } from '../mail-contract.js'
 import { InMemoryJunkStore, classifyJunk, exactJunkVerdict, learnJunkSignals } from './junk.js'
 import { InMemoryTriageStore } from './triage.js'
-import { classifyLocalFolder, resolveFolderKinds } from './local-source.js'
-import { LocalMailProvider } from './providers/local-mail.js'
-import { FixtureLocalSource, FIXTURE_LOCAL_ACCOUNT } from './local-fixture-source.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
+import { classifyLocalFolder, resolveFolderKinds } from '../mail-contract.js'
+import { LocalMailProvider } from '../mail-contract.js'
+import { FixtureLocalSource, FIXTURE_LOCAL_ACCOUNT } from '../mail-testkit-contract.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
 
 // Defects found by running the capabilities on a real Apple Mail store (2026-11-20): see publishing/email/LIVE-TESTING.md.
 
@@ -95,7 +95,7 @@ describe('folder kinds in another language', () => {
 
 describe('the owner address is inferred, not assumed', () => {
   it('uses the Sent folder when a kind says which it is, else the inbox recipients', async () => {
-    const { inferOwnAddress } = await import('./local-source.js')
+    const { inferOwnAddress } = await import('../mail-contract.js')
     const src = new FixtureLocalSource(generateSyntheticMailbox({ seed: 1 }))
     const boxes = await src.mailboxes()
     const kindOf = (p: readonly string[]) => classifyLocalFolder(p)
@@ -108,7 +108,7 @@ describe('the owner address is inferred, not assumed', () => {
 
 describe('recent activity per account', () => {
   it('counts inbox mail in a window for each account, so a picker can show which have any', async () => {
-    const { recentInboxCounts } = await import('./local-source.js')
+    const { recentInboxCounts } = await import('../mail-contract.js')
     const src = new FixtureLocalSource(generateSyntheticMailbox({ seed: 1 }))
     const all = await recentInboxCounts(src, 100_000, new Date('2027-01-01'))
     expect([...all.values()].every((n) => n >= 0)).toBe(true)
@@ -123,26 +123,26 @@ describe('the HTML part of a message is kept for the reader', () => {
   const multipart = ['From: News <n@shop.example>', 'To: me@owner.example', 'Subject: Sale', 'MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="b1"', '',
     '--b1', 'Content-Type: text/plain; charset=utf-8', '', 'Plain version', '--b1', 'Content-Type: text/html; charset=utf-8', '', '<p><b>Bold</b> version</p>', '--b1--', ''].join(CRLF)
   it('parseMail returns the HTML part as well as the text, and nothing when there is none', async () => {
-    const { parseMail } = await import('./providers/imap-mime.js')
+    const { parseMail } = await import('../mail-contract.js')
     const m = parseMail(multipart)
     expect(m.textBody).toContain('Plain version')
     expect(m.htmlBody).toContain('<b>Bold</b>')
     expect(parseMail(['From: a@b.example', 'Subject: x', 'Content-Type: text/plain', '', 'only text'].join(CRLF)).htmlBody).toBeUndefined()
   })
   it('an HTML-only message still gets a text body (for the model), and the HTML for the reader', async () => {
-    const { parseMail } = await import('./providers/imap-mime.js')
+    const { parseMail } = await import('../mail-contract.js')
     const m = parseMail(['From: a@b.example', 'Subject: x', 'Content-Type: text/html; charset=utf-8', '', '<p>Hello <i>there</i></p>'].join(CRLF))
     expect(m.textBody).toContain('Hello')
     expect(m.htmlBody).toContain('<i>there</i>')
   })
   it('an oversized HTML part is dropped (the text is shown instead)', async () => {
-    const { parseMail, MAX_HTML_CHARS } = await import('./providers/imap-mime.js')
+    const { parseMail, MAX_HTML_CHARS } = await import('../mail-contract.js')
     const big = `<p>${'x'.repeat(MAX_HTML_CHARS + 10)}</p>`
     const m = parseMail(['From: a@b.example', 'Subject: x', 'Content-Type: text/html', '', big].join(CRLF))
     expect(m.htmlBody).toBeUndefined()
   })
   it('the model only ever gets the text: building model input never includes the HTML', async () => {
-    const { buildMailModelInput } = await import('./model-input.js')
+    const { buildMailModelInput } = await import('../mail-contract.js')
     const msg = { id: 'm', accountId: 'a', threadId: 't', providerId: 'p', folderIds: ['in'], from: { address: 'a@b.example' }, to: [], cc: [], subject: 's', date: '2026-11-01T00:00:00.000Z', headers: {}, textBody: 'visible text', htmlBody: '<p style="display:none">SECRET-HTML-ONLY</p>', attachments: [], flags: { read: false, starred: false, draft: false } }
     const r = buildMailModelInput({ aieliaMayRead: true, excludedFolders: [], excludedSenders: [] }, msg as never)
     expect(r.ok && r.text).toContain('visible text')

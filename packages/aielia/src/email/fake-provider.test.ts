@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { FakeEmailProvider } from './fake-provider.js'
-import { generateSyntheticMailbox, SYNTHETIC_CATEGORIES } from './synthetic-mailbox.js'
-import { EmailProviderError } from './provider.js'
-import { parseMessage, parseThread, parseFolder, parseAccount } from './model.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { generateSyntheticMailbox, SYNTHETIC_CATEGORIES } from '../mail-testkit-contract.js'
+import { EmailProviderError } from '../mail-contract.js'
+import { parseMessage, parseThread, parseFolder, parseAccount } from '../mail-contract.js'
 
 describe('synthetic mailbox', () => {
   it('is deterministic for a seed and differs across seeds', () => {

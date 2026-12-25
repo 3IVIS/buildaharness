@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolDefinition } from '@buildaharness/runtime'
 import { PersonalAssistant } from './assistant.js'
 import { createScriptedLLMClient } from './scripted-llm-client.js'
-import { gateLlmClient, raceAbort, TurnAbortedError, type AbortGate } from './turn-abort.js'
+import { gateLlmClient, raceAbort, TurnAbortedError, type AbortGate } from '@buildaharness/runtime'
 
 /** Wraps a client so each call parks until `release()`; counts calls that actually started. */
 function parkedClient(inner: ILLMClient) {

@@ -1,8 +1,8 @@
 import { createMailAccountsApp, type MailAccountsActions, type MailAccountsApp, type MailSettingsAccount as SharedSettingsAccount, type SignInResult as SharedSignInResult, type EmailProvider, type AccountPermissions } from '../mail-contract.js'
 import { ACCOUNT_ACTION_INPUTS as SHARED_INPUTS, type AccountActionName as SharedActionName } from '../mail-contract.js'
 import { tauriImapPlatform } from './imap-sign-in.js'
-import type { RemovableSettings } from './mail-data.js'
-import type { MailPrivacy } from './privacy.js'
+import type { RemovableSettings } from '../mail-contract.js'
+import type { MailPrivacy } from '../mail-contract.js'
 import type { MailInvoke } from './tauri-mail-client.js'
 
 /**

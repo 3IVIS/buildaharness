@@ -10,7 +10,7 @@ import { DEFAULT_PLAN_GRAPH_MODE } from './plan-graph-flag.js'
 import { DEFAULT_PLAN_MODE } from './plan-mode-flag.js'
 import { DEFAULT_TUI_MODE } from './tui-mode-flag.js'
 import { DEFAULT_UPDATE_CHECK_MODE } from './update-check-flag.js'
-import { modeFromEnv } from './mode-from-env.js'
+import { modeFromEnv } from '@buildaharness/runtime'
 import { ENV_KEYS } from './config-keys.js'
 
 describe('mode switch table', () => {

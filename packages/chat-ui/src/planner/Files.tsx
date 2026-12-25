@@ -2,8 +2,8 @@ import { useRef } from 'react'
 import { exportWorkplanCsv, exportWorkplanJson, exportWorkplanMarkdown, planCalendarDates, PRIVACY_URL, type Workplan } from '@buildaharness/aielia'
 import { writeCalendar } from '@buildaharness/runtime'
 import { saveFile } from '../save-file'
-import { useDialogs } from '../shared-ui/dialogs'
-import { localDay } from './Outline'
+import { localDay } from '../shared-ui/dates'
+import { DeleteAll } from '../shared-ui/DeleteAll'
 
 /** A plan file is text written by a person or a tool; anything this large is not one. */
 const MAX_IMPORT_BYTES = 2_000_000
@@ -67,15 +67,11 @@ export function PlanFiles({ plan, onImport, onError }: FilesProps): React.JSX.El
 
 /** Where the plans are kept, what leaves the device, and removing all of it. */
 export function YourData({ busy, onDeleteAll }: { busy: boolean; onDeleteAll: () => void }): React.JSX.Element {
-  const dialogs = useDialogs()
-  async function ask(): Promise<void> {
-    if (await dialogs.confirm('Delete everything Plan keeps on this device? Every plan with its versions and history, the chat, your settings (including an AI key saved for Plan) and the spending record are removed. This cannot be undone. Export a plan first if you want to keep it.', { yes: 'Delete everything' })) onDeleteAll()
-  }
   return (
     <section aria-label="Your data">
       <h3>Your data</h3>
       <p className="write__muted">Your plans, decisions, chat and spending record are kept on this device. When you ask Aielia for something, your message and the parts of the plan it needs go to the model provider you chose. If web access is on, search words and page addresses go to the web search service. Editing by hand sends nothing. <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a></p>
-      <button type="button" className="write__dangerbtn" disabled={busy} onClick={() => void ask()}>Delete all Plan data</button>
+      <DeleteAll label="Delete all Plan data" question="Delete everything Plan keeps on this device? Every plan with its versions and history, the chat, your settings (including an AI key saved for Plan) and the spending record are removed. This cannot be undone. Export a plan first if you want to keep it." busy={busy} onDeleteAll={onDeleteAll} />
     </section>
   )
 }

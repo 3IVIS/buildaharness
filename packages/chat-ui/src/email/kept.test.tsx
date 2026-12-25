@@ -169,7 +169,8 @@ describe('Email settings', () => {
     const onDisconnect = (): Promise<never> => new Promise((r) => { done = () => r({ revoke: { where: 'Example', steps: 'Remove the app password.' } } as never) })
     const first = render(settings({ onDisconnect }))
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect me@example.com' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+    await act(async () => undefined)
     first.unmount()
     await act(async () => { done() })
     render(settings({ accounts: [] }))
@@ -179,7 +180,7 @@ describe('Email settings', () => {
   it('a disconnect that fails is said', async () => {
     render(settings({ onDisconnect: async () => { throw new Error('keychain locked') } }))
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect me@example.com' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
     expect((await screen.findByRole('alert')).textContent).toContain('keychain locked')
   })
 })

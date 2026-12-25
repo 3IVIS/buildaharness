@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { DialogProvider, useDialogs } from './dialogs'
+import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
 import { answerDialog, declineDialog } from './dialog-test-utils'
 
 function Probe({ onResult }: { onResult: (v: unknown) => void }): React.JSX.Element {

@@ -1,4 +1,5 @@
 @import '../index.css';
+@import '../shared-ui/menu.css';
 
 .write { --write-serif: 'Iowan Old Style', Charter, 'Palatino Linotype', Georgia, serif; display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); color: var(--text); font: var(--fs-md)/1.5 system-ui, sans-serif; overflow-x: hidden; }
 
@@ -12,7 +13,7 @@
 .write__switcher { position: relative; flex: 1 1 100%; min-width: 0; max-width: 100%; }
 .write .write__switch { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); width: 100%; max-width: 100%; text-align: left; }
 .write__switchname { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.write__menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; margin: 0; padding: var(--sp-2); list-style: none; min-width: 100%; max-width: min(420px, 90vw); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-control); box-shadow: 0 8px 24px var(--shadow); }
+.write__menu { z-index: 20; top: calc(100% + 4px); left: 0; margin: 0; list-style: none; min-width: 100%; max-width: min(420px, 90vw); }
 .write__menu li { margin: 0; }
 .write__export { position: relative; }
 .write .write__menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: var(--r-item); min-height: 36px; }
@@ -316,8 +317,8 @@
 .write__rowmain { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .write__rowacts { flex: none; display: inline-flex; gap: var(--sp-1); align-items: center; }
 .write__choice .write__rowmain { color: var(--text); }
-.write .write__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: var(--sp-2); margin: 0; background: transparent; border-color: transparent; color: var(--muted); }
-.write .write__iconbtn:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
+.write .write__iconbtn, .write .email__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: var(--sp-2); margin: 0; background: transparent; border-color: transparent; color: var(--muted); }
+.write .write__iconbtn:hover:not(:disabled), .write .email__iconbtn:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
 /* A narrow window: a finger's size. After the rule above, which would otherwise undo it. */
 @media (max-width: 959px) { .write .write__iconbtn { min-width: 44px; min-height: 44px; } }
 .write__editable { cursor: text; border-radius: var(--r-item); padding: 0 var(--sp-1); margin: 0 -2px; }
@@ -329,8 +330,8 @@
 .write__wide { width: 100%; box-sizing: border-box; margin-bottom: var(--sp-3); }
 
 /* Primary actions: one per section. */
-.write .write__primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
-.write .write__primary:disabled { opacity: 0.5; }
+.write .write__primary, .write .plan-primary, .write .reply__primary { background: var(--accent-solid); border: 1px solid var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+.write .write__primary:disabled, .write .reply__primary:disabled { opacity: 0.5; }
 .write__resolvebar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin: var(--sp-3) 0 var(--sp-4); }
 .write__notes { list-style: none; margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); background: var(--accent-a08); border-radius: var(--r-control); font-size: var(--fs-sm); }
 .write__notes li { margin: var(--sp-1) 0; }
@@ -379,6 +380,9 @@
 .write__chip { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-sm); background: var(--surface, transparent); }
 .write__chipx { border: none; background: none; cursor: pointer; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-md); line-height: 1; }
 
+
+/* A labelled box that a screen draws itself. */
+.details__field input, .details__field textarea, .details__field select, .details__picker input, .local-setup__form input, .local-setup__form select { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border-control); border-radius: var(--r-control); }
 
 /* Settings: a checkbox sits in line with its words; the connection buttons do not wrap */
 .write__form label:has(> input[type='checkbox']) { display: flex; align-items: center; gap: var(--sp-3); }

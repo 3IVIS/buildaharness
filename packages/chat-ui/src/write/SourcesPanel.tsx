@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ArticleMeta, Claim, Link, Source } from '@buildaharness/aielia'
-import { IconButton } from './icons'
+import { IconButton } from '../shared-ui/icons'
 import { clipWithEllipsis, SOURCE_KIND_LABEL, SOURCE_FRESHNESS_LABEL, sourceName, splitAddress, groupSources, codeLinesOf, type SourceMapping as SharedMapping, type SourceGroup as SharedGroup } from '@buildaharness/runtime'
 
 interface Props {

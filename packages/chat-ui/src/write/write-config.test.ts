@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { loadConnection, saveConnection, toAssistantConfig, webProxyOf } from './write-config'
+import { toAssistantConfig, webProxyOf } from '../shared-ui/connection'
+import { loadConnection, saveConnection } from './write-config'
 
 afterEach(() => localStorage.clear())
 

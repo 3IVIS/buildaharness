@@ -7,10 +7,10 @@ import { z } from 'zod'
 import { judgeBatchFrom, memoryRecordStore, type JudgeSpec } from '@buildaharness/runtime'
 import { assistantAppliedText, mailJudgeParts, mailSourceOf, mailThreadSource, type MailThreadItems } from '@buildaharness/runtime/mail'
 import { InMemoryTriageStore, triageThreads } from '../../aielia/src/email/triage.js'
-import { runCatchUp } from '../../aielia/src/email/catch-up.js'
-import { buildMailModelInput } from '../../aielia/src/email/model-input.js'
-import { FakeEmailProvider } from '../../aielia/src/email/fake-provider.js'
-import type { Account, Folder, Message, Thread } from '../../aielia/src/email/model.js'
+import { runCatchUp } from '../../aielia/src/mail-contract.js'
+import { buildMailModelInput } from '../../aielia/src/mail-contract.js'
+import { FakeEmailProvider } from '../../aielia/src/mail-testkit-contract.js'
+import type { Account, Folder, Message, Thread } from '../../aielia/src/mail-contract.js'
 
 const account: Account = { id: 'a1', provider: 'fake', address: 'me@example.com', displayName: 'Me', aieliaMayRead: true, excludedFolders: [], excludedSenders: ['@blocked.example'] }
 const folders: Folder[] = [{ id: 'inbox', accountId: 'a1', providerId: 'inbox', name: 'Inbox', kind: 'inbox', unreadCount: 0 }]

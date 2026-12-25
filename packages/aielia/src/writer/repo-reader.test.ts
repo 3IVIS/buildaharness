@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { githubRepoReader, parseGithubRepoAddress } from './repo-reader.js'
+import { githubRepoReader, parseGithubRepoAddress } from '@buildaharness/runtime'
 
 describe('parseGithubRepoAddress', () => {
   it('reads a repository address, with an optional branch, and the o/r shorthand; anything else is undefined', () => {

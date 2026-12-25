@@ -121,9 +121,9 @@ export interface WritableBackend {
   removeFile(path: string): Promise<void>
 }
 
-/** Writes and removes a probe file in the folder. `join` is the platform's path join. */
-export async function checkDirectoryWritable(label: string, backend: WritableBackend, dir: string, join: (dir: string, name: string) => string): Promise<DoctorCheck> {
-  const probePath = join(dir, '.doctor-check')
+/** Writes and removes a probe file in the folder. `join` is the platform's path join; `probe` the file's name, for a platform that refuses dot files. */
+export async function checkDirectoryWritable(label: string, backend: WritableBackend, dir: string, join: (dir: string, name: string) => string, probe = '.doctor-check'): Promise<DoctorCheck> {
+  const probePath = join(dir, probe)
   try {
     await backend.mkdir(dir)
     await backend.writeTextFile(probePath, 'ok')

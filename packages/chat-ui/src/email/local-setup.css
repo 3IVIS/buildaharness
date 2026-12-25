@@ -37,5 +37,5 @@
 /* The IMAP form: labels above fields, full-width inputs. */
 .local-setup__form { max-width: none; gap: var(--sp-4); margin-top: var(--sp-4); }
 .local-setup__form label { color: var(--text); font-size: var(--fs-sm); font-weight: 550; }
-.local-setup__form input, .local-setup__form select { width: 100%; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--bg); color: var(--text); font: inherit; font-weight: 400; }
+.local-setup__form input, .local-setup__form select { width: 100%; padding: var(--sp-3) var(--sp-4); font-weight: 400; }
 .local-setup__form input:focus, .local-setup__form select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }

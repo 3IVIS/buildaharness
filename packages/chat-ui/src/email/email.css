@@ -23,8 +23,7 @@
 .email[data-reader='replace'] .email__list { flex: 1; width: auto; border: 0; }
 
 /* Icon buttons in the layout (rail, bars, drawer). */
-.write .email__iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: var(--sp-2); background: transparent; border-color: transparent; color: var(--muted); }
-.write .email__iconbtn:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
+.write .email__iconbtn { min-width: 36px; min-height: 36px; }
 .write .email__iconbtn[aria-pressed='true'] { color: var(--accent); background: var(--accent-a10); }
 
 /* Folder rail: icons only, wider with names when open. */
@@ -131,17 +130,6 @@
 .write .achat__chips button { width: 100%; text-align: left; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-card); background: var(--bg); color: var(--text); }
 .write .achat__chips button:hover:not(:disabled) { border-color: var(--accent); }
 
-/* Real-mail chat column (MailChatColumn): the same bubbles. */
-.email-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.email-chat__lines { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
-.email-chat__lines li { max-width: 88%; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-card); white-space: pre-wrap; background: var(--bg); border: 1px solid var(--border); }
-.email-chat__lines li[data-from='you'] { align-self: flex-end; background: var(--accent-a18); border-color: transparent; }
-.email-chat__progress, .email-chat__preview, .email-chat__undo { margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
-.email-chat__chips { list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-4) var(--sp-3); }
-.email-chat__chips li { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--tint-2); font-size: var(--fs-xs); }
-.email-chat__input { display: flex; align-items: center; gap: var(--sp-3); margin: 0 var(--sp-4) var(--sp-4); }
-.email-chat__input input { flex: 1; min-width: 0; }
-
 /* Inline reply and send approval. */
 .reply { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); border-top: 1px solid var(--border); background: var(--surface); }
 .reply--full { position: fixed; inset: 0; z-index: 20; background: var(--surface); overflow-y: auto; padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); }
@@ -163,12 +151,6 @@
 .email-reason { padding: var(--sp-3) var(--sp-5); background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); font-size: var(--fs-sm); }
 
 /* Phone polish. */
-.phone-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--surface); border-radius: var(--r-card) var(--r-card) 0 0; box-shadow: 0 -4px 24px var(--shadow); overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
-.phone-sheet--half { height: 50vh; }
-.phone-sheet--full { height: 100vh; border-radius: 0; }
-.phone-sheet__handle { height: 20px; touch-action: none; cursor: grab; }
-.phone-sheet__handle::after { content: ''; display: block; width: 40px; height: 4px; margin: var(--sp-3) auto; border-radius: 2px; background: var(--border); }
-.phone-fab { position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 14; border-radius: var(--r-pill); padding: var(--sp-4) var(--sp-5); }
 .phone-swipe { position: relative; overflow: hidden; }
 .phone-swipe__row { position: relative; touch-action: pan-y; background: var(--surface); }
 /* What the swipe will do, shown under the row as it slides: green to archive (from the left), amber for later (from the right). */
@@ -241,8 +223,7 @@
 .write .reply__choose button { min-height: 32px; font-size: var(--fs-sm); }
 .write .reply__accept { background: color-mix(in srgb, var(--ok) 18%, transparent); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
 .reply__actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: flex-end; }
-.write .reply__primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; padding-left: var(--sp-5); padding-right: var(--sp-5); }
-.write .reply__primary:disabled { opacity: 0.45; }
+.write .reply__primary { padding-left: var(--sp-5); padding-right: var(--sp-5); }
 .reply__approval h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-md); }
 .reply__approval dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-3); }
 .reply__approval dt { color: var(--muted); font-size: var(--fs-sm); }
@@ -262,15 +243,13 @@
 .email-settings legend { padding: 0 var(--sp-3); font-weight: 650; }
 .email-settings label { display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
 .email-settings label:has(input[type='checkbox']) { display: flex; align-items: flex-start; gap: var(--sp-3); }
-.email-settings input[type='checkbox'] { margin-top: var(--sp-1); accent-color: var(--accent-solid); flex: none; width: 20px; height: 20px; }
+.email-settings input[type='checkbox'] { margin-top: var(--sp-1); flex: none; }
 .email-settings input:not([type='checkbox']) { width: 100%; box-sizing: border-box; }
 .email-settings__note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .email-settings__status { color: var(--muted); font-size: var(--fs-sm); margin-left: var(--sp-3); }
 .email-settings [role='alertdialog'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--red-a18); border-radius: var(--r-card); background: var(--red-a08); }
 .email-settings__revoke { padding: var(--sp-4) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); }
 .email-settings__revoke p { margin: var(--sp-2) 0; }
-.write .email-settings__danger, .write-host .email-settings__danger { justify-self: start; color: var(--danger); background: transparent; border-color: var(--red-a18); }
-.write .email-settings__danger:hover, .write-host .email-settings__danger:hover { background: var(--red-a08); }
 
 .email-chat__progress, .email-chat__preview, .email-chat__undo { margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); font-size: var(--fs-sm); }
 .email-chat__progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
@@ -343,7 +322,6 @@
 
 /* What Aielia may change on a signed-in account (AccountSwitches). */
 .email-switches label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.email-switches input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: var(--accent-solid); }
 .email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); }
 .email-host .write-host__working { margin-left: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
 

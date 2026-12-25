@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildHostileSet, loadHostileSet, parseHostileItem, hostileMessages, HostileKindSchema, OVERSIZED_BODY_BYTES } from './hostile-set.js'
+import { buildHostileSet, loadHostileSet, parseHostileItem, hostileMessages, HostileKindSchema, OVERSIZED_BODY_BYTES } from '../mail-testkit-contract.js'
 
 describe('hostile set', () => {
   it('every item parses and is marked hostile', () => {

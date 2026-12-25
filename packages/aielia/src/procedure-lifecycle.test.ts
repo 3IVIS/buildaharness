@@ -3,7 +3,7 @@ import {
   DEFAULT_LIFECYCLE_CONFIG, addDraft, applyCuratorOp, curateDrafts, driftFlags, emptyLifecycleState, loadedProcedures,
   promotableDrafts, recordCarryEvent, recordRound, retireItems,
   type CuratorOp, type LifecycleConfig, type ProcedureCurator, type ProcedureLifecycleState,
-} from './procedure-lifecycle.js'
+} from '@buildaharness/runtime'
 
 const mk = (id: string, cls = 'decomposition') => ({
   id, procedureClass: cls, evidenceStatus: 'provisional', description: `Procedure ${id}.`,

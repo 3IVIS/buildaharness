@@ -9,7 +9,7 @@ import {
   type PendingFact, type RejectedFact,
 } from './memory-service.js'
 import type { MemoryWriteMode } from './memory-governance.js'
-import { KeyValueFactRepository } from './fact-repository.js'
+import { KeyValueFactRepository } from '@buildaharness/runtime'
 import type { UserFact } from './fact-extraction.js'
 import type { StatedFact } from './turn-intent-classifier.js'
 

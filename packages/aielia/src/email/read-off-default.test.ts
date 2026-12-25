@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createLocalMailboxWith, READ_OFF_REPLY, assembleMailboxWith } from '@buildaharness/runtime/mail'
-import { AccountStore } from './accounts.js'
+import { AccountStore } from '../mail-contract.js'
 import { createEmailAccountsApp } from './accounts-app.js'
-import { loadLocalPrivacy } from './account-settings.js'
-import { FixtureLocalSource, FIXTURE_LOCAL_ACCOUNT } from './local-fixture-source.js'
+import { loadLocalPrivacy } from '../mail-contract.js'
+import { FixtureLocalSource, FIXTURE_LOCAL_ACCOUNT } from '../mail-testkit-contract.js'
 import { resultOf } from '../index.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
 
 const mem = () => { const m = new Map<string, unknown>(); return { getSetting: async (k: string) => m.get(k), setSetting: async (k: string, v: unknown) => { m.set(k, v) }, removeSetting: async (k: string) => { m.delete(k) } } }
 

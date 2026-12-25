@@ -1,6 +1,6 @@
-import type { EmailCache, MessageQuery, Window, WindowResult } from './cache.js'
-import { matchesMessageQuery } from './cache.js'
-import type { Folder, Message, Thread } from './model.js'
+import type { EmailCache, MessageQuery, Window, WindowResult } from '../mail-contract.js'
+import { matchesMessageQuery } from '../mail-contract.js'
+import type { Folder, Message, Thread } from '../mail-contract.js'
 
 /**
  * IndexedDB implementation of `EmailCache` with real indexes (the runtime's key-value `MemoryAdapter` cannot serve

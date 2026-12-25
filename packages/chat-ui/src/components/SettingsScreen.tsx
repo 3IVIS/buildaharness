@@ -1,4 +1,4 @@
-import { Hint } from './Hint'
+import { Hint } from '../shared-ui/Hint'
 import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
 import { keyLock } from '../shared-ui/key-lock'
 import { editedSecret, selectStored } from '../stored-secret'
@@ -27,6 +27,7 @@ import {
 import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, LOCAL_SERVER_DEFAULT_URL, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
 import { useServerModels } from '../server-models'
+import { DeleteAll } from '../shared-ui/DeleteAll'
 
 const LAYER_GROUPS: readonly [LayerGroup, string][] = [
   ['escalation', 'Checks, on by default'],
@@ -697,7 +698,7 @@ export function SettingsScreen({
             )}
             {onDeleteAll && (
               <>
-                <button type="button" className="settings__danger" onClick={onDeleteAll} disabled={disabled}>Delete all my data</button>
+                <DeleteAll className="settings__danger" label="Delete all my data" question="Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings, and every saved key and token, including those of Write, Email, Plan, Routines and your tool servers, and the passphrase over them. Your articles, plans and routines are kept. This cannot be undone." busy={disabled} onDeleteAll={onDeleteAll} />
                 <p className="settings__hint">Removes it all from this browser and reloads the page. Articles in Aielia Write are kept. This cannot be undone.</p>
               </>
             )}

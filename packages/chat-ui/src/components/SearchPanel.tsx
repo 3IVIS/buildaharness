@@ -1,7 +1,7 @@
 import { useReducer } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
-import { formatTimestamp } from '../format-timestamp'
+import { formatTimestamp } from '@buildaharness/runtime'
 import { highlightSegments, initialSearchState, searchPanelReducer, canSubmitSearch, noResultsText, searchHitView, runSearchFlow } from '@buildaharness/runtime'
 
 interface Props {

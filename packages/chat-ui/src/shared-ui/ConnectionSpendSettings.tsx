@@ -1,6 +1,6 @@
-import { ConnectionSettings } from '../write/ConnectionSettings'
+import { ConnectionSettings } from './ConnectionSettings'
 import { SpendCapField } from './SpendCapField'
-import type { WriteConnection as Connection } from '../write/write-config'
+import type { Connection } from './connection'
 
 export interface ConnectionSpendSettingsProps {
   /** Left out where the host has its own connection (the desktop app): only the cap is shown. */
@@ -16,7 +16,7 @@ export interface ConnectionSpendSettingsProps {
   ready?: boolean
 }
 
-/** How a screen reaches a model and how much it may spend: Write's connection fields and a spending cap. Needs a DialogProvider (the shell has one). */
+/** How a screen reaches a model and how much it may spend: the connection fields and a spending cap. Needs a DialogProvider (the shell has one). */
 export function ConnectionSpendSettings(p: ConnectionSpendSettingsProps): React.JSX.Element {
   return (
     <>

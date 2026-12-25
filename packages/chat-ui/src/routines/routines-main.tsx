@@ -10,7 +10,7 @@ import { forgetChatModel, routinesChat } from './routines-chat'
 import { routinesConnection } from './routines-config'
 import { webRoutinesServices, type RoutinesHost, type RoutinesServices } from './routines-services'
 import { createSampleRoutinesServices } from './sample-routines'
-import { toAssistantConfig } from '../write/write-config'
+import { toAssistantConfig } from '../shared-ui/connection'
 import { currentLayout, useLayout } from '../shared-ui/useLayout'
 import { showsOwn } from './first-open'
 

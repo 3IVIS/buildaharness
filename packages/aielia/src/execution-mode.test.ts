@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyExecutionMode } from './execution-mode.js'
+import { classifyExecutionMode } from '@buildaharness/runtime'
 
 const base = { isPlanCancelBypass: false, isBatchResearch: false, isTrivial: false, requiresApproval: false }
 

@@ -70,19 +70,7 @@ export function createResendSender(options: ResendSenderOptions): SendEmail {
 }
 
 /**
- * Human-readable summary of a staged email, for the approval prompt and trace. Kept here
- * (not in agent-loop.ts) so the MCP server (file-tools-mcp-server.mjs) and the CLI can format the
- * same way without importing the loop. The approver must see everything that will be sent: every
- * recipient (Cc/Bcc included, since a hidden Bcc is a silent exfiltration channel) and the whole
- * body, never a truncated preview.
+ * The approval prompt and trace words for a staged email, the shared mail part's: every recipient and the whole body.
+ * Re-exported here (not in agent-loop.ts) so the MCP server and the CLI format the same way without importing the loop.
  */
-export function formatEmailApprovalReason(
-  message: Pick<EmailMessage, 'to' | 'subject' | 'body' | 'cc' | 'bcc'>,
-  warnings: string[] = [],
-): string {
-  const recipients = [`  To: ${message.to}`]
-  if (message.cc) recipients.push(`  Cc: ${message.cc}`)
-  if (message.bcc) recipients.push(`  Bcc: ${message.bcc}`)
-  const warn = warnings.map((w) => `  WARNING: ${w}`)
-  return `Proposes sending an email:\n${[...recipients, ...warn].join('\n')}\n  Subject: ${message.subject}\n\n${message.body}`
-}
+export { formatSendApproval as formatEmailApprovalReason } from './mail-contract.js'

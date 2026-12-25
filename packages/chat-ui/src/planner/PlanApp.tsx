@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
-import { dropDraft, dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
-import { resetChatSessions } from '../shared-ui/useChatColumn'
+import { dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { comparePlans, filterPlanTasks, moveUnfinishedOps, NO_PLAN_FILTER, planRefusalText, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
@@ -15,19 +14,21 @@ import { SpendBadge } from '../shared-ui/SpendBadge'
 import { useLayout } from '../shared-ui/useLayout'
 import { changedTasks, DecisionsPanel, ProposalPanel, ReviewIssues } from './ChatPanels'
 import { usePlanChat } from './usePlanChat'
-import type { WriteConnection } from '../write/write-config'
+import type { Connection } from '../shared-ui/connection'
 import { PlanFiles, YourData, type ImportTarget } from './Files'
 import { HistoryPanel, nameOfVersion } from './History'
 import { FilterBar } from './FilterBar'
 import { CalendarSettings, headline, IssuesPanel, TaskDetails, TodayPanel, type Edit } from './Details'
 import { StartPlan } from './StartPlan'
 import { Graph } from './Graph'
-import { localDay, Outline } from './Outline'
+import { localDay } from '../shared-ui/dates'
+import { Outline } from './Outline'
 import { Timeline } from './Timeline'
 import { takeReturnToConnection } from '../shared-ui/connection-return'
 import { keepFocus, taskElement, viewButton } from './keep-focus'
 import type { PlanServices } from './plan-services'
 import './plan.css'
+import { forgetScreen } from '../shared-ui/forget-screen'
 
 const OPEN_KEY = 'planner:open'
 const PLANS_ICON = 'M4 5h16M4 12h10M4 19h13'
@@ -45,7 +46,7 @@ export interface PlanAppProps {
   services: PlanServices
   appSwitch?: (target: AppId) => void
   /** The page's own connection. A host with its own (the desktop app, later) leaves it out. */
-  connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
+  connection?: { value: Connection; onSave: (c: Connection) => void; onForget?: () => void }
   /** All data was just deleted: the host forgets what it holds of its own (the connection) and builds the services again. */
   onDeleted?: () => void
   /** A standing note above the screen (the sample says what it is). */
@@ -219,11 +220,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   }).then((failed) => { if (failed !== undefined && phone) setGoTo({ tab: 'main' }) })
   const deleteAll = (): void => void run(async () => {
     await services.deleteAllData()
-    resetChatSessions('plan')
-    dropDrafts('plan:')
-    dropDraft('composer:plan')
-    window.localStorage.removeItem('aielia.plan.panelWidth')
-    window.localStorage.removeItem('aielia.plan.chatWidth')
+    forgetScreen('plan')
     onDeleted?.()
   })
   const toolbar = (

@@ -4,13 +4,14 @@ import { useLeaveField } from '../shared-ui/drafts'
 import { StaleDraft } from '../shared-ui/StaleDraft'
 import { applyWorkplanOperations, planChain, planRefusalText, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
-import { Hint } from '../components/Hint'
+import { Hint } from '../shared-ui/Hint'
 import { IconButton } from '../shared-ui/icons'
 import { LinkFields, type Edit } from './Details'
-import { RowMenu } from './RowMenu'
+import { RowMenu } from '../shared-ui/RowMenu'
 import { inBar } from './bar-slot'
 import { StatusIcon } from './StatusIcon'
-import { useUndoKeys } from './useUndoKeys'
+import { stepPlan, useUndoKeys } from './useUndoKeys'
+import { localDay } from '../shared-ui/dates'
 
 export const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
 
@@ -43,10 +44,6 @@ export interface OutlineProps {
   barSlot?: HTMLElement | null
 }
 
-export const localDay = (): string => {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
 /** A day in words; the year only when it is not the current one. */
 export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: day.slice(0, 4) === localDay().slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' })
 /** A run of days in words, with the year said once when both ends share it. */
@@ -150,12 +147,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
     })
   }
   function step(way: 'undo' | 'redo'): void {
-    run(async () => {
-      const done = await plans[way](latest.current.id)
-      if (!done.ok) return setSaid(done.reason)
-      setSaid(`${way === 'undo' ? 'Undid' : 'Redid'}: ${done.label}`)
-      keep(done.plan)
-    })
+    run(() => stepPlan(plans, latest.current.id, way, setSaid, keep))
   }
 
   function add(place: (p: Workplan) => TreePlace): void {

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskStatus } from '@buildaharness/harness'
-import { planToSnapshot } from './plan-snapshot.js'
+import { planToSnapshot } from '@buildaharness/runtime'
 import { migratePlanRecord, type PlanRecord, type PlanTaskRecord } from '../plan-store.js'
 import type { GoalGraphRecord, GoalThread } from '../goal-graph-store.js'
 import { checkNormalized, isConnected, NAMED_PLANS, randomPlan, templatePlans } from './testkit/generators.js'
-import type { VizNode } from './types.js'
+import type { VizNode } from '@buildaharness/runtime'
 
 const T = (id: string, status: TaskStatus, depends_on: string[] = [], extra: Partial<PlanTaskRecord> = {}): PlanTaskRecord => ({ id, description: `Task ${id}`, depends_on, status, ...extra })
 const plan = (tasks: PlanTaskRecord[]): PlanRecord => ({ templateName: null, successCriteria: 'Ship it', rationale: 'because', tasks, mode: 'active', executingOnPlan: true, createdAt: 'x', updatedAt: 'x' })

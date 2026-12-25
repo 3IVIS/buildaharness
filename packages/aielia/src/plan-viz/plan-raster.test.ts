@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { checkRender } from './testkit/grid-oracles.js'
+import { checkRender } from '@buildaharness/runtime/plan-viewer/testkit'
 import { MALFORMED_PLANS, NAMED_PLANS, NINE_TASK_PLAN, randomPlan, templatePlans, withStatus } from './testkit/generators.js'
 import { renderPlan, type PlanRender } from './plan-raster.js'
-import { highlightCells, incidentEdges } from './plan-routes.js'
-import { followSelection, scrollIndicators, type Viewport } from './plan-viewport.js'
-import { checkHighlightIncident, checkViewport, navModelFrom } from './testkit/nav-oracles.js'
+import { highlightCells, incidentEdges } from '@buildaharness/runtime'
+import { followSelection, scrollIndicators, type Viewport } from '@buildaharness/runtime'
+import { checkHighlightIncident, checkViewport, navModelFrom } from '@buildaharness/runtime/plan-viewer/testkit'
 import { edgesOf } from './testkit/generators.js'
-import type { VizNode } from './types.js'
+import type { VizNode } from '@buildaharness/runtime'
 
 const strip = (lines: string[]): string[] => lines.map((l) => l.replace(/\u001b\[[0-9;]*m/g, ''))
 

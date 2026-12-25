@@ -1,46 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, namePlanTasks, unreadMessage, planWorkPlan, proposeMoveToToday, recordPlanMessage, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
-import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
-import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
-import type { ChatLine } from '../shared-ui/ChatPane'
+import type { ChatReply, ChatTurn } from '../shared-ui/useChatColumn'
+import { proposingModes, readableReplies, useProposingChat, useWaiting } from '../shared-ui/useProposingChat'
 import { answerText } from '../shared-ui/answer-text'
 import { writeDraft } from '../shared-ui/drafts'
-import { localDay } from './Outline'
+import { localDay } from '../shared-ui/dates'
 import type { PlanServices } from './plan-services'
 
 const MODE_KEY = 'planner:chat-mode'
 const LINES_KEY = 'planner:chat-lines'
 const WAITING_KEY = 'planner:chat-waiting'
 
-/** What a reload must not lose besides the lines: the proposal to accept, the questions a draft asked and the last reply. */
-interface Waiting { proposal?: PlanProposal; pending?: PlanDraftPending; lastReply?: string }
-
 const SKIP_READING = ' Send it again, or choose "Just answer" or "Change the plan" in the box below to skip the reading.'
 export const NEEDS_KEY = 'Aielia needs your model key to do this.'
 
-const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest changes', change: 'Change the plan' }
-const OFF = 'Automatic detection is off until you choose Auto again: '
-const MODE_HINTS: Record<ChatModeId, string> = {
-  auto: 'Auto: Aielia reads each message and decides whether to change the plan, propose changes, draft, review or only answer. Choosing any other mode turns this detection off.',
-  answer: `${OFF}every message is only answered and the plan is never changed.`,
-  suggest: `${OFF}any change becomes proposals to accept or reject.`,
-  change: `${OFF}changes are applied, with a preview for the larger ones and undo.`,
-}
-
-/**
- * A reply the client cannot parse comes out as a SyntaxError, whose words (a position in some JSON) mean nothing to a person and would be
- * shown as they are. Said plainly instead, wherever the job's words put the reason.
- */
-function readableReplies(client: PlanServices['connection']['llm']): PlanServices['connection']['llm'] {
-  const plain = (e: unknown): never => {
-    throw e instanceof SyntaxError ? new Error('The model sent a reply that could not be read. Try again, or choose another model') : e
-  }
-  return {
-    callChatStructured: (...args) => client.callChatStructured(...args).catch(plain),
-    callChatSync: (...args) => client.callChatSync(...args).catch(plain),
-    callChat: (...args) => client.callChat(...args),
-  }
-}
+const MODES = proposingModes('Change the plan', {
+  auto: 'change the plan, propose changes, draft, review or only answer',
+  answer: 'the plan is never changed',
+  suggest: 'any change becomes proposals to accept or reject',
+  change: 'changes are applied, with a preview for the larger ones and undo.',
+})
 
 export interface PlanChatOptions {
   services: PlanServices
@@ -60,38 +39,11 @@ export interface PlanChatOptions {
 export function usePlanChat({ services, plan, selected, model, onModel, createPlan, refresh, canAddKey }: PlanChatOptions) {
   const { plans, settings, connection: conn, activity } = services
   const llm = readableReplies(conn.llm)
-  const [mode, setMode] = useState<ChatModeId>('auto')
-  const [proposal, setProposalState] = useState<PlanProposal | undefined>()
-  const offered = useRef<PlanProposal | undefined>(undefined)
-  const pending = useRef<PlanDraftPending | undefined>(undefined)
-  const lastReply = useRef<string | undefined>(undefined)
-  const keepWaiting = (): void => void settings.setSetting(WAITING_KEY, { proposal: offered.current, pending: pending.current, lastReply: lastReply.current } satisfies Waiting)
-  const setProposal = (next: PlanProposal | undefined): void => {
-    offered.current = next
-    setProposalState(next)
-    keepWaiting()
-  }
-  // Read on opening, and again when a job ends that another visit of this screen started.
-  const [jobRunning, setJobRunning] = useState(false)
-  useEffect(() => {
-    if (jobRunning) return
-    void settings.getSetting(WAITING_KEY).then((kept) => {
-      const waiting = (kept ?? {}) as Waiting
-      // What this visit already produced is newer than what was kept.
-      pending.current ??= waiting.pending
-      lastReply.current ??= waiting.lastReply
-      if (waiting.proposal && !offered.current) {
-        offered.current = waiting.proposal
-        setProposalState(waiting.proposal)
-      }
-    })
-  }, [settings, jobRunning])
+  const memory = useMemo(() => ({ get: (key: string) => settings.getSetting(key), set: (key: string, value: unknown) => settings.setSetting(key, value) }), [settings])
+  const waiting = useWaiting<PlanProposal, PlanDraftPending>(memory, WAITING_KEY)
+  const { proposal, setProposal, offered, pending, lastReply } = waiting
   const current = useRef<{ plan?: string; selected?: string }>({})
   current.current = { plan: plan?.id, selected }
-
-  useEffect(() => {
-    void settings.getSetting(MODE_KEY).then((m) => { if (typeof m === 'string') setMode(chatModeOf(m) ?? 'auto') })
-  }, [settings])
 
   // The port keeps the plan the job started on, so opening another one meanwhile does not move the job.
   async function portFor(planId: string): Promise<PlanChatPort> {
@@ -118,7 +70,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     } finally {
       if (turn.signal.aborted) outcome = 'stopped'
       await activity.record({ kind, at: new Date(started).toISOString(), ms: Date.now() - started, outcome, usd: conn.spentUsd() - spent, calls: 0 })
-      keepWaiting()
+      waiting.keep()
       await refresh(planId)
     }
   }
@@ -143,8 +95,14 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     return outcome.text
   }
 
-  const chat = useChatColumn({
+  const chat = useProposingChat({
     name: 'plan',
+    memory,
+    linesKey: LINES_KEY,
+    readWaiting: waiting.read,
+    mode: { load: () => settings.getSetting(MODE_KEY), save: (m) => settings.setSetting(MODE_KEY, m) },
+    modes: MODES,
+    longNote: 'This one takes a while. You can keep working on the plan.',
     send: (message, turn) => {
       const kind: PlanWorkKind = turn.mode === 'answer' ? 'answer' : 'change'
       return job(kind, turn, async (_id, port) => {
@@ -155,38 +113,14 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
         return done.kind === 'answer' ? answer(message, done.port, turn.signal) : review(port, turn.signal)
       })
     },
-    mode,
-    onMode: (m) => {
-      setMode(m)
-      void settings.setSetting(MODE_KEY, m)
-    },
-    modeLabels: MODE_LABELS,
-    modeHints: MODE_HINTS,
     model,
     suggestions: conn.models.suggestions,
     onModel,
-    kept: {
-      load: async () => (await settings.getSetting(LINES_KEY)) as ChatLine[] | undefined,
-      save: (lines) => void settings.setSetting(LINES_KEY, lines),
-    },
     emptyText: 'Describe your project and Aielia drafts a plan, or tell it what changed.',
-    inputPlaceholder: 'Message Aielia',
   })
 
-  useEffect(() => setJobRunning(chat.busy), [chat.busy])
-  // Stop takes effect at the job's next step; until then the chat says it was heard.
-  const [stopping, setStopping] = useState(false)
-  useEffect(() => { if (!chat.busy) setStopping(false) }, [chat.busy])
-
   return {
-    chat: {
-      ...chat,
-      onStop: () => {
-        setStopping(true)
-        chat.onStop?.()
-      },
-      progress: chat.progress && { ...chat.progress, stopping, longNote: 'This one takes a while. You can keep working on the plan.' },
-    },
+    chat,
     proposal: proposal && proposal.planId === plan?.id ? proposal : undefined,
     dismissProposal: () => setProposal(undefined),
     /** A removed plan takes what waited for it along; a later plan may get its id. */

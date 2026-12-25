@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskStatus } from '@buildaharness/harness'
-import { planToSnapshot } from './plan-snapshot.js'
+import { planToSnapshot } from '@buildaharness/runtime'
 import { renderPlan } from './plan-raster.js'
-import { normalizePlanNodes } from './normalize.js'
-import { navModelFrom, planNavigator, type NavKey } from './plan-nav.js'
-import { followSelection, type Viewport } from './plan-viewport.js'
+import { normalizePlanNodes } from '@buildaharness/runtime'
+import { navModelFrom, planNavigator, type PlanNavKey as NavKey } from '@buildaharness/runtime'
+import { followSelection, type Viewport } from '@buildaharness/runtime'
 import { MAX_PLAN_NODES } from './plan-layout.js'
-import { checkRender } from './testkit/grid-oracles.js'
+import { checkRender } from '@buildaharness/runtime/plan-viewer/testkit'
 import { MALFORMED_PLANS, rng } from './testkit/generators.js'
 import type { PlanRecord, PlanTaskRecord } from '../plan-store.js'
-import type { VizNode } from './types.js'
-import { VIZ_STATUSES } from './types.js'
+import type { VizNode } from '@buildaharness/runtime'
+import { VIZ_STATUSES } from '@buildaharness/runtime'
 
 const strip = (lines: string[]): string[] => lines.map((l) => l.replace(/\u001b\[[0-9;]*m/g, ''))
 const T = (id: string, status: TaskStatus, depends_on: string[] = [], extra: Partial<PlanTaskRecord> = {}): PlanTaskRecord => ({ id, description: `Task ${id}`, depends_on, status, ...extra })

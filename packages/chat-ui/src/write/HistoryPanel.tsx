@@ -1,8 +1,9 @@
 import type { ChangeSummary } from '@buildaharness/aielia'
-import { EditableText } from './EditableText'
-import { Hint } from './Hint'
+import { EditableText } from '../shared-ui/EditableText'
+import { Hint } from '../shared-ui/Hint'
 import { describeVersionChange as describeChange } from '@buildaharness/runtime'
-import { ICON_PATHS, Icon, IconButton } from './icons'
+import { ICON_PATHS, Icon, IconButton } from '../shared-ui/icons'
+import { formatWhen } from '../shared-ui/dates'
 
 export interface VersionRow {
   index: number
@@ -50,7 +51,7 @@ export function HistoryPanel({ articleId, versions, working, busy, onSave, onVie
             <span className="write__hkind" title={v.kind === 'published' ? 'Published (frozen)' : 'Saved'}><Icon d={v.kind === 'published' ? ICON_PATHS.published : ICON_PATHS.saved} /></span>
             <div className="write__hmain">
               <div className="write__hline">
-                <time dateTime={v.at}>{new Date(v.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>
+                <time dateTime={v.at}>{formatWhen(v.at)}</time>
                 {v.kind === 'published' && <span className="write__badge">published</span>}
                 <span className="write__hchange">{describeChange(v.change)}</span>
               </div>

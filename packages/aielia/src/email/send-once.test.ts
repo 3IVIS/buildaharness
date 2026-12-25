@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { FakeEmailProvider } from './fake-provider.js'
-import { generateSyntheticMailbox } from './synthetic-mailbox.js'
-import { EmailProviderError } from './provider.js'
+import { FakeEmailProvider } from '../mail-testkit-contract.js'
+import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
+import { EmailProviderError } from '../mail-contract.js'
 import { SendCoordinator, EmailSendError, type StagedMessage } from './send.js'
 
 const msg = (subject = 'Hi'): StagedMessage => ({ to: [{ address: 'a@example.org' }], cc: [], bcc: [], subject, textBody: 'Yes.' })

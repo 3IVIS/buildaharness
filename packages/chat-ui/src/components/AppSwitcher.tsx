@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { ALL_APPS, APP_LABEL, BASE_APPS, availableApps, type AppId } from '../app-switch'
-import { moveInMenu } from '../shared-ui/menu'
+import { useButtonMenu } from '../shared-ui/menu'
 import './app-switcher.css'
 
 /**
@@ -8,21 +8,13 @@ import './app-switcher.css'
  * calls onSelect for the other. Shown only where there is a place to switch to (see appSwitchHandler).
  */
 export function AppSwitcher({ current, onSelect, disabled = false, apps }: { current: AppId; onSelect: (target: AppId) => void; disabled?: boolean; /** The screens to list (default: Chat, Write, Email and any other that is available). */ apps?: AppId[] }): React.JSX.Element {
-  const [open, setOpen] = useState(false)
-  const root = useRef<HTMLSpanElement>(null)
+  const { open, setOpen, box, onKeyDown } = useButtonMenu()
   const button = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (!open) return undefined
-    const onDown = (e: MouseEvent): void => { if (root.current && !root.current.contains(e.target as Node)) setOpen(false) }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [open])
 
   // Opening puts the focus on the open screen's item, so the arrow keys and Enter work at once.
   useEffect(() => {
-    if (open) root.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
-  }, [open])
+    if (open) box.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+  }, [open, box])
 
   const listed = ALL_APPS.filter((id) => (apps ? apps.includes(id) : BASE_APPS.includes(id) || availableApps(current).includes(id)))
   // The hover text always names the built-in three, and a further screen only when it is listed.
@@ -33,13 +25,8 @@ export function AppSwitcher({ current, onSelect, disabled = false, apps }: { cur
     if (refocus) button.current?.focus()
   }
 
-  function onMenuKey(e: React.KeyboardEvent): void {
-    if (e.key === 'Escape') { e.preventDefault(); close(true); return }
-    moveInMenu(e, root.current, button.current)
-  }
-
   return (
-    <span className="app-switcher" ref={root}>
+    <span className="app-switcher" ref={box as React.RefObject<HTMLSpanElement>} onKeyDown={(e) => { if (open && e.key === 'Escape') e.preventDefault(); onKeyDown(e) }}>
       <button
         type="button"
         ref={button}
@@ -53,7 +40,7 @@ export function AppSwitcher({ current, onSelect, disabled = false, apps }: { cur
         {APP_LABEL[current]}<span className="app-switcher__caret" aria-hidden="true">▾</span>
       </button>
       {open && (
-        <div className="app-switcher__menu" role="menu" aria-label="Switch app" onKeyDown={onMenuKey}>
+        <div className="app-switcher__menu" role="menu" aria-label="Switch app">
           {listed.map((id) => (
             <button
               key={id}

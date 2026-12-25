@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createRepoIndex, buildRepoIndex } from './repo-search.js'
+import { createRepoIndex, buildRepoIndex } from '@buildaharness/runtime'
 
 const FILES = new Map([
   ['src/a.ts', 'export const MAX = 800\nexport const name = "alpha"\n'],

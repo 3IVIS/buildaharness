@@ -2,7 +2,8 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { buildTodoList, type Message, type Thread, type Triage, type TodoCorrection } from '@buildaharness/aielia'
 import { TodoView, SmartFolders, ReasonStrip } from './TodoView'
-import { smartFolders, dropCorrection, reasonFor, plainTodoReason, readTodoCorrections } from './todo-view'
+import { smartFolders, dropCorrection, reasonFor } from '@buildaharness/aielia'
+import { plainTodoReason, readTodoCorrections } from '@buildaharness/runtime/mail'
 
 afterEach(() => { cleanup() })
 const ME = 'me@example.com'

@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { GraphEmailProvider, GRAPH_API_BASE, GRAPH_FOLDER_CATEGORY_PREFIX } from './graph.js'
-import { GraphFixtureServer } from './graph-fixture-server.js'
-import { PROVIDER_CONFORMANCE_CHECKS } from '../provider-conformance.js'
-import { generateSyntheticMailbox } from '../synthetic-mailbox.js'
-import { EmailProviderError } from '../provider.js'
-import { SignInNeededError } from '../token-source.js'
-import { OAuthSignIn, MICROSOFT_OAUTH_ENDPOINTS, type OAuthCrypto } from '../oauth.js'
-import { InMemorySecretStore } from '../secret-store.js'
-import type { NetworkPort, NetworkRequest } from '../network.js'
+import { GraphEmailProvider, GRAPH_API_BASE, GRAPH_FOLDER_CATEGORY_PREFIX } from '../../mail-contract.js'
+import { GraphFixtureServer } from '../../mail-testkit-contract.js'
+import { PROVIDER_CONFORMANCE_CHECKS } from '../../mail-testkit-contract.js'
+import { generateSyntheticMailbox } from '../../mail-testkit-contract.js'
+import { EmailProviderError } from '../../mail-contract.js'
+import { SignInNeededError } from '../../mail-contract.js'
+import { OAuthSignIn, MICROSOFT_OAUTH_ENDPOINTS, type OAuthCrypto } from '../../mail-contract.js'
+import { InMemorySecretStore } from '../../mail-contract.js'
+import type { NetworkPort, NetworkRequest } from '../../mail-contract.js'
 
 const TOKENS = { getAccessToken: async () => 'tok-synthetic' }
 

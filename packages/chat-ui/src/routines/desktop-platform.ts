@@ -1,9 +1,10 @@
-import { AIELIA_IDENTITY, createLlmClient, createRoutineFiles, DESKTOP_FEATURES, type AssistantConfig } from '@buildaharness/aielia'
+import { AIELIA_IDENTITY, createRoutineFiles, DESKTOP_FEATURES, type AssistantConfig } from '@buildaharness/aielia'
 import { IndexedDBAdapter, type ILLMClient, type LockFiles, type MemoryAdapter } from '@buildaharness/runtime'
 import { createWebTools } from '../web-context'
 import { desktopRoutineMail, type RoutineMail } from './desktop-mail'
 import { routinesChat } from './routines-chat'
 import { createRoutinesServices, type RoutinesServices } from './routines-services'
+import { desktopModel } from '../shared-ui/desktop-model'
 
 /** What the screen needs from the desktop app. A test passes its own. */
 export interface RoutinesKit {
@@ -64,13 +65,13 @@ export function desktopRoutinesServices(config: AssistantConfig, kit: RoutinesKi
 
 /** The real kit. The Tauri modules are imported when this runs, so a plain browser build never loads them. */
 export async function desktopRoutinesKit(config: AssistantConfig): Promise<RoutinesKit> {
-  const [{ TauriClaudeCliLLMClient }, { createTauriFetch }, { createTauriRoutineFiles }, core, path, { localStorageSettings }] = await Promise.all([
-    import('../tauri-claude-cli-llm-client'), import('../tauri-http'), import('./tauri-routine-files'), import('@tauri-apps/api/core'), import('@tauri-apps/api/path'), import('../email/email-settings-store'),
+  const [{ createTauriRoutineFiles }, core, path, { localStorageSettings }] = await Promise.all([
+    import('./tauri-routine-files'), import('@tauri-apps/api/core'), import('@tauri-apps/api/path'), import('../email/email-settings-store'),
   ])
   return {
     files: createTauriRoutineFiles(),
     home: await path.homeDir(),
-    llm: createLlmClient(config, { fetchImpl: createTauriFetch({ modelEndpoint: true }), claudeCli: () => new TauriClaudeCliLLMClient() }),
+    llm: await desktopModel(config),
     web: await createWebTools(config, true),
     mail: await desktopRoutineMail(core.invoke, localStorageSettings()),
     local: (namespace) => new IndexedDBAdapter({ namespace }),

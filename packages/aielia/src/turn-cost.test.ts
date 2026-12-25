@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { ANTHROPIC_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL } from '@buildaharness/runtime'
-import { withCostEstimate } from './turn-cost.js'
-import { estimateCostUsd } from './model-pricing.js'
+import { withCostEstimate } from '@buildaharness/runtime'
+import { estimateCostUsd } from '@buildaharness/runtime'
 
 const usage = { inputTokens: 1000, outputTokens: 500 }
 

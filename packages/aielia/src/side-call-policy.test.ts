@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { FlowExecutionError, type ChatMessage, type ChatOptions, type ILLMClient, type LLMStructuredResponse, type ToolDefinition } from '@buildaharness/runtime'
-import { withSideCallPolicy, SIDE_CALL_HEDGE_AFTER_MS, SIDE_CALL_TIMEOUT_MS } from './side-call-policy.js'
+import { withSideCallPolicy, SIDE_CALL_HEDGE_AFTER_MS, SIDE_CALL_TIMEOUT_MS } from '@buildaharness/runtime'
 
 const timeout = () => new FlowExecutionError({ nodeId: 'openai-compatible-client', message: 'LLM request timed out after 120s waiting for the model to respond', cause: { timeout: true } })
 const schema = { structuredOutput: { schema: { type: 'object' } } }

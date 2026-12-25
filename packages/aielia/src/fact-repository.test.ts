@@ -1,5 +1,5 @@
 import { InMemoryAdapter } from '@buildaharness/runtime'
-import { KeyValueFactRepository, FactTransaction, VersionConflictError, type FactChange, type FactQuery, type FactRepository } from './fact-repository.js'
+import { KeyValueFactRepository, FactTransaction, VersionConflictError, type FactChange, type FactQuery, type FactRepository } from '@buildaharness/runtime'
 import { runFactRepositoryContract } from './fact-repository.contract.js'
 import { describe, it, expect } from 'vitest'
 

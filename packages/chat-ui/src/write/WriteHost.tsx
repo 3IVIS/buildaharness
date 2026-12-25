@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import type { AssistantConfig } from '@buildaharness/aielia'
 import { WriteApp } from './WriteApp'
 import { desktopWritePlatform } from './desktop-platform'
-import { createWriteServicesFor, type WriteServices } from './write-services'
+import { createWriteServicesFor } from './write-services'
 import { appSwitchHandler, type AppId } from '../app-switch'
+import { AppHost } from '../shared-ui/AppHost'
 
 /**
  * Write as a screen of the desktop app. It uses the app's own connection (the model, the key or the Claude CLI session, and the search key), so
@@ -11,31 +12,14 @@ import { appSwitchHandler, type AppId } from '../app-switch'
  * not carry the Write code.
  */
 export default function WriteHost({ config, onClose, onSwitch }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void }): React.JSX.Element {
-  const [services, setServices] = useState<WriteServices | undefined>()
-  const [error, setError] = useState<string | undefined>()
-  // Bumped after all the data was deleted, so the services are built again from the empty store.
-  const [fresh, setFresh] = useState(0)
-
-  useEffect(() => {
-    let live = true
-    desktopWritePlatform(config)
-      .then((platform) => createWriteServicesFor(config, platform))
-      .then((s) => { if (live) setServices(s) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
-    return () => { live = false }
-  }, [config, fresh])
-
+  const load = useCallback(() => desktopWritePlatform(config).then((platform) => createWriteServicesFor(config, platform)), [config])
   // Inside the desktop app the switch is in place: the chat screen takes over again.
   const appSwitch = appSwitchHandler('write', { desktop: (target) => (target !== 'chat' && onSwitch ? onSwitch(target) : onClose()), desktopApp: true })
 
   return (
-    <div className="write-host">
-      {/* Once Write is open, the way back is the Chat/Write drop-down in its title; until then (opening, or failed to start) a plain button. */}
-      {services ? <WriteApp services={services} appSwitch={appSwitch} onDeleted={() => { setServices(undefined); setFresh((n) => n + 1) }} /> : (
-        <>
-          <div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div>
-          {error ? <p role="alert">Write could not start: {error}</p> : <p>Opening your articles…</p>}
-        </>
-      )}
-    </div>
+    // Once Write is open, the way back is the Chat/Write drop-down in its title; until then (opening, or failed to start) a plain button.
+    <AppHost name="Write" opening="Opening your articles…" load={load} onClose={onClose} keepWhileLoading>
+      {(services, reload) => <WriteApp services={services} appSwitch={appSwitch} onDeleted={reload} />}
+    </AppHost>
   )
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { LLMClient, type ChatMessage, type ILLMClient, type LLMStructuredResponse } from '@buildaharness/runtime'
-import { checkAnswers, locateExcerpt, verifyBatchWithTools } from './repo-verify-loop.js'
-import { createRepoIndex } from './repo-search.js'
+import { checkAnswers, locateExcerpt, verifyBatchWithTools } from '@buildaharness/runtime'
+import { createRepoIndex } from '@buildaharness/runtime'
 
 const idx = createRepoIndex(new Map([['src/a.ts', 'line one\nexport const DELAY_MS = 800\n\nexport const LIMIT = 5000\n']]))
 

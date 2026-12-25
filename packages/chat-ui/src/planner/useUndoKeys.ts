@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { outlineCommand } from '@buildaharness/runtime'
+import type { PlanStoreService, Workplan } from '@buildaharness/aielia'
 
 /** Where Ctrl/Cmd+Z belongs to the text being typed, not to the plan. */
 const TYPING = 'textarea, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"]), [role="dialog"]'
@@ -20,4 +21,12 @@ export function useUndoKeys(step: (way: 'undo' | 'redo') => void): void {
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [])
+}
+
+/** One step of undo or redo of a plan, said in words; what was stored is shown. */
+export async function stepPlan(plans: PlanStoreService, planId: string, way: 'undo' | 'redo', say: (text: string) => void, show: (plan: Workplan) => void): Promise<void> {
+  const done = await plans[way](planId)
+  if (!done.ok) return say(done.reason)
+  say(`${way === 'undo' ? 'Undid' : 'Redid'}: ${done.label}`)
+  show(done.plan)
 }

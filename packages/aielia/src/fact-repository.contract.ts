@@ -2,7 +2,7 @@
 // (`@buildaharness/runtime/testkit`, runFactRepositoryContract); this binds it to vitest.
 import { describe, it, expect } from 'vitest'
 import { runFactRepositoryContract as runContract } from '@buildaharness/runtime/testkit'
-import type { FactRepository } from './fact-repository.js'
+import type { FactRepository } from '@buildaharness/runtime'
 
 export function runFactRepositoryContract(name: string, make: () => FactRepository): void {
   runContract(name, make, { describe, it, expect })

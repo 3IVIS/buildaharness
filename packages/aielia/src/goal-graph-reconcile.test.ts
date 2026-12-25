@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { InMemoryAdapter } from '@buildaharness/runtime'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolDefinition } from '@buildaharness/runtime'
-import { LiveSteeringChannel } from './live-steering-channel.js'
+import { MessageInbox as LiveSteeringChannel } from '@buildaharness/runtime'
 import { createSteeringReconcileChannel } from './goal-graph-reconcile.js'
 import { loadGoalGraphRecord, saveGoalGraphRecord, createGoalThreadFromPlanRecord } from './goal-graph-store.js'
 import { createPlanRecord } from './plan-store.js'

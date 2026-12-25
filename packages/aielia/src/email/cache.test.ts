@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { InMemoryEmailCache, type EmailCache } from './cache.js'
-import { CACHE_CONFORMANCE_CHECKS } from './cache-conformance.js'
+import { InMemoryEmailCache, type EmailCache } from '../mail-contract.js'
+import { CACHE_CONFORMANCE_CHECKS } from '../mail-testkit-contract.js'
 
 describe('InMemoryEmailCache conformance', () => {
   for (const check of CACHE_CONFORMANCE_CHECKS) {
@@ -48,7 +48,7 @@ describe('conformance suite negative controls', () => {
   })
   it('a cache that returns live references fails', async () => {
     const failed = await runAll(broken((c) => {
-      const store = new Map<string, import('./model.js').Message>()
+      const store = new Map<string, import('../mail-contract.js').Message>()
       c.upsertMessages = async (ms) => { for (const m of ms) store.set(m.id, m) }
       c.getMessage = async (id) => store.get(id)
     }))

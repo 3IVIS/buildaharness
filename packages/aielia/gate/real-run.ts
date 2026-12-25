@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import type { ChatMessage, ChatOptions, ILLMClient, TokenUsage, ToolDefinition } from '@buildaharness/runtime'
 import { ClaudeCliLLMClient } from '../src/claude-cli-llm-client.js'
 import { parseModelJson } from '@buildaharness/runtime'
-import { createNodeFsBackend } from '../src/node-fs-backend.js'
+import { nodeFsBackend as createNodeFsBackend } from '@buildaharness/app-node'
 import { loadScenarios, runScenario, type Scenario, type ScenarioOutcome } from './run-scenario.js'
 
 const { values } = parseArgs({

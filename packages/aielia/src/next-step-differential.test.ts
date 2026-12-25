@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { ChatMessage, ILLMClient } from '@buildaharness/runtime'
 import { proposeNextSteps, proposeTurnNextSteps, classifySuggestionPromotion, suggestionLanguage } from './next-step-proposer.js'
 import { summarizeConversation, summarizeGoalGraph, summarizeSteps, buildNextStepContext } from './next-step-context.js'
-import { classifyScopeUrgency, FAIL_SAFE_CLASSIFICATION } from './scope-urgency-classifier.js'
+import { classifyScopeUrgency, FAIL_SAFE_CLASSIFICATION } from '@buildaharness/runtime'
 import type { GoalThread, GoalGraphRecord } from './goal-graph-store.js'
 import type { AssistantSource } from './assistant-source.js'
 

@@ -30,6 +30,7 @@ import { SettingsSheet } from './SettingsSheet'
 import { forgetKept, privacyChanged, useKept } from './kept'
 import { MailIcon } from './mail-ui'
 import '../write/write.css'
+import { forgetScreen } from '../shared-ui/forget-screen'
 
 /** What the local-mail route needs from the desktop app. A test passes its own; the app builds it from Tauri's `invoke` when the user opens the setup. */
 export interface LocalMailKit {
@@ -359,6 +360,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
 
   const deleteAll = async (): Promise<void> => {
     await run('deleteAll')
+    forgetScreen('email')
     forgetOnScreen()
     forgetKept()
     permissionsRef.current = DEFAULT_MAIL_PERMISSIONS

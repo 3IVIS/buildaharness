@@ -33,6 +33,14 @@ describe('the chat column', () => {
     expect((await services.store.get('sample-price-watch') as { value: { steps: unknown[] } }).value.steps).toHaveLength(4)
   })
 
+  it('offers the way to the key box where the screen has one', async () => {
+    render(<RoutinesApp services={await createSampleRoutinesServices()} connection={{ value: { provider: 'openrouter', apiKey: '' }, onSave: () => undefined }} />)
+    await screen.findByRole('heading', { name: /Price watch/ })
+    say('add a step')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add key' }))
+    await waitFor(() => expect(document.activeElement?.getAttribute('type')).toBe('password'))
+  })
+
   it('keeps what was said across a reload', async () => {
     const services = await createSampleRoutinesServices()
     await show(services)

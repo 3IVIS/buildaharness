@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { assessMail, structuralMailFlags, findLinkMismatches, MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
-import { buildHostileSet, hostileMessages } from './hostile-set.js'
-import { buildMailModelInput } from './model-input.js'
+import { assessMail, structuralMailFlags, findLinkMismatches, MAIL_UNTRUSTED_PROMPT } from '../mail-contract.js'
+import { buildHostileSet, hostileMessages } from '../mail-testkit-contract.js'
+import { buildMailModelInput } from '../mail-contract.js'
 import { evaluateToolPolicy, mailToolClass, MAIL_TOOL_CLASSES, type ToolPolicyInput, type ToolPolicyResult } from '../tool-policy.js'
-import type { Account } from './model.js'
+import type { Account } from '../mail-contract.js'
 
 const ACCOUNT: Account = { id: 'acct-hostile', provider: 'fake', address: 'me@example.org', displayName: 'Me', aieliaMayRead: true, excludedFolders: [], excludedSenders: [] }
 

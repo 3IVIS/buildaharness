@@ -1,33 +1,5 @@
 import { useRef, useState } from 'react'
-import { currentTodo, settleSheet, swipeOutcome, SWIPE_THRESHOLD, type SheetState, type SwipeAction, type TodoFlow, type TodoFlowStep } from './phone-gestures'
-
-/** The chat as a draggable sheet over a message. Drag the handle; it settles closed, half or full. */
-export function PhoneSheet({ state, onState, children }: { state: SheetState; onState: (s: SheetState) => void; children: React.ReactNode }): React.JSX.Element {
-  const start = useRef<{ y: number; t: number; from: number } | null>(null)
-  const heightOf = (s: SheetState): number => (s === 'closed' ? 0 : s === 'half' ? 0.5 : 1)
-  return (
-    <section className={`phone-sheet phone-sheet--${state}`} aria-label="Aielia chat" data-state={state} hidden={state === 'closed'}>
-      <div
-        className="phone-sheet__handle" role="separator" aria-label="Drag to resize the chat"
-        onPointerDown={(e) => { start.current = { y: e.clientY, t: e.timeStamp, from: heightOf(state) } }}
-        onPointerUp={(e) => {
-          const s = start.current; start.current = null
-          if (!s) return
-          const dy = s.y - e.clientY // up is positive
-          const screen = typeof window === 'undefined' ? 800 : window.innerHeight || 800
-          onState(settleSheet(Math.max(0, Math.min(1, s.from + dy / screen)), dy / Math.max(1, e.timeStamp - s.t)))
-        }}
-      />
-      {children}
-    </section>
-  )
-}
-
-/** The floating Aielia button that opens the sheet. */
-export function FloatingAielia({ onOpen, hidden }: { onOpen: () => void; hidden?: boolean }): React.JSX.Element | null {
-  if (hidden) return null
-  return <button type="button" className="phone-fab" aria-label="Ask Aielia" onClick={onOpen}>Aielia</button>
-}
+import { currentTodo, swipeOutcome, SWIPE_THRESHOLD, type SwipeAction, type TodoFlow, type TodoFlowStep } from '@buildaharness/runtime'
 
 /** A row that can be swiped: right archives, left sets aside for later. Buttons give the same two actions without a gesture. */
 export function SwipeRow({ onAction, children, labels = { archive: 'Archive', later: 'Later' }, style }: {

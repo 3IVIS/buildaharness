@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { applyWorkplanOperations, MOVE_TO_TODAY_LABEL, workplanView, type PlanProposal, type PlanRecordList, type PlanRecordOp, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
-import { localDay, shortDay, STATUS_WORDS } from './Outline'
+import { localDay } from '../shared-ui/dates'
+import { shortDay, STATUS_WORDS } from './Outline'
 import { keepFocus } from './keep-focus'
 
 const FIELD_WORDS: Record<string, string> = { title: 'title', notes: 'notes', doneWhen: 'done when', status: 'status', blockedReason: 'blocked because', duration: 'working days', notBefore: 'not before', due: 'due', actualStart: 'started', actualFinish: 'finished', owner: 'owner' }

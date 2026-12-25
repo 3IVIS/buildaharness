@@ -1,7 +1,7 @@
 import type { AssistantConfig } from './config.js'
 import { CONFIG_KEYS } from './config.js'
 import { SettingError } from '@buildaharness/runtime'
-import { redactUrlCredentials } from './redact-url.js'
+import { redactUrlCredentials } from '@buildaharness/runtime'
 import { SETTINGS, envOverridesFrom, envVarFor } from './config-keys.js'
 
 /**

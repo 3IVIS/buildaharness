@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolDefinition } from '@buildaharness/runtime'
-import { classifyScopeUrgency, FAIL_SAFE_CLASSIFICATION } from './scope-urgency-classifier.js'
+import { classifyScopeUrgency, FAIL_SAFE_CLASSIFICATION } from '@buildaharness/runtime'
 
 class StructuredOnlyLLMClient implements ILLMClient {
   calls = 0

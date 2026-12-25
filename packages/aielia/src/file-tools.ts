@@ -27,7 +27,7 @@ import {
 } from '@buildaharness/runtime'
 import { sharedApprovalFormatEnabled } from './approvals-shared-format-flag.js'
 import type { SendEmail, SendEmailResult } from './email.js'
-import { checkOutgoingText } from './outgoing-text-check.js'
+import { checkOutgoingText } from './mail-contract.js'
 import { undoLog } from './action-snapshot.js'
 
 export { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, workspaceRelative, readCurrentFileContent, ToolNotFoundError, PENDING_ACTION_MAX_AGE_MS, requireStringArg }

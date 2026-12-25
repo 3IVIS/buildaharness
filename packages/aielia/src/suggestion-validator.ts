@@ -3,7 +3,7 @@
  * `proposal_lifecycle` part (`validateSuggestionWith`); this file is the typed adapter that answers its ports from the registry and the
  * layer settings, and keeps `validateSuggestion` and its context.
  */
-import type { HarnessSuggestion } from './harness-suggestion.js'
+import type { HarnessSuggestion } from '@buildaharness/runtime'
 import { validateSuggestionWith, DEFAULT_EDIT_SIZE_CAP, type RejectionReason, type ValidationResult, type ValidatorContext } from '@buildaharness/runtime'
 import { findSurface, isKernelPath, protectedLayers, SURFACE_REGISTRY, type SurfaceSpec } from './harness-surfaces.js'
 import { findLayer, effectiveState, unmetRequirements, LAYER_SETTINGS, type LayerChoices } from './layer-settings.js'

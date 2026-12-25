@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { SsoInteractionRequired, GRAPH_MAIL_SCOPES, ssoTokenSource, tauriSsoBroker, type SsoBroker } from './sso-token-source.js'
-import { SignInNeededError } from './token-source.js'
+import { SsoInteractionRequired, GRAPH_MAIL_SCOPES, ssoTokenSource, tauriSsoBroker, type SsoBroker } from '../mail-contract.js'
+import { SignInNeededError } from '../mail-contract.js'
 
 const broker = (over: Partial<SsoBroker> = {}): SsoBroker & { calls: number } => {
   const b: SsoBroker & { calls: number } = {

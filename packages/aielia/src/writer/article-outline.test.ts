@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expandOutlineSelection, outlineOf, renameHeadingInText, outlineToText, applyOutlineText } from './article-outline.js'
+import { expandOutlineSelection, outlineOf, renameHeadingInText, outlineToText, applyOutlineText } from '@buildaharness/runtime'
 
 const TEXT = '# Title\n\nIntro.\n\n## One\n\nText.\n\n### One A\n\nMore.\n\n### One B\n\n## Two\n\nEnd.\n'
 
