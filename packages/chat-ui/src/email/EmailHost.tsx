@@ -430,7 +430,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     try { meter.current?.assertWithinCap(permissionsRef.current.spendCapUsd) } catch (e) { return e instanceof Error ? e.message : String(e) }
     return undefined
   }
-  // The host's controls live in the page's header, after the search: no strip of their own.
+  // The host's controls live in the page's header, after the search. What it is doing has a line of its own: beside them it squeezed the search.
   const headerControls = (
     <>
       {chosen && chosen.ids.length > 1 && (
@@ -438,14 +438,14 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
           {chosen.ids.map((id) => <option key={id} value={id}>{chosen.labels[id] ?? id.slice(0, 8)}</option>)}
         </select>
       )}
-      {chosen && chosen.ids.length > 1 && busy && <span role="status" className="write-host__working">Reading this account…</span>}
-      {working && <span role="status" className="write-host__working">{working}</span>}
       <button type="button" className="email__iconbtn" aria-label="Email settings" title="Email settings" aria-expanded={showSettings} onClick={toggleSettings}><MailIcon name="settings" /></button>
     </>
   )
   return (
     <div className="write-host">
       {notice && <div role="status" className="write-host__notice"><span>{notice}</span><button type="button" className="email__iconbtn" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(undefined)}>×</button></div>}
+      {chosen && chosen.ids.length > 1 && busy && <p role="status" className="write-host__working">Reading this account…</p>}
+      {working && <p role="status" className="write-host__working">{working}</p>}
       {showSettings && (
         <SettingsSheet onClose={toggleSettings}>
           <MailSettings

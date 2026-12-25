@@ -37,6 +37,36 @@ interface ComposerProps {
   /** Where the draft is kept, so a send or save in progress, and why it failed, are still known when this composer is drawn again. */
   keptAt?: { scope: string; key: string }
 }
+/**
+ * A press on a blank part, a disabled button or a button that then goes leaves the keyboard on the page, where a letter would be a mail shortcut.
+ * So while the composer (with what stands under it, `.composing`) is what was pressed or focused last, a key from anywhere else on the page does
+ * nothing but Escape's own step out. A claimed key (`preventDefault`) is what the screen's shortcuts and panels pass over.
+ */
+function useLastPressedKeys(section: React.RefObject<HTMLElement>, stepOut: () => void): void {
+  const escape = useRef(stepOut)
+  escape.current = stepOut
+  useEffect(() => {
+    const area = (): Element | null => section.current?.closest('.composing') ?? section.current
+    let mine = !!area()?.contains(document.activeElement)
+    const at = (e: Event): void => { mine = !!area()?.contains(e.target as Node) }
+    const key = (e: KeyboardEvent): void => {
+      // Keys typed inside the composer itself are answered there.
+      if (!mine || section.current?.contains(e.target as Node) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+      if (e.key === 'Escape') { e.preventDefault(); escape.current(); return }
+      const field = e.target instanceof HTMLElement && e.target.matches('input, textarea, select')
+      if (!field && e.key.length === 1 && e.key !== ' ') e.preventDefault()
+    }
+    document.addEventListener('pointerdown', at, true)
+    document.addEventListener('focusin', at, true)
+    window.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('pointerdown', at, true)
+      document.removeEventListener('focusin', at, true)
+      window.removeEventListener('keydown', key, true)
+    }
+  }, [section])
+}
+
 /** The send confirmation: every recipient, the subject and the text, plus an extra warning per recipient who is not on the thread. Send is the only way out that sends. */
 export function SendApproval({ staged, note, sending, onApprove, onCancel }: { staged: StagedSend; note?: string; sending?: boolean; onApprove: () => void; onCancel: () => void }): React.JSX.Element {
   const m = staged.message
@@ -126,20 +156,23 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
   useEffect(() => { if (!staged && returning.current) { returning.current = false; reviewButton.current?.focus() } }, [staged])
   // What is typed or pressed in the composer is the composer's: no key of it reaches the mail shortcuts. Escape steps out one level: from the
   // approval to the text, then from the composer (what was written is kept).
+  const stepOut = (): void => { if (staged) { if (!busy) unstage() } else onClose?.() }
   const keys = (e: React.KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return
     e.stopPropagation()
     if (e.key !== 'Escape') return
     e.preventDefault()
-    if (staged) { if (!busy) unstage() } else onClose?.()
+    stepOut()
   }
+  const section = useRef<HTMLElement>(null)
+  useLastPressedKeys(section, stepOut)
   const toFirst = fresh && draft.to.length === 0
 
   const field = (label: string, key: 'toText' | 'cc' | 'bcc'): React.JSX.Element => (
     <label className="reply__field"><span>{label}</span> <input value={draft[key] ?? ''} readOnly={busy} {...(key === 'toText' && toFirst ? { 'data-autofocus': true } : {})} onChange={(e) => change({ ...draft, [key]: e.target.value })} /></label>
   )
   return (
-    <section aria-label={draft.forwarding ? 'Forward' : fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`} onKeyDown={keys}>
+    <section ref={section} tabIndex={-1} aria-label={draft.forwarding ? 'Forward' : fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`} onKeyDown={keys}>
       <header className="reply__head"><strong>{draft.forwarding ? 'Forward' : fresh ? 'New message' : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? 'Close message' : 'Close reply'} title="Close" onClick={onClose}>×</button>}</header>
       {fresh ? field('To', 'toText') : <p className="reply__to"><span>To</span> {draft.to.map((a) => a.address).join(', ')}</p>}
       <div className="reply__copies">{field('Cc', 'cc')}{field('Bcc', 'bcc')}</div>

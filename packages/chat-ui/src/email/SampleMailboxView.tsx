@@ -515,7 +515,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (kind === 'catchup') task('catch-up', `What needs a response? (last ${daysPhrase(days)})`, async () => { const v = await run('catchUp', { window: days }); say(v.note ?? v.summary.join(' '), (on) => <CatchUpResult view={v} onOpen={on.open} />); await refreshTodo() })
     else if (kind === 'senders') task('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await run('senders', { days }); await readJudged(); say(v.note ?? `${v.total} ${v.total === 1 ? 'sender' : 'senders'} sorted.`, () => <SendersResult view={v} />) })
     else if (kind === 'filing') task('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await run('filing', { days }); say(v.note ?? (v.informative === 0 ? 'No informative mail to file in this period.' : `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`), (on) => <FilingReview view={v} onOpen={on.open} {...(on.mover ? { mover: on.mover } : {})} />) })
-    else if (kind === 'spam') task('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await run('spam', { days }); setLiveSpam(v); await readJudged(); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, () => <SpamResult view={v} />); await refreshTodo() })
+    else if (kind === 'spam') task('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await run('spam', { days }); setLiveSpam(v); await readJudged(); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} ${v.threads === 1 ? 'thread' : 'threads'}.`, () => <SpamResult view={v} />); await refreshTodo() })
     else if (kind === 'rules') task('rule proposals', 'Propose rules from how my mail is filed', async () => { const v = await run('rules'); say(`${v.proposals.length} rule proposals, none applied.`, () => <RulesResult view={v} />); await refreshTodo() })
     else if (kind === 'todo') task('to do', `Update my To do list (last ${daysPhrase(days)})`, async () => {
       // The list is built from reviewed mail, so what was not reviewed yet is reviewed first (what was is not read again).
@@ -533,6 +533,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
         const key = `reply:${target.id}`
         if (kept.get(key)?.body.trim()) { say('Your reply already has text, so it was left as it is. The draft is above.'); return }
         kept.delete(key)
+        // The keyboard is left where the person has it; only from nowhere does the draft take it.
+        if (document.activeElement === document.body) { focusReply.current = true; setAsked((n) => n + 1) }
         setComposing((c) => ({ key, accountId: target.accountId, messageId: target.id, folderId: target.folderIds[0], draft: r.draft, rev: (c?.rev ?? 0) + 1 }))
       })
     }
@@ -593,8 +595,10 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     { id: 'search', label: 'Search mail', key: '/', run: () => searchBox.current?.focus() },
     ...folders.map((f) => ({ id: `folder-${f.id}`, label: `Go to ${f.name}`, run: () => { setOpenId(undefined); goFolder(f.id) } })),
   ]
-  // Beside the mail, a change the chat applied has its Undo there; the list's bar would offer the same thing twice.
-  const listUndo = layout === 'desktop' && !decided && mail.undo && Object.values(proposals).some((s) => s.status === 'done' && s.actionId === mail.undo!.action.id) ? undefined : undoBar
+  // A change the chat applied has its Undo there, so the list's bar would offer the same thing twice: beside the mail (tablet, desktop) it is
+  // left out, and on a phone it goes while the chat is over the mail (`mail-done__twin`).
+  const inChat = !decided && !!mail.undo && Object.values(proposals).some((s) => s.status === 'done' && s.actionId === mail.undo!.action.id)
+  const listUndo = inChat && !phone ? undefined : undoBar
   // What is going out, or did not, is said under the header wherever the person is, unless its own composer is on the screen saying it.
   const outgoing = useOutgoing()
   const shownKey = writing ? (composing && composing.messageId === open?.id ? composing.key : open ? resumable.get(open.id)?.key : undefined) : undefined
@@ -602,6 +606,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const at = begun.get(key)
     if (!at) return
     setQuery('')
+    // "Open message" asks to go on writing: the composer takes the keyboard.
+    focusReply.current = true
+    setAsked((n) => n + 1)
     if (at.folderId) setFolderId(at.folderId)
     setOpenId(at.messageId)
     if (at.messageId) resumable.set(at.messageId, at)
@@ -718,7 +725,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
             </div>
             {(listUndo || mail.problem || (sent && !open)) && (
               <div className="mail-done">
-                {listUndo && <ConfirmBar text={listUndo.text} onUndo={pressUndo} />}
+                {listUndo && <div className={inChat ? 'mail-done__twin' : undefined}><ConfirmBar text={listUndo.text} onUndo={pressUndo} /></div>}
                 {mail.problem && (
                   <div role="alert" className="mail-done__problem mail-done__dismissable">
                     <span>{mail.problem}</span>
@@ -758,13 +765,15 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                   </div>
                 ) : undefined}
               />
-              <div ref={writingAt}>{writing}</div>
-              {writing && (
-                <details className="voice-fold">
-                  <summary>Your writing style</summary>
-                  <VoiceSettings accountId={sample.provider.account.id} {...(canRun ? { onLearn: (profile) => run('learnVoice', { profile }) } : {})} />
-                </details>
-              )}
+              <div className="composing">
+                <div ref={writingAt}>{writing}</div>
+                {writing && (
+                  <details className="voice-fold">
+                    <summary>Your writing style</summary>
+                    <VoiceSettings accountId={sample.provider.account.id} {...(canRun ? { onLearn: (profile) => run('learnVoice', { profile }) } : {})} />
+                  </details>
+                )}
+              </div>
               {sent && <p role="status" className="mail-done__sent">{sent}</p>}
             </>
           ) : writing ? <div ref={writingAt}>{writing}</div> : <ReaderEmpty unread={unread} />
