@@ -308,13 +308,14 @@ describe('import work', () => {
   }
   const f = (name: string, body: string) => ({ name, text: async () => body })
   it('opens an exported article as it was and a text file as a prepared copy', async () => {
-    const a = mk(); await importArticleWork(a.p, f('x.JSON', '{"a":"1"}'), () => undefined)
-    expect(a.log).toEqual(['article a', 'list', 'select j'])
+    const a = mk(); await importArticleWork(a.p, f('x.JSON', '{"a":"1","article.md":"x"}'), () => undefined)
+    expect(a.log).toEqual(['article a,article.md', 'list', 'select j'])
     const b = mk(); await importArticleWork(b.p, f('x.md', '# hi'), () => undefined)
     expect(b.log).toEqual(['list', 'select t', 'notice This is a copy of the file. Editing it does not change the original. prepared t 2'])
   })
   it('refuses a file that is not an exported article and a page that cannot be read', async () => {
     await expect(importArticleWork(mk().p, f('x.json', 'not json'), () => undefined)).rejects.toThrow('That file is not an exported article.')
+    await expect(importArticleWork(mk().p, f('x.json', '{"a":"1"}'), () => undefined)).rejects.toThrow('That file is not an exported article.')
     await expect(openPageWork(mk().p, 'http://x', () => undefined)).rejects.toThrow('blocked')
   })
 })

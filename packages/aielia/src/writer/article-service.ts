@@ -33,7 +33,7 @@ import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '@buildaharness/runtime/web'
 import { nextSectionId, titleFromSections, renameSectionHeading, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, followQuotedRecords, wrapUntrusted, fetchSourceText, receiveSourceText, updateById, runVerification, verifyClaimOnWeb, createRepoSessions, repoSearchPorts, repoRecordPorts, webVerifyPorts, createRecordOps, saves, gives, resolveCategoryFlow, type IssueRules, type RecordOps } from '@buildaharness/runtime'
-import { acceptNewPassage, applyRecheck, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
+import { acceptNewPassage, applyRecheck, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, documentFormatForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
 import { createWriteExtraFeatures, loadPermissions } from './write-permissions.js'
@@ -365,13 +365,13 @@ export class ArticleService {
   /** A text, markdown, MDX or HTML file the writer opens to edit becomes a new article (HTML is turned into markdown). */
   async importTextFile(name: string, text: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
     return importFileAsText(name, text, {
-      supported: (n) => !!sourceKindForFile({ name: n }),
+      supported: (n) => !!sourceKindForFile({ name: n }) && documentFormatForFile({ name: n }) !== 'pdf',
       toArticle: pageToArticle,
       maxHtmlChars: MAX_PAGE_HTML_CHARS,
       maxTextChars: MAX_SOURCE_CHARS * 4,
       maxTitleChars: 120,
       create: (title, markdown) => this.create(title, markdown),
-      words: { unsupported: 'Only text, markdown, MDX, HTML and code files can be opened to edit.', noText: 'The file had no text.' },
+      words: { unsupported: 'Only text, markdown, MDX, HTML, Word and code files can be opened to edit. Add a PDF as a source instead.', noText: 'The file had no text.' },
     })
   }
 
@@ -778,7 +778,8 @@ export class ArticleService {
     const loaded = loadArticleFolder(folder)
     if (!loaded.ok) return loaded
     const id = loaded.bundle.meta.id
-    if (await this.store.load(id)) return { ok: false, reason: `An article with id ${id} already exists here.` }
+    const here = await this.store.load(id)
+    if (here) return { ok: false, reason: `“${here.meta.name ?? here.meta.title}” is already here, so nothing was imported.` }
     await this.store.save(id, loaded.bundle)
     return { ok: true, id }
   }
