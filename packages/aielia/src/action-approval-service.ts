@@ -122,7 +122,7 @@ export class ActionApprovalService {
   private resolutionPorts(resume: ResumeOptions, transcriptKey: string): PendingResolutionPorts<{ backend: FsBackend; root: string }, NonNullable<Awaited<ReturnType<typeof loadPendingAction>>>, Awaited<ReturnType<typeof applyPendingAction>>, ToolLoopPendingState, BatchPendingState, AssistantTurnResult> {
     type Applied = Awaited<ReturnType<typeof applyPendingAction>>
     // An outside tool's answer of this resolution: a resumed loop's reply is led by it, so the person sees what the server said.
-    let external: { reply: string; marked: string } | undefined
+    let external: { reply: string; plain: string; marked: string } | undefined
     return {
       batchState: async (id) => (await this.memory.get(`batch-pending:${id}`)) as BatchPendingState | undefined,
       resolveBatch: (id, approved, state) => this.resolvePendingBatchConfirmation(transcriptKey, id, approved, state),

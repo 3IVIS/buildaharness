@@ -6,7 +6,7 @@ import { externalApprovalReason, shownExternal, memoryFsBackend, type ExternalSe
 
 const ADD = { id: 'c1', name: 'ext_0_0_add_note', input: { text: 'buy milk' } }
 
-function build(tool: { auto?: boolean }, options: { dangerouslySkipPermissions?: boolean } = {}, responses?: Parameters<typeof createScriptedLLMClient>[0]['responses']) {
+function build(tool: { auto?: boolean }, options: { dangerouslySkipPermissions?: boolean } = {}, responses?: NonNullable<Parameters<typeof createScriptedLLMClient>[0]>['responses']) {
   const called: unknown[] = []
   const server: ExternalServer = { id: 's', name: 'Notes', url: 'https://notes.example/mcp', token: 'secret', tools: [{ name: 'add_note', description: 'Adds a note', inputSchema: { type: 'object' }, ...tool }] }
   const fetchImpl = (async (_url: string, init: RequestInit) => {
