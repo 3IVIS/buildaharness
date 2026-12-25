@@ -51,13 +51,14 @@ describe('App — stopping a running turn', () => {
     return { fake, user, input }
   }
 
-  it('shows a Stop button while busy, shows elapsed time, and Stop ends the turn with a "Stopped" line', async () => {
+  it('shows a Stop button while busy, shows elapsed time, and Stop ends the turn with a "Stopped" line', { timeout: 20_000 }, async () => {
     const { fake, user, input } = await setup()
     await user.type(input, 'do something slow')
     await user.click(screen.getByRole('button', { name: 'Send' }))
 
     const stop = await screen.findByRole('button', { name: 'Stop' })
-    expect(screen.getByText(/0:0\d$/)).toBeInTheDocument()
+    // The shared working block shows the time once the turn has run a few seconds.
+    expect(await screen.findByTitle('How long this has been running', {}, { timeout: 8000 })).toHaveTextContent(/^\d+s$/)
 
     await user.click(stop)
     expect(await screen.findByRole('status')).toHaveTextContent('Stopped')
