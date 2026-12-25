@@ -213,10 +213,24 @@ describe('SettingsScreen', () => {
     expect(onSave).toHaveBeenCalledWith({ sessionCostLimitUsd: 2.5, sessionCallLimit: 10, ambiguityGuardMode: 'enabled' })
   })
 
+  it('Limits: an amount under a dollar is saved as typed, and what is not a number cannot be saved', async () => {
+    const user = userEvent.setup()
+    const { onSave } = renderSettings()
+    const cost = screen.getByLabelText('Session cost limit (USD)')
+    await user.type(cost, '0.05')
+    expect(cost).toHaveValue('0.05')
+    await user.type(screen.getByLabelText('Session call limit'), '1.5')
+    expect(screen.getByLabelText('Session call limit')).toHaveValue('1.5')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.clear(screen.getByLabelText('Session call limit'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ sessionCostLimitUsd: 0.05 })
+  })
+
   it('Limits: shows the saved limits, and the spend-cap status line when there is one', () => {
     renderSettings({ config: { ...DEFAULT_CONFIG, sessionCostLimitUsd: 3, sessionCallLimit: 7 }, spendCapLine: '$0.50 / $3.00 · 2 / 7 turns' })
-    expect(screen.getByLabelText('Session cost limit (USD)')).toHaveValue(3)
-    expect(screen.getByLabelText('Session call limit')).toHaveValue(7)
+    expect(screen.getByLabelText('Session cost limit (USD)')).toHaveValue('3')
+    expect(screen.getByLabelText('Session call limit')).toHaveValue('7')
     expect(screen.getByText(/Spend cap: \$0.50/)).toBeInTheDocument()
   })
 
@@ -312,7 +326,7 @@ describe('SettingsScreen', () => {
     const { onSave } = renderSettings({ config: { ...DEFAULT_CONFIG, enableWeb: false } })
     await user.click(screen.getByLabelText(/Enable web search/i))
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(screen.getByRole('alert')).toHaveTextContent(/requires braveApiKey/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/Web search needs a Brave API key/)
     expect(onSave).not.toHaveBeenCalled()
   })
 

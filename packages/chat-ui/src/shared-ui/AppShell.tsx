@@ -5,6 +5,7 @@ import { APP_LABEL, availableApps, type AppId } from '../app-switch'
 import { ChatPane, type ChatPaneProps } from './ChatPane'
 import { DialogProvider } from './dialogs'
 import { RailNav, type RailTab } from './RailNav'
+import { applyStoredTheme } from './theme'
 import { Splitter } from './Splitter'
 import { currentLayout, useLayout } from './useLayout'
 import '../write/write.css'
@@ -70,6 +71,8 @@ function readSize(store: KeyValuePort | undefined, key: string): number | undefi
  * classes, so the narrow layouts are those of write.css: on a phone the rail is a bottom bar, one pane shows at a time and the chat is a sheet.
  */
 export function AppShell(p: AppShellProps): React.JSX.Element {
+  // A screen opened on its own has no Settings of Chat's to read the theme from.
+  useEffect(() => { if (!document.documentElement.dataset.theme) applyStoredTheme() }, [])
   const [tab, setTab] = useState('main')
   const [panelOpen, setPanelOpen] = useState(false)
   const main = useRef<HTMLElement>(null)

@@ -6,6 +6,7 @@ import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
 import { SiteNav } from './components/SiteNav'
 import { AppShell } from './shared-ui/AppShell'
+import { applyStoredTheme, applyTheme } from './shared-ui/theme'
 import { SpendBadge } from './shared-ui/SpendBadge'
 import { ModelPicker } from './shared-ui/ModelPicker'
 import { EditableText } from './shared-ui/EditableText'
@@ -444,6 +445,9 @@ function keepChatMode(mode: 'auto' | 'answer'): void {
 
 const COMPOSER_KEY = 'composer:chat'
 
+/** The words of the fact a memory list's number stands for, to name it in a question. */
+const factText = (facts: readonly { text: string }[] | undefined, selector: string): string => facts?.[Number(selector) - 1]?.text ?? 'this fact'
+
 export function App(): React.JSX.Element {
   // The in-page questions (the desktop webview's window.confirm cannot be relied on), styled as on the other screens.
   return <DialogProvider><ChatApp /></DialogProvider>
@@ -528,6 +532,12 @@ function ChatApp(): React.JSX.Element {
   // comment). Default OFF: the composer/Send button stay disabled while busy, byte-identical to
   // today (INV-43).
   const goalGraphModeEnabled = isGoalGraphEnabled(config.goalGraphMode)
+  // Read from the page's store until the settings are loaded, so the default does not wipe the saved theme for a moment.
+  const themeKnown = useRef(false)
+  useEffect(() => {
+    if (config.theme === undefined && !themeKnown.current) applyStoredTheme()
+    else { themeKnown.current = true; applyTheme(config.theme) }
+  }, [config.theme])
   // Hosted /chat only (VITE_ASSISTANT_REQUIRE_KEY): until the visitor adds their own key, steer them to add it
   // instead of letting a message go to a model that can't answer. False on every other build.
   const keyMissing = isKeyMissing(requiresOwnKey(import.meta.env), isTauri(), config)
@@ -658,16 +668,25 @@ function ChatApp(): React.JSX.Element {
   }
   const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
 
+  /** A removal is asked about first: one press must not take away what Aielia knows. */
+  async function askThen(question: string, yes: string, danger: boolean, action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> {
+    if (await dialogs.confirm(question, { yes, danger, ...(danger ? { title: `${yes}?` } : {}) })) await runMemoryAction(action)
+  }
+
   const memoryPanelHandlers = {
     onConfirm: (selector: string) => void runMemoryAction((a) => memoryActions(a).confirm(selector)),
     onReject: (selector: string) => void runMemoryAction((a) => memoryActions(a).reject(selector)),
-    onForget: (selector: string, erase?: boolean) => void runMemoryAction((a) => memoryActions(a).forget(selector, erase)),
+    onForget: (selector: string, erase?: boolean) => void askThen(
+      erase
+        ? `Erase “${factText(memoryPanelData?.summary.facts, selector)}” for good? It is also removed from the history, so it cannot be undone.`
+        : `Forget “${factText(memoryPanelData?.summary.facts, selector)}”? Aielia stops using it.`,
+      erase ? 'Erase' : 'Forget', Boolean(erase), (a) => memoryActions(a).forget(selector, erase)),
     onUndo: (seq: number) => void runMemoryAction((a) => memoryActions(a).undo(seq)),
-    onForgetArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).forgetArchived(selector)),
+    onForgetArchived: (selector: string) => void askThen(`Erase “${factText(memoryPanelData?.archive, selector)}” for good? This cannot be undone.`, 'Erase', true, (a) => memoryActions(a).forgetArchived(selector)),
     onAcceptProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).acceptProposal(selector)),
     onDismissProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).dismissProposal(selector)),
     onRestoreArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).restoreArchived(selector)),
-    onForgetDigests: (id?: string) => void runMemoryAction((a) => memoryActions(a).forgetDigests(id)),
+    onForgetDigests: (id?: string) => void askThen(id === undefined ? 'Forget all session summaries? This cannot be undone.' : 'Forget this session summary? This cannot be undone.', 'Forget', true, (a) => memoryActions(a).forgetDigests(id)),
     // The Memory panel's counterpart of /memory export: the same JSON, as a download (D4).
     onExport: () => void runMemoryAction((a) => memoryActions(a).exportMemory(saveMemoryExport)),
     onConsolidate: () => void runMemoryAction((a) => memoryActions(a).consolidate()),
@@ -988,7 +1007,9 @@ function ChatApp(): React.JSX.Element {
 
   useEffect(() => {
     // Not for an empty chat: on a phone it would scroll the first-visit example's caption out of view.
-    if (entries.length > 0) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    // The message list only: scrollIntoView would also move any frame around it that can be scrolled, and the header with it.
+    const list = bottomRef.current?.parentElement
+    if (entries.length > 0 && list) list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' })
   }, [entries])
 
   /** A line in the chat that says what is wrong and offers no Retry. */
@@ -1395,7 +1416,6 @@ function ChatApp(): React.JSX.Element {
     if (tab === 'goals') return <GoalsPanel state={goalGraphState} onCancel={showMain} />
     if (tab === 'settings') {
       return (
-        <>
         <SettingsScreen
           config={config}
           overriddenKeys={overriddenKeys}
@@ -1419,9 +1439,9 @@ function ChatApp(): React.JSX.Element {
           onOpenGoals={() => void handleOpenGoals()}
           onExport={() => void handleExportTranscript()}
           canExport={entries.length > 0}
-        />
-        <ToolServers servers={toolServers} available={config.llmBackend !== 'claude-cli'} busy={busy} fetchImpl={toolServerFetch} onChange={handleToolServers} />
-        </>
+        >
+          <ToolServers servers={toolServers} available={config.llmBackend !== 'claude-cli'} busy={busy} fetchImpl={toolServerFetch} onChange={handleToolServers} />
+        </SettingsScreen>
       )
     }
     if (searching) return <SearchPanel search={handleSearchTranscript} onCancel={() => setSearching(false)} onOpen={(id) => { setSearching(false); void handleOpenConversation(id) }} />
@@ -1649,7 +1669,7 @@ function ChatApp(): React.JSX.Element {
       </div>
       {/* Phase 3.2: persistent, visible only while a durable plan is actually active — chat-ui
           had zero plan awareness before this (closes a total gap, not an enhancement). */}
-      {activePlanStatus && (
+      {activePlanStatus && planState?.mode !== 'drafting' && planState?.mode !== 'awaiting_approval' && activePlanStatus.tasks.some((t) => t.status !== 'COMPLETE') && (
         <div className="app__plan-strip">
           Following plan: {activePlanStatus.templateName ?? 'custom plan'} — step{' '}
           {activePlanStatus.tasks.filter((t) => t.status === 'COMPLETE').length + 1} of {activePlanStatus.tasks.length}{' '}

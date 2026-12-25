@@ -41,6 +41,28 @@ describe('the reminder bar', () => {
   })
 })
 
+describe('a reminder that fell due after it was set on screen', () => {
+  it('does not come back as "Reminder set for …" once it is marked done', async () => {
+    const user = userEvent.setup()
+    const kept = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-done' }))
+    let again: () => Promise<void>
+    function Page(): React.JSX.Element {
+      const reminders = useReminders(() => kept)
+      again = reminders.refresh
+      return <>{reminders.bar}</>
+    }
+    render(<Page />)
+    await act(() => again())
+    await kept.create('feed the cat', new Date(Date.now() + 30).toISOString())
+    await act(() => again())
+    await screen.findByText(/Reminder set for .*feed the cat/)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    await act(() => again())
+    await user.click(await screen.findByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByText(/feed the cat/)).toBeNull())
+  })
+})
+
 describe('making a reminder into a routine', () => {
   it('offers the repeats on a dated reminder, says what happened, and takes the reminder away when the routine replaced it', async () => {
     const user = userEvent.setup()

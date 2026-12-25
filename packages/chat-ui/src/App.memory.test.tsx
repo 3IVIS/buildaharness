@@ -79,6 +79,8 @@ describe('App: Memory panel (M6)', () => {
 
     // Forget removes it again through the shared forgetFact.
     await user.click(within(facts).getByRole('button', { name: 'Forget fact 1' }))
+    // One press removes nothing: it is asked first.
+    await user.click(await screen.findByRole('button', { name: 'Forget' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Forget fact 1' })).toBeNull())
   })
 

@@ -161,6 +161,8 @@ body {
 .app__messages {
   flex: 1;
   overflow-y: auto;
+  /* Holds what is placed out of the flow inside a message (the words for screen readers), which would otherwise stretch the whole frame. */
+  position: relative;
   /* A readable column: long replies do not stretch across a wide window. */
   padding: var(--sp-5) max(20px, calc((100% - 760px) / 2));
   display: flex;
@@ -594,6 +596,7 @@ body {
 
 .plan-approval-card__task {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
   font-size: var(--fs-sm);
@@ -605,11 +608,16 @@ body {
 }
 
 .plan-approval-card__task-description {
-  flex: 1;
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
+.plan-approval-card__drop { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; }
+
 .plan-approval-card__task-edit {
-  flex: 1;
+  flex: 1 1 12rem;
+  min-width: 0;
   background: var(--bg);
   border: 1px solid var(--border-control);
   border-radius: var(--r-item);

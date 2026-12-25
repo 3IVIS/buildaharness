@@ -77,12 +77,10 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
         {planApproval.tasks.map((task) => (
           <li key={task.id} className={`plan-approval-card__task${cancelled.has(task.id) ? ' plan-approval-card__task--cancelled' : ''}`}>
             {editing && (
-              <input
-                type="checkbox"
-                checked={cancelled.has(task.id)}
-                onChange={() => toggleCancel(task.id)}
-                aria-label={`Drop task ${task.id}`}
-              />
+              <label className="plan-approval-card__drop">
+                <input type="checkbox" checked={cancelled.has(task.id)} onChange={() => toggleCancel(task.id)} aria-label={`Drop task ${task.id}`} />
+                Drop
+              </label>
             )}
             {editing && !cancelled.has(task.id) ? (
               <input

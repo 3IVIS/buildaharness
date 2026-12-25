@@ -24,7 +24,7 @@ import {
   type MemorySummary,
   type DoctorCheck,
 } from '@buildaharness/aielia'
-import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, positiveIntegerOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, LOCAL_SERVER_DEFAULT_URL, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
+import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, LOCAL_SERVER_DEFAULT_URL, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
 import { useServerModels } from '../server-models'
 
@@ -78,6 +78,8 @@ interface Props {
   /** Download this conversation as a Markdown file. */
   onExport?: () => void
   canExport?: boolean
+  /** Sections of the screen's owner that apply at once (the tool servers), drawn with the others, above Save and Cancel. */
+  children?: React.ReactNode
 }
 
 function isPinned(overriddenKeys: ReadonlySet<keyof AssistantConfig>, key: keyof AssistantConfig): boolean {
@@ -107,6 +109,62 @@ function FieldRow({ label, pinnedBy, hint, children }: { label: string; pinnedBy
   )
 }
 
+
+/**
+ * A number box that keeps what is typed as typed. A box rewritten from the parsed number on every key loses "0." on the way to "0.05" and
+ * saves 5 instead. `onValid` says whether the box holds something that can be saved: empty (none), or a number above zero.
+ */
+function NumberField({ label, value, integer, disabled, placeholder, onChange, onValid }: {
+  label: string; value: number | undefined; integer?: boolean; disabled: boolean; placeholder: string; onChange: (value: number | undefined) => void; onValid: (ok: boolean) => void
+}): React.JSX.Element {
+  const [text, setText] = useState(value === undefined ? '' : String(value))
+  const read = (typed: string): { ok: boolean; value: number | undefined } => {
+    if (typed.trim() === '') return { ok: true, value: undefined }
+    const n = Number(typed.trim())
+    return Number.isFinite(n) && n > 0 && (!integer || Number.isInteger(n)) ? { ok: true, value: n } : { ok: false, value: undefined }
+  }
+  const last = useRef(value)
+  // Changed from outside (a saved setting arriving): show that.
+  useEffect(() => {
+    if (value === last.current) return
+    last.current = value
+    setText(value === undefined ? '' : String(value))
+  }, [value])
+  const bad = !read(text).ok
+  useEffect(() => { onValid(!bad); return () => onValid(true) }, [bad]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <input
+        type="text"
+        inputMode={integer ? 'numeric' : 'decimal'}
+        aria-label={label}
+        aria-invalid={bad || undefined}
+        value={text}
+        disabled={disabled}
+        placeholder={placeholder}
+        onChange={(e) => {
+          setText(e.target.value)
+          const next = read(e.target.value)
+          if (!next.ok) return
+          last.current = next.value
+          onChange(next.value)
+        }}
+      />
+      {bad && <span className="settings__warning" role="alert">Enter {integer ? 'a whole number' : 'a number'} above 0 (with a point for decimals), or leave it empty for no limit.</span>}
+    </>
+  )
+}
+
+/** A refused save in words about the fields on this screen, not the names the settings are stored under. */
+function plainProblem(message: string): string {
+  const backend = /^llmBackend "([^"]+)" requires (apiKey|model)/.exec(message)
+  if (backend) {
+    const name = BACKEND_LABEL[backend[1] as AssistantConfig['llmBackend']] ?? backend[1]
+    return backend[2] === 'apiKey' ? `Enter an API key for ${name}, or choose another service under Provider.` : `Enter a model name for ${name}, under Provider.`
+  }
+  if (message.startsWith('enableWeb requires braveApiKey')) return 'Web search needs a Brave API key. Enter one under Web search, or switch web search off.'
+  return message
+}
 
 /** Usage as a small table (tokens + estimated cost per row); the model is the shared settings view's `usageTableView`. */
 function UsageTable({ lastTurn, session, backend }: { lastTurn?: TokenUsage; session: TokenUsage; backend: AssistantConfig['llmBackend'] }): React.JSX.Element {
@@ -169,6 +227,7 @@ export function SettingsScreen({
   onOpenGoals,
   onExport,
   canExport,
+  children,
 }: Props): React.JSX.Element {
   // Changes not saved yet survive the panel or screen being left. In memory only (some are keys). A setting changed elsewhere since wins.
   const unsaved = useDraft<Unsaved>('chat:settings', NONE_UNSAVED, { memoryOnly: true })
@@ -182,6 +241,7 @@ export function SettingsScreen({
   }, [form, config]) // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = (): void => { unsaved.clear(); onCancel() }
   const errorRef = useRef<HTMLDivElement>(null)
+  const [badNumbers, setBadNumbers] = useState<{ cost?: boolean; calls?: boolean }>({})
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const keyState = keyLock.state()
   const localModels = useServerModels(form.llmBackend === 'local' ? form.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
@@ -236,7 +296,7 @@ export function SettingsScreen({
           validateConfig(patch, touchesWeb ? config : { ...config, enableWeb: false })
           return null
         } catch (err) {
-          return err instanceof ConfigValidationError ? err.message : 'Invalid settings.'
+          return err instanceof ConfigValidationError ? plainProblem(err.message) : 'Invalid settings.'
         }
       },
       fallbackMessage: 'Invalid settings.',
@@ -487,27 +547,24 @@ export function SettingsScreen({
         <section className="settings__section">
           <h2>Limits</h2>
           <FieldRow hint="Stops taking new messages once this session's estimated cost reaches the limit." label="Session cost limit (USD)">
-            <input
-              type="number"
-              min={0}
-              step={0.5}
-              aria-label="Session cost limit (USD)"
-              value={form.sessionCostLimitUsd ?? ''}
+            <NumberField
+              label="Session cost limit (USD)"
+              value={form.sessionCostLimitUsd}
               disabled={disabled || pinned('sessionCostLimitUsd')}
               placeholder="no limit"
-              onChange={(e) => set('sessionCostLimitUsd', positiveNumberOrUndefined(e.target.value))}
+              onChange={(v) => set('sessionCostLimitUsd', v)}
+              onValid={(ok) => setBadNumbers((was) => ({ ...was, cost: !ok }))}
             />
           </FieldRow>
           <FieldRow hint="Stops taking new messages after this many model calls in one session." label="Session call limit">
-            <input
-              type="number"
-              min={1}
-              step={1}
-              aria-label="Session call limit"
-              value={form.sessionCallLimit ?? ''}
+            <NumberField
+              label="Session call limit"
+              integer
+              value={form.sessionCallLimit}
               disabled={disabled || pinned('sessionCallLimit')}
               placeholder="no limit"
-              onChange={(e) => set('sessionCallLimit', positiveIntegerOrUndefined(e.target.value))}
+              onChange={(v) => set('sessionCallLimit', v)}
+              onValid={(ok) => setBadNumbers((was) => ({ ...was, calls: !ok }))}
             />
           </FieldRow>
           <p className="settings__info">With a limit set, Aielia stops taking new messages once this session reaches it. Empty means no limit.</p>
@@ -647,12 +704,14 @@ export function SettingsScreen({
           </section>
         )}
 
+        {children}
+
         {error && <div className="settings__error" role="alert" ref={errorRef}>{error}</div>}
         {busy && <p className="settings__info">Aielia is still replying. Changes are saved as soon as the reply finishes.</p>}
       </div>
 
       <div className="settings__footer">
-        <button type="button" className="settings__save" onClick={() => void handleSave()} disabled={disabled}>
+        <button type="button" className="settings__save" onClick={() => void handleSave()} disabled={disabled || Boolean(badNumbers.cost || badNumbers.calls)}>
           {saveButtonLabel({ saving, busy })}
         </button>
         <button type="button" className="settings__cancel" onClick={cancel}>Cancel</button>
