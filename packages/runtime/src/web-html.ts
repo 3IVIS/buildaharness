@@ -109,8 +109,24 @@ function tagCount(html: string): number {
   return n
 }
 
-/** Text of a page without its markup, in one pass over the string: used for a page too dense in tags for the structured reader. */
-function plainText(html: string): string {
+/** Tags that sit inside a word or a line: nothing is put where they were. */
+const INLINE_TAGS = new Set(['a', 'abbr', 'b', 'em', 'font', 'i', 'mark', 'small', 'span', 'strong', 'sub', 'sup', 'u'])
+/** Tags whose end (or, for a line break, the tag itself) ends a line. */
+const LINE_TAGS = new Set(['div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'p', 'tr'])
+
+/** What stands in the text where a tag was (`tag` is what follows its `<`, up to the `>`). */
+function gapFor(tag: string): string {
+  const closing = tag.startsWith('/')
+  const name = (closing ? tag.slice(1) : tag).split(/[\s/]/, 1)[0]!.toLowerCase()
+  if (name === 'br' || (closing && LINE_TAGS.has(name))) return '\n'
+  return INLINE_TAGS.has(name) ? '' : ' '
+}
+
+/**
+ * Text of HTML without its markup, entity codes decoded, in one pass over the string: for HTML that is read rather than edited (a mail
+ * with no text part, a page too dense in tags for the structured reader). Nothing is left out but scripts, styles and comments.
+ */
+export function htmlToPlainText(html: string): string {
   const out: string[] = []
   const lowered = html.toLowerCase()
   let i = 0
@@ -126,11 +142,10 @@ function plainText(html: string): string {
       continue
     }
     const close = html.indexOf('>', open)
-    out.push(' ')
+    out.push(close === -1 ? ' ' : gapFor(html.slice(open + 1, close)))
     i = close === -1 ? open + 1 : close + 1
   }
-  const text = decode(out.join('')).replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
-  return text ? `${text}\n` : ''
+  return decode(out.join('')).replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim()
 }
 
 /**
@@ -166,7 +181,10 @@ function listItems(html: string): string {
 }
 
 export function htmlToMarkdown(html: string): string {
-  if (tagCount(html) > MAX_TAGS) return plainText(html)
+  if (tagCount(html) > MAX_TAGS) {
+    const flat = htmlToPlainText(html)
+    return flat ? `${flat}\n` : ''
+  }
   let h = quoteSafe(html.replace(/<!--[\s\S]*?-->/g, ''))
   h = dropElements(h, DROPPED)
   const main = inner(h, 'main') ?? inner(h, 'article')
