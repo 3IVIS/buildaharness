@@ -4,8 +4,8 @@ import { useDialogs } from '../shared-ui/dialogs'
 import { Icon, ICON_PATHS, IconButton } from '../shared-ui/icons'
 import { changeSentence } from './history-words'
 import type { PlanServices } from './plan-services'
+import { formatWhen } from '../shared-ui/dates'
 
-const when = (at: string): string => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 export const nameOfVersion = (s: WorkplanSnapshot): string => s.label ?? (s.kind === 'before_restore' ? 'Before a restore' : 'Saved version')
 
 interface Props {
@@ -50,7 +50,7 @@ export function HistoryPanel({ plan, plans, onPlan, run, comparing, onCompare }:
       <ul className="write__rows" aria-label="Versions">
         {versions.map((v, index) => (
           <li key={index} className="plan-row">
-            <span className="plan-row__name">{nameOfVersion(v)}<br /><span className="write__muted"><time dateTime={v.at}>{when(v.at)}</time> · {v.plan.tasks.length} tasks</span></span>
+            <span className="plan-row__name">{nameOfVersion(v)}<br /><span className="write__muted"><time dateTime={v.at}>{formatWhen(v.at)}</time> · {v.plan.tasks.length} tasks</span></span>
             <button type="button" className="write__iconbtn" aria-label={`Compare with ${nameOfVersion(v)}`} title={comparing === v.at ? 'Stop comparing' : 'Compare with the plan now'} aria-pressed={comparing === v.at} onClick={() => onCompare(comparing === v.at ? undefined : v)}><Icon d={ICON_PATHS.compare} /></button>
             <IconButton label={`Restore ${nameOfVersion(v)}`} icon="restore" onClick={() => restore(index)} />
           </li>
@@ -61,7 +61,7 @@ export function HistoryPanel({ plan, plans, onPlan, run, comparing, onCompare }:
       {changes.length === 0 ? <p className="write__muted">Nothing has changed yet.</p> : (
         <ol className="write__rows" aria-label="Changes">
           {changes.map((c, i) => (
-            <li key={i}><span>{changeSentence(c.label)} on <time dateTime={c.at}>{when(c.at)}</time>{c.undone && ', then undone'}.</span></li>
+            <li key={i}><span>{changeSentence(c.label)} on <time dateTime={c.at}>{formatWhen(c.at)}</time>{c.undone && ', then undone'}.</span></li>
           ))}
         </ol>
       )}

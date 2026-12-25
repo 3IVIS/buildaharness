@@ -35,4 +35,29 @@ describe('a named chat column', () => {
     expect(screen.getByText('done')).toBeTruthy()
     expect(kept.at(-1)).toEqual(['do it', 'done'])
   })
+
+  it('says Stop was heard until the job ends, also on a screen opened again', async () => {
+    let answer: (r: ChatReply) => void = () => undefined
+    function Stopping(): React.JSX.Element {
+      const chat = useChatColumn({ name: 'stopping', longNote: 'A long one.', send: (_m, turn) => { turn.progress('Working', { steps: [] }); return new Promise((r) => { answer = r }) }, model: '', suggestions: [], onModel: () => undefined })
+      return (
+        <>
+          <button type="button" onClick={() => chat.say('go')}>Say</button>
+          <button type="button" onClick={chat.onStop}>Stop</button>
+          <output>{chat.progress ? `${chat.progress.stopping ? 'stopping' : 'working'}. ${chat.progress.longNote}` : 'idle'}</output>
+        </>
+      )
+    }
+    const first = render(<Stopping />)
+    await act(async () => undefined)
+    fireEvent.click(screen.getByText('Say'))
+    expect(screen.getByText('working. A long one.')).toBeTruthy()
+    fireEvent.click(screen.getByText('Stop'))
+    expect(screen.getByText('stopping. A long one.')).toBeTruthy()
+    first.unmount()
+    render(<Stopping />)
+    expect(screen.getByText('stopping. A long one.')).toBeTruthy()
+    await act(async () => answer({ text: 'done' }))
+    expect(screen.getByText('idle')).toBeTruthy()
+  })
 })

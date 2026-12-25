@@ -3,7 +3,7 @@ import { exportWorkplanCsv, exportWorkplanJson, exportWorkplanMarkdown, planCale
 import { writeCalendar } from '@buildaharness/runtime'
 import { saveFile } from '../save-file'
 import { useDialogs } from '../shared-ui/dialogs'
-import { localDay } from './Outline'
+import { localDay } from '../shared-ui/dates'
 
 /** A plan file is text written by a person or a tool; anything this large is not one. */
 const MAX_IMPORT_BYTES = 2_000_000

@@ -1,5 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { classifyIntent, withCallType } from '@buildaharness/runtime'
+import { webAddresses } from '../web-addresses.js'
 
 /**
  * What a writer's chat message asks for, judged by a model (no word matching): change the text now, propose changes to review, or just
@@ -41,20 +42,6 @@ const SYSTEM_PROMPT =
 
 const MAX_REPLY_CHARS = 1500
 
-/** The model's addresses that really are web addresses (parsed, not pattern-matched), without repeats. */
-function webAddresses(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const out: string[] = []
-  for (const item of raw) {
-    if (typeof item !== 'string') continue
-    try {
-      const u = new URL(item.trim())
-      if ((u.protocol === 'http:' || u.protocol === 'https:') && !out.includes(u.href)) out.push(u.href)
-    } catch { /* not an address */ }
-  }
-  return out.slice(0, MAX_LINKS)
-}
-
 const ANSWER_INTENT: WriterIntent = { intent: 'answer', links: [], scope: 'text' }
 const INTENTS: readonly ChatIntent[] = ['edit', 'rewrite', 'suggest', 'check', 'verify']
 
@@ -80,7 +67,7 @@ export async function readWriterIntent(
       read: (parsed) => {
         const raw = parsed as { intent?: unknown; links?: unknown; scope?: unknown } | undefined
         const intent: ChatIntent = INTENTS.includes(raw?.intent as ChatIntent) ? (raw!.intent as ChatIntent) : 'answer'
-        return { intent, links: webAddresses(raw?.links), scope: raw?.scope === 'outline' || raw?.scope === 'both' ? raw.scope : 'text' }
+        return { intent, links: webAddresses(raw?.links, MAX_LINKS), scope: raw?.scope === 'outline' || raw?.scope === 'both' ? raw.scope : 'text' }
       },
       failSafe: () => ({ ...ANSWER_INTENT, links: [] }),
       model,

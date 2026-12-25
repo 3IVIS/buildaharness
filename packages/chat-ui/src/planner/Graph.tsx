@@ -5,9 +5,9 @@ import { graphBoxAt, graphLayout, type GraphArrow, type SpendStore } from '@buil
 import { Hint } from '../components/Hint'
 import { inBar } from './bar-slot'
 import { LinkFields, refusal, type Edit } from './Details'
-import { localDay } from './Outline'
+import { localDay } from '../shared-ui/dates'
 import { useClosed } from './useClosed'
-import { useUndoKeys } from './useUndoKeys'
+import { stepPlan, useUndoKeys } from './useUndoKeys'
 
 const MIN_SCALE = 0.2
 const MAX_SCALE = 2
@@ -76,11 +76,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   }
 
   useUndoKeys((way) => {
-    plans[way](plan.id).then((done) => {
-      if (!done.ok) return setSaid(done.reason)
-      setSaid(`${way === 'undo' ? 'Undid' : 'Redid'}: ${done.label}`)
-      onPlan(done.plan)
-    }).catch((e) => setSaid(e instanceof Error ? e.message : String(e)))
+    stepPlan(plans, plan.id, way, setSaid, onPlan).catch((e) => setSaid(e instanceof Error ? e.message : String(e)))
   })
 
   const view = workplanView(plan, today)

@@ -56,24 +56,7 @@ export function renderUnresolvedConstraintNote(violations: ReadonlyArray<Constra
   return `\n\n---\nI tried to fix this once, but the answer above may not fully meet ${violations.length === 1 ? 'a constraint' : 'constraints'} you set:\n${lines.join('\n')}`
 }
 
-/** Most standing constraints kept per session; the oldest drop first. */
-export const MAX_STANDING_CONSTRAINTS = 8
-
-/**
- * Standing constraints plus the ones stated now: trimmed, de-duplicated (case-insensitive), the newest last, capped at
- * MAX_STANDING_CONSTRAINTS (oldest dropped). A constraint restated moves to the end rather than appearing twice.
- */
-export function mergeStandingConstraints(existing: readonly string[], incoming: readonly string[]): string[] {
-  const merged: string[] = []
-  for (const raw of [...existing, ...incoming]) {
-    const text = typeof raw === 'string' ? raw.trim() : ''
-    if (!text) continue
-    const at = merged.findIndex((c) => c.toLowerCase() === text.toLowerCase())
-    if (at >= 0) merged.splice(at, 1)
-    merged.push(text)
-  }
-  return merged.slice(-MAX_STANDING_CONSTRAINTS)
-}
+export { mergeStandingConstraints, MAX_STANDING_CONSTRAINTS } from '@buildaharness/runtime'
 
 const constraintJudge = defineJudge<{ constraints: string[]; reply: string }, { violated: ConstraintViolation[] }>({
   marker: "You judge whether an assistant's reply violates constraints",
