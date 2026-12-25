@@ -1,6 +1,5 @@
 import { postModelRequest, readModelJson, sseData } from './model-request'
 import { withOpenAiImages } from './anthropic-message-shape'
-import { FlowExecutionError } from './errors'
 import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS } from './request-timeout'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolCallResult, ToolDefinition } from './llm-client'
 
