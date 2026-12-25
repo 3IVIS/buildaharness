@@ -800,6 +800,12 @@ function ChatApp(): React.JSX.Element {
     const pending = await assistant.getPendingApproval?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting request:', error); return undefined })
     if (!pending || sessionIdRef.current !== id) return
     setShowDemo(false)
+    // A dropped request that had nothing staged is now part of the conversation: its message, then what became of it.
+    if (pending.status === 'dropped' && pending.userMessage !== undefined) {
+      const kept: ChatEntry[] = [{ ...storedEntry('user', pending.userMessage), id: `dropped-message-${id}` }, { ...storedEntry('assistant', pending.note), id: `dropped-note-${id}` }]
+      setEntries((prev) => (prev.some((e) => e.id === kept[1]!.id) ? prev : [...prev, ...kept]))
+      return
+    }
     const entry: ChatEntry = pending.status === 'pending'
       ? { id: `pending-${pending.pendingActionId}`, kind: 'approval', pendingMessage: pending.userMessage, reason: pending.reason, riskLevel: 'HIGH', pendingActionId: pending.pendingActionId, pendingActionKind: pending.pendingActionKind }
       : { id: `pending-note-${id}`, kind: 'explain', command: 'Approval', lines: [pending.note] }
@@ -1006,6 +1012,8 @@ function ChatApp(): React.JSX.Element {
         present: (result, text, toolSteps, assistant) => {
           // What to show is decided once, in turn-presentation.ts (the CLI prints the same decision); this only renders it.
           const shown = presentTurnResult(result)
+          // The card must not go on saying "Approved" for an answer that was not carried out here.
+          if (result.approvalRefused) setEntries((prev) => prev.map((e) => (e.kind === 'approval' && e.pendingActionId === pendingActionId ? { ...e, resolution: 'closed' as const } : e)))
           return { draft: turnEntryFor(shown, text, { result, toolSteps, memoryInjection: assistant.getLastMemoryInjection(), defaultEscalationReason: DEFAULT_ESCALATION_REASON }) as ChatEntryDraft, isReply: isReplyEntry(shown) }
         },
         onReply: (result) => {

@@ -18,6 +18,8 @@ export interface AssistantPlatform {
   memory?: PersonalAssistantOptions['memory']
   experienceStore?: PersonalAssistantOptions['experienceStore']
   checkpointStore?: PersonalAssistantOptions['checkpointStore']
+  /** Where the surface's processes share a store that the Web Locks of a page do not cover (the CLI: a file lock). */
+  actionLock?: PersonalAssistantOptions['actionLock']
   reminderStore?: PersonalAssistantOptions['reminderStore']
   fileTools?: PersonalAssistantOptions['fileTools']
   shellTools?: PersonalAssistantOptions['shellTools']
@@ -57,6 +59,7 @@ export const buildAssistantOptions: (config: AssistantConfig, platform: Assistan
     memory: platform.memory,
     experienceStore: platform.experienceStore,
     checkpointStore: platform.checkpointStore,
+    actionLock: platform.actionLock,
     reminderStore: platform.reminderStore,
     fileTools: platform.fileTools,
     shellTools: platform.shellTools,

@@ -5002,6 +5002,14 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
    "mode": "__undefined__"
   },
   {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "claimed",
+    "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "assistant",
@@ -5031,6 +5039,14 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 10,
     "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "done",
+    "approved": true
    },
    "mode": "__undefined__"
   }
@@ -5876,6 +5892,14 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "mode": "__undefined__"
   },
   {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "claimed",
+    "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:cap-resume",
    "value": {
     "role": "assistant",
@@ -5905,6 +5929,14 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
     "cumulativeCalls": 2,
     "cumulativeInputTokens": 30,
     "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "done",
+    "approved": true
    },
    "mode": "__undefined__"
   }
@@ -6202,6 +6234,14 @@ exports[`turn order differential snapshots > a staged write that is declined > a
    "mode": "__undefined__"
   },
   {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "claimed",
+    "approved": false
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "assistant",
@@ -6231,6 +6271,14 @@ exports[`turn order differential snapshots > a staged write that is declined > a
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 0,
     "cumulativeOutputTokens": 0
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "done",
+    "approved": false
    },
    "mode": "__undefined__"
   }
@@ -6555,6 +6603,14 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
    "mode": "__undefined__"
   },
   {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "claimed",
+    "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "assistant",
@@ -6586,6 +6642,14 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
     "cumulativeOutputTokens": 5
    },
    "mode": "__undefined__"
+  },
+  {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "done",
+    "approved": true
+   },
+   "mode": "__undefined__"
   }
  ],
  "files": [
@@ -6610,8 +6674,13 @@ exports[`turn order differential snapshots > a stale resume id of each kind ends
     "approved",
     "pendingActionId"
    ],
-   "result": "__undefined__",
-   "error": "No pending action staged with id \\"no-such-action\\"",
+   "result": {
+    "status": "ok",
+    "reply": "This request is no longer waiting, so nothing was done.",
+    "approvalRefused": "gone",
+    "proposerKind": "posthoc"
+   },
+   "error": "__undefined__",
    "tokens": [],
    "steps": [],
    "progress": []
@@ -6654,15 +6723,6 @@ exports[`turn order differential snapshots > a stale resume id of each kind ends
   {
    "kind": "turn_start",
    "sessionId": "default",
-   "message": "Yes."
-  },
-  {
-   "kind": "error",
-   "message": "No pending action staged with id \\"no-such-action\\""
-  },
-  {
-   "kind": "turn_start",
-   "sessionId": "default",
    "message": "Blue."
   },
   {
@@ -6682,16 +6742,6 @@ exports[`turn order differential snapshots > a stale resume id of each kind ends
   }
  ],
  "debug": [
-  {
-   "kind": "approval_decision",
-   "sessionId": "default",
-   "content": "approved no-such-action"
-  },
-  {
-   "kind": "assistant_reply",
-   "sessionId": "default",
-   "content": "[threw] No pending action staged with id \\"no-such-action\\""
-  },
   {
    "kind": "user_message",
    "sessionId": "default",
@@ -19265,6 +19315,14 @@ exports[`turn order differential snapshots > skipping permissions applies a stag
    "mode": "__undefined__"
   },
   {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "claimed",
+    "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "assistant",
@@ -19285,6 +19343,14 @@ exports[`turn order differential snapshots > skipping permissions applies a stag
   {
    "key": "transcript-msg-count:default",
    "value": 2,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "action-claim:id-1",
+   "value": {
+    "status": "done",
+    "approved": true
+   },
    "mode": "__undefined__"
   },
   {

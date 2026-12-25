@@ -69,6 +69,17 @@ export class ActionApprovalService {
 
   /** What was carried out through approvals, the recent command outputs, the network-containment sessions and the overlapping-approval guard (shared `approval_resolution` part). */
   private readonly ledger = createApprovalLedger()
+  /** Staged actions this service has carried out, whatever happened to their records afterwards. */
+  private readonly carriedOut = new Set<string>()
+
+  /** Whether the action is still there to be carried out. In doubt about a record it says yes: the resolution itself then fails. */
+  async isStaged(pendingActionId: string): Promise<boolean> {
+    if (this.carriedOut.has(pendingActionId)) return false
+    if (await this.memory.get(`batch-pending:${pendingActionId}`)) return true
+    const w = this.stagedAt()
+    if (!w) return true
+    return loadPendingAction(w.backend, w.root, pendingActionId).then(Boolean, () => true)
+  }
   /** Every write, command and email carried out through an approval, in order (a turn's slice is what the system recorded for it). */
   readonly appliedActions: string[] = this.ledger.appliedActions
   /** Parallel to appliedActions (same indices): for a write, the lines it changed as a short diff, so the reply audit can tell whether a reply's account of the file is true (W1); the same clause as appliedActions for every other kind. */
@@ -176,6 +187,7 @@ export class ActionApprovalService {
           sendEmail: this.actionTools?.sendEmail,
           callExternal: (url, tool, input) => callApproved(this.agentLoop.externalTools, url, tool, input),
         })
+        this.carriedOut.add(id)
         return { applied, durationMs }
       },
       receipt: (applied) => appliedActionReply(applied as Parameters<typeof appliedActionReply>[0]),

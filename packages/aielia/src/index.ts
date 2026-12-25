@@ -22,7 +22,7 @@ export { emptyDraft, orderedOptions, draftToAnswer, type QuestionDraft } from '.
 export { withCostEstimate } from './turn-cost.js'
 export { planUndo, type UndoPlan } from './undo-plan.js'
 export { CONFIG_KEY_HELP, findInvalidNumericSettings, ENV_KEYS, ENUM_CHOICES, envOverridesFrom, envVarFor, normalizeLlmBackend, parseShellNetworkAllowlist, formatChoices, type EnvKeySpec, type EnvSurface } from './config-keys.js'
-export { DROPPED_APPROVAL_NOTE, INTERRUPTED_APPROVAL_NOTE, type PendingApprovalView } from './pending-approval.js'
+export { DROPPED_APPROVAL_NOTE, INTERRUPTED_APPROVAL_NOTE, BUSY_APPROVAL_NOTE, OPEN_ELSEWHERE_NOTE, FAILED_BEFORE_WARNING, APPROVAL_REFUSALS, type PendingApprovalView } from './pending-approval.js'
 export { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_APPROVAL_REASON, DEFAULT_ESCALATION_REASON, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON, type TurnPresentation, type TurnHints } from './turn-presentation.js'
 export { parseUndoActionCommand, type UndoActionCommand } from './undo-action-command.js'
 export { factStatusLabel } from './fact-extraction.js'

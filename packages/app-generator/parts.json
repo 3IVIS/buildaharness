@@ -3271,14 +3271,22 @@
           "shellStatusLine",
           "appliedToolCallLabel",
           "addTokenUsage",
-          "proposedAnyOf"
+          "proposedAnyOf",
+          "createActionClaims",
+          "webLocksClaim",
+          "processClaim"
         ],
         "types": [
           "AppliedActionFields",
           "ChainedAction",
           "ApprovalLedgerOptions",
           "ApprovalLedger",
-          "AppliedForReply"
+          "AppliedForReply",
+          "ClaimLock",
+          "ClaimState",
+          "ClaimRefusal",
+          "ActionClaims",
+          "ActionClaimsOptions"
         ]
       },
       "operations": [
@@ -3322,6 +3330,23 @@
             }
           ],
           "output": {}
+        },
+        {
+          "export": "createActionClaims",
+          "description": "One execution per staged action across tabs and processes that share a store: `run` claims the action under a shared lock before anything is done and refuses a second answer; `inspect` tells being carried out from left unfinished.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "`lock` (`webLocksClaim()`, a file lock, or `processClaim(store)`) and `store`.",
+              "required": true,
+              "type": "ActionClaimsOptions"
+            }
+          ],
+          "returns": "ActionClaims"
         },
         {
           "export": "createApprovalLedger",
@@ -3448,7 +3473,7 @@
           "Error"
         ]
       },
-      "limits": "Loading, applying and discarding a staged record, the model call that explains a command's output and the tool loop that continues are the app's. The guard lives in one process. No model call. Exports to a framework do not carry it (support is missing).",
+      "limits": "Loading, applying and discarding a staged record, the model call that explains a command's output and the tool loop that continues are the app's. The ledger's own guard lives in one process; `createActionClaims` covers every holder of the same lock and store. No model call. Exports to a framework do not carry it (support is missing).",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Approval resolution"

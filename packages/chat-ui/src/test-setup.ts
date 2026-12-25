@@ -6,3 +6,24 @@ import '@testing-library/jest-dom/vitest'
 if (typeof window !== 'undefined' && !window.HTMLElement.prototype.scrollIntoView) {
   window.HTMLElement.prototype.scrollIntoView = () => {}
 }
+
+// jsdom has no Web Locks; approvals are refused without them (every browser the app runs in has them).
+if (typeof navigator !== 'undefined' && !('locks' in navigator)) {
+  const held = new Set<string>()
+  Object.defineProperty(navigator, 'locks', {
+    value: {
+      // Both forms: `request(name, callback)` waits its turn; `ifAvailable` answers null when held.
+      async request(name: string, options: unknown, last?: (lock: unknown) => unknown) {
+        const callback = (last ?? options) as (lock: unknown) => unknown
+        if ((options as { ifAvailable?: boolean }).ifAvailable && held.has(name)) return callback(null)
+        while (held.has(name)) await new Promise((r) => setTimeout(r, 1))
+        held.add(name)
+        try {
+          return await callback({ name })
+        } finally {
+          held.delete(name)
+        }
+      },
+    },
+  })
+}
