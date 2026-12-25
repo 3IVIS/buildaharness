@@ -20,6 +20,14 @@ export class MessageInbox {
     return drained
   }
 
+  /** Takes back the latest waiting message with this text. False when it has already been polled. */
+  remove(message: string): boolean {
+    const at = this.queue.map((m) => m.message).lastIndexOf(message)
+    if (at < 0) return false
+    this.queue.splice(at, 1)
+    return true
+  }
+
   get pendingCount(): number {
     return this.queue.length
   }
