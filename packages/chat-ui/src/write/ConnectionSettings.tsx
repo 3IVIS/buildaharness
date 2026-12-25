@@ -1,7 +1,7 @@
 import { useDraft } from '../shared-ui/drafts'
 import { SETUP_GUIDES } from '@buildaharness/aielia'
 import { useDialogs } from './dialogs'
-import { Hint } from './Hint'
+import { Hint } from '../shared-ui/Hint'
 import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
 import type { WriteConnection } from './write-config'
 

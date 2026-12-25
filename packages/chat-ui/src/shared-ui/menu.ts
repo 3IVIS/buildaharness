@@ -10,11 +10,11 @@ const keepsArrows = (el: Element): boolean =>
  * Moves the keyboard through a menu's items: up and down go round, Home and End jump to the ends. `opener` is the button that
  * opens the menu and is not an item of it. Says whether the key was used.
  */
-export function moveInMenu(event: { key: string; preventDefault: () => void; stopPropagation: () => void }, box: HTMLElement | null, opener?: Element | null): boolean {
+export function moveInMenu(event: { key: string; preventDefault: () => void; stopPropagation: () => void }, box: HTMLElement | null, opener?: Element | null, walkFields?: boolean): boolean {
   const { key } = event
   if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return false
   const focused = document.activeElement
-  if (!box || (focused && keepsArrows(focused))) return false
+  if (!box || (!walkFields && focused && keepsArrows(focused))) return false
   const items = Array.from(box.querySelectorAll<HTMLElement>(ITEMS)).filter((el) => el !== opener && !el.matches(':disabled'))
   const at = items.indexOf(focused as HTMLElement)
   // Home and End on the button that opens it keep their usual meaning.

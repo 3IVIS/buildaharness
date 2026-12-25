@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { RowMenu } from '../planner/RowMenu'
+import { RowMenu } from './RowMenu'
 import { ExportMenu } from '../write/ExportMenu'
 
 afterEach(cleanup)

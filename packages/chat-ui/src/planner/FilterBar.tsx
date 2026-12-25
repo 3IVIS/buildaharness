@@ -1,5 +1,5 @@
 import { NO_PLAN_FILTER, planOwners, type PlanFilter, type Workplan } from '@buildaharness/aielia'
-import { RowMenu } from './RowMenu'
+import { RowMenu } from '../shared-ui/RowMenu'
 
 const TICKS: { key: 'chain' | 'overdue' | 'hideDone'; label: string }[] = [
   { key: 'chain', label: 'Only what sets the end date' },
