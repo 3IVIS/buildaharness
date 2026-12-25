@@ -1061,6 +1061,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       frameClass=""
       builtInApps
       ownDialogs
+      keepOnPressAway
       className={`write--doc${dropping ? ' is-dropping' : ''}${progress && !progress.finishing ? ' is-working' : ''}`}
       drag={{
         onDragOver: (e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDropping(true) },

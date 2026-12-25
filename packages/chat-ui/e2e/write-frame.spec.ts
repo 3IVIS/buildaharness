@@ -73,16 +73,10 @@ test('a phone-width window made wide again keeps the article a column with the b
   await expect.poll(async () => (await box(page, '.write__editor textarea')).height).toBeGreaterThanOrEqual(556)
 })
 
-test('a press beside a side panel lying over the article closes it on a tablet, and not where it has its own column', async ({ page }) => {
+test('a press beside a side panel lying over the article leaves it open on a tablet, so it can be read while typing', async ({ page }) => {
   await open(page, 834, 1100)
-  await rail(page, 'History').click()
-  await expect(page.locator('.write__main')).toHaveAttribute('data-open', 'true')
-  await page.locator('.write__panel').click({ position: { x: 20, y: 500 } })
-  await expect(page.locator('.write__main')).toHaveAttribute('data-open', 'true')
+  await rail(page, 'Issues').click()
+  await page.getByRole('textbox', { name: 'Message' }).click()
   await article(page).click({ position: { x: 420, y: 300 } })
-  await expect(page.locator('.write__main')).toHaveAttribute('data-open', 'false')
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await rail(page, 'History').click()
-  await article(page).click({ position: { x: 300, y: 300 } })
   await expect(page.locator('.write__main')).toHaveAttribute('data-open', 'true')
 })

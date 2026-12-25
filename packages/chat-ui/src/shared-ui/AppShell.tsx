@@ -80,6 +80,8 @@ export interface AppShellProps {
   mainRef?: React.MutableRefObject<HTMLElement | null>
   /** The host already has a DialogProvider above the frame, so it adds none of its own. */
   ownDialogs?: boolean
+  /** A side panel lying over the page stays open on a press beside it (Write: the panel is read while typing in the chat). */
+  keepOnPressAway?: boolean
   /** The host's own measure and limits for a dragged column edge. */
   splits?: Partial<Record<'panel' | 'chat', { measure: () => number; limits: () => { min: number; max: number } }>>
 }
@@ -178,7 +180,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   // A side panel closes on Escape (the one rule, shared with Write), and one lying over the page also on a press beside it.
   useEscapeCloses(open, main, () => setView({ open: false }))
   useEffect(() => {
-    if (!open || !wide()) return
+    if (!open || !wide() || p.keepOnPressAway) return
     const close = closePanel
     const away = (e: Event): void => {
       const panel = main.current?.querySelector('.write__panel')
