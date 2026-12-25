@@ -1,3 +1,5 @@
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -363,7 +365,7 @@ describe('file-tools-mcp-server tool table', () => {
     const client = new Client({ name: 'test', version: '1' })
     await client.connect(new StdioClientTransport({
       command: process.execPath,
-      args: [new URL('./file-tools-mcp-server.mjs', import.meta.url).pathname],
+      args: [join(dirname(fileURLToPath(import.meta.url)), 'file-tools-mcp-server.mjs')],
       env: { WORKSPACE_ROOT: dir, ENABLE_SHELL_TOOLS: '1', REMINDERS_FILE: remindersFile },
     }))
     try {
