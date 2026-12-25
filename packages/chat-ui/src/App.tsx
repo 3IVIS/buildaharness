@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
 import { dropDraft, dropDrafts, readDraft, useDraft, writeDraft } from './shared-ui/drafts'
 import { saveFile } from './save-file'
+import { appEmailLines } from './composer-commands'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
@@ -42,7 +43,6 @@ import {
   DEFAULT_ESCALATION_REASON,
   parseProjectCommand,
   parseEmailCommand,
-  formatEmailCommand,
   parseUndoActionCommand,
   formatUndoLogListing,
   formatMemoryExport,
@@ -1175,7 +1175,11 @@ function ChatApp(): React.JSX.Element {
       activeProject: () => assistantRef.current?.getActiveProject(),
       parseProject: parseProjectCommand,
       saveActiveProject: (project) => { void handleSaveSettings({ activeProject: project }) },
-      parseEmail: parseEmailCommand, formatEmail: (parsed) => formatEmailCommand(parsed, false),
+      parseEmail: parseEmailCommand, formatEmail: (parsed) => {
+        const desktop = isTauri()
+        if (parsed.kind === 'run' && desktop) setView('email')
+        return appEmailLines(parsed, desktop)
+      },
       assistantReady: () => assistantRef.current !== null,
       parseUndo: parseUndoActionCommand,
       listUndoLog: async () => formatUndoLogListing(await assistantRef.current!.listUndoLogEntries()),

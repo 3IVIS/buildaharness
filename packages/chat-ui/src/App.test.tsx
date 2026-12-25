@@ -877,6 +877,14 @@ describe('App', () => {
     expect(setActiveProject).toHaveBeenLastCalledWith('/home/me/workspace')
   })
 
+  it('/email never claims that no mail account is connected: the chat does not know, and says where mail is worked on', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), '/email review{Enter}')
+    expect(await screen.findByText(/on its Email screen/)).toBeInTheDocument()
+    expect(screen.queryByText(/No mail account is connected/)).toBeNull()
+  })
+
   describe('Delete everything', () => {
     it('removes the key and token every screen keeps, not only the chat\'s', async () => {
       const user = userEvent.setup()
