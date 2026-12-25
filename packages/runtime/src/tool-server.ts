@@ -12,4 +12,5 @@ export { runGatedTool, toolText, toolError, errorMessage, createToolFailureInjec
 export type { ToolServerResult, GatedToolPorts, GatedOutcome, ToolFailureInjector } from './parts/tool-server-skeleton'
 export { createToolHandlers } from './parts/tool-server-handlers'
 export type { ToolHandlerPorts, ToolHandlers } from './parts/tool-server-handlers'
+export { reminderToolsWithClock } from './parts/reminder-tools'
 export { isLikelyEmailAddress, switchFromEnv } from './parts/tool-server-support'

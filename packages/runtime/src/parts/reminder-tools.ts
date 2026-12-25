@@ -72,7 +72,7 @@ function readDue(due: unknown, now: Date): string | null {
 
 /** Runs one reminder tool; the result is the text for the model. An unknown tool throws. With a clock, a due time is kept. */
 export async function executeReminderToolWith(
-  store: ReminderStore,
+  store: Pick<ReminderStore, 'create' | 'list'>,
   toolName: string,
   input: Record<string, unknown>,
   clock?: () => Date,

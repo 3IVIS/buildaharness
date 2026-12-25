@@ -1,7 +1,6 @@
-import { modelHttpErrorMessage } from './model-error'
+import { postModelRequest, readModelJson, sseData } from './model-request'
 import { withOpenAiImages } from './anthropic-message-shape'
-import { FlowExecutionError } from './errors'
-import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, withRequestTimeout, linkAbortSignal } from './request-timeout'
+import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS } from './request-timeout'
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolCallResult, ToolDefinition } from './llm-client'
 
 export interface OpenAICompatibleLLMClientOptions {
@@ -162,14 +161,8 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
     this.fetchImpl = fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
   }
 
-  /** One POST to chat/completions whose wait for the response headers is bounded; the request is aborted on timeout. */
-  private async post(body: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
-    const controller = new AbortController()
-    linkAbortSignal(controller, signal)
-    return withRequestTimeout(
-      this.fetchImpl(`${this.baseUrl}/chat/completions`, { method: 'POST', headers: this.headers(), body: JSON.stringify({ ...this.extraBody, ...body }), signal: controller.signal }),
-      timeoutMs, 'openai-compatible-client', 'waiting for the model to respond', () => controller.abort(),
-    )
+  private post(body: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
+    return postModelRequest({ fetchImpl: this.fetchImpl, url: `${this.baseUrl}/chat/completions`, headers: this.headers(), body: { ...this.extraBody, ...body }, timeoutMs, signal, nodeId: 'openai-compatible-client' })
   }
 
   private headers(): Record<string, string> {
@@ -178,11 +171,6 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
       'Authorization': `Bearer ${this.apiKey}`,
       ...this.extraHeaders,
     }
-  }
-
-  private async errorMessage(response: Response): Promise<string> {
-    const body = (await response.json().catch(() => undefined)) as { error?: { message?: string } } | undefined
-    return body?.error?.message ?? `HTTP ${response.status}`
   }
 
   /**
@@ -212,6 +200,7 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
   }
 
   async *callChat(messages: ChatMessage[], options: ChatOptions = {}): AsyncIterable<string> {
+    const timeoutMs = options.timeoutMs ?? this.requestTimeoutMs
     const response = await this.post({
         model: options.model || this.defaultModel,
         messages: this.buildMessages(messages),
@@ -222,15 +211,8 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
         stream_options: { include_usage: true },
         ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
         ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
-      }, options.timeoutMs ?? this.requestTimeoutMs, options.signal)
+      }, timeoutMs, options.signal)
 
-    if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'openai-compatible-client', message: modelHttpErrorMessage(response.status, await this.errorMessage(response)), cause: { status: response.status } })
-    }
-
-    const reader = response.body!.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
     let inputTokens: number | undefined
     let outputTokens: number | undefined
     let cachedInputTokens: number | undefined
@@ -241,38 +223,21 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
       }
     }
 
-    try {
-    while (true) {
-      const { done, value } = await withRequestTimeout(reader.read(), options.timeoutMs ?? this.requestTimeoutMs, 'openai-compatible-client', 'while streaming the reply')
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue
-        const data = line.slice(6).trim()
-        if (data === '[DONE]') {
-          reportUsage()
-          return
-        }
-        try {
-          const parsed = JSON.parse(data)
-          if (typeof parsed?.usage?.prompt_tokens === 'number') inputTokens = parsed.usage.prompt_tokens
-          if (typeof parsed?.usage?.completion_tokens === 'number') outputTokens = parsed.usage.completion_tokens
-          if (typeof parsed?.usage?.prompt_tokens_details?.cached_tokens === 'number') cachedInputTokens = parsed.usage.prompt_tokens_details.cached_tokens
-          // DeepSeek names the same figure prompt_cache_hit_tokens (a subset of prompt_tokens).
-          else if (typeof parsed?.usage?.prompt_cache_hit_tokens === 'number') cachedInputTokens = parsed.usage.prompt_cache_hit_tokens
-          // OpenRouter reports the real charged dollar cost on usage; OpenAI itself does not.
-          if (typeof parsed?.usage?.cost === 'number') costUsd = parsed.usage.cost
-          const delta = parsed?.choices?.[0]?.delta?.content
-          if (typeof delta === 'string') yield delta
-        } catch {
-          // skip malformed chunks
-        }
+    for await (const data of sseData(response, timeoutMs, 'openai-compatible-client')) {
+      try {
+        const parsed = JSON.parse(data)
+        if (typeof parsed?.usage?.prompt_tokens === 'number') inputTokens = parsed.usage.prompt_tokens
+        if (typeof parsed?.usage?.completion_tokens === 'number') outputTokens = parsed.usage.completion_tokens
+        if (typeof parsed?.usage?.prompt_tokens_details?.cached_tokens === 'number') cachedInputTokens = parsed.usage.prompt_tokens_details.cached_tokens
+        // DeepSeek names the same figure prompt_cache_hit_tokens (a subset of prompt_tokens).
+        else if (typeof parsed?.usage?.prompt_cache_hit_tokens === 'number') cachedInputTokens = parsed.usage.prompt_cache_hit_tokens
+        // OpenRouter reports the real charged dollar cost on usage; OpenAI itself does not.
+        if (typeof parsed?.usage?.cost === 'number') costUsd = parsed.usage.cost
+        const delta = parsed?.choices?.[0]?.delta?.content
+        if (typeof delta === 'string') yield delta
+      } catch {
+        // skip malformed chunks
       }
-    }
-    } finally {
-      await reader.cancel().catch(() => {})
     }
     reportUsage()
   }
@@ -307,11 +272,7 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
     // A structuredOutput call is one of the small JSON side calls: it gets the shorter bound unless the caller sets its own.
     const timeoutMs = options.timeoutMs ?? (options.structuredOutput ? this.structuredRequestTimeoutMs : this.requestTimeoutMs)
     const response = await this.post(body, timeoutMs, options.signal)
-    if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'openai-compatible-client', message: modelHttpErrorMessage(response.status, await this.errorMessage(response)), cause: { status: response.status } })
-    }
-
-    const json = (await withRequestTimeout(response.json(), timeoutMs, 'openai-compatible-client', 'while reading the reply')) as {
+    const json = (await readModelJson(response, timeoutMs, 'openai-compatible-client')) as {
       choices?: Array<{ message?: { content?: string; tool_calls?: unknown } }>
       usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; prompt_cache_hit_tokens?: number; cost?: number }
     }

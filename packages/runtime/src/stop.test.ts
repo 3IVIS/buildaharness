@@ -82,8 +82,11 @@ describe('the proxy client', () => {
   it('passes the signal to fetch', async () => {
     const signals: (AbortSignal | null | undefined)[] = []
     const client = new LLMClient({ proxyUrl: 'http://x', authToken: 't', fetchImpl: (async (_u: unknown, init?: RequestInit) => { signals.push(init?.signal); return new Response(JSON.stringify({ content: [] })) }) as typeof fetch })
-    const { signal } = new AbortController()
-    await client.callChatStructured([{ role: 'user', content: 'hi' }], [], { signal })
-    expect(signals).toEqual([signal])
+    const controller = new AbortController()
+    await client.callChatStructured([{ role: 'user', content: 'hi' }], [], { signal: controller.signal })
+    // fetch gets the request's own signal (it also aborts on a timeout), which follows the caller's.
+    expect(signals[0]?.aborted).toBe(false)
+    controller.abort()
+    expect(signals[0]?.aborted).toBe(true)
   })
 })

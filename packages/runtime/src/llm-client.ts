@@ -1,7 +1,8 @@
 import { FlowExecutionError } from './errors'
 import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks, withOpenAiImages } from './anthropic-message-shape'
 import { ANTHROPIC_DEFAULT_MODEL } from './model-defaults'
-import { modelHttpErrorMessage } from './model-error'
+import { postModelRequest, readModelJson, sseData } from './model-request'
+import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS } from './request-timeout'
 
 /** A picture sent with a user message: its media type and its bytes in base64. */
 export interface ChatImage {
@@ -33,8 +34,8 @@ export interface ChatOptions {
   /**
    * Longest this one call may wait on the endpoint (response headers, a whole non-streamed body, or the gap between
    * streamed chunks) before it fails with a timeout error. Absent: the client's own bound, which for a structuredOutput call
-   * (the small JSON side calls: classifier, audit, next steps, ...) is shorter than for a main chat call. Honoured by
-   * OpenAICompatibleLLMClient; other backends ignore it.
+   * (the small JSON side calls: classifier, audit, next steps, ...) is shorter than for a main chat call. Honoured by the
+   * three HTTP clients (LLMClient, AnthropicLLMClient, OpenAICompatibleLLMClient); other backends ignore it.
    */
   timeoutMs?: number
   /**
@@ -158,12 +159,23 @@ export class LLMClient implements ILLMClient {
   private proxyUrl: string
   private authToken: string
   private fetchImpl: typeof fetch
+  private requestTimeoutMs: number
+  private structuredRequestTimeoutMs: number
 
-  /** `fetchImpl`: injectable fetch (the Tauri webview's CSP blocks the global one to remote hosts; the desktop app passes one made by its Rust side). Defaults to the global fetch. */
-  constructor({ proxyUrl, authToken, fetchImpl }: { proxyUrl: string; authToken: string; fetchImpl?: typeof fetch }) {
+  /**
+   * `fetchImpl`: injectable fetch (the Tauri webview's CSP blocks the global one to remote hosts; the desktop app passes one made by its Rust side). Defaults to the global fetch.
+   * `requestTimeoutMs` / `structuredRequestTimeoutMs`: the longest a single wait on the proxy may take, as on the other HTTP clients. A per-call `ChatOptions.timeoutMs` overrides both.
+   */
+  constructor({ proxyUrl, authToken, fetchImpl, requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, structuredRequestTimeoutMs = DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS }: { proxyUrl: string; authToken: string; fetchImpl?: typeof fetch; requestTimeoutMs?: number; structuredRequestTimeoutMs?: number }) {
     this.proxyUrl = proxyUrl
     this.authToken = authToken
+    this.requestTimeoutMs = requestTimeoutMs
+    this.structuredRequestTimeoutMs = structuredRequestTimeoutMs
     this.fetchImpl = fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
+  }
+
+  private post(body: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
+    return postModelRequest({ fetchImpl: this.fetchImpl, url: `${this.proxyUrl}/llm/chat`, headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` }, body, timeoutMs, signal, nodeId: 'llm-client' })
   }
 
   async *callChat(messages: ChatMessage[], options: ChatOptions = {}): AsyncIterable<string> {
@@ -171,30 +183,16 @@ export class LLMClient implements ILLMClient {
     // Anthropic's API takes `system` top-level and rejects role:'system'/'tool' messages, so
     // reshape for claude-* models (the proxy forwards the body verbatim); OpenAI keeps the raw shape.
     const shaped = model.startsWith('claude-') ? buildAnthropicMessages(messages) : undefined
-    const response = await this.fetchImpl(`${this.proxyUrl}/llm/chat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.authToken}`,
-      },
-      ...(options.signal ? { signal: options.signal } : {}),
-      body: JSON.stringify({
-        model,
-        messages: shaped ? shaped.messages : messages.map(withOpenAiImages),
-        ...(shaped?.system ? { system: shaped.system } : {}),
-        stream: true,
-        ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
-        ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
-      }),
-    })
+    const timeoutMs = options.timeoutMs ?? this.requestTimeoutMs
+    const response = await this.post({
+      model,
+      messages: shaped ? shaped.messages : messages.map(withOpenAiImages),
+      ...(shaped?.system ? { system: shaped.system } : {}),
+      stream: true,
+      ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
+      ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+    }, timeoutMs, options.signal)
 
-    if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'llm-client', message: modelHttpErrorMessage(response.status), cause: { status: response.status } })
-    }
-
-    const reader = response.body!.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
     // Anthropic's stream always includes usage (message_start's input_tokens, message_delta's
     // running output_tokens — each message_delta supersedes the last, so this is an overwrite,
     // not an accumulation). OpenAI's stream only includes it when the request opts in via
@@ -212,38 +210,22 @@ export class LLMClient implements ILLMClient {
       }
     }
 
-    try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6).trim()
-          if (data === '[DONE]') { reportUsage(); return }
-          try {
-            const parsed = JSON.parse(data)
-            if (typeof parsed?.message?.usage?.input_tokens === 'number') inputTokens = parsed.message.usage.input_tokens
-            if (typeof parsed?.message?.usage?.cache_read_input_tokens === 'number') cacheRead = parsed.message.usage.cache_read_input_tokens
-            if (typeof parsed?.message?.usage?.cache_creation_input_tokens === 'number') cacheWritten = parsed.message.usage.cache_creation_input_tokens
-            if (typeof parsed?.usage?.output_tokens === 'number') outputTokens = parsed.usage.output_tokens
-            // Anthropic
-            const anthropicDelta = parsed?.delta?.text
-            if (typeof anthropicDelta === 'string') { yield anthropicDelta; continue }
-            // OpenAI
-            const openaiDelta = parsed?.choices?.[0]?.delta?.content
-            if (typeof openaiDelta === 'string') yield openaiDelta
-          } catch {
-            // skip malformed chunks
-          }
-        }
+    for await (const data of sseData(response, timeoutMs, 'llm-client')) {
+      try {
+        const parsed = JSON.parse(data)
+        if (typeof parsed?.message?.usage?.input_tokens === 'number') inputTokens = parsed.message.usage.input_tokens
+        if (typeof parsed?.message?.usage?.cache_read_input_tokens === 'number') cacheRead = parsed.message.usage.cache_read_input_tokens
+        if (typeof parsed?.message?.usage?.cache_creation_input_tokens === 'number') cacheWritten = parsed.message.usage.cache_creation_input_tokens
+        if (typeof parsed?.usage?.output_tokens === 'number') outputTokens = parsed.usage.output_tokens
+        // Anthropic
+        const anthropicDelta = parsed?.delta?.text
+        if (typeof anthropicDelta === 'string') { yield anthropicDelta; continue }
+        // OpenAI
+        const openaiDelta = parsed?.choices?.[0]?.delta?.content
+        if (typeof openaiDelta === 'string') yield openaiDelta
+      } catch {
+        // skip malformed chunks
       }
-    }
-    } finally {
-      // Free the connection when the consumer stops early or an error is thrown mid-stream.
-      await reader.cancel().catch(() => {})
     }
     reportUsage()
   }
@@ -282,16 +264,9 @@ export class LLMClient implements ILLMClient {
       body.tools = tools.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema }))
     }
     if (cache) markLastBlockCacheable(anthropicMessages)
-    const response = await this.fetchImpl(`${this.proxyUrl}/llm/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.authToken}` },
-      body: JSON.stringify(body),
-      ...(options.signal ? { signal: options.signal } : {}),
-    })
-    if (!response.ok) {
-      throw new FlowExecutionError({ nodeId: 'llm-client', message: modelHttpErrorMessage(response.status), cause: { status: response.status } })
-    }
-    const json = await response.json() as Record<string, unknown>
+    const timeoutMs = options.timeoutMs ?? (options.structuredOutput ? this.structuredRequestTimeoutMs : this.requestTimeoutMs)
+    const response = await this.post(body, timeoutMs, options.signal)
+    const json = await readModelJson(response, timeoutMs, 'llm-client') as Record<string, unknown>
     const { content, toolCalls } = parseAnthropicContentBlocks(json.content)
     // Anthropic's non-streaming response always includes usage — reliable regardless of
     // provider, unlike callChat's best-effort streaming capture above.

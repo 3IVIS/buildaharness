@@ -487,3 +487,29 @@ describe('LLMClient', () => {
     })
   })
 })
+
+describe('LLMClient bounds and errors (the same as the other HTTP clients)', () => {
+  const client = () => new LLMClient({ proxyUrl: PROXY_URL, authToken: AUTH_TOKEN })
+  const user = [{ role: 'user' as const, content: 'hi' }]
+
+  it('fails a structured call that outlasts its timeoutMs and aborts the request', async () => {
+    let signal: AbortSignal | undefined
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => { signal = init.signal ?? undefined; return new Promise(() => {}) }))
+    await expect(client().callChatStructured(user, undefined, { timeoutMs: 20 })).rejects.toThrow(/timed out/)
+    expect(signal?.aborted).toBe(true)
+  }, 2000)
+
+  it('fails a stream that goes quiet for longer than timeoutMs', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new ReadableStream({ start() {} }), { status: 200 })))
+    await expect(client().callChatSync(user, { timeoutMs: 20 })).rejects.toThrow(/timed out/)
+  }, 2000)
+
+  it.each([
+    [{ error: { message: 'Your credit balance is too low' } }],
+    [{ error: 'Your credit balance is too low' }],
+  ])("says what the service said (%j)", async (body) => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(JSON.stringify(body), { status: 400 })))
+    await expect(client().callChatStructured(user)).rejects.toThrow(/credit balance is too low/)
+    await expect(client().callChatSync(user)).rejects.toThrow(/credit balance is too low/)
+  })
+})

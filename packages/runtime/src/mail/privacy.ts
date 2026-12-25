@@ -71,3 +71,9 @@ export function mayReadMessage(account: PrivacyAccount, message: Pick<Message, '
   const refs: (FolderRef | string)[] = message.folderIds.length > 0 ? message.folderIds.map((id) => byId.get(id) ?? id) : ['']
   return refs.every((f) => mayReadText(account, f, message.from.address))
 }
+
+/** The domain of an address, lower case: what follows the last `@`. Empty when there is none. */
+export function domainOf(address: string): string {
+  const at = address.lastIndexOf('@')
+  return at < 0 ? '' : address.slice(at + 1).trim().toLowerCase()
+}

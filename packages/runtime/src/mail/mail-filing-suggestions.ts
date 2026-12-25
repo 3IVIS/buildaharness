@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { judgeBatch, memoryRecordStore, readBatchEntries, type JudgeSpec } from '../parts/judge-batch'
 import { buildMailModelInput } from './mail-input'
-import { folderExcluded, mayReadMessage } from './privacy'
+import { domainOf, folderExcluded, mayReadMessage } from './privacy'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
 import type { Account, Folder, Message, Thread, Triage } from './model'
 import type { TriageThread } from './mail-triage'
@@ -84,7 +84,6 @@ export interface FilingDeps {
 
 const DESTINATION_KINDS = new Set<Folder['kind']>(['custom', 'archive'])
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
-const domainOf = (a: string): string => a.split('@')[1]?.toLowerCase() ?? ''
 
 /** What each destination folder already holds: its name and the sender domains most common in it. Names and domains only, no subjects or bodies. */
 export function folderHints(folders: readonly Folder[], all: readonly Message[], account?: FilingDeps['account']): string {

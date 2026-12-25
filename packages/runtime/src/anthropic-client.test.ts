@@ -263,3 +263,16 @@ describe('pictures on a user message', () => {
     expect(withOpenAiImages({ role: 'user', content: 'plain' })).toEqual({ role: 'user', content: 'plain' })
   })
 })
+
+describe('AnthropicLLMClient streamed usage', () => {
+  it('counts cached and written tokens, as a non-streamed call does', async () => {
+    const lines = [
+      'data: {"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":20}}}',
+      'data: {"type":"message_delta","usage":{"output_tokens":7}}',
+    ]
+    const fetchImpl = (async () => new Response(lines.join('\n') + '\n', { status: 200 })) as typeof fetch
+    const usage: unknown[] = []
+    await new AnthropicLLMClient({ apiKey: 'k', fetchImpl }).callChatSync([{ role: 'user', content: 'hi' }], { onUsage: (u) => usage.push(u) })
+    expect(usage).toEqual([{ inputTokens: 125, outputTokens: 7, cachedInputTokens: 100, cacheWriteTokens: 20 }])
+  })
+})

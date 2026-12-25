@@ -1,10 +1,11 @@
+import { htmlToPlainText } from '../../web-html'
 import { decodeEncodedWords, parseAddressList, type ParsedAddress } from './mime'
 
 /**
  * A small RFC 5322 / MIME reader for IMAP messages (Email, phase H6a): unfolded headers, multipart walking, base64 and
  * quoted-printable bodies, charsets through TextDecoder, and attachment listing. It never executes or renders anything:
- * the text body is untrusted data. HTML is not passed on (no sanitiser runs here); a message with only HTML gets its
- * tags stripped into plain text.
+ * the text body is untrusted data. HTML is not passed on (no sanitiser runs here); a message with only HTML is read
+ * into plain text (web-html's htmlToPlainText).
  */
 
 export interface ParsedMail {
@@ -84,16 +85,6 @@ function decodeBody(body: string, encoding: string, charset: string): string {
   }
 }
 
-function stripHtml(html: string): string {
-  return html
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-}
-
 interface Walk { text?: string; html?: string; attachments: ParsedMail['attachments'] }
 
 function walk(raw: string, acc: Walk, path: string, depth: number): void {
@@ -137,7 +128,7 @@ export function parseMail(raw: string): ParsedMail {
     to: parseAddressList(headers['to']),
     cc: parseAddressList(headers['cc']),
     subject: decodeEncodedWords(headers['subject'] ?? ''),
-    textBody: acc.text ?? (acc.html ? stripHtml(acc.html) : ''),
+    textBody: acc.text ?? (acc.html ? htmlToPlainText(acc.html) : ''),
     ...(acc.html && acc.html.length <= MAX_HTML_CHARS ? { htmlBody: acc.html } : {}),
     attachments: acc.attachments,
   }
