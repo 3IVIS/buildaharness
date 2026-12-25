@@ -26,8 +26,8 @@ import { SourcesPanel } from './SourcesPanel'
 import { OutlinePanel } from './OutlinePanel'
 import { SettingsPane } from './SettingsPane'
 import { Splitter } from './Splitter'
-import { clearConnection, type WriteConnection } from './write-config'
-import { markSettingsShared } from '../shared-settings'
+import type { Connection } from '../shared-ui/connection'
+import { forgetConnection } from './write-config'
 import { TextNotes, looksLikeLink, type NoteKind } from './TextNotes'
 import { DialogProvider, useDialogs } from './dialogs'
 import { useEscapeCloses } from '../shared-ui/useEscapeCloses'
@@ -147,7 +147,7 @@ const isChatLine = (x: unknown): x is ChatLine => typeof x === 'object' && x !==
 
 type WriteAppProps = {
   services: WriteServices
-  connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget: () => void }
+  connection?: { value: Connection; onSave: (c: Connection) => void; onForget: () => void }
   /** Called when the writer deleted all their data, so the host can start the page afresh (its models and spending were reset). */
   onDeleted?: () => void
   /** Switches to the other screen (the chat). Set where there is one; the title then shows the Chat/Write drop-down. */
@@ -680,7 +680,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       savedRef.current = undefined
       await services.deleteAllData()
       // A page with its own connection forgets it too, and does not copy the chat's again.
-      if (connection) { clearConnection(); markSettingsShared() }
+      if (connection) forgetConnection()
       dropDrafts('write:')
       dropDraft('composer:write')
       for (const key of LOCAL_KEYS) { try { localStorage.removeItem(key) } catch { /* nothing was stored */ } }

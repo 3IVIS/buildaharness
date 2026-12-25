@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { PRIVACY_URL, TERMS_URL } from '@buildaharness/aielia'
-import { ConnectionSettings } from '../write/ConnectionSettings'
+import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
 import { DialogProvider } from '../shared-ui/dialogs'
-import { ProxyNotice } from '../components/ProxyNotice'
+import { ProxyNotice } from '../shared-ui/ProxyNotice'
 import { nextFirstRunStep, type EmailConnection, type FirstRunState } from './email-config'
 
 export type MailKind = 'gmail' | 'graph'

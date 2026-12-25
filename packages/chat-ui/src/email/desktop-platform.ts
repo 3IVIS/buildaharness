@@ -1,11 +1,11 @@
 import {
-  createLlmClient,
   SecretStoreError,
   SessionFallbackSecretStore,
   type AssistantConfig,
   type SecretStore,
 } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
+import { desktopModel } from '../shared-ui/desktop-model'
 
 /** The Tauri `invoke`, passed in so tests can fake it and a plain browser build never loads the Tauri modules. */
 export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
@@ -50,11 +50,11 @@ export function tauriSecretStore(invoke: Invoke): SecretStore {
 
 /** Email inside the desktop app. The Tauri modules are imported when this runs. */
 export async function desktopEmailPlatform(config: AssistantConfig, invokeFn?: Invoke, onSessionOnly?: () => void): Promise<EmailDesktopPlatform> {
-  const [{ TauriClaudeCliLLMClient }, core, { createTauriFetch }] = await Promise.all([import('../tauri-claude-cli-llm-client'), invokeFn ? Promise.resolve(undefined) : import('@tauri-apps/api/core'), import('../tauri-http')])
+  const core = invokeFn ? undefined : await import('@tauri-apps/api/core')
   const invoke = invokeFn ?? (core!.invoke as Invoke)
   return {
     secrets: new SessionFallbackSecretStore(tauriSecretStore(invoke), onSessionOnly),
-    llm: createLlmClient(config, { fetchImpl: createTauriFetch({ modelEndpoint: true }), claudeCli: () => new TauriClaudeCliLLMClient() }),
+    llm: await desktopModel(config),
     tools: EMAIL_CHAT_TOOLS,
     hostName: 'app',
   }

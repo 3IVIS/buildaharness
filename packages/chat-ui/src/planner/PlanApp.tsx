@@ -15,7 +15,7 @@ import { SpendBadge } from '../shared-ui/SpendBadge'
 import { useLayout } from '../shared-ui/useLayout'
 import { changedTasks, DecisionsPanel, ProposalPanel, ReviewIssues } from './ChatPanels'
 import { usePlanChat } from './usePlanChat'
-import type { WriteConnection } from '../write/write-config'
+import type { Connection } from '../shared-ui/connection'
 import { PlanFiles, YourData, type ImportTarget } from './Files'
 import { HistoryPanel, nameOfVersion } from './History'
 import { FilterBar } from './FilterBar'
@@ -45,7 +45,7 @@ export interface PlanAppProps {
   services: PlanServices
   appSwitch?: (target: AppId) => void
   /** The page's own connection. A host with its own (the desktop app, later) leaves it out. */
-  connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
+  connection?: { value: Connection; onSave: (c: Connection) => void; onForget?: () => void }
   /** All data was just deleted: the host forgets what it holds of its own (the connection) and builds the services again. */
   onDeleted?: () => void
   /** A standing note above the screen (the sample says what it is). */

@@ -1,33 +1,16 @@
 import { nextMailFirstRunStep, type MailFirstRunState, type MailFirstRunStep } from '@buildaharness/aielia'
-import { keyStorage } from '../shared-ui/key-lock'
-import { cleanConnection, type WriteConnection } from '../write/write-config'
+import { pageConnection } from '../shared-ui/page-connection'
+import type { Connection } from '../shared-ui/connection'
 
 /**
  * Email's own model connection. Email runs on its own origin (decision 2), so it never reads the Chat or Write key: the key is entered here on first
- * run and kept in this browser only. The shape is Write's (OpenRouter first), stored under Email's own key.
+ * run and kept in this browser only. The shape is the shared one (OpenRouter first), stored under Email's own key.
  */
-export type EmailConnection = WriteConnection
+export type EmailConnection = Connection
 
-const STORAGE_KEY = 'aielia-email.connection'
+const EMAIL_KEY = 'aielia-email.connection'
 
-export function loadEmailConnection(): EmailConnection | undefined {
-  try {
-    const raw = keyStorage.getItem(STORAGE_KEY)
-    return raw ? cleanConnection(JSON.parse(raw)) : undefined
-  } catch {
-    return undefined
-  }
-}
-
-export function saveEmailConnection(c: EmailConnection): void {
-  const cleaned = cleanConnection(c)
-  if (!cleaned) return
-  try { keyStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned)) } catch (err) { console.warn('localStorage is unavailable — the connection will not persist.', err) }
-}
-
-export function clearEmailConnection(): void {
-  try { keyStorage.removeItem(STORAGE_KEY) } catch { /* nothing stored that could be removed */ }
-}
+export const { load: loadEmailConnection, save: saveEmailConnection, forget: clearEmailConnection } = pageConnection(EMAIL_KEY)
 
 /** The steps of first run, in order: the shared step logic (`nextMailFirstRunStep`, @buildaharness/runtime/mail) under this app's old names. */
 export type FirstRunStep = MailFirstRunStep

@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { editedSecret, selectStored } from '../stored-secret'
 import { CLI_DEFAULT_LABEL, activityReport, summarizeActivity, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
 import { ModelPicker } from './ModelPicker'
-import { ConnectionSettings } from './ConnectionSettings'
+import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
 import { Hint } from './Hint'
-import { ProxyNotice } from '../components/ProxyNotice'
+import { ProxyNotice } from '../shared-ui/ProxyNotice'
 import { SpendCapField } from '../shared-ui/SpendCapField'
-import type { WriteConnection } from './write-config'
+import type { Connection } from '../shared-ui/connection'
 
 interface Props {
   perms: WritePermissions | undefined
@@ -16,7 +16,7 @@ interface Props {
   onAutoModel: (model: string) => void
   onSave: (p: WritePermissions) => Promise<void>
   /** The connection to the model and the web, when this page owns it. */
-  connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget: () => void }
+  connection?: { value: Connection; onSave: (c: Connection) => void; onForget: () => void }
   /** A GitHub token field, for a host where Write keeps the token itself (there is no connection screen to hold it). */
   /** Where the spending is counted: 'browser' (default) or 'app'. */
   hostName?: 'browser' | 'app'

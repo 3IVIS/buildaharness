@@ -10,8 +10,8 @@ import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
 import { RowMenu } from '../planner/RowMenu'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { EditableText } from '../shared-ui/EditableText'
-import { ConnectionSettings } from '../write/ConnectionSettings'
-import type { WriteConnection } from '../write/write-config'
+import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
+import type { Connection } from '../shared-ui/connection'
 import type { RoutinesServices } from './routines-services'
 import { ScheduleEditor } from './ScheduleEditor'
 import { StepList } from './StepList'
@@ -38,7 +38,7 @@ export interface RoutinesAppProps {
   services: RoutinesServices
   appSwitch?: (target: AppId) => void
   /** The page's own connection. A host with its own leaves it out. */
-  connection?: { value: WriteConnection; onSave: (c: WriteConnection) => void; onForget?: () => void }
+  connection?: { value: Connection; onSave: (c: Connection) => void; onForget?: () => void }
   /** All data was just deleted: the host forgets what it holds of its own. */
   onDeleted?: () => void
   /** A standing note above the screen (the sample says what it is). */
@@ -578,7 +578,7 @@ function Settings({ services, desktop, connection, onDeleteAll, appSettings }: {
   const dialogs = useDialogs()
   // saving disables the button just pressed: the keyboard goes back to the top of the connection
   const connectionBox = useRef<HTMLDivElement>(null)
-  const saveConnection = (c: WriteConnection): void => {
+  const saveConnection = (c: Connection): void => {
     connection!.onSave(c)
     setTimeout(() => { if (focusLost()) connectionBox.current?.querySelector('select')?.focus() })
   }
