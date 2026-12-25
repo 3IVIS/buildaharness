@@ -54,6 +54,7 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
             <span>&lt;{message.from.address}&gt;</span>
           </p>
           {message.to.length > 0 && <p className="mail-reader__to">To {message.to.map((a) => a.name ?? a.address).join(', ')}</p>}
+          {message.cc.length > 0 && <p className="mail-reader__to mail-reader__cc">Cc {message.cc.map((a) => a.name ?? a.address).join(', ')}</p>}
         </div>
         <time className="mail-reader__date" dateTime={message.date}>{mailTime(message.date)}</time>
       </header>

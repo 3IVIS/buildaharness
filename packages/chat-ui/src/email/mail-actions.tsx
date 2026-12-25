@@ -132,13 +132,13 @@ interface BarProps {
   onDo: (verb: MailboxVerb) => void
   /** A phone's row: archive and delete stay, everything else is in the one menu, with `extra` first. */
   compact?: boolean
-  /** Whether any of the messages is unread: the phone's menu then offers "Mark read", otherwise "Mark unread". */
+  /** For the open message: whether it is unread, so only the change that applies is offered. Absent for selected rows, which may be mixed: both are. */
   unread?: boolean
   extra?: ReadonlyArray<{ label: string; run: () => void }>
 }
 
 /** Archive, delete and the rest, as icons: the same for the open message and for selected rows. Only what the account can do is offered. */
-export function MailActionButtons({ can, folders, here, onDo, compact = false, unread = false, extra = [] }: BarProps): React.JSX.Element | null {
+export function MailActionButtons({ can, folders, here, onDo, compact = false, unread, extra = [] }: BarProps): React.JSX.Element | null {
   const has = (kind: Folder['kind']): boolean => here?.kind !== kind && folders.some((f) => f.kind === kind && (!here || f.accountId === here.accountId))
   if (!can.move) return null
   const targets = folders.filter((f) => f.id !== here?.id && (!here || f.accountId === here.accountId) && (f.kind === 'custom' || f.kind === 'inbox'))
@@ -159,8 +159,8 @@ export function MailActionButtons({ can, folders, here, onDo, compact = false, u
           </select>
         </span>
       )}
-      {!compact && button('unread', 'Mark unread', { type: 'read', read: false })}
-      {(compact || has('junk') || targets.length > 0) && (
+      {!compact && unread !== true && button('unread', 'Mark unread', { type: 'read', read: false })}
+      {(compact || unread !== false || has('junk') || targets.length > 0) && (
         <span className="mail-actions__more" title="More">
           <MailIcon name="more" />
           <select
@@ -177,8 +177,8 @@ export function MailActionButtons({ can, folders, here, onDo, compact = false, u
           >
             <option value="">More…</option>
             {extra.map((x, i) => <option key={x.label} value={`extra:${i}`}>{x.label}</option>)}
-            {compact && !unread && <option value="unread">Mark unread</option>}
-            {(!compact || unread) && <option value="read">Mark read</option>}
+            {compact && unread !== true && <option value="unread">Mark unread</option>}
+            {unread !== false && <option value="read">Mark read</option>}
             {has('junk') && <option value="junk">Move to Junk</option>}
             {targets.map((f) => <option key={f.id} value={f.id}>Move to {f.name}</option>)}
             {compact && canSnooze && (
