@@ -18,7 +18,7 @@ export default function WriteHost({ config, onClose, onSwitch }: { config: Assis
 
   return (
     // Once Write is open, the way back is the Chat/Write drop-down in its title; until then (opening, or failed to start) a plain button.
-    <AppHost name="Write" opening="Opening your articles…" load={load} onClose={onClose}>
+    <AppHost name="Write" opening="Opening your articles…" load={load} onClose={onClose} keepWhileLoading>
       {(services, reload) => <WriteApp services={services} appSwitch={appSwitch} onDeleted={reload} />}
     </AppHost>
   )
