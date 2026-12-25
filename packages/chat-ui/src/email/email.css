@@ -518,3 +518,42 @@
 /* What is going out, or did not: under the header, over the mail. */
 .mail-outbox { padding: 4px 16px; }
 .mail-outbox p { margin: 4px 0; }
+
+/* Under the settings sheet the mailbox is dimmed, and a press on it closes the sheet. */
+.email-settings-backdrop { position: absolute; left: 0; right: 0; height: 100dvh; background: rgba(0, 0, 0, 0.45); }
+/* The close button has its own strip, so it never lies over what scrolls under it. */
+.email-settings-panel .email-settings__bar { height: auto; background: var(--bg); }
+.email-settings__bar + .email-settings { padding-top: 0; }
+
+/* The host's notices: a line of their own, with a way to put them away. */
+.write-host__notice { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin: 0; padding: var(--sp-2) var(--sp-5); background: var(--amber-a18); border-bottom: 1px solid var(--warn); font-size: var(--fs-sm); }
+
+/* A long file name or a long undo line wraps inside its pane. */
+.mail-reader { min-width: 0; }
+.mail-reader__attachments li { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mail-done .phone-confirm { gap: var(--sp-3); }
+.mail-done .phone-confirm span { min-width: 0; overflow-wrap: anywhere; }
+.mail-done__dismissable { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: var(--sp-2) 0; font-size: var(--fs-sm); }
+.mail-done__dismissable span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Every recipient can be read: a long line wraps, and a very long one scrolls. */
+.mail-reader__who .mail-reader__to { white-space: normal; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
+
+/* Catch-up results: a list like any other, its links lined up with their reasons. */
+.achat .wb__list li { list-style: disc; }
+#root .write.email-shell .achat .wb__link { display: inline; min-width: 0; text-align: left; }
+.achat__rich .wb__list .wb__muted { display: block; }
+
+/* The groups above the list scroll together and leave the list its room. */
+.mailpane__groups { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.mailpane__body { min-height: min(220px, 45%); }
+.probably-spam > summary > .probably-spam__why { white-space: normal; line-height: 1.3; }
+.mailpane__note { margin: 0 var(--sp-4) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+
+/* On a phone the search and the account's controls get a row of their own where the spend badge or an account takes the first one. */
+@media (max-width: 639px) {
+  .write.email-shell .write__bar:has(.write__headerspend, .email-account, .write-host__working) { flex-wrap: wrap; }
+  .write.email-shell .write__bar:has(.write__headerspend, .email-account, .write-host__working) .write__actions { order: 4; flex: 1 1 100%; }
+  .write.email-shell .write__bar:has(.write__headerspend, .email-account, .write-host__working) .write__headerspend { margin-left: auto; }
+  .write.email-shell .write__bar .email-account { flex: 0 1 45%; }
+}

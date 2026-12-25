@@ -7,6 +7,8 @@ import { folderGroups, plainTodoReason, reasonFor, smartFolders, type SmartFolde
 
 interface ViewProps {
   items: readonly ScoredTodo[]
+  /** Who the item's conversation is with ("From Ada"), shown under its title. */
+  who?: (item: ScoredTodo) => string | undefined
   folder?: SmartFolderId
   onOpenThread?: (threadId: string) => void
   /** A drag to another group, or the keyboard move; the caller records the correction. */
@@ -23,7 +25,7 @@ interface ViewProps {
 }
 
 /** The to-do list as the four groups; each item shows its reason, and can be dragged (or moved with the select) to another group. */
-export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent, followDays, onFollowDays, onFollowUp, onNoReply, onTask }: ViewProps): React.JSX.Element {
+export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, onNotUrgent, followDays, onFollowDays, onFollowUp, onNoReply, onTask, who }: ViewProps): React.JSX.Element {
   const groups = folderGroups(items, folder)
   // A choice redraws the list and takes the menu with it: the keyboard goes to the same item's button, or to the one now in its place.
   const root = useRef<HTMLDivElement>(null)
@@ -65,6 +67,7 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
             {g.items.map((i) => (
               <li key={i.id} draggable data-item={i.id} onDragStart={(e) => e.dataTransfer.setData('text/plain', i.id)}>
                 <button type="button" className="email-todo__title" onClick={() => i.threadId && onOpenThread?.(i.threadId)}>{i.title}</button>
+                {who?.(i) && <span className="email-todo__reason">{who(i)}</span>}
                 <span className="email-todo__reason">{plainTodoReason(i.reason)}</span>
                 <TodoMenu item={i} {...{ onMove, onNotUrgent, onFollowUp, onNoReply, onTask }} onChosen={() => remember(i.id)} />
               </li>

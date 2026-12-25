@@ -56,15 +56,16 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
   const [undone, setUndone] = useKept<ReadonlySet<string>>(scope, 'undone', () => new Set())
 
   /** `quiet` is for marking read on open: no bar, since the person did not ask for a change. */
-  const apply = async (verb: MailboxVerb, on: readonly Pick<Message, 'id' | 'accountId' | 'threadId'>[], quiet = false): Promise<MailAction | undefined> => {
+  /** `tell` takes what went wrong instead of the line under the list, for a caller that says it where it was asked. */
+  const apply = async (verb: MailboxVerb, on: readonly Pick<Message, 'id' | 'accountId' | 'threadId'>[], quiet = false, tell: (problem: string) => void = setProblem): Promise<MailAction | undefined> => {
     if (on.length === 0) return undefined
     if (!quiet) setProblem(undefined)
     let r: Awaited<ReturnType<MailboxActions['apply']>>
     try { r = await actions.apply(on[0]!.accountId, verb, on.map((m) => m.id)) } catch (e) {
-      if (!quiet) setProblem(`That could not be done: ${e instanceof Error ? e.message : String(e)}`)
+      if (!quiet) tell(`That could not be done: ${e instanceof Error ? e.message : String(e)}`)
       return undefined
     }
-    if (r.error && !quiet) setProblem(r.error)
+    if (r.error && !quiet) tell(r.error)
     if (!r.action) return undefined
     const action = r.action
     if (r.snoozed?.length) setSnoozed([...current(), ...r.snoozed])

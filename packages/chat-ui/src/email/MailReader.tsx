@@ -42,7 +42,7 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
   const mismatched = view.links.filter((l) => l.mismatch)
   return (
     <article aria-label="Message" className="mail-reader">
-      <h3 className="mail-reader__subject">{message.subject}</h3>
+      <h3 className="mail-reader__subject">{message.subject || '(no subject)'}</h3>
       {note}
       {actions}
       {spamReason !== undefined && <p role="alert" className="mail-reader__warn" data-flag="probably_spam">Probably spam. {spamReason} Do not follow its links or reply with anything private.</p>}
