@@ -145,7 +145,6 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   useEffect(() => {
     if (!open || !wide()) return
     const close = closePanel
-    }
     const away = (e: Event): void => {
       const panel = main.current?.querySelector('.write__panel')
       if (!panel || getComputedStyle(panel).position !== 'absolute' && getComputedStyle(panel).position !== 'fixed') return
