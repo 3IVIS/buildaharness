@@ -218,6 +218,8 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 
 ## Release notes
 
+**0.5.1** (depends on `@buildaharness/flow-spec` ^1.3.0, `@buildaharness/harness` ^0.4.1). Additive: no export was removed. New parts for routines (a shared file lock, run and routine stores over files, IndexedDB and memory) and more of the mail, chat and text handling that Aielia's apps share. Routines marked "watch only" are not readable by earlier versions.
+
 **0.5.0** (depends on `@buildaharness/flow-spec` ^1.3.0, `@buildaharness/harness` ^0.4.0). **Breaking** (a 0.x minor; `^0.4.0` ranges do not pick it up).
 All the removals below are from the root entry point; the other entry points only gain names.
 
