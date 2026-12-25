@@ -86,6 +86,30 @@ export function dropDrafts(prefix = ''): void {
   tell()
 }
 
+/**
+ * Forgets what was typed for an item that has been removed. Numbered ids are used again (`t1`), so a kept draft would otherwise turn up
+ * in the next item. `scope` is what `ids` belong to: going to another scope forgets nothing. `belongs` says which keys are the item's.
+ */
+export function useDropDraftsOfRemoved(scope: string | undefined, ids: readonly string[], belongs: (key: string, id: string) => boolean): void {
+  const before = useRef<{ scope?: string; ids: readonly string[] }>({ ids: [] })
+  const now = ids.join('\n')
+  useEffect(() => {
+    const was = before.current
+    before.current = { scope, ids }
+    if (scope === undefined || was.scope !== scope) return
+    const gone = was.ids.filter((id) => !ids.includes(id))
+    if (gone.length === 0) return
+    const kept = [...memory.keys()]
+    try {
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i)
+        if (key?.startsWith(PREFIX)) kept.push(key.slice(PREFIX.length))
+      }
+    } catch { /* nothing was stored */ }
+    for (const key of kept) if (gone.some((id) => belongs(key, id))) dropDraft(key)
+  }, [scope, now]) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 export interface DraftState<T> {
   /** The draft, or the stored value when nothing was typed. */
   value: T

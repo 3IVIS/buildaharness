@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
-import { dropDraft, dropDrafts, KEEP_DRAFT } from '../shared-ui/drafts'
+import { dropDraft, dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { resetChatSessions } from '../shared-ui/useChatColumn'
 import { comparePlans, filterPlanTasks, NO_PLAN_FILTER, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
@@ -133,6 +133,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       return false
     }
   }
+  useDropDraftsOfRemoved(plan?.id, plan ? [...plan.tasks, ...plan.links, ...Object.values(plan.record).flat()].map((x) => x.id) : [],
+    (key, id) => key.startsWith(`plan:${plan!.id}:`) && key.split(':').slice(2).includes(id))
   useSaveBeforeLeaving(plan?.id, (label, ops) => void edit(label, ops))
   const selected = plan && chosen?.plan === plan.id ? chosen.id : undefined
   const showTask = (id: string): void => {
@@ -276,7 +278,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       panel={(tab) => tab === 'task'
         ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)
         : tab === 'plans'
-        ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
+        ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); dropDrafts(`plan:${id}:`); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
         : tab === 'ready' ? (plan ? <TodayPanel plan={plan} onShow={showTask} edit={edit} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'issues' ? (plan ? <><h3>Issues</h3><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">No plan is open.</p>)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT } from '../shared-ui/drafts'
+import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { movedCursor, textKey } from './box-text'
 import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
@@ -292,6 +292,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const inSample = Boolean(sample)
 
   const refreshList = useCallback(async () => setArticles(await service.list()), [service])
+  const noted = bundle?.meta
+  useDropDraftsOfRemoved(noted?.id, noted ? [...noted.comments, ...noted.corrections, ...noted.suggestions].map((x) => x.id) : [],
+    (key, id) => key.startsWith(`write:${noted!.id}:`) && key.endsWith(`:${id}`))
   /** The open article's record. Work started on another article reports its own, which is not shown here. */
   const setBundle = useCallback((b: ArticleBundle | undefined): void => { if (!b || b.meta.id === activeIdRef.current) setBundleState(b) }, [])
   /**

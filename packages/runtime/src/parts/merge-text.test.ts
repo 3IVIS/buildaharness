@@ -31,3 +31,14 @@ describe('mergeText', () => {
     expect(r.text).toContain('3 resolved has')
   })
 })
+
+describe('a change that is the other one typed further', () => {
+  it('is taken once, not twice', () => {
+    expect(mergeText('Body.', 'Body. Hello world', 'Body. Hello')).toEqual({ text: 'Body. Hello world', conflict: false })
+    expect(mergeText('Body.', 'Body. Hello', 'Body. Hel')).toEqual({ text: 'Body. Hello', conflict: false })
+    expect(mergeText('One.\n', 'One.\nTwo more', 'One.\nTwo')).toEqual({ text: 'One.\nTwo more', conflict: false })
+  })
+  it('does not hide that the stored text lost words', () => {
+    expect(mergeText('foo bar', 'foo bar baz', 'foo').text).not.toBe('foo bar baz')
+  })
+})

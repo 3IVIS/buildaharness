@@ -2016,7 +2016,7 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 
 ## Text merge
 
-`merge-text.ts`: a three-way merge for a text two writers changed (what was started from, what is in the box, what is stored), so neither silently overwrites the other.
+`merge-text.ts`: a three-way merge for a text two writers changed (what was started from, what is in the box, what is stored), so neither silently overwrites the other. When one change is the other typed further, it is taken once.
 
 ## Key lock
 

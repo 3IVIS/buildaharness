@@ -79,7 +79,10 @@ function merge(base: string[], mine: string[], theirs: string[], finer?: (base: 
     else {
       const a = applied(base, ours, from, to)
       const b = applied(base, others, from, to)
+      const was = base.slice(from, to).join('')
       if (a === b) text += a
+      // Mine is theirs typed further (a save of what was in the box a moment ago): taking both would double it.
+      else if (b !== was && b.startsWith(was) && a.startsWith(b)) text += a
       // Two insertions at the same place take nothing away from each other: both stay.
       else if (from === to) text += b + a
       else if (finer) {
