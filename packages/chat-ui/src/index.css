@@ -1038,6 +1038,8 @@
 .app__chat .write__chathead { flex-wrap: wrap; margin: 0; padding: var(--sp-3) var(--column) 0; }
 /* A chat's own name can be long; it takes one line, cut with an ellipsis, so the header stays one row. */
 .app__chat .write__chathead h2 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Room is left for the model box beside it. */
+@media (min-width: 640px) { .app__chat .write__chathead h2 { max-width: calc(100% - 260px - var(--sp-4)); } }
 #root .app__chat .write__chathead h2 .write__editable { display: block; max-width: 100%; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; line-height: var(--control-h); }
 .app__chat .write__chathead .write__model { flex: 0 1 260px; }
 /* Only the messages scroll. `position` holds what is placed out of the flow inside a message (the words for screen readers), which would otherwise stretch the whole frame. */

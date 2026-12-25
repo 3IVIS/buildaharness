@@ -1,4 +1,5 @@
 export const ICON_PATHS = {
+  download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
   view: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   compare: 'M7 7h11l-3-3M17 17H6l3 3',
   restore: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
