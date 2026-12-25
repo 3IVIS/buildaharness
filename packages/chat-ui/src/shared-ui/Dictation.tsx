@@ -56,12 +56,14 @@ export function DictationButton({ value, onText, disabled, className }: { value:
   // The note is drawn on the page itself, so no column or sheet can clip it or be pushed sideways by it.
   useLayoutEffect(() => {
     if (!shown) return
-    const put = (): void => { if (button.current) setPlace(placeBy(button.current, 300)) }
+    // Over the whole compose box where the button has one, so the words being written stay in sight.
+    const put = (): void => { if (button.current) setPlace(placeBy(button.current, 300, button.current.closest('[data-popup-over]'))) }
     put()
     window.addEventListener('resize', put)
     window.addEventListener('scroll', put, true)
     return () => { window.removeEventListener('resize', put); window.removeEventListener('scroll', put, true) }
-  }, [shown])
+    // The box grows as words arrive, so the note moves with it.
+  }, [shown, value])
   useEffect(() => { if (asking) note.current?.querySelector('button')?.focus() }, [asking, place !== undefined]) // eslint-disable-line react-hooks/exhaustive-deps
   // The question and a problem close on Escape and on a press elsewhere; the note that says it is listening stays while it listens.
   useEffect(() => {

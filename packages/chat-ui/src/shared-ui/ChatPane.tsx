@@ -227,7 +227,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
         {p.lines.length === 0 && !p.progress && !p.afterLines && <li className="write__muted">{p.empty ?? p.emptyText ?? 'Talk to Aielia.'}</li>}
       </ul>
       {p.toolbar}
-      <div className={`write__compose${p.progress && !p.progress.finishing ? ' is-working' : ''}`}>
+      <div className={`write__compose${p.progress && !p.progress.finishing ? ' is-working' : ''}`} data-popup-over>
         <textarea
           ref={p.inputRef}
           disabled={p.inputDisabled}

@@ -14,4 +14,9 @@ describe('where a popup goes', () => {
     expect(p.top).toBe('auto')
     expect(p.left).toBe(8)
   })
+  it('goes over the box it must not cover, even where there is room under the button', () => {
+    const p = placeBy(at(100, 300), 300, { getBoundingClientRect: () => ({ top: 200 }) } as unknown as Element)
+    expect(p.top).toBe('auto')
+    expect(p.bottom).toBe(window.innerHeight - 200 + 6)
+  })
 })

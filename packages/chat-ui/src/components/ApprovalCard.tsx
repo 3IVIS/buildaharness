@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { approvalLabels } from '@buildaharness/aielia'
+import { approvalLabels, quotableRequest } from '@buildaharness/aielia'
 
 interface Props {
   pendingMessage: string
@@ -41,7 +41,7 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
       <div className="approval-card__header">
         {resolution === 'approved' ? 'Approved' : resolution === 'denied' ? 'Denied' : resolution === 'closed' ? 'Closed' : 'Needs approval'}{label ? ` — ${label}` : ''}
       </div>
-      {pendingMessage && <blockquote className="approval-card__pending">{pendingMessage}</blockquote>}
+      {pendingMessage && <blockquote className="approval-card__pending">{quotableRequest(pendingMessage)}</blockquote>}
       <div className="approval-card__reason">{headline}</div>
       {detail !== null && (
         <pre className="approval-card__detail" aria-label="Exact change">
