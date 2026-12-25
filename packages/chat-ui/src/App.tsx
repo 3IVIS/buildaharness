@@ -1066,7 +1066,7 @@ function ChatApp(): React.JSX.Element {
       loadPlanGraph: async (assistant) => setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current)),
     })
     return () => { cancelled = true }
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- runs once, when the page opens
 
   const handleSaveSettings = (patch: Partial<AssistantConfig>): Promise<void> =>
     saveChatSettings(
