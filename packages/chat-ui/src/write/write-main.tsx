@@ -13,8 +13,7 @@ import { createWriteServices, type WriteServices } from './write-services'
 import { createSampleServices } from './sample-services'
 import { appSwitchHandler } from '../app-switch'
 import { AppSwitcher } from '../components/AppSwitcher'
-import { ProxyNotice } from '../shared-ui/ProxyNotice'
-import { PRIVACY_URL, TERMS_URL } from '@buildaharness/aielia'
+import { SetupScreen } from '../shared-ui/SetupScreen'
 
 /**
  * The Write page's own connection (its own storage and settings, apart from the Chat page): with no key it opens a sample article to look around in
@@ -68,24 +67,12 @@ function FirstRun({ onSave, onBack }: { onSave: (c: Connection) => void; onBack:
   // The same Chat/Write drop-down as inside the app, so a first-time visitor can still reach Chat from here.
   const appSwitch = appSwitchHandler('write')
   return (
-    <div className="write write--setup">
-      <header className="write__bar">
-        <h1 className="write__title"><a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a> {appSwitch ? <AppSwitcher current="write" onSelect={appSwitch} /> : 'Write'}</h1>
-        <span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>
-      </header>
-      <main className="write__setup">
-        <div className="write__setupcard">
-          <button type="button" className="write__link write__setupback" onClick={onBack}>← Back to the sample</button>
-          <h2>Connect your AI</h2>
-          <p className="write__muted">Aielia has no account of its own. Add a key from a model provider to write with it; the key stays in this browser.</p>
-          <DialogProvider><ConnectionSettings value={draft} onSave={onSave} showWeb={false} /></DialogProvider>
-        </div>
-        <div className="write__setupfoot">
-          <ProxyNotice bare />
-          <p>By using Aielia you agree to the <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms</a> and acknowledge the <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a>.</p>
-        </div>
-      </main>
-    </div>
+    <SetupScreen title={appSwitch ? <AppSwitcher current="write" onSelect={appSwitch} /> : 'Write'}>
+      <button type="button" className="write__link write__setupback" onClick={onBack}>← Back to the sample</button>
+      <h2>Connect your AI</h2>
+      <p className="write__muted">Aielia has no account of its own. Add a key from a model provider to write with it; the key stays in this browser.</p>
+      <DialogProvider><ConnectionSettings value={draft} onSave={onSave} showWeb={false} /></DialogProvider>
+    </SetupScreen>
   )
 }
 
