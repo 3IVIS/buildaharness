@@ -12,6 +12,7 @@ import { EditableText } from '../shared-ui/EditableText'
 import { IconButton } from '../shared-ui/icons'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { useLayout } from '../shared-ui/useLayout'
+import { ViewTabs } from '../shared-ui/ViewTabs'
 import { changedTasks, DecisionsPanel, ProposalPanel, ReviewIssues } from './ChatPanels'
 import { usePlanChat } from './usePlanChat'
 import type { Connection } from '../shared-ui/connection'
@@ -40,6 +41,7 @@ const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 const TASK_ICON = 'M6 4h12v16H6zM9 12l2 2 4-4'
 const CHAT_ICON = 'M4 5h16v11H9l-5 4V5z'
 
+const VIEWS = [['outline', 'Outline'], ['timeline', 'Timeline'], ['graph', 'Graph']] as const
 const nameOf = (title: string): string => title.trim() || 'Untitled plan'
 
 export interface PlanAppProps {
@@ -371,9 +373,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             ) : (
               <>
             <div className="plan-bar">
-              <div className="plan-switch" role="group" aria-label="View">
-                {(['outline', 'timeline', 'graph'] as const).map((v) => <button key={v} type="button" className="plan-switch__one" aria-pressed={view === v} onClick={() => { setReveal(undefined); setView(v) }}>{v === 'outline' ? 'Outline' : v === 'timeline' ? 'Timeline' : 'Graph'}</button>)}
-              </div>
+              <ViewTabs label="View" views={VIEWS} value={view} onPick={(v) => { setReveal(undefined); setView(v) }} />
               {view !== 'graph' && <FilterBar plan={plan} filter={filtering} onFilter={setFiltering} />}
               <div className="plan-bar__view" ref={setBarSlot} />
             </div>

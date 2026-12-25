@@ -50,6 +50,8 @@
   #root .write button, #root .write summary, #root .write [role='tab'], #root .write [role='menuitem'] { min-height: var(--control-h); min-width: var(--control-h); }
   #root .write select, #root .write input:not([type='checkbox']):not([type='radio']):not([type='file']) { min-height: var(--control-h); }
   #root .write label:has(> input[type='checkbox']) { display: inline-flex; min-height: var(--control-h); min-width: var(--control-h); align-items: center; justify-content: center; gap: 6px; }
+  /* In a drop-down the boxes stand in a column, so their lines read from the left. */
+  #root .write .outline__menu label:has(> input[type='checkbox']) { justify-content: flex-start; }
   #root .write .write__editable { display: inline-flex; align-items: center; min-height: var(--control-h); min-width: var(--control-h); }
   /* The disclaimer's two links keep a finger-sized target without pushing its lines apart. */
   #root .write__disclaimer a { display: inline-block; min-width: var(--control-h); padding: calc((var(--control-h) - 1lh) / 2) var(--sp-2); margin-block: calc((1lh - var(--control-h)) / 2); }

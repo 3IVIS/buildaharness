@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanTask } from '@buildaharness/aielia'
 import { outlineRows, projectDays, timelineDrag, timelineLayout, TIMELINE_DAY_WIDTH, type SpendStore, type TimelineBar, type TimelineZoom } from '@buildaharness/runtime'
-import { IconButton } from '../shared-ui/icons'
+import { UndoRedo } from '../shared-ui/UndoRedo'
 import { useLayout } from '../shared-ui/useLayout'
 import { refusal, type Edit } from './Details'
 import { localDay } from '../shared-ui/dates'
@@ -281,8 +281,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
             {ZOOMS.map((z) => <button key={z} type="button" className="plan-switch__one" aria-pressed={fit === undefined && zoom === z} onClick={() => { setFit(undefined); setZoom(z) }}>{ZOOM_WORDS[z]}</button>)}
             <button type="button" className="plan-switch__one" aria-pressed={fit !== undefined} title="Show the whole plan" onClick={() => setFit(scroller.current?.clientWidth || 600)}>Fit</button>
           </div>
-          <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
-          <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
+          <UndoRedo onUndo={() => step('undo')} onRedo={() => step('redo')} />
           <Hint text={`${cal ? 'Drag a bar to set "Not before", or its end to set the duration.' : 'Set a project start in Settings to see dates and move bars. Drag the end of a bar to set the duration.'} Drag the dot after a bar onto another bar to make that one wait for it. On a bar, ← and → move it and Shift with them changes the duration.`} />
         </div>
       ))}

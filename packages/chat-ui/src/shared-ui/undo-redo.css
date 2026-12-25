@@ -1,0 +1,4 @@
+@layer shared, app;
+@layer shared {
+.undo-redo { display: inline-flex; flex: none; gap: var(--sp-2); }
+}

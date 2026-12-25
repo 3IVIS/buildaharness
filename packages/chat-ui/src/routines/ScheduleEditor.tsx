@@ -26,7 +26,7 @@ function formOf({ schedule, limits }: Routine): Form {
 }
 
 /** When the routine runs and what it may spend. Closed, it is one line. Without `onChange` it is only read. */
-export function ScheduleEditor({ routine, onChange, onCancel }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => unknown; /** The form was left without saving. */ onCancel?: () => void }): React.JSX.Element {
+export function ScheduleEditor({ routine, onChange, onCancel, wanted, onOpened }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => unknown; /** The form was left without saving. */ onCancel?: () => void; /** Open the form, with the keyboard in it. */ wanted?: boolean; onOpened?: () => void }): React.JSX.Element {
   // the open form is kept, with what was typed, until it is saved or cancelled
   const kept = useDraft<{ typed: Form; from: Form } | null>(`routines:${routine.id}:schedule`, null)
   const form = onChange ? kept.value?.typed : undefined
@@ -50,6 +50,12 @@ export function ScheduleEditor({ routine, onChange, onCancel }: { routine: Routi
     opened.current = false
     first.current?.focus()
   }, [form])
+  useEffect(() => {
+    if (!wanted) return
+    if (form) first.current?.focus()
+    else { opened.current = true; setForm(formOf(routine)) }
+    onOpened?.()
+  }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps -- only a new request opens it
   const caps = `${limits.perRunUsd === undefined ? 'no cap' : `$${limits.perRunUsd.toFixed(2)}`} a run, ${limits.perDayUsd === undefined ? 'no cap' : `$${limits.perDayUsd.toFixed(2)}`} a day`
 
   if (!onChange) return <p className="routine-schedule">{recurrenceWords(schedule.rule)} · {caps}</p>

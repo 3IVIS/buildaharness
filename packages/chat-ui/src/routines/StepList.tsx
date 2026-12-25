@@ -12,7 +12,7 @@ function Unsaved({ draftKey }: { draftKey: string }): React.JSX.Element | null {
 }
 
 /** The routine's steps as a flow. Click a step to edit it; drag it, or press Alt with an arrow key on it, to move it. Without `onChange` it is only read. */
-export function StepList({ routine, onChange, onCancel }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => unknown; /** A step's editor was left without saving. */ onCancel?: () => void }): React.JSX.Element {
+export function StepList({ routine, onChange, onCancel, wanted, onOpened }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => unknown; /** A step's editor was left without saving. */ onCancel?: () => void; /** A step to open for editing, with the keyboard in it. */ wanted?: string; onOpened?: () => void }): React.JSX.Element {
   const [removed, setRemoved] = useState<{ id: string; title: string; users: string[] } | undefined>()
   const [editing, setEditing] = useState<string | undefined>()
   const [adding, setAdding] = useState(false)
@@ -48,6 +48,14 @@ export function StepList({ routine, onChange, onCancel }: { routine: Routine; on
     }
   })
   const cards = routineStepCards(routine)
+  useEffect(() => {
+    if (!wanted) return
+    // an editor already open only needs the keyboard
+    const open = listBox.current?.querySelector(`[data-step="${wanted}"]`)?.closest('li')?.querySelector<HTMLElement>('form :is(input, textarea, select)')
+    if (open) open.focus()
+    else { setEditing(wanted); setAdded(wanted) }
+    onOpened?.()
+  }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps -- only a new request opens one
   // the choices open below the last step, often under the fold: bring them into view
   const reveal = useCallback((list: HTMLUListElement | null) => {
     addList.current = list
