@@ -789,8 +789,21 @@ function ChatApp(): React.JSX.Element {
     if (sessionIdRef.current !== id) return
     const stored = restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry)
     setEntries((prev) => (prev.length > 0 ? prev : stored))
+    await showPendingApproval(assistant, id)
+    if (sessionIdRef.current !== id) return
     setPlanState(await assistant.getPlanState(id))
     if (planGraphModeEnabled) void refreshPlanGraph()
+  }
+
+  /** A request still waiting for a yes when this conversation was left comes back as its card; one that cannot be offered again is said so. Call after the stored messages are shown. */
+  async function showPendingApproval(assistant: PersonalAssistant, id: string): Promise<void> {
+    const pending = await assistant.getPendingApproval?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting request:', error); return undefined })
+    if (!pending || sessionIdRef.current !== id) return
+    setShowDemo(false)
+    const entry: ChatEntry = pending.status === 'pending'
+      ? { id: `pending-${pending.pendingActionId}`, kind: 'approval', pendingMessage: pending.userMessage, reason: pending.reason, riskLevel: 'HIGH', pendingActionId: pending.pendingActionId, pendingActionKind: pending.pendingActionKind }
+      : { id: `pending-note-${id}`, kind: 'explain', command: 'Approval', lines: [pending.note] }
+    setEntries((prev) => (prev.some((e) => e.id === entry.id || (e.kind === 'approval' && entry.kind === 'approval' && e.pendingActionId === entry.pendingActionId)) ? prev : [...prev, entry]))
   }
 
   async function handleDeleteConversation(conversation: Conversation): Promise<void> {
@@ -885,6 +898,7 @@ function ChatApp(): React.JSX.Element {
         setShowDemo(false)
         setEntries((prev) => (prev.length > 0 ? prev : stored))
       },
+      shownStored: (assistant) => showPendingApproval(assistant, sessionIdRef.current),
       planGraphEnabled: (config) => isPlanGraphEnabled(config.planGraphMode),
       loadPlanGraph: async (assistant) => setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current)),
     })
@@ -1061,7 +1075,7 @@ function ChatApp(): React.JSX.Element {
       assistantReady: () => assistantRef.current !== null,
       parseUndo: parseUndoActionCommand,
       listUndoLog: async () => formatUndoLogListing(await assistantRef.current!.listUndoLogEntries()),
-      stageUndo: (id) => assistantRef.current!.stageUndoAction(id),
+      stageUndo: (id) => assistantRef.current!.stageUndoAction(id, sessionIdRef.current),
       showApproval: (staged) => setEntries((prev) => [...prev, { id: newId(), kind: 'approval', pendingMessage: '', reason: staged.reason, pendingActionId: staged.pendingActionId, pendingActionKind: 'revert' }]),
     })
   }

@@ -49,3 +49,20 @@ describe('Hint', () => {
     expect(screen.queryByRole('tooltip')).toBeNull()
   })
 })
+
+describe('Hint and scrolling', () => {
+  it('stays open when the scroll that brings a keyboard-focused "?" into view follows the focus', async () => {
+    const user = userEvent.setup()
+    render(<div data-testid="pane"><Hint text="Explains this." /></div>)
+    await user.tab()
+    fireEvent.scroll(window)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Explains this.')
+  })
+  it('closes on a scroll when it was opened by the mouse alone', async () => {
+    const user = userEvent.setup()
+    render(<Hint text="Explains this." />)
+    await user.hover(screen.getByRole('img', { name: 'Explains this.' }))
+    fireEvent.scroll(window)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+})

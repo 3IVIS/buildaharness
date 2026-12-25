@@ -3,6 +3,7 @@ import {
   applyPendingAction,
   discardPendingAction,
   loadPendingAction,
+  type PendingActionRecord,
   type FileToolsContext,
 } from './file-tools.js'
 import type { ShellToolsContext } from './shell-tools.js'
@@ -13,8 +14,10 @@ import type { ActionToolsContext } from './action-tools.js'
 import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { AssistantSession } from './assistant-session.js'
+import { externalApprovalReason } from './external-tools.js'
+import { formatEmailApprovalReason } from './email.js'
 import type { AgentLoop, BatchPendingState, ToolLoopPendingState, ToolLoopResult } from './agent-loop.js'
-import { buildBatchBudgetTrace, looksLikeUnparsedToolCall, toolLoopPendingKey } from './agent-loop.js'
+import { shellApprovalReason, buildBatchBudgetTrace, looksLikeUnparsedToolCall, toolLoopPendingKey } from './agent-loop.js'
 import type { AssistantToolStep } from './tool-step.js'
 import type { AssistantTrace } from './assistant-types.js'
 import { classifyAndTraceExecutionMode } from './execution-mode.js'
@@ -241,6 +244,44 @@ export class ActionApprovalService {
       applied,
       ctx,
     )
+  }
+
+  /** The workspace staged actions live in, with its record of one of them. */
+  private stagedAt(): { backend: FsBackend; root: string } | undefined {
+    const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend ?? this.agentLoop.externalTools?.backend
+    const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot ?? this.agentLoop.externalTools?.workspaceRoot
+    return backend && root ? { backend, root } : undefined
+  }
+
+  async stagedRecord(id: string): Promise<PendingActionRecord | undefined> {
+    const w = this.stagedAt()
+    return w && loadPendingAction(w.backend, w.root, id)
+  }
+
+  async discardStaged(id: string): Promise<void> {
+    const w = this.stagedAt()
+    if (w) await discardPendingAction(w.backend, w.root, id)
+  }
+
+  /** The question of a staged record, built from what would run (a write against the file as it is now). */
+  async stagedReason(record: PendingActionRecord): Promise<string> {
+    const w = this.stagedAt()
+    switch (record.kind) {
+      case 'write':
+        return `Proposes writing to "${record.path}":\n${formatWriteDiff(w ? await readCurrentFileContent(w.backend, w.root, record.path) : undefined, record.content)}`
+      case 'shell':
+        return shellApprovalReason(record.command, record.cwd)
+      case 'email':
+        return formatEmailApprovalReason(record)
+      case 'external':
+        return externalApprovalReason(record)
+      case 'revert': {
+        const parts: string[] = []
+        if (record.restore.length > 0) parts.push(`restore ${record.restore.map((r) => `"${r.path}"`).join(', ')}`)
+        if (record.remove.length > 0) parts.push(`remove ${record.remove.map((p) => `"${p}"`).join(', ')}`)
+        return `Reverting an earlier action: will ${parts.join(' and ')}.`
+      }
+    }
   }
 
   /** The prompt for the action chained to a resolved one (see parts.pending_resolution's loadChainedApproval; a staged action is chained from the same originating turn, see file-tools-mcp-server.mjs's stagePendingAction). */

@@ -105,6 +105,7 @@ import { semanticCompactionEnabled, summarizeOlderMessages } from './semantic-co
 import { MemoryReviewer, memoryReviewerEnabled } from './memory-reviewer.js'
 import { AgentLoop, OneLoopPause, type BatchBudgetTrace } from './agent-loop.js'
 import type { TurnIntentClassification, FactCategory } from './turn-intent-classifier.js'
+import { PendingApprovals, type PendingApprovalView } from './pending-approval.js'
 import { ActionApprovalService, type ResumeOptions } from './action-approval-service.js'
 import { PlanService } from './plan-service.js'
 import { PlanDraftingService } from './plan-drafting-service.js'
@@ -577,6 +578,7 @@ export class PersonalAssistant {
   private readonly session: AssistantSession
   private readonly agentLoop: AgentLoop
   private readonly actionApproval: ActionApprovalService
+  private readonly pendingApprovals: PendingApprovals
   /** Set when the reply was already logged by the reply-ready hook this turn (see AssistantSession.replyReadyHook). */
   private replyLoggedEarly = false
   /** Automatic correction retries still allowed for the current user message; resumed (approval) turns share it so a retry cannot chain. */
@@ -718,6 +720,13 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    this.pendingApprovals = new PendingApprovals({
+      memory: this.memory,
+      transcript: (sessionId) => this.session.getTranscript(sessionId),
+      record: (id) => this.actionApproval.stagedRecord(id),
+      discard: (id) => this.actionApproval.discardStaged(id),
+      reason: (record) => this.actionApproval.stagedReason(record),
+    })
     this.agentLoop.onToolAction = (clause) => this.actionApproval.recordAction(clause)
     this.loopPause = createLoopPause({
       resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume),
@@ -913,12 +922,22 @@ export class PersonalAssistant {
     })
     if (!started.admitted) return started.result
 
+    const answered = options.pendingActionId
+    if (answered) await this.pendingApprovals.answering(sessionId, answered, options.approved === true)
+    else await this.pendingApprovals.newMessage(sessionId)
+
     const signal = turnSignal(options)
     // The guard first lets a previous stopped turn, which may still be waiting on its model call, die (its gate is still armed) before this turn re-arms the gate.
     return this.turnGuard.run<AssistantTurnResult>(signal, async (start) => {
       const result = await start(() => this.runTurn(userMessage, options, sessionId))
       // What happens to the finished result (shared `turn_delivery` part): sources, forged record, log, the audit and its one correction, next steps, spend, close.
-      return this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
+      const delivered = await this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
+      if (answered) await this.pendingApprovals.answered(sessionId, answered)
+      // A request that waits for a yes is remembered, so it can be shown again when the conversation is reopened.
+      if (delivered.status === 'needs_approval' && delivered.pendingActionId) {
+        await this.pendingApprovals.waiting(sessionId, { pendingActionId: delivered.pendingActionId, kind: delivered.pendingActionKind ?? 'write', reason: delivered.reason ?? '', userMessage })
+      }
+      return delivered
     }, {
       onStopped: () => {
         this.onTrace?.({ kind: 'turn_end', sessionId, status: 'cancelled' })
@@ -926,6 +945,7 @@ export class PersonalAssistant {
         return { status: 'cancelled', reply: null, reason: 'Stopped by user', proposerKind: this.lastProposerKind }
       },
       onError: (err) => {
+        if (answered) void this.pendingApprovals.failed(sessionId, answered).catch(() => undefined)
         const message = err instanceof Error ? err.message : String(err)
         this.onTrace?.({ kind: 'error', message })
         this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: `[threw] ${message}` })
@@ -1216,8 +1236,15 @@ export class PersonalAssistant {
   }
 
   /** Stages a revert of undo-log entry `id` as its own approval-gated pending action — see AssistantSession.stageUndoAction's doc comment. */
-  async stageUndoAction(id: string): Promise<{ status: 'staged'; pendingActionId: string; reason: string } | { status: 'error'; message: string }> {
-    return this.session.stageUndoAction(id)
+  async stageUndoAction(id: string, sessionId = 'default'): Promise<{ status: 'staged'; pendingActionId: string; reason: string } | { status: 'error'; message: string }> {
+    const staged = await this.session.stageUndoAction(id)
+    if (staged.status === 'staged') await this.pendingApprovals.waiting(sessionId, { pendingActionId: staged.pendingActionId, kind: 'revert', reason: staged.reason, userMessage: '' })
+    return staged
+  }
+
+  /** The request of this conversation that is still waiting for a yes (or why it no longer is), for a surface that reopens the conversation. Approve it with `turn(userMessage, { approved, pendingActionId, sessionId })`. */
+  async getPendingApproval(sessionId: string): Promise<PendingApprovalView | undefined> {
+    return this.pendingApprovals.view(sessionId)
   }
 
   /** Read-only snapshot of what this session/assistant has learned — see MemoryService.getMemorySummary's doc comment. Used by `/memory`. */
