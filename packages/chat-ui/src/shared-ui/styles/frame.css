@@ -79,6 +79,11 @@
   .write__pane--text { grid-column: 3; }
   .write__pane--chat { grid-column: 4; }
 }
+/* The panel's own close button: only where the panel lies over the page (a tablet). */
+.write .write__panel > button.write__panelclose { display: none; }
+@media (min-width: 640px) and (max-width: 959px) {
+  .write .write__panel > button.write__panelclose { display: inline-flex; float: right; position: sticky; top: 0; z-index: 2; margin-top: calc(-1 * var(--sp-3)); }
+}
 /* Issue categories. */
 .write__batch { padding: 0 0 var(--sp-2); }
 /* The rail badge counts what needs attention. */

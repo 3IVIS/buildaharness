@@ -1700,6 +1700,39 @@ describe('the frame', () => {
       expect(main().dataset.open).toBe('false')
     }))
 
+  /** A version saved and then opened to read from the History panel, which lies over the text as on a tablet. */
+  const viewVersion = async (): Promise<void> => {
+    render(<WriteApp services={await services({}, MD)} />)
+    await waitForText()
+    ;(document.querySelector('.write__panel') as HTMLElement).style.position = 'absolute'
+    await userEvent.click(rail('History'))
+    await userEvent.click(await within(panel('History')).findByRole('button', { name: /Save version/i }))
+    await answerDialog('one')
+    await userEvent.click(await within(panel('History')).findByRole('button', { name: 'View' }))
+    await screen.findByLabelText('Version detail')
+  }
+
+  it('closes a panel that lies over the text when a version is opened, and drops the note about it once Back has closed it', () =>
+    wide(async () => {
+      await viewVersion()
+      expect(main().dataset.open).toBe('false')
+      const note = (): HTMLElement[] => screen.queryAllByRole('status').filter((e) => /Switch back with/.test(e.textContent ?? ''))
+      expect(note()).toHaveLength(1)
+      await act(() => new Promise<void>((r) => setTimeout(r, 40)))
+      await back()
+      expect(screen.queryByLabelText('Version detail')).toBeNull()
+      expect(note()).toHaveLength(0)
+    }))
+
+  it('has a button that closes a side panel', () =>
+    wide(async () => {
+      render(<WriteApp services={await services({}, MD)} />)
+      await waitForText()
+      await userEvent.click(rail('History'))
+      await userEvent.click(screen.getByRole('button', { name: 'Close the panel' }))
+      expect(main().dataset.open).toBe('false')
+    }))
+
   it('goes back to the text with Back on a phone, whatever tab took its place', () =>
     wide(async () => {
       render(<WriteApp services={await services({}, MD)} />)
