@@ -161,8 +161,15 @@ describe('publishFlow', () => {
     expect(notices[0]).toMatch(/^Published as a frozen snapshot\. 2 items were still open; they are recorded with it\. 1 web source has changed since you read it: see Sources\./)
   })
 
+  it('publishes nothing when the label question is closed', async () => {
+    const closed = ports({ askLabel: async () => undefined })
+    await publishFlow(closed.p)
+    expect(closed.service.publish).not.toHaveBeenCalled()
+    expect(closed.notices).toEqual([])
+  })
+
   it('does not read again when the writer switched that off, and needs an open article', async () => {
-    const off = ports({ recheckBeforePublish: () => false, askLabel: async () => undefined })
+    const off = ports({ recheckBeforePublish: () => false, askLabel: async () => '' })
     await publishFlow(off.p)
     expect(off.service.recheckSources).not.toHaveBeenCalled()
     expect(off.service.publish).toHaveBeenCalledWith('a1', undefined)

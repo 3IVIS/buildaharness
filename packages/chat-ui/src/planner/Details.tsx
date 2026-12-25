@@ -54,7 +54,7 @@ interface BoxProps {
   shown?: string
 }
 
-/** A labelled field saved on leaving it (or Enter in a one-line one). */
+/** A labelled field saved on leaving it; Enter in a one-line one saves it and stays. */
 function Box(p: BoxProps): React.JSX.Element {
   return <KeyedBox key={p.id} {...p} />
 }
@@ -65,7 +65,7 @@ function KeyedBox({ id, value, label, onSave, type = 'text', lines, shown = labe
   return (
     <label className="details__field">
       <span>{shown}</span>
-      {lines ? <textarea rows={lines} {...common} /> : <input type={type} {...common} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />}
+      {lines ? <textarea rows={lines} {...common} /> : <input type={type} {...common} onKeyDown={(e) => { if (e.key === 'Enter') field.commit() }} />}
       {field.stale && <StaleDraft saved={value} focused typed={field.text} onKeepMine={field.keepMine} onUseSaved={field.revert} />}
     </label>
   )

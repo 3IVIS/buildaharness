@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, SAVES_ON_LEAVE } from './leave-save'
 import { useLeaveField } from '../shared-ui/drafts'
 import { StaleDraft } from '../shared-ui/StaleDraft'
-import { planChain, planRefusalText, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
+import { applyWorkplanOperations, planChain, planRefusalText, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
 import { Hint } from '../components/Hint'
 import { IconButton } from '../shared-ui/icons'
@@ -65,6 +65,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | undefined>()
   const [said, setSaid] = useState('')
+  // Whose actions menu was last opened: what it offers is worked out for that row alone.
+  const [menuFor, setMenuFor] = useState<string | undefined>()
   const [drop, setDrop] = useState<{ id: string; zone: DropZone } | undefined>()
   const latest = useRef(plan)
   latest.current = plan
@@ -389,12 +391,12 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     {was !== undefined && was.slipped !== 0 && <span className={`outline__mark${was.slipped > 0 ? ' outline__mark--late' : ''}`} title="Against the compared version">{was.slipped > 0 ? '+' : '−'}{Math.abs(was.slipped)}d</span>}
                     {chain.has(task.id) && <span className="outline__sr">sets the end date</span>}
                   </span>
-                  <RowMenu label={`Actions for ${name}`}>
+                  <RowMenu label={`Actions for ${name}`} onOpen={() => setMenuFor(task.id)}>
                     <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
                     <button type="button" onClick={() => addInside(task.id)}>Add subtask</button>
                     <button type="button" disabled={!outlineStep(plan.tasks, task.id, -1)} onClick={() => moveStep(task.id, -1)}>Move up</button>
                     <button type="button" disabled={!outlineStep(plan.tasks, task.id, 1)} onClick={() => moveStep(task.id, 1)}>Move down</button>
-                    <button type="button" disabled={!indentTreeItem(plan.tasks, task.id).ok} onClick={() => indent(task.id)}>Indent</button>
+                    <button type="button" disabled={menuFor === task.id ? !canIndent(plan, task.id) : !indentTreeItem(plan.tasks, task.id).ok} onClick={() => indent(task.id)}>Indent</button>
                     <button type="button" disabled={!outdentTreeItem(plan.tasks, task.id).ok} onClick={() => outdent(task.id)}>Outdent</button>
                     <button type="button" onClick={() => remove(task.id)}>{hasChildren ? 'Delete with subtasks' : 'Delete'}</button>
                   </RowMenu>
@@ -406,6 +408,13 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
       )}
     </div>
   )
+}
+
+/** Whether indenting would be accepted: a task cannot go under one it depends on, or one that depends on it. */
+function canIndent(plan: Workplan, id: string): boolean {
+  const result = indentTreeItem(plan.tasks, id)
+  const moved = result.ok ? result.items.find((t) => t.id === id) : undefined
+  return moved !== undefined && applyWorkplanOperations(plan, [{ op: 'move_task', id, parentId: moved.parentId, index: moved.order }], { by: 'person' }).ok
 }
 
 type Press = React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>

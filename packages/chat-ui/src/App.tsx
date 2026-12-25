@@ -22,6 +22,7 @@ import { hasReminderRoutine, makeReminderRoutine } from './reminder-routine'
 import { attachFiles } from './attach-files'
 import { readPicture } from './read-picture'
 import { DialogProvider, useDialogs } from './shared-ui/dialogs'
+import { keepFocus } from './planner/keep-focus'
 import { Hint } from './components/Hint'
 import { DictationButton } from './shared-ui/Dictation'
 import './write/write.css'
@@ -504,12 +505,14 @@ function ChatApp(): React.JSX.Element {
   // Stop: the running turn's controller (cleared when it ends). `stoppable` is false while resuming a staged action,
   // because that applies something the user already approved and must not be half-done.
   const turnAbortRef = useRef<AbortController | null>(null)
+  // Stop pressed by keyboard: the message box takes the keyboard once it is usable again.
+  const toComposer = useRef(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   // Settings saved while a turn runs wait here and are applied the moment it ends (rebuilding the assistant mid-turn would pull it out from under the turn).
   const queuedSettingsRef = useRef<Partial<AssistantConfig> | null>(null)
   const [view, setView] = useState<'chat' | 'write' | 'email' | 'plan' | 'routines'>('chat')
   // The side panel the frame is asked to show (a new object asks again), and whether its Chats list shows the search instead.
-  const [goTo, setGoTo] = useState<{ tab: string } | undefined>(undefined)
+  const [goTo, setGoTo] = useState<{ tab: string; focus?: string; back?: boolean } | undefined>(undefined)
   const [searching, setSearching] = useState(false)
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [toolServers, setToolServers] = useState<ExternalServer[]>(() => loadToolServers())
@@ -547,6 +550,11 @@ function ChatApp(): React.JSX.Element {
   // straight off import.meta.env (Phase 3's deliberate S0 shape — see goal-graph-flag.ts's doc
   // comment). Default OFF: the composer/Send button stay disabled while busy, byte-identical to
   // today (INV-43).
+  useEffect(() => {
+    if (busy || !toComposer.current) return
+    toComposer.current = false
+    composerRef.current?.focus()
+  }, [busy])
   const goalGraphModeEnabled = isGoalGraphEnabled(config.goalGraphMode)
   // Read from the page's store until the settings are loaded, so the default does not wipe the saved theme for a moment.
   const themeKnown = useRef(false)
@@ -712,10 +720,17 @@ function ChatApp(): React.JSX.Element {
   }
 
   const showPanel = (tab: string): void => setGoTo({ tab })
+  /** A removed attachment takes its button with it: the keyboard goes to the next one, else the one before, else the message box. */
+  const keepAtChips = (at: number): void => {
+    const chips = (): Element[] => Array.from(document.querySelectorAll('.app__files button'))
+    keepFocus(() => chips()[at], () => chips()[at - 1], () => composerRef.current)
+  }
   const showMain = (): void => setGoTo({ tab: 'main' })
+  /** Cancel or Back inside a panel: the keyboard goes to the rail button that opened it. */
+  const closePanel = (): void => setGoTo({ tab: 'main', back: true })
 
-  async function handleOpenSettings(): Promise<void> {
-    showPanel('settings')
+  async function handleOpenSettings(focus?: string): Promise<void> {
+    setGoTo({ tab: 'settings', focus })
     void loadDiagnostics()
   }
 
@@ -1436,8 +1451,8 @@ function ChatApp(): React.JSX.Element {
   const model = config.model ?? defaultModelForBackend(config.llmBackend) ?? ''
 
   function panel(tab: string): React.ReactNode {
-    if (tab === 'memory') return <MemoryPanel data={memoryPanelData} message={memoryPanelMessage} busy={memoryPanelBusy} onClose={showMain} {...memoryPanelHandlers} />
-    if (tab === 'goals') return <GoalsPanel state={goalGraphState} onCancel={showMain} />
+    if (tab === 'memory') return <MemoryPanel data={memoryPanelData} message={memoryPanelMessage} busy={memoryPanelBusy} onClose={closePanel} {...memoryPanelHandlers} />
+    if (tab === 'goals') return <GoalsPanel state={goalGraphState} onCancel={closePanel} />
     if (tab === 'settings') {
       return (
         <SettingsScreen
@@ -1448,7 +1463,7 @@ function ChatApp(): React.JSX.Element {
           apiKeyMigrationNotice={apiKeyMigrationNotice}
           busy={busy}
           onSave={handleSaveSettings}
-          onCancel={showMain}
+          onCancel={closePanel}
           onPickWorkspaceDirectory={isTauri() ? chooseWorkspaceDirectory : undefined}
           activeWorkspace={activeWorkspace}
           transcriptLength={transcriptLength}
@@ -1647,7 +1662,7 @@ function ChatApp(): React.JSX.Element {
                   key={entry.id}
                   reason={entry.reason}
                   onRetry={entry.tried ? undefined : () => { setEntries((prev) => prev.map((e) => (e.id === entry.id && e.kind === 'escalation' ? { ...e, tried: true } : e))); handleRetry(entry.pendingMessage, false) }}
-                  onSettings={entry.reason.includes(RAISE_IN_SETTINGS) ? () => void handleOpenSettings() : undefined}
+                  onSettings={entry.reason.includes(RAISE_IN_SETTINGS) ? () => void handleOpenSettings(`input[aria-label="${config.sessionCallLimit === undefined ? 'Session cost limit (USD)' : 'Session call limit'}"]`) : undefined}
                 />
               )
             case 'plan_approval':
@@ -1726,7 +1741,7 @@ function ChatApp(): React.JSX.Element {
         </div>
       )}
       {commands.list}
-      <AttachmentChips files={files} pictures={pictures} onRemove={(i) => setFiles((prev) => prev.filter((_, at) => at !== i))} onRemovePicture={(i) => setPictures((prev) => prev.filter((_, at) => at !== i))} />
+      <AttachmentChips files={files} pictures={pictures} onRemove={(i) => { setFiles((prev) => prev.filter((_, at) => at !== i)); keepAtChips(i) }} onRemovePicture={(i) => { setPictures((prev) => prev.filter((_, at) => at !== i)); keepAtChips(files.length + i) }} />
       {(reading || fileNotes.length > 0) && <div className="app__notice" role="status">{reading ? 'Reading the file…' : fileNotes.join(' ')}</div>}
       <form className="app__composer" onSubmit={handleSubmit}>
         <input ref={filePickerRef} type="file" multiple hidden aria-label="Files to attach" onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
@@ -1743,7 +1758,7 @@ function ChatApp(): React.JSX.Element {
           disabled={!goalGraphModeEnabled && busy}
         />
         {busy && stoppable && (
-          <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={() => turnAbortRef.current?.abort()}>Stop</button>
+          <button type="button" className="app__stop" aria-label="Stop" title="Stop this reply" onClick={(e) => { turnAbortRef.current?.abort(); toComposer.current = e.detail === 0 }}>Stop</button>
         )}
         {(!busy || !stoppable || goalGraphModeEnabled) && (
           <button type="submit" aria-label={keyMissing ? undefined : 'Send'} title={keyMissing ? undefined : 'Send'} className={keyMissing ? undefined : 'app__send'} disabled={!keyMissing && ((!goalGraphModeEnabled && busy) || reading || (!input.trim() && files.length === 0 && pictures.length === 0))}>{keyMissing ? 'Add your key' : <Icon d={ICON_PATHS.write} />}</button>

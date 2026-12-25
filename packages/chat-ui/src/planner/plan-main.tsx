@@ -1,4 +1,5 @@
 import { StrictMode, useEffect, useState } from 'react'
+import { returnToConnection } from '../shared-ui/connection-return'
 import { createRoot } from 'react-dom/client'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { appSwitchHandler } from '../app-switch'
@@ -57,8 +58,8 @@ function Root(): React.JSX.Element {
         appSwitch={appSwitchHandler('plan')}
         connection={{
           value: connection ?? { provider: 'openrouter', apiKey: '' },
-          onSave: (c) => { savePlanConnection(c); setOpened(undefined); setConnection(loadPlanConnection()) },
-          onForget: connection ? () => { forgetPlanConnection(); setOpened(undefined); setConnection(undefined) } : undefined,
+          onSave: (c) => { returnToConnection(); savePlanConnection(c); setOpened(undefined); setConnection(loadPlanConnection()) },
+          onForget: connection ? () => { returnToConnection(); forgetPlanConnection(); setOpened(undefined); setConnection(undefined) } : undefined,
         }}
         onDeleted={() => { localStorage.removeItem(OWN_KEY); forgetPlanConnection(); setConnection(undefined); rebuild() }}
       />

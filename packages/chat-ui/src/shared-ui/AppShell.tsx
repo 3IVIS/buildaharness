@@ -44,8 +44,11 @@ export interface AppShellProps {
   onTab?: (tabId: string) => void
   /** A job is running: the app switcher waits. For a host without the chat column, which otherwise says so. */
   busy?: boolean
-  /** A tab to go to, such as from a list to the thing it points at; a new object asks again. */
-  goTo?: { tab: string }
+  /**
+   * A tab to go to, such as from a list to the thing it points at; a new object asks again. `focus` selects what then takes the keyboard;
+   * `back` says a panel was closed from inside it (Cancel, Back), so the rail button that opened it takes it.
+   */
+  goTo?: { tab: string; focus?: string; back?: boolean }
   children: React.ReactNode
   /** The chat column; what the shell owns (shown, onClose) is left out. A screen with no chat leaves it all out. */
   chat?: Omit<ChatPaneProps, 'shown' | 'onClose'>
@@ -96,11 +99,22 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   const phone = useLayout() === 'phone'
   const spend = p.spend ?? p.chat?.spend
   const goTo = p.goTo
+  const toFocus = useRef<AppShellProps['goTo']>()
   useEffect(() => {
     if (!goTo) return
+    toFocus.current = goTo.back && !FIXED_TABS.includes(tab) ? { tab: goTo.tab, focus: `.write__rail [data-tab="${tab}"]` } : goTo
     setTab(goTo.tab)
     setPanelOpen(true)
-  }, [goTo])
+  }, [goTo]) // eslint-disable-line react-hooks/exhaustive-deps -- only a new request moves; the tab is read as it then is
+  // Only once the tab is shown: before that the field is not on the page.
+  useEffect(() => {
+    const wanted = toFocus.current
+    if (!wanted?.focus || tab !== wanted.tab || !panelOpen) return
+    const field = main.current?.querySelector<HTMLElement>(wanted.focus)
+    if (!field) return
+    toFocus.current = undefined
+    field.focus()
+  })
 
   const bar = phone ? p.phoneBar : undefined
   const more = bar ? p.tabs.filter((t) => !bar.includes(t.id)) : []

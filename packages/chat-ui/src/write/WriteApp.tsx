@@ -29,6 +29,9 @@ import { Splitter } from './Splitter'
 import type { WriteConnection } from './write-config'
 import { TextNotes, looksLikeLink, type NoteKind } from './TextNotes'
 import { DialogProvider, useDialogs } from './dialogs'
+import { useEscapeCloses } from '../shared-ui/useEscapeCloses'
+import { applyStoredTheme } from '../shared-ui/theme'
+import { takeReturnToConnection } from '../shared-ui/connection-return'
 import type { WriteServices } from './write-services'
 import { SiteNav } from '../components/SiteNav'
 import { SampleNotice } from './SampleNotice'
@@ -205,6 +208,23 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const toggleDock = (): void => { dockToggled.current = true; const next = !dockOn; setDockOn(next); try { localStorage.setItem('aielia-write.dock', next ? 'on' : 'off') } catch { /* the choice just is not remembered */ } }
   const [layout, setLayout] = useState<Layout>(loadLayout)
   const mainRef = useRef<HTMLElement | null>(null)
+  useEscapeCloses(railOpen, mainRef, () => setRailOpen(false))
+  useEffect(() => { if (!document.documentElement.dataset.theme) applyStoredTheme() }, [])
+  // Back from saving or forgetting the connection, which built this screen anew.
+  const toConnection = useRef(false)
+  useEffect(() => {
+    if (!takeReturnToConnection()) return
+    toConnection.current = true
+    setTab('settings')
+    setRailOpen(true)
+  }, [])
+  useEffect(() => {
+    if (!toConnection.current) return
+    const field = mainRef.current?.querySelector<HTMLElement>('.write__panel select[aria-label="Provider"], .write__sample-add')
+    if (!field) return
+    toConnection.current = false
+    field.focus()
+  })
   const resize = (key: keyof Layout, px: number | undefined): void => setLayout((l) => {
     const next = { ...l, [key]: px }
     try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(next)) } catch { /* the sizes just are not remembered */ }
@@ -759,6 +779,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   // ---- history
   const saveVersion = async (): Promise<void> => {
     const label = await dialogs.ask('Name this version (optional)?')
+    // Closing the question saves nothing.
+    if (label === undefined) return
     change('Saving the version', async (id) => { await service.saveVersion(id, label) })
   }
   const openVersion = (index: number, mode: 'view' | 'compare'): void => openVersionFlow({
@@ -1121,7 +1143,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
                 const r = await service.findSourceCandidates(id, claimId)
                 if (r.status === 'found') {
                   setCandidates((c) => ({ ...c, [claimId]: r.results }))
-                  if (r.results.length === 0) setNotice('The search found no page for this claim.')
+                  setNotice(r.results.length === 0 ? 'The search found no page for this claim.' : `The search found ${r.results.length === 1 ? '1 page' : `${r.results.length} pages`}, listed under the claim.`)
                 } else setNotice(r.reason ?? 'The search could not run.')
               })}
               onUseCandidate={(claimId, url) => change('Reading the page', async (id) => {

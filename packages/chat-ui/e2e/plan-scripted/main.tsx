@@ -36,6 +36,9 @@ const llm: ILLMClient = {
 }
 
 applyBrowserLayerSettings(undefined)
-void createPlanServices(resolveConfig({}).config, { memory: planMemory(), llm, hostName: 'browser' }).then((services) => {
-  createRoot(document.getElementById('root')!).render(<StrictMode><PlanApp services={services} /></StrictMode>)
+// `?nokey`: the page as it is before a key is added, with somewhere to type one.
+const noKey = new URLSearchParams(location.search).has('nokey')
+void createPlanServices(resolveConfig({}).config, { memory: planMemory(), ...(noKey ? {} : { llm }), hostName: 'browser' }).then((services) => {
+  const connection = noKey ? { value: { provider: 'openrouter' as const, apiKey: '' }, onSave: () => {} } : undefined
+  createRoot(document.getElementById('root')!).render(<StrictMode><PlanApp services={services} connection={connection} /></StrictMode>)
 })

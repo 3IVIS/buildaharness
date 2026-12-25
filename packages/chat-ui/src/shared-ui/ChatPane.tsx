@@ -243,7 +243,11 @@ function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () 
         <span className="write__pulse" aria-hidden="true"><i /><i /><i /></span>
         <span key={sentence} className="write__worksentence">{sentence}</span>
         {elapsed && <span className="write__workelapsed" aria-hidden="true" title="How long this has been running">{elapsed}</span>}
-        {onStop && !progress.finishing && !progress.stopping && <button type="button" className="write__stop" title="Stop after the step it is on (Esc)" onClick={onStop}>Stop</button>}
+        {onStop && !progress.finishing && !progress.stopping && <button type="button" className="write__stop" title="Stop after the step it is on (Esc)" onClick={(e) => {
+          // By keyboard, the message box is where to go on: the button goes.
+          if (e.detail === 0) e.currentTarget.closest('section')?.querySelector('textarea')?.focus()
+          onStop()
+        }}>Stop</button>}
       </div>
       {progress.detail && <div className="write__workdetail" key={progress.detail}>{progress.detail}</div>}
       {progress.usually && !progress.finishing && <div className="write__workdetail">{progress.usually}</div>}

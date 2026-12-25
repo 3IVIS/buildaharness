@@ -205,6 +205,8 @@ export async function publishFlow<B>(p: PublishPorts<B>): Promise<void> {
   const id = p.activeId
   if (!id) { p.sayInChat(OPEN_FIRST); return }
   const label = await p.askLabel()
+  // Closing the question publishes nothing; an empty answer publishes without a label.
+  if (typeof label !== 'string') return
   await p.run('Publishing', async (step) => {
     await p.flushDraft()
     step('', 1)

@@ -361,6 +361,9 @@ body {
   font-size: var(--fs-sm);
 }
 
+/* The words beside it wrap; the button's own do not. */
+.key-notice__button { flex: none; white-space: nowrap; }
+
 @media (max-width: 560px) {
   .key-notice {
     flex-direction: column;

@@ -1,4 +1,5 @@
 import { StrictMode, useEffect, useState } from 'react'
+import { returnToConnection } from '../shared-ui/connection-return'
 import { createRoot } from 'react-dom/client'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { envOverridesFromImportMetaEnv } from '../browser-config'
@@ -61,8 +62,8 @@ function Root(): React.JSX.Element {
       sample={connection ? undefined : { onAddKey: () => setSettingUp(true) }}
       connection={connection ? {
         value: connection,
-        onSave: (c) => { saveConnection(c); setServices(undefined); setConnection(loadConnection()) },
-        onForget: () => { clearConnection(); markSettingsShared(); setServices(undefined); setConnection(undefined) },
+        onSave: (c) => { returnToConnection(); saveConnection(c); setServices(undefined); setConnection(loadConnection()) },
+        onForget: () => { returnToConnection(); clearConnection(); markSettingsShared(); setServices(undefined); setConnection(undefined) },
       } : undefined}
     />
   )

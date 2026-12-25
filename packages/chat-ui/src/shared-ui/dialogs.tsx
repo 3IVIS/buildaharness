@@ -53,9 +53,9 @@ export function DialogProvider({ children }: { children: React.ReactNode }): Rea
   const next = useCallback((): void => { setOpen(queue.current.shift()) }, [])
   useEffect(() => {
     if (open || opener.current.length === 0) return
-    const target = opener.current.find((el) => el.isConnected && !(el as HTMLButtonElement).disabled)
+    const targets = opener.current
     opener.current = []
-    target?.focus()
+    giveBack(targets)
   }, [open])
   const dialogs = useMemo<Dialogs>(() => ({
     ask: (message, options) => new Promise((resolve) => show({ kind: 'ask', message, initial: options?.initial ?? '', done: resolve })),
@@ -71,6 +71,19 @@ export function DialogProvider({ children }: { children: React.ReactNode }): Rea
       {open && <DialogBox key={open.message} open={open} onClose={next} />}
     </Ctx.Provider>
   )
+}
+
+/**
+ * Focus to the first of `targets` that takes it: a menu item is still on the page in its closed menu but cannot be focused. A control that is
+ * off while the answer is carried out, or gone with it, is the focus keeper's: it waits for it, or takes the part of the page it was in.
+ */
+function giveBack(targets: HTMLElement[]): void {
+  for (const el of targets) {
+    if (!el.isConnected) continue
+    if ((el as HTMLButtonElement).disabled) return
+    el.focus()
+    if (document.activeElement === el) return
+  }
 }
 
 /** The control that asked, then the button of the menu it sat in: a menu item is gone once its menu closes. */
@@ -112,7 +125,12 @@ function DialogBox({ open, onClose }: { open: Open; onClose: () => void }): Reac
     return () => document.removeEventListener('keydown', onKey, true)
   }, [])
   return (
-    <div className="write write__dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) finish(false) }}>
+    <div className="write write__dialog-backdrop" onMouseDown={(e) => {
+      if (e.target !== e.currentTarget) return
+      // Or the press would take the keyboard to the page after it has been given back.
+      e.preventDefault()
+      finish(false)
+    }}>
       <div ref={box} className="write__dialog" role="dialog" aria-modal="true" aria-label={open.message}>
         <form onSubmit={(e) => { e.preventDefault(); finish(true) }}>
           {title && <h2 className="write__dialog-title">{title}</h2>}

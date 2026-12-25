@@ -2,6 +2,7 @@
 // claim status wording, how a source and a version are named, sources grouped by file with the claims they back, the lines of a code source, and the comments
 // written as free text. Structural types, so the app's own article records go in as they are.
 import { SPEND_CAP_ADVICE } from '../spend'
+import { RATE_LIMITED_MARK } from '../model-error'
 import { outlineOf } from './markdown-outline'
 
 /** The source fields these views read (an app's `Source` satisfies it). */
@@ -64,7 +65,7 @@ export const stepText = (step: { tool: string; input: Record<string, unknown> })
 export const failureTextWith = (hint: (backend: string | undefined) => string, what: string, err: unknown, backend?: string): string => {
   const said = err instanceof Error ? err.message : String(err)
   // The hint says where to look, so a refusal's own "Check it in Settings" is not said a second time.
-  return backend === 'sample' || said.includes(SPEND_CAP_ADVICE) ? `${what}: ${said.replace(/[.\s]+$/, '')}.` : `${what}: ${said.replace(' Check it in Settings.', '')}${/[.!?]$/.test(said) ? '' : '.'} ${hint(backend)}`
+  return backend === 'sample' || said.includes(SPEND_CAP_ADVICE) || said.includes(RATE_LIMITED_MARK) ? `${what}: ${said.replace(/[.\s]+$/, '')}.` : `${what}: ${said.replace(' Check it in Settings.', '')}${/[.!?]$/.test(said) ? '' : '.'} ${hint(backend)}`
 }
 
 export const CLAIM_STATUS_LABEL: Record<string, string> = {
