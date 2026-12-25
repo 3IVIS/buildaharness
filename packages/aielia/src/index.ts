@@ -328,7 +328,7 @@ export type { GrantCheck } from './advisor-data-surfaces.js'
 
 export { WORKPLAN_VERSION, WORKPLAN_DEPENDENCY, WorkplanSchema, WorkplanTaskSchema, WorkplanLinkSchema, WorkplanIssueSchema, WorkplanStatusSchema, readWorkplan, createWorkplan } from './planner/model.js'
 export type { Workplan, WorkplanTask, WorkplanLink, WorkplanIssue, WorkplanStatus } from './planner/model.js'
-export { WorkplanOperationSchema, workplanRules, workplanItems, workplanFromItems, applyWorkplanOperations, previewWorkplanChange, workplanStatuses, workplanView, moveUnfinishedOps, PREVIEW_TASK_LIMIT } from './planner/operations.js'
+export { WorkplanOperationSchema, workplanRules, workplanItems, workplanFromItems, applyWorkplanOperations, previewWorkplanChange, workplanStatuses, workplanView, moveUnfinishedOps, planRefusalText, PREVIEW_TASK_LIMIT } from './planner/operations.js'
 export type { WorkplanOperation, WorkplanAuthor, WorkplanHeader, WorkplanItem, WorkplanApplyResult, PreviewReason, WorkplanPreview, WorkplanCheck, WorkplanFinding, WorkplanView } from './planner/operations.js'
 export { exportWorkplanMarkdown, exportWorkplanJson, exportWorkplanCsv, importWorkplan, appendWorkplan } from './planner/exchange.js'
 export type { WorkplanImportResult } from './planner/exchange.js'

@@ -6,6 +6,7 @@ import { planToday, WORKPLAN_DEPENDENCY, workplanView, type PlanToday, type Work
 import { checkDependency, outlineRows } from '@buildaharness/runtime'
 import { IconButton } from '../shared-ui/icons'
 import { localDay, shortDay, STATUS_WORDS } from './Outline'
+import { keepFocus } from './keep-focus'
 
 /** Makes one change by hand, as one undo step; `false` when it was refused. */
 export type Edit = (label: string, ops: WorkplanOperation[]) => Promise<boolean>
@@ -25,8 +26,10 @@ export function headline(plan: Workplan, today = localDay()): string {
   const late = view.findings.filter((f) => f.check === 'late').length
   const { finish, finishDay, lateBy, spare } = view.schedule
   const the = plan.deadline ? `the ${shortDay(plan.deadline)} deadline` : ''
-  const room = lateBy !== undefined ? `${days(lateBy)} past ${the}` : spare === undefined ? '' : spare === 0 ? `on ${the}` : `${days(spare)} to spare before ${the}`
-  return [finish ? `ends ${shortDay(finish)}` : `ends day ${finishDay}`, room, overdue ? `${overdue} overdue` : '', late ? `${late} late` : '', `${view.ready.length} ready`].filter(Boolean).join(' · ')
+  // With work overdue the computed end and the room to spare no longer hold: they are said as what was planned.
+  const room = lateBy !== undefined ? `${days(lateBy)} past ${the}` : spare === undefined ? '' : overdue ? `deadline ${shortDay(plan.deadline!)}` : spare === 0 ? `on ${the}` : `${days(spare)} to spare before ${the}`
+  const ends = overdue ? 'planned end' : 'ends'
+  return [finish ? `${ends} ${shortDay(finish)}` : `${ends} day ${finishDay}`, room, overdue ? `${overdue} overdue` : '', late ? `${late} late` : '', `${view.ready.length} ready`].filter(Boolean).join(' · ')
 }
 
 /** Why `from` cannot be made a predecessor of `to`, or nothing when it can. */
@@ -147,6 +150,13 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const opener = useRef<HTMLButtonElement>(null)
+  const group = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const outside = (e: Event): void => { if (!group.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
   /** Closing the picker would otherwise drop the keyboard's place to the top of the page. */
   const close = (): void => {
     setOpen(false)
@@ -161,7 +171,7 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
     : []
 
   return (
-    <div className="details__links" role="group" aria-label={heading}>
+    <div ref={group} className="details__links" role="group" aria-label={heading} onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.preventDefault(); close() } }}>
       <h4>{heading}</h4>
       <ul>
         {links.map((l) => {
@@ -174,7 +184,7 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
       <button ref={opener} type="button" className="write__link" aria-expanded={open} aria-label={`Add to ${heading}`} onClick={() => { setOpen(!open); setQuery('') }}>+ Add</button>
       {open && (
         <div className="details__picker">
-          <input autoFocus type="search" aria-label={`Search tasks for ${heading}`} placeholder="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') close() }} />
+          <input autoFocus type="search" aria-label={`Search tasks for ${heading}`} placeholder="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} />
           <ul>
             {choices.map((id) => {
               const { from, to } = ends(id)
@@ -210,16 +220,23 @@ export function TodayPanel({ plan, onShow, edit, today = localDay() }: { plan: W
     if (!s?.start || !s.finish) return ''
     return s.start === s.finish ? shortDay(s.start) : `${shortDay(s.start)} – ${shortDay(s.finish)}`
   }
-  if (TODAY_GROUPS.every((g) => groups[g.key].length === 0)) return <p className="write__muted">Nothing to do today.</p>
+  const root = useRef<HTMLDivElement>(null)
+  /** The ticked row goes: the keyboard moves to the box now in its place, or the one before. */
+  const tick = (box: HTMLInputElement, id: string): void => {
+    const boxes = (): Element[] => Array.from(root.current?.querySelectorAll('input[type="checkbox"]') ?? [])
+    const at = boxes().indexOf(box)
+    void edit('set status', [{ op: 'update_task', id, status: 'done' }]).then(() => keepFocus(() => boxes()[at], () => boxes()[at - 1], () => root.current))
+  }
+  if (TODAY_GROUPS.every((g) => groups[g.key].length === 0)) return <div ref={root} tabIndex={-1}><p className="write__muted">Nothing to do today.</p></div>
   return (
-    <>
+    <div ref={root} tabIndex={-1}>
       {TODAY_GROUPS.filter((g) => groups[g.key].length > 0).map((g) => (
         <section key={g.key} aria-label={g.title}>
           <h3>{g.title}</h3>
           <ul className="write__rows">
             {groups[g.key].map((id) => (
               <li key={id} className="plan-row">
-                <input type="checkbox" checked={false} aria-label={`Mark ${nameOf(plan, view, id)} done`} title="Mark done" onChange={() => void edit('set status', [{ op: 'update_task', id, status: 'done' }])} />
+                <input type="checkbox" checked={false} aria-label={`Mark ${nameOf(plan, view, id)} done`} title="Mark done" onChange={(e) => tick(e.currentTarget, id)} />
                 <span className="plan-row__name">
                   <button type="button" className="write__link plan-row__name" onClick={() => onShow(id)}>{nameOf(plan, view, id)}</button>
                   <span className="write__muted plan-today__when">{dates(id)}</span>
@@ -229,7 +246,7 @@ export function TodayPanel({ plan, onShow, edit, today = localDay() }: { plan: W
           </ul>
         </section>
       ))}
-    </>
+    </div>
   )
 }
 
@@ -265,9 +282,14 @@ export function IssuesPanel({ plan, onShow, today = localDay() }: { plan: Workpl
 /** The plan's dates and working days. */
 export function CalendarSettings({ plan, edit }: { plan: Workplan; edit: Edit }): React.JSX.Element {
   const { workingDays, holidays } = plan.calendar
+  const root = useRef<HTMLElement>(null)
   const set = (label: string, fields: Omit<Extract<WorkplanOperation, { op: 'set_calendar' }>, 'op'>): Promise<boolean> => edit(label, [{ op: 'set_calendar', ...fields }])
+  const removeHoliday = (day: string, at: number): void => {
+    const left = (): Element[] => Array.from(root.current?.querySelectorAll('[aria-label^="Remove holiday"]') ?? [])
+    void set('remove holiday', { holidays: holidays.filter((x) => x !== day) }).then(() => keepFocus(() => left()[at], () => left()[at - 1], () => root.current?.querySelector('[aria-label="Add a holiday"]')))
+  }
   return (
-    <section className="calendar" aria-label="Calendar">
+    <section ref={root} className="calendar" aria-label="Calendar">
       <h3>Calendar</h3>
       <Box id={`plan:${plan.id}:projectStart`} type="date" label="Project start" value={plan.projectStart ?? ''} onSave={(v) => set('set project start', { projectStart: v || null })} />
       <Box id={`plan:${plan.id}:deadline`} type="date" label="Deadline" value={plan.deadline ?? ''} onSave={(v) => set('set deadline', { deadline: v || null })} />
@@ -282,10 +304,10 @@ export function CalendarSettings({ plan, edit }: { plan: Workplan; edit: Edit })
         ))}
       </fieldset>
       <ul aria-label="Holidays">
-        {holidays.map((h) => (
+        {holidays.map((h, i) => (
           <li key={h} className="plan-row">
             <span className="plan-row__name">{h}</span>
-            <IconButton label={`Remove holiday ${h}`} icon="close" onClick={() => set('remove holiday', { holidays: holidays.filter((x) => x !== h) })} />
+            <IconButton label={`Remove holiday ${h}`} icon="close" onClick={() => removeHoliday(h, i)} />
           </li>
         ))}
       </ul>

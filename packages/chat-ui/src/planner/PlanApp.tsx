@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
 import { dropDraft, dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { resetChatSessions } from '../shared-ui/useChatColumn'
-import { comparePlans, filterPlanTasks, NO_PLAN_FILTER, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
+import { comparePlans, filterPlanTasks, moveUnfinishedOps, NO_PLAN_FILTER, planRefusalText, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
 import { AppShell } from '../shared-ui/AppShell'
@@ -23,6 +23,7 @@ import { StartPlan } from './StartPlan'
 import { Graph } from './Graph'
 import { localDay, Outline } from './Outline'
 import { Timeline } from './Timeline'
+import { keepFocus, taskElement, viewButton } from './keep-focus'
 import type { PlanServices } from './plan-services'
 import './plan.css'
 
@@ -125,7 +126,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     try {
       const done = await plans.apply(plan.id, ops, { by: 'person', label })
       stored()
-      if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
+      if (!done.ok) throw new Error(planRefusalText(plan, done.reasons))
       setPlan((open) => (open?.id === done.plan.id ? done.plan : open))
       return true
     } catch (e) {
@@ -133,6 +134,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       return false
     }
   }
+  // A refusal is about the plan as it was; a later change, from any view, ends it.
+  useEffect(() => setError(undefined), [plan?.id, plan?.revision])
   useDropDraftsOfRemoved(plan?.id, plan ? [...plan.tasks, ...plan.links, ...Object.values(plan.record).flat()].map((x) => x.id) : [],
     (key, id) => key.startsWith(`plan:${plan!.id}:`) && key.split(':').slice(2).includes(id))
   useSaveBeforeLeaving(plan?.id, (label, ops) => void edit(label, ops))
@@ -190,6 +193,11 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
     setPlan((open) => (open?.id === done.plan.id ? done.plan : open))
   })
+  // A phone shows one pane: what went wrong with a file is said on the plan's, so that one is shown.
+  const fileError = (message: string): void => {
+    setError(message)
+    if (phone) setGoTo({ tab: 'main' })
+  }
   const importFile = (text: string, format: 'markdown' | 'json', target: ImportTarget): void => void run(async () => {
     if (target === 'open' && plan) {
       const done = await plans.importInto(plan.id, text, format)
@@ -200,7 +208,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       if (!done.ok) throw new Error(`Nothing was imported: ${done.line === undefined ? done.reason : `line ${done.line}: ${done.reason}`}`)
       await show(done.plan.id)
     }
-  })
+  }).then((failed) => { if (failed !== undefined && phone) setGoTo({ tab: 'main' }) })
   const deleteAll = (): void => void run(async () => {
     await services.deleteAllData()
     resetChatSessions('plan')
@@ -214,7 +222,15 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     <div className="plan-toolbar" role="toolbar" aria-label="Plan with Aielia">
       <button type="button" className="plan-chip" disabled={chat.busy || !plan} onClick={() => void plannerChat.review()}>Review the plan</button>
       <button type="button" className="plan-chip" disabled={chat.busy || !selected} onClick={() => void plannerChat.breakDown(selected!)}>Break down the selected task</button>
-      <button type="button" className="plan-chip" disabled={chat.busy} onClick={() => { if (!chat.input.trim()) chat.onInput('Draft a plan for ') }}>Draft a plan</button>
+      <button type="button" className="plan-chip" disabled={chat.busy} onClick={() => {
+        if (!chat.input.trim()) chat.onInput('Draft a plan for ')
+        // On to the box, after the words already there.
+        setTimeout(() => {
+          const box = document.querySelector<HTMLTextAreaElement>('.write__compose textarea')
+          box?.focus()
+          box?.setSelectionRange(box.value.length, box.value.length)
+        }, 0)
+      }}>Draft a plan</button>
     </div>
   )
 
@@ -253,14 +269,34 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   } : undefined
 
   const usage = conn.spend.snapshot()
-  const overdue = plan ? workplanView(plan, localDay()).findings.filter((f) => f.check === 'overdue').length : 0
+  // Offered only when it would move something: overdue work with a start date recorded stays where it is.
+  const movable = !!plan && workplanView(plan, localDay()).findings.some((f) => f.check === 'overdue') && moveUnfinishedOps(plan, localDay()).ops.length > 0
 
   const only = plan ? filterPlanTasks(plan, workplanView(plan, localDay()), filtering) : undefined
   const against = plan && comparing?.plan === plan.id ? comparing.version : undefined
   const comparison = plan && against ? comparePlans(plan, against.plan, localDay()) : undefined
   const slip = comparison && (comparison.endSlip === 0 ? 'ends on the same day' : `ends ${Math.abs(comparison.endSlip)} working day${Math.abs(comparison.endSlip) === 1 ? '' : 's'} ${comparison.endSlip > 0 ? 'later' : 'earlier'}`)
 
-  const details = plan && selected && <TaskDetails key={`${plan.id}:${selected}`} plan={plan} taskId={selected} edit={edit} onClose={() => setChosen(undefined)} onArticle={openArticle} />
+  const closeDetails = (): void => {
+    setChosen(undefined)
+    if (phone) setGoTo({ tab: 'main' })
+    if (selected !== undefined) keepFocus(() => taskElement(selected), viewButton)
+  }
+  // A chosen task that is gone (undone, deleted) leaves no empty box behind.
+  const shown = plan?.tasks.some((t) => t.id === selected) ? selected : undefined
+  const details = plan && shown !== undefined && <TaskDetails key={`${plan.id}:${shown}`} plan={plan} taskId={shown} edit={edit} onClose={closeDetails} onArticle={openArticle} />
+
+  // Escape closes the details from a row's button, a bar or a box. A field, a list or an open menu keeps the key for itself.
+  const escape = useRef<() => void>()
+  escape.current = details ? closeDetails : undefined
+  useEffect(() => {
+    const key = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || (e.target as Element).closest?.('input, textarea, select, [role="dialog"], .write__pane--chat') || document.querySelector('details[open].outline__menu, .timeline__chart--linking')) return
+      escape.current?.()
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [])
 
   return (
     <AppShell
@@ -273,12 +309,15 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       chatIcon={CHAT_ICON}
       phoneBar={['task']}
       goTo={goTo}
-      chat={{ ...chat, toolbar, onLineAction: () => setGoTo({ tab: 'settings' }) }}
+      chat={{ ...chat, toolbar, onLineAction: () => {
+        setGoTo({ tab: 'settings' })
+        setTimeout(() => document.querySelector<HTMLElement>('.write__panel input[type="password"]')?.focus(), 0)
+      } }}
       spend={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
       panel={(tab) => tab === 'task'
         ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)
         : tab === 'plans'
-        ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); dropDrafts(`plan:${id}:`); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={setError} /></>
+        ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); dropDrafts(`plan:${id}:`); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={fileError} /></>
         : tab === 'ready' ? (plan ? <TodayPanel plan={plan} onShow={showTask} edit={edit} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">No plan is open.</p>)
         : tab === 'issues' ? (plan ? <><h3>Issues</h3><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">No plan is open.</p>)
@@ -314,7 +353,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             <h2 className="plan-title"><EditableText key={plan.id} draftKey={`plan:${plan.id}:title`} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
             <p className="write__muted plan-headline">
               {headline(plan)}
-              {!proposal && overdue > 0 && <>{' '}<span className="plan-headline__move">· <button type="button" className="write__link plan-overdue" title="Move unfinished work to today" disabled={chat.busy} onClick={() => void plannerChat.moveToToday()}>Move to today</button></span></>}
+              {!proposal && movable && <>{' '}<span className="plan-headline__move">· <button type="button" className="write__link plan-overdue" title="Move unfinished work to today" disabled={chat.busy} onClick={() => void plannerChat.moveToToday()}>Move to today</button></span></>}
             </p>
             {plan.tasks.length === 0 && !proposal ? (
               <div className="plan-empty">
@@ -329,15 +368,15 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
               {view !== 'graph' && <FilterBar plan={plan} filter={filtering} onFilter={setFiltering} />}
               <div className="plan-bar__view" ref={setBarSlot} />
             </div>
-            {comparison && against && (
+            {comparison && against && view !== 'graph' && (
               <p className="plan-compare">
                 Compared with {nameOfVersion(against)}: {slip}{comparison.added ? ` · ${comparison.added} added` : ''}{comparison.removed ? ` · ${comparison.removed} removed` : ''}{' '}
-                <button type="button" className="write__link" onClick={() => setComparing(undefined)}>Stop comparing</button>
+                <button type="button" className="write__link" onClick={() => { setComparing(undefined); keepFocus(viewButton) }}>Stop comparing</button>
               </p>
             )}
-            {proposal && <ProposalPanel proposal={proposal} busy={chat.busy} onAccept={(ops) => void plannerChat.accept(ops)} onReject={plannerChat.dismissProposal} />}
+            {proposal && <ProposalPanel proposal={proposal} busy={chat.busy} onAccept={(ops) => void plannerChat.accept(ops).then(() => keepFocus(viewButton))} onReject={() => { plannerChat.dismissProposal(); keepFocus(viewButton) }} />}
             {view === 'outline' ? (
-              <Outline key={plan.id} barSlot={barSlot} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} marked={proposal && changedTasks(proposal)} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} only={only} compare={comparison} />
+              <Outline key={plan.id} barSlot={barSlot} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} selected={selected} marked={proposal && changedTasks(proposal)} onSelect={(id) => setChosen({ plan: plan.id, id })} reveal={reveal} only={only} onShowAll={() => setFiltering(NO_PLAN_FILTER)} compare={comparison} />
             ) : view === 'timeline' ? (
               <Timeline key={plan.id} barSlot={barSlot} plan={plan} plans={plans} settings={settings} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} edit={edit} selected={selected} onSelect={(id) => setChosen({ plan: plan.id, id })} only={only} compare={comparison} />
             ) : (
@@ -356,14 +395,15 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
 }
 
 /** The side panel's list of plans. Deleting asks first: a removed plan and its history cannot be brought back. */
-function PlanList({ plans, openId, onOpen, onNew, onDelete }: { plans: PlanRef[]; openId?: string; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void }): React.JSX.Element {
+function PlanList({ plans, openId, onOpen, onNew, onDelete }: { plans: PlanRef[]; openId?: string; onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => Promise<unknown> }): React.JSX.Element {
   const dialogs = useDialogs()
+  const add = useRef<HTMLButtonElement>(null)
   async function remove(r: PlanRef): Promise<void> {
-    if (await dialogs.confirm(`Delete "${nameOf(r.title)}" with its history and versions? This cannot be undone.`, { yes: 'Delete' })) onDelete(r.id)
+    if (await dialogs.confirm(`Delete "${nameOf(r.title)}" with its history and versions? This cannot be undone.`, { yes: 'Delete' })) void onDelete(r.id).then(() => keepFocus(() => add.current))
   }
   return (
     <>
-      <button type="button" className="plan-primary" onClick={onNew}>New plan</button>
+      <button ref={add} type="button" className="plan-primary" onClick={onNew}>New plan</button>
       <ul className="write__rows" aria-label="Plans">
         {plans.map((r) => (
           <li key={r.id} className="plan-row">

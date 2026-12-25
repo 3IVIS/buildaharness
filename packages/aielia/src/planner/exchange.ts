@@ -156,6 +156,7 @@ const AFTER = /^(\d+(?:\.\d+)*)(?:\s+lag\s+([+-]?\d+))?(\s+proposed)?\s*(?::\s*(
 function fromMarkdown(text: string, planId: string): Workplan {
   const read = readMarkdownList(text, KEYS)
   if (!read.ok) throw new Refused(REFUSALS[read.reason], read.line)
+  if (!read.heading && read.header.length === 0 && read.entries.length === 0) throw new Refused('there is no plan in this file', undefined)
   const plan = createWorkplan(planId, read.heading ?? '')
   for (const field of read.header) headerInto(plan, field)
   const ids = read.entries.map((_, i) => `t${i + 1}`)

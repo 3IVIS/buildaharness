@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, SAVES_ON_LEAVE } from './leave-save'
 import { useLeaveField } from '../shared-ui/drafts'
 import { StaleDraft } from '../shared-ui/StaleDraft'
-import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
+import { planChain, planRefusalText, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
 import { Hint } from '../components/Hint'
 import { IconButton } from '../shared-ui/icons'
@@ -35,6 +35,8 @@ export interface OutlineProps {
   reveal?: { id: string }
   /** Only these rows show (the filter's matches and what is above them), with every branch open. */
   only?: ReadonlySet<string>
+  /** Clears the filter, so that a task just added is not hidden by it. */
+  onShowAll?: () => void
   /** A saved version being compared with. */
   compare?: PlanComparison
   /** Where the Plan screen's toolbar takes this view's controls. */
@@ -59,7 +61,7 @@ const inMenu = (target: EventTarget): boolean => (target as Element).closest('.o
 type Change = (plan: Workplan) => WorkplanOperation[] | undefined
 
 /** The plan as an outline: titles edited in place, the structure changed by keys, a row menu or dragging. No model is called. */
-export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal, only, compare, barSlot }: OutlineProps): React.JSX.Element {
+export function Outline({ plan, plans, settings, onPlan, today = localDay(), selected, marked, onSelect, reveal, only, onShowAll, compare, barSlot }: OutlineProps): React.JSX.Element {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | undefined>()
   const [said, setSaid] = useState('')
@@ -72,6 +74,9 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   const list = useRef<HTMLUListElement>(null)
   const wanted = useRef<string | undefined>()
   const dragged = useRef<string | undefined>()
+
+  // A refusal is about the plan as it was; a later change, from anywhere, ends it.
+  useEffect(() => setError(undefined), [plan.revision])
 
   const closedKey = `collapsed:${plan.id}`
   useEffect(() => {
@@ -137,7 +142,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
       if (!ops) return
       const done = await plans.apply(latest.current.id, ops, { by: 'person', label })
       stored?.()
-      if (!done.ok) throw new Error(done.reasons.map((r) => r.reason).join('; '))
+      if (!done.ok) throw new Error(planRefusalText(latest.current, done.reasons))
       after?.()
       keep(done.plan)
     })
@@ -152,6 +157,10 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   }
 
   function add(place: (p: Workplan) => TreePlace): void {
+    if (only) {
+      onShowAll?.()
+      setSaid('The filter was cleared, so the new task shows.')
+    }
     change('add task', (p) => {
       const id = newId(p.tasks)
       const at = place(p)
@@ -303,7 +312,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     title="Drag to move"
                     onDragStart={(e) => {
                       dragged.current = task.id
-                      e.dataTransfer?.setData('text/plain', task.id)
+                      // Its own type, not text: a field the row is let go over would otherwise take the id as typing.
+                      e.dataTransfer?.setData('application/x-aielia-task', task.id)
                     }}
                     onDragEnd={() => {
                       dragged.current = undefined
@@ -382,10 +392,10 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                   <RowMenu label={`Actions for ${name}`}>
                     <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
                     <button type="button" onClick={() => addInside(task.id)}>Add subtask</button>
-                    <button type="button" onClick={() => moveStep(task.id, -1)}>Move up</button>
-                    <button type="button" onClick={() => moveStep(task.id, 1)}>Move down</button>
-                    <button type="button" onClick={() => indent(task.id)}>Indent</button>
-                    <button type="button" onClick={() => outdent(task.id)}>Outdent</button>
+                    <button type="button" disabled={!outlineStep(plan.tasks, task.id, -1)} onClick={() => moveStep(task.id, -1)}>Move up</button>
+                    <button type="button" disabled={!outlineStep(plan.tasks, task.id, 1)} onClick={() => moveStep(task.id, 1)}>Move down</button>
+                    <button type="button" disabled={!indentTreeItem(plan.tasks, task.id).ok} onClick={() => indent(task.id)}>Indent</button>
+                    <button type="button" disabled={!outdentTreeItem(plan.tasks, task.id).ok} onClick={() => outdent(task.id)}>Outdent</button>
                     <button type="button" onClick={() => remove(task.id)}>{hasChildren ? 'Delete with subtasks' : 'Delete'}</button>
                   </RowMenu>
                 </li>
