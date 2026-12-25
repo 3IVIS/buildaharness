@@ -1,3 +1,4 @@
+import { Icon, ICON_PATHS } from '../shared-ui/icons'
 import { useState } from 'react'
 import { DOCUMENT_FORMATS, type DocumentFormat } from '@buildaharness/runtime'
 import { useButtonMenu } from '../shared-ui/menu'
@@ -27,7 +28,7 @@ export function ExportMenu({ disabled, open: openItems = [], claimsUnknown = fal
   const [cite, setCite] = useState(false)
   return (
     <div className="write__export" ref={box} onKeyDown={onKeyDown}>
-      <button type="button" aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}>Export</button>
+      <button type="button" aria-label="Export" title="Export" aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}><span className="write__export-word">Export</span><span className="write__export-icon"><Icon d={ICON_PATHS.download} /></span></button>
       {open && (
         <ul className="write__menu write__menu--right" role="menu" aria-label="Export as">
           {(openItems.length > 0 || claimsUnknown) && (

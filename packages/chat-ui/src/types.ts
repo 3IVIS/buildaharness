@@ -1,7 +1,8 @@
 import type { RiskLevel, AssistantTrace, AssistantSource, AssistantToolStep, AssistantTurnResult, AnswerClaim, AskQuestion, AskResponse, MemoryInjection } from '@buildaharness/aielia'
 
 export type ChatEntry =
-  | { id: string; kind: 'user'; content: string }
+  /** `unanswered`: its reply was cut off (a reload or close), or it was still queued then; the screen offers to send it again. */
+  | { id: string; kind: 'user'; content: string; unanswered?: boolean }
   | {
       id: string
       kind: 'assistant'

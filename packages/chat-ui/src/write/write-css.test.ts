@@ -71,3 +71,21 @@ describe('rules a later block must not undo', () => {
     expect(last(index, '.app__chat-project', 'color')).toBe('var(--muted)')
   })
 })
+
+describe('the narrow screens', () => {
+  it('fits all eight tabs of a 360px phone in the bottom bar', () => {
+    const frame = sheet('../shared-ui/styles/frame.css')
+    expect(rules('.write__rail', frame)).toMatch(/gap: 0/)
+    expect(rules('.write__rail button', frame)).toMatch(/min-width: 0/)
+  })
+
+  it('gives the article’s name room in a narrow phone’s header', () => {
+    expect(rules('.write--doc .write__export-word')).toMatch(/display: none/)
+  })
+
+  it('takes a reply with code or a table to the column’s width, and keeps the chat’s name on one line', () => {
+    const chat = sheet('../index.css')
+    expect(chat).toMatch(/:has\(\.md pre, \.md table\) \{ width: 100%/)
+    expect(rules('.app__chat .write__chathead h2', chat)).toMatch(/white-space: nowrap/)
+  })
+})

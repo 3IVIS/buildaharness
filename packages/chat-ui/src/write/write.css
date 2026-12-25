@@ -233,6 +233,15 @@
 .write__activity summary { cursor: pointer; }
 .write__activity pre { white-space: pre-wrap; font: inherit; font-size: var(--fs-sm); color: var(--muted); margin: var(--sp-3) 0; }
 .write .write__setupback { justify-self: start; min-height: 0; padding: 0; color: var(--muted); font-size: var(--fs-sm); }
+.write__export-icon { display: none; }
+/* A narrow phone: Export is its icon and the article's name takes the room it leaves. */
+@media (max-width: 439px) {
+  .write--doc .write__export-word { display: none; }
+  .write--doc .write__export-icon { display: inline-flex; }
+  .write--doc > .write__bar { padding-inline: var(--sp-3); }
+  #root .write--doc .write__bar .write__switch { gap: var(--sp-1); padding-inline: var(--sp-3); }
+  .write--doc .write__bar .write__headerspend .write__spend > summary { padding-inline: var(--sp-2); }
+}
 /* The article page on a phone: the header is one row (the article switcher takes what the buttons leave), the menus of the header open
    against the header rather than their own button (which would put them off the screen), and the article starts higher up. The warning for a
    visitor without a key wraps instead of being cut. */
