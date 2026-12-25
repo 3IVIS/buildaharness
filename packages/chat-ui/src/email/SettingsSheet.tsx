@@ -1,3 +1,4 @@
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { useEffect, useRef, useState } from 'react'
 
@@ -27,6 +28,7 @@ export function SettingsSheet({ children, onClose }: { children: React.ReactNode
   }
   const latest = useRef(leave)
   latest.current = leave
+  useBackCloses(true, () => latest.current(), BACK_VIEW)
   const [top, setTop] = useState(0)
   useEffect(() => {
     const place = (): void => {

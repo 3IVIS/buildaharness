@@ -51,7 +51,8 @@ function useLastPressedKeys(section: React.RefObject<HTMLElement>, stepOut: () =
     const at = (e: Event): void => { mine = !!area()?.contains(e.target as Node) }
     const key = (e: KeyboardEvent): void => {
       // Keys typed inside the composer itself are answered there.
-      if (!mine || section.current?.contains(e.target as Node) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+      // a key sent to the window itself has no element behind it
+      if (!mine || (e.target instanceof Node && section.current?.contains(e.target)) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
       if (e.key === 'Escape') { e.preventDefault(); escape.current(); return }
       const field = e.target instanceof HTMLElement && e.target.matches('input, textarea, select')
       if (!field && e.key.length === 1 && e.key !== ' ') e.preventDefault()

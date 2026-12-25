@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from '../shared-ui/AppShell'
+import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import type { ChatPaneProps } from '../shared-ui/ChatPane'
 import { Splitter } from '../shared-ui/Splitter'
 import { useLayout } from '../shared-ui/useLayout'
@@ -76,6 +77,8 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
   useEffect(() => { if (showMail) giveWay() }, [showMail]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = readerOpen && !beside
+  // the browser's Back returns from an open message as the arrow does
+  useBackCloses(back, () => onBack?.(), BACK_VIEW)
   const backButton = useRef<HTMLButtonElement>(null)
   /** The words of the To do item the open message was opened from, and of the one to give the keyboard back to. */
   const fromTodo = useRef<string>()
