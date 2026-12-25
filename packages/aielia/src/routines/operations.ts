@@ -5,6 +5,7 @@
 import { z } from 'zod'
 import { addTreeItem, applyOperations, carryAllowance, moveTreeItem, recurrenceProblem, removeTreeItem } from '@buildaharness/runtime'
 import type { BatchDraft, OperationRules } from '@buildaharness/runtime'
+import { scheduleProblemWords } from './checks.js'
 import { ROUTINE_STEP_PARAMS, RoutineLimitsSchema, RoutineScheduleSchema, RoutineStepSchema } from './model.js'
 import type { Routine, RoutineStep } from './model.js'
 
@@ -70,17 +71,28 @@ function blanks(type: RoutineStep['type']): Record<string, unknown> {
 function parsedStep(candidate: unknown): RoutineStep | string {
   const parsed = RoutineStepSchema.safeParse(candidate)
   if (parsed.success) return parsed.data
-  const issue = parsed.error.issues[0]!
-  return `not a valid step at ${issue.path.join('.') || 'the top level'}: ${issue.message}`
+  return fieldProblem(parsed.error.issues[0]!)
+}
+
+const FIELD_NAMES: Record<string, string> = {
+  url: 'the page address', query: 'what to search for', maxResults: 'the number of results', sinceHours: 'the number of hours',
+  to: 'the recipients', task: 'the task', instructions: 'the instructions', fields: 'what to extract', title: 'the title',
+  perRunUsd: 'the spend cap per run', perDayUsd: 'the spend cap per day', runMinutes: 'the longest run', name: 'the name',
+}
+
+/** A value that does not fit, as a sentence that names the field as the screen does. */
+function fieldProblem(issue: z.ZodIssue): string {
+  const key = String(issue.path.filter((p) => typeof p === 'string').at(-1) ?? '')
+  const field = FIELD_NAMES[key] ?? (key || 'the value')
+  if (issue.code === 'too_big') return `${field} can be at most ${issue.maximum}`
+  if (issue.code === 'too_small' && issue.type === 'number') return `${field} must be ${issue.inclusive ? 'at least' : 'more than'} ${issue.minimum}`
+  return `${field} is not valid (${issue.message.toLowerCase()})`
 }
 
 export const routineRules: OperationRules<RoutineItem, RoutineOperation> = {
   apply(draft, raw) {
     const parsed = RoutineOperationSchema.safeParse(raw)
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0]!
-      return `not a valid operation at ${issue.path.join('.') || 'the top level'}: ${issue.message}`
-    }
+    if (!parsed.success) return fieldProblem(parsed.error.issues[0]!)
     const op = parsed.data
     const steps = stepsIn(draft)
     const missing = (stepId: string) => `there is no step ${stepId}`
@@ -115,7 +127,7 @@ export const routineRules: OperationRules<RoutineItem, RoutineOperation> = {
       }
       case 'set_schedule': {
         const problem = recurrenceProblem(op.schedule.rule)
-        if (problem) return `the schedule cannot be used (${problem})`
+        if (problem) return `the schedule cannot be used: ${scheduleProblemWords(problem)}`
         return draft.set('routine', { ...header(draft), schedule: op.schedule })
       }
       case 'set_limits': {

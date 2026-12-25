@@ -36,7 +36,30 @@ function build(items: KeyedRecordStore<Routine>, runs: KeyedRecordStore<RoutineR
     },
     ...rest,
   })
-  return { ...store, update: (id, change) => store.update(id, (current) => { const next = change(current); return next && checked(next) }) }
+  const update: RoutineStore['update'] = (id, change) => store.update(id, (current) => { const next = change(current); return next && checked(next) })
+  return {
+    ...store,
+    update,
+    // two routines of one name could not be told apart, on a screen or on the command line
+    async importItems(text) {
+      const taken = new Set((await store.list()).items.map((r) => r.name))
+      const { added, refused } = await store.importItems(text)
+      const named: Routine[] = []
+      for (const routine of added) {
+        const name = freeRoutineName(routine.name, taken)
+        taken.add(name)
+        named.push(name === routine.name ? routine : (await update(routine.id, (current) => current && { ...current, name }))!)
+      }
+      return { added: named, refused }
+    },
+  }
+}
+
+/** `base`, or `base 2`, `base 3`… : the first that no routine has. */
+export function freeRoutineName(base: string, taken: ReadonlySet<string>): string {
+  let name = base
+  for (let n = 2; taken.has(name); n++) name = `${base} ${n}`
+  return name
 }
 
 const fitsRoutine = (value: unknown): boolean => readRoutine(value).ok

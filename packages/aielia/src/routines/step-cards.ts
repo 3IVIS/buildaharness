@@ -48,7 +48,7 @@ function detail(step: RoutineStep): string {
     case 'fetch_page': return step.url
     case 'web_search': return step.query
     case 'read_mail': return [step.folder, step.from && `from ${step.from}`, step.sinceHours && `last ${step.sinceHours} hours`].filter(Boolean).join(', ')
-    case 'ask_model': return step.instructions && `${step.task}: ${step.instructions}`
+    case 'ask_model': return step.task === 'judge' ? step.instructions && `Yes or no: ${step.instructions}` : step.instructions
     case 'write_email': return step.instructions
     case 'send_email': return step.to.length ? `to ${step.to.join(', ')}` : ''
     case 'notify': return step.message

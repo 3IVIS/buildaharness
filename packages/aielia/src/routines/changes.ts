@@ -168,7 +168,24 @@ function read(raw: unknown): Answer | undefined {
   return { operations: value.operations as RoutineOperation[], ask: text(value.ask), reply: text(value.reply) }
 }
 
-/** "Added a step: Fetch page. Changed the schedule to …" `proposed` words it as what would happen. */
+const VALUE_NAMES: Record<string, string> = {
+  title: 'title', url: 'page address', about: 'part to watch', query: 'search for', maxResults: 'results at most', folder: 'folder',
+  from: 'only from', sinceHours: 'only the last hours', task: 'task', instructions: 'instructions', fields: 'to extract', to: 'to',
+  message: 'message', noteTitle: 'note title', perRunUsd: 'spend cap per run', perDayUsd: 'spend cap per day', runMinutes: 'longest run in minutes',
+}
+
+/** The values a change writes, in words. A value that names another step is only said to change. */
+function newValues(set: Record<string, unknown>): string {
+  return Object.entries(set).flatMap(([key, value]) => {
+    const name = VALUE_NAMES[key]
+    if (!name) return ['which steps it uses']
+    if (value === null || value === '') return [`no ${name}`]
+    if (value === undefined) return []
+    return [`${name} “${Array.isArray(value) ? value.join(', ') : String(value)}”`]
+  }).filter((part, i, all) => all.indexOf(part) === i).join(', ')
+}
+
+/** "Added a step: Fetch page. Changed the schedule to …" `proposed` words it as what would happen, with the new values. */
 export function describeRoutineChange(before: Routine, ops: readonly RoutineOperation[], proposed = false): string {
   const parts: string[] = []
   const types = new Map(before.steps.map((s) => [s.id, s.type]))
@@ -177,16 +194,27 @@ export function describeRoutineChange(before: Routine, ops: readonly RoutineOper
     const type = types.get(id)
     return type ? `the step "${ROUTINE_STEP_LABELS[type]}"` : 'a step'
   }
+  // shown before the person's yes, so it says what the yes writes
+  const to = (set: Record<string, unknown>) => {
+    const words = proposed ? newValues(set) : ''
+    return words ? `: ${words}` : ''
+  }
   for (const op of ops) {
     if (op.op === 'add_step') {
       types.set(op.id, op.step.type)
-      say('Added', 'add', step(op.id))
-    } else if (op.op === 'update_step') say('Changed', 'change', step(op.id))
+      const { type: _type, inputs: _inputs, input: _input, draft: _draft, onlyIf: _onlyIf, ...written } = op.step as Record<string, unknown>
+      say('Added', 'add', `${step(op.id)}${to(written)}`)
+    } else if (op.op === 'update_step') say('Changed', 'change', `${step(op.id)}${to(op.set)}`)
     else if (op.op === 'move_step') say('Moved', 'move', step(op.id))
     else if (op.op === 'remove_step') say('Removed', 'remove', step(op.id))
     else if (op.op === 'set_schedule') say('Changed', 'change', `the schedule to: ${recurrenceWords(op.schedule.rule)}`)
-    else if (op.op === 'set_limits') say('Changed', 'change', 'the limits')
-    else say('Changed', 'change', 'the name or description')
+    else if (op.op === 'set_limits') {
+      const { op: _op, ...limits } = op
+      say('Changed', 'change', `the limits${to(limits)}`)
+    } else {
+      if (op.name !== undefined) say('Changed', 'change', proposed ? `the name to “${op.name}”` : 'the name')
+      if (op.description !== undefined) say('Changed', 'change', proposed ? `the description to “${op.description}”` : 'the description')
+    }
   }
   return [...new Set(parts)].join(' ')
 }
