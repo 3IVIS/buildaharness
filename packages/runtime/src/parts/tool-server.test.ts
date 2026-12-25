@@ -1,3 +1,4 @@
+import type { ReminderFileRecord } from './tool-server-reminders'
 import { describe, expect, it } from 'vitest'
 import { EventEmitter } from 'node:events'
 import {
@@ -188,6 +189,7 @@ describe('createToolHandlers', () => {
 
   it('stages a write, a shell command and an email, and refuses before staging', async () => {
     const { h, staged } = setup()
+    await h.readFile('a.txt')
     expect((await h.stageWrite('a.txt', 'x')).content[0].text).toContain('Staged a write to "a.txt" (id: id1)')
     expect((await h.stageShell('ls', undefined)).content[0].text).toContain('in "/w/."')
     expect((await h.stageEmail({ to: 'a@b', subject: 's', body: 'b', cc: 'c@d' })).content[0].text).toContain('Staged an email to a@b')
@@ -242,4 +244,36 @@ describe('createToolHandlers', () => {
     expect(list.length).toBe(1)
     expect(reported).toEqual([])
   })
+
+  it('refuses a write over a file it has not read, and stages nothing', async () => {
+    const { h, staged } = setup()
+    const r = await h.stageWrite('a.txt', 'x')
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toContain('has not been read')
+    expect(staged).toEqual([])
+    expect((await h.stageWrite('new.txt', 'x')).isError).toBeUndefined()
+  })
+
+  it('keeps the end-of-file newline of the file it writes over', async () => {
+    const { h, staged } = setup({ readTextFile: async () => 'one\ntwo\n' })
+    await h.readFile('a.txt')
+    await h.stageWrite('a.txt', 'one\nthree')
+    expect(staged).toEqual([{ kind: 'write', path: 'a.txt', content: 'one\nthree\n' }])
+  })
+
+  it('keeps a due time when it has a clock, and lists it', async () => {
+    const list: ReminderFileRecord[] = []
+    const reminders = {
+      file: '/r.json',
+      create: async (_f: string, t: string, dueAt: string | null) => { const r = { id: 'r1', rawText: t, createdAt: '', dueAt, done: false }; list.push(r); return r },
+      read: async () => list,
+      clock: () => new Date('2026-03-05T12:00'),
+    }
+    const { h } = setup({ reminders })
+    expect((await h.createReminder('call mom', '2026-03-06T09:00')).text).toBe('Reminder created: "call mom", due 2026-03-06T09:00 (id r1).')
+    expect(list[0].dueAt).toBe(new Date('2026-03-06T09:00').toISOString())
+    expect((await h.listReminders()).text).toBe('- call mom (due 2026-03-06T09:00)')
+    await expect(h.createReminder('late', '2026-03-01T09:00')).rejects.toThrow(/passed/)
+  })
+
 })

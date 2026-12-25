@@ -110,6 +110,7 @@ import {
   createToolHandlers,
   createToolServerStager,
   isLikelyEmailAddress,
+  reminderToolsWithClock,
   runGatedTool,
   switchFromEnv,
 } from '@buildaharness/runtime/tool-server'
@@ -121,6 +122,8 @@ import {
   PathOutsideWorkspaceError,
   resolveInWorkspace,
 } from '@buildaharness/runtime/approval'
+// What the model is told about the chat tools: the same design data the app's own tool loop declares them from.
+import chatToolsDesign from './chat-tools.design.json' with { type: 'json' }
 
 const PENDING_ACTIONS_DIR = '.pending-actions'
 const REMINDERS_KEY = 'reminders'
@@ -283,6 +286,7 @@ function createHandlers(workspaceRoot, remindersFile) {
           file: remindersFile,
           create: createReminder,
           read: readRemindersFile,
+          clock: () => new Date(),
         }
       : undefined,
   })
@@ -347,30 +351,14 @@ async function main() {
   )
 
   if (process.env.ENABLE_SHELL_TOOLS === '1') {
+    const shell = chatToolsDesign.tools.run_shell_command
     server.registerTool(
       'run_shell_command',
       {
-        description:
-          'Propose running a shell command with its working directory validated to start inside the workspace. ' +
-          'This never runs the command immediately — it always stages the proposal for the user to explicitly ' +
-          'approve or decline before anything executes, regardless of what the command looks like (there is no ' +
-          '"safe" subset that skips approval). `cwd` outside the workspace is rejected immediately, before ' +
-          'anything is staged — but unlike write_file/read_file, the command itself is NOT filesystem-sandboxed ' +
-          'once approved: a `cd ..`, `../`-relative path, or absolute path in the command text can read or write ' +
-          'outside the workspace with the real OS-level permissions of the process. Approval is the only gate ' +
-          'against that, not a containment boundary. Outbound network access IS restricted once approved: only ' +
-          'hosts on a configured allowlist are reachable (none, by default), so a request to a non-allowlisted ' +
-          'host never reaches the real destination — it gets an immediate local HTTP 403 instead. If a command\'s ' +
-          'output shows a 403 (or a connection failure) for an external host, treat that as this local containment ' +
-          'blocking the request, not as the remote server\'s own response — do not describe it as the destination ' +
-          'declining or rejecting the request. Every call always stages a fresh approval — even an identical ' +
-          'repeat of an earlier command, since its result may no longer reflect current state.',
+        description: shell.description,
         inputSchema: {
-          command: z.string().describe('The shell command to run.'),
-          cwd: z
-            .string()
-            .optional()
-            .describe('Working directory for the command, relative to the workspace root. Defaults to the workspace root.'),
+          command: z.string().describe(shell.input.properties.command.description),
+          cwd: z.string().optional().describe(shell.input.properties.cwd.description),
         },
       },
       ({ command, cwd }) => h.stageShell(command, cwd),
@@ -442,20 +430,16 @@ async function main() {
   }
 
   if (remindersFile) {
+    // The words the app's own loop uses when it keeps due times. One server per model call, so "now" is current.
+    const [createReminderTool] = reminderToolsWithClock(new Date())
+    const { text, due } = createReminderTool.input_schema.properties
     server.registerTool(
       'create_reminder',
       {
-        description:
-          'Create a reminder for something the user wants to be reminded to DO later (e.g. "remind me to call ' +
-          'the dentist", "remind me to buy milk") — a to-do item. Do NOT use this for a durable fact about the ' +
-          'user (their name, a preference, an allergy, where they live, ...); those are captured automatically ' +
-          'elsewhere from the conversation and don\'t need — and shouldn\'t get — a reminder entry. If a message ' +
-          'is a fact about the user rather than an action to take, just acknowledge it in your reply instead of ' +
-          'calling this tool. Stores the raw text only — there is no due-date/time parsing yet, so this reminder ' +
-          'will not surface as "due" anywhere until that lands.',
-        inputSchema: { text: z.string().describe('What to remind the user about.') },
+        description: createReminderTool.description,
+        inputSchema: { text: z.string().describe(text.description), due: z.string().optional().describe(due.description) },
       },
-      ({ text }) => gated('create_reminder', { text }, () => h.createReminder(text)),
+      (input) => gated('create_reminder', input, () => h.createReminder(input.text, input.due)),
     )
 
     server.registerTool(

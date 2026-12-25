@@ -36,14 +36,14 @@ export function createReminderFile(ports: ReminderFilePorts) {
 
   return {
     read,
-    create(file: string, rawText: string): Promise<ReminderFileRecord> {
+    create(file: string, rawText: string, dueAt: string | null = null): Promise<ReminderFileRecord> {
       const run = chain.then(async () => {
         const reminders = await read(file)
         const record: ReminderFileRecord = {
           id: (ports.newId ?? (() => crypto.randomUUID()))(),
           rawText,
           createdAt: (ports.now ?? (() => new Date().toISOString()))(),
-          dueAt: null,
+          dueAt,
           done: false,
         }
         await ports.writeFileAtomic(file, JSON.stringify({ key: REMINDERS_FILE_KEY, value: [...reminders, record] }))

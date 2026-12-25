@@ -4,6 +4,7 @@
 import type { FsBackend } from '../memory/fs-backend'
 import { optionalStringArg, requireNonEmptyStringArg, requireStringArg } from '../tool-args'
 import type { StagedActionPayload } from './chat-staged-actions'
+import { keepFinalNewline } from './tool-staging'
 import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
 
 export interface WorkspaceToolsContext {
@@ -50,12 +51,10 @@ export async function executeFileTool(ctx: WorkspaceToolsContext, stage: StageAc
     }
     case 'write_file': {
       const path = requireStringArg(input, 'path')
-      let content = requireStringArg(input, 'content')
+      const proposed = requireStringArg(input, 'content')
       // Validated now: a proposal for an out-of-scope path fails at once rather than getting staged.
       const resolved = await resolveAndVerify(ctx, path)
-      // Keep the end-of-file newline: model output routinely drops the last "\n", which would silently change the file's last line.
-      const existing = await ctx.backend.readTextFile(resolved)
-      if (existing !== undefined && existing.endsWith('\n') && content !== '' && !content.endsWith('\n')) content += '\n'
+      const content = keepFinalNewline(await ctx.backend.readTextFile(resolved), proposed)
       const { id } = await stage(ctx.backend, ctx.workspaceRoot, { kind: 'write', path, content })
       return { kind: 'staged_write', id, path, content }
     }
