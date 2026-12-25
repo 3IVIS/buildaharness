@@ -50,4 +50,18 @@ describe('DictationButton', () => {
     act(() => { FakeRecognition.last.onerror?.({ error: 'not-allowed' }); FakeRecognition.last.onend?.() })
     expect(screen.getByRole('status')).toHaveTextContent('The microphone is not allowed')
   })
+
+  it('closes its question on Escape and on a press elsewhere', () => {
+    w.SpeechRecognition = FakeRecognition
+    render(<><p>elsewhere</p><DictationButton value="" onText={() => undefined} /></>)
+    const mic = screen.getByRole('button', { name: 'Dictate' })
+    fireEvent.click(mic)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(mic).toHaveFocus()
+    fireEvent.click(mic)
+    fireEvent.pointerDown(screen.getByText('elsewhere'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 })

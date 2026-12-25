@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { placeBy } from './place-by'
 import { Icon, ICON_PATHS } from './icons'
 import './dictation.css'
 
@@ -46,6 +48,37 @@ export function DictationButton({ value, onText, disabled, className }: { value:
   const latest = useRef({ value, onText })
   latest.current = { value, onText }
   useEffect(() => () => running.current?.abort(), [])
+  const button = useRef<HTMLButtonElement | null>(null)
+  const note = useRef<HTMLSpanElement | null>(null)
+  const [place, setPlace] = useState<React.CSSProperties | undefined>(undefined)
+  const shown = asking || listening || problem !== null
+  // The note is drawn on the page itself, so no column or sheet can clip it or be pushed sideways by it.
+  useLayoutEffect(() => {
+    if (!shown) return
+    const put = (): void => { if (button.current) setPlace(placeBy(button.current, 300)) }
+    put()
+    window.addEventListener('resize', put)
+    window.addEventListener('scroll', put, true)
+    return () => { window.removeEventListener('resize', put); window.removeEventListener('scroll', put, true) }
+  }, [shown])
+  useEffect(() => { if (asking) note.current?.querySelector('button')?.focus() }, [asking, place !== undefined]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The question and a problem close on Escape and on a press elsewhere; the note that says it is listening stays while it listens.
+  useEffect(() => {
+    if (!asking && problem === null) return
+    const close = (): void => { setAsking(false); setProblem(null) }
+    const away = (e: Event): void => { if (!note.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) close() }
+    const escape = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      e.preventDefault()
+      const inside = note.current?.contains(document.activeElement)
+      close()
+      if (inside) button.current?.focus()
+    }
+    document.addEventListener('pointerdown', away, true)
+    document.addEventListener('keydown', escape, true)
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', escape, true) }
+  }, [asking, problem])
   const Speech = recognitionClass()
   if (!Speech) return null
 
@@ -92,19 +125,23 @@ export function DictationButton({ value, onText, disabled, className }: { value:
   const label = listening ? 'Stop dictation' : 'Dictate'
   return (
     <span className="dictation">
-      <button type="button" className={`dictation__button${listening ? ' is-on' : ''}${className ? ` ${className}` : ''}`} aria-label={label} title={listening ? label : `${label}. ${DICTATION_NOTICE}`} aria-pressed={listening} disabled={disabled && !listening} onClick={press}>
+      <button ref={button} type="button" className={`dictation__button${listening ? ' is-on' : ''}${className ? ` ${className}` : ''}`} aria-label={label} title={listening ? label : `${label}. ${DICTATION_NOTICE}`} aria-pressed={listening} disabled={disabled && !listening} onClick={press}>
         <Icon d={ICON_PATHS.mic} />
       </button>
-      {asking && (
-        <span className="dictation__note" role="dialog" aria-label="Before you dictate">
-          <span>{DICTATION_NOTICE}</span>
-          <span className="dictation__choices">
-            <button type="button" onClick={agree}>Start dictation</button>
-            <button type="button" onClick={() => setAsking(false)}>Not now</button>
+      {shown && createPortal(
+        asking ? (
+          <span ref={note} className="dictation__note" style={place} role="dialog" aria-label="Before you dictate">
+            <span>{DICTATION_NOTICE}</span>
+            <span className="dictation__choices">
+              <button type="button" onClick={agree}>Start dictation</button>
+              <button type="button" onClick={() => { setAsking(false); button.current?.focus() }}>Not now</button>
+            </span>
           </span>
-        </span>
+        ) : (
+          <span ref={note} className="dictation__note" style={place} role="status">{problem ?? DICTATION_LISTENING}</span>
+        ),
+        document.body,
       )}
-      {(listening || problem) && !asking && <span className="dictation__note" role="status">{problem ?? DICTATION_LISTENING}</span>}
     </span>
   )
 }

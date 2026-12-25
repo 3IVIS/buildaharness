@@ -111,6 +111,34 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
   const tabOf = (id: string): string => (id === 'text' ? 'main' : id)
   const on = (id: string): boolean => sideTabOn({ tab: current, open: panelOpen }, id, FIXED_TABS)
   const isOn = (id: string): boolean => on(tabOf(id)) || (id === MORE_TAB.id && more.some((t) => on(t.id)))
+  // A side panel closes on Escape, and one lying over the page also on a press beside it.
+  useEffect(() => {
+    if (!open || !wide()) return
+    const close = (): void => {
+      const inside = main.current?.querySelector('.write__panel')?.contains(document.activeElement)
+      setPanelOpen(false)
+      if (inside) main.current?.querySelector<HTMLElement>('.write__rail [aria-pressed="true"]')?.focus()
+    }
+    const escape = (e: KeyboardEvent): void => {
+      // A field, a menu or a dialog that has a use for Escape keeps it.
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      const at = document.activeElement
+      if (at instanceof HTMLElement && at.matches('input, textarea, select') && (at as HTMLInputElement).value !== '') return
+      if (document.querySelector('[role="dialog"], [aria-expanded="true"][aria-haspopup], details[open] > [class*="pop"], [role="tooltip"]')) return
+      close()
+    }
+    const away = (e: Event): void => {
+      const panel = main.current?.querySelector('.write__panel')
+      if (!panel || getComputedStyle(panel).position !== 'absolute' && getComputedStyle(panel).position !== 'fixed') return
+      // The rail opens and closes it itself; a dialog or a menu drawn on the page belongs to what is in the panel.
+      const at = e.target as Element
+      if (panel.contains(at) || !main.current?.contains(at) || at.closest('nav, [role="separator"]')) return
+      close()
+    }
+    window.addEventListener('keydown', escape)
+    document.addEventListener('pointerdown', away, true)
+    return () => { window.removeEventListener('keydown', escape); document.removeEventListener('pointerdown', away, true) }
+  }, [open])
   function pick(id: string): void {
     const next = pickSideTab({ tab: current, open: panelOpen }, tabOf(id), { wide: wide(), fixed: FIXED_TABS })
     setTab(next.tab)

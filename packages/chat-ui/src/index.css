@@ -1540,7 +1540,7 @@ body {
 }
 /* secondary, where the rules above made every button of a row primary */
 .approval-card__actions button.approval-card__deny, .plan-approval-card__actions button.plan-approval-card__secondary,
-.plan-approval-card__actions button.plan-approval-card__decline, .app__composer button.app__stop, .app__composer .dictation__choices button {
+.plan-approval-card__actions button.plan-approval-card__decline, .app__composer button.app__stop {
   background: var(--tint-2); border-color: var(--border); color: var(--text); font-weight: 500;
 }
 /* quiet */

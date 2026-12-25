@@ -1821,7 +1821,7 @@ describe('an article asked for by a link', () => {
     const s = await servicesOn(createMemoryArticleStore(), {})
     window.location.hash = handoffFragment({ action: 'open', ref: { app: 'write', kind: 'article', id: 'linked-1' }, title: 'From a link' })
     render(<WriteApp services={s} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'No' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
     expect(await s.service.list()).toEqual([])
   })
 })

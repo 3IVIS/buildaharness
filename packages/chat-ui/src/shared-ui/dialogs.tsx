@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useKeepFocus } from './focus-keeper'
+import './focus-keeper.css'
 
 export interface ConfirmOptions {
   yes?: string
   /** Something is lost for good: a title, a red button, and Cancel holds the focus. Left out, a "Delete…" button says so. */
   danger?: boolean
-  /** A heading; the other button then says "Cancel" and holds the focus. A destructive question has one anyway (the button's words as a question). */
+  /** A heading; Cancel then holds the focus. A destructive question has one anyway (the button's words as a question). */
   title?: string
 }
 
@@ -32,6 +34,7 @@ export function useDialogs(): Dialogs {
 
 export function DialogProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [open, setOpen] = useState<Open | undefined>()
+  useKeepFocus()
   // A second question while one is open waits its turn rather than replacing it.
   const queue = useRef<Open[]>([])
   // Where the keyboard was before the first question: it goes back there when the last one is answered.
@@ -117,7 +120,7 @@ function DialogBox({ open, onClose }: { open: Open; onClose: () => void }): Reac
           {open.kind === 'ask' && <input ref={input} aria-label="Your answer" value={text} onChange={(e) => setText(e.target.value)} />}
           <div className="write__rowacts">
             <button type="submit" ref={primary} className={open.kind === 'confirm' && open.danger ? 'write__primary write__primary--danger' : 'write__primary'}>{open.kind === 'ask' ? 'OK' : open.yes}</button>
-            <button type="button" ref={cancel} onClick={() => finish(false)}>{open.kind === 'ask' || title ? 'Cancel' : 'No'}</button>
+            <button type="button" ref={cancel} onClick={() => finish(false)}>Cancel</button>
           </div>
         </form>
       </div>
