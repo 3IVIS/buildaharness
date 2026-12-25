@@ -1591,3 +1591,5 @@ body {
   .app__composer-bar .hint { margin-left: var(--sp-2); margin-right: var(--sp-2); }
   .app__composer-disclaimer { padding: var(--sp-2) var(--sp-3) var(--sp-2); }
 }
+
+.approval-card__all { display: block; margin-top: var(--sp-2); min-height: var(--control-h); padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font: inherit; font-size: var(--fs-sm); cursor: pointer; }

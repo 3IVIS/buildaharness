@@ -264,7 +264,7 @@ function WorkTicker({ progress, onStop }: { progress: WorkProgress; onStop?: () 
         </ol>
       )}
       {progress.streamed && <div className="write__stream" aria-hidden="true">{progress.streamed}</div>}
-      {long && <div className="write__workdetail">{progress.longNote ?? 'This one takes a while. You can keep reading the article.'}</div>}
+      {long && <div className="write__workdetail">{progress.longNote ?? 'This one takes a while. You can keep working in the meantime.'}</div>}
     </li>
   )
 }
