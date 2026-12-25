@@ -5,7 +5,7 @@ import { StaleDraft } from '../shared-ui/StaleDraft'
 import { applyWorkplanOperations, planChain, planRefusalText, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanStatus, type WorkplanTask } from '@buildaharness/aielia'
 import { dropPlace, dropZone, indentTreeItem, nextNumberedId, outdentTreeItem, outlineAfter, outlineCommand, outlineRows, outlineStep, type DropZone, type OutlineCommand, type SpendStore, type TreePlace, type TreeResult } from '@buildaharness/runtime'
 import { Hint } from '../shared-ui/Hint'
-import { IconButton } from '../shared-ui/icons'
+import { UndoRedo } from '../shared-ui/UndoRedo'
 import { LinkFields, type Edit } from './Details'
 import { RowMenu } from '../shared-ui/RowMenu'
 import { inBar } from './bar-slot'
@@ -254,8 +254,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
       {inBar(barSlot, (
         <div className="outline__bar" role="toolbar" aria-label="Outline">
           <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
-          <IconButton label="Undo" icon="restore" onClick={() => step('undo')} />
-          <IconButton label="Redo" icon="redo" onClick={() => step('redo')} />
+          <UndoRedo onUndo={() => step('undo')} onRedo={() => step('redo')} />
           <Hint text={HELP} />
         </div>
       ))}

@@ -24,4 +24,4 @@ export const taskElement = (id: string): Element | null => {
     ?? document.querySelector(`[data-box="${at}"] .graph__name, [data-task="${at}"]`)
 }
 
-export const viewButton = (): Element | null => document.querySelector('.plan-switch__one[aria-pressed="true"]')
+export const viewButton = (): Element | null => document.querySelector('.view-tabs__tab[aria-pressed="true"]')

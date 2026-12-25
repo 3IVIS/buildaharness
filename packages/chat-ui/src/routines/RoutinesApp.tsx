@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
-import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
+import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, routineProblems, routineStepCards, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { saveFile } from '../save-file'
 import { AppShell } from '../shared-ui/AppShell'
@@ -8,6 +8,8 @@ import { currentLayout, useLayout } from '../shared-ui/useLayout'
 import { useRoutineChat } from './useRoutineChat'
 import { DialogProvider, useDialogs } from '../shared-ui/dialogs'
 import { RowMenu } from '../shared-ui/RowMenu'
+import { UndoRedo } from '../shared-ui/UndoRedo'
+import { ViewTabs } from '../shared-ui/ViewTabs'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { EditableText } from '../shared-ui/EditableText'
 import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
@@ -63,6 +65,7 @@ interface Loaded {
   next: Record<string, number>
 }
 
+const SECTIONS = [['steps', 'Steps'], ['runs', 'Runs']] as const
 const nameOf = (name: string): string => name.trim() || 'Untitled routine'
 
 const UNNAMED = /^New routine( \d+)?$/
@@ -91,6 +94,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const [error, setError] = useState<string | undefined>()
   const [notice, setNotice] = useState<string | undefined>()
   const [section, setSection] = useState<'steps' | 'runs'>('steps')
+  // the editor the main button asked to be opened: a step's, or without one the schedule's
+  const [wanted, setWanted] = useState<{ routine: string; step?: string } | undefined>()
   // which routines a run or test a button started is under way for
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set())
   // a test goes on as if the watched page had changed, so that the steps after the question are seen
@@ -353,6 +358,14 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const tested = !!routine && !!loaded?.runs.some((r) => r.routineId === routine.id && r.revision === routine.revision && r.trigger === 'test' && r.state === 'done')
   const hasSteps = !!routine && routine.steps.length > 0
   const blocked = !phone && notHere.run.length > 0
+  // The first thing still missing: an incomplete routine's main button goes to it.
+  const missing = routine && routineProblems(routine)[0]
+  const missingStep = missing?.stepId ? routineStepCards(routine!).findIndex((c) => c.id === missing.stepId) + 1 : 0
+  const finish = (): void => {
+    setSection('steps')
+    dismiss()
+    setWanted({ routine: routine!.id, step: missing!.stepId })
+  }
   const statusOf = (r: Routine): string =>
     routineStatusLine(r, loaded!.runs, { now: Date.now(), scheduled: !!desktop, paused: loaded!.paused, next: loaded!.next[r.id] })
   const waitingRuns = (loaded?.runs ?? [])
@@ -434,6 +447,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
                 {/* one button for the next step; the rest is in the menu */}
                 {!hasSteps ? null : desktop && open.on
                   ? <button type="button" onClick={() => switchOn(routine.id, false)}>Turn off</button>
+                  : missing
+                    ? <button type="button" className="plan-primary" onClick={finish}>{missingStep > 0 ? `Complete step ${missingStep}` : 'Complete schedule and limits'}</button>
                   : !tested && canTest
                     ? <button type="button" className="plan-primary" disabled={running.has(routine.id) || open.problems.length > 0} onClick={() => runNow(routine.id, 'test')}>Test (sends nothing)</button>
                     : desktop
@@ -446,6 +461,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
                   {desktop && routineRecipients(routine).length > 0 && (unattendedRecipients(routine).length
                     ? <button type="button" onClick={() => setAllowance(routine.id, false)}>Ask before sending</button>
                     : <button type="button" onClick={() => void askToAllow(routine)}>Allow sending without asking</button>)}
+                  {!desktop && missing && <button type="button" onClick={() => moveToComputer(routine.id)}>Move to my computer</button>}
                   <button type="button" onClick={() => exportRoutines([routine.id], 'aielia-routine.json')}>Export</button>
                   <button type="button" onClick={() => void removeAsked(routine.id, nameOf(open.name))}>Delete</button>
                 </RowMenu>
@@ -473,12 +489,9 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
               <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} onWaiting={() => setGoTo({ tab: 'waiting' })} />
             </> : <>
             {desktop && routineRecipients(routine).length > 0 && <p>{unattendedRecipients(routine).length ? `Sends to ${unattendedRecipients(routine).join(', ')} without asking.` : 'Asks before it sends.'}</p>}
-            <div role="group" aria-label="Show" className="routine-tabs">
-              <button ref={stepsTab} type="button" className="routine-tab" aria-pressed={section === 'steps'} onClick={() => { setSection('steps'); dismiss() }}>Steps</button>
-              <button type="button" className="routine-tab" aria-pressed={section === 'runs'} onClick={() => { setSection('runs'); dismiss() }}>Runs</button>
-              {last && <button ref={undoButton} type="button" className="write__link" disabled={chat.column.busy} onClick={undo}>Undo last change</button>}
-              {again && <button ref={redoButton} type="button" className="write__link" disabled={chat.column.busy} onClick={redo}>Redo</button>}
-            </div>
+            <ViewTabs label="Show" views={SECTIONS} value={section} firstRef={stepsTab} onPick={(next) => { setSection(next); dismiss() }}>
+              <UndoRedo undoRef={undoButton} redoRef={redoButton} undoLabel="Undo last change" disabled={chat.column.busy} onUndo={last && undo} onRedo={again && redo} />
+            </ViewTabs>
             {section === 'runs' ? (
               <RunsPanel
                 routine={routine}
@@ -492,8 +505,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
                 }}
               />
             ) : <>
-            <ScheduleEditor key={`schedule-${routine.id}`} routine={routine} onChange={(ops) => change(routine.id, ops)} onCancel={dismiss} />
-            <StepList key={routine.id} routine={routine} onChange={(ops) => change(routine.id, ops)} onCancel={dismiss} />
+            <ScheduleEditor key={`schedule-${routine.id}`} routine={routine} onChange={(ops) => change(routine.id, ops)} onCancel={dismiss} wanted={wanted?.routine === routine.id && !wanted.step} onOpened={() => setWanted(undefined)} />
+            <StepList key={routine.id} routine={routine} onChange={(ops) => change(routine.id, ops)} onCancel={dismiss} wanted={wanted?.routine === routine.id ? wanted.step : undefined} onOpened={() => setWanted(undefined)} />
             {routine.steps.length === 0 && <Starters onStarter={(s) => fill(routine, s)} />}
             </>}
             </>}

@@ -16,6 +16,12 @@
   @container (max-width: 59.99rem) {
     .plan-cols:has(.timeline__chart--linking) > .plan-dock { display: none; }
   }
+  /* On a short window the panel below leaves more of the plan in sight; its fields scroll. */
+  @media (max-height: 820px) {
+    @container (max-width: 59.99rem) {
+      .plan-dock { max-height: 30%; padding-block: var(--sp-3); }
+    }
+  }
   @container (min-width: 60rem) {
     .plan-cols { flex-direction: row; }
     .plan-dock { width: 19rem; max-height: none; border-top: 0; border-left: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
@@ -61,7 +67,7 @@
   .outline__row > .outline__menu, .outline__handle, .outline__twist, .outline__number { flex: none; }
   /* A wide outline puts every row on the same columns. */
   @container (min-width: 48.01rem) {
-    .outline__row { display: grid; grid-template-columns: 1rem 1.5em 2em minmax(0, 1fr) 6.5rem 3rem 1.5rem 9.5rem 6.5rem 1.75rem; column-gap: var(--sp-2); }
+    .outline__row { display: grid; grid-template-columns: 1rem 1.5em 2em minmax(0, 1fr) fit-content(6.5rem) 3rem 1.5rem 9.5rem 6.5rem 1.75rem; column-gap: var(--sp-2); }
     .outline__row > * { width: auto; min-width: 0; }
     .outline__row > .outline__name { width: 100%; }
     .outline__row .outline__title { font-size: var(--fs-sm); }
@@ -106,8 +112,9 @@
   .plan-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-2); }
   .plan-bar__view { display: contents; }
   .plan-bar :is(.outline__bar, .timeline__bar, .graph__bar) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
-  .plan-bar .plan-switch, .plan-bar .plan-filter { margin: 0; }
-  .plan-bar .plan-filter input[type='search'] { width: 10rem; min-width: 0; flex: 0 1 auto; }
+  .plan-bar .plan-filter { margin: 0; }
+  /* Never narrower than its placeholder: it takes another line first. */
+  .plan-bar .plan-filter input[type='search'] { width: 10rem; min-width: 7.25rem; flex: 0 1 auto; }
 
   .plan-headline { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
   .plan-headline:empty { margin: 0; }
@@ -148,13 +155,12 @@
   .timeline__was { position: absolute; height: 5px; border-radius: 2px; background: currentColor; opacity: 0.3; pointer-events: none; }
   .timeline__slip { position: absolute; font-size: var(--fs-2xs); line-height: 16px; white-space: nowrap; pointer-events: none; }
   :where(.plan-shell, .routines) .write__iconbtn[aria-pressed='true'] { border: 2px solid var(--accent-solid); }
-  .plan-switch { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-3); }
   .plan-switch__one { font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-4); border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: var(--r-item); background: none; color: inherit; cursor: pointer; }
   .plan-switch__one[aria-pressed='true'] { border-color: var(--accent-solid); font-weight: 600; }
   .timeline__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
   .timeline__bar > [role='group'] { display: flex; gap: var(--sp-2); }
   .timeline__body { display: flex; align-items: flex-start; }
-  .timeline__names { list-style: none; margin: 0; padding: var(--sp-6) 0 0; width: min(18rem, max(40%, min(14rem, 55%))); flex: none; }
+  .timeline__names { list-style: none; margin: 0; padding: var(--sp-6) 0 0; width: min(18rem, max(10rem, min(40%, 100% - 16rem))); flex: none; }
   .timeline__name { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-width: 0; padding-left: calc(var(--depth, 0) * 16px); }
   /* In the names column a long name takes a second line before it is cut. */
   .timeline__names .timeline__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-box-pack: center; -webkit-line-clamp: 2; white-space: normal; line-height: 1.15; font-size: var(--fs-sm); }
@@ -262,7 +268,7 @@
     .write--shell:where(.plan-shell, .routines), .write--shell:where(.plan-shell, .routines) .write__main, .write--shell:where(.plan-shell, .routines) .write__pane--text, .plan-frame, .plan-cols, .plan-main { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; padding: 0 !important; container-type: normal; }
     .write--shell:where(.plan-shell, .routines) { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .write--shell:where(.plan-shell, .routines) .write__bar, .write--shell:where(.plan-shell, .routines) .write__sample, .write--shell:where(.plan-shell, .routines) .write__status, .write--shell:where(.plan-shell, .routines) .write__rail, .write--shell:where(.plan-shell, .routines) .write__panel, .write--shell:where(.plan-shell, .routines) .write__pane--chat, .write--shell:where(.plan-shell, .routines) [role='separator'],
-    .plan-switch, .plan-filter, .plan-bar, .plan-headline__move, .plan-proposal, .plan-dock, .outline__bar, .outline__menu > div, .timeline__bar, .timeline__link { display: none !important; }
+    .view-tabs, .plan-filter, .plan-bar, .plan-headline__move, .plan-proposal, .plan-dock, .outline__bar, .outline__menu > div, .timeline__bar, .timeline__link { display: none !important; }
     .timeline__scroll { overflow: visible; }
     /* Unseen but still in their places: the rows are a grid, and a cell taken out would move every later one into the wrong column. */
     .outline__handle, .outline__row > .outline__menu:not(.outline__status, .outline__links) { visibility: hidden; }
@@ -279,6 +285,8 @@
     .write--shell:where(.plan-shell, .routines) .write__link, .write--shell:where(.plan-shell, .routines) .plan-switch__one, .write--shell:where(.plan-shell, .routines) summary, .write--shell:where(.plan-shell, .routines) select, .write--shell:where(.plan-shell, .routines) input:not([type='checkbox']):not([type='radio']), .plan-main button:not(.timeline__item, .timeline__title, .outline__twist) { min-height: 40px; }
     .outline__menu summary { display: flex; align-items: center; justify-content: center; }
     .write--shell:where(.plan-shell, .routines) .write__link { display: inline-flex; align-items: center; }
+    /* A summary that is not a list item loses its triangle. */
+    .write--shell:where(.plan-shell, .routines) summary.write__link { display: list-item; box-sizing: border-box; padding-block: calc((var(--control-h) - 1lh) / 2); }
     /* the shared touch rules give every touch button a finger size; a bar keeps its drawn size and takes its touch area from ::after. */
     #root .write--shell:where(.plan-shell, .routines) button.timeline__item { min-height: 0; min-width: 0; }
     .timeline__item::after { content: ''; position: absolute; inset: -12px -4px; }
@@ -318,7 +326,7 @@
     .plan-bar:has(.outline__bar)::after { content: ''; order: 2; flex: 0 0 100%; margin-top: calc(-1 * var(--sp-3)); }
     .plan-bar .outline__bar > .plan-primary { order: 1; }
     .plan-bar:has(.outline__bar) :is(.plan-filter > *, .outline__bar > *:not(.plan-primary)) { order: 3; }
-    .plan-bar:has(.outline__bar) .plan-filter input[type='search'] { flex: 1 1 5rem; width: 5rem; }
+    .plan-bar:has(.outline__bar) .plan-filter input[type='search'] { flex: 1 1 7.25rem; width: 7.25rem; }
   }
 
   .plan-offer { border: 1px solid var(--border); border-radius: var(--r-card); padding: var(--sp-4) var(--sp-4); margin-bottom: var(--sp-4); overflow-wrap: anywhere; }
@@ -339,7 +347,13 @@
 
   /* A narrow pane beside the bars: less room spent on indent and gaps, more on the names. */
   @container (max-width: 26rem) {
-    .timeline__names { width: 62%; }
     .timeline__name { gap: var(--sp-1); padding-left: calc(var(--depth, 0) * 6px); }
+    .timeline__names .timeline__title { padding: 0; }
+    .timeline__names .outline__number { min-width: 1.6em; font-size: var(--fs-2xs); }
+    .timeline__names .outline__twist:is(button, span) { flex: none; width: 1.5rem; min-width: 1.5rem; padding: 0; }
+  }
+  /* With a side panel open on a narrow desktop, the panel and the chat give the timeline some of their width (a dragged width still wins). */
+  @media (min-width: 960px) and (max-width: 1279px) {
+    .write--shell.plan-shell:has(.timeline) .write__main[data-open='true'] { --panel-w: min(var(--panel-size, 240px), 45vw); --chat-w: min(var(--chat-size, 260px), 50vw); }
   }
 }
