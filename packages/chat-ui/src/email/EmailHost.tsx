@@ -391,11 +391,11 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
 
   const appSwitch = appSwitchHandler('email', { desktop: (target) => (target === 'chat' ? onClose() : onSwitch?.(target)), desktopApp: true })
 
-  if (error) return <div className="write-host write local-setup-page"><div className="local-setup"><h2>Email could not start</h2><p role="alert">Email could not start: {error}</p><div className="local-setup__actions"><button type="button" onClick={onClose}>← Back to chat</button></div></div></div>
-  if (!mailbox) return <div className="write-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p>Opening Email…</p></div>
+  if (error) return <div className="write-host email-host write local-setup-page"><div className="local-setup"><h2>Email could not start</h2><p role="alert">Email could not start: {error}</p><div className="local-setup__actions"><button type="button" onClick={onClose}>← Back to chat</button></div></div></div>
+  if (!mailbox) return <div className="write-host email-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p>Opening Email…</p></div>
   if (setup && connect === 'chooser') {
     return (
-      <div className="write-host write local-setup-page">
+      <div className="write-host email-host write local-setup-page">
         <ConnectChooser saved={saved} appleMailAvailable={kit !== undefined} onPick={(r: ConnectRoute) => { monitorLog('route_picked', { route: r }); setNotice(undefined); setConnect(r === 'imap' ? 'imap' : 'none') }} onOpenSaved={(id) => void openSaved(id)} onCancel={() => { setSetup(false); setConnect('none') }} />
         {busy && <p role="status">Reading your mail…</p>}
         {notice && <p role="alert">{notice}</p>}
@@ -404,7 +404,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   }
   if (setup && connect === 'imap') {
     return (
-      <div className="write-host write local-setup-page">
+      <div className="write-host email-host write local-setup-page">
         <ImapSignInForm onSubmit={signInWithImap} onCancel={() => setConnect('chooser')} {...(kit?.listImapSuggestions ? { loadSuggestions: kit.listImapSuggestions } : {})} />
         {/* Signed in, and then the mail could not be read. */}
         {notice && <p role="alert">{notice}</p>}
@@ -413,7 +413,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   }
   if (setup && kit) {
     return (
-      <div className="write-host write local-setup-page">
+      <div className="write-host email-host write local-setup-page">
         <LocalMailSetup
           source={kit.source} {...(kit.listAccountNames ? { listAccountNames: kit.listAccountNames } : {})} {...(kit.openFullDiskAccessSettings ? { openFullDiskAccessSettings: kit.openFullDiskAccessSettings } : {})} {...(kit.appName ? { appName: kit.appName } : {})} {...(kit.revealApp ? { revealApp: kit.revealApp } : {})} {...(kit.restartApp ? { restartApp: kit.restartApp } : {})}
           onUse={(ids, labels) => void chooseAccounts(ids, labels).catch((e: unknown) => setNotice(`Those accounts could not be used: ${e instanceof Error ? e.message : String(e)}`))}
@@ -442,7 +442,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     </>
   )
   return (
-    <div className="write-host">
+    <div className="write-host email-host">
       {notice && <div role="status" className="write-host__notice"><span>{notice}</span><button type="button" className="email__iconbtn" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(undefined)}>×</button></div>}
       {chosen && chosen.ids.length > 1 && busy && <p role="status" className="write-host__working">Reading this account…</p>}
       {working && <p role="status" className="write-host__working">{working}</p>}

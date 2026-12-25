@@ -290,7 +290,8 @@
 .write .email-chat__input > button:disabled { opacity: 0.4; }
 .write .email-firstrun__providers { display: grid; gap: var(--sp-3); margin: var(--sp-4) 0; }
 .write .email-firstrun__providers button { min-height: 46px; justify-content: center; font-weight: 600; }
-.write .write__link { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: var(--sp-2) 0; }
+/* Only on Email's own screens: this stylesheet stays loaded after Email is left. */
+.write:where(.email-shell, .email-firstrun, .email-settings-panel, .local-setup-page) .write__link { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: var(--sp-2) 0; }
 
 /* Short screens (a phone on its side): the page chrome shrinks so the mail keeps the room. */
 @media (max-height: 520px) {
@@ -344,7 +345,7 @@
 .email-switches label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .email-switches input[type='checkbox'] { flex: none; width: 20px; height: 20px; accent-color: var(--accent-solid); }
 .email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); }
-.write-host__working { margin-left: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.email-host .write-host__working { margin-left: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
 
 /* Acting on mail: the row under an open message, the selection bar, the bar that offers Undo, and the chat's "About" line. */
 .mail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
@@ -407,9 +408,9 @@
 @media (pointer: coarse) {
   .write .email__iconbtn, .write-host .email__iconbtn { min-width: 44px; min-height: 44px; }
   /* `#root` outweighs write.css, which is loaded after this file. */
-  #root .write-host__bar button, #root .write .achat .write__compose textarea, #root .write.email-shell input[type='search'] { min-height: 44px; }
+  #root .email-host .write-host__bar button, #root .write .achat .write__compose textarea, #root .write.email-shell input[type='search'] { min-height: 44px; }
   .mail-actions__more { width: 44px; height: 44px; }
-  .write.email-shell button:not(.email__iconbtn), .write-host__bar button, .write-host .email-settings button, .write-host .local-setup button, .write-host .email-switches button { min-height: 44px; min-width: 44px; }
+  .write.email-shell button:not(.email__iconbtn), .email-host .write-host__bar button, .write-host .email-settings button, .write-host .local-setup button, .write-host .email-switches button { min-height: 44px; min-width: 44px; }
   .write.email-shell .write__sample-add, .write .email-summary button { min-height: 44px; }
   .write.email-shell select:not(.mail-actions__more select) { min-height: 44px; }
   .email-folders button, .email__tree button { min-height: 44px; }
@@ -427,7 +428,7 @@
   .write.email-shell .write__sample-text { flex: 1 1 100%; overflow: visible; white-space: normal; }
   /* Both buttons share one row, so the notice leaves the mail its room on a small window. */
   .write.email-shell .write__sample:has(.email__allow) .write__sample-add { flex: 1 1 0; padding: var(--sp-1) var(--sp-2); }
-  #root .write-host__bar { padding-block: 0; }
+  #root .email-host .write-host__bar { padding-block: 0; }
 }
 /* One main action in the notice: allowing the reading; the other way of connecting is the quiet one. */
 .write.email-shell .email__allow ~ .write__sample-add { background: transparent; color: var(--accent); border-color: transparent; }
@@ -512,7 +513,7 @@
 /* The host's own controls in the header, after the search. */
 .email-shell .write__actions { flex-wrap: nowrap; align-items: center; }
 .write.email-shell .email-account { flex: 0 1 180px; min-width: 0; min-height: var(--email-h); }
-.write-host > .write-host__working { margin: 0; padding: var(--sp-2) var(--sp-5); font-size: var(--fs-sm); color: var(--muted); }
+.email-host > .write-host__working { margin: 0; padding: var(--sp-2) var(--sp-5); font-size: var(--fs-sm); color: var(--muted); }
 @media (pointer: coarse) { .email-todo__menu > summary { width: 44px; min-height: 44px; } .email-todo__items select { min-height: 44px; } }
 
 /* What is going out, or did not: under the header, over the mail. */
@@ -526,7 +527,7 @@
 .email-settings__bar + .email-settings { padding-top: 0; }
 
 /* The host's notices: a line of their own, with a way to put them away. */
-.write-host__notice { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin: 0; padding: var(--sp-2) var(--sp-5); background: var(--amber-a18); border-bottom: 1px solid var(--warn); font-size: var(--fs-sm); }
+.email-host .write-host__notice { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin: 0; padding: var(--sp-2) var(--sp-5); background: var(--amber-a18); border-bottom: 1px solid var(--warn); font-size: var(--fs-sm); }
 
 /* A long file name or a long undo line wraps inside its pane. */
 .mail-reader { min-width: 0; }

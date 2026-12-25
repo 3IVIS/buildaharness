@@ -47,3 +47,23 @@ describe('phone and touch sizes', () => {
     expect(plan).toMatch(/input\.outline__days \{[^}]*min-width: var\(--control-h\)/)
   })
 })
+
+describe('rules a later block must not undo', () => {
+  /** What an element ends up with from the plain rules for `selector` outside any media query: the last one wins. */
+  const last = (sheet: string, selector: string, property: string): string | undefined => {
+    const plain = sheet.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '')
+    return [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.split(',').some((s) => s.trim() === selector))
+      .flatMap((m) => [...m[2]!.matchAll(new RegExp(`(?:^|;)\\s*${property}:\\s*([^;]+)`, 'g'))].map((v) => v[1]!.trim())).at(-1)
+  }
+
+  it('keeps the 44px icon buttons of a narrow window after the rule that sets their usual size', () => {
+    const narrow = css.indexOf('@media (max-width: 959px) { .write .write__iconbtn { min-width: 44px')
+    expect(narrow).toBeGreaterThan(css.lastIndexOf('.write .write__iconbtn { display: inline-flex'))
+  })
+
+  it('keeps the chat\'s project select small and muted', () => {
+    const index = readFileSync(resolve(__dirname, '../index.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(last(index, '.app__chat-project', 'font-size')).toBe('var(--fs-xs)')
+    expect(last(index, '.app__chat-project', 'color')).toBe('var(--muted)')
+  })
+})

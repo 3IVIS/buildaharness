@@ -113,7 +113,7 @@
 .plan-headline:empty { margin: 0; }
 .plan-headline__move { white-space: nowrap; }
 /* A touch target that does not make the line it sits in taller. */
-@media (pointer: coarse) { .write--shell .plan-headline .write__link { margin-block: -10px; } }
+@media (pointer: coarse) { .write--shell:where(.plan-shell, .routines) .plan-headline .write__link { margin-block: -10px; } }
 .outline__row--selected { border-color: var(--accent-solid); }
 .details { margin-top: var(--sp-5); padding: var(--sp-4); border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: var(--r-control); }
 .details__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
@@ -146,7 +146,7 @@
 .plan-compare { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
 .timeline__was { position: absolute; height: 5px; border-radius: 2px; background: currentColor; opacity: 0.3; pointer-events: none; }
 .timeline__slip { position: absolute; font-size: var(--fs-2xs); line-height: 16px; white-space: nowrap; pointer-events: none; }
-.write__iconbtn[aria-pressed='true'] { border: 2px solid var(--accent-solid); }
+:where(.plan-shell, .routines) .write__iconbtn[aria-pressed='true'] { border: 2px solid var(--accent-solid); }
 .plan-switch { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .plan-switch__one { font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-4); border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: var(--r-item); background: none; color: inherit; cursor: pointer; }
 .plan-switch__one[aria-pressed='true'] { border-color: var(--accent-solid); font-weight: 600; }
@@ -253,10 +253,10 @@
 
 /* Printing: the plan's title, its end date and the view that is open, over as many pages as it takes. */
 @media print {
-  html, body { background: #fff; }
-  .write--shell, .write--shell .write__main, .write--shell .write__pane--text, .plan-frame, .plan-cols, .plan-main { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; padding: 0 !important; container-type: normal; }
-  .write--shell { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .write--shell .write__bar, .write--shell .write__sample, .write--shell .write__status, .write--shell .write__rail, .write--shell .write__panel, .write--shell .write__pane--chat, .write--shell [role='separator'],
+  html:has(:where(.plan-shell, .routines)), body:has(:where(.plan-shell, .routines)) { background: #fff; }
+  .write--shell:where(.plan-shell, .routines), .write--shell:where(.plan-shell, .routines) .write__main, .write--shell:where(.plan-shell, .routines) .write__pane--text, .plan-frame, .plan-cols, .plan-main { display: block !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; padding: 0 !important; container-type: normal; }
+  .write--shell:where(.plan-shell, .routines) { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .write--shell:where(.plan-shell, .routines) .write__bar, .write--shell:where(.plan-shell, .routines) .write__sample, .write--shell:where(.plan-shell, .routines) .write__status, .write--shell:where(.plan-shell, .routines) .write__rail, .write--shell:where(.plan-shell, .routines) .write__panel, .write--shell:where(.plan-shell, .routines) .write__pane--chat, .write--shell:where(.plan-shell, .routines) [role='separator'],
   .plan-switch, .plan-filter, .plan-bar, .plan-headline__move, .plan-proposal, .plan-dock, .outline__bar, .outline__menu > div, .timeline__bar, .timeline__link { display: none !important; }
   .timeline__scroll { overflow: visible; }
   /* Unseen but still in their places: the rows are a grid, and a cell taken out would move every later one into the wrong column. */
@@ -266,17 +266,17 @@
 
 /* A finger needs about 40px to hit; the drawn size stays where it can. */
 @media (pointer: coarse) {
-  .write--shell .write__iconbtn, .outline__menu summary, .outline__twist:is(button), .write__spend > summary { min-width: 40px; min-height: 40px; box-sizing: border-box; }
-  .write__spend > summary { display: flex; align-items: center; justify-content: center; }
+  .write--shell:where(.plan-shell, .routines) .write__iconbtn, .outline__menu summary, .outline__twist:is(button), :where(.plan-shell, .routines) .write__spend > summary { min-width: 40px; min-height: 40px; box-sizing: border-box; }
+  :where(.plan-shell, .routines) .write__spend > summary { display: flex; align-items: center; justify-content: center; }
   .outline__row input { min-height: 40px; }
   .outline__name::after, .outline__row textarea.outline__title { min-height: 40px; padding-block: var(--sp-4) var(--sp-3); }
   .outline__row input.outline__days { box-sizing: border-box; min-width: var(--control-h); min-height: var(--control-h); }
-  .write--shell .write__link, .write--shell .plan-switch__one, .write--shell summary, .write--shell select, .write--shell input:not([type='checkbox']):not([type='radio']), .plan-main button:not(.timeline__item, .timeline__title, .outline__twist) { min-height: 40px; }
+  .write--shell:where(.plan-shell, .routines) .write__link, .write--shell:where(.plan-shell, .routines) .plan-switch__one, .write--shell:where(.plan-shell, .routines) summary, .write--shell:where(.plan-shell, .routines) select, .write--shell:where(.plan-shell, .routines) input:not([type='checkbox']):not([type='radio']), .plan-main button:not(.timeline__item, .timeline__title, .outline__twist) { min-height: 40px; }
   .outline__menu summary { display: flex; align-items: center; justify-content: center; }
-  .write--shell .write__link { display: inline-flex; align-items: center; }
-  .write--shell .write__disclaimer a { display: inline-block; padding: var(--sp-4) var(--sp-2); }
+  .write--shell:where(.plan-shell, .routines) .write__link { display: inline-flex; align-items: center; }
+  .write--shell:where(.plan-shell, .routines) .write__disclaimer a { display: inline-block; padding: var(--sp-4) var(--sp-2); }
   /* write.css gives every touch button 40px; a bar keeps its drawn size and takes its touch area from ::after. */
-  #root .write--shell button.timeline__item { min-height: 0; min-width: 0; }
+  #root .write--shell:where(.plan-shell, .routines) button.timeline__item { min-height: 0; min-width: 0; }
   .timeline__item::after { content: ''; position: absolute; inset: -12px -4px; }
   .timeline__item--summary::after { inset: -16px -4px; }
   /* 40px to hit, all of it to the right, so the bar's end stays free for resizing. */
@@ -290,8 +290,8 @@
 }
 
 /* The spend box opens into the page: a badge at the left edge would otherwise open off screen, or over the rail. */
-.write__status > .write__spend:first-child .write__spendpop { right: auto; left: 0; }
-@media (min-width: 640px) { .write__status > .write__spend:first-child .write__spendpop { left: 68px; } }
+:where(.plan-shell, .routines) .write__status > .write__spend:first-child .write__spendpop { right: auto; left: 0; }
+@media (min-width: 640px) { :where(.plan-shell, .routines) .write__status > .write__spend:first-child .write__spendpop { left: 68px; } }
 
 /* The "after 1, 2" chip opens the links it stands for. The row must not cut its box off. */
 .outline__menu.outline__links summary { display: inline-block; max-width: 100%; padding: 0; vertical-align: middle; }
@@ -325,12 +325,12 @@
 
 /* On a phone the plan's chat takes the whole screen above the bottom bar, and its chips lie in one line, so the conversation keeps the room. */
 @media (max-width: 639px) {
-  .write--shell:has(.plan-frame) .write__pane--chat.is-shown { top: 0; height: auto; border-radius: 0; padding-block: var(--sp-3) var(--sp-2); }
-  .write--shell:has(.plan-frame) .write__pane--chat .plan-toolbar { flex: none; flex-direction: row; overflow-x: auto; margin-bottom: var(--sp-2); }
-  .write--shell:has(.plan-frame) .write__pane--chat .plan-chip { flex: none; }
-  .write--shell:has(.plan-frame) .write__pane--chat .write__compose { gap: var(--sp-2); }
-  .write--shell:has(.plan-frame) .write__pane--chat .write__compose textarea { height: 3.5rem; }
-  .write--shell:has(.plan-frame) .write__pane--chat .write__disclaimer { margin-top: var(--sp-2); }
+  .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat.is-shown { top: 0; height: auto; border-radius: 0; padding-block: var(--sp-3) var(--sp-2); }
+  .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .plan-toolbar { flex: none; flex-direction: row; overflow-x: auto; margin-bottom: var(--sp-2); }
+  .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .plan-chip { flex: none; }
+  .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .write__compose { gap: var(--sp-2); }
+  .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .write__compose textarea { height: 3.5rem; }
+  .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .write__disclaimer { margin-top: var(--sp-2); }
 }
 
 /* A narrow pane beside the bars: less room spent on indent and gaps, more on the names. */
