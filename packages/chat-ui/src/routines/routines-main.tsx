@@ -11,6 +11,8 @@ import { routinesConnection } from './routines-config'
 import { webRoutinesServices, type RoutinesHost, type RoutinesServices } from './routines-services'
 import { createSampleRoutinesServices } from './sample-routines'
 import { toAssistantConfig } from '../write/write-config'
+import { currentLayout, useLayout } from '../shared-ui/useLayout'
+import { showsOwn } from './first-open'
 
 // The shared flag readers in the assistant code read process.env, which a browser tab lacks.
 applyBrowserLayerSettings(undefined)
@@ -39,12 +41,13 @@ const OWN_KEY = 'aielia-routines.own'
 
 /** With a key, or with routines already kept here, the visitor's own storage; otherwise the sample. */
 async function open(): Promise<{ services: RoutinesServices; sample: boolean }> {
-  const mine = routinesConnection.load() !== undefined || localStorage.getItem(OWN_KEY) !== null || (await own.store.list()).items.length > 0
+  const mine = showsOwn({ connected: routinesConnection.load() !== undefined, chose: localStorage.getItem(OWN_KEY) !== null, kept: (await own.store.list()).items.length, phone: currentLayout() === 'phone' })
   return mine ? { services: own, sample: false } : { services: await createSampleRoutinesServices(), sample: true }
 }
 
 /** The Routines page: its own connection and storage. */
 function Root(): React.JSX.Element {
+  const phone = useLayout() === 'phone'
   const [connection, setConnection] = useState(routinesConnection.loadOrSeed)
   const [opened, setOpened] = useState<Awaited<ReturnType<typeof open>> | undefined>()
   const [error, setError] = useState<string | undefined>()
@@ -61,7 +64,7 @@ function Root(): React.JSX.Element {
   const note = opened.sample ? (
     <div className="write__sample" role="note">
       <span className="write__sample-text"><strong>Sample.</strong><span className="write__sample-long"> Changes here are not kept. Add your AI key in Settings to use Aielia on your own routines.</span><span className="write__sample-short"> Not kept.</span></span>
-      <button type="button" className="write__sample-add" onClick={() => { localStorage.setItem(OWN_KEY, '1'); setOpened(undefined); setGeneration((n) => n + 1) }}>Start my own routine</button>
+      {!phone && <button type="button" className="write__sample-add" onClick={() => { localStorage.setItem(OWN_KEY, '1'); setOpened(undefined); setGeneration((n) => n + 1) }}>Start my own routine</button>}
     </div>
   ) : undefined
   return (

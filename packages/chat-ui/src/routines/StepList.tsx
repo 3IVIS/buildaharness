@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
 import { IconButton } from '../shared-ui/icons'
-import { useDraft } from '../shared-ui/drafts'
+import { useDraft, KEEP_DRAFT } from '../shared-ui/drafts'
 import { StepEditor } from './StepEditor'
 
 const stepDraftKey = (routineId: string, stepId: string): string => `routines:${routineId}:step:${stepId}`
@@ -12,7 +12,7 @@ function Unsaved({ draftKey }: { draftKey: string }): React.JSX.Element | null {
 }
 
 /** The routine's steps as a flow. Click a step to edit it; drag it, or press Alt with an arrow key on it, to move it. Without `onChange` it is only read. */
-export function StepList({ routine, onChange }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => unknown }): React.JSX.Element {
+export function StepList({ routine, onChange, onCancel }: { routine: Routine; onChange?: (ops: RoutineOperation[]) => unknown; /** A step's editor was left without saving. */ onCancel?: () => void }): React.JSX.Element {
   const [removed, setRemoved] = useState<{ id: string; title: string; users: string[] } | undefined>()
   const [editing, setEditing] = useState<string | undefined>()
   const [adding, setAdding] = useState(false)
@@ -27,9 +27,32 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange?: (
   }
   const closeStep = (id: string): void => { setEditing(undefined); focusStep(id) }
   const closeAdd = (): void => { setAdding(false); focusStep(undefined) }
+  const addList = useRef<HTMLUListElement | null>(null)
+  // the kinds of step close on Escape and on a press elsewhere, wherever the keyboard is
+  useEffect(() => {
+    if (!adding) return
+    const press = (e: Event): void => {
+      const at = e.target as Node
+      if (!addList.current?.contains(at) && !addButton.current?.contains(at)) setAdding(false)
+    }
+    const key = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      closeAdd()
+    }
+    document.addEventListener('pointerdown', press)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', press)
+      document.removeEventListener('keydown', key)
+    }
+  })
   const cards = routineStepCards(routine)
   // the choices open below the last step, often under the fold: bring them into view
-  const reveal = useCallback((list: HTMLUListElement | null) => list?.scrollIntoView?.({ block: 'nearest' }), [])
+  const reveal = useCallback((list: HTMLUListElement | null) => {
+    addList.current = list
+    list?.scrollIntoView?.({ block: 'nearest' })
+  }, [])
 
   const move = (id: string, index: number): void => {
     if (index >= 0 && index < cards.length) onChange?.([{ op: 'move_step', id, index }])
@@ -108,9 +131,18 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange?: (
                   last={cards.length}
                   takeFocus={added === card.id}
                   draftKey={stepDraftKey(routine.id, card.id)}
-                  onSave={(set) => { closeStep(card.id); return Object.keys(set).length ? onChange([{ op: 'update_step', id: card.id, set }]) : undefined }}
+                  onSave={(set) => {
+                    closeStep(card.id)
+                    if (!Object.keys(set).length) return undefined
+                    // a refused change opens the step again, with what was typed
+                    return Promise.resolve(onChange([{ op: 'update_step', id: card.id, set }])).then((result) => {
+                      if (result === KEEP_DRAFT) setEditing((now) => now ?? card.id)
+                      return result
+                    })
+                  }}
                   onMove={(to) => move(card.id, to)}
                   onClose={() => closeStep(card.id)}
+                  onCancel={onCancel}
                 />
               )}
             </li>
@@ -120,7 +152,7 @@ export function StepList({ routine, onChange }: { routine: Routine; onChange?: (
       {cards.length === 0 && <p className="write__muted">No steps yet.</p>}
       {onChange && <button ref={addButton} type="button" className={cards.length === 0 ? 'plan-primary' : undefined} aria-expanded={adding} onClick={() => setAdding(!adding)}>{cards.length === 0 ? 'Add first step' : '+ Add step'}</button>}
       {adding && (
-        <ul className="routine-add" aria-label="Kinds of step" ref={reveal} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeAdd() } }}>
+        <ul className="routine-add" aria-label="Kinds of step" ref={reveal}>
           {(Object.keys(ROUTINE_STEP_LABELS) as RoutineStepType[]).map((type) => (
             <li key={type}><button type="button" onClick={() => add(type)}>{ROUTINE_STEP_LABELS[type]}</button></li>
           ))}

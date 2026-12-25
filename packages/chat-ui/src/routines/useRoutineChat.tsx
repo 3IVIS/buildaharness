@@ -4,6 +4,7 @@ import { chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import { answerText } from '../shared-ui/answer-text'
 import type { ChatLine } from '../shared-ui/ChatPane'
 import { useChatColumn, type ChatReply, type ChatTurn } from '../shared-ui/useChatColumn'
+import { focusLost } from './focus'
 import type { RoutinesChat, RoutinesServices } from './routines-services'
 
 const MODE_KEY = 'aielia-routines.chat-mode'
@@ -109,7 +110,8 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: pending.current?.thread === (routineId ?? '') ? pending.current.value : undefined, port: portFor(routineId), llmClient: chat.llm, model: chat.model, backend: chat.backend, signal: turn.signal })
     if (turn.signal.aborted) throw new Error('Stopped.')
     if (done.kind === 'answer') return answer(chat, message, routineId, turn.signal)
-    return { ...(await take(done, routineId ?? '')), model: chat.model }
+    const reply = await take(done, routineId ?? '')
+    return { ...reply, model: chat.model }
   }
 
   // read again after a pick, so the box shows the new choice at once
@@ -144,8 +146,17 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
 
   // A preview of a change shows only beside the routine it would change.
   const shown = proposal && proposal.thread === (routine?.id ?? '') ? proposal.value : undefined
+  // Accept and Discard take their own buttons away: the keyboard goes back to the message box
+  const toBox = useRef(false)
+  useEffect(() => {
+    if (column.busy || !toBox.current) return
+    toBox.current = false
+    if (focusLost()) document.querySelector<HTMLElement>('textarea[aria-label="Message"]')?.focus()
+  })
+  const discard = (): void => { toBox.current = true; setProposal(undefined) }
   const accept = (): void => void column.act(async () => {
     if (!shown) return undefined
+    toBox.current = true
     const done = await acceptRoutineProposal(portFor(openId.current), shown)
     setProposal(undefined)
     if (shown.kind === 'new') {
@@ -165,10 +176,9 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
   const toolbar = shown ? (
     <div className="routine-preview">
       <section aria-label="Preview of the change">
-        <p className="routine-text">{shown.line}</p>
         <div className="routine-actions">
           <button type="button" className="plan-primary" disabled={column.busy} onClick={accept}>Accept</button>
-          <button type="button" className="write__link" disabled={column.busy} onClick={() => setProposal(undefined)}>Discard</button>
+          <button type="button" className="write__link" disabled={column.busy} onClick={discard}>Discard</button>
         </div>
       </section>
     </div>

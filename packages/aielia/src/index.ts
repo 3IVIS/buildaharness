@@ -366,7 +366,7 @@ export { createRoutineNodes, routineStepsMissingHere } from './routines/steps.js
 export type { RoutineStepPorts } from './routines/steps.js'
 export { ROUTINES_USAGE, parseRoutinesCommand, runRoutinesCommand, routineRunLine } from './routines/command.js'
 export type { RoutinesCommand, RoutinesCommandPorts, RoutinesReply } from './routines/command.js'
-export { createFileRoutineStore, createRoutineStore, ROUTINE_RUN_RETENTION } from './routines/store.js'
+export { createFileRoutineStore, createRoutineStore, freeRoutineName, ROUTINE_RUN_RETENTION } from './routines/store.js'
 export type { RoutineStore, FileRoutineStore } from './routines/store.js'
 export { AIELIA_IDENTITY } from './config-identity.js'
 export { createRoutineFiles } from './routines/files.js'

@@ -95,6 +95,8 @@ describe('runs and approvals', () => {
     const { services } = await open()
     const allowance = async () => (await services.store.list()).items[0]!.allowance
     click('Allow sending without asking')
+    // Enter alone grants nothing: the keyboard is on Cancel
+    expect(document.activeElement?.textContent).toBe('Cancel')
     click('Cancel')
     expect(await allowance()).toBeUndefined()
     click('Allow sending without asking')

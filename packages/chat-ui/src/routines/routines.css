@@ -6,6 +6,14 @@
 .write .routine-plain:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .write .routine-note { font-size: var(--fs-xs); margin: 0 0 var(--sp-4); }
+/* What a change or a run answered stays in view while the routine is scrolled. */
+.write p.routine-message { position: sticky; top: 0; z-index: 2; margin: 0 0 var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-control); overflow-wrap: anywhere; }
+.write p.routine-message--error { border-color: var(--danger); }
+.write .plan-main .plan-title { overflow-wrap: anywhere; min-width: 0; }
+.routines .write__form fieldset { border: 1px solid var(--border); border-radius: var(--r-control); margin: 0; padding: var(--sp-3) var(--sp-4); display: grid; gap: var(--sp-2); min-width: 0; }
+.routines .write__form legend { font-size: var(--fs-sm); padding: 0 var(--sp-2); }
+.routines-fail { padding: var(--sp-5); max-width: 34rem; overflow-wrap: anywhere; }
+.write-host__bar .routines-back { width: auto; margin: 0; padding: var(--sp-3) var(--sp-4); min-height: var(--control-h); background: none; color: inherit; border: 1px solid var(--border); border-radius: var(--r-control); font: inherit; cursor: pointer; }
 .routine-hostnote { margin: 0; padding: var(--sp-3) var(--sp-5); font-size: var(--fs-sm); color: var(--warn); }
 .routine-status { color: var(--muted); font-size: var(--fs-sm); margin: var(--sp-2) 0; }
 .routine-heading { font-size: var(--fs-lg); margin: var(--sp-6) 0 var(--sp-3); }
