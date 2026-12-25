@@ -8,7 +8,7 @@ import { clearHandoff, incomingHandoff } from '../handoff'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
-import { downloadBlob } from '../download-blob'
+import { saveFile } from '../save-file'
 import { readFileText } from './file-text'
 import { readWordFile } from './word-import'
 import { applyJobEvent, isStopped, jobStep, type Step } from './work-step'
@@ -741,7 +741,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     return exportArticleFlow({
     activeId, format, prepare: withSources ? (markdown, as) => (meta ? markdownWithSources(markdown, meta, as === 'markdown') : markdown) : undefined, sayInChat: (text) => { done = text; sayInChat(text) }, run: (label, work) => run(label, work), flushDraft, service, meta: () => bundle?.meta, saveFile: services.saveFile,
     // A browser tab gets a download link.
-    download: (name, data, mime) => downloadBlob(new Blob([data as BlobPart], { type: mime }), name),
+    download: (name, data, mime) => void saveFile(name, data, mime),
     after: activeId ? () => keepExported(activeId, done) : undefined,
     })
   }

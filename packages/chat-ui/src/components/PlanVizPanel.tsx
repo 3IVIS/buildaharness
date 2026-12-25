@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { downloadBlob } from '../download-blob'
+import { saveFile } from '../save-file'
 import type { PlanSnapshot } from '@buildaharness/aielia'
 import { planExportMeta, isViewerReady, viewerLoadErrorText } from '@buildaharness/runtime'
 import { buildStaticHtml, loadStaticTemplate, loadViewerHtml, planExportFilename } from '../plan-viz/plan-viz-assets'
@@ -23,6 +23,7 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
   const snapshotRef = useRef(snapshot)
   const [srcDoc, setSrcDoc] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -74,7 +75,8 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
     if (!snapshot) return
     const template = await loadStaticTemplate()
     const html = buildStaticHtml(template, snapshot, planExportMeta(snapshot, new Date()))
-    downloadBlob(new Blob([html], { type: 'text/html' }), planExportFilename())
+    setSaveError(null)
+    await saveFile(planExportFilename(), html, 'text/html').catch((error: unknown) => setSaveError(error instanceof Error ? error.message : String(error)))
   }
 
   return (
@@ -85,6 +87,7 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
         <button type="button" onClick={onToggleFullscreen} aria-pressed={fullscreen}>{fullscreen ? 'Dock' : 'Full screen'}</button>
         <button type="button" onClick={onClose} aria-label="Close plan graph">✕</button>
       </div>
+      {saveError && <div className="plan-viz-panel__empty" role="alert">Could not save the snapshot: {saveError}</div>}
       {loadError && <div className="plan-viz-panel__empty">Could not load the plan graph viewer: {loadError}</div>}
       {!loadError && !snapshot && <div className="plan-viz-panel__empty">No plan yet.</div>}
       {srcDoc && (

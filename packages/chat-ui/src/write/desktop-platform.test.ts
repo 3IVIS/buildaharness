@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { pickDesktopFolder, saveWithDialog } from './desktop-platform'
+import { pickDesktopFolder } from './desktop-platform'
+import { saveWithDialog } from '../save-file'
 
 const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }))

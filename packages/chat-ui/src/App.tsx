@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
 import { dropDraft, dropDrafts, readDraft, useDraft, writeDraft } from './shared-ui/drafts'
-import { downloadBlob } from './download-blob'
+import { saveFile } from './save-file'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
@@ -688,7 +688,11 @@ function ChatApp(): React.JSX.Element {
     await configStoreRef.current?.save({ memoryWriteMode: mode })
     setConfig((prev) => ({ ...prev, memoryWriteMode: mode }))
   }
-  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
+  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => {
+    saveFile(defaultMemoryExportFilename(), formatMemoryExport(data), 'application/json').then(
+      (saved) => { if (!saved) setMemoryPanelMessage('Not saved.') },
+      (error: unknown) => setMemoryPanelMessage(`The memory could not be saved: ${error instanceof Error ? error.message : String(error)}`))
+  }
 
   /** A removal is asked about first: one press must not take away what Aielia knows. */
   async function askThen(question: string, yes: string, danger: boolean, action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> {
@@ -944,9 +948,13 @@ function ChatApp(): React.JSX.Element {
     setLivePlanTasks([])
   }
 
-  /** GUI equivalent of /export — downloads the transcript as a markdown file via a throwaway Blob URL (works the same in a plain browser tab and inside the Tauri webview, so desktop doesn't need a separate native-save-dialog path). */
+  /** GUI equivalent of /export — saves the transcript as a markdown file (save-file.ts). */
   const handleExportTranscript = (): Promise<void> =>
-    exportTranscriptFlow({ ...session, save: (transcript) => downloadBlob(new Blob([formatTranscriptMarkdown(transcript)], { type: 'text/markdown' }), defaultExportFilename()) })
+    exportTranscriptFlow({
+      ...session,
+      save: (transcript) => void saveFile(defaultExportFilename(), formatTranscriptMarkdown(transcript), 'text/markdown')
+        .catch((error: unknown) => showErrorLine(`The conversation could not be saved: ${error instanceof Error ? error.message : String(error)}`)),
+    })
 
   /** GUI equivalent of /undo: the shared planUndo decides what is there to remove (an answered exchange, or only the request waiting for approval), and the matching entries leave the screen. */
   const handleUndoLastTurn = (): Promise<void> =>
