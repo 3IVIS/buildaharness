@@ -32,5 +32,7 @@ export function toAssistantConfig(c: WriteConnection | undefined, buildDefaults:
 
 /** The proxy that reads web pages and searches: the one the writer set, else the build's default; none means links stay links. */
 export function webProxyOf(c: WriteConnection | undefined, buildDefaults: Partial<AssistantConfig>): { url: string; token: string } | undefined {
+  // A build that switches the web off keeps it off, whatever address is saved.
+  if (buildDefaults.enableWeb === false) return undefined
   return webProxy(c, buildDefaults)
 }

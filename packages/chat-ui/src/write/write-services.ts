@@ -109,6 +109,7 @@ export async function assembleWriteServices(parts: {
   fetchWeb?: (url: string) => Promise<string>
   /** Searches the web for pages that might back a claim. Absent when no search is set up. */
   searchWeb?: (query: string) => Promise<{ title: string; url: string; snippet: string }[]>
+  noReader?: string
   pickFolder?: () => Promise<FolderReader | undefined>
   githubToken?: string
   /** Write keeps the GitHub token in its own settings (the host has no place for it), and Settings shows a field for it. */
@@ -164,7 +165,7 @@ export async function assembleWriteServices(parts: {
       return read
     },
     async readReferences(urls) {
-      const { pages, failed } = await readReferencePages(urls, { fetchPage: parts.fetchWeb, maxChars: MAX_REFERENCE_CHARS, noReader: 'no web proxy is set up for reading pages (Settings, Connection)', noText: 'the page had no text' })
+      const { pages, failed } = await readReferencePages(urls, { fetchPage: parts.fetchWeb, maxChars: MAX_REFERENCE_CHARS, noReader: parts.noReader ?? 'no web proxy is set up for reading pages (Settings, Connection)', noText: 'the page had no text' })
       mirrorPost('references', 'read', { urls, readChars: pages.map((p) => p.text.length), failed })
       return { block: pages.length ? ArticleService.referencePagesBlock(pages) : '', failed }
     },
@@ -217,6 +218,8 @@ export interface WritePlatform {
   fetchWeb?: (url: string) => Promise<string>
   /** Searches the web for pages that might back a claim. Absent when no search is set up. */
   searchWeb?: (query: string) => Promise<{ title: string; url: string; snippet: string }[]>
+  /** Why pages cannot be read, when it is not a missing page proxy. */
+  noReader?: string
   /** Asks the writer for a folder to take source files or a repository from. Absent where the host has no folder access. */
   pickFolder?: () => Promise<FolderReader | undefined>
   /** The writer's GitHub token, for a private repository. */

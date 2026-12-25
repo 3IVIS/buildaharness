@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { pickDesktopFolder } from './desktop-platform'
+import type { AssistantConfig } from '@buildaharness/aielia'
+import { desktopWritePlatform, pickDesktopFolder } from './desktop-platform'
 import { saveWithDialog } from '../save-file'
 
 const invoke = vi.fn()
@@ -47,5 +48,16 @@ describe('saving an export in the desktop app', () => {
     invoke.mockResolvedValueOnce(null)
     expect(await saveWithDialog('a.md', 'hi')).toBe(false)
     expect(writeFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('the web setting in the desktop app', () => {
+  const config = { llmBackend: 'openai', apiKey: 'k', braveApiKey: 'b', enableWeb: false } as unknown as AssistantConfig
+  it('reads no page and searches nothing while it is off, and does both while it is on', async () => {
+    const off = await desktopWritePlatform(config)
+    expect([off.fetchWeb, off.searchWeb]).toEqual([undefined, undefined])
+    expect(off.noReader).toContain('switched off')
+    const on = await desktopWritePlatform({ ...config, enableWeb: true })
+    expect([typeof on.fetchWeb, typeof on.searchWeb]).toEqual(['function', 'function'])
   })
 })

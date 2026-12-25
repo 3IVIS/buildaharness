@@ -33,6 +33,11 @@ describe('the Write connection', () => {
     expect(webProxyOf({ provider: 'openai', apiKey: 'k', pagesUrl: 'https://mine.test', pagesToken: 't' }, hosted)).toEqual({ url: 'https://mine.test', token: 't' })
     expect(webProxyOf({ provider: 'openai', apiKey: 'k' }, {})).toBeUndefined()
   })
+  it('reads no pages where the build switches the web off', () => {
+    const own = { provider: 'openai' as const, apiKey: 'k', pagesUrl: 'https://mine.test' }
+    expect(webProxyOf(own, { enableWeb: false })).toBeUndefined()
+    expect(webProxyOf(own, { enableWeb: true })).toEqual({ url: 'https://mine.test', token: '' })
+  })
   it('a self-hosted model proxy needs an address, not a key, and keeps page reading on its own proxy', () => {
     saveConnection({ provider: 'proxy', apiKey: '' })
     expect(loadConnection()).toBeUndefined()

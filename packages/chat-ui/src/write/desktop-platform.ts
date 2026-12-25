@@ -23,8 +23,10 @@ export async function desktopWritePlatform(config: AssistantConfig): Promise<Wri
     store: keychainGithubToken(indexedDbArticleStore(), invoke as Invoke),
     // No file or shell tools for Write's own model calls, whatever the chat has switched on.
     llm: createLlmClient(config, { fetchImpl: createTauriFetch({ modelEndpoint: true }), claudeCli: () => new TauriClaudeCliLLMClient() }),
-    fetchWeb: pageReader(web),
-    searchWeb: config.braveApiKey ? web.search : undefined,
+    // Pages and search follow the app's web setting, as the chat and Plan do.
+    fetchWeb: config.enableWeb ? pageReader(web) : undefined,
+    searchWeb: config.enableWeb && config.braveApiKey ? web.search : undefined,
+    ...(config.enableWeb ? {} : { noReader: 'web access is switched off (Settings, Web search)' }),
     // The webview's content-security policy blocks its own fetch to GitHub; the request is made from Rust instead.
     githubFetch: tauriFetch,
     pickFolder: () => pickDesktopFolder((root) => createTauriWorkspaceFsBackend(root)),
