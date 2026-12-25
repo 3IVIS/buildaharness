@@ -248,3 +248,100 @@ describe('a request that waits before anything is staged', () => {
     expect(await declined.tab().getPendingApproval('s')).toBeUndefined()
   })
 })
+
+describe('deleting or undoing a conversation ends what it has waiting', () => {
+  const ends = {
+    delete: (who: PersonalAssistant) => who.deleteConversation('s'),
+    clear: (who: PersonalAssistant) => who.clearSession('s'),
+    undo: (who: PersonalAssistant) => who.undoLastTurn('s'),
+    'try again': (who: PersonalAssistant) => who.replaceLatestExchange('s'),
+    'the delete of all data': (who: PersonalAssistant) => who.endWaitingRequests('s'),
+  }
+
+  it.each(Object.keys(ends) as (keyof typeof ends)[])('%s in another tab: the open card runs nothing', async (how) => {
+    const { server, tab, first, answer, memory, id } = await staged()
+    const other = tab()
+    await ends[how](other)
+    expect(await answer(first, true)).toMatchObject({ status: 'ok', approvalRefused: 'dropped', reply: APPROVAL_REFUSALS.dropped })
+    expect(server.calls).toEqual([])
+    expect(await memory.get(`file:/tools/.pending-actions/${id}.json`)).toBeUndefined()
+    expect(await tab().getPendingApproval('s')).toBeUndefined()
+  })
+
+  it('every card of the conversation, an earlier one too', async () => {
+    const { server, tab, first, id } = await staged({ script: { responses: [call('one'), call('two')] } })
+    const second = (await first.turn('please add note two', { sessionId: 's' })).pendingActionId!
+    await tab().deleteConversation('s')
+    for (const pendingActionId of [id, second]) expect(await first.turn(MESSAGE, { sessionId: 's', approved: true, pendingActionId })).toMatchObject({ approvalRefused: 'dropped' })
+    expect(server.calls).toEqual([])
+  })
+
+  it('an action being carried out is not said to be stopped: nothing is changed until it has finished', async () => {
+    const { server, tab, first, answer } = await staged()
+    const release = server.holdCalls()
+    const running = answer(first, true)
+    await until(() => server.calls.length === 1)
+    const other = tab()
+    const before = await other.getTranscript('s')
+    expect(await other.deleteConversation('s')).toEqual({ inProgress: true })
+    expect(await other.clearSession('s')).toEqual({ inProgress: true })
+    expect(await other.undoLastTurn('s')).toEqual({ undone: false, inProgress: true })
+    expect(await other.getTranscript('s')).toEqual(before)
+    release()
+    await running
+    expect(await other.deleteConversation('s')).toBeUndefined()
+    expect(server.calls).toEqual(['one'])
+  })
+
+  it('a request staged by a turn whose conversation is deleted while it runs is not offered', async () => {
+    const { server, tab } = await staged()
+    const other = tab()
+    let ended: Promise<unknown> | undefined
+    const busy = tab({ responses: [call('late')] }, { onTrace: (event) => { if (event.kind === 'turn_start') ended ??= other.deleteConversation('s') } })
+    const result = await busy.turn('please add note late', { sessionId: 's' })
+    await ended
+    expect(result).toMatchObject({ status: 'ok', approvalRefused: 'dropped' })
+    expect(server.calls).toEqual([])
+  })
+
+  const gated = async () => {
+    const memory = new InMemoryAdapter({ scope: 'thread', namespace: `gone-${Math.random()}` })
+    let calls = 0
+    const tab = () => {
+      const llm = createScriptedLLMClient({ classify: (m) => (m.includes('delete') ? { riskLevel: 'HIGH', requiresApproval: true } : undefined), responses: ['Done.', 'Done.'], streamChunks: ['Done.'] })
+      const stream = llm.callChat.bind(llm)
+      llm.callChat = (...args) => (calls++, stream(...args))
+      return new PersonalAssistant({ llmClient: llm, memory })
+    }
+    const first = tab()
+    await first.turn('hello', { sessionId: 's' })
+    expect(await first.turn('delete everything', { sessionId: 's' })).toMatchObject({ status: 'needs_approval' })
+    const approve = () => first.turn('delete everything', { sessionId: 's', approved: true })
+    return { memory, tab, first, approve, calls: () => calls }
+  }
+
+  it.each(['delete', 'clear', 'undo'] as const)('a request with nothing staged, ended by %s elsewhere, does not run', async (how) => {
+    const g = await gated()
+    await ends[how](g.tab())
+    const before = g.calls()
+    expect(await g.approve()).toMatchObject({ approvalRefused: 'dropped' })
+    expect(g.calls()).toBe(before)
+  })
+
+  it('a request with nothing staged does not run once all data is deleted, or twice', async () => {
+    const wiped = await gated()
+    for (const hit of await wiped.memory.search('', 1000, 0)) await wiped.memory.delete(hit.key as string)
+    expect(await wiped.approve()).toMatchObject({ approvalRefused: 'gone' })
+
+    const twice = await gated()
+    expect((await twice.approve()).approvalRefused).toBeUndefined()
+    expect(await twice.approve()).toMatchObject({ approvalRefused: 'approved' })
+  })
+
+  it('a message asked again after that is asked about afresh', async () => {
+    const g = await gated()
+    await g.tab().deleteConversation('s')
+    expect(await g.first.turn('delete everything', { sessionId: 's' })).toMatchObject({ status: 'needs_approval' })
+    expect((await g.approve()).approvalRefused).toBeUndefined()
+  })
+})

@@ -54,6 +54,8 @@ export interface PendingApprovalPorts {
   /** The staged record, undefined when there is none (or no workspace). */
   record(id: string): Promise<PendingActionRecord | undefined>
   discard(id: string): Promise<void>
+  /** Forgets the paused tool loop of an action. */
+  discardLoop(id: string): Promise<void>
   /** The question of a staged record, as it was first asked. */
   reason(record: PendingActionRecord): Promise<string>
   claims: ActionClaims
@@ -67,9 +69,95 @@ export interface PendingApprovalPorts {
 const openCards = new WeakMap<ClaimLock, Map<string, () => Promise<void>>>()
 
 const keyOf = (sessionId: string): string => `pending-approval:${sessionId}`
+const listKey = (sessionId: string): string => `staged-actions:${sessionId}`
+
+/** Everything a conversation has waiting or had waiting, so that deleting or undoing it ends all of it. Never removed with the conversation. */
+interface Staged {
+  /** Raised each time the requests are ended: a turn that began before stages nothing that can be approved. */
+  revoked: number
+  ids: string[]
+  /** Message-level requests: message → the id its approval is claimed under. */
+  gates: Record<string, string>
+}
+
+/** A message-level request that nothing is kept of any more (the data was deleted): refused like a gone action. */
+const UNKNOWN_GATE = 'gate-gone'
 
 export class PendingApprovals {
   constructor(private readonly ports: PendingApprovalPorts) {}
+
+  /** The message-level requests this assistant asked about, so one whose records were all deleted is not run. */
+  private readonly asked = new Set<string>()
+
+  private async staged(sessionId: string): Promise<Staged> {
+    return ((await this.ports.memory.get(listKey(sessionId))) as Staged | null | undefined) ?? { revoked: 0, ids: [], gates: {} }
+  }
+
+  /** Read and written by one at a time, across everyone who shares the store. */
+  private async listed<T>(sessionId: string, work: (staged: Staged) => Promise<T>): Promise<T> {
+    let release: (() => Promise<void>) | null | undefined
+    try {
+      for (let tried = 0; !(release = await this.ports.lock.claim(`staged-actions:${sessionId}`)) && tried < 200; tried++) await new Promise((resolve) => setTimeout(resolve, 10))
+    } catch {
+      release = undefined // no locks here: nothing can be approved either
+    }
+    if (release === null) throw new Error('The requests of this chat are being changed elsewhere. Try again.')
+    try {
+      return await work(await this.staged(sessionId))
+    } finally {
+      await release?.()
+    }
+  }
+
+  /** How often this conversation's requests were ended; read when a turn starts. */
+  async revocations(sessionId: string): Promise<number> {
+    return (await this.staged(sessionId)).revoked
+  }
+
+  /** The id a yes to this message is claimed under; undefined for a message nothing asked about. */
+  async gateOf(sessionId: string, userMessage: string): Promise<string | undefined> {
+    const gate = (await this.staged(sessionId)).gates[userMessage]
+    return gate ?? (this.asked.has(`${sessionId}\n${userMessage}`) ? UNKNOWN_GATE : undefined)
+  }
+
+  async gateStands(sessionId: string, userMessage: string, gate: string): Promise<boolean> {
+    return (await this.staged(sessionId)).gates[userMessage] === gate
+  }
+
+  /** The action, and those chained to it that still wait. */
+  private async chainOf(id: string): Promise<string[]> {
+    const chain: string[] = []
+    for (let next: string | undefined = id; next && !chain.includes(next); ) {
+      chain.push(next)
+      next = (await this.ports.record(next).catch(() => undefined))?.nextPendingActionId
+    }
+    return chain
+  }
+
+  private async discardAll(id: string): Promise<void> {
+    await this.ports.memory.delete(this.batchKey(id))
+    await this.ports.discardLoop(id)
+    await this.ports.discard(id).catch(() => undefined)
+  }
+
+  /**
+   * Ends every request of a conversation that is being deleted or taken back, then runs `change`. `busy`, with nothing changed,
+   * while one of them is being carried out: it is never said to have been stopped.
+   */
+  async revoke<T>(sessionId: string, change: () => Promise<T>): Promise<{ busy: true } | { busy: false; value: T }> {
+    return this.listed(sessionId, async (staged) => {
+      const mark = await this.read(sessionId)
+      const ids: string[] = []
+      for (const id of [...staged.ids, ...(mark?.pendingActionId ? [mark.pendingActionId] : [])]) ids.push(...(await this.chainOf(id)))
+      const outcome = await this.ports.claims.revoke([...ids, ...Object.values(staged.gates)], (id) => this.discardAll(id), async () => {
+        await this.ports.memory.set(listKey(sessionId), { revoked: staged.revoked + 1, ids: [], gates: staged.gates } satisfies Staged)
+        await this.ports.memory.delete(keyOf(sessionId))
+        await this.closeCard(sessionId)
+        return change()
+      })
+      return outcome
+    })
+  }
 
   private async read(sessionId: string): Promise<Mark | undefined> {
     return ((await this.ports.memory.get(keyOf(sessionId))) as Mark | null | undefined) ?? undefined
@@ -90,13 +178,21 @@ export class PendingApprovals {
   }
 
   /** A message waits for a yes before anything is done with it. */
-  async gated(sessionId: string, userMessage: string): Promise<void> {
+  async gated(sessionId: string, userMessage: string, since?: number): Promise<boolean> {
+    const stands = await this.listed(sessionId, async (staged) => {
+      if (since !== undefined && staged.revoked !== since) return false
+      await this.ports.memory.set(listKey(sessionId), { ...staged, gates: { ...staged.gates, [userMessage]: `gate-${globalThis.crypto.randomUUID()}` } } satisfies Staged)
+      return true
+    })
+    this.asked.add(`${sessionId}\n${userMessage}`)
+    if (!stands) return false
     const transcript = await this.ports.transcript(sessionId)
     const mark: Mark = { pendingActionId: '', kind: 'message', userMessage, messages: transcript.length, last: transcript.at(-1)?.content ?? '', stagedAt: (this.ports.now ?? Date.now)() }
     await this.ports.memory.set(keyOf(sessionId), mark)
     await this.closeCard(sessionId)
     const release = await this.ports.lock.claim(`action-card:${sessionId}`).catch(() => null)
     if (release) this.cards().set(sessionId, release)
+    return true
   }
 
   /** The message of a request that waits with nothing staged. */
@@ -105,21 +201,32 @@ export class PendingApprovals {
     return mark?.kind === 'message' ? mark.userMessage : undefined
   }
 
-  /** A message-level request was declined (its exchange is recorded by the caller). */
-  async declinedMessage(sessionId: string): Promise<void> {
+  /** A message-level request was declined (its exchange is recorded by the caller): a card still open elsewhere cannot approve it. */
+  async declinedMessage(sessionId: string, userMessage: string): Promise<void> {
+    const gate = (await this.staged(sessionId)).gates[userMessage]
+    if (gate) await this.ports.claims.inspect(gate, (state) => (state ? Promise.resolve() : this.ports.claims.drop(gate)))
     if ((await this.read(sessionId))?.kind === 'message') await this.ports.memory.delete(keyOf(sessionId))
     await this.closeCard(sessionId)
   }
 
-  /** A turn paused on a staged action. */
-  async waiting(sessionId: string, stop: { pendingActionId: string; kind: PendingActionKind; reason: string; userMessage: string }): Promise<void> {
-    const transcript = await this.ports.transcript(sessionId)
-    const mark: Mark = {
-      pendingActionId: stop.pendingActionId, kind: stop.kind, userMessage: stop.userMessage,
-      messages: transcript.length, last: transcript.at(-1)?.content ?? '', stagedAt: (this.ports.now ?? Date.now)(),
-      ...(stop.kind === 'batch' ? { batchReason: stop.reason } : {}),
-    }
-    await this.ports.memory.set(keyOf(sessionId), mark)
+  /** A turn paused on a staged action. False when the conversation's requests were ended since the turn began: it is then discarded. */
+  async waiting(sessionId: string, stop: { pendingActionId: string; kind: PendingActionKind; reason: string; userMessage: string }, since?: number): Promise<boolean> {
+    return this.listed(sessionId, async (staged) => {
+      const chain = await this.chainOf(stop.pendingActionId)
+      if (since !== undefined && staged.revoked !== since) {
+        await this.ports.claims.revoke(chain, (id) => this.discardAll(id), async () => undefined)
+        return false
+      }
+      await this.ports.memory.set(listKey(sessionId), { ...staged, ids: [...new Set([...staged.ids, ...chain])] } satisfies Staged)
+      const transcript = await this.ports.transcript(sessionId)
+      const mark: Mark = {
+        pendingActionId: stop.pendingActionId, kind: stop.kind, userMessage: stop.userMessage,
+        messages: transcript.length, last: transcript.at(-1)?.content ?? '', stagedAt: (this.ports.now ?? Date.now)(),
+        ...(stop.kind === 'batch' ? { batchReason: stop.reason } : {}),
+      }
+      await this.ports.memory.set(keyOf(sessionId), mark)
+      return true
+    })
   }
 
   /** The person answered; to be called before the answer is carried out. */

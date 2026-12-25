@@ -124,6 +124,7 @@ import {
   saveChatSettings,
   applyHostAnswer,
   undoLastTurnFlow,
+  RUNNING_NOTICE,
   exportTranscriptFlow,
   deleteAllDataFlow,
   openPanelFlow,
@@ -753,7 +754,12 @@ function ChatApp(): React.JSX.Element {
     await deleteAllDataFlow({
       ...session,
       confirm: () => true,
-      deleteData: () => deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY, TOOL_SERVERS_KEY] }),
+      // Every chat's waiting requests are ended first: a card still open in another tab must find nothing to approve.
+      deleteData: async () => {
+        const assistant = assistantRef.current
+        for (const id of new Set([...((await assistant?.listConversations?.()) ?? []).map((c) => c.id), sessionIdRef.current])) await assistant?.endWaitingRequests?.(id).catch(() => undefined)
+        await deleteChatData({ storage: keyStorage, localKeys: [CHAT_KEY, SESSION_ID_KEY, SPEND_SCOPE_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY, CHAT_MODE_KEY, PENDING_DELETE_KEY, TOOL_SERVERS_KEY] })
+      },
       reload: () => window.location.reload(),
     })
   }
@@ -828,7 +834,14 @@ function ChatApp(): React.JSX.Element {
     localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify([...new Set([...noted(), ...ids])]))
     for (const id of ids) {
       try {
-        await assistant.deleteConversation(id)
+        const deleted = await assistant.deleteConversation(id)
+        if (deleted?.inProgress) {
+          // Not deleted, and not noted for later either: the chat stays in the list and the person decides again.
+          localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
+          setUndoNotice(RUNNING_NOTICE)
+          setTimeout(() => setUndoNotice(null), 10_000)
+          continue
+        }
         await pictureStore?.removeSession(id)
         const kept = await projectStore?.load()
         if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
@@ -1107,6 +1120,10 @@ function ChatApp(): React.JSX.Element {
     // The reply that goes keeps its record of the run, for when its version is shown again.
     for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
     const replaced = await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: true })
+    if (replaced.inProgress) {
+      setUndoNotice(RUNNING_NOTICE)
+      setTimeout(() => setUndoNotice(null), 10_000)
+    }
     if (!replaced.undone) return
     // Asking again for the same message sets the same reminder again, so only a changed message is worth a word.
     if (message !== latest.message && replaced.removedReminders?.length) {
@@ -1279,6 +1296,18 @@ function ChatApp(): React.JSX.Element {
       { resume: () => void runTurn(pendingMessage, false, pendingActionId), deferRecord: () => pendingDeclinesRef.current.push({ message: pendingMessage, reason }), record: () => void recordDecline(pendingMessage, reason), turnRunning: () => turnAbortRef.current !== null },
       pendingActionId,
     )
+  }
+
+  /** Retries already pressed: a second click in the same instant must not send it twice. */
+  const retried = useRef(new Set<string>())
+
+  /** The Retry of a failed turn, once: it goes when pressed, and a new failure brings its own. */
+  function handleRetryEntry(entry: Extract<ChatEntry, { kind: 'error' }>): void {
+    if (retried.current.has(entry.id)) return
+    retried.current.add(entry.id)
+    const same = (e: ChatEntry): boolean => e.id === entry.id || (e.kind === 'error' && entry.retryPendingActionId !== undefined && e.retryPendingActionId === entry.retryPendingActionId)
+    setEntries((prev) => prev.map((e) => (e.kind === 'error' && same(e) ? { ...e, retryable: false } : e)))
+    handleRetry(entry.retryMessage, entry.retryApproved, entry.retryPendingActionId)
   }
 
   function handleRetry(message: string, approved: boolean, pendingActionId?: string): void {
@@ -1529,7 +1558,7 @@ function ChatApp(): React.JSX.Element {
                   key={entry.id}
                   role="error"
                   content={entry.content}
-                  onRetry={entry.retryable ? () => handleRetry(entry.retryMessage, entry.retryApproved, entry.retryPendingActionId) : undefined}
+                  onRetry={entry.retryable ? () => handleRetryEntry(entry) : undefined}
                   onConnect={entry.connect ? () => setNeedsSetup(true) : undefined}
                 />
               )

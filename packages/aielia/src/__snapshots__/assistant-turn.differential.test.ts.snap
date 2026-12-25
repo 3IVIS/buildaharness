@@ -3574,6 +3574,25 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
    "mode": "__undefined__"
   },
   {
+   "key": "staged-actions:default",
+   "value": {
+    "revoked": 0,
+    "ids": [],
+    "gates": {
+     "Send the quarterly report to the whole team now.": "gate-id-1"
+    }
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "action-claim:gate-id-1",
+   "value": {
+    "status": "claimed",
+    "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -3626,6 +3645,14 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 10,
     "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "action-claim:gate-id-1",
+   "value": {
+    "status": "done",
+    "approved": true
    },
    "mode": "__undefined__"
   }
@@ -5002,6 +5029,17 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
    "mode": "__undefined__"
   },
   {
+   "key": "staged-actions:default",
+   "value": {
+    "revoked": 0,
+    "ids": [
+     "id-1"
+    ],
+    "gates": {}
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "action-claim:id-1",
    "value": {
     "status": "claimed",
@@ -5836,6 +5874,17 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "mode": "__undefined__"
   },
   {
+   "key": "staged-actions:cap-resume",
+   "value": {
+    "revoked": 0,
+    "ids": [
+     "id-1"
+    ],
+    "gates": {}
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:cap-resume",
    "value": {
     "role": "user",
@@ -6234,6 +6283,17 @@ exports[`turn order differential snapshots > a staged write that is declined > a
    "mode": "__undefined__"
   },
   {
+   "key": "staged-actions:default",
+   "value": {
+    "revoked": 0,
+    "ids": [
+     "id-1"
+    ],
+    "gates": {}
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "action-claim:id-1",
    "value": {
     "status": "claimed",
@@ -6600,6 +6660,17 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
   {
    "key": "transcript-msg-count:default",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "staged-actions:default",
+   "value": {
+    "revoked": 0,
+    "ids": [
+     "id-1"
+    ],
+    "gates": {}
+   },
    "mode": "__undefined__"
   },
   {

@@ -337,7 +337,8 @@ export function createCliHandlers(ports: CliHandlerPorts): CliCommandTable {
   }
 
   async function clear(): Promise<void> {
-    await a().clearSession(sessionId)
+    const result = (await a().clearSession(sessionId)) as { inProgress?: boolean } | undefined
+    if (result?.inProgress) return say('\nA request in this chat is being carried out right now, so it was not cleared. Try again when it has finished.\n')
     resetForNewSession(session)
     ports.clearApprovalMemory()
     say('\n✓ Started a fresh conversation.\n')

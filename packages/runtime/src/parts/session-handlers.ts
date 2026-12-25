@@ -394,7 +394,7 @@ export async function runUndoCommand<Transcript>(state: SessionState<any, any, a
   const { wasPendingApproval } = plan
   const undoneReminders = state.lastTurnToolSteps.filter((s) => s.tool === 'create_reminder')
   const result = await ports.undoLast()
-  if (!result.undone) return '\nNothing to undo.\n'
+  if (!result.undone) return (result as { inProgress?: boolean }).inProgress ? '\nA request in this chat is being carried out right now, so nothing was undone. Try again when it has finished.\n' : '\nNothing to undo.\n'
   // The display state described the now-undone turn; there is no cheap way to recover the exact prior turn's trace.
   state.lastTrace = undefined
   state.lastSources = undefined
