@@ -7,6 +7,7 @@ import { Hint } from './Hint'
 import { ProxyNotice } from '../shared-ui/ProxyNotice'
 import { SpendCapField } from '../shared-ui/SpendCapField'
 import type { Connection } from '../shared-ui/connection'
+import { DeleteAll } from '../shared-ui/DeleteAll'
 
 interface Props {
   perms: WritePermissions | undefined
@@ -21,7 +22,7 @@ interface Props {
   /** Where the spending is counted: 'browser' (default) or 'app'. */
   hostName?: 'browser' | 'app'
   github?: { token: string | undefined; onSave: (token: string | undefined) => Promise<void> }
-  /** Deletes everything the writer has stored here, after asking. */
+  /** Deletes everything the writer has stored here; the button asks first. */
   onDeleteAll?: () => void
   busy?: boolean
   /** How Write has been used here, shown as plain text; nothing in it leaves the device unless the writer copies it. */
@@ -69,7 +70,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       <ProxyNotice bare />
       {onDeleteAll && (
         <div className="write__danger">
-          <button type="button" className="write__dangerbtn" onClick={onDeleteAll} disabled={busy}>Delete all my data</button>
+          <DeleteAll label="Delete all my data" question="Delete everything stored in this page? Every article with its versions, comments and sources, the chat, your settings, the keys and tokens saved for Write and the spending record are removed. This cannot be undone. Export an article first if you want to keep it." busy={busy} onDeleteAll={onDeleteAll} />
           <p className="write__muted">Removes every article with its versions, comments and sources, the chat, your settings, {connection ? 'the keys and tokens saved for Write' : 'the GitHub token'} and the spending record from this {hostName}.{connection ? '' : ' The app’s own AI key stays.'}</p>
         </div>
       )}

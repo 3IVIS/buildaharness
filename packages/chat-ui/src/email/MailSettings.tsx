@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { SpendCapField } from '../shared-ui/SpendCapField'
 import { getKept, setKept, useKept } from './kept'
 import { VoiceSettings } from './VoiceSettings'
 import { REVIEW_WINDOWS, reviewWindowLabel, type DisconnectResult, type MailPermissions, type MailPrivacy, type ReviewWindow } from '@buildaharness/aielia'
+import { DeleteAll } from '../shared-ui/DeleteAll'
+import { DialogProvider } from '../shared-ui/dialogs'
 
 export interface SettingsAccount { id: string; address: string; provider: string; privacy: MailPrivacy; /** How far back Aielia syncs and reviews; absent when the host does not offer the choice. */ reviewWindow?: ReviewWindow; /** A short line next to the window choice: that the mailbox is reloading, or that it is done. Cleared by the host. */ windowStatus?: string }
 
@@ -27,22 +28,21 @@ const list = (s: string): string[] => s.split(',').map((x) => x.trim()).filter(B
 
 /** Email settings: per-account read switch and exclusions, what Aielia may do alone, the spending cap, delete all data, disconnect an account. */
 export function MailSettings(p: Props): React.JSX.Element {
+  return <DialogProvider><SettingsBody {...p} /></DialogProvider>
+}
+
+function SettingsBody(p: Props): React.JSX.Element {
   // Kept outside the sheet: it may be closed while a disconnect or a delete is still running, and their outcome must still be there to read.
   const [revoke, setRevoke] = useKept<DisconnectResult | null>('settings', 'revoke', () => null)
-  const [confirm, setConfirm] = useState<'all' | string | null>(null)
   const [deleted, setDeleted] = useKept<boolean>('settings', 'deleted', () => false)
   const [failed, setFailed] = useKept<string | null>('settings', 'failed', () => null)
   const [busy] = useKept<boolean>('settings', 'busy', () => false)
-  // "Keep" gives the keyboard back to the button that asked; a finished disconnect or delete hands it to what says so.
-  const kept = useRef<string | null>(null)
-  const keep = (what: string) => (): void => { kept.current = what; setConfirm(null) }
-  const back = (what: string) => (el: HTMLElement | null): void => { if (el && kept.current === what) { kept.current = null; el.focus() } }
   const done = (el: HTMLElement | null): void => { if (el && focusIsAdrift()) el.focus() }
   const once = async (what: string, run: () => Promise<void>): Promise<void> => {
     if (getKept('settings', 'busy', () => false)) return
     setKept('settings', 'busy', true, () => false)
     setFailed(null); setDeleted(false); setRevoke(null)
-    try { await run() } catch (e) { setFailed(`${what}: ${e instanceof Error ? e.message : String(e)}`) } finally { setKept('settings', 'busy', false, () => false); setConfirm(null) }
+    try { await run() } catch (e) { setFailed(`${what}: ${e instanceof Error ? e.message : String(e)}`) } finally { setKept('settings', 'busy', false, () => false) }
   }
   return (
     <div className="email-settings">
@@ -71,13 +71,8 @@ export function MailSettings(p: Props): React.JSX.Element {
             <summary>Writing style</summary>
             <VoiceSettings accountId={a.id} />
           </details>
-          {confirm === a.id ? (
-            <span role="alertdialog" aria-label="Confirm disconnect">
-              Remove the sign-in and every stored message of {a.address} from this device?
-              <button type="button" className="email-settings__danger" disabled={busy} onClick={() => void once(`${a.address} could not be disconnected`, async () => setRevoke(await p.onDisconnect(a.id)))}>Disconnect</button>
-              <button type="button" autoFocus onClick={keep(a.id)}>Keep</button>
-            </span>
-          ) : <button ref={back(a.id)} type="button" className="email-settings__danger" onClick={() => setConfirm(a.id)}>Disconnect {a.address}</button>}
+          <DeleteAll label={`Disconnect ${a.address}`} question={`Remove the sign-in and every stored message of ${a.address} from this device?`} yes="Disconnect" busy={busy}
+            onDeleteAll={() => void once(`${a.address} could not be disconnected`, async () => setRevoke(await p.onDisconnect(a.id)))} />
         </fieldset>
       ))}
       {revoke && (
@@ -100,13 +95,8 @@ export function MailSettings(p: Props): React.JSX.Element {
       </fieldset>
       {failed && <p role="alert">{failed}</p>}
       <div className="email-settings__foot">
-        {confirm === 'all' ? (
-          <span role="alertdialog" aria-label="Confirm delete all data">
-            Delete every account&apos;s sign-in, stored mail, settings and spend totals from this device?
-            <button type="button" className="email-settings__danger" disabled={busy} onClick={() => void once('Not everything could be deleted', async () => { await p.onDeleteAll(); setDeleted(true) })}>Delete everything</button>
-            <button type="button" autoFocus onClick={keep('all')}>Keep</button>
-          </span>
-        ) : <button ref={back('all')} type="button" className="email-settings__danger" onClick={() => setConfirm('all')}>Delete all data</button>}
+        <DeleteAll label="Delete all data" question="Delete every account's sign-in, stored mail, settings and spend totals from this device?" busy={busy}
+          onDeleteAll={() => void once('Not everything could be deleted', async () => { await p.onDeleteAll(); setDeleted(true) })} />
         {deleted && <p role="status" tabIndex={-1} ref={done}>All Email data on this device was deleted.</p>}
       </div>
     </div>

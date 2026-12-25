@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
-import { dropDraft, dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
-import { resetChatSessions } from '../shared-ui/useChatColumn'
+import { dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { comparePlans, filterPlanTasks, moveUnfinishedOps, NO_PLAN_FILTER, planRefusalText, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
@@ -28,6 +27,7 @@ import { takeReturnToConnection } from '../shared-ui/connection-return'
 import { keepFocus, taskElement, viewButton } from './keep-focus'
 import type { PlanServices } from './plan-services'
 import './plan.css'
+import { forgetScreen } from '../shared-ui/forget-screen'
 
 const OPEN_KEY = 'planner:open'
 const PLANS_ICON = 'M4 5h16M4 12h10M4 19h13'
@@ -219,11 +219,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   }).then((failed) => { if (failed !== undefined && phone) setGoTo({ tab: 'main' }) })
   const deleteAll = (): void => void run(async () => {
     await services.deleteAllData()
-    resetChatSessions('plan')
-    dropDrafts('plan:')
-    dropDraft('composer:plan')
-    window.localStorage.removeItem('aielia.plan.panelWidth')
-    window.localStorage.removeItem('aielia.plan.chatWidth')
+    forgetScreen('plan')
     onDeleted?.()
   })
   const toolbar = (

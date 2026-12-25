@@ -44,6 +44,8 @@ export function SettingsSheet({ children, onClose }: { children: React.ReactNode
     const sheet = anchor.current
     close.current?.focus()
     const key = (e: KeyboardEvent): void => {
+      // A question asked over the sheet answers these itself.
+      if (sheet?.querySelector('.write__dialog')) return
       if (e.key === 'Tab') { keepInside(e, sheet); return }
       if (e.key !== 'Escape') return
       // Escape is the sheet's alone: the mail behind it stays open.

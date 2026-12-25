@@ -269,8 +269,6 @@
 .email-settings [role='alertdialog'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--red-a18); border-radius: var(--r-card); background: var(--red-a08); }
 .email-settings__revoke { padding: var(--sp-4) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); }
 .email-settings__revoke p { margin: var(--sp-2) 0; }
-.write .email-settings__danger, .write-host .email-settings__danger { justify-self: start; color: var(--danger); background: transparent; border-color: var(--red-a18); }
-.write .email-settings__danger:hover, .write-host .email-settings__danger:hover { background: var(--red-a08); }
 
 .email-chat__progress, .email-chat__preview, .email-chat__undo { margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); font-size: var(--fs-sm); }
 .email-chat__progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }

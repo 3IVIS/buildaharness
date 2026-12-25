@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
+import { dropDraft, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { movedCursor, textKey } from './box-text'
 import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, pickSideTab, sideRoom, sideTabOn, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
@@ -44,6 +44,7 @@ import { StatusCounts } from './StatusCounts'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
 import './write.css'
+import { forgetScreen } from '../shared-ui/forget-screen'
 
 /** The kinds of job that can change the article's text, so that what they changed is lit afterwards. */
 /** The kinds of job that call the model; they leave a trace in the chat. Any other job does so only if it turns out to have made a call. */
@@ -673,7 +674,6 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   // ---- delete all data
   async function deleteAllData(): Promise<void> {
-    if (!(await dialogs.confirm('Delete everything stored in this page? Every article with its versions, comments and sources, the chat, your settings, the keys and tokens saved for Write and the spending record are removed. This cannot be undone. Export an article first if you want to keep it.', { yes: 'Delete everything' }))) return
     await run('Deleting', async () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
       await queue.current.catch(() => undefined)
@@ -681,8 +681,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       await services.deleteAllData()
       // A page with its own connection forgets it too, and does not copy the chat's again.
       if (connection) forgetConnection()
-      dropDrafts('write:')
-      dropDraft('composer:write')
+      forgetScreen('write')
       for (const key of LOCAL_KEYS) { try { localStorage.removeItem(key) } catch { /* nothing was stored */ } }
       chatRead.current = false
       setArticles([]); setActiveId(undefined); setBundle(undefined); setDraft(''); draftRef.current = ''
