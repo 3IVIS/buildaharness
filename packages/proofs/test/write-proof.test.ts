@@ -44,7 +44,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { validateDesign } from '@buildaharness/flow-spec/design'
-import { InMemoryAdapter, type MemoryAdapter } from '@buildaharness/runtime'
+import { InMemoryAdapter, createFeatures, type MemoryAdapter } from '@buildaharness/runtime'
 import { generateFromFile, loadCatalogue, writeProject, GeneratorError, generateProject } from '../../app-generator/src/index.js'
 import { REPO, libraryProblem, linkWorkspaceLibraries, tsc, vitest } from './support.js'
 import { readFileSync } from 'node:fs'
@@ -303,7 +303,7 @@ function aieliaSide(a: AieliaModules, memory: InMemoryAdapter = new InMemoryAdap
   // no model is called: every step below is a structural one (`analyze: false`)
   const raw = new a.service.ArticleService({ store, llm: {} as never, now: clk.at, newId: () => `a-${++n}` })
   const svc = a.service.serializeByArticle(raw)
-  const perm = a.permissions.createWritePermissionFeatures(store)
+  const perm = createFeatures({ defs: a.permissions.WRITE_PERMISSION_FEATURES, store, key: 'writer:permissions' })
   const extra = a.permissions.createWriteExtraFeatures(store)
   return {
     memory,

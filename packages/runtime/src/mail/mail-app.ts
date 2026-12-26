@@ -107,18 +107,23 @@ async function watched<T>(wb: MailWorkbench<unknown>, ctx: AppActionContext, wor
   } finally { stop(); release() }
 }
 
-export function workbenchActions<D>(wb: MailWorkbench<D>) {
+/** Records one action that calls a model, by its name. It must return the job's value and pass its error on. */
+export type MailActionRecord = <T>(action: string, job: () => Promise<T>, stopped: () => boolean) => Promise<T>
+
+export function workbenchActions<D>(wb: MailWorkbench<D>, record?: MailActionRecord) {
+  const model = <T>(name: EmailActionName, ctx: AppActionContext, work: () => Promise<T>): Promise<T> =>
+    record ? record(name, () => watched(wb, ctx, work), ctx.shouldStop) : watched(wb, ctx, work)
   return {
-    catchUp: action('catchUp', 'soft', ({ window: w }, ctx) => watched(wb, ctx, () => wb.catchUp(w === 'all' ? 'all' : (w ?? 7), ctx.shouldStop))),
-    senders: action('senders', 'soft', (i, ctx) => watched(wb, ctx, () => wb.senders(i.days))),
-    filing: action('filing', 'soft', (i, ctx) => watched(wb, ctx, () => wb.filing(i.days))),
-    spam: action('spam', 'soft', (i, ctx) => watched(wb, ctx, () => wb.spam(i.days))),
-    rules: action('rules', 'soft', (_i, ctx) => watched(wb, ctx, () => wb.ruleProposals())),
+    catchUp: action('catchUp', 'soft', ({ window: w }, ctx) => model('catchUp', ctx, () => wb.catchUp(w === 'all' ? 'all' : (w ?? 7), ctx.shouldStop))),
+    senders: action('senders', 'soft', (i, ctx) => model('senders', ctx, () => wb.senders(i.days))),
+    filing: action('filing', 'soft', (i, ctx) => model('filing', ctx, () => wb.filing(i.days))),
+    spam: action('spam', 'soft', (i, ctx) => model('spam', ctx, () => wb.spam(i.days))),
+    rules: action('rules', 'soft', (_i, ctx) => model('rules', ctx, () => wb.ruleProposals())),
     todo: action('todo', 'none', async () => ({ items: await wb.todo(), notWaiting: await wb.notWaiting() })),
-    ask: action('ask', 'hard', (i, ctx) => watched(wb, ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}), ...(i.propose === false ? { propose: false } : {}) })), (i) => i.question),
-    draft: action('draft', 'hard', (i, ctx) => watched(wb, ctx, () => wb.draft(i.threadId, i.told, i.voice)), (i) => i.told),
-    learnVoice: action('learnVoice', 'hard', (i, ctx) => watched(wb, ctx, () => wb.learnVoice(i.profile))),
-    oneLine: action('oneLine', 'hard', (i, ctx) => watched(wb, ctx, () => wb.summaryLine(i.threadId))),
+    ask: action('ask', 'hard', (i, ctx) => model('ask', ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}), ...(i.propose === false ? { propose: false } : {}) })), (i) => i.question),
+    draft: action('draft', 'hard', (i, ctx) => model('draft', ctx, () => wb.draft(i.threadId, i.told, i.voice)), (i) => i.told),
+    learnVoice: action('learnVoice', 'hard', (i, ctx) => model('learnVoice', ctx, () => wb.learnVoice(i.profile))),
+    oneLine: action('oneLine', 'hard', (i, ctx) => model('oneLine', ctx, () => wb.summaryLine(i.threadId))),
     senderRecords: action('senderRecords', 'none', async () => ({ records: wb.senderStore.all() })),
     locate: action('locate', 'none', async (i) => wb.locate(i.threadId) ?? null),
     moveFiled: action('moveFiled', 'none', (plan, ctx) => ctx.stage(MOVE_KIND, plan)),
@@ -140,12 +145,12 @@ export type MailboxEmailActionsOf<D> = ReturnType<typeof workbenchActions<D>> & 
 export type MailboxEmailAppOf<D> = AppSession<MailboxEmailActionsOf<D>>
 
 /** The app of one open mailbox. Without a workbench (no model) only search is there: `describe()` says which actions exist. */
-export function createMailboxEmailAppWith<D>(o: { provider: EmailProvider; workbench?: MailWorkbench<D> }, runOrganise: RunOrganise<WorkbenchOrganiseDeps>): MailboxEmailAppOf<D> {
+export function createMailboxEmailAppWith<D>(o: { provider: EmailProvider; workbench?: MailWorkbench<D>; record?: MailActionRecord }, runOrganise: RunOrganise<WorkbenchOrganiseDeps>): MailboxEmailAppOf<D> {
   const wb = o.workbench
   return createAppSession({
     name: 'email',
     approvals: createApprovals({ store: memoryStore(), kinds: wb ? { [MOVE_KIND]: moveKind(wb), [ORGANISE_KIND]: organiseKind(wb.organiseDeps()) } : {} }),
-    actions: { ...searchActions(o.provider), ...(wb ? { ...workbenchActions(wb), ...organiseActionsWith(wb.organiseDeps(), runOrganise) } : {}) } as MailboxEmailActionsOf<D>,
+    actions: { ...searchActions(o.provider), ...(wb ? { ...workbenchActions(wb, o.record), ...organiseActionsWith(wb.organiseDeps(), runOrganise) } : {}) } as MailboxEmailActionsOf<D>,
   })
 }
 

@@ -1,6 +1,6 @@
 import type { ILLMClient } from '@buildaharness/runtime'
 import { createRemoteMailboxWith, type RemoteMailboxOptionsOf } from '@buildaharness/runtime/mail'
-import type { WorkbenchEvent } from '@buildaharness/aielia'
+import type { MailJobRecorder, WorkbenchEvent } from '@buildaharness/aielia'
 import { assembleMailbox } from './mailbox-assemble'
 import type { SampleMailbox } from './sample-mode'
 
@@ -12,4 +12,5 @@ export type RemoteMailboxOptions = RemoteMailboxOptionsOf<ILLMClient, WorkbenchE
  * `assembleMailbox`. The account's read switch decides whether the capabilities (and so the model) see this mailbox at all: with it off the mailbox
  * can be read and searched but no mail text goes to the model.
  */
-export const createRemoteMailbox = (o: RemoteMailboxOptions): Promise<SampleMailbox> => createRemoteMailboxWith(o, assembleMailbox)
+export const createRemoteMailbox = ({ record, ...o }: RemoteMailboxOptions & { record?: MailJobRecorder }): Promise<SampleMailbox> =>
+  createRemoteMailboxWith(o, (parts, options) => assembleMailbox(parts, options, record))

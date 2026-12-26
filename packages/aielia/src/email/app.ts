@@ -3,6 +3,7 @@ import { sendKind as sharedSendKind, junkMoveKind as sharedJunkMoveKind, organis
 import type { EmailProvider } from '../mail-contract.js'
 import { runMailOrganiseTool, type OrganiseDeps } from './organise-tools.js'
 import type { EmailReplyDraft } from './draft.js'
+import type { MailJobRecorder } from './mail-spend.js'
 import type { EmailWorkbench } from './workbench.js'
 
 /**
@@ -19,7 +20,7 @@ export type MailboxEmailActions = MailboxEmailActionsOf<EmailReplyDraft>
 export type MailboxEmailApp = MailboxEmailAppOf<EmailReplyDraft>
 
 /** The app of one open mailbox. Without a workbench (no model) only search is there: `describe()` says which actions exist. */
-export function createMailboxEmailApp(o: { provider: EmailProvider; workbench?: EmailWorkbench }): MailboxEmailApp {
+export function createMailboxEmailApp(o: { provider: EmailProvider; workbench?: EmailWorkbench; record?: MailJobRecorder }): MailboxEmailApp {
   return createMailboxEmailAppWith<EmailReplyDraft>(o, runMailOrganiseTool)
 }
 

@@ -1,0 +1,5 @@
+@layer shared, app;
+@layer shared {
+  .write__activity summary { cursor: pointer; }
+  .write__activity pre { white-space: pre-wrap; font: inherit; font-size: var(--fs-sm); color: var(--muted); margin: var(--sp-3) 0; }
+}

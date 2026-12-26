@@ -4,7 +4,7 @@ import { RowMenu } from '../shared-ui/RowMenu'
 import { MailIcon } from './mail-ui'
 import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
 import { FOLLOW_UP_DAYS } from '@buildaharness/runtime/mail'
-import { folderGroups, reasonFor, smartFolders, type SmartFolderId } from '@buildaharness/aielia'
+import { folderGroups, reasonFor, type SmartFolderId } from '@buildaharness/aielia'
 import { plainTodoReason } from '@buildaharness/runtime/mail'
 
 interface ViewProps {
@@ -105,19 +105,6 @@ function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask,
         {!waiting && i.group !== 'can_wait' && <button type="button" aria-label={`Not urgent: ${i.title}`} onClick={then((x) => onNotUrgent?.(x))}>Not urgent</button>}
         {onTask && <button type="button" aria-label={`Turn into a task: ${i.title}`} onClick={then(onTask, false)}>Turn into a task</button>}
     </RowMenu>
-  )
-}
-
-/** The smart folders for the folder tree. */
-export function SmartFolders({ items, active, onSelect }: { items: readonly ScoredTodo[]; active?: SmartFolderId; onSelect: (id: SmartFolderId) => void }): React.JSX.Element {
-  return (
-    <ul aria-label="Smart folders">
-      {smartFolders(items).map((f) => (
-        <li key={f.id}>
-          <button type="button" aria-current={active === f.id ? 'true' : undefined} onClick={() => onSelect(f.id)}>{f.name} ({f.count})</button>
-        </li>
-      ))}
-    </ul>
   )
 }
 

@@ -2,7 +2,8 @@ import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { SpendCapField } from '../shared-ui/SpendCapField'
 import { getKept, setKept, useKept } from './kept'
 import { VoiceSettings } from './VoiceSettings'
-import { REVIEW_WINDOWS, reviewWindowLabel, type DisconnectResult, type MailPermissions, type MailPrivacy, type ReviewWindow } from '@buildaharness/aielia'
+import { REVIEW_WINDOWS, reviewWindowLabel, type ActivityLog, type DisconnectResult, type MailPermissions, type MailPrivacy, type ReviewWindow } from '@buildaharness/aielia'
+import { ActivityFold } from '../shared-ui/ActivityFold'
 import { DeleteAll } from '../shared-ui/DeleteAll'
 import { DialogProvider } from '../shared-ui/dialogs'
 
@@ -22,7 +23,17 @@ interface Props {
   offerFactsCheck?: boolean
   /** What mail calls have cost so far, in dollars. */
   spentUsd?: number
+  /** The record of the AI jobs run here, shown as plain text. */
+  activity?: Pick<ActivityLog, 'read'>
+  /** Changes when a job has ended or the record was deleted. */
+  activityTick?: number
 }
+
+const JOB_LABEL: Record<string, string> = {
+  'mail:triage': 'Catching up', 'mail:senders': 'Sorting senders', 'mail:filing': 'Suggesting folders', 'mail:spam': 'Spam check', 'mail:rules': 'Proposing rules',
+  'mail:chat': 'Chat', 'mail:draft': 'Drafting', 'mail:voice': 'Learning your writing style', 'mail:summarise': 'Summarising', 'mail:folders': 'Reading folder names',
+}
+const jobLabel = (kind: string): string => JOB_LABEL[kind] ?? 'Other'
 
 const list = (s: string): string[] => s.split(',').map((x) => x.trim()).filter(Boolean)
 
@@ -93,6 +104,10 @@ function SettingsBody(p: Props): React.JSX.Element {
           p.onPermissions(spendCapUsd === undefined ? rest : { ...rest, spendCapUsd })
         }} />
       </fieldset>
+      {p.activity && (
+        <ActivityFold activity={p.activity} tick={p.activityTick} app="Email" label={jobLabel}
+          hint="Kept only on this device: the kind of each AI job, how it ended, how long it took and what it cost. Never any mail, sender or subject. Nothing is sent anywhere." />
+      )}
       {failed && <p role="alert">{failed}</p>}
       <div className="email-settings__foot">
         <DeleteAll label="Delete all data" question="Delete every account's sign-in, stored mail, settings and spend totals from this device?" busy={busy}

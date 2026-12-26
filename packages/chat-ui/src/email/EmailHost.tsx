@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, localAccountId, createMailSpendMeter, resultOf, reviewWindowLabel, withMailSpendCap,
+  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, localAccountId, createMailSpendMeter, createMailJobRecorder, forgetMailActivity, loadMailActivity, resultOf, reviewWindowLabel, withMailSpendCap,
   type DisconnectResult, type MailPermissions, type MailPrivacy, type RemovableSettings, type ReviewWindow, type SpendMeter,
 } from '@buildaharness/aielia'
 import {
@@ -109,6 +109,10 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const [settings] = useState<RemovableSettings>(() => remoteKit?.settings ?? localStorageSettings())
   const meter = useRef<SpendMeter>()
   const permissionsRef = useRef<MailPermissions>(DEFAULT_MAIL_PERMISSIONS)
+  // Every model job of an open mailbox is recorded here: kind, outcome, time and cost, never anything from the mail.
+  const [activityTick, setActivityTick] = useState(0)
+  const [record] = useState(() => createMailJobRecorder({ store: settings, spend: () => meter.current?.snapshot() ?? { usd: 0, calls: 0 }, onRecorded: () => setActivityTick((t) => t + 1) }))
+  const activity = useMemo(() => ({ read: () => loadMailActivity(settings) }), [settings])
   const [permissions, setMailPermissions] = useState<MailPermissions>(DEFAULT_MAIL_PERMISSIONS)
   const [settingsAccounts, setSettingsAccounts] = useState<SettingsAccount[]>([])
   const [mailboxVersion, setMailboxVersion] = useState(0)
@@ -196,7 +200,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       let box = loaded.current.get(id)
       if (!box) {
         const { privacy, window: windowDays } = await run('mailboxSettings', { accountId: id, local: true })
-        box = await createLocalMailbox({ source: kit.source, accountIds: [id], privacy: privacy!, windowDays, factsCheck, ...(kit.actions ? { actions: kit.actions } : {}), ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
+        box = await createLocalMailbox({ source: kit.source, accountIds: [id], privacy: privacy!, windowDays, factsCheck, record, ...(kit.actions ? { actions: kit.actions } : {}), ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(id, box)
       }
@@ -219,7 +223,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     try {
       let box = loaded.current.get(rec.id)
       if (!box) {
-        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, canMove: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.move, canSend: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.send, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
+        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, record, canMove: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.move, canSend: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.send, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(rec.id, box)
       }
@@ -359,7 +363,9 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   }
 
   const deleteAll = async (): Promise<void> => {
+    forgetMailActivity(settings)
     await run('deleteAll')
+    setActivityTick((t) => t + 1)
     forgetScreen('email')
     forgetOnScreen()
     forgetKept()
@@ -457,6 +463,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
             onReviewWindow={(id, next) => void changeWindow(id, next).catch((e: unknown) => { saveFailed(e); showAccount(id, { windowStatus: 'Could not save.' }); setWorking(undefined) })}
             onDisconnect={disconnect}
             onDeleteAll={deleteAll}
+            activity={activity} activityTick={activityTick}
           />
           {signedIn && <AccountSwitches key={signedIn.id} address={signedIn.address} permissions={signedIn.permissions} onChange={(next) => setPermissions(signedIn, next)} />}
         </SettingsSheet>

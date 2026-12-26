@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { buildTodoList, type Message, type Thread, type Triage, type TodoCorrection } from '@buildaharness/aielia'
-import { TodoView, SmartFolders, ReasonStrip } from './TodoView'
+import { TodoView, ReasonStrip } from './TodoView'
 import { smartFolders, dropCorrection, reasonFor } from '@buildaharness/aielia'
 import { plainTodoReason, readTodoCorrections } from '@buildaharness/runtime/mail'
 
@@ -51,8 +51,6 @@ describe('To do view', () => {
     expect(f.map((x) => x.name)).toEqual(['To do', 'Needs reply', 'Waiting on others'])
     expect(f[0]!.count).toBe(items.length)
     expect(f[1]!.count + f[2]!.count).toBe(f[0]!.count)
-    render(<SmartFolders items={items} onSelect={() => {}} />)
-    expect(screen.getByText(`To do (${items.length})`)).toBeTruthy()
   })
   it('the reason strip shows the reason for the open thread and nothing for others', () => {
     const i = items.find((x) => x.threadId === 't1')!

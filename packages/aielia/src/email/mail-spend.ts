@@ -1,4 +1,5 @@
-import { callTypeByOpening, createActivityLog, createJobRunner, type CallType, type SettingsStore as KeyValueStore } from '../shared-parts.js'
+import { TurnAbortedError, callTypeByOpening, createActivityLog, createJobRunner, type CallType, type SettingsStore as KeyValueStore } from '../shared-parts.js'
+import type { ActivityLog } from '../writer/write-activity.js'
 import { CALL_TYPES, CHAT_CALL } from '../writer/write-spend.js'
 import type { JobRecord } from '../writer/write-activity.js'
 
@@ -61,28 +62,68 @@ export function mailMirrorBundle(callType: string, model: string | undefined, us
 }
 
 /** Kinds of mail job; the activity record holds one of these and never a name from the mailbox. */
-export const MAIL_JOB_KINDS = ['triage', 'summarise', 'voice', 'draft', 'rules', 'rule_match', 'chat'] as const
+export const MAIL_JOB_KINDS = ['triage', 'summarise', 'voice', 'draft', 'rules', 'rule_match', 'chat', 'senders', 'filing', 'spam', 'folders'] as const
 export type MailJobKind = (typeof MAIL_JOB_KINDS)[number]
 
+// One log per store: its queue is what keeps two jobs that end together from overwriting each other. `epoch` moves on a delete.
+const logs = new WeakMap<KeyValueStore, { log: ActivityLog; epoch: number }>()
+function logOf(store: KeyValueStore): { log: ActivityLog; epoch: number } {
+  let entry = logs.get(store)
+  if (!entry) logs.set(store, (entry = { log: createActivityLog(store, MAIL_ACTIVITY_KEY), epoch: 0 }))
+  return entry
+}
+
+/** For "delete all data": a job still running now will not write its record afterwards. */
+export function forgetMailActivity(store: KeyValueStore): void {
+  logOf(store).epoch++
+}
+
 export async function loadMailActivity(store: KeyValueStore): Promise<JobRecord[]> {
-  return createActivityLog(store, MAIL_ACTIVITY_KEY).read()
+  return logOf(store).log.read()
+}
+
+export interface MailJobOptions {
+  store: KeyValueStore
+  now?: () => number
+  spend: () => { usd: number; calls: number }
 }
 
 /**
  * Runs one mail job as a shared job (runtime, parts/job), which records it: the kind, outcome, time and the spend it caused (read
- * from `spend` before and after). An error is recorded and rethrown unchanged; nothing about its text is stored.
+ * from `spend` before and after, so jobs that run at the same time each include what the other spent in between). The job's value or
+ * error is passed on unchanged and nothing about an error's text is stored. `stopped` says the person asked it to stop.
  */
-export async function runMailJob<T>(
-  o: { store: KeyValueStore; kind: MailJobKind; now?: () => number; spend: () => { usd: number; calls: number } },
-  job: () => Promise<T>,
-): Promise<T> {
-  const runner = createJobRunner({ ...(o.now ? { clock: o.now } : {}), spend: { snapshot: o.spend }, activity: createActivityLog(o.store, MAIL_ACTIVITY_KEY) })
+export async function runMailJob<T>(o: MailJobOptions & { kind: MailJobKind; stopped?: () => boolean }, job: () => Promise<T>): Promise<T> {
+  const entry = logOf(o.store)
+  const epoch = entry.epoch
+  const activity: ActivityLog = { read: entry.log.read, record: (r) => (entry.epoch === epoch ? entry.log.record(r) : Promise.resolve()) }
+  const runner = createJobRunner({ ...(o.now ? { clock: o.now } : {}), spend: { snapshot: o.spend }, activity })
   const kind = (MAIL_JOB_KINDS as readonly string[]).includes(o.kind) ? o.kind : 'other'
-  let thrown: unknown
-  const running = runner.start(`mail:${kind}`, () => job().catch((e: unknown) => { thrown = e; throw e }))
-  const outcome = await running.done
+  let result: { value: T } | { error: unknown } | undefined
+  const running = runner.start(`mail:${kind}`, async () => {
+    try { result = { value: await job() } } catch (error) { result = { error } }
+    // Only the record is affected: what the job returned or threw is what the caller gets.
+    if (o.stopped?.()) throw new TurnAbortedError()
+    if ('error' in result) throw result.error
+  })
+  await running.done
   await running.recorded
-  if (outcome.status === 'done') return outcome.value
-  // A job that threw the runtime's own stop is recorded as stopped; either way its error is passed on unchanged.
-  throw thrown
+  if ('error' in result!) throw result.error
+  return result!.value
+}
+
+/** The action of the Email app (and the folder-name reading of a local mailbox) as a job kind. */
+const KIND_OF_ACTION: Readonly<Record<string, MailJobKind>> = {
+  catchUp: 'triage', senders: 'senders', filing: 'filing', spam: 'spam', rules: 'rules', ask: 'chat', draft: 'draft', learnVoice: 'voice', oneLine: 'summarise', folders: 'folders',
+}
+
+/** What the Email app and the mailbox take to record a model job. */
+export type MailJobRecorder = <T>(action: string, job: () => Promise<T>, stopped?: () => boolean) => Promise<T>
+
+export function createMailJobRecorder(o: MailJobOptions & { onRecorded?: () => void }): MailJobRecorder {
+  return async (action, job, stopped) => {
+    try {
+      return await runMailJob({ ...o, kind: KIND_OF_ACTION[action] ?? (action as MailJobKind), ...(stopped ? { stopped } : {}) }, job)
+    } finally { o.onRecorded?.() }
+  }
 }

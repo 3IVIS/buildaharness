@@ -64,10 +64,6 @@ export const WRAP_ARTICLE_TEXT: FeatureDef = {
 
 export const WRITE_EXTRA_FEATURES: readonly FeatureDef[] = [RESTORE_NEEDS_APPROVAL, WRAP_ARTICLE_TEXT]
 
-/** The shared features object over the writer's permission key (set/reset/settings rows for a generated settings screen). */
-export const createWritePermissionFeatures = (store: SettingsStore, env?: Readonly<Record<string, string | undefined>>): Features =>
-  createFeatures({ defs: WRITE_PERMISSION_FEATURES, store, key: KEY, env })
-
 /** The restore-needs-approval switch, kept under `writer:features`. Off unless the writer turned it on. */
 export const createWriteExtraFeatures = (store: SettingsStore, env?: Readonly<Record<string, string | undefined>>): Features =>
   createFeatures({ defs: WRITE_EXTRA_FEATURES, store, key: 'writer:features', env })
