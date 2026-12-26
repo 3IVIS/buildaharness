@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { runWriteJob, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ChatTurnPorts, type TurnLine, type TurnStep, type JobTrace } from './write-chat-turn'
+import { runWriteJob, sendChatTurn, STOPPED_BEFORE_CHANGE, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ChatTurnPorts, type TurnLine, type TurnStep, type JobTrace } from './write-chat-turn'
 import { createJobRunner } from './job'
 import { textFingerprint } from './write-view'
 
@@ -211,7 +211,8 @@ describe('sendChatTurn and Stop', () => {
       expect(chat).not.toHaveBeenCalled()
       expect(record).not.toHaveBeenCalled()
       expect(t.c.calls).toEqual([])
-      expect(t.c.added.map((x) => x.from)).toEqual(['you'])
+      expect(t.c.added.map((x) => x.from)).toEqual(['you', 'aielia'])
+      expect(t.c.added[1].text).toBe(STOPPED_BEFORE_CHANGE)
     })
   }
 })

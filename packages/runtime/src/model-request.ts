@@ -2,7 +2,7 @@
 // a bounded POST the caller can cut off, the error for a refused request with the service's own words, and the server-sent events of a
 // streamed reply. The clients only shape the request body and read the provider's own fields.
 import { FlowExecutionError } from './errors'
-import { modelHttpErrorMessage } from './model-error'
+import { modelHttpErrorMessage, UNREACHABLE_MESSAGE, UNREADABLE_MESSAGE } from './model-error'
 import { linkAbortSignal, withRequestTimeout } from './request-timeout'
 
 export interface ModelPost {
@@ -25,21 +25,14 @@ async function serviceWords(response: Response): Promise<string | undefined> {
   return typeof message === 'string' ? message : undefined
 }
 
-/**
- * A browser says only "Failed to fetch" (Node "fetch failed") when nothing answered, which tells a person nothing. Said plainly, with the
- * original words kept at the end, which `needsConnection` and the error classifiers read.
- */
-function unreachable(error: unknown): never {
-  if (!(error instanceof TypeError)) throw error
-  throw new TypeError(`Couldn't reach the model service. Check your network, then try again (${error.message})`, { cause: error })
-}
-
 /** POSTs a model request. The wait for the response headers is bounded and the request aborted on timeout; a refused request throws. */
 export async function postModelRequest({ fetchImpl, url, headers, body, timeoutMs, signal, nodeId }: ModelPost): Promise<Response> {
   const controller = new AbortController()
   linkAbortSignal(controller, signal)
   const response = await withRequestTimeout(
-    fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal }).catch(unreachable),
+    // A network failure is a bare TypeError ("Failed to fetch"); it stays a TypeError, with words a person can act on. An abort passes as it is.
+    fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal })
+      .catch((err: unknown) => { throw err instanceof TypeError ? new TypeError(UNREACHABLE_MESSAGE, { cause: err }) : err }),
     timeoutMs, nodeId, 'waiting for the model to respond', () => controller.abort(),
   )
   if (!response.ok) {
@@ -52,13 +45,11 @@ export async function postModelRequest({ fetchImpl, url, headers, body, timeoutM
 
 /** A whole non-streamed reply body, bounded like the wait for its headers. */
 export function readModelJson(response: Response, timeoutMs: number, nodeId: string): Promise<unknown> {
-  return withRequestTimeout(
-    response.json().catch((error: unknown) => {
-      if (!(error instanceof SyntaxError)) throw error
-      throw new SyntaxError('The model service sent a reply that could not be read. Try again, or choose another model', { cause: error })
-    }),
-    timeoutMs, nodeId, 'while reading the reply',
-  )
+  return withRequestTimeout(response.json(), timeoutMs, nodeId, 'while reading the reply').catch((err: unknown) => {
+    // Not JSON at all (a sign-in page, a gateway's error page, an empty body): the parser's words mean nothing to a person.
+    if (err instanceof SyntaxError) throw new FlowExecutionError({ nodeId, message: UNREADABLE_MESSAGE, cause: err })
+    throw err
+  })
 }
 
 /** The `data:` payloads of a streamed reply, up to `[DONE]`; each gap between chunks is bounded. The connection is freed however the reader stops. */

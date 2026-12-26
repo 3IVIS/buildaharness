@@ -440,7 +440,7 @@ describe('classifyTurnIntent — fail-safe fallback', () => {
 
     const result = await classifyTurnIntent('anything', llm, NO_PLAN)
 
-    expect(result.riskReason).toMatch(/^Risk could not be determined.*Something went wrong.*not valid JSON/)
+    expect(result.riskReason).toMatch(/^Risk could not be determined.*reply from the model could not be read/)
     expect(result).toEqual({ ...FAIL_SAFE, riskReason: result.riskReason })
   })
 

@@ -171,6 +171,8 @@ export interface ChatTurnState {
 
 export interface ChatTurnInput { override?: string; mode?: 'answer' | 'suggest' | 'edit' | 'auto'; base?: ChatTurnState['chat']; textNow?: string; nameOpen: string; nameClose: string }
 
+export const STOPPED_BEFORE_CHANGE = 'Stopped. Your message was not answered and nothing was changed.'
+
 /** Write stores Change as `edit`. */
 const WRITE_MODE_VALUES = { change: 'edit' } as const
 const OUTCOME_OF_INTENT: Record<WriterReading['intent'], ChatOutcome> = { edit: 'apply', rewrite: 'draft', suggest: 'propose', check: 'review', verify: 'review', answer: 'answer' }
@@ -200,20 +202,27 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
   const before = i.base ?? s.chat
   const { history, lastReply } = modelConversation(before, i.nameOpen, i.nameClose) as { history: ChatHistory; lastReply: string | undefined }
   // In Auto the model reads the message (and what Aielia last said) to tell an edit from a question; a forced mode makes no call.
+  let readStopped = false
   const route = await routeChatMode<WriterReading>({
     mode: chatModeOf(asked, WRITE_MODE_VALUES) ?? 'answer',
     read: async () => {
       let read: WriterReading | undefined
       await p.chatRun('Reading your message', async (step) => {
-        const got = await services.intent(text, { articleHasText: !!(activeId && draft.trim()), lastReply }, { signal: step.signal })
-        if (!step.signal.aborted) read = got
+        try {
+          const got = await services.intent(text, { articleHasText: !!(activeId && draft.trim()), lastReply }, { signal: step.signal })
+          if (!step.signal.aborted) read = got
+        } finally { readStopped = step.signal.aborted }
       }, 'other', false)
       // No reading at all means the job was stopped or failed (the reader itself answers `answer` when the model fails): the message goes nowhere.
       return read ?? null
     },
     outcomeOf: (r) => OUTCOME_OF_INTENT[r.intent],
   })
-  if (!route) return
+  if (!route) {
+    // Stopped while the message was being read: the writer's line is in the chat, so the chat says it got no further.
+    if (readStopped) p.addLine({ from: 'aielia', text: STOPPED_BEFORE_CHANGE })
+    return
+  }
   const { outcome, reading } = route
   if (outcome === 'review') {
     // A request to look for sources on the web for the claims is the menu's search-and-verify.
@@ -246,7 +255,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
       } finally { stopped = step.signal.aborted }
     }, 'other', false)
     // Stopped while the pages were read: the change that would follow is a job of its own, so it must not be started.
-    if (stopped) return
+    if (stopped) { p.addLine({ from: 'aielia', text: STOPPED_BEFORE_CHANGE }); return }
   }
   const drafting = needsDraft(how, scope, Boolean(activeId), Boolean(draft.trim()), rewriting)
   const kind = chatWorkKind(how, drafting)

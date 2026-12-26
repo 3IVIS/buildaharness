@@ -89,6 +89,8 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
     if (messageIncludes(err, 'fetch failed') || messageIncludes(err, 'failed to fetch') || messageIncludes(err, 'networkerror')) {
       return isDirect(backend) ? { message: `Couldn't reach the ${backend} API. Check your network and try again.`, retryable: true } : { message: options.proxyUnreachable, retryable: true }
     }
+    // A reply that is not the JSON it should be (empty, cut short, an error page): the parser's words mean nothing to a person.
+    if (hasName(err, 'SyntaxError')) return { message: 'The reply from the model could not be read. Try again in a moment.', retryable: true }
     return { message: `Something went wrong${fallbackDetail(err)}. Try again in a moment.`, retryable: true }
   }
 }
