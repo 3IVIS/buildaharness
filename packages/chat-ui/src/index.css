@@ -1157,4 +1157,20 @@
 .write--shell .write__panel .settings__footer { position: sticky; bottom: calc(-1 * var(--sp-5)); z-index: 1; background: var(--bg); }
   /* The key lock's box keeps its own border when focused here; Plan and Routines show the accent one. */
   .keylock.keylock input:focus { border-color: var(--border-control); }
+/* A short window (200% zoom, a phone on its side): the conversation comes first. The bars are slim and the message box starts as one line. */
+@media (max-height: 500px) {
+  .write--shell:has(.app__chat) > .write__bar { min-height: 0; padding-block: 0; }
+  .app__chat .write__chathead { padding-top: 0; }
+  .app__chat .write__chat { padding-block: var(--sp-2); }
+  .app__chat .write__compose { gap: var(--sp-1); padding-block: var(--sp-1); }
+  .app__chat .write__compose textarea { min-height: 0; height: auto; max-height: 88px; }
+  .app__chat .write__compose textarea:placeholder-shown { max-height: 44px; }
+  .app__chat .write__disclaimer { padding-bottom: var(--sp-1); }
+}
+@media (max-height: 500px) and (min-width: 640px) {
+  .app__chat .write__compose { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .app__chat .write__compose > * { grid-column: 1 / -1; }
+  .app__chat .write__compose > textarea { grid-column: 1; }
+  .app__chat .write__compose > .write__composebar { grid-column: 2; }
+}
 }
