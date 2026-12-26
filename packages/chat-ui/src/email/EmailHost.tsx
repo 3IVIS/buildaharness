@@ -107,6 +107,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const [, setSwitchVersion] = useState(0)
   // Everything the user sets on the Email screen is kept here (a test passes its own through `remoteKit`).
   const [settings] = useState<RemovableSettings>(() => remoteKit?.settings ?? localStorageSettings())
+  const [strictSettings] = useState<RemovableSettings>(() => remoteKit?.settings ?? localStorageSettings({ strict: true }))
   const meter = useRef<SpendMeter>()
   const permissionsRef = useRef<MailPermissions>(DEFAULT_MAIL_PERMISSIONS)
   // Every model job of an open mailbox is recorded here: kind, outcome, time and cost, never anything from the mail.
@@ -129,7 +130,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const localModels = useServerModels(config.llmBackend === 'local' ? config.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
   // What is kept about accounts, the sign-in and the settings changes all run through the shared connect and settings app (aielia email/accounts-app).
   const accounts = useMemo(() => createEmailAccountsApp({
-    settings, invoke: () => remoteRef.current?.invoke, spend: () => meter.current,
+    settings: strictSettings, invoke: () => remoteRef.current?.invoke, spend: () => meter.current,
     // A mailbox already open stops reading what was just excluded, before the change is saved.
     onPrivacy: (id, next) => {
       const box = loaded.current.get(id.startsWith('local:') ? id.slice('local:'.length) : id)
@@ -137,7 +138,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       if (box) Object.assign(box.provider.account, next)
       if (open) { Object.assign(open.provider.account, next); Object.assign(open.rec, next) }
     },
-  }), [settings])
+  }), [strictSettings])
   const run = useCallback(<K extends Parameters<typeof accounts.app.start>[0]>(name: K, input?: unknown) => resultOf(accounts.app.start(name, input)), [accounts])
 
   // A supervised test session can switch on a record of what is done here (only when the app was started with the monitor path; see monitor.ts).

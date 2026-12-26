@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { AccountStore, type AccountSettings } from '../mail-contract.js'
-import { signInImap, resolveImapServer, reopenImapAccount, removeImapAccount, suggestImapSettings, ImapSignInError } from './imap-sign-in.js'
+import { signInImap, tauriImapPlatform, resolveImapServer, reopenImapAccount, removeImapAccount, suggestImapSettings, ImapSignInError } from './imap-sign-in.js'
 import type { MailAccountDetails } from '../mail-contract.js'
 import { ImapFixtureServer } from '../mail-testkit-contract.js'
 import { generateSyntheticMailbox } from '../mail-testkit-contract.js'
@@ -126,5 +126,12 @@ describe('suggestImapSettings (filling the form from Apple Mail)', () => {
   })
   it('the suggestion carries no password field', () => {
     expect(Object.keys(suggestImapSettings(d())).join(',')).not.toMatch(/pass|secret|token/i)
+  })
+})
+
+describe('removing a stored password that the keychain refuses', () => {
+  it('says so in words, not as Rust\'s code', async () => {
+    const platform = tauriImapPlatform(async () => { throw 'keychain_cancelled: x' })
+    await expect(platform.clearPassword('a')).rejects.toThrow('The keychain request was cancelled')
   })
 })

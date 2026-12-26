@@ -124,7 +124,7 @@ export async function signInImap(deps: ImapSignInDeps, input: ImapSignInInput): 
     }
     const provider = buildImapProvider(deps.platform, record)
     await provider.listFolders() // the login test
-    await deps.store.add(record)
+    try { await deps.store.add(record) } catch (e) { throw new ImapSignInError('server_error', `The sign-in worked, but the account could not be saved: ${e instanceof Error ? e.message : String(e)} Nothing was kept.`) }
     return { record, provider }
   } catch (e) {
     if (stored) await deps.platform.clearPassword(id).catch(() => undefined)

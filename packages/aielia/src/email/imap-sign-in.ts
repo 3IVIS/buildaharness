@@ -6,7 +6,7 @@ import {
   signInImap as signInWith, removeImapAccount as removeWith, suggestImapSettings,
   type AccountRecord, type AccountStore, type AccountPermissions, type ImapPlatform, type ImapSignInInput, type ImapSuggestion,
 } from '../mail-contract.js'
-import { TauriImapTransport } from './providers/tauri-imap-transport.js'
+import { TauriImapTransport, mapImapError } from './providers/tauri-imap-transport.js'
 import type { EmailProvider } from '../mail-contract.js'
 import type { MailInvoke } from './tauri-mail-client.js'
 
@@ -17,7 +17,7 @@ export type { ImapSignInInput, ImapSuggestion }
 export function tauriImapPlatform(invoke: MailInvoke): ImapPlatform {
   return {
     transportFor: (id, s) => new TauriImapTransport(invoke, id, { host: s.imapHost, port: s.imapPort }, { host: s.smtpHost, port: s.smtpPort }, { kind: 'password', user: s.user }),
-    clearPassword: async (accountId) => { await invoke('mail_imap_clear_password', { accountId }) },
+    clearPassword: async (accountId) => { try { await invoke('mail_imap_clear_password', { accountId }) } catch (e) { throw mapImapError(e) } },
   }
 }
 
