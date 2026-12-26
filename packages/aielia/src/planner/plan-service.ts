@@ -68,7 +68,7 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
 
   async function load(planId: string): Promise<PlanBundle> {
     const bundle = await store.load(planId)
-    if (!bundle) throw new Error(`There is no plan ${planId}.`)
+    if (!bundle) throw new Error('This plan is no longer there.')
     return bundle
   }
 
