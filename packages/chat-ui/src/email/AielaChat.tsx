@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { MailIcon } from './mail-ui'
+import { RowMenu } from '../shared-ui/RowMenu'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { Markdown } from '../shared-ui/Markdown'
 import { ChatPane, type ChatLine, type ChatPaneProps, type WorkProgress } from '../shared-ui/ChatPane'
@@ -18,7 +19,7 @@ export interface AielaChatLine {
   cited?: ReadonlyArray<{ threadId: string; subject: string }>
 }
 
-/** The tasks Aielia can be asked to do from the dropdown beside Send, grouped as the dropdown shows them. */
+/** The tasks Aielia can be asked to do from the menu beside Send, grouped as the menu shows them. */
 export interface TaskMenu {
   groups: ReadonlyArray<{ label: string; options: ReadonlyArray<{ value: string; label: string }> }>
   onPick: (value: string) => void
@@ -60,7 +61,7 @@ interface Props {
   subtitle?: string
   /** Replaces the empty-state sentence. */
   emptyText?: string
-  /** The task dropdown in the compose bar (the same place as Write's mode box). Choosing a task runs it. */
+  /** The task menu in the compose bar (the same place as Write's mode box). Choosing a task runs it. */
   tasks?: TaskMenu
   /** The model picker: absent where there is no model to pick (the sample in a browser). */
   model?: { value: string; suggestions: string[]; onChange: (model: string) => void }
@@ -118,19 +119,15 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
               </select>
             </label>
           )}
-          <select
-            aria-label="Aielia task"
-            value=""
-            disabled={p.busy}
-            onChange={(e) => { const v = e.target.value; if (v) p.tasks?.onPick(v) }}
-          >
-            <option value="">Ask or do…</option>
+          {/* Buttons, not a list to choose from: a closed list changes its value on an arrow key, and a task here starts paid model work. */}
+          <RowMenu over lazy className="menu-pick" label="Aielia task" summary="Ask or do…" disabled={p.busy}>
             {p.tasks.groups.map((g) => (
-              <optgroup key={g.label} label={g.label}>
-                {g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </optgroup>
+              <div key={g.label} role="group" aria-label={g.label}>
+                <span className="menu-pick__heading" aria-hidden="true">{g.label}</span>
+                {g.options.map((o) => <button key={o.value} type="button" onClick={() => p.tasks?.onPick(o.value)}>{o.label}</button>)}
+              </div>
             ))}
-          </select>
+          </RowMenu>
         </div>
       )}
       {p.about && (

@@ -337,7 +337,7 @@
   .email .email__split--list { top: auto; bottom: auto; left: auto; right: auto; width: 9px; height: auto; align-self: stretch; margin: 0 -4px; cursor: col-resize; background-image: linear-gradient(var(--border), var(--border)); background-size: 1px 100%; }
   .email .email__split--list:hover, .email .email__split--list:focus-visible, body.write--resizing .email__split--list { background-color: var(--accent-a18); background-image: none; outline: none; }
 
-  /* The task box above the text box, as in Write (its "Adjust or do…" box): a bordered row with one full-width dropdown. */
+  /* The task box above the text box, as in Write (its "Adjust or do…" box): a bordered row with one full-width menu. */
   .achat__tasks { flex: none; margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--tint-1, var(--bg)); }
   .write .achat__tasks select { width: 100%; min-width: 0; box-sizing: border-box; }
   .achat__tasks { display: grid; gap: var(--sp-2); }

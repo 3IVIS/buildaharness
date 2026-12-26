@@ -8,6 +8,7 @@ import { WriteApp } from './WriteApp'
 import { answerDialog, declineDialog } from './dialog-test-utils'
 import { returnToConnection } from '../shared-ui/connection-return'
 import { assembleWriteServices } from './write-services'
+import { adjust } from '../test-menu'
 
 const MARK = {
   claims: 'You read parts of an article and list the claims',
@@ -426,7 +427,7 @@ describe('spending is shown in the header, and each request says what it used', 
     await waitForText()
     expect(screen.getByLabelText(/Spent so far in this browser/)).toBeInTheDocument()
     expect(screen.queryByText(/Spent so far in this browser: \$/, { selector: 'p' })).toBeNull() // no longer in Settings
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:check')
+    adjust(/factual claims/)
     const chat = (): HTMLElement => document.querySelector('.write__chat') as HTMLElement
     expect(await within(chat()).findByText(/I found 1 factual claim/)).toBeInTheDocument()
     const usage = await within(chat()).findByTitle('Tokens, time and cost of this request')
@@ -890,7 +891,7 @@ describe('chat: model, check and adjust', () => {
     render(<WriteApp services={s} />)
     await waitForText()
     await userEvent.click(rail('Chat'))
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:check')
+    adjust(/factual claims/)
     expect(await screen.findByText(/I found 1 factual claim/)).toBeInTheDocument()
     expect(screen.getAllByTitle('The model that wrote this').at(-1)).toHaveTextContent(s.models.chat())
   })
@@ -900,7 +901,7 @@ describe('chat: model, check and adjust', () => {
     render(<WriteApp services={s} />)
     await waitForText()
     await userEvent.click(rail('Chat'))
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:prepare')
+    adjust(/^Fill in the style/)
     await waitFor(() => expect(document.querySelector('.write__line--you')?.textContent).toBe('Fill in the style and links from the article'))
     expect(await screen.findByText(/Check your key and the model in Settings/)).toBeInTheDocument() // nothing is set up to answer in this test, so it says why
     expect(screen.queryByRole('status')?.textContent ?? '').not.toMatch(/Check your key/)
@@ -912,7 +913,7 @@ describe('chat: model, check and adjust', () => {
     await waitForText()
     expect(container.querySelector('mark')).toBeNull()
     await userEvent.click(rail('Chat'))
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:check')
+    adjust(/factual claims/)
     await screen.findByText(/I found 1 factual claim/)
     await waitFor(() => expect(container.querySelector('mark')?.textContent).toBe('The p99 was 18 ms.'))
     expect(container.querySelector('mark')).toHaveClass('write__mark--look')
@@ -931,7 +932,7 @@ describe('chat: model, check and adjust', () => {
     render(<WriteApp services={s} />)
     await waitForText()
     await userEvent.click(rail('Chat'))
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'tone')
+    adjust('Tone and voice')
     expect(screen.queryByRole('button', { name: /Send adjustment/ })).toBeNull() // no extra button: Enter sends
     await userEvent.type(screen.getByLabelText('How'), 'Tone of voice: Conversational{Enter}')
     expect(await screen.findByText(/tone of voice is: Conversational/)).toBeInTheDocument()
@@ -943,7 +944,7 @@ describe('chat: model, check and adjust', () => {
     render(<WriteApp services={s} />)
     await waitForText()
     await userEvent.click(rail('Chat'))
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'other')
+    adjust('Something else…')
     await userEvent.type(screen.getByLabelText('How'), 'pacing: slower in the middle{Enter}')
     expect(await screen.findByText(/Adjust the article: pacing: slower in the middle/)).toBeInTheDocument()
   })
@@ -1464,7 +1465,7 @@ describe('finding sources', () => {
     await s.service.analyze(id)
     render(<WriteApp services={s} />)
     await waitForText()
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:verify')
+    adjust(/^Search the web/)
     expect(await screen.findByText(/Looked at 1 claim, none backed: 1 with no source found/)).toBeInTheDocument()
     expect((await s.service.get(id)).meta.claims[0].lookup).toMatchObject({ outcome: 'no_results' })
     putCursor('18 ms')
@@ -1480,7 +1481,7 @@ describe('finding sources', () => {
     await s.service.analyze(id)
     render(<WriteApp services={s} />)
     await waitForText()
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:verify')
+    adjust(/^Search the web/)
     const chatList = (): HTMLElement => document.querySelector('.write__chat') as HTMLElement
     expect(await within(chatList()).findByText(/^Verifying with /)).toBeInTheDocument()
     release()
@@ -1497,7 +1498,7 @@ describe('finding sources', () => {
     await s.service.analyze(id)
     render(<WriteApp services={s} />)
     await waitForText()
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:verify')
+    adjust(/^Search the web/)
     const stop = await screen.findByRole('button', { name: 'Stop' })
     await waitFor(() => expect(searches).toBe(1))
     await userEvent.click(stop)
@@ -1517,7 +1518,7 @@ describe('finding sources', () => {
     await s.service.analyze(id)
     render(<WriteApp services={s} />)
     await waitForText()
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:verify')
+    adjust(/^Search the web/)
     const stop = await screen.findByRole('button', { name: 'Stop' })
     await waitFor(() => expect(searches).toBe(1))
     await userEvent.click(stop) // the only claim is already being searched: nothing is left to skip
@@ -1913,7 +1914,7 @@ describe('links, history', () => {
     const links = panel('Links')
     expect(within(links).queryByRole('button', { name: /Look for links between sections/ })).toBeNull() // found from the chat menu, not here
     await userEvent.click(rail('Chat'))
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:prepare')
+    adjust(/^Fill in the style/)
     await screen.findByText(/found 1 possible link/)
     expect(s.models.chat()).not.toBe(s.models.auto())
     expect(screen.getAllByTitle('The model that wrote this').at(-1)).toHaveTextContent(s.models.chat()) // started from the chat, so it ran on the chat's model, not the small automatic one
@@ -2008,7 +2009,7 @@ describe('repositories on a host with its own network call', () => {
     render(<WriteApp services={{ ...base, githubFetch: hostFetch }} />)
     await waitForText()
     await userEvent.click(rail('Chat'))
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:verify_repo')
+    adjust(/against a repository/)
     await userEvent.type(screen.getByLabelText('Repository address'), 'github.com/o/r{Enter}')
     await waitFor(() => expect(calls.some((u) => u.includes('/git/trees/'))).toBe(true))
     expect((pageFetch.mock.calls as unknown[][]).filter((c) => c[0] !== '/__mirror')).toEqual([])

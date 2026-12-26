@@ -3,6 +3,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox } from '@buildaharness/aielia'
 import type { ChatMessage, ChatOptions, ILLMClient } from '@buildaharness/runtime'
 import { resetKept } from './kept'
+import { task as pick } from '../test-menu'
 
 // What is kept outside the screens would otherwise carry from one case into the next.
 beforeEach(() => { resetKept() })
@@ -48,10 +49,9 @@ async function openLive(o: { allow?: boolean } = {}) {
   expect(seen).toEqual([])
   fireEvent.click(await screen.findByRole('button', { name: 'Let Aielia read this mail' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Let Aielia read this mail' })).toBeNull())
-  await screen.findByRole('option', { name: /Catch up/ })
+  await screen.findByLabelText('Aielia task')
 }
 const openSettings = async () => { fireEvent.click(screen.getByRole('button', { name: 'Email settings' })); await screen.findByRole('heading', { name: 'Email settings' }) }
-const pick = (task: string): void => { fireEvent.change(screen.getByLabelText('Aielia task'), { target: { value: task } }) }
 const setCap = (value: string) => { const cap = screen.getByLabelText('Spending cap'); fireEvent.change(cap, { target: { value } }); fireEvent.blur(cap) }
 
 describe('Email host: spending cap', () => {
@@ -145,14 +145,15 @@ describe('Email host: the settings screen', () => {
     pick('catchup')
     await waitFor(() => expect(document.querySelector('.achat__rich button.wb__link')).toBeTruthy())
     fireEvent.click(document.querySelector('.achat__rich button.wb__link') as HTMLButtonElement)
-    await screen.findByRole('option', { name: 'Draft a reply to the open message' })
+    fireEvent.click(screen.getByLabelText('Aielia task'))
+    await screen.findByRole('button', { name: 'Draft a reply to the open message' })
     pick('draft')
     expect(await screen.findByText(/Facts checked against the thread/)).toBeTruthy()
     expect(seen.some((s) => s.system.includes('list the claims'))).toBe(true)
     await openSettings()
     fireEvent.click(screen.getByRole('checkbox', { name: /Check the facts/ }))
     seen.length = 0
-    await waitFor(() => expect(screen.getByLabelText('Aielia task')).toBeEnabled())
+    await waitFor(() => expect(screen.getByLabelText('Aielia task')).not.toHaveAttribute('aria-disabled'))
     pick('draft')
     expect(await screen.findByText(/Facts not checked: The facts check is off/)).toBeTruthy()
     expect(seen.some((s) => s.system.includes('list the claims'))).toBe(false)

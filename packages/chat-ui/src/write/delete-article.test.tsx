@@ -8,6 +8,7 @@ import { declineDialog } from './dialog-test-utils'
 import { putDraft, readDraft, dropDrafts } from '../shared-ui/drafts'
 import { textKey } from './box-text'
 import { assembleWriteServices } from './write-services'
+import { adjust } from '../test-menu'
 
 // Deleting one article takes everything kept for it and nothing kept for another.
 
@@ -112,7 +113,7 @@ describe('Delete article', () => {
     render(<WriteApp services={s} />)
     await waitFor(() => expect(box().value).toContain('p99'))
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Panels' })).getByRole('button', { name: 'Chat' }))
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Adjust' }), 'action:check')
+    adjust(/factual claims/)
     await screen.findByRole('button', { name: 'Stop' })
     await menu(/^Delete article…/)
     expect(screen.queryByRole('dialog')).toBeNull()

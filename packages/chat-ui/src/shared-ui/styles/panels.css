@@ -52,4 +52,17 @@
 .write__rows:empty { display: none; }
 .write__rows strong { font-weight: 500; }
 .write__panehead { font-size: var(--fs-md); font-weight: 650; letter-spacing: -0.005em; }
+
+/* A menu that stands where a full-width dropdown did: a bordered box to open it, the list over it. */
+.outline__menu.menu-pick { min-width: 0; }
+.outline__menu.menu-pick > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-width: 0; min-height: var(--control-h); padding: var(--sp-2) var(--sp-3); background: var(--surface); border: 1px solid var(--border-control); border-radius: var(--r-control); font-size: var(--fs-sm); }
+.outline__menu.menu-pick > summary::-webkit-details-marker { display: none; }
+.outline__menu.menu-pick > summary::after { content: '▾'; color: var(--muted); }
+.outline__menu.menu-pick > summary[aria-disabled] { opacity: 0.5; cursor: default; }
+.outline__menu.menu-pick > div { position: fixed; z-index: 30; min-width: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; font-size: var(--fs-sm); }
+.outline__menu.menu-pick > div [role='group'] { display: flex; flex-direction: column; flex: none; }
+.outline__menu.menu-pick > div button { flex: none; }
+.outline__menu.menu-pick > div button[aria-pressed='true'] { font-weight: 600; background: var(--tint-1); }
+.menu-pick__heading { padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-xs); color: var(--muted); }
+@media (pointer: coarse) { #root .menu-pick > summary, #root .menu-pick > div button { min-height: var(--control-h); } }
 }

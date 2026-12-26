@@ -62,7 +62,8 @@ test('a plain answer streams into the block and then becomes the chat line', asy
 
 test('Stop ends a check between claims and keeps the claims already checked', async ({ page }) => {
   await open(page)
-  await page.selectOption('select[aria-label="Adjust"]', 'action:verify')
+  await page.getByRole('group', { name: 'Adjust' }).locator('summary').click()
+  await page.getByRole('button', { name: /^Search the web for sources/ }).click()
   const block = page.locator('.write__work')
   await expect(block.getByRole('progressbar')).toBeVisible({ timeout: 15_000 })
   await block.getByRole('button', { name: /Stop/ }).click()

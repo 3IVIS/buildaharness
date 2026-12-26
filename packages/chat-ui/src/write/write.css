@@ -83,7 +83,7 @@
 .write ins.write__diff--add { text-decoration: none; color: inherit; background: color-mix(in srgb, var(--green) 30%, transparent); border-radius: var(--r-item); }
 .write del.write__diff--del { color: inherit; background: color-mix(in srgb, var(--red) 30%, transparent); border-radius: var(--r-item); }
 .write__adjust { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--tint-1); }
-.write__adjust select, .write__adjust input { width: 100%; min-width: 0; }
+.write__adjust input { width: 100%; min-width: 0; }
 /* Sources for the text under the cursor, at the bottom of the text. */
 .write__dock { margin-top: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); min-width: 0; }
 .write__dock.is-over { border-color: var(--accent); background: var(--accent-a08); }

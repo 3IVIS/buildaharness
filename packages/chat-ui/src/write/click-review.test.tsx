@@ -7,6 +7,7 @@ import { WriteApp, CHAT_LINES_KEY } from './WriteApp'
 import { assembleWriteServices, type WriteServices } from './write-services'
 import { answerDialog } from './dialog-test-utils'
 import { createSampleServices } from './sample-services'
+import { adjust } from '../test-menu'
 
 // Findings of the click-through review of Write: what the page says when nothing happened, and where things end up.
 const TEXT = '# Post\n\n## Latency\n\nThe p99 was 18 ms. It is quick.\n'
@@ -158,7 +159,7 @@ describe('what is said where nothing is open or a model is not there', () => {
     render(<WriteApp services={await createSampleServices()} />)
     await waitFor(() => expect((screen.getByLabelText('Article text') as HTMLTextAreaElement).value).not.toBe(''))
     await userEvent.click(rail('Chat'))
-    await userEvent.selectOptions(screen.getByLabelText('Adjust', { selector: 'select' }), 'action:check')
+    adjust(/factual claims/)
     expect((await screen.findAllByText(/did not work: This is only a sample/)).length).toBeGreaterThan(0)
   })
 
