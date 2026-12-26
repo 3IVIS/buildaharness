@@ -36,7 +36,7 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
   const left = view.needAction === 0 ? '' : view.needAction === 1 ? '1 needs you and is left alone.' : `${view.needAction} need you and are left alone.`
   // Nothing to file: no list, so no "Select all" and no "Review 0 moves".
-  if (view.informative === 0) return <p role="status" className="wb__note">No informative mail to file in the last {view.windowDays} days. {left}</p>
+  if (view.informative === 0) return <p role="status" className="wb__note">{view.failedCalls > 0 ? 'Some mail could not be reviewed (the AI gave no usable answer), so there may be more to file. Run it again. ' : ''}No informative mail to file in the last {view.windowDays} days. {left}</p>
   const picked = plannedCount(plan)
   const all = groups.flatMap((g) => g.rows.map((r) => r.threadId))
 

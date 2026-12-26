@@ -107,7 +107,7 @@ export interface WorkbenchPorts<D> {
 
 export interface SpamRow { threadId: string; subject: string; sender: string; reason: string; basis: JunkVerdict['basis'] }
 export interface RuleProposal { rule: FilingRule; folder: string; examples: number; inboxHits: number; heldByGate: number }
-export interface CatchUpView { windowLabel: string; /** Set when the window held no mail. */ note?: string; summary: string[]; needsResponse: Array<{ threadId: string; subject: string; reason: string; /** The folder it sits in, when that is not the inbox. */ folder?: string }> }
+export interface CatchUpView { windowLabel: string; /** Model calls that failed or could not be read: their threads were left unreviewed. */ failedCalls?: number; /** Set when the window held no mail. */ note?: string; summary: string[]; needsResponse: Array<{ threadId: string; subject: string; reason: string; /** The folder it sits in, when that is not the inbox. */ folder?: string }> }
 export interface SenderRow { sender: string; name?: string; threads: number; reason: string; basis: 'structure' | 'model' | 'user' }
 export interface SenderGroup { kind: SenderKind; label: string; senders: SenderRow[] }
 export interface SendersView { windowDays: number; total: number; groups: SenderGroup[]; /** Senders the model did not place; asked about again next time. */ unsorted: number; note?: string }
@@ -195,10 +195,25 @@ export class MailWorkbench<D = unknown> {
   private get account(): Account { return this.o.provider.account }
   private now = (): string => (this.o.now ?? (() => new Date().toISOString()))()
   private readonly stoppers = new Set<() => boolean>()
-  /** While the returned release has not been called, no model call is started once `stopped()` is true. A call already in flight finishes. */
-  stopWhen(stopped: () => boolean): () => void {
+  private readonly abandoning = new Set<() => boolean>()
+  /**
+   * While the returned release has not been called, no model call is started once `stopped()` is true. A call already in flight finishes, unless
+   * `abandon` is set (one question or draft, where nothing done so far is worth waiting for): then it is left behind at once.
+   */
+  stopWhen(stopped: () => boolean, abandon = false): () => void {
     this.stoppers.add(stopped)
-    return () => { this.stoppers.delete(stopped) }
+    if (abandon) this.abandoning.add(stopped)
+    return () => { this.stoppers.delete(stopped); this.abandoning.delete(stopped) }
+  }
+
+  /** The model's answer, or "Stopped." as soon as an abandoning stop is pressed, however long the call still takes. */
+  private unlessAbandoned(call: Promise<string>): Promise<string> {
+    if (this.abandoning.size === 0) return call
+    return new Promise<string>((resolve, reject) => {
+      const timer = setInterval(() => { if ([...this.abandoning].some((stopped) => stopped())) done(() => reject(new Error('Stopped.'))) }, 100)
+      const done = (settle: () => void): void => { clearInterval(timer); settle() }
+      call.then((v) => done(() => resolve(v)), (e: unknown) => done(() => reject(e instanceof Error ? e : new Error(String(e)))))
+    })
   }
   private readonly listeners = new Set<(e: WorkbenchEvent) => void>()
   private emit(e: WorkbenchEvent): void {
@@ -217,7 +232,7 @@ export class MailWorkbench<D = unknown> {
     const n = ++this.calls; const label = this.label; const t = Date.now()
     this.emit({ kind: 'model_start', n, label, userChars: user.length })
     try {
-      const text = await this.o.model(system, user)
+      const text = await this.unlessAbandoned(this.o.model(system, user))
       const ms = Date.now() - t
       this.stats.calls++; this.stats.ms += ms
       this.emit({ kind: 'model_end', n, label, ms, system: clip(system, 1500), prompt: clip(user, 4000), response: clip(text, 4000) })
@@ -263,7 +278,7 @@ export class MailWorkbench<D = unknown> {
     }
     const r: CatchUpResult = await runCatchUp({ ...deps, ...(shouldStop ? { shouldStop } : {}) })
     const p = catchUpParts(r, reviewWindowLabel(days))
-    const view: CatchUpView = { windowLabel: reviewWindowLabel(days), summary: [...p.summary, ...p.closing], needsResponse: r.needsResponse.map((n) => { const folder = this.folderOf(n.threadId); return { threadId: n.threadId, subject: clip(n.subject, 90), reason: n.triage.reason, ...(folder ? { folder } : {}) } }) }
+    const view: CatchUpView = { windowLabel: reviewWindowLabel(days), summary: [...p.summary, ...p.closing], failedCalls: r.failedCalls, needsResponse: r.needsResponse.map((n) => { const folder = this.folderOf(n.threadId); return { threadId: n.threadId, subject: clip(n.subject, 90), reason: n.triage.reason, ...(folder ? { folder } : {}) } }) }
     this.emit({ kind: 'result', text: view.summary.join(' ') })
     return view
   }
@@ -518,6 +533,7 @@ export class MailWorkbench<D = unknown> {
       const text = await this.model(prompt, transcript.join('\n\n'))
       let j: { tool?: unknown; args?: unknown; answer?: unknown; used?: unknown; propose?: unknown }
       try { j = (parseModelJson(text) ?? {}) as typeof j } catch { j = { answer: text } }
+      if (!text.trim() || (typeof j.answer === 'string' && !j.answer.trim() && !j.propose)) throw new Error('The AI sent back an empty answer. Try again.')
       if (typeof j.answer === 'string') {
         // The model says which of the mail it looked up the answer rests on; a search returns many it did not use. Without that, all are listed.
         const used = Array.isArray(j.used) ? new Set(j.used.map(String)) : undefined

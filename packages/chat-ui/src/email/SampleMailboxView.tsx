@@ -586,7 +586,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       // The list is built from reviewed mail, so what was not reviewed yet is reviewed first (what was is not read again).
       const review = await run('catchUp', { window: days })
       const t = await refreshTodo()
-      say(review.note ?? `To do updated: ${(t ?? []).filter((x) => x.status === 'open').length} open.`)
+      say(review.note ?? `To do updated: ${(t ?? []).filter((x) => x.status === 'open').length} open.${review.failedCalls ? ' Some mail could not be reviewed (the AI gave no usable answer), so the list may be missing things. Run it again.' : ''}`)
     })
     else if (kind === 'draft' && open) {
       const target = open

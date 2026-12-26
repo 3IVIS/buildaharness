@@ -150,7 +150,8 @@ export async function draftReplyWith<Meta>(input: DraftReplyInputOf, ports: Draf
     if (!parsed.success || !parsed.data.body.trim()) return { ok: false, reason: 'The draft could not be written: the answer could not be read.' }
     answer = parsed.data
   } catch (e) {
-    return { ok: false, reason: `The draft could not be written: ${e instanceof Error ? e.message : String(e)}` }
+    // A parser's words ("Unexpected token") say nothing to the person.
+    return { ok: false, reason: `The draft could not be written: ${e instanceof SyntaxError ? 'the answer could not be read. Try again.' : e instanceof Error ? e.message : String(e)}` }
   }
 
   let body = answer.body.trim()

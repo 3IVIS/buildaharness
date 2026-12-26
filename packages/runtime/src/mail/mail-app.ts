@@ -87,11 +87,11 @@ function moveKind(wb: MailWorkbench<unknown>): ActionKind<MovePlan, FilingMoveRe
 }
 
 /** Passes the counts and steps of the workbench to the job while one action runs. Actions running together see each other's. */
-async function watched<T>(wb: MailWorkbench<unknown>, ctx: AppActionContext, work: () => Promise<T>): Promise<T> {
+async function watched<T>(wb: MailWorkbench<unknown>, ctx: AppActionContext, work: () => Promise<T>, abandon = false): Promise<T> {
   let answered = 0
   let failed = 0
   let lastError = ''
-  const release = wb.stopWhen(ctx.shouldStop)
+  const release = wb.stopWhen(ctx.shouldStop, abandon)
   const stop = wb.listen((e) => {
     if (e.kind === 'count') ctx.progress({ kind: 'count', label: e.label, done: e.done, total: e.total })
     else if (e.kind === 'step') ctx.note(e.text)
@@ -111,8 +111,11 @@ async function watched<T>(wb: MailWorkbench<unknown>, ctx: AppActionContext, wor
 export type MailActionRecord = <T>(action: string, job: () => Promise<T>, stopped: () => boolean) => Promise<T>
 
 export function workbenchActions<D>(wb: MailWorkbench<D>, record?: MailActionRecord) {
-  const model = <T>(name: EmailActionName, ctx: AppActionContext, work: () => Promise<T>): Promise<T> =>
-    record ? record(name, () => watched(wb, ctx, work), ctx.shouldStop) : watched(wb, ctx, work)
+  const model = <T>(name: EmailActionName, ctx: AppActionContext, work: () => Promise<T>): Promise<T> => {
+    // A question, a draft or the writing style is one answer: Stop leaves the call in flight behind. A review keeps what each step gave.
+    const abandon = name === 'ask' || name === 'draft' || name === 'learnVoice'
+    return record ? record(name, () => watched(wb, ctx, work, abandon), ctx.shouldStop) : watched(wb, ctx, work, abandon)
+  }
   return {
     catchUp: action('catchUp', 'soft', ({ window: w }, ctx) => model('catchUp', ctx, () => wb.catchUp(w === 'all' ? 'all' : (w ?? 7), ctx.shouldStop))),
     senders: action('senders', 'soft', (i, ctx) => model('senders', ctx, () => wb.senders(i.days))),
