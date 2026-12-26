@@ -7,6 +7,7 @@ import { inBar } from './bar-slot'
 import { LinkFields, refusal, type Edit } from './Details'
 import { localDay } from '../shared-ui/dates'
 import { useClosed } from './useClosed'
+import { PAGE_WIDTH, usePrinting } from './usePrinting'
 import { stepPlan, useUndoKeys } from './useUndoKeys'
 
 const MIN_SCALE = 0.2
@@ -55,9 +56,9 @@ const curve = ([x1, y1]: [number, number], [x2, y2]: [number, number], down: boo
 
 /** The plan as boxes and dependency arrows, summaries as frames. Drag one box onto another to link them; pick an arrow to edit it. No model is called. */
 export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(), selected, onSelect, readOnly, barSlot }: GraphProps): React.JSX.Element {
-  const [scale, setScale] = useState(1)
+  const [zoom, setScale] = useState(1)
   // Earlier work is to the left, or above when that fits the pane better.
-  const [down, setDown] = useState(false)
+  const [isDown, setDown] = useState(false)
   const [tight, setTight] = useState(false)
   const [picked, setPicked] = useState<string | undefined>()
   const [connect, setConnect] = useState<Connect | undefined>()
@@ -98,6 +99,11 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
       return { ...a, start: [from.x + from.width / 2, from.y + from.height] as [number, number], end: [to.x + to.width / 2, to.y] as [number, number] }
     }) }
   }
+  // On paper nothing scrolls: the graph is drawn at the size that fits across the page, whichever way round is then larger.
+  const printing = usePrinting()
+  const onPage = (top: boolean): number => Math.min(1, PAGE_WIDTH / layOut(top).width)
+  const down = printing && onPage(!isDown) > onPage(isDown) ? !isDown : isDown
+  const scale = printing ? onPage(down) : zoom
   const layout = layOut(down)
   const name = (id: string): string => `${view.numbers[id]} ${nameOf(byId.get(id))}`
   const keyOf = (a: Arrow): string => `${a.from}>${a.to}`

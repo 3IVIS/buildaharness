@@ -43,3 +43,13 @@ describe('a write too long for the question', () => {
     expect(screen.queryByRole('button', { name: 'Show all of it' })).toBeNull()
   })
 })
+
+describe('the message quoted on the card', () => {
+  it('shows what was typed and the file names, never the marks around a file or its text', async () => {
+    const { composeAttachedMessage } = await import('@buildaharness/aielia')
+    const message = composeAttachedMessage('delete the files listed here', [{ name: 'list.txt', text: 'secret line' }])
+    const { container } = render(<ApprovalCard pendingMessage={message} reason="deletes files" onApprove={() => {}} onDeny={() => {}} />)
+    const quote = container.querySelector('.approval-card__pending')!.textContent
+    expect(quote).toBe('delete the files listed here (attached: list.txt)')
+  })
+})

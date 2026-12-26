@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FirstRun } from './FirstRun'
 import { MailActionButtons } from './mail-actions'
+import { MailReader } from './MailReader'
 import { MessageList } from './MessageList'
 import { SampleMailboxView } from './SampleMailboxView'
 import { createSampleMailbox } from './sample-mode'
@@ -146,5 +147,46 @@ describe('the phone’s More menu', () => {
   it('offers only the change that applies', () => {
     expect(options(false)).toEqual(['Mark unread'])
     expect(options(true)).toEqual(['Mark read'])
+  })
+})
+
+describe('long and many-recipient mail', () => {
+  const message = { id: 'm', accountId: 'a', threadId: 't', providerId: 'm', folderIds: [], from: { address: 'a@example.com' }, to: [{ address: 'b@example.com' }], cc: [{ name: 'Carol', address: 'c@example.com' }, { address: 'd@example.com' }], subject: 'S', date: '2026-01-01T10:00:00Z', textBody: 'Hi', attachments: [], flags: { read: true } }
+
+  it('shows who was copied in, styled like To', () => {
+    render(<MailReader message={message as never} />)
+    const cc = screen.getByText('Cc Carol, d@example.com')
+    expect(cc.classList.contains('mail-reader__to')).toBe(true)
+    cleanup()
+    render(<MailReader message={{ ...message, cc: [] } as never} />)
+    expect(screen.queryByText(/^Cc /)).toBeNull()
+  })
+
+  it('wraps an unbroken subject and a very long address', () => {
+    expect(css).toContain('.mail-reader__subject, .reply__to { overflow-wrap: anywhere; }')
+    expect(css).toContain('.reply__head strong { min-width: 0; overflow-wrap: anywhere; }')
+  })
+
+  it('does not hide recipients in a scroll of their own', () => {
+    for (const rule of css.match(/[^\n{}]*\.mail-reader__(?:to|cc)\b[^{}]*\{[^}]*\}/g) ?? []) expect(rule).not.toMatch(/max-height|overflow-y/)
+  })
+
+  it('stacks Cc and Bcc on phones', () => {
+    expect(css).toMatch(/@media \(max-width: 639px\) \{ \.reply__copies \{ grid-template-columns: 1fr; \} \}/)
+  })
+})
+
+describe('marking read or unread', () => {
+  const offered = (unread: boolean | undefined): string[] => {
+    cleanup()
+    render(<MailActionButtons can={{ move: true, trash: true } as never} folders={[]} onDo={vi.fn()} {...(unread === undefined ? {} : { unread })} />)
+    const more = screen.queryByLabelText('More actions')
+    return [...screen.queryAllByRole('button', { name: /^Mark/ }).map((b) => b.getAttribute('aria-label')!), ...[...(more?.querySelectorAll('option') ?? [])].map((o) => o.textContent!).filter((t) => t.startsWith('Mark'))]
+  }
+
+  it('offers the open message only what applies, and mixed rows both', () => {
+    expect(offered(false)).toEqual(['Mark unread'])
+    expect(offered(true)).toEqual(['Mark read'])
+    expect(offered(undefined)).toEqual(['Mark unread', 'Mark read'])
   })
 })

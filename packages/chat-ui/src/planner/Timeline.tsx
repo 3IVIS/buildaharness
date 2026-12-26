@@ -9,6 +9,7 @@ import { shortDay } from './Outline'
 import { Hint } from '../shared-ui/Hint'
 import { inBar } from './bar-slot'
 import { useClosed } from './useClosed'
+import { PAGE_WIDTH, usePrinting } from './usePrinting'
 import { stepPlan, useUndoKeys } from './useUndoKeys'
 
 const ZOOMS: TimelineZoom[] = ['day', 'week', 'month']
@@ -18,6 +19,11 @@ type Mode = 'move' | 'resize'
 interface Drag { id: string; mode: Mode; from: number; dx: number }
 /** A dependency being drawn from the end of one bar; `x` and `y` are where the pointer is in the chart. */
 interface Linking { from: string; x: number; y: number; over?: string }
+
+/** What the names column takes of a printed page, leaving the rest to the bars. */
+const PRINT_NAMES = 200
+/** The room a date written on a squeezed axis needs. */
+const TICK_ROOM = 66
 
 /** How far beside a bar a dropped link still counts as on it. */
 const LINK_REACH = 16
@@ -49,7 +55,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
   const phone = useLayout() === 'phone'
   const coarse = window.matchMedia?.('(pointer: coarse)').matches
   // For a finger on a phone the name above is a 40px target of its own, clear of the bar.
-  const ROW = phone ? (coarse ? 62 : 46) : coarse ? 40 : 30
+  const ROW = phone ? (coarse ? 62 : 46) : coarse ? 40 : 36
   const BAR = phone ? (coarse ? 40 : 24) : (ROW - 16) / 2
   const [zoom, setZoom] = useState<TimelineZoom>('day')
   const [drag, setDrag] = useState<Drag | undefined>()
@@ -67,6 +73,9 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
   // "Fit" squeezes or stretches the days so the whole plan is in sight.
   const [fit, setFit] = useState<number | undefined>()
   const scroller = useRef<HTMLDivElement>(null)
+  // On paper nothing scrolls, so the whole plan is always fitted to the page.
+  const printing = usePrinting()
+  const room = printing ? PAGE_WIDTH - (phone ? 0 : PRINT_NAMES) : fit
   const byId = new Map(plan.tasks.map((t) => [t.id, t]))
   const schedule = view.schedule.ok ? view.schedule : undefined
   const cal = plan.projectStart === undefined ? undefined : projectDays(plan.projectStart, plan.calendar)
@@ -83,10 +92,17 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     compare: compare?.tasks,
   }
   const atZoom = asked && timelineLayout(asked)
-  const fitWidth = fit === undefined || !atZoom ? undefined : Math.min(40, Math.max(1, fit / (atZoom.lastDay - atZoom.firstDay + 1)))
+  const fitWidth = room === undefined || !atZoom ? undefined : Math.min(40, Math.max(printing ? 0.05 : 1, room / (atZoom.lastDay - atZoom.firstDay + 1)))
   // The ticks follow how wide a day came out, not the zoom last pressed.
   const layout = fitWidth === undefined ? atZoom : timelineLayout({ ...asked!, dayWidth: fitWidth, zoom: fitWidth >= 18 ? 'day' : fitWidth >= 6 ? 'week' : 'month' })
   const shownZoom: TimelineZoom = fitWidth === undefined ? zoom : fitWidth >= 18 ? 'day' : fitWidth >= 6 ? 'week' : 'month'
+
+  /** A place or width along the chart. On paper it is a share of the chart, which then takes whatever width the page has. */
+  const along = (x: number, shift = 0): number | string => {
+    if (!printing || !layout) return x + shift
+    const share = `${(x / layout.width) * 100}%`
+    return shift ? `calc(${share} + ${shift}px)` : share
+  }
 
   /** What a bar may be dragged to do; summaries and what already happened stay as they are. */
   function can(bar: TimelineBar): Record<Mode, boolean> {
@@ -232,6 +248,17 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
 
   useUndoKeys(step)
 
+  // Fit stays fitted while the pane changes width, as when a task's panel opens beside it.
+  const fitting = fit !== undefined
+  const hasChart = rows.length > 0 && layout !== undefined
+  useEffect(() => {
+    const el = scroller.current
+    if (!fitting || !el || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => { if (el.clientWidth) setFit(el.clientWidth) })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [fitting, hasChart])
+
   // Opens with today in sight, so a long plan does not start somewhere in its past.
   const todayX = layout ? layout.todayX : undefined
   const hasToday = todayX !== undefined
@@ -246,6 +273,14 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
   // The months over the days, so a day number can be placed; only where the plan has dates.
   const months = (layout?.ticks ?? []).filter((t, i, all) => t.date !== undefined && t.date.slice(0, 7) !== all[i - 1]?.date?.slice(0, 7))
   const axis = months.length ? 40 : 24
+  // Fitted or printed, weeks can come out narrower than their dates: only the dates that have room for their words are written.
+  let written = -Infinity
+  const labelled = (layout?.ticks ?? []).filter((t) => {
+    if (room === undefined || shownZoom === 'day') return true
+    if (t.x - written < TICK_ROOM || t.x + TICK_ROOM > layout!.width) return false
+    written = t.x
+    return true
+  })
   const monthName = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
   const nameRow = ({ item, hasChildren, closed: shut }: (typeof rows)[number]): React.ReactNode => (
@@ -296,13 +331,13 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
             </ul>
           )}
           <div className="timeline__scroll" ref={scroller}>
-            <div style={{ width: layout.width }}>
+            <div className="timeline__sheet" style={{ width: layout.width }}>
               <div className="timeline__axis" aria-hidden="true" style={{ height: axis }}>
-                {months.map((t, i) => <span key={`m${t.day}`} className="timeline__month" style={{ left: t.x, width: (months[i + 1]?.x ?? layout.width) - t.x }}><b>{monthName(t.date!)}</b></span>)}
-                {layout.ticks.map((t) => <span key={t.day} className="timeline__tick" style={{ left: t.x }}>{t.date === undefined ? t.day : shownZoom === 'day' ? Number(t.date.slice(8)) : shortDay(t.date)}</span>)}
+                {months.map((t, i) => <span key={`m${t.day}`} className="timeline__month" style={{ left: along(t.x), width: along((months[i + 1]?.x ?? layout.width) - t.x) }}><b>{monthName(t.date!)}</b></span>)}
+                {labelled.map((t) => <span key={t.day} className="timeline__tick" style={{ left: along(t.x) }}>{t.date === undefined ? t.day : shownZoom === 'day' ? Number(t.date.slice(8)) : shortDay(t.date)}</span>)}
               </div>
               <div className={`timeline__chart${linking ? ' timeline__chart--linking' : ''}`} ref={chart} style={{ height: layout.height }}>
-                <svg width={layout.width} height={layout.height} aria-hidden="true">
+                <svg width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} preserveAspectRatio="none" aria-hidden="true">
                   <defs><marker id="timeline-head" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L6 3L0 6z" fill="currentColor" /></marker></defs>
                   {layout.ticks.map((t) => <line key={t.day} className="timeline__grid" x1={t.x} x2={t.x} y1={0} y2={layout.height} />)}
                   {layout.arrows.map((a) => <polyline key={a.link.id} transform={`translate(0 ${BAR + 8 - ROW / 2})`} className={`timeline__arrow${a.link.proposed ? ' timeline__arrow--proposed' : ''}`} points={a.points.map((p) => p.join(',')).join(' ')} markerEnd="url(#timeline-head)" />)}
@@ -331,13 +366,13 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
                   const after = left + width + 5
                   return (
                     <div key={bar.id} className="timeline__row">
-                      {bar.was && <span className="timeline__was" data-testid={`was-${bar.id}`} style={{ left: bar.was.x - (milestone ? 4 : 0), width: milestone ? 8 : bar.was.width, top: bar.row * ROW + BAR + 15 }} />}
-                      {compare?.tasks[bar.id]?.slipped ? <span className="timeline__slip" style={{ left: bar.x + Math.max(bar.width, 10) + 6, top: bar.row * ROW + BAR }}>{compare.tasks[bar.id]!.slipped > 0 ? '+' : '−'}{Math.abs(compare.tasks[bar.id]!.slipped)}d</span> : null}
-                      {bar.slackWidth > 0 && <span className="timeline__slack" style={{ left: bar.x + bar.width, width: bar.slackWidth, top: bar.row * ROW + BAR + 8 }} />}
+                      {bar.was && <span className="timeline__was" data-testid={`was-${bar.id}`} style={{ left: along(bar.was.x, milestone ? -4 : 0), width: milestone ? 8 : along(bar.was.width), top: bar.row * ROW + BAR + 15 }} />}
+                      {compare?.tasks[bar.id]?.slipped ? <span className="timeline__slip" style={{ left: along(bar.x + Math.max(bar.width, 10), 6), top: bar.row * ROW + BAR }}>{compare.tasks[bar.id]!.slipped > 0 ? '+' : '−'}{Math.abs(compare.tasks[bar.id]!.slipped)}d</span> : null}
+                      {bar.slackWidth > 0 && <span className="timeline__slack" style={{ left: along(bar.x + bar.width), width: along(bar.slackWidth), top: bar.row * ROW + BAR + 8 }} />}
                       <button
                         type="button"
                         className={['timeline__item', ...marks.filter(Boolean).map((m) => `timeline__item--${m}`)].join(' ')}
-                        style={{ left, width, top: bar.row * ROW + BAR }}
+                        style={{ left: milestone ? along(left + 7, -7) : along(left), width: milestone ? width : along(width), top: bar.row * ROW + BAR }}
                         aria-label={describe(bar)}
                         title={describe(bar)}
                         onPointerDown={(e) => (may.move ? start(e, bar.id, 'move') : onSelect?.(bar.id))}

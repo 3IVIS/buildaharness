@@ -226,6 +226,7 @@
   .reply__field input { flex: 1; min-width: 0; width: 100%; }
   .reply__copies { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
   .reply__copies .reply__field { min-width: 0; }
+  @media (max-width: 639px) { .reply__copies { grid-template-columns: 1fr; } }
   .write .reply textarea { padding: var(--sp-4) var(--sp-4); border-radius: var(--r-card); line-height: 1.55; font-size: var(--fs-md); }
   .reply__suggestions { display: grid; gap: var(--sp-3); margin: 0; }
   .reply__suggestions li { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
@@ -362,6 +363,8 @@
   .reply__note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
   .reply__field span { min-width: 3.6rem; }
   .reply__copies .reply__field:last-child span { min-width: 0; width: auto; }
+  /* Stacked on a phone, Bcc takes the same label width as the fields above it. */
+  @media (max-width: 639px) { .reply__copies .reply__field:last-child span { min-width: 3.6rem; } }
   .email__reader > .reply { flex: none; }
   /* While a reply is open the mail takes only its own height, so the composer starts right under it. */
   .email__reader:has(.reply) .mail-reader { min-height: 0; padding-bottom: var(--sp-4); }
@@ -540,8 +543,13 @@
   .mail-done__dismissable { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: var(--sp-2) 0; font-size: var(--fs-sm); }
   .mail-done__dismissable span { min-width: 0; overflow-wrap: anywhere; }
 
-  /* Every recipient can be read: a long line wraps, and a very long one scrolls. */
-  .mail-reader__who .mail-reader__to { white-space: normal; overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
+  /* Every recipient can be read: the lines wrap and are never cut off. */
+  .mail-reader__who .mail-reader__to { white-space: normal; overflow-wrap: anywhere; }
+
+  /* An unbroken subject or a very long address wraps, so the reader and the composer keep the pane's width. */
+  .mail-reader__subject, .reply__to { overflow-wrap: anywhere; }
+  .reply__head strong { min-width: 0; overflow-wrap: anywhere; }
+  .reply__head button { flex: none; }
 
   /* Catch-up results: a list like any other, its links lined up with their reasons. */
   .achat .wb__list li { list-style: disc; }

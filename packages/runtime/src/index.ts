@@ -65,7 +65,7 @@ export type { PolicyDecision, ToolPolicy, ToolRequest } from './policy'
 export { mapList, mapLimit } from './map-list'
 export type { ItemOutcome, MapListStatus, MapItemContext, MapBudget, MapListOptions, MapListResult } from './map-list'
 // Stop, and messages sent while a task runs
-export { TurnAbortedError, gateLlmClient, raceAbort, stoppableLlmClient } from './stop'
+export { TurnAbortedError, gateLlmClient, raceAbort, refuseAfterStop, stoppableLlmClient } from './stop'
 export type { AbortGate } from './stop'
 export { MessageInbox, createInboxReconciler } from './inbox'
 export type { InboxMessage, Delivery, InboxReconciler } from './inbox'

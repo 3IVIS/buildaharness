@@ -43,13 +43,15 @@ export async function renameArticleFlow(p: {
   run(label: string, work: () => Promise<void>, doneNote?: string): Promise<void>
   service: { rename(id: string, name: string): Promise<unknown> }
   refreshList(): Promise<void>
+  /** Reads the open article again, so what the page takes from it (the name an export is filed under) is the new one. */
+  reload(id: string): Promise<void>
 }): Promise<void> {
   const id = p.activeId
   if (!id) { p.sayInChat(OPEN_FIRST); return }
   const typed = await p.askName(p.currentName(id))
   const name = typed?.trim()
   if (!name) { if (typeof typed === 'string') p.sayInChat(NO_NAME); return }
-  await p.run('Renaming', async () => { await p.service.rename(id, name); await p.refreshList() }, ' The article has its new name.')
+  await p.run('Renaming', async () => { await p.service.rename(id, name); await p.reload(id); await p.refreshList() }, ' The article has its new name.')
 }
 
 // ---- folders and repositories

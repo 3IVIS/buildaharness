@@ -208,6 +208,7 @@
   font-style: italic;
   font-size: var(--fs-sm);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .approval-card__detail {
   margin: var(--sp-3) 0 0;
