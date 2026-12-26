@@ -7,6 +7,8 @@
 .write__switchname { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .write__export { position: relative; }
 .write__menu-sep { border-top: 1px solid var(--border); padding-top: var(--sp-2); }
+.write .write__menu button.write__menu-danger { color: var(--danger); }
+.write .write__menu button.write__menu-danger:disabled { opacity: 0.55; }
 .write__notice { margin: 0; padding: var(--sp-3) var(--sp-5); background: var(--accent-a10); border-bottom: 1px solid var(--accent-a35); }
 @media (max-width: 700px) {
   .write__sample-more { display: none; }

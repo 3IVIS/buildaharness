@@ -1599,7 +1599,7 @@ function ChatApp(): React.JSX.Element {
       case 'user':
         return say(entry.id, 'you', <ChatMessageBubble role="user" content={entry.content} onEdit={latest?.at === entryIndex ? () => { const sent = parseAttachedMessage(entry.content); setEditing(true); setInput(sent.text); setFiles(sent.files); setPictures(sent.pictures ?? []); composerRef.current?.focus() } : undefined} />, entry.unanswered ? { extra: (
           <div className="app__unsent" role="note">
-            <span>Not answered: it was cut off before a reply was finished.</span>
+            <span>Not answered: no reply was finished for this message.</span>
             <button type="button" className="write__link" disabled={busy} onClick={() => sendAgain(entry.id, entry.content)}>Send again</button>
           </div>
         ) } : undefined)

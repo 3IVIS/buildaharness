@@ -90,6 +90,7 @@ import type { ActionToolsContext } from './action-tools.js'
 import type { SpendCapConfig, SpendState } from './spend-cap.js'
 import { SYSTEM_PROMPT } from './system-prompt.js'
 import { writerContextSource, type WriterChatPort } from './writer/writer-chat-turn.js'
+import type { AskedMessage } from './forget-exchanges.js'
 import type { TraceEvent } from './trace-events.js'
 import type { AssistantToolStep } from './tool-step.js'
 
@@ -1320,6 +1321,11 @@ export class PersonalAssistant {
     await this.memory.set(exchangeVersionsKey(sessionId), switched.versions)
     await this.session.reindexReplaced(sessionId, transcript.slice(switched.versions.at), switched.transcript.slice(switched.versions.at))
     return switched.transcript.slice(switched.versions.at)
+  }
+
+  /** Forgets exchanges of a conversation, not only the latest — see AssistantSession.forgetExchanges. No model call, no digest. */
+  async forgetExchanges(sessionId: string, asked: readonly AskedMessage[] | 'all'): Promise<void> {
+    await this.session.forgetExchanges(sessionId, asked)
   }
 
   /** Removes the most recent exchange from conversation history — see AssistantSession.undoLastTurn's doc comment. */

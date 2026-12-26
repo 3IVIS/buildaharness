@@ -108,21 +108,57 @@ describe('renderPlan: determinism and stability', () => {
   })
 })
 
-describe('renderPlan: budgets (measured 2026-10-05: 25 nodes about 100 ms, 150 nodes about 600 ms; budgets are 3x)', () => {
-  it('25 nodes within 300 ms', () => {
+// A wall-clock limit fails on a loaded machine. Instead each render is compared with a fixed piece of work of the same kind (grid search,
+// string keys, small arrays) timed in the same process, turn about, in CPU time: load and a slow machine change both alike, slower drawing only one.
+const cpuMs = (work: () => void): number => {
+  const before = process.cpuUsage()
+  work()
+  const used = process.cpuUsage(before)
+  return (used.user + used.system) / 1000
+}
+
+function calibrationWork(rounds: number): void {
+  for (let round = 0; round < rounds; round++) {
+    const seen = new Map<string, number>([['0,0', 0]])
+    const queue: [number, number][] = [[0, 0]]
+    for (let at = 0; at < queue.length; at++) {
+      const [x, y] = queue[at]!
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as [number, number][]) {
+        const key = `${nx},${ny}`
+        if (nx < 0 || ny < 0 || nx >= 100 || ny >= 100 || seen.has(key)) continue
+        seen.set(key, seen.get(`${x},${y}`)! + 1)
+        queue.push([nx, ny])
+      }
+    }
+  }
+}
+
+/** The render's CPU time as a multiple of `rounds` of the calibration work: the least of each over a few turns. */
+function relativeCost(render: () => void, rounds: number): number {
+  render()
+  calibrationWork(1)
+  let drawn = Infinity
+  let reference = Infinity
+  for (let i = 0; i < 3; i++) {
+    drawn = Math.min(drawn, cpuMs(render))
+    reference = Math.min(reference, cpuMs(() => calibrationWork(rounds)))
+  }
+  return drawn / reference
+}
+
+// Rounds of calibration work that cost about as much as the render did when measured, so both are interrupted alike.
+const ROUNDS_25 = 28
+const ROUNDS_150 = 240
+describe('renderPlan: budgets (relative to the calibration work; the limits are about 2.5x what was measured on 2026-12-26)', () => {
+  it('25 nodes', () => {
     const nodes = randomPlan(7, { minNodes: 24, maxNodes: 24, density: 0.12 })
-    renderPlan(nodes, { maxCols: 120 })
-    const t = performance.now()
-    renderPlan(nodes, { maxCols: 120 })
-    expect(performance.now() - t).toBeLessThan(300)
-  })
-  it('150 nodes within 2 s', () => {
+    expect(relativeCost(() => renderPlan(nodes, { maxCols: 120 }), ROUNDS_25)).toBeLessThan(2.5)
+  }, 120_000)
+  it('150 nodes', () => {
     const nodes = randomPlan(7, { minNodes: 149, maxNodes: 149, density: 0.01 })
-    const t = performance.now()
-    const r = renderPlan(nodes, { maxCols: 120 })
-    expect(r.ok).toBe(true)
-    expect(performance.now() - t).toBeLessThan(2000)
-  })
+    expect(renderPlan(nodes, { maxCols: 120 }).ok).toBe(true)
+    expect(relativeCost(() => renderPlan(nodes, { maxCols: 120 }), ROUNDS_150)).toBeLessThan(2.5)
+  }, 120_000)
   it('a dense plan over the edge cap falls back instead of exhausting memory', () => {
     const r = renderPlan(randomPlan(7, { minNodes: 149, maxNodes: 149, density: 0.12 }))
     expect(r.ok).toBe(false)

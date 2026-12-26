@@ -1,4 +1,5 @@
 import { withMemoryWriteLock } from './memory-write-lock.js'
+import { withoutExchanges, type AskedMessage } from './forget-exchanges.js'
 import { actionRecordSuffix, stripActionRecord } from './action-record.js'
 import { deletePlanFiles } from './plan-store.js'
 import { deleteGoalGraphRecord } from './goal-graph-store.js'
@@ -360,6 +361,16 @@ export class AssistantSession {
     // Versions belong to the exchange that goes.
     await this.memory.delete(exchangeVersionsKey(sessionId))
     return this.store.undoLastTurn(sessionId)
+  }
+
+  /** Takes exchanges out of the middle of the conversation (and out of its search index): what was said about something since deleted. `'all'` empties it. */
+  async forgetExchanges(sessionId: string, asked: readonly AskedMessage[] | 'all'): Promise<void> {
+    const transcript = await this.getTranscript(sessionId)
+    const kept = asked === 'all' ? [] : withoutExchanges(transcript, asked)
+    if (kept.length === transcript.length) return
+    await this.memory.delete(exchangeVersionsKey(sessionId))
+    await this.memory.set(`transcript:${sessionId}`, kept)
+    await this.store.reindexReplaced(sessionId, transcript, kept)
   }
 
   /** Search follows a switch between versions of the latest exchange. */

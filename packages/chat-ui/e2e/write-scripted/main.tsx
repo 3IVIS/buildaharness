@@ -58,6 +58,7 @@ const assistant = {
     return { status: 'ok', reply: ANSWER }
   },
   setModel: () => undefined,
+  forgetExchanges: async () => undefined,
 } as unknown as PersonalAssistant
 
 async function boot(): Promise<void> {

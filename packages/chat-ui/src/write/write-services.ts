@@ -62,6 +62,8 @@ export interface WriteServices {
   /** What a message asks for, read by the model (the automatic-checks model, which is the cheaper one): change the text, suggest changes, or just answer. A failure reads as an answer. */
   /** Removes the last exchange from what the assistant remembers of the conversation. */
   undoLastTurn(): Promise<void>
+  /** Takes the exchanges about a deleted article out of what the assistant remembers of the conversation (`'all'`: the whole of it). */
+  forgetExchanges(asked: readonly { text: string; gone: boolean }[] | 'all'): Promise<void>
   intent(message: string, context: { articleHasText: boolean; lastReply?: string }, live?: { signal?: AbortSignal }): Promise<WriterIntent>
   /** Reads the pages a message pointed to, for a change that should follow them. `block` is their text for the model's instruction; each page that could not be read is in `failed` with why. */
   readReferences(urls: string[]): Promise<{ block: string; failed: { url: string; reason: string }[] }>
@@ -163,6 +165,7 @@ export async function assembleWriteServices(parts: {
     modelError: conn.modelError,
     clearModelError: conn.clearModelError,
     async undoLastTurn() { await built.undoLastTurn(SESSION_ID) },
+    async forgetExchanges(asked) { await built.forgetExchanges(SESSION_ID, asked) },
     async intent(message, context, live) {
       const read = await readWriterIntent({ message, ...context }, llm, models.auto(), undefined, live?.signal)
       mirrorPost('intent', 'read', { message: message.slice(0, 200), ...read })
