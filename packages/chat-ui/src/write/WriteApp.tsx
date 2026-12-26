@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { pageLeaving } from '../shared-ui/page-leaving'
 import { movedCursor, textKey } from './box-text'
-import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, emptyFileLine, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, storageProblem, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
+import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, emptyFileLine, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, storageProblem, TurnAbortedError, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, CHANGED_WHILE_TYPING, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import { clearHandoff, incomingHandoff } from '../handoff'
@@ -567,8 +567,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const explained = async (step: Step): Promise<void> => {
       saidInJob.current = []
       const gate = services.stopGate
-      if (gate) gate.signal = step.signal
+      if (gate) { gate.signal = step.signal; gate.cut = false }
       try { await work(step) } finally { if (gate) gate.signal = undefined }
+      // The step running at the Stop was given up, so the job did not finish and is not said to have.
+      if (gate?.cut) { gate.cut = false; throw new TurnAbortedError() }
       const failed = explain ? services.modelError?.() : undefined
       if (failed && !saidInJob.current.some((t) => t.includes(failed.replace(/[.\s]+$/, '')))) setNotice(failureText(`${label} did not work`, new Error(failed), services.backend))
     }

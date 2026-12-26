@@ -485,7 +485,12 @@ export class ArticleService {
 
   async verifyClaims(id: string, opts: { claimIds?: string[]; limit?: number; pages?: number; model?: string; repoOnly?: boolean; batchSize?: number; maxToolCalls?: number; onStep?: (step: LoopStep) => void; onProgress?: (done: number, total: number) => void; onEntry?: (entry: VerifyEntry) => void; shouldStop?: () => boolean } = {}): Promise<VerifyReport> {
     let b = await this.get(id)
-    if (b.meta.claims.length === 0) b = (await this.analyze(id, opts.model)).bundle
+    if (b.meta.claims.length === 0) {
+      const read = await this.analyze(id, opts.model)
+      // Not "there are no claims left": nobody has looked.
+      if (read.extraction?.status === 'not_extracted') throw new Error('The claims in the text could not be listed, so nothing was verified')
+      b = read.bundle
+    }
     const { ids, leftOver } = verifyTargets(b.meta, opts.claimIds, opts.limit ?? DEFAULT_VERIFY_LIMIT)
     return runVerification<VerifyEntry>(ids, leftOver, opts, {
       // With a repository attached, the model looks things up in it itself (search, read, list) a batch of claims at a time, and every quote it gives is checked against the file.

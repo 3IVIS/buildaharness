@@ -14,6 +14,8 @@ export class TurnAbortedError extends Error {
 /** Holds the signal of the turn currently running (one turn at a time per owner of the gate). */
 export interface AbortGate {
   signal?: AbortSignal
+  /** Set by `refuseAfterStop` when it gave up waiting for a call that was running at the stop. The owner clears it before a job. */
+  cut?: boolean
 }
 
 function check(gate: AbortGate): void {
@@ -109,8 +111,27 @@ export function stoppableLlmClient(client: ILLMClient, signal?: AbortSignal): IL
 /**
  * Refuses to start a call once the gate's signal has aborted; a call already running is left to finish and keeps its result. For a job
  * that ends at its next step boundary, whose inner steps must not go on calling the model meanwhile. With no signal it is a pass-through.
+ * With `cutAfterMs`, a call still running that long after the stop is given up (the request is aborted and `gate.cut` is set), so a stop
+ * does not wait out a model that no longer answers.
  */
-export function refuseAfterStop(client: ILLMClient, gate: AbortGate): ILLMClient {
+export function refuseAfterStop(client: ILLMClient, gate: AbortGate, options_: { cutAfterMs?: number } = {}): ILLMClient {
+  const running = <T>(call: (options: ChatOptions | undefined) => Promise<T>, options: ChatOptions | undefined): Promise<T> => {
+    const signal = gate.signal
+    if (signal?.aborted) return Promise.reject(new TurnAbortedError())
+    const wait = options_.cutAfterMs
+    if (!signal || wait === undefined) return call(options)
+    const own = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let onStop: (() => void) | undefined
+    const gaveUp = new Promise<never>((_, reject) => {
+      onStop = () => { timer = setTimeout(() => { gate.cut = true; own.abort(); reject(new TurnAbortedError()) }, wait) }
+      signal.addEventListener('abort', onStop, { once: true })
+    })
+    options?.signal?.addEventListener('abort', () => own.abort(), { once: true })
+    const work = call({ ...options, signal: own.signal })
+    work.catch(() => undefined)
+    return Promise.race([work, gaveUp]).finally(() => { if (timer) clearTimeout(timer); if (onStop) signal.removeEventListener('abort', onStop) })
+  }
   return {
     callChat(messages: ChatMessage[], options?: ChatOptions): AsyncIterable<string> {
       if (!gate.signal?.aborted) return client.callChat(messages, options)
@@ -118,7 +139,7 @@ export function refuseAfterStop(client: ILLMClient, gate: AbortGate): ILLMClient
         throw new TurnAbortedError()
       })()
     },
-    callChatSync: (messages, options) => (gate.signal?.aborted ? Promise.reject(new TurnAbortedError()) : client.callChatSync(messages, options)),
-    callChatStructured: (messages, tools, options) => (gate.signal?.aborted ? Promise.reject(new TurnAbortedError()) : client.callChatStructured(messages, tools, options)),
+    callChatSync: (messages, options) => running((o) => client.callChatSync(messages, o), options),
+    callChatStructured: (messages, tools, options) => running((o) => client.callChatStructured(messages, tools, o), options),
   }
 }
