@@ -756,6 +756,7 @@ export { routineStepCards, stepsUsing, stepOutputText, ROUTINE_STEP_LABELS, step
 export type { StepCard, StepRefChoice } from './routines/step-cards.js'
 export { routineOverview, usdText } from './routines/overview.js'
 export { runHeadline, routineStatusLine, shortWhen } from './routines/history.js'
+export { plainReason, readableRun, routineStepName } from './routines/reasons.js'
 export type { RoutineOverview, RoutineRow } from './routines/overview.js'
 export { createRoutineRunner } from './routines/runner.js'
 export { EMAIL_ME_SUBJECT, EMAIL_ME_BODY } from './routines/email-me.js'

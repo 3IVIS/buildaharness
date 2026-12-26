@@ -8,6 +8,7 @@ import type { Routine, RoutineRun, RoutineStepType } from './model.js'
 import { createRoutineNodes, routineStepsMissingHere } from './steps.js'
 import type { RoutineStepPorts } from './steps.js'
 import type { RoutineStore } from './store.js'
+import { readableRun } from './reasons.js'
 import { createEmailMe, type EmailMeStatus } from './email-me.js'
 
 export interface RoutineApproval {
@@ -174,7 +175,8 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     if (unwatched && run.state !== 'waiting_for_approval' && result.run.state === 'waiting_for_approval' && (await context.held())) {
       await emailMe.tell().catch((error) => ports.emailMeFailed?.(error instanceof Error ? error.message : String(error)))
     }
-    return { ...result.run, ...(meter && { costUsd: meter.spentUsd() }) }
+    // the screen, the command line and a notification all read the recorded reason: it names the step, not the engine's node
+    return { ...readableRun(routine, result.run), ...(meter && { costUsd: meter.spentUsd() }) }
   }
 
   const waiting: RoutineRunner['waiting'] = async (runId) => {
