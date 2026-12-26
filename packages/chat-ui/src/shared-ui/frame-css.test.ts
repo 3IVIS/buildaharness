@@ -25,4 +25,11 @@ describe('the frame stylesheets', () => {
     const handle = z(/\.write__split--chat \{ right:[^}]*z-index: (\d+)/)
     expect(handle).toBeLessThan(panel)
   })
+
+  it('lets Plan’s chat be scrolled on a short, wide screen, so Send can be reached on a phone held sideways', () => {
+    const plan = readFileSync(resolve(__dirname, '../planner/plan.css'), 'utf8')
+    const short = plan.slice(plan.indexOf('@media (min-width: 640px) and (max-height: 500px)'))
+    expect(plan).toContain('@media (min-width: 640px) and (max-height: 500px)')
+    expect(short.slice(0, 800)).toMatch(/\.write__pane--chat \{ overflow-y: auto; \}/)
+  })
 })
