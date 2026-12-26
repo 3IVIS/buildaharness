@@ -125,7 +125,7 @@ describe('Delete all in the desktop app', () => {
   it('leaves no run record, stored flow or routine file behind', async () => {
     const files = memoryFiles()
     const paths = new Set<string>()
-    const tracked: LockFiles = { ...files, writeTextFile: async (p, c) => { paths.add(p); await files.writeTextFile(p, c) }, createTextFile: async (p, c) => { paths.add(p); return files.createTextFile(p, c) }, rename: async (from, to) => { paths.add(to); await files.rename(from, to) } }
+    const tracked: LockFiles = { ...files, writeTextFile: async (p, c) => { paths.add(p); await files.writeTextFile(p, c) }, createTextFile: async (p, c) => { paths.add(p); return files.createTextFile!(p, c) }, rename: async (from, to) => { paths.add(to); await files.rename!(from, to) } }
     const mail = await desktopRoutineMail((async () => undefined) as unknown as MailInvoke, { getSetting: async () => undefined, setSetting: async () => {} })
     const services = desktopRoutinesServices(config, { files: tracked, home: '/home/a', llm: {} as ILLMClient, web: { search: vi.fn() }, mail, local: () => new InMemoryAdapter() })
     await services.store.update('r1', () => ({ ...createRoutine({ id: 'r1', name: 'n' }), steps: [{ id: 't', order: 0, title: '', type: 'notify' as const, message: 'private words', inputs: [] }] }))

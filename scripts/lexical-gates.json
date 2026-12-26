@@ -680,6 +680,26 @@
       "batch": null,
       "rationale": "a format the app writes",
       "class": "A"
+    },
+    {
+      "id": "routine-run-reason-step-names",
+      "file": "packages/aielia/src/routines/reasons.ts",
+      "line": 25,
+      "decides": "which step a run's failure names, so the step's title can stand in for its node id",
+      "inputs": null,
+      "batch": null,
+      "rationale": "the flow engine's own fixed error strings, written by our code",
+      "class": "A"
+    },
+    {
+      "id": "refusal-service-words",
+      "file": "packages/runtime/src/parts/error-classes.ts",
+      "line": 93,
+      "decides": "the part of a refused request's error that carries the service's own words, to show them",
+      "inputs": null,
+      "batch": null,
+      "rationale": "a fixed prefix our model client writes",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -728,6 +748,8 @@
     "packages/runtime/src/parts/tree-exchange.ts": 1,
     "packages/runtime/src/word-comments.ts": 4,
     "packages/aielia/src/attached-images.ts": 1,
-    "packages/aielia/src/attachments.ts": 1
+    "packages/aielia/src/attachments.ts": 1,
+    "packages/aielia/src/routines/reasons.ts": 3,
+    "packages/runtime/src/parts/error-classes.ts": 1
   }
 }

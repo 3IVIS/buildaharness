@@ -46321,7 +46321,9 @@
           "keepSourceLines",
           "recheckSources",
           "recheckFolderSources",
-          "findCandidates"
+          "findCandidates",
+          "unreadableAsText",
+          "NOT_TEXT_REASON"
         ],
         "types": [
           "ImportWords",
