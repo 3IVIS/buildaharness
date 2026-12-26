@@ -1,0 +1,17 @@
+@layer shared, app;
+/* The document being printed as a PDF (print-document.ts). On screen it is not there; on paper it is all there is. */
+@layer shared {
+.print-root { display: none; }
+@media print {
+  html:has(body.printing-document), body.printing-document { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; color: #000 !important; color-scheme: light; }
+  body.printing-document > :not(.print-root) { display: none !important; }
+  body.printing-document > .print-root { display: block; font: 11pt/1.55 Georgia, serif; color: #000; overflow-wrap: anywhere; }
+  .print-root :is(h1, h2, h3, h4, h5, h6) { line-height: 1.25; break-after: avoid; }
+  .print-root pre { white-space: pre-wrap; padding: 8pt; background: #f4f4f4; }
+  .print-root blockquote { margin-left: 0; padding-left: 12pt; border-left: 2pt solid #ccc; color: #555; }
+  .print-root table { border-collapse: collapse; }
+  .print-root :is(td, th) { border: 1px solid #ccc; padding: 2pt 6pt; text-align: left; }
+  .print-root tr { break-inside: avoid; }
+  .print-root a { color: inherit; }
+}
+}

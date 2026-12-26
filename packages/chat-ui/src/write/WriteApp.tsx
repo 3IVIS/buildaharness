@@ -9,6 +9,7 @@ import { clearHandoff, incomingHandoff } from '../handoff'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
+import { printDocument } from '../shared-ui/print-document'
 import { saveFile } from '../save-file'
 import { readFileText } from './file-text'
 import { readWordFile } from './word-import'
@@ -889,8 +890,23 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     // Said last, so the job's own lines do not take its place.
     setBannerText({ text: `${copied} ${after}`.trim(), inChat: false })
   }
+  /** The article laid out for printing, where "Save as PDF" makes the file. Printing at once keeps it within the press that asked. */
+  async function printArticle(withSources: boolean): Promise<void> {
+    const markdown = withSources && meta ? markdownWithSources(draft, meta, false) : draft
+    try {
+      await printDocument(markdown, { title: meta?.title })
+    } catch {
+      sayInChat('The article could not be printed. Export a web page or a Word file instead.')
+      return
+    }
+    const id = activeId
+    if (!id) return
+    const said = 'The article was sent to print.'
+    await run('Keeping this version', async () => { await flushDraft(); await keepExported(id, said) }, true, '', 'other', false)
+  }
   const exportArticle = (format: ExportFormat, withSources = false): Promise<void> => {
     if (format === 'copy') return copyFormatted(withSources)
+    if (format === 'pdf') return printArticle(withSources)
     let done = ''
     return exportArticleFlow({
     activeId, format, prepare: withSources ? (markdown, as) => (meta ? markdownWithSources(markdown, meta, as === 'markdown') : markdown) : undefined, sayInChat: (text) => { done = text; sayInChat(text) }, run: (label, work) => run(label, work), flushDraft, service, meta: () => bundle?.meta, saveFile: services.saveFile,

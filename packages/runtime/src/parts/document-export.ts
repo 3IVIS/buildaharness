@@ -438,12 +438,12 @@ function zip(files: [string, string][]): Uint8Array {
 // ---- one call
 
 /** A file name from a title: the characters a file system refuses are left out. */
-const fileStem = (title: string | undefined): string => clean(title ?? '').replace(/[\\/:*?"<>|\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 80) || 'document'
+export const documentFileName = (title: string | undefined): string => clean(title ?? '').replace(/[\\/:*?"<>|\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 80) || 'document'
 
 /** The Markdown text as a file of the asked format, named after `name` (or the title). */
 export function exportDocument(format: DocumentFormat, markdown: string, meta: DocumentMeta & { name?: string } = {}): ExportedDocument {
   const f = DOCUMENT_FORMATS.find((x) => x.id === format) as (typeof DOCUMENT_FORMATS)[number]
-  const name = `${fileStem(meta.name || meta.title)}.${f.extension}`
+  const name = `${documentFileName(meta.name || meta.title)}.${f.extension}`
   if (format === 'word') return { name, mime: f.mime, data: markdownToDocx(markdown, meta) }
   if (format === 'html') return { name, mime: f.mime, data: markdownToHtml(markdown, meta) }
   const mark = meta.aiGenerated ? `\n<!-- ai-generated: true${meta.generator ? `; generator: ${meta.generator.replace(/--/g, '-')}` : ''} -->\n` : ''

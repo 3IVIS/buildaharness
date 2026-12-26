@@ -49,6 +49,12 @@ fn dev_file_tools_mcp_server_path() -> Result<PathBuf, String> {
     .map_err(|e| format!("Couldn't resolve the file-tools MCP server path: {e}"))
 }
 
+/// Opens the system's print panel for the app's window, where a PDF can be saved. The webview has no `window.print` of its own on macOS.
+#[tauri::command]
+fn print_window(window: tauri::WebviewWindow) -> Result<(), String> {
+  window.print().map_err(|e| format!("Could not print: {e}"))
+}
+
 /// Desktop equivalent of aielia's doctor-checks.ts checkClaudeCli — backs the
 /// Settings screen's Diagnostics > Health section (see chat-ui's gui-doctor-checks.ts). Same
 /// `claude --version` probe and CLAUDE_PATH resolution as run_claude_prompt/
@@ -1137,6 +1143,7 @@ pub fn run() {
       set_shell_enabled,
       check_claude_available,
       get_env_llm_backend,
+      print_window,
       background::routines_set_active,
       background::routines_notify,
       background::routines_login_item,

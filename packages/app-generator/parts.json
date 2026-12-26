@@ -12653,7 +12653,8 @@
           "markdownToDocx",
           "markdownBlocks",
           "parseMarkdown",
-          "DOCUMENT_FORMATS"
+          "DOCUMENT_FORMATS",
+          "documentFileName"
         ],
         "types": [
           "DocumentFormat",
@@ -12780,6 +12781,25 @@
             }
           ],
           "output": {}
+        },
+        {
+          "export": "documentFileName",
+          "description": "A file name from a title, without the characters a file system refuses.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
         },
         {
           "export": "parseMarkdown",

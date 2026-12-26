@@ -65,4 +65,6 @@
 .outline__menu.menu-pick > div button[aria-pressed='true'] { font-weight: 600; background: var(--tint-1); }
 .menu-pick__heading { padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-xs); color: var(--muted); }
 @media (pointer: coarse) { #root .menu-pick > summary, #root .menu-pick > div button { min-height: var(--control-h); } }
+/* The shared Export button and its list. */
+.export-menu { position: relative; }
 }
