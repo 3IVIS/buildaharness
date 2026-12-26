@@ -77,6 +77,16 @@ describe('Plan chat column', () => {
 })
 
 describe('Plan chat across visits', () => {
+  it('refuses a ticked part of a suggestion made before the plan changed, as it does the whole', async () => {
+    const { services, id, load } = await open()
+    const panel = await suggest()
+    await services.plans.apply(id, [{ op: 'update_task', id: 't1', title: 'Permit from the city' }], { by: 'person', label: 'edit' })
+    fireEvent.click(panel.getByRole('checkbox', { name: /Change "Permit/ }))
+    fireEvent.click(panel.getByRole('button', { name: 'Accept' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Proposed changes' })).toBeNull())
+    expect((await load()).tasks).toHaveLength(1)
+  })
+
   it('keeps the chat and the waiting proposal over a reload, and the proposal can still be accepted', async () => {
     const { services, id, load } = await open()
     await suggest()

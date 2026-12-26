@@ -142,7 +142,9 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
         const applied = applyWorkplanOperations(proposal.before, ops, { by: 'model' })
         const preview = await plans.changeBatch(proposal.planId).preview(ops)
         if (!applied.ok || preview.status !== 'ready') return { text: 'Nothing was changed: those changes do not fit the plan on their own.' }
-        chosen = { ...proposal, change: { ops, preview }, after: applied.plan }
+        // The new preview is of the plan as it is now. It keeps the suggestion's own revision, so a plan changed since is refused as for the whole.
+        const basis = proposal.change.preview
+        chosen = { ...proposal, change: { ops, preview: basis.status === 'ready' ? { ...preview, revision: basis.revision } : preview }, after: applied.plan }
       }
       const done = await acceptPlanProposal(plans, chosen, localDay())
       setProposal(chosen.planId, undefined)
