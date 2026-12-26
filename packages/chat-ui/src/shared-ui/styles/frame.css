@@ -114,12 +114,15 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
   .write__split--x { top: 0; bottom: 0; width: 9px; cursor: col-resize; }
   .write__split--y { left: 0; right: 0; top: 0; height: 9px; cursor: row-resize; z-index: 2; }
   .write__split--panel { left: calc(76px + min(var(--panel-size, 340px), 60vw) - 4px); }
-  .write__split--chat { right: calc(var(--chat-w) - 5px); }
+  /* Below the three-column width the panel floats over the content (z-index 3): this handle goes under it, or it takes the presses on the
+     panel's right-hand buttons. */
+  .write__split--chat { right: calc(var(--chat-w) - 5px); z-index: 2; }
 }
 @media (min-width: 960px) {
   .write__main { --chat-w: min(var(--chat-size, clamp(280px, 28vw, 400px)), 50vw); grid-template-columns: 76px var(--panel-w) minmax(0, 1fr) var(--chat-w); }
   .write__panel { width: auto; }
   .write__split--panel { left: calc(76px + var(--panel-w) - 4px); }
+  .write__split--chat { z-index: 6; }
 }
 /* The corner buttons of the text pane stay under the floating side panel instead of showing through it. */
 .write__pane--text { isolation: isolate; }
