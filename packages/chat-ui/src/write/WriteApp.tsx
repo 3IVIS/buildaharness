@@ -494,6 +494,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       setChatRaw((now) => [...saved, ...now])
       return jobs.interrupted().then((cut) => {
         if (live && cut?.label) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: `“${cut.label}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }])
+        // The line is kept with the chat, so the marker has done its work: without this it is said again on every visit.
+        if (live && cut) void jobs.clearInterrupted()
       })
     }).catch(() => { if (live) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here.' }]) }).finally(() => { if (live) chatRead.current = true })
     return () => { live = false }

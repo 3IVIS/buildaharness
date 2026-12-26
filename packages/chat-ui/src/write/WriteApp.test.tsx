@@ -449,6 +449,21 @@ describe('spending is shown in the header, and each request says what it used', 
 })
 
 describe('the chat is stored as shown', () => {
+  it('tells once about an action cut short by closing the page, not again on every visit', async () => {
+    const s = await services({}, MD)
+    await s.store.setSetting('chat-pending', 'Publishing')
+    const first = render(<WriteApp services={s} />)
+    await waitForText()
+    await screen.findAllByText(/“Publishing” was still running/)
+    await waitFor(async () => expect(await s.store.getSetting('chat-pending')).toEqual({}))
+    first.unmount()
+    render(<WriteApp services={s} />)
+    await waitForText()
+    await screen.findAllByText(/“Publishing” was still running/)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.getAllByText(/“Publishing” was still running/)).toHaveLength(1)
+  })
+
   it('keeps the action, the result and the notices, and tells about an action cut short by closing the page', async () => {
     const s = await services({}, MD)
     await s.store.setSetting('chat-pending', 'Publishing')
