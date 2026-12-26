@@ -14,7 +14,22 @@ const STORAGE_KEY = 'buildaharness.personal-assistant.config'
  * convention web-tools.ts's SSRF guard and shell-tools.ts's sandboxing already follow.
  */
 export class BrowserConfigStore implements ConfigStore {
+  /** What the browser refused to keep: still in force until the page goes, so a Save is not silently undone by the next read. */
+  private unsaved: Partial<AssistantConfig> = {}
+  private problem = false
+
+  /** Whether a save since the last call was not kept (storage full or blocked); read once, to tell the person. */
+  consumeSaveProblem(): boolean {
+    const was = this.problem
+    this.problem = false
+    return was
+  }
+
   async load(): Promise<Partial<AssistantConfig>> {
+    return { ...(await this.kept()), ...this.unsaved }
+  }
+
+  private async kept(): Promise<Partial<AssistantConfig>> {
     let raw: string | null
     try {
       raw = keyStorage.getItem(STORAGE_KEY)
@@ -39,7 +54,10 @@ export class BrowserConfigStore implements ConfigStore {
     const merged = { ...existing, ...patch }
     try {
       keyStorage.setItem(STORAGE_KEY, JSON.stringify(merged))
+      this.unsaved = {}
     } catch (err) {
+      this.unsaved = { ...this.unsaved, ...patch }
+      this.problem = true
       console.warn('localStorage is unavailable — this setting change will not persist.', err)
     }
   }

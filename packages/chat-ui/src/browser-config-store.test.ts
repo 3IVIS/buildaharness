@@ -55,3 +55,16 @@ describe('BrowserConfigStore', () => {
     spy.mockRestore()
   })
 })
+
+describe('BrowserConfigStore when the browser refuses the write', () => {
+  it('keeps the setting for this page and says once that it was not saved', async () => {
+    const store = new BrowserConfigStore()
+    await store.save({ model: 'kept' })
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    await store.save({ model: 'not-kept' })
+    expect((await store.load()).model).toBe('not-kept')
+    expect(store.consumeSaveProblem()).toBe(true)
+    expect(store.consumeSaveProblem()).toBe(false)
+    spy.mockRestore()
+  })
+})

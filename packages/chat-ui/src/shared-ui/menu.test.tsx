@@ -60,7 +60,7 @@ describe('menu arrow keys', () => {
 
 describe('Escape with a menu open', () => {
   it('is used up by the menu, so the panel behind it stays', () => {
-    render(<ExportMenu choices={[{ id: 'a', label: 'Markdown' }]} onExport={() => {}} />)
+    render(<ExportMenu disabled={false} onExport={() => {}} />)
     const opener = screen.getByRole('button', { name: 'Export' })
     fireEvent.click(opener)
     // false: the event was claimed (preventDefault), which is what useEscapeCloses looks at.

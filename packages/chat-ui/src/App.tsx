@@ -1129,8 +1129,8 @@ function ChatApp(): React.JSX.Element {
     return () => { cancelled = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- runs once, when the page opens
 
-  const handleSaveSettings = (patch: Partial<AssistantConfig>): Promise<void> =>
-    saveChatSettings(
+  const handleSaveSettings = async (patch: Partial<AssistantConfig>): Promise<void> => {
+    await saveChatSettings(
       {
         store: () => configStoreRef.current,
         turnRunning: () => turnAbortRef.current !== null,
@@ -1153,13 +1153,27 @@ function ChatApp(): React.JSX.Element {
       },
       patch,
     )
+    const store = configStoreRef.current
+    if (store instanceof BrowserConfigStore && store.consumeSaveProblem()) showErrorLine('This browser did not keep your settings (its storage is full or blocked). They apply until you close or reload the page.')
+  }
+
+  /** For a change made outside the Settings screen (the model picker, a command): nobody is waiting for the answer, so a failure is said in the chat. */
+  const saveSettingsOrSay = (patch: Partial<AssistantConfig>): void => {
+    void handleSaveSettings(patch).catch((error: unknown) => {
+      console.error('[could not apply the settings]', error)
+      showErrorLine(`Your settings could not be applied: ${startFailure(error)}`)
+    })
+  }
 
   /** Keeps the tool servers and builds the assistant again with them. Settings stays open; the section is off while a turn runs. */
   const handleToolServers = (next: ExternalServer[]): void => {
     saveToolServers(next)
     setToolServers(next)
     if (configProblemRef.current) return
-    void buildAssistant(config, applyDesktopHost).then(keepAssistant, (error) => console.error('[could not apply the tool servers]', error))
+    void buildAssistant(config, applyDesktopHost).then(keepAssistant, (error) => {
+      console.error('[could not apply the tool servers]', error)
+      showErrorLine(`The tool servers could not be applied: ${startFailure(error)}`)
+    })
   }
 
   /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
@@ -1257,7 +1271,7 @@ function ChatApp(): React.JSX.Element {
         clearQueuedMessages: () => { queuedUserMessagesRef.current = []; setQueuedUserMessages([]); keepQueued(sessionIdRef.current, []) },
         clearQueuedSettings: () => { queuedSettingsRef.current = null },
         recordDecline: (m, r) => void recordDecline(m, r),
-        saveSettings: (patch) => void handleSaveSettings(patch),
+        saveSettings: saveSettingsOrSay,
         // assistant.turn() absorbs queued steering messages as they arrive; this drain is the backstop for what it left, dispatched as ordinary follow-up turns in arrival order.
         drainSteering: () => void drainSteeringChannel(),
       },
@@ -1305,7 +1319,7 @@ function ChatApp(): React.JSX.Element {
       explain: (m, goalGraph) => explainCommand(m, explainInputFromEntries(entries, { memoryInjection: assistantRef.current?.getLastMemoryInjection(), planStatus: activePlanStatus, goalGraph })),
       activeProject: () => assistantRef.current?.getActiveProject(),
       parseProject: parseProjectCommand,
-      saveActiveProject: (project) => { void handleSaveSettings({ activeProject: project }) },
+      saveActiveProject: (project) => { saveSettingsOrSay({ activeProject: project }) },
       parseEmail: parseEmailCommand, formatEmail: (parsed) => {
         const desktop = isTauri()
         if (parsed.kind === 'run' && desktop) setView('email')
@@ -1578,7 +1592,7 @@ function ChatApp(): React.JSX.Element {
   }
 
   if (view === 'email') {
-    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => void handleSaveSettings({ model: m })} /></Suspense>
+    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => saveSettingsOrSay({ model: m })} /></Suspense>
   }
 
   if (view === 'plan' || view === 'routines') {
@@ -1852,7 +1866,7 @@ function ChatApp(): React.JSX.Element {
         />
       )}
       {/* The stores fall back to memory when the browser has no database (some private windows): say so, or a reload would look like lost chats. */}
-      {!isTauri() && typeof indexedDB === 'undefined' && <div className="app__notice" role="status">This browser has no storage for this page, so chats and memory are kept only until you close or reload it.</div>}
+      {!isTauri() && typeof indexedDB === 'undefined' && <div className="app__notice">This browser has no storage for this page, so chats and memory are kept only until you close or reload it.</div>}
       {keyMissing && <KeyNotice onAddKey={askSetup} />}
       {reminderBar.bar}
       <ChatPane
@@ -1862,7 +1876,7 @@ function ChatApp(): React.JSX.Element {
         modelSlot={
           overriddenKeys.has('model') || busy
           ? <span className="write__muted" title="The model that answers">{model || CLI_DEFAULT_LABEL}</span>
-          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} clearable={config.llmBackend !== 'local'} onChange={(m) => void handleSaveSettings({ model: m || undefined })} />
+          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} clearable={config.llmBackend !== 'local'} onChange={(m) => saveSettingsOrSay({ model: m || undefined })} />
         }
         head={projects.items.length > 0 && (
           <select className="app__chat-project" aria-label="Project of this chat" title="Project of this chat" value={projects.of[currentId] ?? ''} disabled={busy} onChange={(e) => void keepProjects(fileChat(projects, currentId, e.target.value || undefined))}>
