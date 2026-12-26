@@ -147,12 +147,17 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   }, [])
   const run = useCallback((task: () => Promise<void>): void => void settle(task), [settle])
 
-  useEffect(() => run(refresh), [run, refresh])
+  // a run cut off by a reload, a closed tab or a crash is ended first, so that it does not stay "Running"
+  const reread = useCallback(async (): Promise<void> => {
+    await services.recover?.()
+    await refresh()
+  }, [services, refresh])
+  useEffect(() => run(reread), [run, reread])
   // a send started before this screen was closed and opened again shows its outcome when it ends
   const sending = useSending()
   useEffect(() => { refresh().catch(() => {}) }, [sending, refresh])
   // a run in the background or a change on the command line shows without reopening the screen
-  useEffect(() => watchRoutineChanges(() => { refresh().catch(() => {}) }), [refresh])
+  useEffect(() => watchRoutineChanges(() => { reread().catch(() => {}) }), [reread])
 
   const view = loaded?.view
   const open = view?.rows.find((r) => r.id === openId) ?? view?.rows[0]

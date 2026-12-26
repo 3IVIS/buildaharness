@@ -1,5 +1,5 @@
 import { createRoutineRunner, createRoutineStore, routineProblems, type AssistantConfig, type PersonalAssistant, type RoutineContextPort, type RoutineRunner, type RoutineRunnerPorts, type RoutineStore, type RoutineTestOptions } from '@buildaharness/aielia'
-import { createCappedClient, createSpendMeter, IndexedDBAdapter, InMemoryAdapter, type ILLMClient, type MemoryAdapter, type ModelPricing } from '@buildaharness/runtime'
+import { createCappedClient, createSpendMeter, IndexedDBAdapter, InMemoryAdapter, webLocksClaim, type FileLock, type ILLMClient, type MemoryAdapter, type ModelPricing } from '@buildaharness/runtime'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
 
 /** The chat's model, as connected now. */
@@ -35,6 +35,8 @@ export interface RoutinesServices {
   tryOut(id: string, given: Record<string, string>, options?: RoutineTestOptions): Promise<void>
   /** Turns a routine on or off; a host with a runner also starts or drops its schedule. */
   setOn(id: string, on: boolean): Promise<void>
+  /** Ends runs that a closed or reloaded page left unfinished. Only where nothing else carries them on. */
+  recover?(): Promise<void>
   /** Removes every routine and run record this screen keeps. */
   deleteAllData(): Promise<void>
 }
@@ -51,6 +53,8 @@ export interface RoutinesHost {
   chat?: (counted: (client: ILLMClient) => ILLMClient) => RoutinesChat | undefined
   /** Where more than one process can run the same routines. */
   lock?: RoutineRunnerPorts['lock']
+  /** No schedule runs here that would carry an unfinished run on, so it is ended when the screen is opened. */
+  endsInterrupted?: boolean
   /** Told when the runner turns a routine off by itself. */
   switchedOff?: RoutineRunnerPorts['switchedOff']
 }
@@ -119,6 +123,11 @@ export function createRoutinesServices(
     async setOn(id, on) {
       await runner().setOn(id, on)
     },
+    ...(host.endsInterrupted && {
+      async recover() {
+        for (const r of (await store.list()).items) await runner().recover(r.id)
+      },
+    }),
     async deleteAllData() {
       // through the store first: it knows where each routine and its run records are
       if (items.every((adapter) => !adapter.clear)) for (const r of (await store.list()).items) await store.remove(r.id)
@@ -127,10 +136,25 @@ export function createRoutinesServices(
   }
 }
 
+/** The browser's locks, shared by every tab of this page and freed when a tab goes. Undefined where the browser has none. */
+function tabLock(): FileLock | undefined {
+  if (!globalThis.navigator?.locks) return undefined
+  const locks = webLocksClaim()
+  const claim = (name: string) => locks.claim(`aielia-routines:${name}`)
+  return {
+    claim,
+    async tryLock(name) {
+      const release = await claim(name)
+      return release && { held: async () => true, release }
+    },
+  }
+}
+
 export function webRoutinesServices(host: RoutinesHost = {}): RoutinesServices {
+  const lock = tabLock()
   const kept = (namespace: string) => new IndexedDBAdapter({ namespace })
   return createRoutinesServices(
     { routines: kept('aielia-routines'), runs: kept('aielia-routine-runs'), flows: kept('aielia-routine-flows'), state: kept('aielia-routine-state'), log: kept('aielia-routine-changes'), chat: kept('aielia-routine-chat') },
-    host,
+    { ...(lock && { lock, endsInterrupted: true }), ...host },
   )
 }

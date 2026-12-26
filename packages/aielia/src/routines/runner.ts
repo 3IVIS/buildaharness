@@ -207,6 +207,7 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
       itemId: run.routineId,
       startedAt: run.startedAt,
       ended: ENDED.has(run.state),
+      waiting: run.state === 'waiting_for_approval',
       ...(run.trigger !== 'test' && (run.state === 'done' || run.state === 'failed') && { outcome: run.state }),
       costUsd: run.costUsd ?? 0,
     }),

@@ -4,7 +4,8 @@
 // fixed shape: a failed, unreadable or wrongly shaped answer throws, so it is never taken as "yes". No schema has an
 // address or recipient. Pass a capped client (capped_client) to bound what it spends.
 import type { ILLMClient, TokenUsage } from '../llm-client'
-import { askModel } from './ask-model'
+import { askModel, ModelAnswerError } from './ask-model'
+import { needsConnection } from './error-classes'
 import type { FunctionNode } from './code-steps'
 import { UNTRUSTED_CONTENT_PROMPT, wrapUntrusted } from './untrusted-wrap'
 
@@ -47,9 +48,23 @@ const PART_CHANGED_PROMPT =
   'Answer with JSON only: {"changed": boolean}.'
 
 /** For `changed_since_last` with `about`: whether the watched part differs. No usable answer throws, so it is never taken as yes or no. */
+/** A failed step is read by a person: the errors that are a parser's or the browser's own words are said plainly. A refused
+ *  request already says what to do (model-error.ts), and anything else stands as it is. */
+async function plainly<T>(answer: Promise<T>): Promise<T> {
+  try {
+    return await answer
+  } catch (error) {
+    if (error instanceof ModelAnswerError) throw new Error(`The model's answer could not be used (${error.message.toLowerCase()}). Run it again, or choose another model.`)
+    if (error instanceof Error && error.name === 'SyntaxError') throw new Error('The model service sent a reply that could not be read. Try again in a moment.')
+    const status = (error as { cause?: { status?: number } } | null)?.cause?.status
+    if (status === undefined && needsConnection(error)) throw new Error('The model service could not be reached. Check your internet connection and try again.')
+    throw error
+  }
+}
+
 export function createPartJudge(ports: ModelStepPorts): (question: { about: string; before: string; after: string }, signal: AbortSignal) => Promise<boolean> {
   return ({ about, before, after }, signal) =>
-    askModel<boolean>({
+    plainly(askModel<boolean>({
       client: ports.client,
       model: ports.model,
       onUsage: ports.onUsage,
@@ -62,7 +77,7 @@ export function createPartJudge(ports: ModelStepPorts): (question: { about: stri
         return typeof changed === 'boolean' ? changed : undefined
       },
       onUnusable: 'throw',
-    })
+    }))
 }
 
 export function createModelSteps(ports: ModelStepPorts): ModelSteps {
@@ -96,7 +111,7 @@ export function createModelSteps(ports: ModelStepPorts): ModelSteps {
   ): Promise<T> => {
     const instructions = filled(config.instructions)
     if (!instructions) throw new Error('the step has no instructions')
-    return askModel<T>({
+    return plainly(askModel<T>({
       client: ports.client,
       model: ports.model,
       onUsage: ports.onUsage,
@@ -109,7 +124,7 @@ export function createModelSteps(ports: ModelStepPorts): ModelSteps {
         return answer && read(answer)
       },
       onUnusable: 'throw',
-    })
+    }))
   }
 
   return {

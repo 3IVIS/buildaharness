@@ -107,6 +107,25 @@ describe('scheduled runs', () => {
     expect(await w.runner.runNow('fern')).toMatchObject({ ok: false })
   })
 
+  it('ends a run that was cut off, so that the next one is not refused', async () => {
+    const w = world()
+    await w.add()
+    // what a closed app leaves behind
+    await w.store.saveRun({ id: 'cut', plantId: 'fern', at: 0, trigger: 'person', state: 'open', usd: 0 })
+    expect((await w.runner.recover('fern')).map((r) => [r.id, r.state])).toEqual([['cut', 'done']])
+    await w.store.saveRun({ id: 'cut2', plantId: 'fern', at: 0, trigger: 'person', state: 'open', usd: 0 })
+    expect(await w.runner.runNow('fern')).toMatchObject({ ok: true })
+    expect((await w.store.getRun('cut2'))).toMatchObject({ value: { state: 'done' } })
+  })
+
+  it('records a cut-off run as stopped, without doing its work again', async () => {
+    const w = world({ result: () => 'stopped' })
+    await w.add()
+    await w.store.saveRun({ id: 'cut', plantId: 'fern', at: 0, trigger: 'person', state: 'open', usd: 0 })
+    expect((await w.runner.recover('fern')).map((r) => r.state)).toEqual(['stopped'])
+    expect(await w.runner.recover('fern')).toEqual([])
+  })
+
   it('keeps what was staged only when committed', async () => {
     const memory = new InMemoryAdapter()
     const staged = createStagedMemory(memory, 'a')

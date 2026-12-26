@@ -29,6 +29,8 @@ export interface ScheduledRun {
   ended: boolean
   /** How an ended run went, for switching off what keeps failing. Undefined: neither (stopped, skipped, a trial). */
   outcome?: 'done' | 'failed'
+  /** It waits for a person, so nothing working on it is as it should be. */
+  waiting?: boolean
   costUsd: number
 }
 
@@ -78,6 +80,12 @@ export type RunAnswer<R> = { ok: true; run: R } | { ok: false; reason: string }
 
 export interface ScheduledRuns<T, R, A> {
   tick(): Promise<TickResult<R>>
+  /**
+   * Ends the runs of an item that nothing is working on any more (the app or tab was closed while they ran), as stopped, so that
+   * they do not stay "running" and block the next one. Nothing is done again or sent. A run that waits for a yes is left. Nothing
+   * happens while a runner advances the item. Returns the runs ended. `runNow` does this itself.
+   */
+  recover(itemId: string): Promise<R[]>
   /** A person's own "run now" or test. */
   runNow(itemId: string, trigger?: 'person' | 'test'): Promise<RunAnswer<R>>
   approve(runId: string, approval: A): Promise<RunAnswer<R>>
@@ -101,6 +109,7 @@ interface ItemState {
 }
 
 const DAY = 24 * 3_600_000
+const INTERRUPTED = 'it was interrupted before it finished'
 const PAUSED = 'runner:paused'
 const stateKey = (itemId: string) => `runner:item:${itemId}`
 const offKey = (itemId: string) => `runner:off:${itemId}`
@@ -189,6 +198,29 @@ export function createScheduledRuns<T, R, A = unknown>(ports: ScheduledRunsPorts
     // whoever took over owns the record now
     if (!(await held.held())) return next
     return settle(item, next)
+  }
+
+  /** Only under the item's lock: then an unfinished run that does not wait for a person was cut off. */
+  const endInterrupted = async (item: T, held: HeldLock): Promise<R[]> => {
+    const ended: R[] = []
+    for (const open of await openRuns(ports.item(item).id)) {
+      if (ports.run(open).waiting) continue
+      // carried on with an aborted signal: nothing runs, and what was under way (a send, maybe) is still reported
+      const abort = new AbortController()
+      abort.abort()
+      let next: R
+      try {
+        next = await ports.advance(item, open, { held: held.held, signal: abort.signal })
+      } catch (error) {
+        next = ports.end(open, { state: 'failed', reason: error instanceof Error ? error.message : String(error), now: now() })
+      }
+      if (!(await held.held())) continue
+      const info = ports.run(next)
+      // it had got as far as asking: that stands
+      if (!info.ended) await store.saveRun(next)
+      else ended.push(await settle(item, info.outcome === 'done' ? next : ports.end(next, { state: 'stopped', reason: INTERRUPTED, now: now() })))
+    }
+    return ended
   }
 
   /** A new run of an item whose lock is held. Recorded before it starts, so a crash leaves it to be carried on. */
@@ -284,10 +316,19 @@ export function createScheduledRuns<T, R, A = unknown>(ports: ScheduledRunsPorts
         await runner.release()
       }
     },
+    async recover(id) {
+      const done = await withItem(id, async (held) => {
+        const item = await load(id)
+        return item === undefined ? [] : endInterrupted(item, held)
+      })
+      return done ?? []
+    },
     async runNow(id, trigger = 'person') {
       const answer = await withItem<RunAnswer<R>>(id, async (held) => {
         const item = await load(id)
         if (item === undefined) return { ok: false, reason: 'there is no such item' }
+        await endInterrupted(item, held)
+        // what is left waits for a person
         if ((await openRuns(id)).length > 0) return { ok: false, reason: 'the last run has not finished' }
         return { ok: true, run: await start(item, trigger, held) }
       })
