@@ -36,7 +36,7 @@ describe('RoutinesApp', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Routines' }))
     const pick = (content: string) => fireEvent.change(screen.getByLabelText('Import routines'), { target: { files: [{ text: async () => content }] } })
     pick('{"kind":"something-else"}')
-    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Imported 0.*Refused/))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Nothing was imported.*Refused/))
     pick(text)
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Imported 1, switched off/))
     expect((await target.store.list()).items.map((r) => r.on)).toEqual([false])

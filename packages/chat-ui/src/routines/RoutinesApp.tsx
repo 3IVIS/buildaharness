@@ -389,7 +389,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     const { added, refused } = await store.importItems(await file.text())
     await refresh()
     if (added[0]) openRoutine(added[0].id)
-    setNotice(`Imported ${added.length}, switched off.${refused.length ? ` Refused: ${refused.join('; ')}` : ''}`)
+    const why = refused.length ? ` Refused: ${refused.join('; ')}` : ''
+    setNotice(added.length ? `Imported ${added.length}, switched off.${why}` : `Nothing was imported.${why}`)
   })
   const exportAll = (): void => exportRoutines(undefined, 'aielia-routines.json')
   const deleteAll = (): void => run(async () => {
@@ -624,7 +625,7 @@ function Settings({ services, desktop, connection, onDeleteAll, appSettings }: {
           : 'Your routines, run records and AI key are kept in this browser. Test and Run now send the text of model steps to your model provider. This page reads no other sites and sends no email.'}
           {' '}Chat sends your message and the open routine to your model provider; asking about a run also sends its recent runs, which can include page or mail text. Editing by hand sends nothing. <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a></p>
       </section>
-      <DeleteAll className="write__dangerbtn routine-delete-all" label="Delete all routines" question="Delete every routine and run record kept here? This cannot be undone." yes="Delete" onDeleteAll={onDeleteAll} />
+      <DeleteAll className="write__dangerbtn routine-delete-all" label="Delete all routines" question={`Delete every routine and run record kept here? The Routines chat and the spending total${connection?.onForget ? ', and the AI key saved for Routines,' : ''} are removed too. This cannot be undone.`} yes="Delete" onDeleteAll={onDeleteAll} />
     </>
   )
 }
