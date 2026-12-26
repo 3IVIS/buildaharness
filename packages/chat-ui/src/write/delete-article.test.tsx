@@ -10,6 +10,8 @@ import { textKey } from './box-text'
 import { assembleWriteServices } from './write-services'
 import { adjust } from '../test-menu'
 
+vi.mock('./file-text', () => ({ readFileText: async (file: File) => (await file.text()).replace('%PDF', '').trim() }))
+
 // Deleting one article takes everything kept for it and nothing kept for another.
 
 async function setup(store: ArticleStore, hold?: Promise<void>) {
@@ -136,5 +138,18 @@ describe('Delete article', () => {
     await menu(/^Delete article…/)
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete article' }))
     await waitFor(async () => expect(await storedChat(store)).toEqual(['an old line with no article']))
+  })
+
+  it('imports a PDF as a copy of its words, and says so when it has none', async () => {
+    const store = createMemoryArticleStore()
+    const { s } = await setup(store)
+    await s.service.create('First', '# First\n\nText.')
+    render(<WriteApp services={s} />)
+    await waitFor(() => expect(box().value).toContain('Text.'))
+    await userEvent.upload(screen.getByLabelText('Choose an exported article'), new File(['%PDF'], 'scan.pdf', { type: 'application/pdf' }))
+    expect((await screen.findAllByText(/scan\.pdf: has no text I can read/)).length).toBeGreaterThan(0)
+    await userEvent.upload(screen.getByLabelText('Choose an exported article'), new File(['%PDF Words from the report.'], 'report.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(box().value).toContain('Words from the report.'))
+    expect((await s.service.list()).length).toBe(2)
   })
 })

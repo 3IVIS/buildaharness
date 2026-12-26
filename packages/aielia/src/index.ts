@@ -780,3 +780,4 @@ export { webSearchPatch, checkWebSearch, type WebSearchCheck } from './web-setup
 export { stripActionRecord } from './action-record.js'
 export { memoryDocumentMarkdown } from './memory-document.js'
 export { routineDocumentMarkdown } from './routines/document.js'
+export { parseConversationImport, parseMemoryImport, IMPORT_LIMITS, type MemoryImport, type ImportedMessage } from './import-files.js'

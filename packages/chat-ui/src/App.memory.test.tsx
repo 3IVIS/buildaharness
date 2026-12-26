@@ -151,4 +151,29 @@ describe('App: Memory panel (M6)', () => {
     expect(memory).toHaveTextContent('Memory in the prompt:')
     expect(memory).toHaveTextContent('the user plays the cello on weekends')
   })
+
+  it('imports a memory export after showing what is in it, and a saved conversation as a chat of its own', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ llmBackend: 'proxy' }))
+    installSeam({ text: 'unused', confidence: 'medium' })
+    const user = userEvent.setup()
+    render(<App />)
+    await send(user, 'hello')
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }))
+    await user.click(await screen.findByRole('button', { name: 'Review what Aielia remembers' }))
+    await screen.findByRole('button', { name: 'More memory actions' })
+    const memory = { facts: [{ text: 'the user keeps bees', extractedAt: '2026-01-01T00:00:00.000Z', sourceTurn: 't', durable: true, source: 'user_asserted' }], reminders: [] }
+    await user.upload(screen.getByLabelText('Choose a memory export'), new File([JSON.stringify(memory)], 'memory.json', { type: 'application/json' }))
+    const asked = await screen.findByRole('dialog', { name: /Import from/ })
+    expect(asked).toHaveTextContent('the user keeps bees')
+    await user.click(within(asked).getByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Imported: 1 saved'))
+    expect(within(screen.getByRole('region', { name: 'Facts I know' })).getByText('the user keeps bees')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Chats' }))
+    await user.upload(await screen.findByLabelText('Choose a saved conversation'), new File(['**You:** About zebras\n\n**Assistant:** They are striped.\n'], 'zebras.md', { type: 'text/markdown' }))
+    await waitFor(() => expect(screen.getByText('They are striped.')).toBeInTheDocument(), { timeout: 10000 })
+    await user.click(screen.getByRole('button', { name: 'Chats' }))
+    expect(await screen.findByRole('button', { name: 'Delete “About zebras”' })).toBeInTheDocument()
+  }, 20000)
 })

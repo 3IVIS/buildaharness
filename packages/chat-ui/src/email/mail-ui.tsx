@@ -14,6 +14,7 @@ export const MAIL_ICONS = {
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
   custom: 'M3 6h6l2 2h10v11H3z',
   todo: 'M5 12l4 4 10-10',
+  openFile: 'M5 3h9l5 5v13H5zM14 3v5h5M12 18v-6M9 15l3-3 3 3',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   menu: 'M4 7h16M4 12h16M4 17h16',
   pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',

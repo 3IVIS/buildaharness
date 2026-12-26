@@ -1,5 +1,6 @@
 import { groupConversationsByDay, type Conversation } from '@buildaharness/aielia'
 import { IconButton } from '../shared-ui/icons'
+import { useFilePicker } from '../shared-ui/useFilePicker'
 
 interface Props {
   conversations: readonly Conversation[]
@@ -9,6 +10,8 @@ interface Props {
   onOpen: (id: string) => void
   onDelete: (conversation: Conversation) => void
   onSearch: () => void
+  /** A conversation saved as Markdown, to bring back as a chat of its own. */
+  onImport?: (file: File) => void
   /** Drawn above the list (which project is shown). */
   filter?: React.ReactNode
   /** Only one project's chats are shown: an empty list then says where the others are. */
@@ -16,12 +19,17 @@ interface Props {
 }
 
 /** The saved conversations, newest first, grouped by day. A conversation is renamed by clicking its title above the messages. */
-export function ChatList({ conversations, currentId, busy, onNew, onOpen, onDelete, onSearch, filter, filtered }: Props): React.JSX.Element {
+export function ChatList({ conversations, currentId, busy, onNew, onOpen, onDelete, onSearch, onImport, filter, filtered }: Props): React.JSX.Element {
+  const picker = useFilePicker({ accept: '.md,.markdown,.txt,text/markdown,text/plain', label: 'Choose a saved conversation', onFile: (file) => onImport?.(file) })
   return (
     <div className="chat-list">
       <div className="chat-list__head">
         <h2 className="write__panehead">Chats</h2>
-        <button type="button" className="write__link" onClick={onSearch}>Search</button>
+        <span className="chat-list__actions">
+          {onImport && <button type="button" className="write__link" disabled={busy} onClick={picker.pick}>Import</button>}
+          <button type="button" className="write__link" onClick={onSearch}>Search</button>
+        </span>
+        {picker.input}
       </div>
       {filter}
       <button type="button" className="chat-list__new" disabled={busy} onClick={onNew}>New chat</button>
