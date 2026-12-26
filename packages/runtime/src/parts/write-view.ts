@@ -3,6 +3,7 @@
 // written as free text. Structural types, so the app's own article records go in as they are.
 import { SPEND_CAP_ADVICE } from '../spend'
 import { saysWhatToDo } from '../model-error'
+import { storageProblem } from '../storage-problem'
 import { outlineOf } from './markdown-outline'
 
 /** The source fields these views read (an app's `Source` satisfies it). */
@@ -63,6 +64,8 @@ export const stepText = (step: { tool: string; input: Record<string, unknown> })
 }
 /** What the chat says when a model call fails: the reason, and what to try (`hint`, the app's own advice for its backend). Never an empty answer. */
 export const failureTextWith = (hint: (backend: string | undefined) => string, what: string, err: unknown, backend?: string): string => {
+  const stored = storageProblem(err)
+  if (stored) return `${what}: ${stored}`
   const said = err instanceof Error ? err.message : String(err)
   // The hint says where to look, so a refusal's own "Check it in Settings" is not said a second time.
   return backend === 'sample' || said.includes(SPEND_CAP_ADVICE) || saysWhatToDo(said) ? `${what}: ${said.replace(/[.\s]+$/, '')}.` : `${what}: ${said.replace(' Check it in Settings.', '')}${/[.!?]$/.test(said) ? '' : '.'} ${hint(backend)}`

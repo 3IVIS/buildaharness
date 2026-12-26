@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { pageLeaving } from '../shared-ui/page-leaving'
 import { movedCursor, textKey } from './box-text'
-import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, emptyFileLine, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
+import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, emptyFileLine, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, storageProblem, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, CHANGED_WHILE_TYPING, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import { clearHandoff, incomingHandoff } from '../handoff'
@@ -114,6 +114,9 @@ let lineId = 0
 /** Said when typed words took the place of the same words changed by someone else. */
 const TYPED_OVER = `You and Aielia changed the same words. Yours are kept; the other text is in History (“${CHANGED_WHILE_TYPING}”).`
 
+/** Said when the text being typed could not be stored. It is still in the box (and noted for a reload), so nothing is to be typed again. */
+export const saveFailureText = (err: unknown): string => `Your latest changes are not saved yet. ${storageProblem(err) ?? (err instanceof Error ? err.message : String(err))}`
+
 /** A step that reports nowhere: for a small action done while a job is running. */
 const IDLE_STEP: Step = Object.assign((): void => undefined, { quiet: (): void => undefined, note: (): void => undefined, stopped: () => false, signal: new AbortController().signal })
 
@@ -197,7 +200,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const noticeDeletedRef = useRef<() => Promise<boolean>>(async () => false)
   // Saving the text and saving a version both read and write the stored article, so they run one after the other.
   const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const enqueue = (work: () => Promise<unknown>): void => { queue.current = queue.current.then(work, work).catch(async (err) => { if (!(await noticeDeletedRef.current())) setNotice(String(err)) }) }
+  const enqueue = (work: () => Promise<unknown>): void => { queue.current = queue.current.then(work, work).catch(async (err) => { if (!(await noticeDeletedRef.current())) setNotice(saveFailureText(err)) }) }
   const draftRef = useRef('')
   /** Where the sentence being edited starts, for deciding when the writer has moved on to another one. */
   const sentenceRef = useRef<number | null>(null)
@@ -517,7 +520,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       // Said once, in the chat itself; the failing save is not retried by this line, or it would loop.
       if (saveFailed.current) return
       saveFailed.current = true
-      trace('aielia', `The chat could not be stored, so it will not be here next time: ${e instanceof Error ? e.message : String(e)}`)
+      trace('aielia', `The chat could not be stored, so it will not be here next time. ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`)
     })
   }, [chat, service, services.store, trace])
 
@@ -551,7 +554,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         if (saysDone) setBannerText({ text: `${label}: done.${doneNote}`, inChat: false })
       } catch (e) {
         jobAbout.current = about
-        setBannerText({ text: `${label} did not finish: ${e instanceof Error ? e.message : String(e)}`, inChat: false })
+        setBannerText({ text: `${label} did not finish: ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`, inChat: false })
       }
       return
     }

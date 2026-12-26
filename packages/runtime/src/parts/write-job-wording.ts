@@ -3,6 +3,7 @@
 // every sentence and every decision here is testable without it. Lines that need the app's own diff wording take it as an argument.
 
 import { RATE_LIMITED_MARK } from '../model-error'
+import { storageProblem } from '../storage-problem'
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
@@ -30,7 +31,7 @@ export function jobEndLines(r: JobEndInput): { lines: string[]; reload: boolean 
     return { lines, reload: false }
   }
   if (r.status === 'stopped') return { lines: [`${r.label}: stopped. What was done before that stays; nothing after it ran.`], reload: true }
-  return { lines: [`${r.label} did not finish: ${r.error instanceof Error ? r.error.message : String(r.error)}`], reload: false }
+  return { lines: [`${r.label} did not finish: ${storageProblem(r.error) ?? (r.error instanceof Error ? r.error.message : String(r.error))}`], reload: false }
 }
 
 export interface JobSpendSnapshot { usd: number; inputTokens: number; outputTokens: number; calls: number; cachedTokens?: number; estimatedInputTokens?: number }

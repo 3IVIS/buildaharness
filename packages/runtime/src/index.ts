@@ -739,3 +739,4 @@ export type { Conversation, ConversationGroup, ConversationList } from './parts/
 export { LOCAL_SERVER_DEFAULT_URL } from './model-services'
 export { listMcpTools, callMcpTool, mcpAddressProblem, MCP_PROTOCOL_VERSION } from './parts/mcp-client'
 export type { McpTool, McpServerAddress, McpOptions } from './parts/mcp-client'
+export { storageProblem, STORAGE_FULL_MARK, STORAGE_FULL_MESSAGE } from './storage-problem'
