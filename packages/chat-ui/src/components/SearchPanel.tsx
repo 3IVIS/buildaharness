@@ -1,4 +1,4 @@
-import { useReducer } from 'react'
+import { useReducer, useState } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { formatTimestamp } from '@buildaharness/runtime'
@@ -38,15 +38,17 @@ export function SearchPanel({ search, onCancel, onOpen }: Props): React.JSX.Elem
   useBackCloses(true, onCancel, BACK_VIEW)
   const [state, dispatch] = useReducer(searchPanelReducer<TranscriptSearchHit>, undefined, initialSearchState<TranscriptSearchHit>)
   const { query, hits, searching, expandedIndex } = state
+  const [problem, setProblem] = useState(false)
 
   async function handleSearch(e: React.FormEvent): Promise<void> {
     e.preventDefault()
+    setProblem(false)
     await runSearchFlow(query, search, {
       clear: () => dispatch({ type: 'clear' }),
       start: () => dispatch({ type: 'start' }),
       done: (found) => dispatch({ type: 'done', hits: found }),
-      failed: () => dispatch({ type: 'failed' }),
-    })
+      failed: () => { dispatch({ type: 'failed' }); setProblem(true) },
+    }).catch((error: unknown) => console.error('[search]', error))
   }
 
   return (
@@ -71,7 +73,8 @@ export function SearchPanel({ search, onCancel, onOpen }: Props): React.JSX.Elem
           </button>
         </form>
 
-        {hits !== null && hits.length === 0 && (
+        {problem && <div className="search-panel__empty" role="alert">The search did not work. Try again.</div>}
+        {!problem && hits !== null && hits.length === 0 && (
           <div className="search-panel__empty">{noResultsText(query)}</div>
         )}
 
