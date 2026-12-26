@@ -889,6 +889,12 @@ function ChatApp(): React.JSX.Element {
       setShowDemo(false)
       setEntries((prev) => (prev.some((e) => e.kind === 'clarification' && e.pendingClarificationId === question.pendingClarificationId) ? prev : [...prev, card]))
     }
+    const plan = await assistant.getPendingPlanApproval?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting plan:', error); return undefined })
+    if (plan && sessionIdRef.current === id) {
+      const card: ChatEntry = { id: `plan-${plan.planApprovalId}`, kind: 'plan_approval', pendingMessage: plan.userMessage, planApprovalId: plan.planApprovalId, planApproval: plan.planApproval }
+      setShowDemo(false)
+      setEntries((prev) => (prev.some((e) => e.kind === 'plan_approval' && e.planApprovalId === plan.planApprovalId) ? prev : [...prev, card]))
+    }
     const pending = await assistant.getPendingApproval?.(id).catch((error: unknown) => { console.warn('Could not restore the waiting request:', error); return undefined })
     if (!pending || sessionIdRef.current !== id) return
     setShowDemo(false)
