@@ -456,6 +456,8 @@ describe('the chat is stored as shown', () => {
     await waitForText()
     await screen.findAllByText(/“Publishing” was still running/)
     await waitFor(async () => expect(await s.store.getSetting('chat-pending')).toEqual({}))
+    // The note is already stored when the marker goes.
+    expect(JSON.stringify(await s.store.getSetting('chat-lines'))).toContain('was still running')
     first.unmount()
     render(<WriteApp services={s} />)
     await waitForText()
