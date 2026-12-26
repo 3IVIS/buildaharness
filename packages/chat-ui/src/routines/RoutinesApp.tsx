@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { safeStorage } from '../shared-ui/safe-storage'
+import { readableError, safeStorage } from '../shared-ui/safe-storage'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, latestRoutineChange, routineProblems, routineStepCards, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, routineDocumentMarkdown, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
@@ -143,7 +143,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const settle = useCallback((task: () => Promise<void>): Promise<string | undefined> => {
     setError(undefined)
     setNotice(undefined)
-    return task().then(() => undefined, (e) => { setError(e instanceof Error ? e.message : String(e)); return KEEP_DRAFT })
+    return task().then(() => undefined, (e) => { setError(readableError(e)); return KEEP_DRAFT })
   }, [])
   const run = useCallback((task: () => Promise<void>): void => void settle(task), [settle])
 

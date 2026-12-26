@@ -136,7 +136,8 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     return { text: done.text, record: true }
   })
 
-  const toolbar = shown ? (
+  const unsaved = column.notKept && <p role="alert">This chat could not be saved: the browser&apos;s storage is full or blocked. It is lost when the page is closed.</p>
+  const preview = shown ? (
     <div className="routine-preview">
       <section aria-label="Preview of the change">
         <div className="routine-actions">
@@ -146,6 +147,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
       </section>
     </div>
   ) : undefined
+  const toolbar = unsaved ? <>{unsaved}{preview}</> : preview
 
   const redo = (routineId: string, actionId: string): void => void column.act(async () => {
     const done = await redoRoutineChange(portFor(routineId), routineId, actionId)

@@ -3,6 +3,7 @@ import { chatModeBox, chatModeOf, type ChatModeId } from '@buildaharness/runtime
 import type { ChatLine, ChatPaneProps, WorkProgress } from './ChatPane'
 import { dropDraft, readDraft, useDraft, writeDraft } from './drafts'
 import { pageLeaving } from './page-leaving'
+import { readableError } from './safe-storage'
 
 export interface ChatReply {
   text: string
@@ -186,7 +187,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
         add({ from: 'aielia', ...line }, moved ?? at)
       }
     } catch (e) {
-      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: e instanceof Error ? e.message : String(e) }, at)
+      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: readableError(e) }, at)
     } finally {
       endRunning(name)
       session.running = undefined
