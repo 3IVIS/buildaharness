@@ -3,7 +3,7 @@ import { safeStorage } from '../shared-ui/safe-storage'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
 import { dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { nextNumberedId } from '@buildaharness/runtime'
-import { comparePlans, filterPlanTasks, moveUnfinishedOps, NO_PLAN_FILTER, planRefusalText, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
+import { comparePlans, filterPlanTasks, moveUnfinishedOps, NO_PLAN_FILTER, planRefusalText, workplanView, type PlanRecordOp, type PlanRef, type PlanStoreService, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
 import { AppShell } from '../shared-ui/AppShell'
@@ -26,6 +26,8 @@ import { StartPlan } from './StartPlan'
 import { Graph } from './Graph'
 import { localDay } from '../shared-ui/dates'
 import { Outline } from './Outline'
+import { stepPlan, useUndoKeys } from './useUndoKeys'
+import { UndoRedo } from '../shared-ui/UndoRedo'
 import { Timeline } from './Timeline'
 import { takeReturnToConnection } from '../shared-ui/connection-return'
 import { keepFocus, taskElement, viewButton } from './keep-focus'
@@ -396,6 +398,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
             </p>
             {plan.tasks.length === 0 && !proposal ? (
               <div className="plan-empty">
+                <EmptyPlanUndo plan={plan} plans={plans} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} />
                 <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={addFirst}>or add the first task</button>} />
               </div>
             ) : (
@@ -428,6 +431,25 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         </div>
       </div>
     </AppShell>
+  )
+}
+
+/** A plan with no tasks shows none of the views, which hold Undo and Redo: they are here, so what was taken away can be brought back. */
+function EmptyPlanUndo({ plan, plans, onPlan }: { plan: Workplan; plans: PlanStoreService; onPlan: (next: Workplan) => void }): React.JSX.Element {
+  const [changed, setChanged] = useState(false)
+  const [said, setSaid] = useState('')
+  useEffect(() => {
+    let live = true
+    void plans.history(plan.id).then((h) => { if (live) setChanged(h.length > 0) }, () => undefined)
+    return () => { live = false }
+  }, [plans, plan.id, plan.revision])
+  const step = (way: 'undo' | 'redo'): void => void stepPlan(plans, plan.id, way, setSaid, onPlan).catch((e) => setSaid(e instanceof Error ? e.message : String(e)))
+  useUndoKeys(step)
+  return (
+    <>
+      {changed && <div role="toolbar" aria-label="Plan changes"><UndoRedo onUndo={() => step('undo')} onRedo={() => step('redo')} /></div>}
+      <p className="write__muted" role="status">{said}</p>
+    </>
   )
 }
 

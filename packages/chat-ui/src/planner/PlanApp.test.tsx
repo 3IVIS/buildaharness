@@ -200,3 +200,27 @@ describe('handoffs between apps', () => {
     expect(await s.plans.list()).toEqual([])
   })
 })
+
+describe('PlanApp: a plan left with no tasks', () => {
+  it('can still be undone and redone, by button and by key', async () => {
+    const s = await services()
+    const made = await s.plans.create('Alpha')
+    await s.plans.apply(made.id, [{ op: 'add_task', id: 't1', title: 'Soup' }], { by: 'person', label: 'seed' })
+    await s.plans.apply(made.id, [{ op: 'remove_task', id: 't1' }], { by: 'person', label: 'delete task' })
+    render(<PlanApp services={s} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByLabelText('Title of task 1')).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true })
+    expect(await screen.findByText('or add the first task')).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
+    expect(await screen.findByLabelText('Title of task 1')).toBeTruthy()
+  })
+
+  it('shows no Undo on a plan nothing was done to', async () => {
+    const s = await services()
+    await s.plans.create('Alpha')
+    render(<PlanApp services={s} />)
+    await screen.findByText('or add the first task')
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+})

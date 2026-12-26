@@ -8,6 +8,7 @@ import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
 import { MailReader } from './MailReader'
 import { ReaderEmpty } from './ReaderEmpty'
+import { CUT_SHORT, endRunning, markRunning, takeCutShort } from '../shared-ui/useChatColumn'
 import { useAielaChat, type AielaChatLine, type TaskMenu } from './AielaChat'
 import { TodoView } from './TodoView'
 import { ProbablySpam } from './ProbablySpam'
@@ -140,14 +141,22 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const youSay = (text: string): void => setLines((l) => [...l, { id: nextId(), from: 'you', text }])
   // A refused call is counted as a failed one deep inside a task, so the reason is said here.
   // Not said again under a failure that already gave the same reason.
+  // The chat here is not kept between pages (it can quote mail), so only the fact that something was running is.
+  const marker = `email:${scope}`
+  const idle = (): void => { if (!getKept(scope, 'busy', () => false) && !getKept(scope, 'running', () => undefined)) endRunning(marker) }
+  useEffect(() => {
+    if (getKept(scope, 'busy', () => false) || getKept(scope, 'running', () => undefined)) return
+    if (takeCutShort(marker) !== undefined) say(CUT_SHORT)
+  }, [scope]) // eslint-disable-line react-hooks/exhaustive-deps
   const sayIfCapped = (): void => { const why = spendNotice?.(); if (why && !getKept<ViewLine[]>(scope, 'lines', () => []).slice(-1).some((l) => l.text.includes(why))) say(`${why} Anything that needed the AI after that is missing.`) }
   const runWb = async (what: string, fn: () => Promise<void>): Promise<void> => {
     if (getKept(scope, 'running', () => undefined)) return
     setRunning(what)
+    markRunning(marker)
     setProgress(undefined)
     const controller = new AbortController()
     work.abort = controller
-    try { await fn(); if (controller.signal.aborted) say('Stopped. What is shown covers only what was done before that.') } catch (e) { say(controller.signal.aborted ? 'Stopped.' : `${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { sayIfCapped(); work.abort = undefined; work.stopJob = undefined; setStopping(false); setRunning(undefined); setProgress(undefined) }
+    try { await fn(); if (controller.signal.aborted) say('Stopped. What is shown covers only what was done before that.') } catch (e) { say(controller.signal.aborted ? 'Stopped.' : `${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { sayIfCapped(); work.abort = undefined; work.stopJob = undefined; setStopping(false); setRunning(undefined); setProgress(undefined); idle() }
   }
   const [notWaiting, setNotWaiting] = useKept<ReadonlySet<string>>(scope, 'notWaiting', () => new Set())
   const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!canRun) return undefined; const t = await run('todo'); setLiveTodo(t.items); setNotWaiting(new Set(t.notWaiting)); return t.items }
@@ -513,8 +522,10 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const send = async (override?: string): Promise<void> => {
     const t = (override ?? text).trim()
     if (!t || getKept(scope, 'busy', () => false)) return
-    setText('')
+    // A chip sends its own words: what is typed in the box stays.
+    if (override === undefined) setText('')
     setBusy(true)
+    markRunning(marker)
     const mine: AielaChatLine = { id: nextId(), from: 'you', text: t }
     const since = getKept(scope, 'historyFrom', () => 0)
     const history = lines.filter((l) => l.id > since).map((l) => ({ from: l.from, text: l.text }))
@@ -527,7 +538,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       else say(r.reply, allowRead ? (on) => <><p>{r.reply}</p>{on.allowRead}</> : undefined, r.cited, r.proposal)
     } catch (e) {
       say(controller.signal.aborted ? 'Stopped.' : `That could not be answered: ${e instanceof Error ? e.message : String(e)}`)
-    } finally { work.abort = undefined; setStopping(false); setBusy(false) }
+    } finally { work.abort = undefined; setStopping(false); setBusy(false); idle() }
   }
 
   const openThread = (tid: string): void => {

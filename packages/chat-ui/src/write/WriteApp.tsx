@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
+import { pageLeaving } from '../shared-ui/page-leaving'
 import { movedCursor, textKey } from './box-text'
 import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
@@ -293,7 +294,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [progress, setProgress] = useState<WorkProgress | null>(null)
   const jobRef = useRef<Job<void> | null>(null)
   // Stop, the interrupted marker, the activity record and the cost of each action are the shared job part's.
-  const jobs = useMemo(() => createJobRunner({ spend: services.spend, activity: services.activity, pending: { store: services.store, key: PENDING_KEY } }), [services.spend, services.activity, services.store])
+  const jobs = useMemo(() => createJobRunner({ spend: services.spend, activity: services.activity,
+    // A job that fails because the page is going has not ended: its note stays, to be told on the next visit.
+    pending: { store: { getSetting: (k) => services.store.getSetting(k), setSetting: (k, v) => (pageLeaving() ? Promise.resolve() : services.store.setSetting(k, v)) }, key: PENDING_KEY } }), [services.spend, services.activity, services.store])
   /** The text as it was when a job that changes the article began; when the article changes under it, the passage that changed is lit for a moment. */
   const flashFrom = useRef<string | null>(null)
   const lastTyped = useRef(0)
@@ -490,7 +493,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       lineId = Math.max(lineId, ...saved.map((l) => l.id))
       setChatRaw((now) => [...saved, ...now])
       return jobs.interrupted().then((cut) => {
-        if (live && cut?.label) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: `“${cut.label}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }])
+        if (!live || !cut) return
+        if (!cut.label) return jobs.clearInterrupted()
+        const note: ChatLine = { id: ++lineId, from: 'aielia', text: `“${cut.label}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }
+        setChatRaw((now) => [...now, note])
+        // Stored before the marker goes, so a second reload right away cannot lose it; with the marker gone it is not said again.
+        return services.store.setSetting(CHAT_LINES_KEY, [...saved, note].slice(-MAX_SAVED_LINES)).then(() => jobs.clearInterrupted())
       })
     }).catch(() => { if (live) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here.' }]) }).finally(() => { if (live) chatRead.current = true })
     return () => { live = false }

@@ -86,6 +86,16 @@ describe('App — turn-end next-step options', () => {
     expect(fake.turn).toHaveBeenCalledTimes(1) // only the original message — the pick is a draft
   })
 
+  it('picking one after something was typed keeps what was typed and adds to it', async () => {
+    const { user, input } = await setup(steps)
+    await user.type(input, 'build a login page')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    const chip = await screen.findByRole('button', { name: 'add tests for the login page' })
+    await user.type(input, 'but first')
+    await user.click(chip)
+    expect(input.value).toBe('but first\nadd tests for the login page')
+  })
+
   it('the draft is editable, and typing your own message instead sends it normally', async () => {
     const { fake, user, input } = await setup(steps)
     await user.type(input, 'build a login page')

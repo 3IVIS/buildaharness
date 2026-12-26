@@ -449,6 +449,23 @@ describe('spending is shown in the header, and each request says what it used', 
 })
 
 describe('the chat is stored as shown', () => {
+  it('tells once about an action cut short by closing the page, not again on every visit', async () => {
+    const s = await services({}, MD)
+    await s.store.setSetting('chat-pending', 'Publishing')
+    const first = render(<WriteApp services={s} />)
+    await waitForText()
+    await screen.findAllByText(/“Publishing” was still running/)
+    await waitFor(async () => expect(await s.store.getSetting('chat-pending')).toEqual({}))
+    // The note is already stored when the marker goes.
+    expect(JSON.stringify(await s.store.getSetting('chat-lines'))).toContain('was still running')
+    first.unmount()
+    render(<WriteApp services={s} />)
+    await waitForText()
+    await screen.findAllByText(/“Publishing” was still running/)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.getAllByText(/“Publishing” was still running/)).toHaveLength(1)
+  })
+
   it('keeps the action, the result and the notices, and tells about an action cut short by closing the page', async () => {
     const s = await services({}, MD)
     await s.store.setSetting('chat-pending', 'Publishing')
@@ -2037,5 +2054,24 @@ describe('the line under a refused call', () => {
     expect(await within(chat).findByText(/I could not answer: HTTP 401/)).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull())
     expect(chat.textContent).not.toMatch(/no model call/)
+  })
+})
+
+describe('a page closed while a job runs', () => {
+  it('keeps the note that it was running when the closing page sees the request fail', async () => {
+    let fail: (e: Error) => void = () => undefined
+    const client = llm({})
+    client.callChatStructured = () => new Promise((_r, reject) => { fail = reject })
+    const s = await assembleWriteServices({ store: createMemoryArticleStore(), llm: client, buildAssistant: async () => ({ turn: async () => ({ reply: 'Noted.' }), setModel: () => undefined }) as unknown as PersonalAssistant })
+    await s.service.create('Post', MD)
+    render(<WriteApp services={s} />)
+    await waitForText()
+    await userEvent.type(screen.getByRole('textbox', { name: /Message/ }), 'tidy this up{Enter}')
+    await waitFor(async () => expect(Object.keys((await s.store.getSetting('chat-pending')) as object ?? {})).toHaveLength(1))
+    window.dispatchEvent(new Event('pagehide'))
+    await act(async () => fail(new TypeError('Failed to fetch')))
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(Object.keys((await s.store.getSetting('chat-pending')) as object)).toHaveLength(1)
+    window.dispatchEvent(new Event('pageshow'))
   })
 })

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react'
-import { useChatColumn, type ChatReply } from './useChatColumn'
+import { CUT_SHORT, resetChatSessions, useChatColumn, type ChatReply } from './useChatColumn'
 
 // A named column's job and its reply outlive the screen that started it.
 afterEach(cleanup)
@@ -59,5 +59,24 @@ describe('a named chat column', () => {
     expect(screen.getByText('stopping. A long one.')).toBeTruthy()
     await act(async () => answer({ text: 'done' }))
     expect(screen.getByText('idle')).toBeTruthy()
+  })
+})
+
+describe('a page closed while a job runs', () => {
+  it('says so on the next visit, also when the closing page saw the request fail', async () => {
+    let fail: (e: Error) => void = () => undefined
+    const send = (): Promise<ChatReply> => new Promise((_r, reject) => { fail = reject })
+    render(<Screen send={send} />)
+    await act(async () => undefined)
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'do it' } })
+    fireEvent.click(screen.getByText('Send'))
+    // The browser's order on a reload: the page is told it is going, then its requests are ended.
+    window.dispatchEvent(new Event('pagehide'))
+    await act(async () => fail(new TypeError('Failed to fetch')))
+    cleanup()
+    resetChatSessions()
+    window.dispatchEvent(new Event('pageshow'))
+    render(<Screen send={send} />)
+    expect(await screen.findByText(CUT_SHORT)).toBeTruthy()
   })
 })

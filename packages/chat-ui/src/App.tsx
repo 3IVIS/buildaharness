@@ -1639,7 +1639,8 @@ function ChatApp(): React.JSX.Element {
             <NextStepChips
               steps={entry.nextSteps}
               onPick={(description) => {
-                setInput(description)
+                // After what is already typed, never in its place.
+                setInput((typed) => (typed.trim() ? `${typed.trimEnd()}\n${description}` : description))
                 composerRef.current?.focus()
               }}
             />

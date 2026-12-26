@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } fro
 import { chatModeBox, chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import type { ChatLine, ChatPaneProps, WorkProgress } from './ChatPane'
 import { dropDraft, readDraft, useDraft, writeDraft } from './drafts'
+import { pageLeaving } from './page-leaving'
 
 export interface ChatReply {
   text: string
@@ -97,6 +98,19 @@ export function resetChatSessions(name?: string): void {
 const RUNNING = 'running:'
 export const CUT_SHORT = 'What you last asked was still running when this page was closed, so it may not have finished. Check, and ask again if needed.'
 
+/** Notes that a job asked for in this chat is running, so that a page closed under it can say so. `at` is the thread it was asked in. */
+export const markRunning = (name: string, at = ''): void => writeDraft(RUNNING + name, at, '\u0000')
+/** The job ended. Not when it "ended" only because the page is going: then the note stays for the next visit. */
+export function endRunning(name: string): void {
+  if (!pageLeaving()) dropDraft(RUNNING + name)
+}
+/** The thread of a job the last page was closed under, told once. */
+export function takeCutShort(name: string): string | undefined {
+  const cut = readDraft<string>(RUNNING + name)
+  if (cut) dropDraft(RUNNING + name)
+  return cut?.value
+}
+
 /** The chat column's state for a screen with no chat of its own: the lines, the message box, the mode, one turn at a time and Stop. */
 export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
   /** A job started by a button rather than a message: the same one-at-a-time, Stop, progress and error lines. `said` is shown as the person's line first. */
@@ -148,11 +162,8 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
       for (const [to, said] of Object.entries(session.threads)) merged[to] = [...(merged[to] ?? []), ...said.map((line) => ({ ...line, id: line.id + top }))]
       session.read = true
       publish(session, { threads: merged })
-      const cut = readDraft<string>(RUNNING + name)
-      if (cut && !session.running) {
-        dropDraft(RUNNING + name)
-        add({ from: 'aielia', text: CUT_SHORT, record: true }, cut.value)
-      }
+      const cut = session.running ? undefined : takeCutShort(name)
+      if (cut !== undefined) add({ from: 'aielia', text: CUT_SHORT, record: true }, cut)
     }
     if (!load) merge(undefined)
     else void load.catch(() => undefined).then(merge)
@@ -165,7 +176,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     session.running = controller
     // a reply goes where it was asked, also when another item was opened meanwhile
     const at = current.current
-    if (o.name !== undefined) writeDraft(RUNNING + name, at, '\u0000')
+    if (o.name !== undefined) markRunning(name, at)
     publish(session, { busy: true })
     const show = (label: string, plan: { steps: readonly string[] }): void => publish(session, { progress: { kind: 'answer', plan, label, stage: 0, startedAt: Date.now() } })
     try {
@@ -177,7 +188,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     } catch (e) {
       add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: e instanceof Error ? e.message : String(e) }, at)
     } finally {
-      dropDraft(RUNNING + name)
+      endRunning(name)
       session.running = undefined
       publish(session, { busy: false, progress: null })
     }
