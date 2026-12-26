@@ -10,29 +10,73 @@ export interface ChatMemory {
   set: (key: string, value: unknown) => unknown
 }
 
-/** What a reload must not lose besides the lines: the proposal to accept, the questions a draft asked and the last reply. */
-export function useWaiting<P, Q, R = string>(memory: ChatMemory, key: string) {
-  const [proposal, setProposalState] = useState<P | undefined>()
-  const offered = useRef<P | undefined>(undefined)
-  const pending = useRef<Q | undefined>(undefined)
+type Field = 'proposal' | 'pending'
+
+/**
+ * What a reload must not lose besides the lines: for each item (a plan, a routine) the proposal to accept and the questions a draft asked,
+ * each under its own stored key, and the last reply. `open` is the item on screen; `of` says which item a proposal or a question is about.
+ */
+export function useWaiting<P, Q, R = string>(memory: ChatMemory, key: string, open: string | undefined, of: { proposal: (p: P) => string; pending: (q: Q) => string }) {
+  const held = useRef(new Map<string, unknown>())
+  const writes = useRef(new Map<string, number>())
+  const [, setChanged] = useState(0)
   const lastReply = useRef<R | undefined>(undefined)
-  const keep = (): void => void memory.set(key, { proposal: offered.current, pending: pending.current, lastReply: lastReply.current })
-  const setProposal = (next: P | undefined): void => {
-    offered.current = next
-    setProposalState(next)
-    keep()
+  const openId = useRef(open)
+  openId.current = open
+  const slot = (field: Field, id: string): string => `${key}:${field}:${id}`
+  const put = (at: string, value: unknown): void => {
+    if (value === undefined) held.current.delete(at)
+    else held.current.set(at, value)
+    setChanged((n) => n + 1)
   }
-  const read = (): void => void memory.get(key).then((kept) => {
-    const waiting = (kept ?? {}) as { proposal?: P | null; pending?: Q | null; lastReply?: R }
-    // What this visit already produced is newer than what was kept.
-    pending.current ??= waiting.pending ?? undefined
-    lastReply.current ??= waiting.lastReply
-    if (waiting.proposal && !offered.current) {
-      offered.current = waiting.proposal
-      setProposalState(waiting.proposal)
+  const write = (field: Field, id: string, value: unknown): void => {
+    const at = slot(field, id)
+    writes.current.set(at, (writes.current.get(at) ?? 0) + 1)
+    put(at, value)
+    void memory.set(at, value ?? null)
+  }
+  const keep = (): void => void memory.set(key, { lastReply: lastReply.current })
+
+  const readSlot = async (field: Field, id: string): Promise<void> => {
+    const at = slot(field, id)
+    const before = writes.current.get(at)
+    const kept = await memory.get(at)
+    // What this visit produced while reading is newer than what was kept.
+    if (kept && writes.current.get(at) === before && !held.current.has(at)) put(at, kept)
+  }
+  const read = (): void => void (async () => {
+    const old = ((await memory.get(key)) ?? {}) as { proposal?: P | null; pending?: Q | null; lastReply?: R }
+    lastReply.current ??= old.lastReply
+    // There was once one slot for all items: what still sits in it moves to its item's own.
+    if (old.proposal || old.pending) {
+      if (old.proposal) write('proposal', of.proposal(old.proposal), old.proposal)
+      if (old.pending) write('pending', of.pending(old.pending), old.pending)
+      keep()
     }
-  })
-  return { proposal, setProposal, offered, pending, lastReply, keep, read }
+    const id = openId.current
+    if (id !== undefined) await Promise.all([readSlot('proposal', id), readSlot('pending', id)])
+  })()
+  useEffect(read, [memory, open]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return {
+    proposalOf: (id: string | undefined): P | undefined => (id === undefined ? undefined : held.current.get(slot('proposal', id)) as P | undefined),
+    setProposal: (id: string, next: P | undefined): void => write('proposal', id, next),
+    pendingOf: (id: string): Q | undefined => held.current.get(slot('pending', id)) as Q | undefined,
+    setPending: (id: string, next: Q | undefined): void => write('pending', id, next),
+    /** A removed item takes what waited for it along. */
+    forget: (id: string): void => {
+      write('proposal', id, undefined)
+      write('pending', id, undefined)
+    },
+    /** All data was deleted: nothing of it stays on screen. */
+    reset: (): void => {
+      held.current.clear()
+      setChanged((n) => n + 1)
+    },
+    lastReply,
+    keep,
+    read,
+  }
 }
 
 /** The mode box of such a screen. `does` is what each mode does to the app's items, as the rest of the hover sentence. */

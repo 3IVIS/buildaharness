@@ -31,6 +31,11 @@ export function routineChangeBatch(port: RoutineChangePort, routineId: string, r
   return routineChanges(port, routineId, rules).batch
 }
 
+/** The change log of one routine. */
+export function routineChangeHistory(port: RoutineChangePort, routineId: string) {
+  return routineChanges(port, routineId, routineRules).log
+}
+
 /** Makes an undone change again, as a new one that can be undone; refused when the routine has changed since. */
 export async function redoRoutineChange(port: RoutineChangePort, routineId: string, actionId: string): Promise<{ ok: true; actionId: string; text: string } | { ok: false; text: string }> {
   const { log } = routineChanges(port, routineId, routineRules)

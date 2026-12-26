@@ -39,9 +39,10 @@ export interface PlanChatOptions {
 export function usePlanChat({ services, plan, selected, model, onModel, createPlan, refresh, canAddKey }: PlanChatOptions) {
   const { plans, settings, connection: conn, activity } = services
   const llm = readableReplies(conn.llm)
-  const memory = useMemo(() => ({ get: (key: string) => settings.getSetting(key), set: (key: string, value: unknown) => settings.setSetting(key, value) }), [settings])
-  const waiting = useWaiting<PlanProposal, PlanDraftPending>(memory, WAITING_KEY)
-  const { proposal, setProposal, offered, pending, lastReply } = waiting
+  const memory = useMemo(() => ({ get: (key: string) => settings.getSetting(key), set: (key: string, value: unknown) => settings.setSetting(key, value ?? undefined) }), [settings])
+  const waiting = useWaiting<PlanProposal, PlanDraftPending>(memory, WAITING_KEY, plan?.id, { proposal: (p) => p.planId, pending: (q) => q.planId })
+  const { setProposal, lastReply } = waiting
+  const proposal = waiting.proposalOf(plan?.id)
   const current = useRef<{ plan?: string; selected?: string }>({})
   current.current = { plan: plan?.id, selected }
 
@@ -63,7 +64,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     try {
       const before = await plans.load(planId)
       const said = await run(planId, await portFor(planId))
-      const text = namePlanTasks(said, before, await plans.load(planId), offered.current?.planId === planId ? offered.current.after : undefined)
+      const text = namePlanTasks(said, before, await plans.load(planId), waiting.proposalOf(planId)?.after)
       outcome = 'done'
       lastReply.current = text
       return { text, model: conn.models.chat() }
@@ -89,9 +90,9 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
   }
 
   /** Keeps what a change or a draft left waiting and returns its words. */
-  function take(outcome: PlanChangeOutcome | PlanDraftOutcome): string {
-    pending.current = outcome.kind === 'questions' ? outcome.pending : undefined
-    if (outcome.kind === 'proposed') setProposal(outcome.proposal)
+  function take(planId: string, outcome: PlanChangeOutcome | PlanDraftOutcome): string {
+    waiting.setPending(planId, outcome.kind === 'questions' ? outcome.pending : undefined)
+    if (outcome.kind === 'proposed') setProposal(outcome.proposal.planId, outcome.proposal)
     return outcome.text
   }
 
@@ -105,10 +106,10 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     longNote: 'This one takes a while. You can keep working on the plan.',
     send: (message, turn) => {
       const kind: PlanWorkKind = turn.mode === 'answer' ? 'answer' : 'change'
-      return job(kind, turn, async (_id, port) => {
-        const done = await runPlanChatTurn({ message, mode: turn.mode, lastReply: lastReply.current, pendingDraft: pending.current, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal })
+      return job(kind, turn, async (id, port) => {
+        const done = await runPlanChatTurn({ message, mode: turn.mode, lastReply: lastReply.current, pendingDraft: waiting.pendingOf(id), port, llmClient: llm, model: conn.models.chat(), signal: turn.signal })
         // Only the two hand-back outcomes carry no words of their own.
-        if ('text' in done) return take(done)
+        if ('text' in done) return take(id, done)
         if (done.kind === 'unread') return `${unreadMessage(done.error, services.backend)}${SKIP_READING}`
         return done.kind === 'answer' ? answer(message, done.port, turn.signal) : review(port, turn.signal)
       })
@@ -121,19 +122,16 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
 
   return {
     chat,
-    proposal: proposal && proposal.planId === plan?.id ? proposal : undefined,
-    dismissProposal: () => setProposal(undefined),
+    proposal,
+    dismissProposal: () => { if (proposal) setProposal(proposal.planId, undefined) },
     /** A removed plan takes what waited for it along; a later plan may get its id. */
-    forget: (planId: string) => {
-      if (pending.current?.planId === planId) pending.current = undefined
-      if (offered.current?.planId === planId) setProposal(undefined)
-    },
+    forget: waiting.forget,
     /** Puts "Move unfinished work to today" up as a proposal to accept. */
     moveToToday: () => chat.act(async () => {
       if (!current.current.plan) return undefined
       const outcome = await proposeMoveToToday(plans, current.current.plan, localDay())
       if (outcome.kind !== 'proposed') return { text: outcome.text }
-      setProposal(outcome.proposal)
+      setProposal(outcome.proposal.planId, outcome.proposal)
       return undefined
     }),
     /** Applies the chosen operations of the waiting proposal; all of them by default. */
@@ -147,7 +145,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
         chosen = { ...proposal, change: { ops, preview }, after: applied.plan }
       }
       const done = await acceptPlanProposal(plans, chosen, localDay())
-      setProposal(undefined)
+      setProposal(chosen.planId, undefined)
       await refresh(chosen.planId)
       return { text: done.text, record: true }
     }),
@@ -157,12 +155,12 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
       const back = (): void => writeDraft('plan:start', text, '')
       try {
         if (services.noModel) back()
-        return await job('draft', turn, async (_id, port) => {
+        return await job('draft', turn, async (id, port) => {
           await recordPlanMessage(text, port, llm, conn.models.chat())
           const outcome = await draftPlanByMessage({ message: text, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal })
           // A failure can come back as words rather than an error: nothing drafted and nothing asked.
           if (outcome.kind !== 'proposed' && outcome.kind !== 'questions') back()
-          return take(outcome)
+          return take(id, outcome)
         })
       } catch (e) {
         back()
@@ -170,10 +168,10 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
       }
     }, text),
     review: () => chat.act((turn) => job('check', turn, (_id, port) => review(port, turn.signal))),
-    breakDown: (taskId: string) => chat.act((turn) => job('draft', turn, async (_id, port) => {
+    breakDown: (taskId: string) => chat.act((turn) => job('draft', turn, async (id, port) => {
       const title = plan?.tasks.find((t) => t.id === taskId)?.title ?? ''
-      return take(await draftPlanByMessage({ message: `Break down the task "${title}".`, taskId, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal }))
+      return take(id, await draftPlanByMessage({ message: `Break down the task "${title}".`, taskId, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal }))
     })),
-    fix: (issueId: string) => chat.act((turn) => job('change', turn, async (_id, port) => take(await fixPlanIssue(port, issueId)))),
+    fix: (issueId: string) => chat.act((turn) => job('change', turn, async (id, port) => take(id, await fixPlanIssue(port, issueId)))),
   }
 }

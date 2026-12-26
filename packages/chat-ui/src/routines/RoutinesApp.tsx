@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { safeStorage } from '../shared-ui/safe-storage'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
-import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, routineProblems, routineStepCards, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
+import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, latestRoutineChange, routineProblems, routineStepCards, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { saveFile } from '../save-file'
 import { AppShell } from '../shared-ui/AppShell'
@@ -64,6 +64,8 @@ interface Loaded {
   paused: boolean
   /** When each routine that is on comes due next. */
   next: Record<string, number>
+  /** The newest change of each routine that can be undone, made here by hand or in chat. */
+  undoable: Record<string, string>
 }
 
 const SECTIONS = [['steps', 'Steps'], ['runs', 'Runs']] as const
@@ -122,7 +124,12 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       const reason = r.on ? undefined : await runner.switchedOffReason(r.id)
       if (reason) offReasons[r.id] = reason
     }
-    const state: Loaded = { routines: items, runs, view: routineOverview(items, runs, Date.now()), damaged: damaged.length, spend: await services.spend(), offReasons, paused: await runner.paused(), next }
+    const undoable: Record<string, string> = {}
+    for (const r of items) {
+      const actionId = await latestRoutineChange({ store, log: services.log }, r.id)
+      if (actionId) undoable[r.id] = actionId
+    }
+    const state: Loaded = { routines: items, runs, view: routineOverview(items, runs, Date.now()), damaged: damaged.length, spend: await services.spend(), offReasons, paused: await runner.paused(), next, undoable }
     if (read === reads.current) setLoaded(state)
   }, [store, services, desktop])
 
@@ -181,30 +188,23 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const phone = useLayout() === 'phone'
   // beside the routine there is room for the list, so it starts open there
   const [goTo, setGoTo] = useState<{ tab: string; focus?: string; rest?: boolean } | undefined>(() => (currentLayout() === 'desktop' ? { tab: 'routines', rest: true } : undefined))
-  // What can be undone, newest last: the changes made here, by hand or in chat.
-  const [undoable, setUndoable] = useState<{ routineId: string; actionId: string }[]>([])
   // What was undone and can be made again, newest last; a new change forgets it.
   const [redoable, setRedoable] = useState<{ routineId: string; actionId: string }[]>([])
-  const applied = (routineId: string, actionId: string): void => {
-    setUndoable((all) => [...all, { routineId, actionId }])
-    setRedoable((all) => all.filter((r) => r.routineId !== routineId))
-  }
-  // a redo is a new logged change, but the rest of what was undone stays redoable
-  const redone = (routineId: string, actionId: string): void => setUndoable((all) => [...all, { routineId, actionId }])
-  const chat = useRoutineChat({ services, routine, refresh, onOpen: (id) => { setOpenId(id); setSection('steps'); dismiss() }, onApplied: applied, onRedone: redone, canAddKey: !!connection })
+  const applied = (routineId: string): void => setRedoable((all) => all.filter((r) => r.routineId !== routineId))
+  const chat = useRoutineChat({ services, routine, refresh, onOpen: (id) => { setOpenId(id); setSection('steps'); dismiss() }, onApplied: applied, canAddKey: !!connection })
   // Undo and Redo go away or wait while chat works, which drops the keyboard; it is given back afterwards
   const undoButton = useRef<HTMLButtonElement>(null)
   const redoButton = useRef<HTMLButtonElement>(null)
   const stepsTab = useRef<HTMLButtonElement>(null)
   // `before`: the list as it was at the press, so that an effect still pending from before the press does not take it
   const refocus = useRef<{ which: 'undo' | 'redo'; before: unknown }>(undefined)
-  const last = [...undoable].reverse().find((u) => u.routineId === routine?.id)
+  const lastAction = routine && loaded?.undoable[routine.id]
+  const last = routine && lastAction ? { routineId: routine.id, actionId: lastAction } : undefined
   const undo = (): void => {
     if (!last) return
     refocus.current = { which: 'undo', before: redoable }
-    setUndoable((all) => all.filter((u) => u !== last))
     setRedoable((all) => [...all, last])
-    chat.undo(last.routineId, last.actionId)
+    chat.undo(last.routineId, last.actionId, () => setRedoable((all) => all.filter((r) => r !== last)))
   }
   const again = [...redoable].reverse().find((u) => u.routineId === routine?.id)
   const redo = (): void => {
@@ -241,6 +241,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   })
   const remove = (id: string): void => run(async () => {
     await services.runner().remove(id)
+    chat.forget(id)
     await refresh()
     // the menu that asked went with the routine: the keyboard goes to what is shown now
     setTimeout(() => { if (focusLost()) document.querySelector<HTMLElement>('.plan-title [role="button"], .plan-empty button, .plan-empty textarea')?.focus() })
@@ -252,7 +253,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     const preview = await batch.preview(ops)
     if (preview.status === 'rejected') throw new Error(`Not changed: ${preview.reasons.map((r) => r.reason).join('; ')}`)
     const result = await batch.apply(preview, { label: 'change by hand', confirmed: true })
-    if (result.status === 'applied') applied(id, result.record.actionId)
+    if (result.status === 'applied') applied(id)
     else if (result.status === 'failed') throw new Error(`Not changed: ${result.error}`)
     const after = await store.get(id)
     await refresh()
@@ -381,6 +382,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const exportAll = (): void => exportRoutines(undefined, 'aielia-routines.json')
   const deleteAll = (): void => run(async () => {
     await services.deleteAllData()
+    chat.reset()
     forgetScreen('routines')
     setOpenId(undefined)
     await refresh()

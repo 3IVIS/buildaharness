@@ -28,19 +28,18 @@ interface Options {
   /** The stored routines may have changed. */
   refresh: () => Promise<void>
   onOpen: (routineId: string) => void
-  /** A chat change was made and can be undone. */
-  onApplied: (routineId: string, actionId: string) => void
-  /** An undone change was made again. */
-  onRedone: (routineId: string, actionId: string) => void
+  /** A chat change was made. */
+  onApplied: (routineId: string) => void
   /** The screen has a Settings box for the key, so a reply that needs one can offer the way there. */
   canAddKey?: boolean
 }
 
 /** The Routines chat column: messages, the change waiting to be accepted, and undo. Nothing here runs, sends or turns anything on. */
-export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, onRedone, canAddKey }: Options) {
+export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, canAddKey }: Options) {
   // a paid-for draft and what it left open survive a reload, like the lines; each routine has its own conversation, and what it left open stays with it
-  const waiting = useWaiting<Offered, { thread: string; value: RoutinePending }>(services.chatMemory, WAITING_KEY)
-  const { proposal, setProposal, pending } = waiting
+  const thread = routine?.id ?? ''
+  const waiting = useWaiting<Offered, { thread: string; value: RoutinePending }>(services.chatMemory, WAITING_KEY, thread, { proposal: (p) => p.thread, pending: (q) => q.thread })
+  const { setProposal, setPending } = waiting
   const noModel = (): ChatReply => ({ text: NO_MODEL, ...(canAddKey && { action: { id: 'add-key', label: 'Add key' } }) })
   const openId = useRef<string | undefined>(undefined)
   openId.current = routine?.id
@@ -64,11 +63,11 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
 
   /** Keeps what a change left waiting or undoable, shows what was stored, and returns the words. */
   async function take(done: Exclude<RoutineChatTurn, { kind: 'answer' }>, thread: string, record = false): Promise<ChatReply & { record?: boolean }> {
-    pending.current = done.kind === 'question' ? { thread, value: done.pending } : undefined
-    if (done.kind === 'proposed') setProposal({ thread, value: done.proposal })
-    else waiting.keep()
+    setPending(thread, done.kind === 'question' ? { thread, value: done.pending } : undefined)
+    // A suggestion stays until a new one replaces it, or it is accepted or discarded; a stale one is refused on Accept.
+    if (done.kind === 'proposed') setProposal(thread, { thread, value: done.proposal })
     if (done.kind === 'applied') {
-      onApplied(done.routineId, done.actionId)
+      onApplied(done.routineId)
       await refresh()
     }
     return { text: done.text, ...(record && { record }) }
@@ -79,8 +78,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     if (!chat) return noModel()
     const routineId = openId.current
     turn.progress('Working on it', { steps: ['Reading your message', 'Writing the reply'] })
-    setProposal(undefined)
-    const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: pending.current?.thread === (routineId ?? '') ? pending.current.value : undefined, port: portFor(routineId), llmClient: readableReplies(chat.llm), model: chat.model, backend: chat.backend, signal: turn.signal })
+    const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: waiting.pendingOf(routineId ?? '')?.value, port: portFor(routineId), llmClient: readableReplies(chat.llm), model: chat.model, backend: chat.backend, signal: turn.signal })
     if (turn.signal.aborted) throw new Error('Stopped.')
     if (done.kind === 'answer') return answer(chat, message, routineId, turn.signal)
     const reply = await take(done, routineId ?? '')
@@ -109,7 +107,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
   })
 
   // A preview of a change shows only beside the routine it would change.
-  const shown = proposal && proposal.thread === (routine?.id ?? '') ? proposal.value : undefined
+  const shown = waiting.proposalOf(thread)?.value
   // Accept and Discard take their own buttons away: the keyboard goes back to the message box
   const toBox = useRef(false)
   useEffect(() => {
@@ -117,22 +115,23 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     toBox.current = false
     if (focusLost()) document.querySelector<HTMLElement>('textarea[aria-label="Message"]')?.focus()
   })
-  const discard = (): void => { toBox.current = true; setProposal(undefined) }
+  const discard = (): void => { toBox.current = true; setProposal(thread, undefined) }
   const accept = (): void => void column.act(async () => {
     if (!shown) return undefined
     toBox.current = true
     const done = await acceptRoutineProposal(portFor(openId.current), shown)
-    setProposal(undefined)
+    setProposal(thread, undefined)
     if (shown.kind === 'new') {
       await refresh()
       onOpen(shown.routine.id)
     }
     if (done.kind === 'answer') return undefined
-    const reply = await take(done, routine?.id ?? '', true)
+    const reply = await take(done, thread, true)
     return shown.kind === 'new' ? { ...reply, thread: shown.routine.id } : reply
   })
-  const undo = (routineId: string, actionId: string): void => void column.act(async () => {
+  const undo = (routineId: string, actionId: string, refused: () => void): void => void column.act(async () => {
     const done = await undoRoutineChange(portFor(routineId), routineId, actionId)
+    if (!done.ok) refused()
     await refresh()
     return { text: done.text, record: true }
   })
@@ -151,7 +150,6 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
   const redo = (routineId: string, actionId: string): void => void column.act(async () => {
     const done = await redoRoutineChange(portFor(routineId), routineId, actionId)
     await refresh()
-    if (done.ok) onRedone(routineId, done.actionId)
     return { text: done.text, record: true }
   })
 
@@ -160,6 +158,8 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     toolbar,
     undo,
     redo,
+    forget: waiting.forget,
+    reset: waiting.reset,
     explain: (runId: string): Promise<void> => column.act(async (turn) => {
       const chat = services.chat?.()
       if (!chat) return noModel()
