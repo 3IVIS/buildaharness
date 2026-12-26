@@ -232,8 +232,6 @@
 .write__empty { font-family: var(--write-serif); font-size: var(--fs-lg); line-height: 1.6; text-align: center; align-self: center; justify-self: center; max-width: 28rem; }
 .write__empty:empty { display: none; }
 .write__danger { margin-top: 24px; }
-.write__activity summary { cursor: pointer; }
-.write__activity pre { white-space: pre-wrap; font: inherit; font-size: var(--fs-sm); color: var(--muted); margin: var(--sp-3) 0; }
 .write .write__setupback { justify-self: start; min-height: 0; padding: 0; color: var(--muted); font-size: var(--fs-sm); }
 .write__export-icon { display: none; }
 /* A narrow phone: Export is its icon and the article's name takes the room it leaves. */

@@ -1,6 +1,6 @@
 import { createLocalMailboxWith, type LocalMailboxOptionsOf } from '@buildaharness/runtime/mail'
 import type { ILLMClient } from '@buildaharness/runtime'
-import type { WorkbenchEvent } from '@buildaharness/aielia'
+import type { MailJobRecorder, WorkbenchEvent } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { assembleMailbox, modelOf } from './mailbox-assemble'
 
@@ -13,4 +13,8 @@ export type LocalMailboxOptions = LocalMailboxOptionsOf<ILLMClient, WorkbenchEve
  * account on the setup screen is the consent to read it, so its AI read switch is on when a model is connected, unless the user has switched it off.
  * There is no server to search, so the screen hides that action. The capabilities run on the FIRST chosen account.
  */
-export const createLocalMailbox = (o: LocalMailboxOptions): Promise<SampleMailbox> => createLocalMailboxWith(o, { modelOf, assemble: assembleMailbox })
+export const createLocalMailbox = ({ record, ...o }: LocalMailboxOptions & { record?: MailJobRecorder }): Promise<SampleMailbox> => createLocalMailboxWith(o, {
+  // The one call made here, not through the app, reads folder names.
+  modelOf: (llm: ILLMClient) => { const model = modelOf(llm); return record ? (system: string, user: string) => record('folders', () => model(system, user)) : model },
+  assemble: (parts, options) => assembleMailbox(parts, options, record),
+})

@@ -1,6 +1,6 @@
 import type { ILLMClient } from '@buildaharness/runtime'
 import { assembleMailboxWith, type AssembleMailboxOptions, type MailboxPartOf } from '@buildaharness/runtime/mail'
-import { EmailWorkbench, createMailboxEmailApp, resultOf, type WorkbenchEvent } from '@buildaharness/aielia'
+import { EmailWorkbench, createMailboxEmailApp, resultOf, type MailJobRecorder, type WorkbenchEvent } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 
 export type MailboxPart = MailboxPartOf
@@ -16,11 +16,11 @@ export type AssembleOptions = AssembleMailboxOptions<ILLMClient, WorkbenchEvent>
  * The part every route shares (the runtime's `assembleMailboxWith`): from synced providers and caches to the mailbox the Email screen shows. Apple Mail
  * and every sign-in route end here, so a task behaves the same whichever route the mail came by. This binds the app's own workbench and app.
  */
-export const assembleMailbox = (parts: MailboxPartOf[], o: AssembleOptions): Promise<SampleMailbox> =>
+export const assembleMailbox = (parts: MailboxPartOf[], o: AssembleOptions, record?: MailJobRecorder): Promise<SampleMailbox> =>
   assembleMailboxWith(parts, o, {
     modelOf,
     createWorkbench: ({ model, llm, ...rest }) => new EmailWorkbench({ ...rest, model, claimsClient: llm }),
-    createApp: createMailboxEmailApp,
+    createApp: (a) => createMailboxEmailApp({ ...a, ...(record ? { record } : {}) }),
     askApp: async (app, question, context) => {
       const job = app.start('ask', { question, ...(context?.open ? { open: context.open } : {}), ...(context?.history ? { history: context.history } : {}), ...(context?.abilities ? { abilities: context.abilities } : {}), ...(context?.propose === false ? { propose: false } : {}) })
       context?.signal?.addEventListener('abort', () => job.stop('soft'), { once: true })

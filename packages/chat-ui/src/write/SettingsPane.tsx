@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { editedSecret, selectStored } from '../stored-secret'
-import { CLI_DEFAULT_LABEL, activityReport, summarizeActivity, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
+import { CLI_DEFAULT_LABEL, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
 import { ModelPicker } from '../shared-ui/ModelPicker'
 import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
 import { Hint } from '../shared-ui/Hint'
 import { ProxyNotice } from '../shared-ui/ProxyNotice'
 import { SpendCapField } from '../shared-ui/SpendCapField'
 import type { Connection } from '../shared-ui/connection'
+import { ActivityFold } from '../shared-ui/ActivityFold'
 import { DeleteAll } from '../shared-ui/DeleteAll'
 
 interface Props {
@@ -35,12 +36,6 @@ interface Props {
 
 export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoModel, onSave, connection, github, hostName = 'browser', onDeleteAll, busy, activity, activityTick, showPublish = false }: Props): React.JSX.Element {
   const [ghToken, setGhToken] = useState<string>(github?.token ?? '')
-  const [report, setReport] = useState<string | undefined>(undefined)
-  useEffect(() => {
-    let live = true
-    void activity?.read().then((r) => { if (live) setReport(activityReport(summarizeActivity(r))) }, () => undefined)
-    return () => { live = false }
-  }, [activity, activityTick])
   if (!perms) return <p className="write__muted">Loading…</p>
   const save = (next: Partial<WritePermissions>): Promise<void> => onSave({ ...perms, ...next })
   return (
@@ -58,12 +53,9 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       <label>Model for automatic checks
         <ModelPicker label="Model for the automatic checks" value={autoModel} suggestions={suggestions} onChange={onAutoModel} placeholder={CLI_DEFAULT_LABEL} />
       </label>
-      {activity && report !== undefined && (
-        <details className="write__activity">
-          <summary>How you have used Write<Hint text="Kept only on this device: the kind of each job, how it ended, how long it took and what it cost. Never your words or article names. Nothing is sent anywhere." /></summary>
-          <pre aria-label="Your use of Write">{report}</pre>
-          <button type="button" className="write__link" onClick={() => void navigator.clipboard?.writeText(report).catch(() => undefined)}>Copy</button>
-        </details>
+      {activity && (
+        <ActivityFold activity={activity} tick={activityTick} app="Write"
+          hint="Kept only on this device: the kind of each job, how it ended, how long it took and what it cost. Never your words or article names. Nothing is sent anywhere." />
       )}
       {autoModel === chatModel && <p className="write__warn">Same model as the chat<Hint text="A different, smaller model gives you a second opinion and costs less." /></p>}
       <SpendCapField label={<>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." /></>} app="write" ready={!!perms} capUsd={perms.spendCapUsd} onCap={(spendCapUsd) => save({ spendCapUsd })} />
