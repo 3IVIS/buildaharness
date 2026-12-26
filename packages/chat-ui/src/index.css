@@ -71,6 +71,7 @@
 /* The actions of a message: quiet icons in a row under it. */
 .bubble__footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-2) calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)); }
 .bubble--user .bubble__footer { justify-content: flex-end; }
+.bubble__copy-failed { font-size: 0.85em; color: var(--muted, inherit); }
 .bubble__copy, .bubble__action {
   display: inline-flex;
   align-items: center;
@@ -1176,4 +1177,3 @@
   .app__chat .write__compose > .write__composebar { grid-column: 2; }
 }
 }
-.bubble__copy-failed { font-size: 0.85em; color: var(--muted, inherit); }
