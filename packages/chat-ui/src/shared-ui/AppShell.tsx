@@ -15,7 +15,7 @@ import { currentLayout, useLayout } from './useLayout'
 import './styles/index.css'
 
 /** The room always left to the main pane while a neighbour is dragged wider. */
-const MAIN_MIN = 320
+const MAIN_MIN = 360
 const RAIL_WIDTH = 76
 /** The tabs with a pane of their own, which open no side panel. */
 const FIXED_TABS = ['main', 'chat']

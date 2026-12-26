@@ -107,7 +107,7 @@
 body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col-resize; }
 @media (min-width: 640px) {
   /* Normal sizes follow the screen (so the text keeps room on a small one); a size the writer dragged to wins, but never takes more than half the screen. */
-  .write__main { --panel-w: min(var(--panel-size, clamp(260px, 26vw, 340px)), 45vw); --chat-w: min(var(--chat-size, clamp(260px, 34vw, 320px)), 50vw); grid-template-columns: 76px minmax(0, 1fr) var(--chat-w); }
+  .write__main { --panel-w: min(var(--panel-size, clamp(260px, 26vw, 340px)), 45vw); --chat-w: min(var(--chat-size, clamp(260px, 34vw, 320px)), 50vw); --chat-fit: min(var(--chat-w), max(260px, 100vw - 76px - 360px)); grid-template-columns: 76px minmax(0, 1fr) var(--chat-fit); }
   .write__panel { width: min(var(--panel-size, 340px), 60vw); }
   .write__split { display: block; position: absolute; z-index: 6; touch-action: none; background: transparent; transition: background 0.12s; }
   .write__split:hover, .write__split:focus-visible, body.write--resizing .write__split { background: var(--accent-a08, rgba(80, 120, 255, 0.18)); outline: none; }
@@ -116,12 +116,13 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
   .write__split--panel { left: calc(76px + min(var(--panel-size, 340px), 60vw) - 4px); }
   /* Below the three-column width the panel floats over the content (z-index 3): this handle goes under it, or it takes the presses on the
      panel's right-hand buttons. */
-  .write__split--chat { right: calc(var(--chat-w) - 5px); z-index: 2; }
+  .write__split--chat { right: calc(var(--chat-fit) - 5px); z-index: 2; }
 }
 @media (min-width: 960px) {
-  .write__main { --chat-w: min(var(--chat-size, clamp(280px, 28vw, 400px)), 50vw); grid-template-columns: 76px var(--panel-w) minmax(0, 1fr) var(--chat-w); }
+  /* The two sizes are capped together so that the main pane keeps about 360px. Only what is drawn is capped: a saved size comes back on a wider window. */
+  .write__main { --chat-w: min(var(--chat-size, clamp(280px, 28vw, 400px)), 50vw); --panel-fit: min(var(--panel-w), max(260px, 100vw - 76px - 360px - 260px)); --chat-fit: min(var(--chat-w), max(260px, 100vw - 76px - 360px - var(--panel-fit))); grid-template-columns: 76px var(--panel-fit) minmax(0, 1fr) var(--chat-fit); }
   .write__panel { width: auto; }
-  .write__split--panel { left: calc(76px + var(--panel-w) - 4px); }
+  .write__split--panel { left: calc(76px + var(--panel-fit) - 4px); }
   .write__split--chat { z-index: 6; }
 }
 /* The corner buttons of the text pane stay under the floating side panel instead of showing through it. */
@@ -156,5 +157,5 @@ body.write--resizing { user-select: none; -webkit-user-select: none; cursor: col
 .write__bar .write__title, .write--setup .write__title { margin: 0 var(--sp-3) 0 0; }
 .write .write__title { line-height: normal; }
 /* A screen with no chat column (AppShell without `chat`): the column takes no room. */
-.write__main[data-chat='none'] { --chat-w: 0px; }
+.write__main[data-chat='none'] { --chat-w: 0px; --panel-fit: min(var(--panel-w), max(260px, 100vw - 76px - 360px)); }
 }

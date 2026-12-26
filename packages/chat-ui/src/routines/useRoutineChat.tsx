@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { safeStorage } from '../shared-ui/safe-storage'
 import { acceptRoutineProposal, redoRoutineChange, runRoutineChatTurn, undoRoutineChange, type Routine, type RoutineChatPort, type RoutineChatTurn, type RoutinePending, type RoutineProposal } from '@buildaharness/aielia'
 import { answerText } from '../shared-ui/answer-text'
 import type { ChatReply, ChatTurn } from '../shared-ui/useChatColumn'
@@ -94,7 +95,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     memory: services.chatMemory,
     linesKey: LINES_KEY,
     readWaiting: waiting.read,
-    mode: { now: () => window.localStorage.getItem(MODE_KEY), save: (m) => window.localStorage.setItem(MODE_KEY, m) },
+    mode: { now: () => safeStorage.getItem(MODE_KEY), save: (m) => safeStorage.setItem(MODE_KEY, m) },
     modes: MODES,
     send,
     thread: routine?.id ?? '',

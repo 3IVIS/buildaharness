@@ -1,4 +1,5 @@
 import { StrictMode, useEffect, useState } from 'react'
+import { safeStorage, startFailure } from '../shared-ui/safe-storage'
 import { createRoot } from 'react-dom/client'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { createLlmClient, WEB_FEATURES } from '@buildaharness/aielia'
@@ -34,14 +35,16 @@ const chat: NonNullable<RoutinesHost['chat']> = (counted) => {
   if (!connection || !llm) return undefined
   return routinesChat(toAssistantConfig(connection, envOverridesFromImportMetaEnv(import.meta.env)), counted(llm), WEB_FEATURES)
 }
-const own = webRoutinesServices({ model, chat })
+// Made when first asked for: opening the storage throws where the browser blocks it, which must reach the page's own message.
+let own: RoutinesServices | undefined
 
 /** Set when a visitor with no key chose to keep routines of their own instead of looking at the sample. */
 const OWN_KEY = 'aielia-routines.own'
 
 /** With a key, or with routines already kept here, the visitor's own storage; otherwise the sample. */
 async function open(): Promise<{ services: RoutinesServices; sample: boolean }> {
-  const mine = showsOwn({ connected: routinesConnection.load() !== undefined, chose: localStorage.getItem(OWN_KEY) !== null, kept: (await own.store.list()).items.length, phone: currentLayout() === 'phone' })
+  own ??= webRoutinesServices({ model, chat })
+  const mine = showsOwn({ connected: routinesConnection.load() !== undefined, chose: safeStorage.getItem(OWN_KEY) !== null, kept: (await own.store.list()).items.length, phone: currentLayout() === 'phone' })
   return mine ? { services: own, sample: false } : { services: await createSampleRoutinesServices(), sample: true }
 }
 
@@ -55,7 +58,7 @@ function Root(): React.JSX.Element {
 
   useEffect(() => {
     let live = true
-    open().then((o) => { if (live) setOpened(o) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
+    open().then((o) => { if (live) setOpened(o) }, (e) => { if (live) setError(startFailure(e)) })
     return () => { live = false }
   }, [connection, generation])
 
@@ -64,7 +67,7 @@ function Root(): React.JSX.Element {
   const note = opened.sample ? (
     <div className="write__sample" role="note">
       <span className="write__sample-text"><strong>Sample.</strong><span className="write__sample-long"> Changes here are not kept. Add your AI key in Settings to use Aielia on your own routines.</span><span className="write__sample-short"> Not kept.</span></span>
-      {!phone && <button type="button" className="write__sample-add" onClick={() => { localStorage.setItem(OWN_KEY, '1'); setOpened(undefined); setGeneration((n) => n + 1) }}>Start my own routine</button>}
+      {!phone && <button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); setOpened(undefined); setGeneration((n) => n + 1) }}>Start my own routine</button>}
     </div>
   ) : undefined
   return (

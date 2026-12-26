@@ -1,4 +1,5 @@
 import { StrictMode, useEffect, useState } from 'react'
+import { startFailure } from '../shared-ui/safe-storage'
 import { returnToConnection } from '../shared-ui/connection-return'
 import { createRoot } from 'react-dom/client'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
@@ -29,14 +30,14 @@ function Root(): React.JSX.Element {
       setServices(undefined)
       if (settingUp) return
       let live = true
-      createSampleServices().then((s) => { if (live) setServices(s) }, (e) => setError(String(e)))
+      createSampleServices().then((s) => { if (live) setServices(s) }, (e) => setError(startFailure(e)))
       return () => { live = false }
     }
     let live = true
     // The shared flag readers in the assistant code read process.env, which a browser tab lacks ("process is not defined").
     applyBrowserLayerSettings(undefined)
     const defaults = envOverridesFromImportMetaEnv(import.meta.env)
-    createWriteServices(toAssistantConfig(connection, defaults), webProxyOf(connection, defaults), connection.githubToken).then((s) => { if (live) setServices(s) }, (e) => setError(String(e)))
+    createWriteServices(toAssistantConfig(connection, defaults), webProxyOf(connection, defaults), connection.githubToken).then((s) => { if (live) setServices(s) }, (e) => setError(startFailure(e)))
     return () => { live = false }
   }, [connection, settingUp])
 
