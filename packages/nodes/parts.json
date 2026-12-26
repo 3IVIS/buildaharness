@@ -12649,6 +12649,7 @@
         "exports": [
           "exportDocument",
           "markdownToHtml",
+          "markdownToClipboardHtml",
           "markdownToDocx",
           "markdownBlocks",
           "parseMarkdown",
@@ -12734,6 +12735,25 @@
               "required": false
             }
           ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "markdownToClipboardHtml",
+          "description": "The body of the HTML for copying: no page stylesheet or fixed sizes, so pasted text takes the size of where it lands.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [],
           "output": {
             "type": "string"
           }
@@ -49247,7 +49267,9 @@
           "renameSectionHeading",
           "appendBlock",
           "searchQueryFor",
-          "usableSearchResults"
+          "usableSearchResults",
+          "refuseRemovedSaves",
+          "RecordRemovedError"
         ],
         "types": [
           "TextStore",
@@ -49267,6 +49289,23 @@
               "name": "refOf",
               "description": "The short form listed in the index, from an id and a bundle.",
               "required": true
+            }
+          ],
+          "returns": "TextStore"
+        },
+        {
+          "export": "refuseRemovedSaves",
+          "description": "The same store, where saving a record that was removed elsewhere since it was read throws RecordRemovedError instead of writing it again.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The store to guard.",
+              "required": true,
+              "type": "TextStore"
             }
           ],
           "returns": "TextStore"

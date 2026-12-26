@@ -2221,7 +2221,7 @@ summarizeDoctor(checks)                   // { pass, warn, fail, ok }
 
 A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it.
 
-- **Import:** `@buildaharness/runtime`: `exportDocument`, `markdownToHtml`, `markdownToDocx`, `markdownBlocks`, `parseMarkdown`, `DOCUMENT_FORMATS`
+- **Import:** `@buildaharness/runtime`: `exportDocument`, `markdownToHtml`, `markdownToClipboardHtml`, `markdownToDocx`, `markdownBlocks`, `parseMarkdown`, `DOCUMENT_FORMATS`
 - **Types:** `DocumentFormat`, `DocumentMeta`, `ExportedDocument`, `PreviewBlock`, `Block`, `Inline`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Total on typed input: markup it does not know stays as written text.
@@ -2232,6 +2232,7 @@ A Markdown text as a file to hand to someone: Markdown, a standalone HTML page o
 |---|---|---|---|
 | `exportDocument` | The text as a file of the asked format: its name, type and content. | format: "markdown" \| "word" \| "html", markdown: string | name: string, mime: string, data: any |
 | `markdownToHtml` | A whole HTML page with its own small stylesheet. | markdown: string | string |
+| `markdownToClipboardHtml` | The body of the HTML for copying: no page stylesheet or fixed sizes, so pasted text takes the size of where it lands. | markdown: string | string |
 | `markdownToDocx` | The bytes of a Word document. | markdown: string | none |
 | `parseMarkdown` | The text as blocks and styled runs. | markdown: string | array |
 | `markdownBlocks` | The text as top-level blocks, each with where it starts and its escaped HTML, for a preview. | markdown: string | array |
@@ -7404,7 +7405,7 @@ Attaching a source to the text under the cursor: to the claims whose text overla
 
 A store of text records that each hold a bundle (the text plus the data about it) over a port: an in-memory store, a store on a key-value memory adapter with an index, one record per id and settings (a damaged record is refused with a reason), the next free numbered id, a web-address check, clipped labels, writes that wait their turn per record, three-way adding of new items by id, partial record updates that skip a write that changes nothing, and helpers to rewrite one heading line, append a block to a note and build a web search query and its usable results.
 
-- **Import:** `@buildaharness/runtime`: `createMemoryTextStore`, `createMemoryAdapterTextStore`, `nextNumberedId`, `isHttpAddress`, `clipText`, `clipLabel`, `writeInTurn`, `addNewById`, `updateRecordParts`, `renameSectionHeading`, `appendBlock`, `searchQueryFor`, `usableSearchResults`
+- **Import:** `@buildaharness/runtime`: `createMemoryTextStore`, `createMemoryAdapterTextStore`, `nextNumberedId`, `isHttpAddress`, `clipText`, `clipLabel`, `writeInTurn`, `addNewById`, `updateRecordParts`, `renameSectionHeading`, `appendBlock`, `searchQueryFor`, `usableSearchResults`, `refuseRemovedSaves`, `RecordRemovedError`
 - **Types:** `TextStore`, `MemoryAdapterTextStoreOptions`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. A record that cannot be read is refused with a reason when it is loaded; a failed write rejects its own promise and the next write of the record still runs. Statuses: `reason`.
@@ -7414,6 +7415,7 @@ A store of text records that each hold a bundle (the text plus the data about it
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `createMemoryTextStore` | A store that lives as long as the object; bundles are copied in and out. |  | TextStore |
+| `refuseRemovedSaves` | The same store, where saving a record that was removed elsewhere since it was read throws RecordRemovedError instead of writing it again. |  | TextStore |
 | `createMemoryAdapterTextStore` | A store on a key-value memory adapter, with the app's keys and stored form. |  | TextStore |
 | `nextNumberedId` | The next free id of a numbered form, counting from the number of ids taken or from a start. | taken: array<string> | string |
 | `isHttpAddress` | True for an http or https address only. | address: string | boolean |

@@ -9,6 +9,16 @@
   },
   "sites": [
     {
+      "id": "plan-refusal-wording",
+      "file": "packages/aielia/src/planner/operations.ts",
+      "line": 116,
+      "decides": "which of the plan validator's own fixed refusal strings this is, to say it with task names instead of ids",
+      "inputs": null,
+      "batch": null,
+      "rationale": "matches strings this codebase writes, not anything a person or a model wrote",
+      "class": "A"
+    },
+    {
       "id": "required-field-constraint",
       "file": "packages/harness/src/state/output-contract.ts",
       "line": 65,
@@ -663,6 +673,7 @@
     }
   ],
   "scanBaseline": {
+    "packages/aielia/src/planner/operations.ts": 6,
     "packages/aielia/src/activity-log.ts": 1,
     "packages/runtime/src/parts/tool-loop.ts": 1,
     "packages/aielia/src/assistant-session.ts": 1,
