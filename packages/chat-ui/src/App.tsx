@@ -1242,7 +1242,9 @@ function ChatApp(): React.JSX.Element {
         classify: (err) => {
           // Refused or unreachable or busy: the model was never asked, so the message goes back in the box (when it is empty) to send again.
           connectFailure = needsConnection(err)
-          if (!approved && !pendingActionId && (connectFailure || (err as { cause?: { status?: number } } | null)?.cause?.status === 429)) putBack(message)
+          // A full store may not have kept the message either, so it goes back in the box too.
+        const full = /quotaexceeded/i.test(`${(err as Error | null)?.name ?? ''} ${(err as Error | null)?.message ?? ''}`)
+        if (!approved && !pendingActionId && (connectFailure || full || (err as { cause?: { status?: number } } | null)?.cause?.status === 429)) putBack(message)
           return classifyError(err, config.llmBackend)
         },
         addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft, ...(draft.kind === 'error' && connectFailure ? { connect: true } : {}) } as ChatEntry]),
@@ -1849,6 +1851,8 @@ function ChatApp(): React.JSX.Element {
           onClose={() => { setPlanVizOpenPersisted(false); document.querySelector<HTMLElement>('.app__plan-graph-link')?.focus() }}
         />
       )}
+      {/* The stores fall back to memory when the browser has no database (some private windows): say so, or a reload would look like lost chats. */}
+      {!isTauri() && typeof indexedDB === 'undefined' && <div className="app__notice" role="status">This browser has no storage for this page, so chats and memory are kept only until you close or reload it.</div>}
       {keyMissing && <KeyNotice onAddKey={askSetup} />}
       {reminderBar.bar}
       <ChatPane

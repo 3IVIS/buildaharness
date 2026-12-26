@@ -64,6 +64,10 @@ function fallbackDetail(err: unknown): string {
 export function createErrorClassifier(options: ErrorClassifierOptions): ErrorClassifier {
   const isDirect = (backend: string | undefined): boolean => backend !== undefined && options.directApiBackends.includes(backend)
   return (err, backend) => {
+    // Browser storage out of room (Dexie reports it in the message of a wrapping error): the parser's "something went wrong" says nothing about what to do.
+    if (hasName(err, 'QuotaExceededError') || messageIncludes(err, 'quotaexceedederror')) {
+      return { message: "This browser's storage for this page is full, so it could not be saved. Delete some chats or free up disk space, then try again.", retryable: true }
+    }
     if (hasCode(err, 'ENOENT') && !isNonSpawnSyscall(err)) return { message: options.missingCommand, retryable: false }
     // An answer that is not what a model service sends (a wrong address, a sign-in page of the network): the parser's words say nothing to a person.
     if (hasName(err, 'FlowExecutionError') && (err as { cause?: { unreadable?: boolean } }).cause?.unreadable) return { message: (err as Error).message, retryable: true }

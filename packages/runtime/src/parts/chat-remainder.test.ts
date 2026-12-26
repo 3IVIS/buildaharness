@@ -153,3 +153,11 @@ describe('error classes: what the service said', () => {
     expect(classify(refused('The model service sent an answer that could not be read.', { unreadable: true }), 'proxy').message).toBe('The model service sent an answer that could not be read.')
   })
 })
+
+describe('error classes: full storage', () => {
+  const classify = createErrorClassifier({ directApiBackends: [], missingCommand: 'no cmd', proxyRejected: 'rej', proxyUnavailable: 'unav', proxyError: 'err', proxyUnreachable: 'unreach' })
+  it('says the storage is full, also when a wrapping error only names it', () => {
+    expect(classify(Object.assign(new Error('full |  QuotaExceededError: full'), { name: 'AbortError' })).message).toMatch(/storage .* is full/)
+    expect(classify(Object.assign(new Error('x'), { name: 'QuotaExceededError' })).message).toMatch(/storage .* is full/)
+  })
+})

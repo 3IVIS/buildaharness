@@ -75,12 +75,22 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
     return () => { clearTimeout(first); clearInterval(timer) }
   }, [refresh])
 
+  // A change the store refuses (full or blocked storage) is said in the bar: the reminder is still there.
+  const change = async (work: () => Promise<unknown> | undefined): Promise<boolean> => {
+    try {
+      await work()
+      return true
+    } catch (error) {
+      console.error('[could not change the reminder]', error)
+      setMade({ said: 'The reminder could not be changed. It is as it was; try again.' })
+      return false
+    }
+  }
   const done = async (id: string): Promise<void> => {
-    await storeRef.current()?.markDone?.(id)
-    await refresh()
+    if (await change(() => storeRef.current()?.markDone?.(id))) await refresh()
   }
   const undo = async (id: string): Promise<void> => {
-    await storeRef.current()?.remove?.(id)
+    if (!(await change(() => storeRef.current()?.remove?.(id)))) return
     setAdded((prev) => prev.filter((r) => r.id !== id))
     await refresh()
   }
