@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { localDateTime, REMINDER_REPEATS, type ReminderRepeat } from '@buildaharness/aielia'
+import { RowMenu } from '../shared-ui/RowMenu'
 import type { ReminderRecord, ReminderStore } from '@buildaharness/runtime'
 
 /** How often an open page looks for reminders that have become due. */
@@ -96,10 +97,10 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
     }
   }
   const repeatBox = (r: ReminderRecord): React.JSX.Element | null => (makeRoutine && r.dueAt && !repeated.has(r.id) ? (
-    <select className="app__repeat" aria-label="Make it a routine" title="Make it a routine that repeats" value="" onChange={(e) => { if (e.target.value) void repeatReminder(r, e.target.value as ReminderRepeat) }}>
-      <option value="">Repeat…</option>
-      {REMINDER_REPEATS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
+    // A menu, not a list to choose from: an arrow key on a closed list picks, and picking makes the routine.
+    <RowMenu className="app__repeat" label="Make it a routine" title="Make it a routine that repeats" summary="Repeat…">
+      {REMINDER_REPEATS.map((o) => <button key={o.value} type="button" onClick={() => void repeatReminder(r, o.value)}>{o.label}</button>)}
+    </RowMenu>
   ) : null)
 
   const set = added.filter((r) => !due.some((d) => d.id === r.id))

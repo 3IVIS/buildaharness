@@ -106,8 +106,24 @@ const RANGES: Record<string, string> = {
 
 /** Why a change made by hand was refused, in words for the person: tasks by their names, and no field paths or validator words. */
 export function planRefusalText(plan: Workplan, reasons: readonly { reason: string }[]): string {
+  const nameOf = (taskId: string): string => {
+    const t = plan.tasks.find((x) => x.id === taskId)
+    return t ? `"${t.title.trim() || 'Untitled task'}"` : 'another task'
+  }
   return reasons.map(({ reason }) => {
     if (reason.startsWith(SHAPE_REASON)) return RANGES[reason.slice(SHAPE_REASON.length).split(':')[0]!] ?? 'That value is not allowed here.'
+    // These name a task or link by its id only, mostly because the plan on screen is behind the stored one.
+    if (/^there is already a task /.test(reason)) return 'The plan changed in the meantime. Try again.'
+    const gone = /^there is no (task|link|issue) /.exec(reason)
+    if (gone) return `That ${gone[1] === 'link' ? 'dependency' : gone[1]} is no longer in the plan.`
+    let m = /^task (\S+) cannot be moved under itself$/.exec(reason)
+    if (m) return `${nameOf(m[1]!)} cannot be moved under itself.`
+    m = /^(\S+) already depends on (\S+) \(link \S+\)$/.exec(reason)
+    if (m) return `${nameOf(m[1]!)} already depends on ${nameOf(m[2]!)}.`
+    m = /^a task cannot depend on a task above or below it \((\S+), (\S+)\)$/.exec(reason)
+    if (m) return `A task cannot depend on a task above or below it: ${nameOf(m[1]!)} and ${nameOf(m[2]!)}.`
+    m = /^task (\S+) cannot depend on itself$/.exec(reason)
+    if (m) return `${nameOf(m[1]!)} cannot depend on itself.`
     return plan.tasks.reduce((said, t) => said.split(`${t.id} "${t.title}"`).join(`"${t.title.trim() || 'Untitled task'}"`), reason)
   }).join('; ')
 }

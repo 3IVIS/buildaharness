@@ -6,7 +6,7 @@
  * it, no circle among the leaves, what comes before and after, and what can be started now. Pure.
  */
 import { nextNumberedId } from './text-store'
-import { flattenTree, treeAncestors, type TreeItem } from './work-tree'
+import { flattenTree, treeAncestry, type TreeItem } from './work-tree'
 
 export interface LinkEnd {
   type: string
@@ -123,31 +123,38 @@ export interface ReadyRules<T extends TreeItem> {
 }
 
 /** The leaves of every item, in reading order; a leaf's is itself. */
-function leafMap(items: readonly TreeItem[]): Map<string, string[]> {
+function leafMap(items: readonly TreeItem[], above: Ancestry): Map<string, string[]> {
   const order = flattenTree(items).map((e) => e.item)
   const parents = new Set(order.map((i) => i.parentId))
   const leaves = new Map<string, string[]>(order.map((i) => [i.id, []]))
   for (const item of order) {
     if (parents.has(item.id)) continue
-    for (const id of [item.id, ...treeAncestors(items, item.id)]) leaves.get(id)?.push(item.id)
+    for (const id of [item.id, ...above(item.id)]) leaves.get(id)?.push(item.id)
   }
   return leaves
 }
 
 const inScope = (l: GraphLink, scope: DependencyScope): boolean => l.kind === scope.kind && l.from.type === scope.type && l.to.type === scope.type
 
-const related = (items: readonly TreeItem[], a: string, b: string): boolean => treeAncestors(items, a).includes(b) || treeAncestors(items, b).includes(a)
+/** The ids above an item (treeAncestry); made once for a pass over the list, as making it reads the whole list. */
+type Ancestry = (id: string) => string[]
+
+const related = (above: Ancestry, a: string, b: string): boolean => above(a).includes(b) || above(b).includes(a)
 
 /**
  * The dependencies between leaves: a link on a parent becomes one from, or to, each of its leaves. A link to an item that is not in the tree,
  * to itself, or between an item and one above it is left out (dependencyProblem reports the last two).
  */
 export function leafDependencies(items: readonly TreeItem[], links: readonly GraphLink[], scope: DependencyScope): LeafDependency[] {
-  const leaves = leafMap(items)
+  const above = treeAncestry(items)
+  return dependenciesAmong(leafMap(items, above), above, links, scope)
+}
+
+function dependenciesAmong(leaves: Map<string, string[]>, above: Ancestry, links: readonly GraphLink[], scope: DependencyScope): LeafDependency[] {
   const out: LeafDependency[] = []
   for (const link of links) {
     const { from, to } = { from: link.from.id, to: link.to.id }
-    if (!inScope(link, scope) || from === to || related(items, from, to)) continue
+    if (!inScope(link, scope) || from === to || related(above, from, to)) continue
     for (const a of leaves.get(from) ?? []) for (const b of leaves.get(to) ?? []) out.push({ from: a, to: b, linkId: link.id })
   }
   return out
@@ -188,12 +195,13 @@ function pathBetween(next: Map<string, LeafDependency[]>, starts: readonly strin
  */
 export function checkDependency(items: readonly TreeItem[], links: readonly GraphLink[], scope: DependencyScope, from: string, to: string): DependencyCheck {
   if (from === to) return { ok: false, reason: 'self' }
-  const leaves = leafMap(items)
+  const above = treeAncestry(items)
+  const leaves = leafMap(items, above)
   const before = leaves.get(from)
   const after = leaves.get(to)
   if (!before || !after) return { ok: false, reason: 'no_such_item' }
-  if (related(items, from, to)) return { ok: false, reason: 'ancestor' }
-  const path = pathBetween(outgoing(leafDependencies(items, links, scope)), after, new Set(before))
+  if (related(above, from, to)) return { ok: false, reason: 'ancestor' }
+  const path = pathBetween(outgoing(dependenciesAmong(leaves, above, links, scope)), after, new Set(before))
   if (!path) return { ok: true }
   const end = path[path.length - 1]!.to
   return { ok: false, reason: 'circle', circle: [end, ...path.map((d) => d.from), end], linkIds: [...new Set(path.map((d) => d.linkId))] }
@@ -204,8 +212,9 @@ export function checkDependency(items: readonly TreeItem[], links: readonly Grap
  * items after a move, indent, outdent or import, before keeping them.
  */
 export function dependencyProblem(items: readonly TreeItem[], links: readonly GraphLink[], scope: DependencyScope): DependencyRefusal | undefined {
-  for (const l of links) if (inScope(l, scope) && (l.from.id === l.to.id || related(items, l.from.id, l.to.id))) return { reason: 'ancestor', linkId: l.id }
-  const next = outgoing(leafDependencies(items, links, scope))
+  const above = treeAncestry(items)
+  for (const l of links) if (inScope(l, scope) && (l.from.id === l.to.id || related(above, l.from.id, l.to.id))) return { reason: 'ancestor', linkId: l.id }
+  const next = outgoing(dependenciesAmong(leafMap(items, above), above, links, scope))
   const done = new Set<string>()
   for (const start of next.keys()) {
     if (done.has(start)) continue
@@ -235,10 +244,11 @@ export function dependencyProblem(items: readonly TreeItem[], links: readonly Gr
 
 /** The leaves outside `id` at the other end of a dependency of one of its leaves, in reading order. */
 function neighbours(items: readonly TreeItem[], links: readonly GraphLink[], scope: DependencyScope, id: string, here: 'from' | 'to'): string[] {
-  const leaves = leafMap(items)
+  const above = treeAncestry(items)
+  const leaves = leafMap(items, above)
   const own = new Set(leaves.get(id) ?? [])
   const there = here === 'from' ? 'to' : 'from'
-  const found = new Set(leafDependencies(items, links, scope).filter((d) => own.has(d[here]) && !own.has(d[there])).map((d) => d[there]))
+  const found = new Set(dependenciesAmong(leaves, above, links, scope).filter((d) => own.has(d[here]) && !own.has(d[there])).map((d) => d[there]))
   return flattenTree(items).map((e) => e.item.id).filter((i) => found.has(i))
 }
 

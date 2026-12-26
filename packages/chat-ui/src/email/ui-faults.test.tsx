@@ -141,7 +141,8 @@ describe('the phone’s More menu', () => {
   const options = (unread: boolean): string[] => {
     cleanup()
     render(<MailActionButtons can={{ move: true, trash: true } as never} folders={[]} onDo={vi.fn()} compact unread={unread} />)
-    return [...screen.getByLabelText('More actions').querySelectorAll('option')].map((o) => o.textContent!).filter((t) => t.startsWith('Mark'))
+    fireEvent.click(screen.getByLabelText('More actions'))
+    return screen.getAllByRole('button').map((b) => b.textContent!).filter((t) => t.startsWith('Mark'))
   }
 
   it('offers only the change that applies', () => {
@@ -181,7 +182,8 @@ describe('marking read or unread', () => {
     cleanup()
     render(<MailActionButtons can={{ move: true, trash: true } as never} folders={[]} onDo={vi.fn()} {...(unread === undefined ? {} : { unread })} />)
     const more = screen.queryByLabelText('More actions')
-    return [...screen.queryAllByRole('button', { name: /^Mark/ }).map((b) => b.getAttribute('aria-label')!), ...[...(more?.querySelectorAll('option') ?? [])].map((o) => o.textContent!).filter((t) => t.startsWith('Mark'))]
+    if (more) fireEvent.click(more)
+    return screen.queryAllByRole('button', { name: /^Mark/ }).map((b) => b.getAttribute('aria-label') ?? b.textContent!)
   }
 
   it('offers the open message only what applies, and mixed rows both', () => {

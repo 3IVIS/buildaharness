@@ -60,18 +60,25 @@ export function treeChildren<T extends TreeItem>(items: readonly T[], parentId?:
   return childMap(items).get(parentId) ?? []
 }
 
+/** `treeAncestors` for many items of one list: the list is read once. */
+export function treeAncestry(items: readonly TreeItem[]): (id: string) => string[] {
+  const byId = new Map(items.map((i) => [i.id, i]))
+  return (id) => {
+    const out: string[] = []
+    const seen = new Set([id])
+    let parent = byId.get(id)?.parentId
+    while (parent !== undefined && byId.has(parent) && !seen.has(parent)) {
+      out.push(parent)
+      seen.add(parent)
+      parent = byId.get(parent)!.parentId
+    }
+    return out
+  }
+}
+
 /** The ids above an item, its parent first. */
 export function treeAncestors(items: readonly TreeItem[], id: string): string[] {
-  const byId = new Map(items.map((i) => [i.id, i]))
-  const out: string[] = []
-  const seen = new Set([id])
-  let parent = byId.get(id)?.parentId
-  while (parent !== undefined && byId.has(parent) && !seen.has(parent)) {
-    out.push(parent)
-    seen.add(parent)
-    parent = byId.get(parent)!.parentId
-  }
-  return out
+  return treeAncestry(items)(id)
 }
 
 /** An item and everything below it, in reading order; empty when there is no such item. */
