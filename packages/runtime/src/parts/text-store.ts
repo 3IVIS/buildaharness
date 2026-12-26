@@ -16,6 +16,39 @@ export interface TextStore<B, Ref extends { id: string }> extends SettingsStore 
   clearAll?(): Promise<void>
 }
 
+/** Thrown by `refuseRemovedSaves`. The message is one a person can read. */
+export class RecordRemovedError extends Error {
+  constructor() { super('This item was deleted, so nothing was saved to it.') }
+}
+
+/**
+ * A store that does not bring back a record removed elsewhere (another tab, another window). A record this object has loaded or saved, and that
+ * is no longer there, is not written again: `save` throws `RecordRemovedError`. A new record, and one this object removed itself, save as usual.
+ */
+export function refuseRemovedSaves<B, Ref extends { id: string }>(store: TextStore<B, Ref>): TextStore<B, Ref> {
+  const seen = new Set<string>()
+  const clearAll = store.clearAll?.bind(store)
+  return {
+    ...store,
+    async load(id) {
+      const b = await store.load(id)
+      if (b !== undefined) seen.add(id)
+      return b
+    },
+    async save(id, bundle) {
+      // A record that cannot be read is still there.
+      if (seen.has(id) && !(await store.load(id).then((b) => b !== undefined, () => true))) throw new RecordRemovedError()
+      await store.save(id, bundle)
+      seen.add(id)
+    },
+    async remove(id) {
+      await store.remove(id)
+      seen.delete(id)
+    },
+    clearAll: clearAll && (async () => { await clearAll(); seen.clear() }),
+  }
+}
+
 /** A store that lives as long as the object (tests, a sample). Bundles are copied in and out, so a caller cannot change what is stored. */
 export function createMemoryTextStore<B, Ref extends { id: string }>(refOf: (id: string, bundle: B) => Ref): TextStore<B, Ref> {
   const bundles = new Map<string, B>()
