@@ -122,7 +122,7 @@ import { withInstructionFragments, type InstructionFragments } from '@buildaharn
 import { decomposedAnswerOnceEnabled } from './decomposed-answer.js'
 import { batchResearchEnabled, readBatchRequest } from './batch-request.js'
 import { withProcedureHint, type ProcedureEntry } from '@buildaharness/runtime'
-import { PlanApprovalService, type PlanDecision, type PlanApprovalEdits } from './plan-approval-service.js'
+import { PlanApprovalService, type PlanDecision, type PlanApprovalEdits, type PendingPlanView } from './plan-approval-service.js'
 import { PlanSketchService } from './plan-sketch-service.js'
 import type { PlanRecord } from './plan-store.js'
 import type { GoalGraphRecord } from './goal-graph-store.js'
@@ -606,6 +606,7 @@ export class PersonalAssistant {
   private readonly pendingApprovals: PendingApprovals
   /** One execution per staged action, across every assistant that shares this store and lock. */
   private readonly actionClaims: ActionClaims
+  private readonly actionLock: ClaimLock
   /** Set when the reply was already logged by the reply-ready hook this turn (see AssistantSession.replyReadyHook). */
   private replyLoggedEarly = false
   /** Automatic correction retries still allowed for the current user message; resumed (approval) turns share it so a retry cannot chain. */
@@ -748,6 +749,7 @@ export class PersonalAssistant {
       this.onDebugLog,
     )
     const actionLock = options.actionLock ?? processClaim(this.memory)
+    this.actionLock = actionLock
     this.actionClaims = createActionClaims({ lock: actionLock, store: this.memory })
     this.pendingApprovals = new PendingApprovals({
       claims: this.actionClaims,
@@ -930,9 +932,10 @@ export class PersonalAssistant {
   async turn(userMessage: string, options: TurnOptions = {}): Promise<AssistantTurnResult> {
     const id = options.pendingActionId
     if (!id) {
+      if (options.planApprovalId) return this.decidePlanOnce(options.planApprovalId, () => this.runOneTurn(userMessage, options))
       // A yes to a whole message is claimed too: a card left open after its chat was deleted, undone or answered runs nothing.
       const sessionId = options.sessionId ?? 'default'
-      const gate = options.approved === true && !options.pendingClarificationId && !options.planApprovalId ? await this.pendingApprovals.gateOf(sessionId, userMessage) : undefined
+      const gate = options.approved === true && !options.pendingClarificationId ? await this.pendingApprovals.gateOf(sessionId, userMessage) : undefined
       if (!gate) return this.runOneTurn(userMessage, options)
       return this.answerOnce(gate, true, () => this.runOneTurn(userMessage, options), () => this.pendingApprovals.gateStands(sessionId, userMessage, gate))
     }
@@ -944,6 +947,18 @@ export class PersonalAssistant {
         throw err
       }
     })
+  }
+
+  /** One decision on a staged plan at a time, from here or elsewhere; a later one finds the plan no longer waiting. */
+  private async decidePlanOnce(id: string, work: () => Promise<AssistantTurnResult>): Promise<AssistantTurnResult> {
+    // Where there are no locks the decision still goes through, checked against the stored plan alone.
+    const release = await this.actionLock.claim(`plan-approval:${id}`).catch(() => undefined)
+    if (release === null) return refusal('in_progress')
+    try {
+      return await work()
+    } finally {
+      await release?.()
+    }
   }
 
   /** Claims the staged action before `work` may carry it out; a second answer, from here or elsewhere, is told so and does nothing. */
@@ -1360,6 +1375,11 @@ export class PersonalAssistant {
   /** The request of this conversation that is still waiting for a yes (or why it no longer is), for a surface that reopens the conversation. Approve it with `turn(userMessage, { approved, pendingActionId, sessionId })`. */
   async getPendingApproval(sessionId: string): Promise<PendingApprovalView | undefined> {
     return this.pendingApprovals.view(sessionId)
+  }
+
+  /** The plan of this conversation that is still waiting for a decision. Resolve it with `turn(userMessage, { planApprovalId, planDecision, sessionId })`. */
+  getPendingPlanApproval(sessionId: string): Promise<PendingPlanView | undefined> {
+    return this.planApproval.pending(sessionId)
   }
 
   /** The whole text of a staged write, where its question showed only the first lines. */

@@ -1928,3 +1928,18 @@ describe('/email reply asks for approval like any staged action', () => {
     expect(out).not.toContain('Message sent')
   })
 })
+
+describe('runCli: a plan staged before a restart', () => {
+  it('is shown again and /plan approve resolves it', async () => {
+    const assistant = new PersonalAssistant({ llmClient: new FakeLLMClient() })
+    const plan = { planApprovalId: 'p1', userMessage: 'Ship it.', planApproval: { templateName: null, successCriteria: 'Shipped.', rationale: '', tasks: [{ id: 't1', description: 'Build the release' }] } }
+    vi.spyOn(assistant, 'getPendingPlanApproval').mockResolvedValue(plan)
+    const turn = vi.spyOn(assistant, 'turn').mockResolvedValue({ status: 'ok', reply: 'On it.' })
+    const { cli } = await setupCli({ assistant })
+    const out = captureOutput()
+    await cli.dispatchLine('/plan')
+    expect(out.join('\n')).toContain('Build the release')
+    await cli.dispatchLine('/plan approve')
+    expect(turn).toHaveBeenCalledWith('Ship it.', expect.objectContaining({ planApprovalId: 'p1', planDecision: 'approve' }))
+  })
+})

@@ -98,7 +98,7 @@ export type { PlanRecord, PlanTaskRecord, PlanPosition, PlanMode } from './plan-
 // `/plan approve`/`/plan edit` commands both need to construct the same decision/edits shape
 // `PersonalAssistant.turn(message, { planApprovalId, planDecision, planEdits })` and
 // PlanApprovalService.resolvePendingPlanApproval consume.
-export type { PlanDecision, PlanApprovalEdits } from './plan-approval-service.js'
+export type { PlanDecision, PlanApprovalEdits, PendingPlanView } from './plan-approval-service.js'
 export { resolveConfig, validateConfig, ConfigValidationError, DEFAULT_CONFIG, CONFIG_KEYS } from './config.js'
 export type { AssistantConfig, ConfigStore, ResolvedConfig } from './config.js'
 export { LAYER_SETTINGS, applyLayerSettings, effectiveState, withLayerChoice, sanitizeLayerChoices, formatLayerListing, findLayer, followersOf, unmetRequirements, layerWarnings, isToggleable, LayerSettingError } from './layer-settings.js'

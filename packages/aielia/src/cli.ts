@@ -12,7 +12,7 @@ import {
   DEEPSEEK_DEFAULT_MODEL,
   createFileAppStores,
   createCliHandlers,
-  createSessionState,
+  createSessionState, stagePlanApproval,
   explainInputOf,
   createTurnDriver,
   createLineDispatcher,
@@ -802,6 +802,15 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     console.error('[unexpected error]', err)
   })
   const routeMessage = dispatcher.routeMessage
+
+  // A plan staged before a restart is shown again, so the plan commands can decide it.
+  const waitingPlan = await assistant.getPendingPlanApproval('cli').catch(() => undefined)
+  if (waitingPlan) {
+    driver.printPlanApproval(waitingPlan.planApproval)
+    stagePlanApproval(session, { id: waitingPlan.planApprovalId, message: waitingPlan.userMessage, snapshot: waitingPlan.planApproval }, NO_TRACE.planApproval(undefined, ' (pending /plan approve|decline|edit)'))
+    printSafe('This plan is still waiting for you: /plan approve, /plan edit or /plan decline.\n')
+    rl.prompt()
+  }
 
   rl.on('line', (line) => {
     const message = line.trim()

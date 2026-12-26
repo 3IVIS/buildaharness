@@ -330,3 +330,50 @@ describe('plan mode (P2) — mandatory whole-plan approval gate', () => {
   })
 
 })
+
+describe('a plan waiting for approval after a restart', () => {
+  async function staged() {
+    const llm = new ScriptedPlanLLMClient([{ tasks: THREE_LOW_RISK_TASKS, readyForApproval: true }])
+    const memory = new InMemoryAdapter()
+    const before = new PersonalAssistant({ llmClient: llm, memory })
+    await before.enterPlanMode('s')
+    const result = await before.turn('Ship the release.', { sessionId: 's' })
+    await before.turn('approve', { sessionId: 's' })
+    const assistant = new PersonalAssistant({ llmClient: llm, memory })
+    return { llm, memory, assistant, result }
+  }
+
+  it('comes back with the same id, tasks and message', async () => {
+    const { assistant, result } = await staged()
+    expect(await assistant.getPendingPlanApproval('s')).toEqual({ planApprovalId: result.planApprovalId, planApproval: result.planApproval, userMessage: 'Ship the release.' })
+    expect(await assistant.getPendingPlanApproval('other')).toBeUndefined()
+  })
+
+  it.each([
+    ['approve', undefined, 'active'],
+    ['approve_with_edits', { cancelTaskIds: ['t1'] }, 'active'],
+    ['decline', undefined, 'abandoned'],
+  ] as const)('can be resolved: %s', async (planDecision, planEdits, mode) => {
+    const { memory, assistant } = await staged()
+    const waiting = (await assistant.getPendingPlanApproval('s'))!
+    await assistant.turn(waiting.userMessage, { sessionId: 's', planApprovalId: waiting.planApprovalId, planDecision, planEdits: planEdits && { cancelTaskIds: [...planEdits.cancelTaskIds] } })
+    const record = await loadPlanRecord(memory, 's')
+    if (mode === 'abandoned') expect(record?.mode).toBe(mode)
+    else expect(record?.planApprovalId).toBeUndefined()
+    expect(await assistant.getPendingPlanApproval('s')).toBeUndefined()
+    const again = await assistant.turn(waiting.userMessage, { sessionId: 's', planApprovalId: waiting.planApprovalId, planDecision: 'approve' })
+    expect(again.reply).toMatch(/no longer pending/i)
+  })
+
+  it('takes one of two answers given at once', async () => {
+    const { llm, memory, assistant } = await staged()
+    const other = new PersonalAssistant({ llmClient: llm, memory })
+    const waiting = (await assistant.getPendingPlanApproval('s'))!
+    const answer = { sessionId: 's', planApprovalId: waiting.planApprovalId }
+    const both = await Promise.all([
+      assistant.turn(waiting.userMessage, { ...answer, planDecision: 'approve' }),
+      other.turn(waiting.userMessage, { ...answer, planDecision: 'decline' }),
+    ])
+    expect(both.filter((r) => /already being answered/.test(r.reply ?? r.reason ?? ''))).toHaveLength(1)
+  })
+})

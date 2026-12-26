@@ -29,6 +29,13 @@ import type { PlanDecision, PlanApprovalEdits } from '@buildaharness/runtime'
  */
 export type PlanApprovalOutcome = { fallThrough: true } | AssistantTurnResult
 
+/** A staged plan as a surface shows it again after the conversation was left or the app restarted. */
+export interface PendingPlanView {
+  planApprovalId: string
+  planApproval: NonNullable<AssistantTurnResult['planApproval']>
+  userMessage: string
+}
+
 function snapshotOf(plan: PlanRecord): NonNullable<AssistantTurnResult['planApproval']> {
   return {
     templateName: plan.templateName,
@@ -67,6 +74,15 @@ export class PlanApprovalService {
       planApprovalId: staged.planApprovalId,
       planApproval: snapshotOf(staged),
     }
+  }
+
+  /** The plan still waiting for a decision, read from the stored record; undefined when there is none. */
+  async pending(sessionId: string): Promise<PendingPlanView | undefined> {
+    const plan = await this.planService.loadPlanRecord(sessionId)
+    if (plan?.mode !== 'awaiting_approval' || !plan.planApprovalId) return undefined
+    // The message the plan answers, which an approval runs on with: the latest one without a reply (later ones are answered with "already staged").
+    const said = (await this.session.getTranscript(sessionId)).filter((m, i, all) => m.role === 'user' && all[i + 1]?.role !== 'assistant')
+    return { planApprovalId: plan.planApprovalId, planApproval: snapshotOf(plan), userMessage: said.at(-1)?.content ?? plan.successCriteria }
   }
 
   /**
