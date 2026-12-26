@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { currentTodo, swipeOutcome, SWIPE_THRESHOLD, type SwipeAction, type TodoFlow, type TodoFlowStep } from '@buildaharness/runtime'
+import { swipeOutcome, SWIPE_THRESHOLD, type SwipeAction } from '@buildaharness/runtime'
 
 /** A row that can be swiped: right archives, left sets aside for later. Buttons give the same two actions without a gesture. */
 export function SwipeRow({ onAction, children, labels = { archive: 'Archive', later: 'Later' }, style }: {
@@ -64,27 +64,6 @@ export function ConfirmBar({ text, onUndo }: { text: string; onUndo: () => void 
     <div className="phone-confirm" role="status">
       <span>{text}</span>
       <button type="button" onClick={onUndo}>Undo</button>
-    </div>
-  )
-}
-
-/** The To do tab flow on a phone: one item at a time with Approve, Edit and Skip. */
-export function PhoneTodoFlow({ flow, onStep, renderEditor }: { flow: TodoFlow; onStep: (s: TodoFlowStep) => void; renderEditor?: (id: string) => React.ReactNode }): React.JSX.Element {
-  const cur = currentTodo(flow)
-  if (!cur) return <p className="phone-todo__empty">Nothing left to review.</p>
-  return (
-    <div className="phone-todo">
-      <p className="phone-todo__count">{flow.queue.length} to go</p>
-      <h3>{cur.title}</h3>
-      {flow.editing === cur.id ? (
-        <>{renderEditor?.(cur.id)}<button type="button" onClick={() => onStep('done-edit')}>Done editing</button></>
-      ) : (
-        <div className="phone-todo__actions">
-          <button type="button" onClick={() => onStep('approve')}>Approve</button>
-          <button type="button" onClick={() => onStep('edit')}>Edit</button>
-          <button type="button" onClick={() => onStep('skip')}>Skip</button>
-        </div>
-      )}
     </div>
   )
 }

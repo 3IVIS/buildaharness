@@ -4,8 +4,8 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { resolve } from 'node:path'
-import { SwipeRow, PhoneTodoFlow, ConfirmBar } from './PhoneParts'
-import { settleSheet, swipeOutcome, applySwipe, undoSwipe, emptySwipeLog, startTodoFlow, stepTodoFlow } from '@buildaharness/runtime'
+import { SwipeRow, ConfirmBar } from './PhoneParts'
+import { settleSheet, swipeOutcome, applySwipe, undoSwipe, emptySwipeLog } from '@buildaharness/runtime'
 import { registerEmailServiceWorker } from './register-sw'
 
 afterEach(() => { cleanup() })
@@ -126,18 +126,3 @@ describe('swipe', () => {
   })
 })
 
-describe('To do flow', () => {
-  it('approve, edit then skip, in order', () => {
-    let f = startTodoFlow([{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }])
-    const Harness = () => <PhoneTodoFlow flow={f} onStep={(s) => { f = stepTodoFlow(f, s) }} />
-    const { rerender } = render(<Harness />)
-    fireEvent.click(screen.getByText('Edit')); rerender(<Harness />)
-    expect(f.editing).toBe('a')
-    expect(stepTodoFlow(f, 'approve')).toBe(f) // cannot approve while editing
-    fireEvent.click(screen.getByText('Done editing')); rerender(<Harness />)
-    fireEvent.click(screen.getByText('Approve')); rerender(<Harness />)
-    fireEvent.click(screen.getByText('Skip')); rerender(<Harness />)
-    expect(f.approved).toEqual(['a']); expect(f.skipped).toEqual(['b'])
-    expect(screen.getByText('Nothing left to review.')).toBeTruthy()
-  })
-})
