@@ -113,6 +113,46 @@ describe('App — mid-task steering composer (Phase 3, hierarchical_goal_tree_an
     await waitFor(() => expect(screen.getByText('echo: second message')).toBeInTheDocument())
   })
 
+  it('a message sent as the turn ends, before the screen has redrawn, is still sent', async () => {
+    vi.stubEnv('VITE_ASSISTANT_GOAL_GRAPH', 'enabled')
+    vi.resetModules()
+
+    const deferred = createDeferredAssistant()
+    vi.doMock('@buildaharness/aielia', async () => {
+      const actual = await vi.importActual<typeof import('@buildaharness/aielia')>('@buildaharness/aielia')
+      return { ...actual, PersonalAssistant: { create: vi.fn(async () => deferred.assistant) } }
+    })
+
+    const { App } = await import('./App')
+    const user = userEvent.setup()
+    render(<App />)
+
+    const input = screen.getByPlaceholderText('Message Aielia…')
+    await user.type(input, 'first message')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(screen.getByText('first message')).toBeInTheDocument())
+    await user.type(input, 'second message')
+
+    // The turn finishes and Send is pressed in the same instant: right after the turn has emptied the queue, before any redraw.
+    const send = screen.getByRole('button', { name: 'Send' })
+    const { LiveSteeringChannel } = await import('@buildaharness/aielia')
+    const poll = LiveSteeringChannel.prototype.poll
+    let pressed = false
+    vi.spyOn(LiveSteeringChannel.prototype, 'poll').mockImplementation(function (this: InstanceType<typeof LiveSteeringChannel>) {
+      const waiting = poll.call(this)
+      if (!pressed) {
+        pressed = true
+        send.click()
+      }
+      return waiting
+    })
+    deferred.release()
+    await waitFor(() => expect(pressed).toBe(true))
+
+    await waitFor(() => expect(screen.getByText('echo: second message')).toBeInTheDocument())
+    expect(screen.queryByText('Queued: not sent yet')).not.toBeInTheDocument()
+  })
+
   it('a message sent mid-turn appears below the reply of the turn it was sent during, not above it', async () => {
     vi.stubEnv('VITE_ASSISTANT_GOAL_GRAPH', 'enabled')
     vi.resetModules()

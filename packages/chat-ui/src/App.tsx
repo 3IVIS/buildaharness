@@ -1486,7 +1486,8 @@ function ChatApp(): React.JSX.Element {
           return true
         },
         keyMissing: () => keyMissing,
-        busy: () => busy,
+        // Asked of the turn itself, not of the last drawn screen: a press just as a reply ended was queued after the queue had been emptied, and never sent.
+        busy: () => turnAbortRef.current !== null,
         steeringEnabled: () => goalGraphModeEnabled,
         needSetup: askSetup,
         queue: (message) => {
