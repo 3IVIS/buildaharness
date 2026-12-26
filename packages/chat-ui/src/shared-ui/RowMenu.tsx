@@ -13,6 +13,14 @@ export function RowMenu({ label, children, summary = '⋯', title, keepOpen, laz
     const menu = e.currentTarget
     const opener = menu.querySelector('summary')
     if (e.altKey) return
+    // Escape is the open menu's alone: the screen behind would take it too and close what the menu belongs to.
+    if (e.key === 'Escape' && menu.open && !e.defaultPrevented) {
+      e.preventDefault()
+      e.stopPropagation()
+      menu.open = false
+      opener?.focus()
+      return
+    }
     if (!menu.open) {
       if (e.target !== opener || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
       menu.open = true

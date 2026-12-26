@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { vi, describe, expect, it } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InMemoryAdapter, InMemoryReminderStore } from '@buildaharness/runtime'
@@ -77,7 +77,8 @@ describe('making a reminder into a routine', () => {
     }
     render(<WithRoutines />)
     await act(() => again())
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Make it a routine' }), 'weekly')
+    await user.click(await screen.findByLabelText('Make it a routine'))
+    await user.click(screen.getByRole('button', { name: 'Every week' }))
     await screen.findByText('Now a weekly routine.')
     await waitFor(async () => expect(await kept.list()).toEqual([]))
     expect(asked).toEqual(['stretch weekly'])
@@ -98,13 +99,37 @@ describe('a reminder that stays after becoming a routine', () => {
     }
     const first = render(<Web />)
     await act(() => again())
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Make it a routine' }), 'daily')
+    await user.click(await screen.findByLabelText('Make it a routine'))
+    await user.click(screen.getByRole('button', { name: 'Every day' }))
     await screen.findByText('Saved to Routines.')
-    expect(screen.queryByRole('combobox', { name: 'Make it a routine' })).toBeNull()
+    expect(screen.queryByLabelText('Make it a routine')).toBeNull()
     first.unmount()
     render(<Web />)
     await act(() => again())
     await screen.findByText(/Reminder: drink water/)
-    expect(screen.queryByRole('combobox', { name: 'Make it a routine' })).toBeNull()
+    expect(screen.queryByLabelText('Make it a routine')).toBeNull()
+  })
+})
+
+// A closed <select> takes a new value on an arrow key, and picking one made the routine at once.
+describe('"Repeat…" from the keyboard', () => {
+  it('makes no routine while the arrows move through it', async () => {
+    const user = userEvent.setup()
+    const kept = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-arrows' }))
+    await kept.create('walk', new Date(Date.now() - 1000).toISOString())
+    const asked = vi.fn()
+    let again: () => Promise<void>
+    function Web(): React.JSX.Element {
+      const reminders = useReminders(() => kept, async (_r, repeat) => { asked(repeat); return { said: 'Saved.', replaced: false } })
+      again = reminders.refresh
+      return <>{reminders.bar}</>
+    }
+    render(<Web />)
+    await act(() => again())
+    const opener = await screen.findByLabelText('Make it a routine')
+    opener.focus()
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}')
+    expect(document.querySelector('select')).toBeNull()
+    expect(asked).not.toHaveBeenCalled()
   })
 })

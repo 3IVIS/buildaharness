@@ -184,8 +184,9 @@ describe('snooze', () => {
     const inbox = s.folders.find((f) => f.kind === 'inbox')!.id
     const has = async (): Promise<boolean> => (await s.loadFolder!(inbox)).some((m) => m.id === id)
     fireEvent.click(rows().find((r) => r.getAttribute('data-id') === id)!)
-    const choose = await screen.findByLabelText('Snooze') as HTMLSelectElement
-    fireEvent.change(choose, { target: { value: choose.options[2]!.value } })
+    const opener = await screen.findByLabelText('Snooze')
+    fireEvent.click(opener)
+    fireEvent.click(within(opener.closest('details')!).getAllByRole('button')[1]!)
     expect(await screen.findByText(/Snoozed \d+ messages? until .*Aielia is next opened/)).toBeTruthy()
     expect(await has()).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
