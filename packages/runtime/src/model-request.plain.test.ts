@@ -9,7 +9,7 @@ const post = (fetchImpl: typeof fetch) => postModelRequest({ fetchImpl, url: 'ht
 describe('a model call that gets no usable reply says so plainly', () => {
   it('says the service could not be reached, and is still known as a connection fault', async () => {
     const failed = await post((() => Promise.reject(new TypeError('Failed to fetch'))) as typeof fetch).catch((e: unknown) => e)
-    expect((failed as Error).message).toMatch(/^Couldn't reach the model service/)
+    expect((failed as Error).message).toMatch(/^Could not reach the model service/)
     expect(needsConnection(failed)).toBe(true)
   })
 
