@@ -54,7 +54,7 @@ async function plainly<T>(answer: Promise<T>): Promise<T> {
   try {
     return await answer
   } catch (error) {
-    if (error instanceof ModelAnswerError) throw new Error(`The model's answer could not be used (${error.message.toLowerCase()}). Run it again, or choose another model.`)
+    if (error instanceof ModelAnswerError) throw new Error("The model's answer could not be used: it was not in the expected form. Run it again, or choose another model.")
     if (error instanceof Error && error.name === 'SyntaxError') throw new Error('The model service sent a reply that could not be read. Try again in a moment.')
     const status = (error as { cause?: { status?: number } } | null)?.cause?.status
     if (status === undefined && needsConnection(error)) throw new Error('The model service could not be reached. Check your internet connection and try again.')
