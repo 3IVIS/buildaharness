@@ -91,7 +91,8 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   const keepClosed = useCallback((next: ReadonlySet<string>): void => {
     closedNow.current = next
     setClosed(next)
-    void settings.setSetting(closedKey, [...next])
+    // Which branches are closed is only a matter of the view: not remembering it is no loss.
+    void settings.setSetting(closedKey, [...next]).catch(() => undefined)
   }, [settings, closedKey])
   const open = (id: string | undefined): void => {
     if (id === undefined || !closedNow.current.has(id)) return
@@ -376,6 +377,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                           value={task.duration === undefined ? '' : String(task.duration)}
                           placeholder="?"
                           inputMode="numeric"
+                          onRefused={(typed) => setError(`Working days is a whole number, like 3, so "${typed}" was not saved.`)}
                           onSave={(text) => {
                             const duration = text.trim() === '' ? null : Number(text)
                             return change('set duration', () => [{ op: 'update_task', id: task.id, duration }], undefined, true)
@@ -443,12 +445,20 @@ interface FieldProps {
   onSave: (text: string) => unknown
   onCommand?: (press: Press, field: { text: string; edited: boolean }) => { run: () => boolean; saveFirst: boolean } | undefined
   onRelease?: () => void
+  /** A number field was given something that is not a number: it goes back, and the person is told. */
+  onRefused?: (typed: string) => void
 }
 
+const NUMBER = /^\s*\d{0,5}\s*$/
+
 /** A borderless field edited in place, saved on leaving it, on Enter and before a command. Escape puts the saved value back. */
-function Field({ id, value, label, onSave, onCommand, onRelease, inputMode, wraps, ...rest }: FieldProps): React.JSX.Element {
-  const field = useLeaveField(id, value, onSave, { normalize: (typed) => (inputMode === 'numeric' && !/^\s*\d{0,5}\s*$/.test(typed) ? undefined : typed) })
-  const { text, commit: save } = field
+function Field({ id, value, label, onSave, onCommand, onRelease, onRefused, inputMode, wraps, ...rest }: FieldProps): React.JSX.Element {
+  const field = useLeaveField(id, value, onSave, { normalize: (typed) => (inputMode === 'numeric' && !NUMBER.test(typed) ? undefined : typed) })
+  const { text, commit } = field
+  const save = (): void => {
+    if (inputMode === 'numeric' && !NUMBER.test(text)) onRefused?.(text)
+    commit()
+  }
   /** After Escape the next Tab moves the focus as usual, so the outline is not a trap for the keyboard. */
   const released = useRef(false)
 

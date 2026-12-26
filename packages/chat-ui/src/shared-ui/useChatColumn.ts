@@ -13,6 +13,8 @@ export interface ChatReply {
   thread?: string
   /** A button under the reply. */
   action?: ChatLine['action']
+  /** Nothing was done with the message: it goes back into the box, to be sent again. */
+  again?: boolean
 }
 
 export interface ChatTurn {
@@ -170,7 +172,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     else void load.catch(() => undefined).then(merge)
   }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string): Promise<void> {
+  async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string, typed = false): Promise<void> {
     if (session.running) return
     if (said) add({ from: 'you', text: said }, current.current)
     const controller = new AbortController()
@@ -183,16 +185,23 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     try {
       const reply = await job({ mode, signal: controller.signal, progress: show })
       if (reply) {
-        const { thread: moved, ...line } = reply
+        const { thread: moved, again, ...line } = reply
+        if (again && typed) giveBack(said)
         add({ from: 'aielia', ...line }, moved ?? at)
       }
     } catch (e) {
+      if (typed) giveBack(said)
       add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: readableError(e) }, at)
     } finally {
       endRunning(name)
       session.running = undefined
       publish(session, { busy: false, progress: null })
     }
+  }
+
+  /** A message that came to nothing is not typed twice: it goes back into the box, unless something else was typed meanwhile. */
+  function giveBack(said: string | undefined): void {
+    if (said && !readDraft<string>(`composer:${name}`)) setInput(said)
   }
 
   const { busy } = session
@@ -203,7 +212,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
     const message = (said ?? input).trim()
     if (!message || session.running) return
     if (said === undefined) setInput('')
-    await act((turn) => o.send(message, turn), message)
+    await act((turn) => o.send(message, turn), message, true)
   }
 
   const box = chatModeBox(o.modeLabels ?? MODE_LABELS, o.modeHints)

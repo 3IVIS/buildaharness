@@ -135,4 +135,14 @@ describe('row menu', () => {
     fireEvent.pointerDown(document.body)
     expect(menu.open).toBe(false)
   })
+
+  it('says so when working days are not a number, instead of dropping them in silence', async () => {
+    const { stored } = await setUp(soup)
+    const days = screen.getByLabelText('Working days for 2 Bread') as HTMLInputElement
+    fireEvent.change(days, { target: { value: '1.5' } })
+    fireEvent.blur(days)
+    expect((await screen.findByRole('alert')).textContent).toBe('Working days is a whole number, like 3, so "1.5" was not saved.')
+    expect(days.value).toBe('1')
+    expect((await stored()).find((t) => t.id === 't3')!.duration).toBe(1)
+  })
 })

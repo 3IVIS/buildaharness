@@ -13,7 +13,8 @@ export function useClosed(plan: Workplan, settings: SpendStore, selected: string
   }, [settings, closedKey])
   const keep = (next: ReadonlySet<string>): void => {
     setClosed(next)
-    void settings.setSetting(closedKey, [...next])
+    // Which branches are closed is only a matter of the view: not remembering it is no loss.
+    void settings.setSetting(closedKey, [...next]).catch(() => undefined)
   }
 
   // A task chosen elsewhere (the Ready now or Issues panel) is brought into view.

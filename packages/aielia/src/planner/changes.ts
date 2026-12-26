@@ -138,7 +138,8 @@ export type PlanChangeOutcome =
   | { kind: 'applied'; text: string; actionId: string; revision: number }
   | { kind: 'proposed'; text: string; proposal: PlanProposal }
   /** Nothing was changed, and why. */
-  | { kind: 'unchanged'; text: string }
+  /** `failed`: the model gave nothing usable, so asking again is worth it. */
+  | { kind: 'unchanged'; text: string; failed?: true }
 
 const STALE = 'Nothing was changed: the plan was edited in the meantime. Ask again.'
 
@@ -237,7 +238,7 @@ export async function changePlanByMessage(request: {
     case 'rejected':
       return { kind: 'unchanged', text: refusedText('The change', result.reasons) }
     case 'failed':
-      return { kind: 'unchanged', text: `${NOTHING} The change could not be worked out: ${result.reason}` }
+      return { kind: 'unchanged', failed: true, text: `${NOTHING} The change could not be worked out: ${result.reason}` }
     case 'stale':
       return { kind: 'unchanged', text: STALE }
     case 'proposed': {

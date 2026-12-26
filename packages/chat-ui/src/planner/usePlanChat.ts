@@ -1,5 +1,6 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, namePlanTasks, unreadMessage, planWorkPlan, proposeMoveToToday, recordPlanMessage, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
+import { SpendCapReachedError } from '@buildaharness/runtime'
 import type { ChatReply, ChatTurn } from '../shared-ui/useChatColumn'
 import { proposingModes, readableReplies, useProposingChat, useWaiting } from '../shared-ui/useProposingChat'
 import { answerText } from '../shared-ui/answer-text'
@@ -39,7 +40,15 @@ export interface PlanChatOptions {
 export function usePlanChat({ services, plan, selected, model, onModel, createPlan, refresh, canAddKey }: PlanChatOptions) {
   const { plans, settings, connection: conn, activity } = services
   const llm = readableReplies(conn.llm)
-  const memory = useMemo(() => ({ get: (key: string) => settings.getSetting(key), set: (key: string, value: unknown) => settings.setSetting(key, value ?? undefined) }), [settings])
+  // The chat's lines and waiting proposals are saved behind the person's back: a save that fails is said, until one works again.
+  const [notKept, setNotKept] = useState<string | undefined>()
+  const memory = useMemo(() => ({
+    get: (key: string) => settings.getSetting(key),
+    set: (key: string, value: unknown) => settings.setSetting(key, value ?? undefined).then(
+      () => setNotKept(undefined),
+      (e: unknown) => setNotKept(`The chat could not be saved, so it may be gone after a reload. ${e instanceof Error ? e.message : String(e)}`),
+    ),
+  }), [settings])
   const waiting = useWaiting<PlanProposal, PlanDraftPending>(memory, WAITING_KEY, plan?.id, { proposal: (p) => p.planId, pending: (q) => q.planId })
   const { setProposal, lastReply } = waiting
   const proposal = waiting.proposalOf(plan?.id)
@@ -106,13 +115,16 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     longNote: 'This one takes a while. You can keep working on the plan.',
     send: (message, turn) => {
       const kind: PlanWorkKind = turn.mode === 'answer' ? 'answer' : 'change'
+      // Set when the message came to nothing, so it goes back into the box.
+      let again = false
       return job(kind, turn, async (id, port) => {
         const done = await runPlanChatTurn({ message, mode: turn.mode, lastReply: lastReply.current, pendingDraft: waiting.pendingOf(id), port, llmClient: llm, model: conn.models.chat(), signal: turn.signal })
         // Only the two hand-back outcomes carry no words of their own.
+        again = (done.kind === 'unchanged' && !!done.failed) || done.kind === 'unread'
         if ('text' in done) return take(id, done)
-        if (done.kind === 'unread') return `${unreadMessage(done.error, services.backend)}${SKIP_READING}`
+        if (done.kind === 'unread') return `${unreadMessage(done.error, services.backend)}${done.error instanceof SpendCapReachedError ? '' : SKIP_READING}`
         return done.kind === 'answer' ? answer(message, done.port, turn.signal) : review(port, turn.signal)
-      })
+      }).then((reply) => (again ? { ...reply, again } : reply))
     },
     model,
     suggestions: conn.models.suggestions,
@@ -122,6 +134,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
 
   return {
     chat,
+    notKept,
     proposal,
     dismissProposal: () => { if (proposal) setProposal(proposal.planId, undefined) },
     /** A removed plan takes what waited for it along; a later plan may get its id. */
