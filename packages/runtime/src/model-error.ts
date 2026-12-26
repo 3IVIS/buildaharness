@@ -4,13 +4,14 @@
 export const RATE_LIMITED_MARK = '(HTTP 429)'
 
 /** In the words for a service that could not be reached: the person is told what to check, so no advice about the key follows. */
-export const UNREACHABLE_MARK = 'failed to reach it'
+export const UNREACHABLE_MARK = '(failed to fetch)'
 
-export const UNREACHABLE_MESSAGE = `Could not reach the model service (${UNREACHABLE_MARK}: failed to fetch). Check your internet connection, or the address of your model server, and try again.`
-export const UNREADABLE_MESSAGE = 'The model service sent a reply that could not be read. Try again in a moment; if it keeps happening, check the address in Settings.'
+export const UNREACHABLE_MESSAGE = `Could not reach the model service ${UNREACHABLE_MARK}. Check your internet connection, or the address of your model server, and try again.`
+export const UNREADABLE_MARK = 'sent a reply that could not be read'
+export const UNREADABLE_MESSAGE = `The model service ${UNREADABLE_MARK}. Try again in a moment; if it keeps happening, check the address in Settings.`
 
 /** Whether a failure's own words already say what to do, so no advice about the key and model follows them. */
-export const saysWhatToDo = (message: string): boolean => message.includes(RATE_LIMITED_MARK) || message.includes(UNREACHABLE_MARK)
+export const saysWhatToDo = (message: string): boolean => message.includes(RATE_LIMITED_MARK) || message.includes(UNREACHABLE_MARK) || message.includes(UNREADABLE_MARK)
 
 export function modelHttpErrorMessage(status: number, detail?: string): string {
   const said = detail && detail !== `HTTP ${status}` ? ` The service said: ${detail.length > 200 ? `${detail.slice(0, 200)}…` : detail}` : ''

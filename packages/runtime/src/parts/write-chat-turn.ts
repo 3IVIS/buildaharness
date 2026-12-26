@@ -523,9 +523,9 @@ export function dropFilesFlow<F extends { name: string }, K extends string>(p: D
 
 export interface ImportPorts {
   service: {
-    importTextFile(name: string, text: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }>
+    importTextFile(name: string, text: string): Promise<{ ok: true; id: string; cutAt?: number } | { ok: false; reason: string }>
     importArticle(folder: Record<string, string>): Promise<{ ok: true; id: string } | { ok: false; reason: string }>
-    importPage(address: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }>
+    importPage(address: string): Promise<{ ok: true; id: string; cutAt?: number } | { ok: false; reason: string }>
   }
   refreshList(): Promise<void>
   select(id: string): Promise<void>
@@ -542,7 +542,7 @@ export async function importArticleWork(p: ImportPorts, file: { name: string; te
     step('', 1)
     await p.refreshList()
     await p.select(r.id)
-    p.setNotice(`This is a copy of the file. Editing it does not change the original. ${await p.prepareFromText(r.id, step, 2)}`)
+    p.setNotice(`This is a copy of the file. Editing it does not change the original. ${cutLine(r, 'file')}${await p.prepareFromText(r.id, step, 2)}`)
     return
   }
   let folder: Record<string, string>
@@ -555,6 +555,9 @@ export async function importArticleWork(p: ImportPorts, file: { name: string; te
   await p.select(r.id)
 }
 
+/** Said when only the start of a long file or page was brought in, so the rest is not taken to be there. */
+const cutLine = (r: { cutAt?: number }, what: 'file' | 'page'): string => (r.cutAt ? `The ${what} is too long, so only the first ${r.cutAt.toLocaleString('en-US')} characters were brought in. The rest is not in the article. ` : '')
+
 /** The work of bringing in a web page: a copy of the page as it reads now, kept as a source and prepared from its text. */
 export async function openPageWork(p: ImportPorts, address: string, step: (text: string, stage?: number) => void): Promise<void> {
   const r = await p.service.importPage(address)
@@ -562,5 +565,5 @@ export async function openPageWork(p: ImportPorts, address: string, step: (text:
   step('', 1)
   await p.refreshList()
   await p.select(r.id)
-  p.setNotice(`This is a copy of the page as it reads now. Editing it does not change the original, and the page is kept as a source. ${await p.prepareFromText(r.id, step, 2)}`)
+  p.setNotice(`This is a copy of the page as it reads now. Editing it does not change the original, and the page is kept as a source. ${cutLine(r, 'page')}${await p.prepareFromText(r.id, step, 2)}`)
 }

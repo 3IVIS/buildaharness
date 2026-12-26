@@ -352,7 +352,7 @@ export class ArticleService {
    * Pulls a web page (or a repository file, by its GitHub link) in as a new article to edit: the page text becomes the article text, and the address is kept
    * as a source marked as where it came from. Nothing in the text is treated as checked.
    */
-  async importPage(address: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+  async importPage(address: string): Promise<{ ok: true; id: string; cutAt?: number } | { ok: false; reason: string }> {
     return importPageAsText(address, {
       isAddress: isHttpAddress,
       fetchWeb: this.opts.fetchWeb,
@@ -369,7 +369,7 @@ export class ArticleService {
   }
 
   /** A text, markdown, MDX or HTML file the writer opens to edit becomes a new article (HTML is turned into markdown). */
-  async importTextFile(name: string, text: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+  async importTextFile(name: string, text: string): Promise<{ ok: true; id: string; cutAt?: number } | { ok: false; reason: string }> {
     return importFileAsText(name, text, {
       supported: (n) => !!sourceKindForFile({ name: n }) && documentFormatForFile({ name: n }) !== 'pdf',
       toArticle: pageToArticle,
