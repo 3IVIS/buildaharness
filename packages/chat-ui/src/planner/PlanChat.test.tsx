@@ -77,10 +77,20 @@ describe('Plan chat column', () => {
 })
 
 describe('Plan chat across visits', () => {
+  it('refuses a ticked part of a suggestion made before the plan changed, as it does the whole', async () => {
+    const { services, id, load } = await open()
+    const panel = await suggest()
+    await services.plans.apply(id, [{ op: 'update_task', id: 't1', title: 'Permit from the city' }], { by: 'person', label: 'edit' })
+    fireEvent.click(panel.getByRole('checkbox', { name: /Change "Permit/ }))
+    fireEvent.click(panel.getByRole('button', { name: 'Accept' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Proposed changes' })).toBeNull())
+    expect((await load()).tasks).toHaveLength(1)
+  })
+
   it('keeps the chat and the waiting proposal over a reload, and the proposal can still be accepted', async () => {
-    const { services, load } = await open()
+    const { services, id, load } = await open()
     await suggest()
-    await waitFor(async () => expect((await services.settings.getSetting('planner:chat-waiting') as { proposal?: unknown }).proposal).toBeTruthy())
+    await waitFor(async () => expect(await services.settings.getSetting(`planner:chat-waiting:proposal:${id}`)).toBeTruthy())
     cleanup()
     render(<PlanApp services={services} />)
     expect(await screen.findByText('We need movers, and the permit takes a week.')).toBeTruthy()
@@ -90,6 +100,45 @@ describe('Plan chat across visits', () => {
     render(<PlanApp services={services} />)
     await screen.findByText(/Added 1 task/)
     expect(screen.queryByRole('region', { name: 'Proposed changes' })).toBeNull()
+  })
+
+  it('keeps a suggestion for each plan, and removing a plan removes its own', async () => {
+    const { services, id } = await open()
+    await suggest()
+    const { id: other } = await services.plans.create('Party')
+    await services.plans.apply(other, [{ op: 'add_task', id: 't1', title: 'Venue', duration: 1 }], { by: 'person', label: 'start' })
+    cleanup()
+    const stored = (plan: string) => services.settings.getSetting(`planner:chat-waiting:proposal:${plan}`)
+    const goTo = async (title: string) => {
+      fireEvent.click(screen.getAllByRole('button', { name: /^Plans$/, hidden: true })[0]!)
+      fireEvent.click(await screen.findByRole('button', { name: title }))
+    }
+    render(<PlanApp services={services} />)
+    await screen.findByRole('list', { name: 'Tasks' })
+    await goTo('Party')
+    await screen.findByDisplayValue('Venue')
+    await suggest()
+    await goTo('Move')
+    expect(await screen.findByRole('region', { name: 'Proposed changes' })).toBeTruthy()
+    expect(await stored(id)).toBeTruthy()
+    expect(await stored(other)).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: /^Plans$/, hidden: true })[0]!)
+    fireEvent.click(await screen.findByRole('button', { name: /Delete.*Party|Party.*Delete/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    await waitFor(async () => expect(await stored(other)).toBeFalsy())
+    expect(await stored(id)).toBeTruthy()
+  })
+
+  it('moves a suggestion kept in the old single slot to its plan', async () => {
+    const { services, id } = await open()
+    await suggest()
+    const proposal = await services.settings.getSetting(`planner:chat-waiting:proposal:${id}`)
+    cleanup()
+    await services.settings.setSetting(`planner:chat-waiting:proposal:${id}`, undefined)
+    await services.settings.setSetting('planner:chat-waiting', { proposal })
+    render(<PlanApp services={services} />)
+    expect(await screen.findByRole('region', { name: 'Proposed changes' })).toBeTruthy()
+    expect(await services.settings.getSetting(`planner:chat-waiting:proposal:${id}`)).toBeTruthy()
   })
 
   it('says that reading failed instead of answering', async () => {

@@ -4,7 +4,7 @@ import { unreadMessage } from '../error-classifier.js'
 import type { AssistantConfig } from '../config.js'
 import { applyProposal, InMemoryAdapter, routeChatMode } from '@buildaharness/runtime'
 import type { ChangeProposal, ChatModeId, ChatOutcome, ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askRoutineOperations, describeRoutineChange, missingLine, routineChangeBatch } from './changes.js'
+import { askRoutineOperations, describeRoutineChange, missingLine, routineChangeBatch, routineChangeHistory } from './changes.js'
 import type { RoutineChangePort } from './changes.js'
 import { readRoutineIntent } from './intent.js'
 import type { RoutineIntent } from './intent.js'
@@ -130,6 +130,11 @@ export async function acceptRoutineProposal(port: RoutineChatPort, proposal: Rou
   if (applied.status === 'applied') return { kind: 'applied', text: line, routineId: proposal.routineId, actionId: applied.record.actionId }
   if (applied.status === 'stale') return { kind: 'unchanged', text: 'Nothing was changed: the routine was edited in the meantime. Ask again.' }
   return { kind: 'unchanged', text: applied.status === 'failed' ? `Nothing was changed. ${applied.reason}` : 'Nothing was changed.' }
+}
+
+/** The newest logged change of a routine that can still be undone, read from the change log so that it outlives the screen. */
+export async function latestRoutineChange(port: RoutineChangePort, routineId: string): Promise<string | undefined> {
+  return (await routineChangeHistory(port, routineId).latestUndoable())?.actionId
 }
 
 export async function undoRoutineChange(port: RoutineChangePort, routineId: string, actionId: string): Promise<{ ok: boolean; text: string }> {

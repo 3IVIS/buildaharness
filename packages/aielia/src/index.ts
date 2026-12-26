@@ -769,7 +769,7 @@ export { routineChangeBatch, redoRoutineChange, askRoutineOperations, describeRo
 export { ROUTINE_STARTERS, startRoutine } from './routines/starters.js'
 export type { RoutineStarter } from './routines/starters.js'
 export type { RoutineChangePort } from './routines/changes.js'
-export { runRoutineChatTurn, acceptRoutineProposal, undoRoutineChange } from './routines/chat.js'
+export { runRoutineChatTurn, acceptRoutineProposal, undoRoutineChange, latestRoutineChange } from './routines/chat.js'
 export type { RoutineChatPort, RoutineChatTurn, RoutinePending, RoutineProposal } from './routines/chat.js'
 export { groupConversationsByDay, type Conversation } from '@buildaharness/runtime'
 export { composeAttachedMessage, parseAttachedMessage, quotableRequest, fitAttachment, ATTACHMENT_MAX_CHARS, ATTACHMENT_MAX_PICTURES, type AttachedFile, type AttachedPicture } from './attachments.js'
