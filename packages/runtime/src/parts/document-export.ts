@@ -243,17 +243,31 @@ export function markdownBlocks(markdown: string): PreviewBlock[] {
   return chunks.map((c) => ({ start: c.start, html: blocksHtml(parseMarkdown(c.lines.join('\n'))) }))
 }
 
-/** A whole HTML page with its own small stylesheet, readable on its own. */
-export function markdownToHtml(markdown: string, meta: DocumentMeta = {}): string {
+const PAGE_STYLE = 'body{max-width:42rem;margin:2rem auto;padding:0 1rem;font:1.05rem/1.6 Georgia,serif}pre{overflow:auto;padding:.8rem;background:#f4f4f4}blockquote{margin-left:0;padding-left:1rem;border-left:3px solid #ccc;color:#555}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}'
+// A paste takes these rules into another document, so there is no font or page layout (the text takes the size of where it lands)
+// and no rem, which the browser's paste reads as next to nothing.
+const CLIPBOARD_STYLE = 'pre{padding:12px;background:#f4f4f4}blockquote{margin-left:0;padding-left:16px;border-left:3px solid #ccc;color:#555}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}'
+
+function htmlDocument(markdown: string, meta: DocumentMeta, style: string): string {
   const head = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     ...(meta.generator ? [`<meta name="generator" content="${esc(meta.generator)}">`] : []),
     ...(meta.aiGenerated ? ['<meta name="ai-generated" content="true">'] : []),
     `<title>${esc(meta.title || 'Document')}</title>`,
-    '<style>body{max-width:42rem;margin:2rem auto;padding:0 1rem;font:1.05rem/1.6 Georgia,serif}pre{overflow:auto;padding:.8rem;background:#f4f4f4}blockquote{margin-left:0;padding-left:1rem;border-left:3px solid #ccc;color:#555}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3rem .6rem;text-align:left}</style>',
+    `<style>${style}</style>`,
   ]
   return `<!doctype html>\n<html>\n<head>\n${head.join('\n')}\n</head>\n<body>\n${blocksHtml(parseMarkdown(markdown))}\n</body>\n</html>\n`
+}
+
+/** A whole HTML page with its own small stylesheet, readable on its own. */
+export function markdownToHtml(markdown: string, meta: DocumentMeta = {}): string {
+  return htmlDocument(markdown, meta, PAGE_STYLE)
+}
+
+/** The same page for the clipboard: pasted text keeps its structure and takes the size and face of the place it is pasted into. */
+export function markdownToClipboardHtml(markdown: string, meta: DocumentMeta = {}): string {
+  return htmlDocument(markdown, meta, CLIPBOARD_STYLE)
 }
 
 // ---- Word

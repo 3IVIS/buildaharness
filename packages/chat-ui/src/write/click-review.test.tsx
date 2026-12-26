@@ -166,7 +166,8 @@ describe('what is said where nothing is open or a model is not there', () => {
     const m = await make(refusing)
     const had = { item: globalThis.ClipboardItem, clip: navigator.clipboard }
     Object.assign(globalThis, { ClipboardItem: class { constructor(readonly items: unknown) {} } })
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async () => undefined } })
+    const written: { items: Record<string, Blob> }[] = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async (x: { items: Record<string, Blob> }[]) => void written.push(...x) } })
     try {
       await open(m.s)
       await userEvent.click(screen.getByRole('button', { name: 'Export' }))
@@ -174,6 +175,10 @@ describe('what is said where nothing is open or a model is not there', () => {
       await waitFor(async () => expect((await m.s.service.get(m.id)).snapshots.some((x) => x.kind === 'published')).toBe(true))
       expect((await screen.findAllByText(/The article was copied with its formatting/)).length).toBeGreaterThan(0)
       expect(screen.queryByText(/Keeping this version: done/)).toBeNull()
+      // What is pasted takes the size of where it lands: no font, and no rem (a paste reads it as about one pixel).
+      const html = await new Promise<string>((r) => { const f = new FileReader(); f.onload = () => r(String(f.result)); f.readAsText(written[0].items['text/html']) })
+      expect(html).toContain('<h1>')
+      expect(html).not.toMatch(/font|rem\b/)
       // The same text copied again keeps no new version, and the confirmation still stands.
       await userEvent.click(screen.getByRole('button', { name: 'Export' }))
       await userEvent.click(screen.getByRole('menuitem', { name: /Copy formatted/ }))
