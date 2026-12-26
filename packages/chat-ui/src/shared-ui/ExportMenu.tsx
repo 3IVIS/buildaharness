@@ -1,9 +1,13 @@
 import { Icon, ICON_PATHS } from './icons'
 import { useButtonMenu } from './menu'
+import { keepInside } from './place-by'
 
 export interface ExportChoice<Id extends string> { id: Id; label: string; hint?: string }
 
 /** The one way to get something out of an app: an Export button that opens the list of formats. */
+/** A list opened near an edge or the bottom of the screen is moved and scrolled into view. */
+const show = (list: HTMLUListElement | null): void => { if (!list) return; keepInside(list); list.scrollIntoView?.({ block: 'nearest' }) }
+
 export function ExportMenu<Id extends string>({ choices, onExport, disabled = false, className = '', header }: {
   choices: readonly ExportChoice<Id>[]
   onExport: (id: Id) => void
@@ -17,7 +21,7 @@ export function ExportMenu<Id extends string>({ choices, onExport, disabled = fa
     <div className={`export-menu ${className}`} ref={box} onKeyDown={onKeyDown}>
       <button type="button" aria-label="Export" title="Export" aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}><span className="write__export-word">Export</span><span className="write__export-icon"><Icon d={ICON_PATHS.download} /></span></button>
       {open && (
-        <ul className="write__menu write__menu--right" role="menu" aria-label="Export as">
+        <ul className="write__menu write__menu--right" role="menu" aria-label="Export as" ref={show}>
           {header?.(() => setOpen(false))}
           {choices.map((c) => (
             <li key={c.id} role="presentation"><button type="button" role="menuitem" title={c.hint} onClick={() => { setOpen(false); onExport(c.id) }}>{c.label}</button></li>

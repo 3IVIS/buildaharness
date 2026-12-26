@@ -68,6 +68,47 @@ export function exportWorkplanMarkdown(plan: Workplan): string {
   return writeMarkdownList({ heading: plan.title, header, entries })
 }
 
+const STATUS_WORDS: Record<string, string> = { todo: 'To do', doing: 'In progress', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
+/** Text for one table cell or list line: it stays on its line and cannot start a column. */
+const oneLine = (text: string | undefined): string => (text ?? '').replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim()
+
+/**
+ * The plan as a document to read or hand on (PDF, Word, web page): the tasks as a table, then their notes, the record and the open
+ * issues. Not read back by `importWorkplan`; the outline above and JSON are.
+ */
+export function planDocumentMarkdown(plan: Workplan, today: string): string {
+  const view = workplanView(plan, today)
+  const before = predecessors(plan, view.numbers)
+  const scheduled = view.schedule.ok ? view.schedule.tasks : {}
+  const parents = new Set(plan.tasks.map((t) => t.parentId))
+  const tasks = flattenTree(plan.tasks).map(({ item }) => item)
+  const out: string[] = [`# ${oneLine(plan.title) || 'Plan'}`, '']
+  const facts = [['Goal', plan.goal], ['Done means', plan.doneMeans], ['Project start', plan.projectStart], ['Deadline', plan.deadline]] as const
+  for (const [name, value] of facts) if (value) out.push(`- **${name}:** ${oneLine(value)}`)
+  if (tasks.length > 0) {
+    out.push('', '## Tasks', '', '| # | Task | Status | Days | Start | Finish | Owner | After |', '| - | - | - | - | - | - | - | - |')
+    for (const task of tasks) {
+      const days = parents.has(task.id) ? scheduled[task.id]?.duration : task.duration
+      const after = (before.get(task.id) ?? []).map(({ number }) => number).join(', ')
+      out.push(`| ${[view.numbers[task.id], oneLine(task.title), STATUS_WORDS[view.status[task.id]!] ?? '', days ?? '', scheduled[task.id]?.start ?? '', scheduled[task.id]?.finish ?? '', oneLine(task.owner), after].join(' | ')} |`)
+    }
+  }
+  const noted = tasks.filter((t) => t.doneWhen || t.notes || t.blockedReason || t.due)
+  if (noted.length > 0) {
+    out.push('', '## Notes')
+    for (const t of noted) {
+      out.push('', `### ${view.numbers[t.id]} ${oneLine(t.title)}`, '')
+      if (t.due) out.push(`- **Due:** ${t.due}`)
+      if (t.blockedReason) out.push(`- **Blocked:** ${oneLine(t.blockedReason)}`)
+      if (t.doneWhen) out.push(`- **Done when:** ${oneLine(t.doneWhen)}`)
+      if (t.notes) out.push('', t.notes.trim())
+    }
+  }
+  const lists = [['Decisions', plan.record.decisions], ['Constraints', plan.record.constraints], ['Assumptions', plan.record.assumptions], ['Open questions', plan.record.questions], ['Issues', plan.issues.filter((i) => !i.dismissed)]] as const
+  for (const [title, entries] of lists) if (entries.length > 0) out.push('', `## ${title}`, '', ...entries.map((e) => `- ${oneLine(e.text)}`))
+  return `${out.join('\n')}\n`
+}
+
 /** The stored record itself, which `importWorkplan` reads back. */
 export function exportWorkplanJson(plan: Workplan): string {
   return `${JSON.stringify(plan, null, 2)}\n`

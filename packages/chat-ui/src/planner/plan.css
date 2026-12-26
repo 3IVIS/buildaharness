@@ -244,9 +244,10 @@
   .write .plan-toolbar .plan-chip:disabled { opacity: 0.5; cursor: default; }
 
   .plan-files { margin-top: var(--sp-4); }
-  .plan-files > button { display: block; }
+  .plan-files > button, .plan-files > .export-menu { display: block; }
   /* #root: the shared touch rules make links inline by id, which would run these together. */
   #root .plan-files > button.write__link { display: flex; }
+  .plan-files > .export-menu { margin-top: var(--sp-3); }
 
   /* Phone: tighter edges and larger targets; the frame itself is shared-ui/styles/frame.css. */
   @media (max-width: 639px) {

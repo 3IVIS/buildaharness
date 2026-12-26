@@ -232,7 +232,6 @@
 .write__empty:empty { display: none; }
 .write__danger { margin-top: 24px; }
 .write .write__setupback { justify-self: start; min-height: 0; padding: 0; color: var(--muted); font-size: var(--fs-sm); }
-.write__export-icon { display: none; }
 /* A narrow phone: Export is its icon and the article's name takes the room it leaves. */
 @media (max-width: 439px) {
   .write--doc .write__export-word { display: none; }

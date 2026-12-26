@@ -1,20 +1,26 @@
 import { useRef } from 'react'
-import { exportWorkplanCsv, exportWorkplanJson, exportWorkplanMarkdown, planCalendarDates, PRIVACY_URL, type Workplan } from '@buildaharness/aielia'
-import { writeCalendar } from '@buildaharness/runtime'
+import { exportWorkplanCsv, exportWorkplanJson, exportWorkplanMarkdown, planCalendarDates, planDocumentMarkdown, PRIVACY_URL, type Workplan } from '@buildaharness/aielia'
+import { documentFileName, writeCalendar } from '@buildaharness/runtime'
 import { saveFile } from '../save-file'
+import { ExportMenu, type ExportChoice } from '../shared-ui/ExportMenu'
+import { exportText, TEXT_CHOICES, type TextFormat } from '../shared-ui/export-document'
+import { useFilePicker } from '../shared-ui/useFilePicker'
 import { localDay } from '../shared-ui/dates'
 import { DeleteAll } from '../shared-ui/DeleteAll'
 
 /** A plan file is text written by a person or a tool; anything this large is not one. */
 const MAX_IMPORT_BYTES = 2_000_000
 
-const FORMATS = [
-  { label: 'Markdown', ext: 'md', type: 'text/markdown', write: (p: Workplan) => exportWorkplanMarkdown(p) },
-  { label: 'JSON', ext: 'json', type: 'application/json', write: (p: Workplan) => exportWorkplanJson(p) },
-  { label: 'CSV', ext: 'csv', type: 'text/csv', write: (p: Workplan) => exportWorkplanCsv(p, localDay()) },
-]
+type PlanFormat = TextFormat | 'outline' | 'json' | 'csv' | 'ics' | 'print'
 
-const fileName = (plan: Workplan, ext: string): string => `${plan.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'plan'}.${ext}`
+const CHOICES: ExportChoice<PlanFormat>[] = [
+  ...TEXT_CHOICES.filter((c) => c.id !== 'markdown').map((c) => ({ ...c, hint: 'The plan as a document: tasks, notes and decisions' })),
+  { id: 'outline', label: 'Markdown (.md)', hint: 'The task outline, which can be imported again' },
+  { id: 'json', label: 'JSON (.json)', hint: 'Everything, which can be imported again' },
+  { id: 'csv', label: 'CSV (.csv)', hint: 'One row per task, for a spreadsheet' },
+  { id: 'ics', label: 'Calendar (.ics)', hint: 'Due dates and the deadline as all-day events' },
+  { id: 'print', label: 'Print this view', hint: 'The outline, timeline or graph on screen' },
+]
 
 export type ImportTarget = 'new' | 'open'
 
@@ -24,44 +30,41 @@ interface FilesProps {
   onError: (message: string) => void
 }
 
-/** The import and export menu under the list of plans. */
+/** Import and export, under the list of plans. */
 export function PlanFiles({ plan, onImport, onError }: FilesProps): React.JSX.Element {
-  const input = useRef<HTMLInputElement>(null)
   const target = useRef<ImportTarget>('new')
+  const { pick, input } = useFilePicker({
+    accept: '.md,.markdown,.txt,.json', label: 'Plan file',
+    limit: { bytes: MAX_IMPORT_BYTES, message: 'That file is too large to be a plan.', onError },
+    onFile: (file) => {
+      const format = /\.json$/i.test(file.name) ? 'json' : 'markdown'
+      void file.text().then((text) => onImport(text, format, target.current), () => onError('That file could not be read.'))
+    },
+  })
+  const importInto = (to: ImportTarget): void => { target.current = to; pick() }
 
-  const pick = (to: ImportTarget): void => {
-    target.current = to
-    input.current?.click()
-  }
-  function read(file: File): void {
-    if (file.size > MAX_IMPORT_BYTES) return onError('That file is too large to be a plan.')
-    const format = /\.json$/i.test(file.name) ? 'json' : 'markdown'
-    void file.text().then((text) => onImport(text, format, target.current), () => onError('That file could not be read.'))
-  }
-
-  const hand = (name: string, data: string, type: string): void => {
-    saveFile(name, data, type).catch(() => onError('The file could not be saved.'))
-  }
-
-  /** Milestones, due dates and the deadline as all-day events. */
-  function calendar(of: Workplan): void {
-    const dates = planCalendarDates(of, localDay())
-    if (dates.length === 0) return onError('There is nothing to put in a calendar yet. Give the plan a project start and a deadline, or a task a due date.')
-    hand(fileName(of, 'ics'), writeCalendar(dates, { product: 'Aielia Plan', at: new Date().toISOString() }), 'text/calendar')
+  function exportPlan(of: Workplan, format: PlanFormat): void {
+    const failed = (): void => onError('The file could not be saved.')
+    const hand = (ext: string, data: string, type: string): void => { saveFile(`${documentFileName(of.title)}.${ext}`, data, type).catch(failed) }
+    if (format === 'print') return window.print()
+    if (format === 'outline') return hand('md', exportWorkplanMarkdown(of), 'text/markdown')
+    if (format === 'json') return hand('json', exportWorkplanJson(of), 'application/json')
+    if (format === 'csv') return hand('csv', exportWorkplanCsv(of, localDay()), 'text/csv')
+    if (format === 'ics') {
+      const dates = planCalendarDates(of, localDay())
+      if (dates.length === 0) return onError('There is nothing to put in a calendar yet. Give the plan a project start and a deadline, or a task a due date.')
+      return hand('ics', writeCalendar(dates, { product: 'Aielia Plan', at: new Date().toISOString() }), 'text/calendar')
+    }
+    exportText(format, planDocumentMarkdown(of, localDay()), { title: of.title }).catch(failed)
   }
 
   return (
-    <details className="plan-files">
-      <summary className="write__link">Import and export</summary>
-      <button type="button" className="write__link" onClick={() => pick('new')}>Import as a new plan</button>
-      {plan && <button type="button" className="write__link" onClick={() => pick('open')}>Import into this plan</button>}
-      {plan && FORMATS.map((f) => (
-        <button key={f.ext} type="button" className="write__link" onClick={() => hand(fileName(plan, f.ext), f.write(plan), f.type)}>Export {f.label}</button>
-      ))}
-      {plan && <button type="button" className="write__link" onClick={() => calendar(plan)}>Export calendar (.ics)</button>}
-      {plan && <button type="button" className="write__link" onClick={() => window.print()}>Print or save as PDF</button>}
-      <input ref={input} type="file" accept=".md,.markdown,.txt,.json" hidden aria-label="Plan file" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) read(file) }} />
-    </details>
+    <div className="plan-files">
+      <button type="button" className="write__link" onClick={() => importInto('new')}>Import as a new plan</button>
+      {plan && <button type="button" className="write__link" onClick={() => importInto('open')}>Import into this plan</button>}
+      {plan && <ExportMenu choices={CHOICES} onExport={(format) => exportPlan(plan, format)} />}
+      {input}
+    </div>
   )
 }
 
