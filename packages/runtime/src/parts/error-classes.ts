@@ -72,6 +72,10 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
       if (status === 401 || status === 403) {
         return { message: direct ? (options.directRejected?.(backend!) ?? `The ${backend} API rejected the request — check your apiKey.`) : options.proxyRejected, retryable: true }
       }
+      if (status === 402) {
+        const where = direct ? `Your ${backend} account` : 'The model service account'
+        return { message: `${where} has no credit left, or the key's spending limit is reached. Add credit at the provider, then try again.`, retryable: true }
+      }
       if (status === 429) {
         return { message: direct ? `The ${backend} API is busy or you have reached its rate limit. Wait a moment and try again.` : (options.busy ?? 'The model service is busy or you have reached its rate limit. Wait a moment and try again.'), retryable: true }
       }

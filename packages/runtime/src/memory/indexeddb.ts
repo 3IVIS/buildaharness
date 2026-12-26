@@ -39,6 +39,18 @@ function getFallbackStore(namespace: string): Map<string, unknown> {
   return _fallbackStores.get(namespace)!
 }
 
+/**
+ * A write that did not happen, in words a person can act on. A browser says only "QuotaExceededError" (which Dexie may wrap). The name
+ * is kept, so a caller that tells the cases apart still can.
+ */
+function writeFailure(error: unknown): Error {
+  const e = error as { name?: string; inner?: { name?: string } } | null
+  if (e?.name !== 'QuotaExceededError' && e?.inner?.name !== 'QuotaExceededError') return error instanceof Error ? error : new Error(String(error))
+  const plain = new Error('This browser has no room left to save. Free some space on this device, or delete what you no longer need, then try again', { cause: error })
+  plain.name = 'QuotaExceededError'
+  return plain
+}
+
 export interface IndexedDBAdapterOptions {
   namespace?: string
 }
@@ -79,10 +91,14 @@ export class IndexedDBAdapter implements MemoryAdapter {
       const db = this.db
       // One transaction: an append is read-modify-write, and two overlapping calls (or two tabs)
       // would otherwise each read the same array and one append would be lost.
-      await db.transaction('rw', db.entries, async () => {
-        const existing = await db.entries.get(key)
-        await db.entries.put({ key, value: applyMode(existing?.value, value, mode) })
-      })
+      try {
+        await db.transaction('rw', db.entries, async () => {
+          const existing = await db.entries.get(key)
+          await db.entries.put({ key, value: applyMode(existing?.value, value, mode) })
+        })
+      } catch (e) {
+        throw writeFailure(e)
+      }
       return
     }
     this.fallback!.set(key, applyMode(this.fallback!.get(key), value, mode))

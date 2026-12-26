@@ -95,4 +95,16 @@ describe('IndexedDBAdapter (real IndexedDB via fake-indexeddb)', () => {
     await adapter.set('key', 'value')
     expect(await adapter.get('key')).toBe('value')
   })
+
+  it('says a full storage in words a person can act on', async () => {
+    const adapter = new IndexedDBAdapter({ namespace: 'dexie-full' })
+    await adapter.set('a', 1)
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError') }
+    try {
+      await expect(adapter.set('a', 2)).rejects.toMatchObject({ name: 'QuotaExceededError', message: expect.stringContaining('no room left') })
+    } finally {
+      IDBObjectStore.prototype.put = put
+    }
+  })
 })

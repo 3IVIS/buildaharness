@@ -53,7 +53,7 @@ export function askChecked<A>(request: AskAndApplyQuestion & { read: (parsed: un
       return answer === undefined ? undefined : { ok: true as const, answer }
     },
     onUnusable: {
-      failClosed: (failure) => ({ ok: false as const, reason: failure.kind === 'rejected' ? ANSWER_UNREADABLE : messageOf(failure.error) }),
+      failClosed: (failure) => ({ ok: false as const, reason: failure.kind === 'call_failed' ? messageOf(failure.error) : ANSWER_UNREADABLE }),
     },
   })
 }

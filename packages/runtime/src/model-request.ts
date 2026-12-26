@@ -25,12 +25,21 @@ async function serviceWords(response: Response): Promise<string | undefined> {
   return typeof message === 'string' ? message : undefined
 }
 
+/**
+ * A browser says only "Failed to fetch" (Node "fetch failed") when nothing answered, which tells a person nothing. Said plainly, with the
+ * original words kept at the end, which `needsConnection` and the error classifiers read.
+ */
+function unreachable(error: unknown): never {
+  if (!(error instanceof TypeError)) throw error
+  throw new TypeError(`Couldn't reach the model service. Check your network, then try again (${error.message})`, { cause: error })
+}
+
 /** POSTs a model request. The wait for the response headers is bounded and the request aborted on timeout; a refused request throws. */
 export async function postModelRequest({ fetchImpl, url, headers, body, timeoutMs, signal, nodeId }: ModelPost): Promise<Response> {
   const controller = new AbortController()
   linkAbortSignal(controller, signal)
   const response = await withRequestTimeout(
-    fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal }),
+    fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal }).catch(unreachable),
     timeoutMs, nodeId, 'waiting for the model to respond', () => controller.abort(),
   )
   if (!response.ok) {
@@ -43,7 +52,13 @@ export async function postModelRequest({ fetchImpl, url, headers, body, timeoutM
 
 /** A whole non-streamed reply body, bounded like the wait for its headers. */
 export function readModelJson(response: Response, timeoutMs: number, nodeId: string): Promise<unknown> {
-  return withRequestTimeout(response.json(), timeoutMs, nodeId, 'while reading the reply')
+  return withRequestTimeout(
+    response.json().catch((error: unknown) => {
+      if (!(error instanceof SyntaxError)) throw error
+      throw new SyntaxError('The model service sent a reply that could not be read. Try again, or choose another model', { cause: error })
+    }),
+    timeoutMs, nodeId, 'while reading the reply',
+  )
 }
 
 /** The `data:` payloads of a streamed reply, up to `[DONE]`; each gap between chunks is bounded. The connection is freed however the reader stops. */

@@ -71,7 +71,7 @@ const review = defineJudge<ReviewInput, Finding<WorkplanOperation>[] | { failure
         return op.success && op.data.op !== 'close_issue' ? op.data : undefined
       },
     }),
-  unusable: { failClosed: (f) => ({ failure: f.kind === 'rejected' ? 'The answer could not be read.' : f.error instanceof Error ? f.error.message : String(f.error) }) },
+  unusable: { failClosed: (f) => ({ failure: f.kind !== 'call_failed' ? 'The answer could not be read.' : f.error instanceof Error ? f.error.message : String(f.error) }) },
 })
 
 const keyOf = (issue: WorkplanIssue): string => findingKey({ itemId: issue.taskIds[0] ?? WHOLE_PLAN, kind: issue.kind!, about: issue.about })
