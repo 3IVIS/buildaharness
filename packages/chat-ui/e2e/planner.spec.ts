@@ -251,7 +251,6 @@ test('print keeps the columns, and on a phone the chat keeps room and the file b
   expect(await page.locator('.write__chat').evaluate((e) => e.clientHeight)).toBeGreaterThan(200)
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'Plans', exact: true }).click()
-  await page.getByText('Import and export').click()
   const tops = await page.locator('.plan-files button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)))
   expect(new Set(tops).size).toBe(tops.length)
   await phone.close()

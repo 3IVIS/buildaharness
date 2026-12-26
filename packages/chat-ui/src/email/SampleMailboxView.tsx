@@ -1,3 +1,6 @@
+import { ExportMenu } from '../shared-ui/ExportMenu'
+import { exportText, TEXT_CHOICES } from '../shared-ui/export-document'
+import { mailDocument } from './mail-document'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type Folder, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
@@ -812,7 +815,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                   {canRun && <SummaryLine at={`${open.threadId}:${openRow[0]?.id}`} kept={summaries.current} run={() => resultOf(app.start('oneLine', { threadId: open.threadId }))} />}
                 </>}
                 {...(spamOfOpen ? { spamReason: spamOfOpen.reason } : {})}
-                actions={(can.move || can.send || can.saveDraft) ? (
+                actions={(
                   <div className="mail-actions" role="toolbar" aria-label="Message actions">
                     {(can.send || can.saveDraft) && (
                       <>
@@ -826,8 +829,11 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
                       compact={phone} unread={openRow.some((m) => !m.flags.read)}
                       extra={phone && (can.send || can.saveDraft) ? [...(everyone(open) ? [{ label: 'Reply all', run: () => replyAll(open) }] : []), { label: 'Forward', run: () => forward(open) }] : []}
                     />
+                    {/* a read-only account offers this too: it changes nothing */}
+                    <ExportMenu className="mail-actions__save" buttonClass="email__iconbtn" text="Save this conversation" choices={TEXT_CHOICES}
+                      onExport={(format) => { const doc = mailDocument(openRow.length > 0 ? openRow : [open]); void exportText(format, doc.markdown, { title: doc.title, generator: 'Aielia Email' }).catch(() => say('The conversation could not be saved.')) }} />
                   </div>
-                ) : undefined}
+                )}
               />
               <div className="composing">
                 <div ref={writingAt}>{writing}</div>

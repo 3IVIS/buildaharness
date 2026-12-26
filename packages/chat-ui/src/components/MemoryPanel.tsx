@@ -2,6 +2,7 @@ import type { MemorySummary, MemoryStatus, AuditEntry, MemoryWriteMode, Consolid
 import { factStatusLabel } from '@buildaharness/aielia'
 import { useButtonMenu } from '../shared-ui/menu'
 import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, listSelector, memoryPanelLists, formatTimestamp } from '@buildaharness/runtime'
+import { SAVE_AS_CHOICES, type TextFormat } from '../shared-ui/export-document'
 
 type Fact = MemorySummary['facts'][number]
 
@@ -35,7 +36,7 @@ interface Props {
   onForgetArchived: (selector: string) => void
   onConsolidate: () => void
   /** Downloads the full learned memory as JSON (the CLI's `/memory export`). */
-  onExport?: () => void
+  onExport?: (format: 'json' | TextFormat) => void
   /** 1-based, same numbering as the CLI's `/memory consolidate accept|dismiss <n>`. */
   onAcceptProposal?: (selector: string) => void
   onDismissProposal?: (selector: string) => void
@@ -109,7 +110,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
         <button type="button" className="memory-panel__back" aria-label="Back to chat" onClick={onClose}>← Back</button>
         <h2>Memory</h2>
         <MoreMenu busy={busy} items={[
-          ...(onExport ? [{ label: 'Export memory', run: onExport }] : []),
+          ...(onExport ? [{ label: 'Export memory', run: () => onExport('json') }, ...SAVE_AS_CHOICES.map((c) => ({ label: c.label, run: () => onExport(c.id) }))] : []),
           ...(showTidyButton(data.writers) ? [{ label: 'Tidy memory', run: onConsolidate }] : []),
           ...(status.off ? [] : [{ label: memorySavingLabel(false), run: () => onSetEnabled(false) }]),
         ]} />

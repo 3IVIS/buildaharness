@@ -247,7 +247,7 @@ export type { IntentRequest, IntentRiskLevel, TaskRiskLevel, JudgementSpec, Judg
 export { auditReply, replyAuditNotice, auditRetryNudge, createActionRecordFormat, ReplyAuditError, CLEAN_AUDIT, NON_ANSWER_CHECK_MAX_CHARS, AUDIT_NUDGE_PREFIX, sourceTarget, describeSourcesRead } from './parts/reply-audit'
 export type { ReplyAudit, ReplyAuditInput, ReplyAuditPrompts, ActionRecordFormat } from './parts/reply-audit'
 export { fingerprintPassage, parseLineRange, sliceLines, excerptFor, parseRepoFileLink, withPassage, recheckPassage, acceptNewPassage, renderSources, documentFormatForFile, sourceKindForFile, passageExcerpt, passageHasQuote, DEFAULT_SOURCES_BUDGET_CHARS } from './parts/source-passages'
-export { exportDocument, markdownToHtml, markdownToClipboardHtml, markdownToDocx, markdownBlocks, parseMarkdown, DOCUMENT_FORMATS } from './parts/document-export'
+export { exportDocument, documentFileName, escapeMarkdownText, markdownToHtml, markdownToClipboardHtml, markdownToDocx, markdownBlocks, parseMarkdown, DOCUMENT_FORMATS } from './parts/document-export'
 export type { PreviewBlock } from './parts/document-export'
 export { readWordComments } from './word-comments'
 export type { WordComment } from './word-comments'

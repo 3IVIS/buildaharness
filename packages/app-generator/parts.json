@@ -12653,7 +12653,9 @@
           "markdownToDocx",
           "markdownBlocks",
           "parseMarkdown",
-          "DOCUMENT_FORMATS"
+          "DOCUMENT_FORMATS",
+          "documentFileName",
+          "escapeMarkdownText"
         ],
         "types": [
           "DocumentFormat",
@@ -12780,6 +12782,44 @@
             }
           ],
           "output": {}
+        },
+        {
+          "export": "documentFileName",
+          "description": "A file name from a title, without the characters a file system refuses.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "escapeMarkdownText",
+          "description": "Text that is not Markdown, such as mail, as Markdown that shows it as written.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
         },
         {
           "export": "parseMarkdown",

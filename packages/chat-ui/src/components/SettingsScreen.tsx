@@ -1,3 +1,5 @@
+import { ExportMenu } from '../shared-ui/ExportMenu'
+import { TEXT_CHOICES, type TextFormat } from '../shared-ui/export-document'
 import { Hint } from '../shared-ui/Hint'
 import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
 import { keyLock } from '../shared-ui/key-lock'
@@ -76,8 +78,8 @@ interface Props {
   onOpenMemory?: () => void
   /** Open the Goals panel (goal threads for this session). */
   onOpenGoals?: () => void
-  /** Download this conversation as a Markdown file. */
-  onExport?: () => void
+  /** Save this conversation in the chosen format. */
+  onExport?: (format: TextFormat) => void
   canExport?: boolean
   /** Sections of the screen's owner that apply at once (the tool servers), drawn with the others, above Save and Cancel. */
   children?: React.ReactNode
@@ -692,8 +694,8 @@ export function SettingsScreen({
             <h2>Your data</h2>
             {onDeleteAll && <p className="settings__info">Everything Aielia keeps lives in this browser: the conversation, what it remembers about you, your settings and your keys.</p>}
             {onExport && (
-              <ActionRow hint="Saves your messages and Aielia's replies from this conversation as a Markdown (.md) file." label="Conversation">
-                <button type="button" onClick={onExport} disabled={!canExport}>Download this conversation (.md)</button>
+              <ActionRow hint="Saves your messages and Aielia's replies from this conversation as PDF, Word, a web page or Markdown." label="Conversation">
+                <ExportMenu text="Download this conversation" choices={TEXT_CHOICES} disabled={!canExport} onExport={onExport} />
               </ActionRow>
             )}
             {onDeleteAll && (

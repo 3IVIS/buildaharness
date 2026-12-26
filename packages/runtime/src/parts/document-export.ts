@@ -171,6 +171,14 @@ export function parseInline(text: string, style: Style = {}): Inline[] {
   return out
 }
 
+/**
+ * Text that is not Markdown (mail, a title someone typed) as Markdown that shows it as written: nothing in it becomes a heading, a list,
+ * a table or a link, and each line stays a line.
+ */
+export function escapeMarkdownText(text: string): string {
+  return text.replace(/\r\n?/g, '\n').split('\n').map((line) => (line.trim() ? `${line.trim().replace(/[\\`*_{}[\]()#+\-.!~|<>]/g, '\\$&')}  ` : '')).join('\n')
+}
+
 // ---- HTML
 
 // Characters XML 1.0 cannot hold; a document with one of them does not open.
@@ -438,12 +446,12 @@ function zip(files: [string, string][]): Uint8Array {
 // ---- one call
 
 /** A file name from a title: the characters a file system refuses are left out. */
-const fileStem = (title: string | undefined): string => clean(title ?? '').replace(/[\\/:*?"<>|\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 80) || 'document'
+export const documentFileName = (title: string | undefined): string => clean(title ?? '').replace(/[\\/:*?"<>|\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 80) || 'document'
 
 /** The Markdown text as a file of the asked format, named after `name` (or the title). */
 export function exportDocument(format: DocumentFormat, markdown: string, meta: DocumentMeta & { name?: string } = {}): ExportedDocument {
   const f = DOCUMENT_FORMATS.find((x) => x.id === format) as (typeof DOCUMENT_FORMATS)[number]
-  const name = `${fileStem(meta.name || meta.title)}.${f.extension}`
+  const name = `${documentFileName(meta.name || meta.title)}.${f.extension}`
   if (format === 'word') return { name, mime: f.mime, data: markdownToDocx(markdown, meta) }
   if (format === 'html') return { name, mime: f.mime, data: markdownToHtml(markdown, meta) }
   const mark = meta.aiGenerated ? `\n<!-- ai-generated: true${meta.generator ? `; generator: ${meta.generator.replace(/--/g, '-')}` : ''} -->\n` : ''

@@ -6,6 +6,9 @@ import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharnes
 import { FOLLOW_UP_DAYS } from '@buildaharness/runtime/mail'
 import { folderGroups, reasonFor, type SmartFolderId } from '@buildaharness/aielia'
 import { plainTodoReason } from '@buildaharness/runtime/mail'
+import { ExportMenu } from '../shared-ui/ExportMenu'
+import { exportText, TEXT_CHOICES } from '../shared-ui/export-document'
+import { todoDocument } from './mail-document'
 
 interface ViewProps {
   items: readonly ScoredTodo[]
@@ -54,6 +57,10 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
             <option value="off">Off</option>
           </select>
         </label>
+      )}
+      {items.length > 0 && (
+        <ExportMenu className="email-todo__save" text="Save the list" choices={TEXT_CHOICES}
+          onExport={(format) => void exportText(format, todoDocument(groups), { title: 'To do', generator: 'Aielia Email' })} />
       )}
       {items.length === 0 && <p className="email-todo__empty">Nothing on the list yet. It fills when Aielia has reviewed your mail: choose “Update my To do list” in the chat’s task box.</p>}
       {items.length > 0 && groups.map((g) => (

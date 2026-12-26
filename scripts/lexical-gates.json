@@ -9,6 +9,16 @@
   },
   "sites": [
     {
+      "id": "markdown-escape",
+      "file": "packages/runtime/src/parts/document-export.ts",
+      "line": 179,
+      "decides": "which characters Markdown reads as markup, so that other text is shown as written",
+      "inputs": null,
+      "batch": null,
+      "rationale": "the fixed punctuation of the Markdown syntax",
+      "class": "A"
+    },
+    {
       "id": "plan-refusal-wording",
       "file": "packages/aielia/src/planner/operations.ts",
       "line": 116,
@@ -713,7 +723,7 @@
     "packages/runtime/src/mail/mail-failure.ts": 1,
     "packages/runtime/src/mail/mail-todo-view.ts": 7,
     "packages/runtime/src/mail/mail-workbench.ts": 2,
-    "packages/runtime/src/parts/document-export.ts": 8,
+    "packages/runtime/src/parts/document-export.ts": 9,
     "packages/runtime/src/parts/step-run.ts": 1,
     "packages/runtime/src/parts/tree-exchange.ts": 1,
     "packages/runtime/src/word-comments.ts": 4,

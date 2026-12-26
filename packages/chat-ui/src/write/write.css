@@ -5,7 +5,6 @@
 .write__switcher { position: relative; flex: 1 1 100%; min-width: 0; max-width: 100%; }
 .write .write__switch { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); width: 100%; max-width: 100%; text-align: left; }
 .write__switchname { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.write__export { position: relative; }
 .write__menu-sep { border-top: 1px solid var(--border); padding-top: var(--sp-2); }
 .write .write__menu button.write__menu-danger { color: var(--danger); }
 .write .write__menu button.write__menu-danger:disabled { opacity: 0.55; }
@@ -233,7 +232,6 @@
 .write__empty:empty { display: none; }
 .write__danger { margin-top: 24px; }
 .write .write__setupback { justify-self: start; min-height: 0; padding: 0; color: var(--muted); font-size: var(--fs-sm); }
-.write__export-icon { display: none; }
 /* A narrow phone: Export is its icon and the article's name takes the room it leaves. */
 @media (max-width: 439px) {
   .write--doc .write__export-word { display: none; }

@@ -183,7 +183,8 @@ describe('SettingsScreen', () => {
     renderSettings({ onOpenMemory, onOpenGoals, onExport, canExport: true })
     await user.click(screen.getByRole('button', { name: 'Review what Aielia remembers' }))
     await user.click(screen.getByRole('button', { name: 'Review goals for this session' }))
-    await user.click(screen.getByRole('button', { name: 'Download this conversation (.md)' }))
+    await user.click(screen.getByRole('button', { name: 'Download this conversation' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Markdown (.md)' }))
     expect([onOpenMemory, onOpenGoals, onExport].map((f) => f.mock.calls.length)).toEqual([1, 1, 1])
   })
 

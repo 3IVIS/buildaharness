@@ -51,7 +51,9 @@ describe('acting on an open message', () => {
   it('offers nothing an account cannot do', async () => {
     await open((s) => { s.actions.abilities = () => ({ move: false, trash: false, saveDraft: false, send: false }) })
     openRow()
-    expect(screen.queryByRole('toolbar', { name: 'Message actions' })).toBeNull()
+    // Saving a copy changes nothing in the mailbox, so it is the one thing left.
+    const bar = await screen.findByRole('toolbar', { name: 'Message actions' })
+    expect(Array.from(bar.querySelectorAll('button')).map((b) => b.getAttribute('aria-label'))).toEqual(['Save this conversation'])
     expect(screen.queryByRole('button', { name: 'Write a message' })).toBeNull()
   })
 
