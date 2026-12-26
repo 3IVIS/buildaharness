@@ -24,6 +24,16 @@ export async function startRoutinesBackground(config: AssistantConfig, host: Bac
   let services: Promise<RoutinesServices> | undefined
   let busy = false
   let stopped = false
+  // the trouble the person has been told of, so that a tick every half minute does not repeat it
+  let told: string | undefined
+  /** A tick that cannot run is said once: nobody is looking at a console while the app is in the tray. */
+  const trouble = async (error: unknown): Promise<void> => {
+    host.onError?.(error)
+    const text = error instanceof Error ? error.message : String(error)
+    if (text === told) return
+    told = text
+    await host.notify('Routines could not run', text).catch(() => {})
+  }
 
   const tick = async (): Promise<void> => {
     // a tick can take longer than the gap between two
@@ -44,11 +54,12 @@ export async function startRoutinesBackground(config: AssistantConfig, host: Bac
         const name = found.status === 'ok' ? found.value.name : 'A routine'
         await host.notify(name, run.state === 'failed' ? `It failed: ${run.reason ?? 'see the run record'}` : 'It waits for your yes in Routines.').catch(() => {})
       }
-      for (const e of errors) host.onError?.(new Error(e.reason))
+      for (const e of errors) await trouble(new Error(e.reason))
+      if (!errors.length) told = undefined
       // the runner may have just turned the last routine off
       await host.setActive(await anyRoutineOn(host.files, host.home))
     } catch (error) {
-      host.onError?.(error)
+      await trouble(error)
     } finally {
       busy = false
       // runs made here, and changes the command line made since the last tick

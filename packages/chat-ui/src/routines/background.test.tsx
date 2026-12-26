@@ -53,6 +53,18 @@ describe('Routines in the background of the desktop app', () => {
     expect(unlisten).toHaveBeenCalled()
   })
 
+  it('tells the person once when the routines cannot be run at all', async () => {
+    const { host, kit, fire } = await setUp(true)
+    await waitFor(() => expect(host.setActive).toHaveBeenCalledTimes(2))
+    vi.mocked(host.setActive).mockRejectedValue(new Error('the folder cannot be read'))
+    fire()
+    await waitFor(() => expect(host.notify).toHaveBeenCalledWith('Routines could not run', 'the folder cannot be read'))
+    fire()
+    await waitFor(() => expect(host.onError).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(host.notify).mock.calls.filter(([title]) => title === 'Routines could not run')).toHaveLength(1)
+    expect(kit).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the app running and makes the connections once while a routine is on', async () => {
     const { host, kit, fire } = await setUp(true)
     await waitFor(() => expect(host.setActive).toHaveBeenCalledTimes(2))
