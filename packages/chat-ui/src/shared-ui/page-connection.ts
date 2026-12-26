@@ -2,12 +2,18 @@ import { cleanConnection, clearOwnConnection, loadOwnConnection, saveOwnConnecti
 import { keyStorage } from './key-lock'
 import type { Connection } from './connection'
 
+const NOT_STORED = 'This browser would not store the key: its storage is blocked or full. Allow site storage (cookies and site data) or free some space, then save again.'
+
 /** A page's own model connection under its own key: seeded once from the chat page's, and not again after it was forgotten. */
 export function pageConnection(key: string, fromChat: () => Connection | undefined = () => undefined, markShared: () => void = () => undefined) {
   const load = (): Connection | undefined => loadOwnConnection(keyStorage, key)
+  /** Throws, in words for the person, when the browser would not store it. */
   const save = (c: Connection): void => {
     if (!cleanConnection(c)) return
-    saveOwnConnection(keyStorage, key, c, (err) => console.warn('localStorage is unavailable — the connection will not persist.', err))
+    saveOwnConnection(keyStorage, key, c, (err) => {
+      console.warn('localStorage is unavailable — the connection will not persist.', err)
+      throw new Error(NOT_STORED)
+    })
   }
   return {
     load,
@@ -22,7 +28,8 @@ export function pageConnection(key: string, fromChat: () => Connection | undefin
       const saved = load()
       if (saved) return saved
       const found = fromChat()
-      if (found) save(found)
+      // a copy that cannot be stored leaves the screen as on a first start
+      if (found) try { save(found) } catch { /* said when they save it themselves */ }
       return load()
     },
   }
