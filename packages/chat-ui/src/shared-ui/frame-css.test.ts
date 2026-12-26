@@ -17,4 +17,12 @@ describe('the frame stylesheets', () => {
   it('keeps the shown main pane a column there, so it can be scrolled', () => {
     expect(css).toMatch(/\.write--shell \.write__pane--text\.is-shown[^{]*\{ display: flex; \}/)
   })
+
+  it('keeps the chat’s resize handle under a panel that floats over the content', () => {
+    const frame = readFileSync(resolve(dir, 'frame.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const z = (rule: RegExp): number => Number(rule.exec(frame)?.[1])
+    const panel = z(/\.write__panel \{[^}]*position: absolute[^}]*z-index: (\d+)/)
+    const handle = z(/\.write__split--chat \{ right:[^}]*z-index: (\d+)/)
+    expect(handle).toBeLessThan(panel)
+  })
 })
