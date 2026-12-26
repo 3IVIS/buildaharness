@@ -6,6 +6,7 @@ export function forgetScreen(app: 'chat' | 'write' | 'email' | 'plan' | 'routine
   resetChatSessions(app)
   dropDrafts(`${app}:`)
   dropDraft(`composer:${app}`)
+  dropDrafts(`running:${app}`)
   for (const pane of ['panelWidth', 'chatWidth']) {
     try { window.localStorage.removeItem(`aielia.${app}.${pane}`) } catch { /* nothing was stored */ }
   }

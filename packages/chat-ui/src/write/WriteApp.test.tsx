@@ -2039,3 +2039,22 @@ describe('the line under a refused call', () => {
     expect(chat.textContent).not.toMatch(/no model call/)
   })
 })
+
+describe('a page closed while a job runs', () => {
+  it('keeps the note that it was running when the closing page sees the request fail', async () => {
+    let fail: (e: Error) => void = () => undefined
+    const client = llm({})
+    client.callChatStructured = () => new Promise((_r, reject) => { fail = reject })
+    const s = await assembleWriteServices({ store: createMemoryArticleStore(), llm: client, buildAssistant: async () => ({ turn: async () => ({ reply: 'Noted.' }), setModel: () => undefined }) as unknown as PersonalAssistant })
+    await s.service.create('Post', MD)
+    render(<WriteApp services={s} />)
+    await waitForText()
+    await userEvent.type(screen.getByRole('textbox', { name: /Message/ }), 'tidy this up{Enter}')
+    await waitFor(async () => expect(Object.keys((await s.store.getSetting('chat-pending')) as object ?? {})).toHaveLength(1))
+    window.dispatchEvent(new Event('pagehide'))
+    await act(async () => fail(new TypeError('Failed to fetch')))
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(Object.keys((await s.store.getSetting('chat-pending')) as object)).toHaveLength(1)
+    window.dispatchEvent(new Event('pageshow'))
+  })
+})

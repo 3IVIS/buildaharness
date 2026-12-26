@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
+import { pageLeaving } from '../shared-ui/page-leaving'
 import { movedCursor, textKey } from './box-text'
 import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
@@ -293,7 +294,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [progress, setProgress] = useState<WorkProgress | null>(null)
   const jobRef = useRef<Job<void> | null>(null)
   // Stop, the interrupted marker, the activity record and the cost of each action are the shared job part's.
-  const jobs = useMemo(() => createJobRunner({ spend: services.spend, activity: services.activity, pending: { store: services.store, key: PENDING_KEY } }), [services.spend, services.activity, services.store])
+  const jobs = useMemo(() => createJobRunner({ spend: services.spend, activity: services.activity,
+    // A job that fails because the page is going has not ended: its note stays, to be told on the next visit.
+    pending: { store: { getSetting: (k) => services.store.getSetting(k), setSetting: (k, v) => (pageLeaving() ? Promise.resolve() : services.store.setSetting(k, v)) }, key: PENDING_KEY } }), [services.spend, services.activity, services.store])
   /** The text as it was when a job that changes the article began; when the article changes under it, the passage that changed is lit for a moment. */
   const flashFrom = useRef<string | null>(null)
   const lastTyped = useRef(0)
