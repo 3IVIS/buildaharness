@@ -27,7 +27,7 @@ export async function printDocument(markdown: string, meta: { title?: string; na
   }
   window.addEventListener('afterprint', done)
   try {
-    if (isTauri()) await invoke('print_window')
+    if (isTauri()) await invoke('print_window', { title: document.title })
     else window.print()
   } catch (error) {
     done()

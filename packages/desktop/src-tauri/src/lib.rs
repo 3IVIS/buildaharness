@@ -50,9 +50,49 @@ fn dev_file_tools_mcp_server_path() -> Result<PathBuf, String> {
 }
 
 /// Opens the system's print panel for the app's window, where a PDF can be saved. The webview has no `window.print` of its own on macOS.
+/// `title` is the file name the panel offers.
 #[tauri::command]
-fn print_window(window: tauri::WebviewWindow) -> Result<(), String> {
-  window.print().map_err(|e| format!("Could not print: {e}"))
+fn print_window(window: tauri::WebviewWindow, title: String) -> Result<(), String> {
+  #[cfg(target_os = "macos")]
+  {
+    window
+      .with_webview(move |webview| print_with_margins(webview.inner(), &title))
+      .map_err(|e| format!("Could not print: {e}"))
+  }
+  #[cfg(not(target_os = "macos"))]
+  {
+    let _ = title;
+    window.print().map_err(|e| format!("Could not print: {e}"))
+  }
+}
+
+/// The margin around a printed page, in points (about 18 mm).
+#[cfg(target_os = "macos")]
+const PRINT_MARGIN: f64 = 51.0;
+
+/// Tauri's own `print` sets every margin to zero, which puts the text against the paper's edge, so the operation is made here.
+#[cfg(target_os = "macos")]
+fn print_with_margins(webview: *mut std::ffi::c_void, title: &str) {
+  use objc2::{msg_send, rc::Retained};
+  use objc2_app_kit::NSPrintInfo;
+  use objc2_foundation::NSString;
+  use objc2_web_kit::WKWebView;
+
+  // Safety: Tauri hands over the window's live WKWebView and runs this on the main thread.
+  unsafe {
+    let webview: &WKWebView = &*webview.cast();
+    let Some(window) = webview.window() else { return };
+    // A copy, so the margins do not change what other printing on this computer is set to.
+    let info: Retained<NSPrintInfo> = msg_send![&*NSPrintInfo::sharedPrintInfo(), copy];
+    info.setTopMargin(PRINT_MARGIN);
+    info.setRightMargin(PRINT_MARGIN);
+    info.setBottomMargin(PRINT_MARGIN);
+    info.setLeftMargin(PRINT_MARGIN);
+    let operation = webview.printOperationWithPrintInfo(&info);
+    operation.setJobTitle(Some(&NSString::from_str(title)));
+    operation.setCanSpawnSeparateThread(true);
+    operation.runOperationModalForWindow_delegate_didRunSelector_contextInfo(&window, None, None, std::ptr::null_mut());
+  }
 }
 
 /// Desktop equivalent of aielia's doctor-checks.ts checkClaudeCli — backs the
