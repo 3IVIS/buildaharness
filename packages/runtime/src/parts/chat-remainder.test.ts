@@ -141,3 +141,15 @@ describe('proxy web tools', () => {
     }
   })
 })
+
+describe('error classes: what the service said', () => {
+  const classify = createErrorClassifier({ directApiBackends: ['anthropic'], missingCommand: 'no cmd', proxyRejected: 'rej', proxyUnavailable: 'unav', proxyError: 'err.', proxyUnreachable: 'unreach' })
+  const refused = (message: string, cause: unknown): Error => Object.assign(new Error(message), { name: 'FlowExecutionError', cause })
+  it('keeps the service\'s words for a refused request', () => {
+    expect(classify(refused('The model service refused the request (HTTP 400). The service said: model not found', { status: 400 }), 'proxy').message).toBe('err. The service said: model not found')
+    expect(classify(refused('The model service refused the request (HTTP 402). The service said: no credit', { status: 402 }), 'anthropic').message).toContain('no credit')
+  })
+  it('shows an unreadable answer in its own words', () => {
+    expect(classify(refused('The model service sent an answer that could not be read.', { unreadable: true }), 'proxy').message).toBe('The model service sent an answer that could not be read.')
+  })
+})

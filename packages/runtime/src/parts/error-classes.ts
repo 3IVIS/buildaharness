@@ -65,6 +65,8 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
   const isDirect = (backend: string | undefined): boolean => backend !== undefined && options.directApiBackends.includes(backend)
   return (err, backend) => {
     if (hasCode(err, 'ENOENT') && !isNonSpawnSyscall(err)) return { message: options.missingCommand, retryable: false }
+    // An answer that is not what a model service sends (a wrong address, a sign-in page of the network): the parser's words say nothing to a person.
+    if (hasName(err, 'FlowExecutionError') && (err as { cause?: { unreadable?: boolean } }).cause?.unreadable) return { message: (err as Error).message, retryable: true }
     if (hasName(err, 'FlowExecutionError') && typeof (err as { cause?: unknown }).cause === 'object') {
       const status = (err as { cause?: { status?: number } }).cause?.status
       const direct = isDirect(backend)
@@ -83,7 +85,10 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
       if (typeof status === 'number' && status >= 500) {
         return direct ? { message: `The ${backend} API is temporarily unavailable. Try again in a moment.`, retryable: true } : { message: options.proxyUnavailable, retryable: true }
       }
-      return direct ? { message: `The ${backend} API returned an error. Try again in a moment.`, retryable: true } : { message: options.proxyError, retryable: true }
+      // A refusal (a wrong model name, no credit left) is explained only by the service's own words; "try again" alone would send the person round in circles.
+      const said = /The service said: [\s\S]*$/.exec((err as Error).message)?.[0]
+      const general = direct ? `The ${backend} API returned an error. Try again in a moment.` : options.proxyError
+      return { message: said ? `${general} ${said}` : general, retryable: true }
     }
     // Node's undici and a browser's fetch both throw a generic TypeError when the host is not reachable at all.
     if (messageIncludes(err, 'fetch failed') || messageIncludes(err, 'failed to fetch') || messageIncludes(err, 'networkerror')) {
