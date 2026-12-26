@@ -47,9 +47,17 @@ const SHOW_E2E_AFFORDANCES = import.meta.env.DEV || import.meta.env.MODE === 'te
 // shown only when the user asks for it, the same as in the CLI — see ExplainBubble and run-explain.ts.
 export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRetry, onConnect, onEdit, onRegenerate, onWhy, onSources, version }: Props): React.JSX.Element {
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
 
   async function handleCopy(): Promise<void> {
-    await navigator.clipboard.writeText(content)
+    try {
+      await navigator.clipboard.writeText(content)
+    } catch (error) {
+      console.error('[could not copy]', error)
+      setCopyFailed(true)
+      setTimeout(() => setCopyFailed(false), 4000)
+      return
+    }
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }
@@ -77,6 +85,7 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
           {/* The tick says it to the eye; this says it to a screen reader. */}
           <span className="visually-hidden" aria-live="polite">{copied ? 'Copied' : ''}</span>
         </button>
+        {copyFailed && <span className="bubble__copy-failed" role="alert">Could not copy. Select the text and copy it yourself.</span>}
         {onEdit && <button type="button" className="bubble__action" onClick={onEdit} aria-label="Edit and send again" title="Edit and send again"><Icon d={ICON_PATHS.rename} size={16} /></button>}
         {onRegenerate && <button type="button" className="bubble__action" onClick={onRegenerate} aria-label="Regenerate reply" title="Regenerate reply"><Icon d={ICON_PATHS.refresh} size={16} /></button>}
         {onWhy && <button type="button" className="bubble__action" onClick={onWhy} aria-label="Why this answer" title="Why this answer"><Icon d={ICON_PATHS.why} size={16} /></button>}

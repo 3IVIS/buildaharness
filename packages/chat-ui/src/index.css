@@ -1176,3 +1176,4 @@
   .app__chat .write__compose > .write__composebar { grid-column: 2; }
 }
 }
+.bubble__copy-failed { font-size: 0.85em; color: var(--muted, inherit); }

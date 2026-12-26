@@ -27,8 +27,17 @@ function CodeBlock({ children }: { children?: React.ReactNode }): React.JSX.Elem
   const className = (codeChild as { props?: { className?: string } } | null)?.props?.className ?? ''
   const language = /language-(\S+)/.exec(className)?.[1]
 
+  const [failed, setFailed] = useState(false)
+
   async function handleCopy(): Promise<void> {
-    await navigator.clipboard.writeText(preRef.current?.textContent ?? '')
+    try {
+      await navigator.clipboard.writeText(preRef.current?.textContent ?? '')
+    } catch (error) {
+      console.error('[could not copy]', error)
+      setFailed(true)
+      setTimeout(() => setFailed(false), 4000)
+      return
+    }
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }
@@ -38,7 +47,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }): React.JSX.Elem
       <div className="bubble__code-bar">
         <span className="bubble__code-lang">{language ?? 'code'}</span>
         <button type="button" className="bubble__code-copy" onClick={handleCopy} aria-label="Copy code">
-          {copied ? 'Copied' : 'Copy'}
+          {failed ? 'Could not copy' : copied ? 'Copied' : 'Copy'}
         </button>
       </div>
       <pre ref={preRef}>{children}</pre>
