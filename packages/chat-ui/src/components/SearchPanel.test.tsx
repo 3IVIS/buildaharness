@@ -91,3 +91,13 @@ describe('SearchPanel', () => {
     expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled()
   })
 })
+
+describe('SearchPanel when the search fails', () => {
+  it('says so', async () => {
+    const user = userEvent.setup()
+    render(<SearchPanel search={vi.fn().mockRejectedValue(new Error('storage gone'))} onCancel={() => {}} />)
+    await user.type(screen.getByLabelText('Search past messages'), 'garden')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('did not work')
+  })
+})

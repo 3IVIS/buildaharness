@@ -13,6 +13,7 @@ export function askJson(
     ...question,
     client: withCallType(client, callType),
     read: (parsed) => parsed,
-    onUnusable: { failClosed: (failure) => { throw failure.error } },
+    // The parser's own words ("Unexpected end of JSON input") are shown to the writer by some steps, so they are not passed on.
+    onUnusable: { failClosed: (failure) => { throw failure.kind === 'unparseable' ? new Error('The reply from the model could not be read', { cause: failure.error }) : failure.error } },
   })
 }

@@ -53,6 +53,18 @@ describe('Routines in the background of the desktop app', () => {
     expect(unlisten).toHaveBeenCalled()
   })
 
+  it('tells the person once when the routines cannot be run at all', async () => {
+    const { host, kit, fire } = await setUp(true)
+    await waitFor(() => expect(host.setActive).toHaveBeenCalledTimes(2))
+    vi.mocked(host.setActive).mockRejectedValue(new Error('the folder cannot be read'))
+    fire()
+    await waitFor(() => expect(host.notify).toHaveBeenCalledWith('Routines could not run', 'the folder cannot be read'))
+    fire()
+    await waitFor(() => expect(host.onError).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(host.notify).mock.calls.filter(([title]) => title === 'Routines could not run')).toHaveLength(1)
+    expect(kit).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the app running and makes the connections once while a routine is on', async () => {
     const { host, kit, fire } = await setUp(true)
     await waitFor(() => expect(host.setActive).toHaveBeenCalledTimes(2))
@@ -106,5 +118,22 @@ describe('Routines in the background of the desktop app', () => {
     expect(port.set).not.toHaveBeenCalled()
     fireEvent.click(box)
     await waitFor(() => expect(port.set).toHaveBeenCalledWith(true))
+  })
+})
+
+describe('Delete all in the desktop app', () => {
+  it('leaves no run record, stored flow or routine file behind', async () => {
+    const files = memoryFiles()
+    const paths = new Set<string>()
+    const tracked: LockFiles = { ...files, writeTextFile: async (p, c) => { paths.add(p); await files.writeTextFile(p, c) }, createTextFile: async (p, c) => { paths.add(p); return files.createTextFile!(p, c) }, rename: async (from, to) => { paths.add(to); await files.rename!(from, to) } }
+    const mail = await desktopRoutineMail((async () => undefined) as unknown as MailInvoke, { getSetting: async () => undefined, setSetting: async () => {} })
+    const services = desktopRoutinesServices(config, { files: tracked, home: '/home/a', llm: {} as ILLMClient, web: { search: vi.fn() }, mail, local: () => new InMemoryAdapter() })
+    await services.store.update('r1', () => ({ ...createRoutine({ id: 'r1', name: 'n' }), steps: [{ id: 't', order: 0, title: '', type: 'notify' as const, message: 'private words', inputs: [] }] }))
+    await services.runNow('r1', 'person')
+    await services.deleteAllData()
+    const left = []
+    for (const p of paths) if (((await files.readTextFile(p)) ?? '').includes('private words')) left.push(p)
+    expect(left).toEqual([])
+    expect((await services.store.list()).items).toEqual([])
   })
 })

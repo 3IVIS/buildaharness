@@ -133,3 +133,23 @@ describe('"Repeat…" from the keyboard', () => {
     expect(asked).not.toHaveBeenCalled()
   })
 })
+
+describe('a reminder the store refuses to change', () => {
+  it('says so and keeps the reminder', async () => {
+    const user = userEvent.setup()
+    const kept = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: 'reminder-full' }))
+    await kept.create('lock the door', new Date(Date.now() - 1000).toISOString())
+    vi.spyOn(kept, 'markDone').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    let again: () => Promise<void>
+    function Page(): React.JSX.Element {
+      const reminders = useReminders(() => kept)
+      again = reminders.refresh
+      return <>{reminders.bar}</>
+    }
+    render(<Page />)
+    await act(() => again())
+    await user.click(await screen.findByRole('button', { name: 'Done' }))
+    await screen.findByText(/could not be changed/)
+    expect(screen.getByText(/Reminder: lock the door/)).toBeTruthy()
+  })
+})

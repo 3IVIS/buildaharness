@@ -37,6 +37,39 @@ describe('acting on an open message', () => {
     expect(await inFolder(s, 'trash')).not.toContain(id)
   })
 
+  it('an Undo that fails says why, stays on offer, and works when pressed again', async () => {
+    let failing = false
+    const s = await open((box) => {
+      const undo = box.actions.undo.bind(box.actions)
+      box.actions.undo = async (id) => { if (failing) throw new Error('the connection dropped'); return undo(id) }
+    })
+    const id = openRow()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete (moves to Trash)' }))
+    await screen.findByText(/Moved \d+ messages? to Trash\./)
+    failing = true
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await screen.findByText(/could not be undone: the connection dropped/)
+    failing = false
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(async () => expect(await inFolder(s, 'inbox')).toContain(id))
+    expect(screen.queryByText(/could not be undone/)).toBeNull()
+  })
+
+  it('a snooze the device cannot store is said, since nothing would bring that mail back later', async () => {
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
+    await open((box) => { delete box.sample })
+    openRow()
+    await screen.findByRole('toolbar', { name: 'Message actions' })
+    const menu = document.querySelector<HTMLElement>('summary[aria-label="Snooze"]')!
+    fireEvent.click(menu)
+    const details = menu.closest('details')!
+    details.open = true
+    fireEvent(details, new Event('toggle'))
+    fireEvent.click(await waitFor(() => { const b = details.querySelector('button'); expect(b).toBeTruthy(); return b! }))
+    expect(await screen.findByText(/would not store the snooze/)).toBeTruthy()
+    full.mockRestore()
+  })
+
   it('opening marks it read, and Mark unread takes that back', async () => {
     const s = await open()
     const unread = s.inbox.findIndex((m) => !m.flags.read)

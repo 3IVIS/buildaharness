@@ -5997,7 +5997,7 @@ exports[`intent classifier differential snapshots > fail: no json 1`] = `
  ],
  "result": {
   "riskLevel": "UNKNOWN",
-  "riskReason": "Risk could not be determined — classification failed or returned an unusable result. (Something went wrong (Unexpected token 'I', \\"I cannot do that.\\" is not valid JSON). Try again in a moment.)",
+  "riskReason": "Risk could not be determined — classification failed or returned an unusable result. (The reply from the model could not be read. Try again in a moment.)",
   "requiresApproval": true,
   "isTrivial": false,
   "decomposedTasks": null,

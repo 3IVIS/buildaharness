@@ -2,7 +2,7 @@
 // a bounded POST the caller can cut off, the error for a refused request with the service's own words, and the server-sent events of a
 // streamed reply. The clients only shape the request body and read the provider's own fields.
 import { FlowExecutionError } from './errors'
-import { modelHttpErrorMessage } from './model-error'
+import { modelHttpErrorMessage, UNREACHABLE_MESSAGE, UNREADABLE_MESSAGE } from './model-error'
 import { linkAbortSignal, withRequestTimeout } from './request-timeout'
 
 export interface ModelPost {
@@ -30,7 +30,9 @@ export async function postModelRequest({ fetchImpl, url, headers, body, timeoutM
   const controller = new AbortController()
   linkAbortSignal(controller, signal)
   const response = await withRequestTimeout(
-    fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal }),
+    // A network failure is a bare TypeError ("Failed to fetch"); it stays a TypeError, with words a person can act on. An abort passes as it is.
+    fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal })
+      .catch((err: unknown) => { throw err instanceof TypeError ? new TypeError(UNREACHABLE_MESSAGE, { cause: err }) : err }),
     timeoutMs, nodeId, 'waiting for the model to respond', () => controller.abort(),
   )
   if (!response.ok) {
@@ -43,7 +45,11 @@ export async function postModelRequest({ fetchImpl, url, headers, body, timeoutM
 
 /** A whole non-streamed reply body, bounded like the wait for its headers. */
 export function readModelJson(response: Response, timeoutMs: number, nodeId: string): Promise<unknown> {
-  return withRequestTimeout(response.json(), timeoutMs, nodeId, 'while reading the reply')
+  return withRequestTimeout(response.json(), timeoutMs, nodeId, 'while reading the reply').catch((err: unknown) => {
+    // Not JSON at all (a sign-in page, a gateway's error page, an empty body): the parser's words mean nothing to a person.
+    if (err instanceof SyntaxError) throw new FlowExecutionError({ nodeId, message: UNREADABLE_MESSAGE, cause: err })
+    throw err
+  })
 }
 
 /** The `data:` payloads of a streamed reply, up to `[DONE]`; each gap between chunks is bounded. The connection is freed however the reader stops. */

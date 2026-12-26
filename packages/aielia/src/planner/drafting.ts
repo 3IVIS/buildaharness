@@ -31,7 +31,7 @@ export type PlanDraftOutcome =
   /** To review; `acceptPlanProposal` applies it. */
   | { kind: 'proposed'; text: string; proposal: PlanProposal }
   | { kind: 'reply'; text: string }
-  | { kind: 'unchanged'; text: string }
+  | { kind: 'unchanged'; text: string; failed?: true }
 
 const text = { type: 'string' }
 const day = { type: 'string' }
@@ -203,7 +203,7 @@ export async function draftPlanByMessage(request: {
     case 'rejected':
       return { kind: 'unchanged', text: refusedText('The draft', result.reasons) }
     case 'failed':
-      return { kind: 'unchanged', text: `Nothing was changed. The draft could not be worked out: ${result.reason}` }
+      return { kind: 'unchanged', failed: true, text: `Nothing was changed. The draft could not be worked out: ${result.reason}` }
     case 'stale':
       return { kind: 'unchanged', text: 'Nothing was changed: the plan was edited in the meantime. Ask again.' }
     default:

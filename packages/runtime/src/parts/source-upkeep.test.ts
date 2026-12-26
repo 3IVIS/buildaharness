@@ -18,7 +18,7 @@ const WEB = { kind: 'web', address: 'u' }
 describe('source upkeep', () => {
   it('imports a page: fetches the raw address, cuts the text, keeps the address as a source', async () => {
     const { ports, log } = pagePorts()
-    expect(await importPage(' http://x ', ports)).toEqual({ ok: true, id: 'a1' })
+    expect(await importPage(' http://x ', ports)).toEqual({ ok: true, id: 'a1', cutAt: 12 })
     expect(log).toEqual(['create:T http|PAGE(raw:htt', 'source:a1|http://x|PAGE(raw'])
   })
   it('refuses a bad address, no reader, a failed read and an empty page', async () => {

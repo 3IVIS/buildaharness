@@ -13,6 +13,7 @@ export function useDismiss(): React.RefObject<HTMLDetailsElement> {
       if (e.key !== 'Escape' || !box.current?.open) return
       // Inside it the keyboard goes back to the button that opened it.
       const inside = box.current.contains(document.activeElement)
+      e.preventDefault()
       close()
       if (inside) box.current.querySelector('summary')?.focus()
     }

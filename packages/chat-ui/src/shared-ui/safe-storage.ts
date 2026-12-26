@@ -20,3 +20,10 @@ export function startFailure(error: unknown): string {
   const blocked = (error as { name?: unknown } | null)?.name === 'SecurityError' || /\bSecurityError\b/.test(text)
   return blocked ? 'this browser is blocking storage for this site. Allow site storage (cookies and site data) for this site, then reload the page.' : text
 }
+
+/** An error's words for the person. A full browser storage says only "QuotaExceededError". */
+export function readableError(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+  const full = (error as { name?: unknown } | null)?.name === 'QuotaExceededError' || /\bQuotaExceededError\b/.test(text)
+  return full ? 'This browser is out of storage space, so nothing was saved. Free some space, then try again.' : text
+}

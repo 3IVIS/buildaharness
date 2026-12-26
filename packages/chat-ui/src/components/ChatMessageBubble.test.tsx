@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
 describe('ChatMessageBubble — code blocks and the absence of always-on details', () => {
   it('wraps fenced code in a block with a language label and Copy button', async () => {
@@ -41,5 +41,20 @@ describe('ChatMessageBubble — untrusted markdown', () => {
     const link = container.querySelector('a')
     expect(link?.getAttribute('target')).toBe('_blank')
     expect(link?.getAttribute('rel')).toContain('noopener')
+  })
+})
+
+describe('copying when the browser refuses', () => {
+  it('says so', async () => {
+    const { render, screen } = await import('@testing-library/react')
+    const userEvent = (await import('@testing-library/user-event')).default
+    const { ChatMessageBubble } = await import('./ChatMessageBubble')
+    const user = userEvent.setup()
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new DOMException('denied', 'NotAllowedError'))
+    render(<ChatMessageBubble role="assistant" content={'hi\n```\ncode\n```'} />)
+    await user.click(screen.getByRole('button', { name: 'Copy message' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not copy')
+    await user.click(screen.getByRole('button', { name: 'Copy code' }))
+    expect(await screen.findByText('Could not copy', { selector: 'button' })).toBeTruthy()
   })
 })

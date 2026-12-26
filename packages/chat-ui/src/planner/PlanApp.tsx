@@ -375,6 +375,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         <div className="plan-cols">
       <div className={`plan-main${plan && view === 'graph' ? ' plan-main--graph' : ''}`}>
         {error && <p role="alert">{error}</p>}
+        {plannerChat.notKept && <p role="alert">{plannerChat.notKept}</p>}
         {offered && list && (
           <div className="plan-offer" role="region" aria-label="Task from another app">
             <p>Add to {plan ? `“${nameOf(plan.title)}”` : 'a new plan'}? <strong>{offered.title}</strong></p>

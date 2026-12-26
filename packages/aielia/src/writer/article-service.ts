@@ -352,7 +352,7 @@ export class ArticleService {
    * Pulls a web page (or a repository file, by its GitHub link) in as a new article to edit: the page text becomes the article text, and the address is kept
    * as a source marked as where it came from. Nothing in the text is treated as checked.
    */
-  async importPage(address: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+  async importPage(address: string): Promise<{ ok: true; id: string; cutAt?: number } | { ok: false; reason: string }> {
     return importPageAsText(address, {
       isAddress: isHttpAddress,
       fetchWeb: this.opts.fetchWeb,
@@ -369,7 +369,7 @@ export class ArticleService {
   }
 
   /** A text, markdown, MDX or HTML file the writer opens to edit becomes a new article (HTML is turned into markdown). */
-  async importTextFile(name: string, text: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+  async importTextFile(name: string, text: string): Promise<{ ok: true; id: string; cutAt?: number } | { ok: false; reason: string }> {
     return importFileAsText(name, text, {
       supported: (n) => !!sourceKindForFile({ name: n }) && documentFormatForFile({ name: n }) !== 'pdf',
       toArticle: pageToArticle,
@@ -485,7 +485,12 @@ export class ArticleService {
 
   async verifyClaims(id: string, opts: { claimIds?: string[]; limit?: number; pages?: number; model?: string; repoOnly?: boolean; batchSize?: number; maxToolCalls?: number; onStep?: (step: LoopStep) => void; onProgress?: (done: number, total: number) => void; onEntry?: (entry: VerifyEntry) => void; shouldStop?: () => boolean } = {}): Promise<VerifyReport> {
     let b = await this.get(id)
-    if (b.meta.claims.length === 0) b = (await this.analyze(id, opts.model)).bundle
+    if (b.meta.claims.length === 0) {
+      const read = await this.analyze(id, opts.model)
+      // Not "there are no claims left": nobody has looked.
+      if (read.extraction?.status === 'not_extracted') throw new Error('The claims in the text could not be listed, so nothing was verified')
+      b = read.bundle
+    }
     const { ids, leftOver } = verifyTargets(b.meta, opts.claimIds, opts.limit ?? DEFAULT_VERIFY_LIMIT)
     return runVerification<VerifyEntry>(ids, leftOver, opts, {
       // With a repository attached, the model looks things up in it itself (search, read, list) a batch of claims at a time, and every quote it gives is checked against the file.

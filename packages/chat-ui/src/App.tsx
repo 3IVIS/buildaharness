@@ -690,11 +690,14 @@ function ChatApp(): React.JSX.Element {
   const session = { assistant: () => assistantRef.current, sessionId: () => sessionIdRef.current }
 
   const handleOpenMemory = (): Promise<void> =>
-    openPanelFlow({ ...session, show: () => showPanel('memory'), loading: () => { setMemoryPanelData(null); setMemoryPanelMessage(null) }, set: setMemoryPanelData, load: loadMemoryPanelData })
+    openPanelFlow({ ...session, show: () => showPanel('memory'), loading: () => { setMemoryPanelData(null); setMemoryPanelMessage(null) }, set: setMemoryPanelData, load: loadMemoryPanelData }).catch((error) => { closePanel(); couldNot('read the memory')(error) })
 
   /** Runs one Memory-panel action against the shared PersonalAssistant method (no logic of its own), shows its result line, then reloads the lists. */
   const runMemoryAction = (action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> =>
-    memoryPanelActionFlow({ assistant: session.assistant, busy: setMemoryPanelBusy, message: setMemoryPanelMessage, reload: loadMemoryPanel }, action)
+    memoryPanelActionFlow({ assistant: session.assistant, busy: setMemoryPanelBusy, message: setMemoryPanelMessage, reload: loadMemoryPanel }, action).catch((error: unknown) => {
+      console.error('[memory action]', error)
+      setMemoryPanelMessage(`That did not work. ${classifyError(error, config.llmBackend).message}`)
+    })
 
   const memoryActions = (a: PersonalAssistant) => memoryPanelActions<Awaited<ReturnType<PersonalAssistant['exportMemory']>>, MemoryWriteMode>(a, () => sessionIdRef.current)
   const keepMemoryMode = async (mode: MemoryWriteMode): Promise<void> => {
@@ -774,6 +777,11 @@ function ChatApp(): React.JSX.Element {
     onSetMode: (mode: MemoryWriteMode) => void runMemoryAction(async (a) => { await memoryActions(a).setMode(mode, keepMemoryMode); return `What may be saved: ${MEMORY_MODE_OPTIONS.find((o) => o.value === mode)?.label.split(': ')[0] ?? mode}.` }),
   }
 
+  /** What a failed piece of the screen's own work (reading or writing what it keeps) says in the chat: nothing fails silently. */
+  const couldNot = (what: string) => (error: unknown): void => {
+    console.error(`[could not ${what}]`, error)
+    showErrorLine(`Could not ${what}. ${classifyError(error, config.llmBackend).message}`)
+  }
   const showPanel = (tab: string): void => setGoTo({ tab })
   /** A removed attachment takes its button with it: the keyboard goes to the next one, else the one before, else the message box. */
   const keepAtChips = (at: number): void => {
@@ -786,7 +794,7 @@ function ChatApp(): React.JSX.Element {
 
   async function handleOpenSettings(focus?: string): Promise<void> {
     setGoTo({ tab: 'settings', focus })
-    void loadDiagnostics()
+    void loadDiagnostics().catch(couldNot('read the diagnostics'))
   }
 
   // Offered where Routines can be reached: inside the desktop app, or on hosted pages that have one.
@@ -814,7 +822,7 @@ function ChatApp(): React.JSX.Element {
     try {
       await projectStore?.save(next)
     } catch (error) {
-      console.error('[could not keep the projects]', error)
+      couldNot('save the project')(error)
     }
   }
 
@@ -843,7 +851,7 @@ function ChatApp(): React.JSX.Element {
 
   /** GUI equivalent of the CLI's /goals (R5, "Visibility") — see GoalsPanel.tsx's doc comment. Resets to the loading state on every open rather than showing stale data from a prior open, then populates from the same getGoalGraphState() query layer the CLI reads through. */
   const handleOpenGoals = (): Promise<void> =>
-    openPanelFlow({ ...session, show: () => showPanel('goals'), loading: () => setGoalGraphState(null), set: setGoalGraphState, load: (assistant, id) => assistant.getGoalGraphState(id) })
+    openPanelFlow({ ...session, show: () => showPanel('goals'), loading: () => setGoalGraphState(null), set: setGoalGraphState, load: (assistant, id) => assistant.getGoalGraphState(id) }).catch((error) => { closePanel(); couldNot('read the goals')(error) })
 
   async function refreshPlanGraph(): Promise<void> {
     const assistant = assistantRef.current
@@ -909,6 +917,10 @@ function ChatApp(): React.JSX.Element {
   }
 
   async function handleOpenConversation(id: string): Promise<void> {
+    await openConversation(id).catch(couldNot('open that chat'))
+  }
+
+  async function openConversation(id: string): Promise<void> {
     const assistant = assistantRef.current
     showMain()
     if (!assistant || busy || id === sessionIdRef.current) return
@@ -1024,13 +1036,13 @@ function ChatApp(): React.JSX.Element {
         if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
         safeStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
       } catch (error) {
-        console.error('[could not delete the chat]', error)
+        couldNot('delete the chat')(error)
       }
     }
   }
 
   async function handleRename(title: string): Promise<void> {
-    await assistantRef.current?.renameConversation(sessionIdRef.current, title)
+    await assistantRef.current?.renameConversation(sessionIdRef.current, title).catch(couldNot('rename the chat'))
     await refreshSidebar()
   }
 
@@ -1064,7 +1076,7 @@ function ChatApp(): React.JSX.Element {
           : exportText(format, conversationDocument(transcript), { title: conversations.find((c) => c.id === sessionIdRef.current)?.title || 'Conversation', generator: 'Aielia', aiGenerated: true })
         void saved.catch((error: unknown) => showErrorLine(`The conversation could not be saved: ${error instanceof Error ? error.message : String(error)}`))
       },
-    })
+    }).catch(couldNot('read the conversation to save it'))
 
   /** GUI equivalent of /undo: the shared planUndo decides what is there to remove (an answered exchange, or only the request waiting for approval), and the matching entries leave the screen. */
   const handleUndoLastTurn = async (): Promise<void> => {
@@ -1080,7 +1092,7 @@ function ChatApp(): React.JSX.Element {
       // A failed message that leaves the screen with what was undone is taken back too.
       for (const e of prev) if (e.kind === 'user' && !left.includes(e)) removeUnanswered(sessionIdRef.current, e.content)
       return left
-    }) })
+    }) }).catch(couldNot('undo that'))
   }
 
   useEffect(() => {
@@ -1129,8 +1141,8 @@ function ChatApp(): React.JSX.Element {
     return () => { cancelled = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- runs once, when the page opens
 
-  const handleSaveSettings = (patch: Partial<AssistantConfig>): Promise<void> =>
-    saveChatSettings(
+  const handleSaveSettings = async (patch: Partial<AssistantConfig>): Promise<void> => {
+    await saveChatSettings(
       {
         store: () => configStoreRef.current,
         turnRunning: () => turnAbortRef.current !== null,
@@ -1153,13 +1165,27 @@ function ChatApp(): React.JSX.Element {
       },
       patch,
     )
+    const store = configStoreRef.current
+    if (store instanceof BrowserConfigStore && store.consumeSaveProblem()) showErrorLine('This browser did not keep your settings (its storage is full or blocked). They apply until you close or reload the page.')
+  }
+
+  /** For a change made outside the Settings screen (the model picker, a command): nobody is waiting for the answer, so a failure is said in the chat. */
+  const saveSettingsOrSay = (patch: Partial<AssistantConfig>): void => {
+    void handleSaveSettings(patch).catch((error: unknown) => {
+      console.error('[could not apply the settings]', error)
+      showErrorLine(`Your settings could not be applied: ${startFailure(error)}`)
+    })
+  }
 
   /** Keeps the tool servers and builds the assistant again with them. Settings stays open; the section is off while a turn runs. */
   const handleToolServers = (next: ExternalServer[]): void => {
     saveToolServers(next)
     setToolServers(next)
     if (configProblemRef.current) return
-    void buildAssistant(config, applyDesktopHost).then(keepAssistant, (error) => console.error('[could not apply the tool servers]', error))
+    void buildAssistant(config, applyDesktopHost).then(keepAssistant, (error) => {
+      console.error('[could not apply the tool servers]', error)
+      showErrorLine(`The tool servers could not be applied: ${startFailure(error)}`)
+    })
   }
 
   /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
@@ -1242,7 +1268,9 @@ function ChatApp(): React.JSX.Element {
         classify: (err) => {
           // Refused or unreachable or busy: the model was never asked, so the message goes back in the box (when it is empty) to send again.
           connectFailure = needsConnection(err)
-          if (!approved && !pendingActionId && (connectFailure || (err as { cause?: { status?: number } } | null)?.cause?.status === 429)) putBack(message)
+          // A full store may not have kept the message either, so it goes back in the box too.
+        const full = /quotaexceeded/i.test(`${(err as Error | null)?.name ?? ''} ${(err as Error | null)?.message ?? ''}`)
+        if (!approved && !pendingActionId && (connectFailure || full || (err as { cause?: { status?: number } } | null)?.cause?.status === 429)) putBack(message)
           return classifyError(err, config.llmBackend)
         },
         addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft, ...(draft.kind === 'error' && connectFailure ? { connect: true } : {}) } as ChatEntry]),
@@ -1255,7 +1283,7 @@ function ChatApp(): React.JSX.Element {
         clearQueuedMessages: () => { queuedUserMessagesRef.current = []; setQueuedUserMessages([]); keepQueued(sessionIdRef.current, []) },
         clearQueuedSettings: () => { queuedSettingsRef.current = null },
         recordDecline: (m, r) => void recordDecline(m, r),
-        saveSettings: (patch) => void handleSaveSettings(patch),
+        saveSettings: saveSettingsOrSay,
         // assistant.turn() absorbs queued steering messages as they arrive; this drain is the backstop for what it left, dispatched as ordinary follow-up turns in arrival order.
         drainSteering: () => void drainSteeringChannel(),
       },
@@ -1303,7 +1331,7 @@ function ChatApp(): React.JSX.Element {
       explain: (m, goalGraph) => explainCommand(m, explainInputFromEntries(entries, { memoryInjection: assistantRef.current?.getLastMemoryInjection(), planStatus: activePlanStatus, goalGraph })),
       activeProject: () => assistantRef.current?.getActiveProject(),
       parseProject: parseProjectCommand,
-      saveActiveProject: (project) => { void handleSaveSettings({ activeProject: project }) },
+      saveActiveProject: (project) => { saveSettingsOrSay({ activeProject: project }) },
       parseEmail: parseEmailCommand, formatEmail: (parsed) => {
         const desktop = isTauri()
         if (parsed.kind === 'run' && desktop) setView('email')
@@ -1329,6 +1357,14 @@ function ChatApp(): React.JSX.Element {
 
   /** Takes the latest exchange back (the conversation only, never a file or command already carried out) and sends `message` in its place. */
   async function replaceLatestExchange(message: string): Promise<void> {
+    await replaceExchange(message).catch((error: unknown) => {
+      // The message being sent in its place is not lost.
+      putBack(message)
+      couldNot('replace your last message')(error)
+    })
+  }
+
+  async function replaceExchange(message: string): Promise<void> {
     const assistant = assistantRef.current
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
@@ -1356,6 +1392,10 @@ function ChatApp(): React.JSX.Element {
 
   /** Shows another version of the latest exchange and goes on from it. */
   async function showVersion(index: number): Promise<void> {
+    await switchVersion(index).catch(couldNot('show that version'))
+  }
+
+  async function switchVersion(index: number): Promise<void> {
     const assistant = assistantRef.current
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
@@ -1446,7 +1486,8 @@ function ChatApp(): React.JSX.Element {
           return true
         },
         keyMissing: () => keyMissing,
-        busy: () => busy,
+        // Asked of the turn itself, not of the last drawn screen: a press just as a reply ended was queued after the queue had been emptied, and never sent.
+        busy: () => turnAbortRef.current !== null,
         steeringEnabled: () => goalGraphModeEnabled,
         needSetup: askSetup,
         queue: (message) => {
@@ -1576,7 +1617,7 @@ function ChatApp(): React.JSX.Element {
   }
 
   if (view === 'email') {
-    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => void handleSaveSettings({ model: m })} /></Suspense>
+    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => saveSettingsOrSay({ model: m })} /></Suspense>
   }
 
   if (view === 'plan' || view === 'routines') {
@@ -1808,7 +1849,7 @@ function ChatApp(): React.JSX.Element {
       store={browserStore}
       goTo={goTo}
       onTab={(tab) => {
-        if (tab === 'settings') void loadDiagnostics()
+        if (tab === 'settings') void loadDiagnostics().catch(couldNot('read the diagnostics'))
         else if (tab === 'memory') void handleOpenMemory()
         else if (tab === 'goals') void handleOpenGoals()
       }}
@@ -1849,6 +1890,8 @@ function ChatApp(): React.JSX.Element {
           onClose={() => { setPlanVizOpenPersisted(false); document.querySelector<HTMLElement>('.app__plan-graph-link')?.focus() }}
         />
       )}
+      {/* The stores fall back to memory when the browser has no database (some private windows): say so, or a reload would look like lost chats. */}
+      {!isTauri() && typeof indexedDB === 'undefined' && <div className="app__notice">This browser has no storage for this page, so chats and memory are kept only until you close or reload it.</div>}
       {keyMissing && <KeyNotice onAddKey={askSetup} />}
       {reminderBar.bar}
       <ChatPane
@@ -1858,7 +1901,7 @@ function ChatApp(): React.JSX.Element {
         modelSlot={
           overriddenKeys.has('model') || busy
           ? <span className="write__muted" title="The model that answers">{model || CLI_DEFAULT_LABEL}</span>
-          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} clearable={config.llmBackend !== 'local'} onChange={(m) => void handleSaveSettings({ model: m || undefined })} />
+          : <ModelPicker label="Model for the chat" value={model} suggestions={config.llmBackend === 'local' ? localModels : suggestedModels(config.llmBackend)} placeholder={CLI_DEFAULT_LABEL} clearable={config.llmBackend !== 'local'} onChange={(m) => saveSettingsOrSay({ model: m || undefined })} />
         }
         head={projects.items.length > 0 && (
           <select className="app__chat-project" aria-label="Project of this chat" title="Project of this chat" value={projects.of[currentId] ?? ''} disabled={busy} onChange={(e) => void keepProjects(fileChat(projects, currentId, e.target.value || undefined))}>

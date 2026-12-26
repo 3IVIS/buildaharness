@@ -142,7 +142,7 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
     <li className="routine-waiting" data-run={run.id} tabIndex={-1}>
       <strong>{name}</strong> <span className="write__muted">{runWhen(run)}</span>
       {note && <p role="alert" tabIndex={-1}>{note.text}</p>}
-      {!shown ? <p className="write__muted">Nothing can be shown for this run.</p> : draft ? (
+      {!shown ? <p className="write__muted">Nothing can be shown for this run just now. If the app was closed while it was being sent, Runs says so within a few minutes; it is not sent twice.</p> : draft ? (
         <form className="write__form" onSubmit={(e) => { e.preventDefault(); save(shown, draft) }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); leave() } }}>
           <label>Subject<input autoFocus value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></label>
           <label>Message<textarea rows={8} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /></label>

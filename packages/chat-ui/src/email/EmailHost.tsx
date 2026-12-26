@@ -107,6 +107,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const [, setSwitchVersion] = useState(0)
   // Everything the user sets on the Email screen is kept here (a test passes its own through `remoteKit`).
   const [settings] = useState<RemovableSettings>(() => remoteKit?.settings ?? localStorageSettings())
+  const [strictSettings] = useState<RemovableSettings>(() => remoteKit?.settings ?? localStorageSettings({ strict: true }))
   const meter = useRef<SpendMeter>()
   const permissionsRef = useRef<MailPermissions>(DEFAULT_MAIL_PERMISSIONS)
   // Every model job of an open mailbox is recorded here: kind, outcome, time and cost, never anything from the mail.
@@ -129,7 +130,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const localModels = useServerModels(config.llmBackend === 'local' ? config.localUrl ?? LOCAL_SERVER_DEFAULT_URL : undefined)
   // What is kept about accounts, the sign-in and the settings changes all run through the shared connect and settings app (aielia email/accounts-app).
   const accounts = useMemo(() => createEmailAccountsApp({
-    settings, invoke: () => remoteRef.current?.invoke, spend: () => meter.current,
+    settings: strictSettings, invoke: () => remoteRef.current?.invoke, spend: () => meter.current,
     // A mailbox already open stops reading what was just excluded, before the change is saved.
     onPrivacy: (id, next) => {
       const box = loaded.current.get(id.startsWith('local:') ? id.slice('local:'.length) : id)
@@ -137,7 +138,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       if (box) Object.assign(box.provider.account, next)
       if (open) { Object.assign(open.provider.account, next); Object.assign(open.rec, next) }
     },
-  }), [settings])
+  }), [strictSettings])
   const run = useCallback(<K extends Parameters<typeof accounts.app.start>[0]>(name: K, input?: unknown) => resultOf(accounts.app.start(name, input)), [accounts])
 
   // A supervised test session can switch on a record of what is done here (only when the app was started with the monitor path; see monitor.ts).
@@ -215,7 +216,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   }
 
   /** A signed-in account: its mailbox is read once and kept, like a local one. */
-  const openRemote = async (rec: AccountRecord, provider: EmailProvider): Promise<void> => {
+  const openRemote = async (rec: AccountRecord, provider: EmailProvider, failed?: (why: string) => string): Promise<boolean> => {
     const gen = ++generation.current
     setBusy(true)
     setNotice(undefined)
@@ -224,7 +225,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       let box = loaded.current.get(rec.id)
       if (!box) {
         box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, record, canMove: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.move, canSend: () => (remote.current.get(rec.id)?.rec ?? rec).permissions.send, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
-        if (gen !== generation.current) return
+        if (gen !== generation.current) return false
         loaded.current.set(rec.id, box)
       }
       remote.current.set(rec.id, { rec, provider })
@@ -235,9 +236,12 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       })
       setSetup(false); setConnect('none')
       monitorLog('mailbox_ready', { account: rec.id.slice(0, 8), route: rec.route })
+      return true
     } catch (e) {
       monitorLog('use_accounts_failed', { error: e instanceof Error ? e.message : String(e) })
-      setNotice(`Aielia could not read that mail: ${e instanceof Error ? e.message : String(e)}`)
+      const why = e instanceof Error ? e.message : String(e)
+      setNotice(failed ? failed(why) : `Aielia could not read that mail: ${why}`)
+      return false
     } finally { setBusy(false) }
   }
 
@@ -246,7 +250,9 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     const r = await run('signInImap', input)
     if (!r.ok) throw new ImapSignInError(r.code === 'unknown' ? 'server_error' : r.code, r.message)
     setSaved((a) => [...a, r.record])
-    await openRemote(r.record, accounts.providerOf(r.record.id)!)
+    // Signed in and saved, but the first read failed: signing in again would be refused as a duplicate, so go to the list that opens it.
+    const read = await openRemote(r.record, accounts.providerOf(r.record.id)!, (why) => `You are signed in and ${r.record.address} is saved, but its mail could not be read: ${why} Choose it under “Your accounts” to try again.`)
+    if (!read) setConnect('chooser')
   }
 
   const openSaved = async (id: string): Promise<void> => {

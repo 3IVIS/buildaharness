@@ -2,6 +2,7 @@ import type { Account, Folder, FolderKind, Message, Thread } from '../model'
 import {
   EmailProviderError, type ChangeSet, type DraftInput, type EmailProvider, type MessageChange, type Page, type PageOptions, type SearchQuery,
 } from '../provider'
+import { SignInNeededError } from '../token-source'
 import { buildRawMessage, type ParsedAddress } from './mime'
 import { parseHeaders, parseMail } from './imap-mime'
 import {
@@ -530,7 +531,7 @@ export class ImapEmailProvider implements EmailProvider {
     try {
       await this.t.sendMail({ from: this.account.address, recipients, data })
     } catch (e) {
-      if (e instanceof EmailProviderError) throw e
+      if (e instanceof EmailProviderError || e instanceof SignInNeededError) throw e
       throw new EmailProviderError('unavailable', 'the mail server did not accept the message')
     }
     // From here the mail is out: never report a failure for the bookkeeping that follows.

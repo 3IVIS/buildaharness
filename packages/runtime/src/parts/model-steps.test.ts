@@ -47,6 +47,15 @@ describe('model steps', () => {
     await expect(createModelSteps({ client: llm }).askModel.run({}, judge, signal)).rejects.toThrow()
   })
 
+  it.each([
+    ['prose', 'yes, certainly', /answer could not be used.*another model/],
+    ['a reply that is not JSON at all', Object.assign(new SyntaxError("Unexpected token '<'")), /reply that could not be read/],
+    ['no network', new TypeError('Failed to fetch'), /could not be reached. Check your internet connection/],
+  ])('says %s in plain words', async (_name, reply, words) => {
+    const { llm } = client(reply)
+    await expect(createModelSteps({ client: llm }).askModel.run({}, judge, signal)).rejects.toThrow(words)
+  })
+
   it('returns every named field, and throws when one is missing', async () => {
     const config = { task: 'extract', instructions: 'Take these.', fields: ['seed', 'price'] }
     const { llm } = client('{"fields": {"seed": "bean", "price": "", "to": "x@example.org"}}', '{"fields": {"seed": "bean"}}')

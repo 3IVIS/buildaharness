@@ -50,6 +50,13 @@ describe('routines commands', () => {
     expect(first.sent).toEqual([])
   })
 
+  it('says what is wrong with a file it cannot read or write, not to try again', async () => {
+    const h = await host()
+    const at = join(tmpdir(), 'no-such-folder-for-routines', 'x.json')
+    expect((await runRoutinesCommand({ kind: 'import', file: at }, h)).text).toMatch(/Could not read .*no such file/)
+    expect((await runRoutinesCommand({ kind: 'export', file: at }, h)).text).toMatch(/Could not write .*no such file/)
+  })
+
   it('reads the words, and refuses what it does not know', () => {
     expect(parseRoutinesCommand([])).toEqual({ kind: 'list' })
     expect(parseRoutinesCommand(['run', 'Seed', 'news'])).toEqual({ kind: 'run', routine: 'Seed news' })

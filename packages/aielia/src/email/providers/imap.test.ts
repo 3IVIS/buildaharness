@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { ImapEmailProvider, LIST_BODY_CAP, classifyFolders } from '../../mail-contract.js'
 import { ImapFixtureServer, type ImapFixtureOptions } from '../../mail-testkit-contract.js'
 import { TauriImapTransport, mapImapError } from './tauri-imap-transport.js'
+import { SendCoordinator } from '../../mail-contract.js'
 import { IMAP_PRESETS, imapPreset } from '../../mail-contract.js'
 import { decodeMailboxName, encodeMailboxName, fetchItems, imapDate, imapQuote, parseList, parseUntagged, responseCode, uidSet } from '../../mail-contract.js'
 import { parseMail } from '../../mail-contract.js'
@@ -228,6 +229,7 @@ describe('TauriImapTransport', () => {
     expect(mapImapError('provider_error: NO [NONEXISTENT] gone')).toMatchObject({ code: 'not_found' })
     expect(mapImapError('network_error: down')).toMatchObject({ code: 'unavailable' })
     expect(mapImapError('keychain_cancelled: x')).toMatchObject({ code: 'unavailable', message: expect.stringContaining('Always Allow') })
+    for (const e of ['network_error: could not reach the mail server', 'provider_error: SMTP 554 at DATA']) expect(mapImapError(e).message).not.toMatch(/^[a-z_]+:/)
     const { t } = transport(() => '!provider_error: NO [THROTTLED] slow down')
     await expect(t.run([{ command: 'NOOP' }])).rejects.toMatchObject({ code: 'rate_limited' })
   })
@@ -290,5 +292,23 @@ describe('IMAP network use (listing is limited by date, and list pages fetch onl
     sent.length = 0
     await provider.getMessage(page.items[0]!.id)
     expect(sent.some((c) => c.startsWith('UID FETCH') && c.includes('BODY.PEEK[]') && !c.includes('<0.'))).toBe(true)
+  })
+})
+
+describe('a send that never reached the server', () => {
+  it('a declined dialog or a refused sign-in is not called "may have been sent", and the sign-in need is said', async () => {
+    for (const e of ['send_declined: declined', 'sign_in_needed: refused', 'sign_in_failed: refused']) {
+      const server = new ImapFixtureServer(generateSyntheticMailbox({ seed: 4 }))
+      const invoke = async <T,>(cmd: string, a: Record<string, unknown> = {}): Promise<T> => {
+        if (cmd === 'mail_smtp_send') throw e
+        return { responses: await server.run((a.commands as Array<{ command: string; literal?: string | null }>).map((c) => ({ command: c.command, literal: c.literal ?? undefined }))) } as T
+      }
+      const t = new TauriImapTransport(invoke, 'acct-1', { host: 'imap.example.net', port: 993 }, { host: 'smtp.example.net', port: 465 }, { kind: 'password', user: 'o@example.org' })
+      const coordinator = new SendCoordinator(new ImapEmailProvider({ account: { ...generateSyntheticMailbox({ seed: 4 }).account, provider: 'imap' }, transport: t }))
+      const s = await coordinator.stage({ to: [{ address: 'a@example.org' }], cc: [], bcc: [], subject: 'x', textBody: 'y' })
+      const err = await coordinator.approve(s.id, s.fingerprint).then(() => undefined, (x: Error) => x)
+      expect(err?.message).not.toMatch(/may already have been sent/)
+      if (e.startsWith('sign_in_needed')) expect(err?.message).toMatch(/connect it again/)
+    }
   })
 })

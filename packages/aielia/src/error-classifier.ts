@@ -1,4 +1,4 @@
-import { createErrorClassifier, needsConnection, type ErrorClassification } from '@buildaharness/runtime'
+import { createErrorClassifier, needsConnection, SpendCapReachedError, type ErrorClassification } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 
 export type { ErrorClassification }
@@ -45,6 +45,8 @@ export function classifyError(err: unknown, backend?: AssistantConfig['llmBacken
  * reached, is named as such; otherwise it says the model did not answer, with the error's own words where they could help.
  */
 export function unreadMessage(error: unknown, backend?: AssistantConfig['llmBackend']): string {
+  // The spending cap stopped the call: the model was never asked, and the error says what to do.
+  if (error instanceof SpendCapReachedError) return `Aielia could not read your message, so nothing was changed. ${error.message}`
   const named = error instanceof Error && (error.name === 'FlowExecutionError' || needsConnection(error))
   // an answer that could not be parsed says nothing to a person; any other error's own words may
   const own = error instanceof Error && error.name !== 'SyntaxError' ? error.message.slice(0, 300).replace(/[\s.]+$/, '') : ''

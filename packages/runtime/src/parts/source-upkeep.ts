@@ -31,7 +31,19 @@ export interface ImportPagePorts {
   words: ImportWords
 }
 
-export type ImportResult = { ok: true; id: string } | { ok: false; reason: string }
+/** `cutAt` is set when only the first part was brought in: the number of characters kept at most. */
+export type ImportResult = { ok: true; id: string; cutAt?: number } | { ok: false; reason: string }
+
+export const NOT_TEXT_REASON = 'That file is not a text file, so it cannot be read as one.'
+
+/** A file read as text that is not text: a null character, or a good share of characters that could not be decoded. */
+export function unreadableAsText(text: string): boolean {
+  const head = text.slice(0, 20000)
+  if (head.includes('\u0000')) return true
+  let bad = 0
+  for (const ch of head) if (ch === '\uFFFD') bad++
+  return bad > 5 && bad > head.length / 50
+}
 
 /** Pulls a page in as a new text: its text becomes the text, and its address is kept as a source. Nothing in the text is treated as checked. */
 export async function importPage(address: string, ports: ImportPagePorts): Promise<ImportResult> {
@@ -45,11 +57,12 @@ export async function importPage(address: string, ports: ImportPagePorts): Promi
     return { ok: false, reason: ports.words.couldNotRead(e instanceof Error ? e.message : String(e)) }
   }
   const page = ports.toArticle(text.slice(0, ports.maxHtmlChars), url)
+  const cut = text.length > ports.maxHtmlChars || page.markdown.length > ports.maxTextChars
   page.markdown = page.markdown.slice(0, ports.maxTextChars)
   if (!page.markdown.trim()) return { ok: false, reason: ports.words.noText }
   const id = await ports.create(page.title.slice(0, ports.maxTitleChars), page.markdown)
   await ports.addSource(id, { address: url, passage: page.markdown.slice(0, ports.maxPassageChars) })
-  return { ok: true, id }
+  return { ok: true, id, ...(cut ? { cutAt: ports.maxTextChars } : {}) }
 }
 
 export interface ImportFilePorts {
@@ -66,11 +79,14 @@ export interface ImportFilePorts {
 /** A file the person opens to edit becomes a new text; the page's title names it unless it is too long or only the file's own name. */
 export async function importTextFile(name: string, text: string, ports: ImportFilePorts): Promise<ImportResult> {
   if (!ports.supported(name)) return { ok: false, reason: ports.words.unsupported }
+  if (unreadableAsText(text)) return { ok: false, reason: NOT_TEXT_REASON }
   const page = ports.toArticle(text.slice(0, ports.maxHtmlChars), name)
+  const cut = text.length > ports.maxHtmlChars || page.markdown.length > ports.maxTextChars
   page.markdown = page.markdown.slice(0, ports.maxTextChars)
   if (!page.markdown.trim()) return { ok: false, reason: ports.words.noText }
   const base = name.replace(/\.[^./]+$/, '')
-  return { ok: true, id: await ports.create(page.title.length <= ports.maxTitleChars && page.title !== name ? page.title : base, page.markdown) }
+  const id = await ports.create(page.title.length <= ports.maxTitleChars && page.title !== name ? page.title : base, page.markdown)
+  return { ok: true, id, ...(cut ? { cutAt: ports.maxTextChars } : {}) }
 }
 
 // ---- keeping some lines of a source

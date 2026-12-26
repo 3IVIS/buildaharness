@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { safeStorage } from '../shared-ui/safe-storage'
+import { readableError, safeStorage } from '../shared-ui/safe-storage'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, latestRoutineChange, routineProblems, routineStepCards, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, routineDocumentMarkdown, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
@@ -143,16 +143,21 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const settle = useCallback((task: () => Promise<void>): Promise<string | undefined> => {
     setError(undefined)
     setNotice(undefined)
-    return task().then(() => undefined, (e) => { setError(e instanceof Error ? e.message : String(e)); return KEEP_DRAFT })
+    return task().then(() => undefined, (e) => { setError(readableError(e)); return KEEP_DRAFT })
   }, [])
   const run = useCallback((task: () => Promise<void>): void => void settle(task), [settle])
 
-  useEffect(() => run(refresh), [run, refresh])
+  // a run cut off by a reload, a closed tab or a crash is ended first, so that it does not stay "Running"
+  const reread = useCallback(async (): Promise<void> => {
+    await services.recover?.()
+    await refresh()
+  }, [services, refresh])
+  useEffect(() => run(reread), [run, reread])
   // a send started before this screen was closed and opened again shows its outcome when it ends
   const sending = useSending()
   useEffect(() => { refresh().catch(() => {}) }, [sending, refresh])
   // a run in the background or a change on the command line shows without reopening the screen
-  useEffect(() => watchRoutineChanges(() => { refresh().catch(() => {}) }), [refresh])
+  useEffect(() => watchRoutineChanges(() => { reread().catch(() => {}) }), [reread])
 
   const view = loaded?.view
   const open = view?.rows.find((r) => r.id === openId) ?? view?.rows[0]
@@ -384,7 +389,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     const { added, refused } = await store.importItems(await file.text())
     await refresh()
     if (added[0]) openRoutine(added[0].id)
-    setNotice(`Imported ${added.length}, switched off.${refused.length ? ` Refused: ${refused.join('; ')}` : ''}`)
+    const why = refused.length ? ` Refused: ${refused.join('; ')}` : ''
+    setNotice(added.length ? `Imported ${added.length}, switched off.${why}` : `Nothing was imported.${why}`)
   })
   const exportAll = (): void => exportRoutines(undefined, 'aielia-routines.json')
   const deleteAll = (): void => run(async () => {
@@ -619,7 +625,7 @@ function Settings({ services, desktop, connection, onDeleteAll, appSettings }: {
           : 'Your routines, run records and AI key are kept in this browser. Test and Run now send the text of model steps to your model provider. This page reads no other sites and sends no email.'}
           {' '}Chat sends your message and the open routine to your model provider; asking about a run also sends its recent runs, which can include page or mail text. Editing by hand sends nothing. <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a></p>
       </section>
-      <DeleteAll className="write__dangerbtn routine-delete-all" label="Delete all routines" question="Delete every routine and run record kept here? This cannot be undone." yes="Delete" onDeleteAll={onDeleteAll} />
+      <DeleteAll className="write__dangerbtn routine-delete-all" label="Delete all routines" question={`Delete every routine and run record kept here? The Routines chat and the spending total${connection?.onForget ? ', and the AI key saved for Routines,' : ''} are removed too.${desktop ? ' Saved notes stay in the routines folder.' : ''} This cannot be undone.`} yes="Delete" onDeleteAll={onDeleteAll} />
     </>
   )
 }

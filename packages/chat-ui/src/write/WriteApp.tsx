@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { pageLeaving } from '../shared-ui/page-leaving'
 import { movedCursor, textKey } from './box-text'
-import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, emptyFileLine, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
+import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, emptyFileLine, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, storageProblem, TurnAbortedError, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, CHANGED_WHILE_TYPING, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import { clearHandoff, incomingHandoff } from '../handoff'
@@ -114,6 +114,9 @@ let lineId = 0
 /** Said when typed words took the place of the same words changed by someone else. */
 const TYPED_OVER = `You and Aielia changed the same words. Yours are kept; the other text is in History (“${CHANGED_WHILE_TYPING}”).`
 
+/** Said when the text being typed could not be stored. It is still in the box (and noted for a reload), so nothing is to be typed again. */
+export const saveFailureText = (err: unknown): string => `Your latest changes are not saved yet. ${storageProblem(err) ?? (err instanceof Error ? err.message : String(err))}`
+
 /** A step that reports nowhere: for a small action done while a job is running. */
 const IDLE_STEP: Step = Object.assign((): void => undefined, { quiet: (): void => undefined, note: (): void => undefined, stopped: () => false, signal: new AbortController().signal })
 
@@ -155,6 +158,8 @@ type WriteAppProps = {
   appSwitch?: (target: AppId) => void
   /** The Publish button is hidden for now; the publish flow itself is kept (and tested) for when it comes back. */
   showPublish?: boolean
+  /** Something the host has to tell the writer once the page is up (a connection the browser would not keep). */
+  startNotice?: string
   /** Set when the page is the keyless sample: a one-line note at the top says so, with a way to add a key. */
   sample?: { onAddKey: () => void }
 }
@@ -163,7 +168,7 @@ export function WriteApp(props: WriteAppProps): React.JSX.Element {
   return <DialogProvider><WriteAppBody {...props} /></DialogProvider>
 }
 
-function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish = false, sample }: WriteAppProps): React.JSX.Element {
+function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish = false, sample, startNotice }: WriteAppProps): React.JSX.Element {
   const { service, port, store } = services
   const dialogs = useDialogs()
   const [articles, setArticles] = useState<ArticleItem[]>([])
@@ -197,7 +202,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const noticeDeletedRef = useRef<() => Promise<boolean>>(async () => false)
   // Saving the text and saving a version both read and write the stored article, so they run one after the other.
   const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const enqueue = (work: () => Promise<unknown>): void => { queue.current = queue.current.then(work, work).catch(async (err) => { if (!(await noticeDeletedRef.current())) setNotice(String(err)) }) }
+  const enqueue = (work: () => Promise<unknown>): void => { queue.current = queue.current.then(work, work).catch(async (err) => { if (!(await noticeDeletedRef.current())) setNotice(saveFailureText(err)) }) }
   const draftRef = useRef('')
   /** Where the sentence being edited starts, for deciding when the writer has moved on to another one. */
   const sentenceRef = useRef<number | null>(null)
@@ -309,6 +314,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [dropping, setDropping] = useState(false)
   useEffect(() => services.spend.subscribe(() => setSpendTick((n) => n + 1)), [services.spend])
   const [activityTick, setActivityTick] = useState(0)
+  useEffect(() => {
+    if (!startNotice) return
+    setChatRaw((c) => (c.some((l) => l.text === startNotice) ? c : [...c, { id: ++lineId, from: 'aielia', text: startNotice }]))
+    setBannerText({ text: startNotice, inChat: true })
+  }, [startNotice])
   const { value: chatInput } = useDraft('composer:write', '')
   const setChatInput = useCallback((text: string): void => writeDraft('composer:write', text, ''), [])
   // What earlier jobs took, for the estimate shown before "Check all" and "Resolve all".
@@ -455,7 +465,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   )
 
   useEffect(() => {
-    void services.permissions.get().then((p) => { permsRef.current = p; setPerms(p) })
+    void services.permissions.get().then((p) => { permsRef.current = p; setPerms(p) }, (e) => setNotice(`Your settings could not be read: ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`))
     void (async () => {
       // Another app asked for one article. The sample keeps nothing, so there it waits until a key is added.
       const asked = incomingHandoff('open')
@@ -517,7 +527,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       // Said once, in the chat itself; the failing save is not retried by this line, or it would loop.
       if (saveFailed.current) return
       saveFailed.current = true
-      trace('aielia', `The chat could not be stored, so it will not be here next time: ${e instanceof Error ? e.message : String(e)}`)
+      trace('aielia', `The chat could not be stored, so it will not be here next time. ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`)
     })
   }, [chat, service, services.store, trace])
 
@@ -551,7 +561,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         if (saysDone) setBannerText({ text: `${label}: done.${doneNote}`, inChat: false })
       } catch (e) {
         jobAbout.current = about
-        setBannerText({ text: `${label} did not finish: ${e instanceof Error ? e.message : String(e)}`, inChat: false })
+        setBannerText({ text: `${label} did not finish: ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`, inChat: false })
       }
       return
     }
@@ -564,8 +574,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const explained = async (step: Step): Promise<void> => {
       saidInJob.current = []
       const gate = services.stopGate
-      if (gate) gate.signal = step.signal
+      if (gate) { gate.signal = step.signal; gate.cut = false }
       try { await work(step) } finally { if (gate) gate.signal = undefined }
+      // The step running at the Stop was given up, so the job did not finish and is not said to have.
+      if (gate?.cut) { gate.cut = false; throw new TurnAbortedError() }
       const failed = explain ? services.modelError?.() : undefined
       if (failed && !saidInJob.current.some((t) => t.includes(failed.replace(/[.\s]+$/, '')))) setNotice(failureText(`${label} did not work`, new Error(failed), services.backend))
     }
@@ -1259,7 +1271,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         onDragLeave: (e) => { if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false) },
         onDrop: (e) => { setDropping(false); const files = Array.from(e.dataTransfer.files); if (files.length === 0) return; e.preventDefault(); dropFiles(files, false) },
       }}
-      appSwitch={appSwitch && ((target) => void flushDraft().then(() => appSwitch(target)))}
+      // Not saved: the writer stays here and is told why, instead of a press that does nothing.
+      appSwitch={appSwitch && ((target) => void flushDraft().then(() => appSwitch(target), (e) => setNotice(saveFailureText(e))))}
       busy={busy !== null}
       badge={<span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>}
       headerItems={<>

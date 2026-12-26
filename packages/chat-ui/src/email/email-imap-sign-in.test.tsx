@@ -138,6 +138,24 @@ describe('Email host: sign in with an app password (IMAP)', () => {
     expect(within(form).getByRole('button', { name: 'Test and connect' })).toBeDisabled()
   })
 
+  it('signed in but the first read fails: says the account is saved, offers to open it, and that works', async () => {
+    const r = fakeRemote()
+    const real = r.remoteKit.invoke
+    let drop = true
+    r.remoteKit.invoke = (async (cmd: string, a: Record<string, unknown>) => {
+      if (drop && cmd === 'mail_imap_run' && (a.commands as Array<{ command: string }>).some((c) => c.command.startsWith('UID '))) throw 'network_error: the mail server closed the connection'
+      return real(cmd, a)
+    }) as MailInvoke
+    const form = await openForm(r)
+    fireEvent.change(within(form).getByLabelText(/Email address/), { target: { value: 'me@example.org' } })
+    fireEvent.change(within(form).getByLabelText(/App password/), { target: { value: 'right-app-password' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Test and connect' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/signed in and me@example\.org is saved, but its mail could not be read: The mail server could not be reached/)
+    drop = false
+    fireEvent.click(screen.getByRole('button', { name: /^Open .*me@example\.org/ }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Connect your mail' })).toBeNull())
+  })
+
   it('tells the owner how little is downloaded', async () => {
     const form = await openForm(fakeRemote())
     expect(within(form).getByText(/Older mail is never fetched/)).toBeTruthy()

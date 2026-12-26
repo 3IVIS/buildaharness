@@ -48,6 +48,8 @@ export function useButtonMenu(): { open: boolean; setOpen: (next: boolean | ((wa
     const esc = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       const inside = box.current?.contains(document.activeElement)
+      // The key is the menu's: the panel behind reads this, and by the time it looks the menu may already be gone from the page.
+      e.preventDefault()
       setOpen(false)
       if (inside) opener()?.focus()
     }

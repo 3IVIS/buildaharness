@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useDraft } from './drafts'
 import { SETUP_GUIDES } from '@buildaharness/aielia'
 import { useDialogs } from './dialogs'
@@ -21,6 +22,15 @@ export function ConnectionSettings({ value, onSave, onForget, showWeb = true }: 
   const kept = useDraft<Connection>(showWeb ? 'connection' : 'connection:basic', value, { memoryOnly: true })
   const draft = kept.stale ? value : kept.value
   const set = (patch: Partial<Connection>): void => kept.set({ ...draft, ...patch })
+  const [failed, setFailed] = useState<string | undefined>()
+  const save = (): void => {
+    setFailed(undefined)
+    try {
+      onSave(draft)
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e))
+    }
+  }
   const dirty = JSON.stringify(draft) !== JSON.stringify(value)
   return (
     <fieldset className="write__form write__connection">
@@ -68,9 +78,10 @@ export function ConnectionSettings({ value, onSave, onForget, showWeb = true }: 
         <p className="write__muted">Need a Brave Search key? <a href={SETUP_GUIDES.braveSearch.url} target="_blank" rel="noreferrer">Step-by-step guide, with a monthly spending limit</a></p>
       </details>}
       <div className="write__rowacts">
-        <button type="button" className="write__primary" disabled={!dirty || (draft.provider === 'proxy' ? !draft.modelUrl?.trim() : !draft.apiKey.trim())} onClick={() => onSave(draft)}>Save connection</button>
+        <button type="button" className="write__primary" disabled={!dirty || (draft.provider === 'proxy' ? !draft.modelUrl?.trim() : !draft.apiKey.trim())} onClick={save}>Save connection</button>
         {onForget && <button type="button" className="write__link" onClick={() => { void dialogs.confirm('Forget the key and the other connection settings from this browser? Everything else you made here stays.', { yes: 'Forget' }).then((ok) => { if (ok) onForget() }) }}>Forget these</button>}
       </div>
+      {failed && <p role="alert">{failed}</p>}
       {/* The desktop app keeps its keys in the OS keychain, so it never shows these fields. */}
       <KeyLockSettings />
     </fieldset>

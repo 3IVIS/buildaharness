@@ -58,6 +58,17 @@ describe('menu arrow keys', () => {
   })
 })
 
+describe('Escape with a menu open', () => {
+  it('is used up by the menu, so the panel behind it stays', () => {
+    render(<ExportMenu disabled={false} onExport={() => {}} />)
+    const opener = screen.getByRole('button', { name: 'Export' })
+    fireEvent.click(opener)
+    // false: the event was claimed (preventDefault), which is what useEscapeCloses looks at.
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+})
+
 describe('a row menu near the edge', () => {
   it('slides back inside the box that scrolls it, and stays put where it fits', () => {
     render(<div style={{ overflowX: 'auto' }} data-testid="pane"><RowMenu label="More"><button type="button">One</button></RowMenu></div>)

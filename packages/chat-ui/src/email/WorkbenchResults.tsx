@@ -32,7 +32,7 @@ export function SpamResult({ view }: { view: SpamView }): React.JSX.Element {
   return (
     <p>
       {view.rows.length} probably spam, {view.unsure} unsure, {view.notSpam} not spam of {view.threads} {view.threads === 1 ? 'thread' : 'threads'} (last {view.windowDays} days).
-      {view.rows.length > 0 ? ' They are listed above your messages. ' : ' '}Nothing was moved. A company&apos;s newsletter is never called spam: only suspicious senders and unsolicited sales are candidates.
+      {view.rows.length > 0 ? ' They are listed above your messages. ' : ' '}Nothing was moved.{view.failedCalls > 0 ? ' Some threads could not be checked (the AI gave no usable answer). Run it again.' : ''} A company&apos;s newsletter is never called spam: only suspicious senders and unsolicited sales are candidates.
     </p>
   )
 }

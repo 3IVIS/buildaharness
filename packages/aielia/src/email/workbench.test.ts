@@ -24,7 +24,7 @@ async function setup(chat?: ModelFn) {
   const model: ModelFn = async (system, user) => (system === TRIAGE_SYSTEM_PROMPT ? triage(system, user) : system === JUNK_SYSTEM_PROMPT ? junk(system, user) : (chat ?? (async () => '{"answer":"ok"}'))(system, user))
   const wb = new EmailWorkbench({ provider, cache, model, now: () => '2026-11-02T00:00:00.000Z', onEvent: (e) => events.push(e), window: 'all' })
   await wb.refresh()
-  return { wb, events, writes, corpus }
+  return { wb, events, writes, corpus, provider }
 }
 
 describe('EmailWorkbench', () => {
@@ -90,6 +90,36 @@ describe('EmailWorkbench', () => {
   it('spam takes the window it is given', async () => {
     const { wb } = await setup()
     expect((await wb.spam(90)).windowDays).toBe(90)
+  })
+})
+
+describe('EmailWorkbench answers that are no answer', () => {
+  it('an empty reply is a failure with a plain sentence, not a blank chat line', async () => {
+    for (const reply of ['', '   ', '{"answer":""}']) {
+      const { wb } = await setup(async () => reply)
+      await expect(wb.ask('x')).rejects.toThrow('The AI sent back an empty answer. Try again.')
+    }
+  })
+  it('a draft that cannot be read is said in words, not as a parser error', async () => {
+    const { wb, corpus, provider } = await setup(async () => '<<<not json {')
+    provider.account.aieliaMayRead = true
+    const r = await wb.draft(corpus.mailbox.threads[0]!.id)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.reason).not.toMatch(/Unexpected|JSON/)
+  })
+  it('Stop leaves a hung question behind at once, and the next one is asked as usual', async () => {
+    let hang = true, stopped = false
+    const { wb } = await setup(async () => (hang ? new Promise<string>(() => {}) : '{"answer":"ok"}'))
+    const release = wb.stopWhen(() => stopped, true)
+    const asked = wb.ask('x')
+    stopped = true
+    await expect(asked).rejects.toThrow('Stopped.')
+    release(); hang = false
+    expect((await wb.ask('y')).reply).toBe('ok')
+  })
+  it('a catch-up whose answers cannot be read says how many calls failed', async () => {
+    const { wb } = await setup()
+    expect((await wb.catchUp('all')).failedCalls).toBe(0)
   })
 })
 

@@ -1,6 +1,6 @@
 // The routine runner: the shared scheduled_runs part with this app's routines, steps and limits. The desktop app and
 // the command line give it the same file store and lock. No node:* and no DOM imports.
-import { createCapMeter, createCappedClient, createScheduledRuns, createStagedMemory, editWaitingStep, fingerprintPassage, lastMomentRefusal, NotAppliedError } from '@buildaharness/runtime'
+import { createCapMeter, createCappedClient, deleteFlowRun, createScheduledRuns, createStagedMemory, editWaitingStep, fingerprintPassage, lastMomentRefusal, NotAppliedError } from '@buildaharness/runtime'
 import type { FunctionNode, ActRefusal, WaitingStep, FileLock, ILLMClient, MemoryAdapter, ModelPricing, ScheduledRuns, ScheduledRunsPorts, TickResult, RunAnswer } from '@buildaharness/runtime'
 import { advanceRoutineRun, createRoutineRun, routinePlan } from './compile.js'
 import { unattendedRecipients } from './model.js'
@@ -8,6 +8,7 @@ import type { Routine, RoutineRun, RoutineStepType } from './model.js'
 import { createRoutineNodes, routineStepsMissingHere } from './steps.js'
 import type { RoutineStepPorts } from './steps.js'
 import type { RoutineStore } from './store.js'
+import { readableRun } from './reasons.js'
 import { createEmailMe, type EmailMeStatus } from './email-me.js'
 
 export interface RoutineApproval {
@@ -174,7 +175,8 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     if (unwatched && run.state !== 'waiting_for_approval' && result.run.state === 'waiting_for_approval' && (await context.held())) {
       await emailMe.tell().catch((error) => ports.emailMeFailed?.(error instanceof Error ? error.message : String(error)))
     }
-    return { ...result.run, ...(meter && { costUsd: meter.spentUsd() }) }
+    // the screen, the command line and a notification all read the recorded reason: it names the step, not the engine's node
+    return { ...readableRun(routine, result.run), ...(meter && { costUsd: meter.spentUsd() }) }
   }
 
   const waiting: RoutineRunner['waiting'] = async (runId) => {
@@ -207,6 +209,7 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
       itemId: run.routineId,
       startedAt: run.startedAt,
       ended: ENDED.has(run.state),
+      waiting: run.state === 'waiting_for_approval',
       ...(run.trigger !== 'test' && (run.state === 'done' || run.state === 'failed') && { outcome: run.state }),
       costUsd: run.costUsd ?? 0,
     }),
@@ -215,7 +218,11 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
     end: (run, { state: ended, reason, now: at }) => ({ ...run, state: ended, reason, endedAt: at }),
     advance,
     // what a step saw counts once the run succeeded, or the person said no: otherwise the next run reports it again
-    ended: (_routine, run, { discarded }) => (run.state === 'done' || discarded ? seen(run.id).commit() : seen(run.id).drop()),
+    ended: async (_routine, run, { discarded }) => {
+      await (run.state === 'done' || discarded ? seen(run.id).commit() : seen(run.id).drop())
+      // the stored flow holds page and mail text and nothing reads it once the run is over
+      await deleteFlowRun(flows, run.id)
+    },
   })
   const editDraft: RoutineRunner['editDraft'] = async (runId, shown, draft) => {
     const run = await store.getRun(runId)
@@ -256,6 +263,12 @@ export function createRoutineRunner(ports: RoutineRunnerPorts): RoutineRunner {
   const remove: RoutineRunner['remove'] = async (id) => {
     const found = await store.get(id)
     if (found.status === 'ok') for (const step of found.value.steps) if (step.type === 'changed_since_last') await state.delete(`seen:${id}/${step.id}`)
+    // what a waiting or unfinished run holds goes with it, and what the runner remembered about the routine
+    for (const run of await store.runsOf(id)) {
+      await deleteFlowRun(flows, run.id)
+      await seen(run.id).drop()
+    }
+    await runner.setOn(id, false)
     await store.remove(id)
   }
   return { ...runner, runNow, waiting, editDraft, missingHere, tryOut, remove, emailMe: emailMe.status, setEmailMe: emailMe.set }

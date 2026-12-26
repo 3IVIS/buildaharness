@@ -10,6 +10,13 @@ export interface ChatMemory {
   set: (key: string, value: unknown) => unknown
 }
 
+/** Writes without waiting; a store that refuses is reported, never left unhandled. */
+const keepIn = (memory: ChatMemory, key: string, value: unknown, failed?: () => void): void =>
+  void new Promise((done) => done(memory.set(key, value))).catch((error) => {
+    console.warn('The chat could not be saved.', error)
+    failed?.()
+  })
+
 type Field = 'proposal' | 'pending'
 
 /**
@@ -33,9 +40,9 @@ export function useWaiting<P, Q, R = string>(memory: ChatMemory, key: string, op
     const at = slot(field, id)
     writes.current.set(at, (writes.current.get(at) ?? 0) + 1)
     put(at, value)
-    void memory.set(at, value ?? null)
+    keepIn(memory, at, value ?? null)
   }
-  const keep = (): void => void memory.set(key, { lastReply: lastReply.current })
+  const keep = (): void => keepIn(memory, key, { lastReply: lastReply.current })
 
   const readSlot = async (field: Field, id: string): Promise<void> => {
     const at = slot(field, id)
@@ -132,7 +139,8 @@ export function useProposingChat(o: ProposingChatOptions) {
   }, [o.memory, jobRunning]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = async <T,>(): Promise<T | undefined> => (await o.memory.get(o.linesKey)) as T | undefined
-  const save = (kept: unknown): void => void o.memory.set(o.linesKey, kept)
+  const [notKept, setNotKept] = useState(false)
+  const save = (kept: unknown): void => keepIn(o.memory, o.linesKey, kept, () => setNotKept(true))
   const column = useChatColumn({
     name: o.name,
     send: o.send,
@@ -154,5 +162,5 @@ export function useProposingChat(o: ProposingChatOptions) {
     longNote: o.longNote,
   })
   useEffect(() => setJobRunning(column.busy), [column.busy])
-  return column
+  return { ...column, notKept }
 }

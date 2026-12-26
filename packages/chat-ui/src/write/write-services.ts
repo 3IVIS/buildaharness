@@ -98,6 +98,8 @@ export interface WriteServices {
 }
 
 const SESSION_ID = 'write'
+/** After Stop, a model call of an article step is given this long to finish (its result is kept) before it is given up. */
+export const STOP_CUT_MS = 8000
 const CHAT_MODEL_KEY = 'writer:model-chat'
 const AUTO_MODEL_KEY = 'writer:model-auto'
 const GITHUB_TOKEN_KEY = 'writer:github-token'
@@ -139,7 +141,7 @@ export async function assembleWriteServices(parts: {
   const { llm, models } = conn
   // The signal of the job running now: once the writer presses Stop, the article steps start no further model call.
   const stopGate: AbortGate = {}
-  const service = serializeByArticle(new ArticleService({ store, llm: refuseAfterStop(llm, stopGate), fetchWeb: parts.fetchWeb, searchWeb: parts.searchWeb, modelFor: (role) => (role === 'writer' ? models.chat() : models.auto()) }))
+  const service = serializeByArticle(new ArticleService({ store, llm: refuseAfterStop(llm, stopGate, { cutAfterMs: STOP_CUT_MS }), fetchWeb: parts.fetchWeb, searchWeb: parts.searchWeb, modelFor: (role) => (role === 'writer' ? models.chat() : models.auto()) }))
   const port = createArticleChatPort(store, service)
   const built = await parts.buildAssistant(port, llm, models.chat())
   assistant = built

@@ -6,6 +6,7 @@ import { keyLock } from '../shared-ui/key-lock'
 import { editedSecret, selectStored } from '../stored-secret'
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useDraft } from '../shared-ui/drafts'
+import { startFailure } from '../shared-ui/safe-storage'
 import { createWebTools } from '../web-context'
 import {
   validateConfig,
@@ -307,6 +308,10 @@ export function SettingsScreen({
       dispatch,
       // The form is long and Save sits in the footer: bring the message into view so a failed save is never silent.
       onInvalid: () => { setTimeout(() => errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 0) },
+    }).catch((error: unknown) => {
+      console.error('[could not save the settings]', error)
+      dispatch({ type: 'error', error: `The settings could not be applied: ${startFailure(error)}` })
+      setTimeout(() => errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 0)
     })
   }
 

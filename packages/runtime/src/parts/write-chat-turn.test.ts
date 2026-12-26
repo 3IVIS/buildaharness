@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { runWriteJob, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ChatTurnPorts, type TurnLine, type TurnStep, type JobTrace } from './write-chat-turn'
+import { runWriteJob, sendChatTurn, STOPPED_BEFORE_CHANGE, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ChatTurnPorts, type TurnLine, type TurnStep, type JobTrace } from './write-chat-turn'
 import { createJobRunner } from './job'
 import { textFingerprint } from './write-view'
 
@@ -211,7 +211,8 @@ describe('sendChatTurn and Stop', () => {
       expect(chat).not.toHaveBeenCalled()
       expect(record).not.toHaveBeenCalled()
       expect(t.c.calls).toEqual([])
-      expect(t.c.added.map((x) => x.from)).toEqual(['you'])
+      expect(t.c.added.map((x) => x.from)).toEqual(['you', 'aielia'])
+      expect(t.c.added[1].text).toBe(STOPPED_BEFORE_CHANGE)
     })
   }
 })
@@ -340,5 +341,14 @@ describe('import work', () => {
     await expect(importArticleWork(mk().p, f('x.json', 'not json'), () => undefined)).rejects.toThrow('That file is not an exported article.')
     await expect(importArticleWork(mk().p, f('x.json', '{"a":"1"}'), () => undefined)).rejects.toThrow('That file is not an exported article.')
     await expect(openPageWork(mk().p, 'http://x', () => undefined)).rejects.toThrow('blocked')
+  })
+})
+
+describe('a check asked for in the chat when the text cannot be saved', () => {
+  it('says why it did not start instead of doing nothing', async () => {
+    const t = turn({ flushDraft: async () => { throw new Error('no room') }, failureText: (what: string, e: unknown) => `${what}: ${(e as Error).message}`, services: { ...turn().ports.services, intent: async () => ({ intent: 'check', links: [], scope: 'text' }) } })
+    await sendChatTurn(t.ports, state({ mode: 'auto' }), { override: 'check it', ...names })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(t.c.added.at(-1)).toEqual({ from: 'aielia', text: 'The check did not start: no room' })
   })
 })

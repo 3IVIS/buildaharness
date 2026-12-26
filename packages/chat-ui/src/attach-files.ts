@@ -1,4 +1,5 @@
 import { fitAttachment, ATTACHMENT_MAX_PICTURES, type AttachedFile, type AttachedPicture } from '@buildaharness/aielia'
+import { NOT_TEXT_REASON } from '@buildaharness/runtime'
 import { readFileText } from './write/file-text'
 
 /** How a picture is taken in: whether the chosen model reads pictures, and where its bytes are kept (which gives the id it is known by). */
@@ -32,7 +33,7 @@ export async function attachFiles(files: readonly File[], already: readonly Atta
       text = await read(file)
     } catch (error) {
       console.error('[could not read a file]', error)
-      problems.push(`${file.name} could not be read.`)
+      problems.push(error instanceof Error && error.message === NOT_TEXT_REASON ? `${file.name} is not a text, PDF or Word file.` : `${file.name} could not be read.`)
       continue
     }
     // A zero byte means this is not a text file.

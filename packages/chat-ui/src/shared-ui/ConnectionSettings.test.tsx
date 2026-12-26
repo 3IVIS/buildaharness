@@ -19,6 +19,14 @@ describe('connection settings', () => {
     expect(onSave).toHaveBeenCalledWith({ provider: 'openai', apiKey: 'k1', pagesUrl: 'https://p.test' })
     expect(screen.queryByRole('button', { name: 'Forget these' })).toBeNull()
   })
+  it('says so when the browser would not store the key', async () => {
+    const onSave = vi.fn(() => { throw new Error('This browser would not store the key.') })
+    render(<DialogProvider><ConnectionSettings value={{ provider: 'anthropic', apiKey: '' }} onSave={onSave} /></DialogProvider>)
+    await userEvent.type(screen.getByLabelText('API key'), 'k2')
+    await userEvent.click(screen.getByRole('button', { name: 'Save connection' }))
+    expect(screen.getByRole('alert').textContent).toMatch(/would not store/)
+    expect(screen.getByLabelText('API key')).toHaveValue('k2')
+  })
   it('cannot save an empty key, and forgetting asks first', async () => {
     const onForget = vi.fn()
     render(<DialogProvider><ConnectionSettings value={{ provider: 'anthropic', apiKey: 'k1' }} onSave={vi.fn()} onForget={onForget} /></DialogProvider>)

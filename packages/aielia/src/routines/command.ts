@@ -120,6 +120,16 @@ async function findRun(store: RoutineStore, wanted: string): Promise<{ run: Rout
   return found.length ? `more than one run starts with "${wanted}"` : `there is no run "${wanted}"`
 }
 
+/** A file system error's code in words; any other keeps its own. */
+function fileProblem(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  if (code === 'ENOENT') return 'there is no such file or folder.'
+  if (code === 'EACCES' || code === 'EPERM') return 'you do not have permission.'
+  if (code === 'EISDIR') return 'that is a folder, not a file.'
+  if (code === 'ENOSPC') return 'the disk is full.'
+  return error instanceof Error ? error.message : String(error)
+}
+
 const problemText = (routine: Routine) => routineProblems(routine).map((p) => `  - ${p.message}`).join('\n')
 
 function show(routine: Routine): string {
@@ -137,7 +147,7 @@ function show(routine: Routine): string {
     `${routine.name}  [${routine.id}]  ${routine.on ? 'on' : 'off'}`,
     ...(routine.description ? [routine.description] : []),
     `Schedule: ${recurrenceWords(routine.schedule.rule)}`,
-    `Limits: ${money(limits.perRunUsd)} a run, ${money(limits.perDayUsd)} a day, ${limits.runMinutes} minutes`,
+    `Limits: ${money(limits.perRunUsd)} a run, ${money(limits.perDayUsd)} a day, ${limits.runMinutes} ${limits.runMinutes === 1 ? 'minute' : 'minutes'}`,
     'Steps:',
     ...(lines.length ? lines : ['  (none)']),
     ...(problems ? ['Missing:', problems] : []),
@@ -207,11 +217,22 @@ export async function runRoutinesCommand(command: RoutinesCommand, ports: Routin
     case 'export': {
       const routine = command.routine === undefined ? undefined : await findRoutine(store, command.routine)
       if (typeof routine === 'string') return no(routine)
-      await ports.writeFile(command.file, await store.exportItems(routine && [routine.id]))
+      const text = await store.exportItems(routine && [routine.id])
+      try {
+        await ports.writeFile(command.file, text)
+      } catch (error) {
+        return no(`Could not write ${command.file}: ${fileProblem(error)}`)
+      }
       return yes(`Written to ${command.file}.`)
     }
     case 'import': {
-      const { added, refused } = await store.importItems(await ports.readFile(command.file))
+      let text: string
+      try {
+        text = await ports.readFile(command.file)
+      } catch (error) {
+        return no(`Could not read ${command.file}: ${fileProblem(error)}`)
+      }
+      const { added, refused } = await store.importItems(text)
       const lines = [...added.map((r) => `Added "${r.name}" [${r.id}], switched off.`), ...refused]
       return { ok: added.length > 0, text: lines.length ? lines.join('\n') : 'There was nothing in the file.' }
     }

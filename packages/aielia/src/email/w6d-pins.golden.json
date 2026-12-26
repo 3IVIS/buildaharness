@@ -8662,7 +8662,7 @@
   },
   {
    "ok": false,
-   "reason": "The draft could not be written: Unexpected token 'o', \"nonsense\" is not valid JSON"
+   "reason": "The draft could not be written: the answer could not be read. Try again."
   },
   {
    "ok": false,

@@ -991,7 +991,7 @@ export const writeParts = [
     description: "Looking after a text's sources over ports: opening a page or a file as a new text, keeping only some lines of a source (a dropped file can be narrowed, not widened), reading the web sources again (at most 30, one after another) or the files of a folder, and looking for pages that might back a claim (a web search on the claim's own words, pages already stored left out).",
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['importPageAsText', 'importFileAsText', 'keepSourceLines', 'recheckSources', 'recheckFolderSources', 'findCandidates'], types: ['ImportWords', 'ImportPagePorts', 'ImportFilePorts', 'ImportResult', 'LinesWords', 'SourceLinesPorts', 'SourceRecheckTally', 'CandidateWords', 'CandidateResult'] },
+    implementation: { import: RUNTIME, exports: ['importPageAsText', 'importFileAsText', 'keepSourceLines', 'recheckSources', 'recheckFolderSources', 'findCandidates', 'unreadableAsText', 'NOT_TEXT_REASON'], types: ['ImportWords', 'ImportPagePorts', 'ImportFilePorts', 'ImportResult', 'LinesWords', 'SourceLinesPorts', 'SourceRecheckTally', 'CandidateWords', 'CandidateResult'] },
     operations: [
       { export: 'importPageAsText', description: 'A new text from a page, or the reason.', input: obj({ address: str }, ['address']), code: [code('ports', 'The reader and the store (ImportPagePorts).', 'ImportPagePorts')], output: anything, returns: 'ImportResult' },
       { export: 'importFileAsText', description: 'A new text from a file, or the reason.', input: obj({ name: str, text: str }, ['name', 'text']), code: [code('ports', 'The converter and the store (ImportFilePorts).', 'ImportFilePorts')], output: anything, returns: 'ImportResult' },
