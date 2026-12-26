@@ -778,3 +778,4 @@ export { shownExternal, memoryFsBackend, offeredTools, type ExternalServer, type
 export { localDateTime } from '@buildaharness/runtime'
 export { webSearchPatch, checkWebSearch, type WebSearchCheck } from './web-setup.js'
 export { stripActionRecord } from './action-record.js'
+export { memoryDocumentMarkdown } from './memory-document.js'

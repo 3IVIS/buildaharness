@@ -8,18 +8,20 @@ export interface ExportChoice<Id extends string> { id: Id; label: string; hint?:
 /** A list opened near an edge or the bottom of the screen is moved and scrolled into view. */
 const show = (list: HTMLUListElement | null): void => { if (!list) return; keepInside(list); list.scrollIntoView?.({ block: 'nearest' }) }
 
-export function ExportMenu<Id extends string>({ choices, onExport, disabled = false, className = '', header }: {
+export function ExportMenu<Id extends string>({ choices, onExport, disabled = false, className = '', header, text }: {
   choices: readonly ExportChoice<Id>[]
   onExport: (id: Id) => void
   disabled?: boolean
   className?: string
   /** Shown above the formats (what is still open, an option for the export); `close` puts the menu away. */
   header?: (close: () => void) => React.ReactNode
+  /** The button's words, where "Export" alone would not say of what. */
+  text?: string
 }): React.JSX.Element {
   const { open, setOpen, box, onKeyDown } = useButtonMenu()
   return (
     <div className={`export-menu ${className}`} ref={box} onKeyDown={onKeyDown}>
-      <button type="button" aria-label="Export" title="Export" aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}><span className="write__export-word">Export</span><span className="write__export-icon"><Icon d={ICON_PATHS.download} /></span></button>
+      <button type="button" aria-label={text ?? 'Export'} title={text ?? 'Export'} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}><span className="write__export-word">{text ?? 'Export'}</span><span className="write__export-icon"><Icon d={ICON_PATHS.download} /></span></button>
       {open && (
         <ul className="write__menu write__menu--right" role="menu" aria-label="Export as" ref={show}>
           {header?.(() => setOpen(false))}

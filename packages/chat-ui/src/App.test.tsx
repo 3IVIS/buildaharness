@@ -671,7 +671,8 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByText('echo: hello there')).toBeInTheDocument())
 
     await user.click(screen.getByRole('button', { name: 'Settings' }))
-    await user.click(await screen.findByRole('button', { name: 'Download this conversation (.md)' }))
+    await user.click(await screen.findByRole('button', { name: 'Download this conversation' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Markdown (.md)' }))
 
     await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1))
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
@@ -681,7 +682,7 @@ describe('App', () => {
   it('"Export" is disabled with no conversation yet', async () => {
     render(<App />)
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Settings' }))
-    expect(await screen.findByRole('button', { name: 'Download this conversation (.md)' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Download this conversation' })).toBeDisabled()
   })
 
   it('"Undo" removes the last exchange from the screen', async () => {

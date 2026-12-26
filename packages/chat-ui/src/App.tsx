@@ -3,6 +3,8 @@ import { safeStorage, startFailure } from './shared-ui/safe-storage'
 import { readDraft, useDraft, writeDraft } from './shared-ui/drafts'
 import { forgetUnanswered, keepQueued, keepUnanswered, noteRunning, queued, removeUnanswered, unanswered, unqueue } from './unanswered'
 import { saveFile } from './save-file'
+import { exportText, type TextFormat } from './shared-ui/export-document'
+import { conversationDocument } from './conversation-document'
 import { appEmailLines } from './composer-commands'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
@@ -49,6 +51,7 @@ import {
   parseUndoActionCommand,
   formatUndoLogListing,
   formatMemoryExport,
+  memoryDocumentMarkdown,
   defaultMemoryExportFilename,
   formatSpendCapStatus,
   RAISE_IN_SETTINGS,
@@ -696,9 +699,12 @@ function ChatApp(): React.JSX.Element {
     await configStoreRef.current?.save({ memoryWriteMode: mode })
     setConfig((prev) => ({ ...prev, memoryWriteMode: mode }))
   }
-  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => {
-    saveFile(defaultMemoryExportFilename(), formatMemoryExport(data), 'application/json').then(
-      (saved) => { if (!saved) setMemoryPanelMessage('Not saved.') },
+  const saveMemoryExport = (format: 'json' | TextFormat) => (data: Parameters<typeof formatMemoryExport>[0]): void => {
+    const saved = format === 'json'
+      ? saveFile(defaultMemoryExportFilename(), formatMemoryExport(data), 'application/json')
+      : exportText(format, memoryDocumentMarkdown(data), { title: 'What Aielia remembers', generator: 'Aielia' })
+    saved.then(
+      (done) => { if (!done) setMemoryPanelMessage('Not saved.') },
       (error: unknown) => setMemoryPanelMessage(`The memory could not be saved: ${error instanceof Error ? error.message : String(error)}`))
   }
 
@@ -722,7 +728,7 @@ function ChatApp(): React.JSX.Element {
     onRestoreArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).restoreArchived(selector)),
     onForgetDigests: (id?: string) => void askThen(id === undefined ? 'Forget all session summaries? This cannot be undone.' : 'Forget this session summary? This cannot be undone.', 'Forget', true, (a) => memoryActions(a).forgetDigests(id)),
     // The Memory panel's counterpart of /memory export: the same JSON, as a download (D4).
-    onExport: () => void runMemoryAction((a) => memoryActions(a).exportMemory(saveMemoryExport)),
+    onExport: (format: 'json' | TextFormat) => void runMemoryAction((a) => memoryActions(a).exportMemory(saveMemoryExport(format))),
     onConsolidate: () => void runMemoryAction((a) => memoryActions(a).consolidate()),
     onSetEnabled: (enabled: boolean) => void runMemoryAction((a) => memoryActions(a).setEnabled(enabled)),
     // The command line names the mode by the word it is typed with; here it is named as the list names it.
@@ -1009,12 +1015,16 @@ function ChatApp(): React.JSX.Element {
     setLivePlanTasks([])
   }
 
-  /** GUI equivalent of /export — saves the transcript as a markdown file (save-file.ts). */
-  const handleExportTranscript = (): Promise<void> =>
+  /** GUI equivalent of /export — saves the transcript in the chosen format. The Markdown file is the same as the command's. */
+  const handleExportTranscript = (format: TextFormat): Promise<void> =>
     exportTranscriptFlow({
       ...session,
-      save: (transcript) => void saveFile(defaultExportFilename(), formatTranscriptMarkdown(transcript), 'text/markdown')
-        .catch((error: unknown) => showErrorLine(`The conversation could not be saved: ${error instanceof Error ? error.message : String(error)}`)),
+      save: (transcript) => {
+        const saved = format === 'markdown'
+          ? saveFile(defaultExportFilename(), formatTranscriptMarkdown(transcript), 'text/markdown')
+          : exportText(format, conversationDocument(transcript), { title: conversations.find((c) => c.id === sessionIdRef.current)?.title || 'Conversation', generator: 'Aielia', aiGenerated: true })
+        void saved.catch((error: unknown) => showErrorLine(`The conversation could not be saved: ${error instanceof Error ? error.message : String(error)}`))
+      },
     })
 
   /** GUI equivalent of /undo: the shared planUndo decides what is there to remove (an answered exchange, or only the request waiting for approval), and the matching entries leave the screen. */
@@ -1568,7 +1578,7 @@ function ChatApp(): React.JSX.Element {
           onDeleteAll={isTauri() ? undefined : () => void handleDeleteAllData()}
           onOpenMemory={() => void handleOpenMemory()}
           onOpenGoals={() => void handleOpenGoals()}
-          onExport={() => void handleExportTranscript()}
+          onExport={(format) => void handleExportTranscript(format)}
           canExport={entries.length > 0}
         >
           <ToolServers servers={toolServers} available={config.llmBackend !== 'claude-cli'} busy={busy} fetchImpl={toolServerFetch} onChange={handleToolServers} />
