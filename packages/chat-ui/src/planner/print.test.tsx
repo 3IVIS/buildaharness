@@ -53,6 +53,24 @@ describe('printing the plan', () => {
     expect(print).toMatch(/\.timeline__sheet, \.timeline__chart svg \{ width: 100% !important; \}/)
   })
 
+  // Chrome moves a row to the next page as a whole; names in a list beside one tall chart came apart from their bars there.
+  it('prints each name and its bar in one table row, which a page break does not split', async () => {
+    const { container } = await timeline()
+    printEvent('beforeprint')
+    const rows = [...container.querySelectorAll('.timeline__paper tbody tr')]
+    expect(rows).toHaveLength(20)
+    rows.forEach((row, i) => {
+      expect(row.querySelector('.timeline__title')!.textContent).toBe(`Task ${i}`)
+      const bar = row.querySelectorAll<HTMLElement>('.timeline__item')
+      expect(bar).toHaveLength(1)
+      expect(bar[0]!.getAttribute('aria-label')).toContain(`Task ${i}:`)
+    })
+    expect(container.querySelector('.timeline__paper thead .timeline__axis')).not.toBeNull()
+    expect(print).toMatch(/\.timeline__paper tr \{ break-inside: avoid; \}/)
+    printEvent('afterprint')
+    expect(container.querySelector('.timeline__paper')).toBeNull()
+  })
+
   it('draws the whole graph at a size that fits across the page, outside its scrolling box', async () => {
     const { services, plan } = await chain()
     const { container } = render(<Graph plan={plan} plans={services.plans} settings={services.settings} onPlan={() => {}} edit={async () => true} />)

@@ -163,7 +163,7 @@
   .timeline__names { list-style: none; margin: 0; padding: var(--sp-6) 0 0; width: min(18rem, max(10rem, min(40%, 100% - 16rem))); flex: none; }
   .timeline__name { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-width: 0; padding-left: calc(var(--depth, 0) * 16px); }
   /* In the names column a long name takes a second line before it is cut. */
-  .timeline__names .timeline__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-box-pack: center; -webkit-line-clamp: 2; white-space: normal; line-height: 1.15; font-size: var(--fs-sm); }
+  .timeline__names .timeline__title, .timeline__paper .timeline__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-box-pack: center; -webkit-line-clamp: 2; white-space: normal; line-height: 1.15; font-size: var(--fs-sm); }
   .timeline__name--selected { background: color-mix(in srgb, var(--accent-solid) 15%, transparent); }
   .timeline__title { flex: 1; min-width: 0; min-height: 0; padding: 0 var(--sp-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
   .timeline__scroll { flex: 1; min-width: 0; overflow-x: auto; }
@@ -276,7 +276,8 @@
     .write--shell:where(.plan-shell, .routines) { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .write--shell:where(.plan-shell, .routines) .write__bar, .write--shell:where(.plan-shell, .routines) .write__sample, .write--shell:where(.plan-shell, .routines) .write__status, .write--shell:where(.plan-shell, .routines) .write__rail, .write--shell:where(.plan-shell, .routines) .write__panel, .write--shell:where(.plan-shell, .routines) .write__pane--chat, .write--shell:where(.plan-shell, .routines) [role='separator'],
     .view-tabs, .plan-filter, .plan-bar, .plan-headline__move, .plan-proposal, .plan-dock, .outline__bar, .outline__menu > div, .timeline__bar, .timeline__link { display: none !important; }
-    .timeline__scroll { overflow: visible; }
+    .timeline__paper { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    .timeline__paper :is(th, td) { padding: 0; overflow: hidden; }
     /* The chart takes the page's width; its places are shares of it (Timeline.tsx). */
     .timeline__sheet, .timeline__chart svg { width: 100% !important; }
     .timeline__chart svg * { vector-effect: non-scaling-stroke; }
@@ -285,7 +286,7 @@
     .graph__box { break-inside: avoid; }
     /* Unseen but still in their places: the rows are a grid, and a cell taken out would move every later one into the wrong column. */
     .outline__handle, .outline__row > .outline__menu:not(.outline__status, .outline__links) { visibility: hidden; }
-    .outline__row, .timeline__name { break-inside: avoid; }
+    .outline__row, .timeline__paper tr { break-inside: avoid; }
   }
 
   /* A finger needs about 40px to hit; the drawn size stays where it can. */
