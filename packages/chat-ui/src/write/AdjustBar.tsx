@@ -26,7 +26,7 @@ export function AdjustBar({ disabled, checkLabel, verifyLabel, repos = [], onRep
   }
 
   return (
-    <div className="write__adjust" role="group" aria-label="Adjust">
+    <div className="write__adjust" role="group" aria-label="Adjust" data-popup-keep-clear>
       <select
         aria-label="Adjust"
         value={paramId}

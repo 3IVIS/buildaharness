@@ -56,12 +56,17 @@ export function DictationButton({ value, onText, disabled, className }: { value:
   // The note is drawn on the page itself, so no column or sheet can clip it or be pushed sideways by it.
   useLayoutEffect(() => {
     if (!shown) return
-    // Over the whole compose box where the button has one, so the words being written stay in sight.
-    const put = (): void => { if (button.current) setPlace(placeBy(button.current, 300, button.current.closest('[data-popup-over]'))) }
+    // Over the whole compose box where the button has one, so the words being written stay in sight, and over the host's controls above it.
+    const compose = button.current?.closest('[data-popup-over]')
+    const above = compose?.parentElement?.querySelector(':scope > [data-popup-keep-clear]')
+    const put = (): void => { if (button.current) setPlace(placeBy(button.current, 300, above ?? compose)) }
     put()
+    // Those controls grow when something is picked in them.
+    const grown = above && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(put) : undefined
+    grown?.observe(above!)
     window.addEventListener('resize', put)
     window.addEventListener('scroll', put, true)
-    return () => { window.removeEventListener('resize', put); window.removeEventListener('scroll', put, true) }
+    return () => { grown?.disconnect(); window.removeEventListener('resize', put); window.removeEventListener('scroll', put, true) }
     // The box grows as words arrive, so the note moves with it.
   }, [shown, value])
   useEffect(() => { if (asking) note.current?.querySelector('button')?.focus() }, [asking, place !== undefined]) // eslint-disable-line react-hooks/exhaustive-deps

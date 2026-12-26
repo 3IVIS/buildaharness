@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { dropDraft, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
+import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { movedCursor, textKey } from './box-text'
 import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
@@ -247,6 +247,18 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
    * reports in the banner. A job that might call the model holds its lines until it has finished and drops them if no call was made.
    */
   const sayInChatRef = useRef<(text: string) => void>(() => undefined)
+  const [chat, setChatRaw] = useState<ChatLine[]>([])
+  /** The article the running job is about, which is not the open one when the writer has moved on meanwhile. */
+  const jobAbout = useRef<string | undefined>(undefined)
+  /** Changes the chat, marking each new line with the article it is about. */
+  const setChat = useCallback((change: React.SetStateAction<ChatLine[]>): void => {
+    const about = jobAbout.current ?? activeIdRef.current
+    setChatRaw((was) => {
+      const next = typeof change === 'function' ? change(was) : change
+      const had = new Set(was.map((l) => l.id))
+      return about ? next.map((l) => (had.has(l.id) || l.articleId ? l : { ...l, articleId: about })) : next
+    })
+  }, [])
   const jobTrace = useRef<{ mode: 'chat' | 'held'; held: ChatLine[] } | null>(null)
   /** What the running job has said, so a failure it already told is not told twice. */
   const saidInJob = useRef<string[]>([])
@@ -258,9 +270,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     if (!job || job.mode === 'chat') { setChat((c) => [...c, line]); return }
     job.held.push(line)
     if (from === 'aielia') setBannerText({ text, inChat: false })
-  }, [])
+  }, [setChat])
   /** Adds a line to the chat. Numbered now, not when React runs the update, so a job can tell at once whether it has said anything. */
-  const addLine = useCallback((line: Omit<ChatLine, 'id'>): void => { saidInJob.current.push(line.text); const id = ++lineId; setChat((c) => [...c, { id, ...line }]) }, [])
+  const addLine = useCallback((line: Omit<ChatLine, 'id'>): void => { saidInJob.current.push(line.text); const id = ++lineId; setChat((c) => [...c, { id, ...line }]) }, [setChat])
   /** A message from the interface itself: a trace in the chat only while a model job is running, otherwise the banner. */
   const sayInChat = useCallback((text: string): void => {
     if (jobTrace.current) trace('aielia', text)
@@ -287,7 +299,6 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   // A file dragged over anywhere in the window is added to the sources when dropped.
   const [dropping, setDropping] = useState(false)
   useEffect(() => services.spend.subscribe(() => setSpendTick((n) => n + 1)), [services.spend])
-  const [chat, setChat] = useState<ChatLine[]>([])
   const [activityTick, setActivityTick] = useState(0)
   const { value: chatInput } = useDraft('composer:write', '')
   const setChatInput = useCallback((text: string): void => writeDraft('composer:write', text, ''), [])
@@ -417,11 +428,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       if (!live) return
       const saved = Array.isArray(raw) ? raw.filter(isChatLine) : []
       lineId = Math.max(lineId, ...saved.map((l) => l.id))
-      setChat((now) => [...saved, ...now])
+      setChatRaw((now) => [...saved, ...now])
       return jobs.interrupted().then((cut) => {
-        if (live && cut?.label) setChat((now) => [...now, { id: ++lineId, from: 'aielia', text: `“${cut.label}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }])
+        if (live && cut?.label) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: `“${cut.label}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }])
       })
-    }).catch(() => { if (live) setChat((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here.' }]) }).finally(() => { if (live) chatRead.current = true })
+    }).catch(() => { if (live) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here.' }]) }).finally(() => { if (live) chatRead.current = true })
     return () => { live = false }
   }, [services.store, jobs])
   useEffect(() => {
@@ -457,10 +468,13 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   async function run(label: string, work: (step: Step) => Promise<void>, announce = true, doneNote = '', kind: WorkKind = 'other', saysDone = true, explain = true): Promise<void> {
     // A small action while a job runs (opening another article, renaming) leaves that job's progress and chat lines alone.
     if (jobTrace.current && !MODEL_KINDS.has(kind)) {
+      const about = jobAbout.current
       try {
         await work(IDLE_STEP)
+        jobAbout.current = about
         if (saysDone) setBannerText({ text: `${label}: done.${doneNote}`, inChat: false })
       } catch (e) {
+        jobAbout.current = about
         setBannerText({ text: `${label} did not finish: ${e instanceof Error ? e.message : String(e)}`, inChat: false })
       }
       return
@@ -468,6 +482,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     callFailed.current = false
     services.clearModelError?.()
     const startedOn = activeIdRef.current
+    const mark = lineId
+    jobAbout.current = startedOn
     switchedByWriter.current = false
     const explained = async (step: Step): Promise<void> => {
       saidInJob.current = []
@@ -499,10 +515,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       finishProgress: () => setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p)),
       clearProgress: (started) => setProgress((p) => (started === null ? null : p && p.startedAt === started ? null : p)),
     }, label, explained, { announce, doneNote, kind, saysDone, callFailed: () => callFailed.current || services.modelError?.() !== undefined })
+    // What a job that made an article said is about that one, the lines from before it existed too.
+    const made = jobAbout.current
+    jobAbout.current = undefined
+    if (made && made !== startedOn && !articles.some((a) => a.id === made)) setChatRaw((c) => c.map((l) => (l.id > mark || (!startedOn && l.id === mark && l.from === 'you' && !l.articleId) ? { ...l, articleId: made } : l)))
     // The writer moved to another article while the job ran: what it said is about the one it started on.
     if (MODEL_KINDS.has(kind) && switchedByWriter.current && startedOn && activeIdRef.current !== startedOn) {
       const was = (await service.list()).find((a) => a.id === startedOn)
-      if (was) setChat((c) => [...c, { id: ++lineId, from: 'aielia', text: `That was for “${was.name ?? was.title}”, not the article open now. Open it to see the result.` }])
+      if (was) setChat((c) => [...c, { id: ++lineId, articleId: startedOn, from: 'aielia', text: `That was for “${was.name ?? was.title}”, not the article open now. Open it to see the result.` }])
     }
   }
   /** Stop was pressed: the work ends at its next step boundary, and the chat turn itself is cancelled. */
@@ -609,7 +629,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     await reload(id)
   }
 
-  const articlePorts = { run: (label: string, work: () => Promise<void>, doneNote?: string) => run(label, work, true, doneNote ?? ''), service, refreshList, select }
+  /** Opening an article as part of the running work (a new or imported one): what is said from here on is about it. */
+  const selectForJob = (id: string): Promise<void> => { jobAbout.current = id; return select(id) }
+
+  const articlePorts = { run: (label: string, work: () => Promise<void>, doneNote?: string) => run(label, work, true, doneNote ?? ''), service, refreshList, select: selectForJob }
   const createArticle = (): Promise<void> => createArticleFlow({ ...articlePorts, sayInChat, askName: () => dialogs.ask('Name of the new article?') })
 
   const renameArticle = (): Promise<void> => renameArticleFlow({
@@ -617,6 +640,51 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     currentName: (id) => { const current = articles.find((a) => a.id === id); return current?.name ?? current?.title ?? '' },
     askName: (initial) => dialogs.ask('New name for this article?', { initial }),
   })
+
+  /** Deletes the open article after a yes: its record, what was typed for it and what was said about it. Then another article is opened, or none. */
+  async function deleteArticle(): Promise<void> {
+    const id = activeIdRef.current
+    if (!id) return
+    const current = articles.find((a) => a.id === id)
+    const name = (current?.name ?? current?.title) || 'Untitled'
+    const working = (): boolean => (jobRef.current !== null && jobAbout.current === id) || (styleReading?.id === id && styleReading.state === 'reading')
+    const refuse = (): void => setBannerText({ text: `“${name}” is being worked on, so it was not deleted. Wait for that to finish, or stop it, and delete it then.`, inChat: false })
+    if (working()) return refuse()
+    if (!(await dialogs.confirm(`Delete “${name}”? Its text, versions, sources, comments, unsaved typing and the chat about it are removed. Other articles stay. This cannot be undone. Export the article first if you want to keep it.`, { yes: 'Delete article' }))) return
+    if (working()) return refuse()
+    try {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      await queue.current.catch(() => undefined)
+      if (savedRef.current?.id === id) savedRef.current = undefined
+      await service.deleteArticle(id)
+      dropDraft(textKey(id))
+      dropDrafts(`write:${id}:`)
+      const rest = await service.list()
+      const gone = (l: ChatLine): boolean => rest.length === 0 || l.articleId === id || l.undo?.articleId === id
+      // What the assistant remembers of the conversation: the answered messages, each with whether its line goes.
+      const asked = chat.flatMap((l, i) => {
+        if (l.from !== 'you' || l.record) return []
+        const next = chat.findIndex((o, j) => j > i && o.from === 'you' && !o.record)
+        return chat.slice(i + 1, next < 0 ? undefined : next).some((o) => o.session) ? [{ text: l.text, gone: gone(l) }] : []
+      })
+      await services.forgetExchanges(rest.length === 0 ? 'all' : asked)
+      setChatRaw((c) => c.filter((l) => !gone(l)))
+      styleTried.current.delete(id)
+      setArticles(rest)
+      // The writer may have opened another one while this ran.
+      if (activeIdRef.current === id) {
+        setNotes([]); setSelection(null); setViewing(null); setShowHistory(false)
+        setBundle(undefined); setBox(''); setActiveId(undefined)
+        const next = rest[0]
+        if (next) await select(next.id)
+        else await port.setActive('')
+      }
+      setBannerText({ text: `“${name}” was deleted.`, inChat: false })
+    } catch (e) {
+      setBannerText({ text: `“${name}” could not be deleted: ${e instanceof Error ? e.message : String(e)}`, inChat: false })
+      await refreshList()
+    }
+  }
 
   function onType(value: string): void {
     const prev = draftRef.current
@@ -679,12 +747,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       for (const key of LOCAL_KEYS) { try { localStorage.removeItem(key) } catch { /* nothing was stored */ } }
       chatRead.current = false
       setArticles([]); setActiveId(undefined); setBundle(undefined); setDraft(''); draftRef.current = ''
-      setChat([]); setChatInput(''); setNotes([]); setSelection(null); setViewing(null); setVersions([]); setWorking(undefined)
+      setChatRaw([]); setChatInput(''); setNotes([]); setSelection(null); setViewing(null); setVersions([]); setWorking(undefined)
       setPerms(await services.permissions.get()); permsRef.current = undefined
       chatRead.current = true
       setModelTick((n) => n + 1)
       const gone: ChatLine = { id: ++lineId, from: 'aielia', text: 'All your data was deleted.' }
-      setChat([gone])
+      setChatRaw([gone])
       // The host starts the page afresh, which reads the chat from storage, so the line is put there.
       await services.store.setSetting(CHAT_LINES_KEY, [gone])
       onDeleted?.()
@@ -745,7 +813,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     })
   }
 
-  const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice,
+  const importPorts = (): ImportPorts => ({ service, refreshList, select: selectForJob, setNotice,
     // With no key there is no model to read a style with, so the note says what a key adds instead of reporting a failed reading.
     prepareFromText: (id, step, at) => (sample ? Promise.resolve('Add your AI key and Aielia can draft a style sheet from it.') : prepareFromText(id, undefined, step as Step, at)) })
   async function importArticle(file: File): Promise<void> {
@@ -979,7 +1047,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     await sendChatTurn({
       service: boxService, services, addLine, sayInChat, setChatInput, noteCallFailed: () => { callFailed.current = true }, // A chat turn says its own failures, and a message it could not classify is answered anyway.
       chatRun: (label, work, kind, saysDone) => chatRun(label, work, kind as WorkKind, saysDone, false),
-      flushDraft, checkFromChat, verifyFromChat, refreshList, select: (id: string) => { about = id; return select(id) }, reload, setBundle: (b) => setBundle(b as ArticleBundle),
+      flushDraft, checkFromChat, verifyFromChat, refreshList, select: (id: string) => { about = id; return selectForJob(id) }, reload, setBundle: (b) => setBundle(b as ArticleBundle),
       showCurrent: () => { setViewing(null); setShowHistory(false); setVersionsTick((t) => t + 1) },
       streamInto, typeInto: typeInto(() => about), describeChange: describeSectionChange, summarizeChange: summarizeSectionChange,
       failureText: (what, e) => failureText(what, e, services.backend),
@@ -1083,7 +1151,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       busy={busy !== null}
       badge={<span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>}
       headerItems={<>
-        <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run('Opening the article', async () => { await select(id) }, true, ' It is open.').then(() => { switchedByWriter.current = true })} onRename={() => void renameArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
+        <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run('Opening the article', async () => { await select(id) }, true, ' It is open.').then(() => { switchedByWriter.current = true })} onRename={() => void renameArticle()} onDelete={() => void deleteArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
         <ExportMenu disabled={!activeId || busy !== null} open={meta ? openWork(meta) : []} sources={meta ? citedSourceCount(draft, meta) : 0} claimsUnknown={Boolean(meta && meta.claims.length === 0 && bundle?.markdown.trim() && meta.claimsCheckedText !== textFingerprint(bundle.markdown))} onReview={() => { if (meta) showIssues(collectIssues(meta).map((b) => b.category).filter((c) => c !== 'links' && c !== 'stale')) }} onExport={(format, withSources) => void exportArticle(format, withSources)} />
         {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>Publish</button>}
         <SiteNav />

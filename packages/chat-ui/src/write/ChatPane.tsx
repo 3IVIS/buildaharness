@@ -7,7 +7,10 @@ export { RECORD_HINT, type WorkProgress } from '../shared-ui/ChatPane'
 export type ChatMode = 'auto' | 'answer' | 'suggest' | 'edit'
 
 /** The reply changed the article: the version saved just before (by its label) and a fingerprint of the text after, so a resend can put the article back unless the writer has changed it since. */
-export type ChatLine = SharedChatLine<{ articleId: string; label: string; after: string }>
+export type ChatLine = SharedChatLine<{ articleId: string; label: string; after: string }> & {
+  /** The article the line was said about, so deleting that article takes it along. Lines from before this was kept have none. */
+  articleId?: string
+}
 
 /** What hovering the mode box says: what the mode does, and that picking anything but Auto turns the automatic reading of messages off. */
 const MODE_HINT: Record<ChatMode, string> = {

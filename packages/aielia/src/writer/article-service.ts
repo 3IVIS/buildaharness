@@ -198,6 +198,12 @@ export class ArticleService {
     return id
   }
 
+  /** Removes the article with everything its record holds (text, versions, sources, comments) and the repositories handed to it. Other articles are not touched. In the article's turn when queued, so a step still running finishes first and cannot write it back. */
+  async deleteArticle(id: string): Promise<void> {
+    for (const name of this.repos.names(id)) this.repos.detach(id, name)
+    await this.store.remove(id)
+  }
+
   /** The short name the writer files the article under. It does not change the text or the title. */
   async rename(id: string, name: string): Promise<void> {
     const b = await this.get(id)

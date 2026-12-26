@@ -825,3 +825,19 @@ describe('partialJsonString', () => {
     expect(partialJsonString('{"markdown":"say \\"hi\\" \\u00e9","x":1}', 'markdown')).toBe('say "hi" é')
   })
 })
+
+describe('deleteArticle', () => {
+  it('removes that article with its versions and leaves the others as they were', async () => {
+    const store = createMemoryArticleStore()
+    let n = 0
+    const s = serializeByArticle(new ArticleService({ store, llm: {} as ILLMClient, newId: () => `d${++n}` }))
+    const keep = await s.create('Keep', '# Keep\n\nStays.')
+    const drop = await s.create('Drop', '# Drop\n\nGoes.')
+    await s.saveVersion(drop, 'one')
+    const before = await store.load(keep)
+    await s.deleteArticle(drop)
+    expect((await s.list()).map((a) => a.id)).toEqual([keep])
+    expect(await store.load(drop)).toBeUndefined()
+    expect(await store.load(keep)).toEqual(before)
+  })
+})
