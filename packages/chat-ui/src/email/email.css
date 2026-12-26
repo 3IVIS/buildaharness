@@ -579,3 +579,12 @@
   .mail-actions__save .write__export-word { display: none; }
   .mail-actions__save .write__export-icon { display: inline-flex; }
 }
+
+@layer app {
+  /* The mail-file sheet: what was read from a .eml or .mbox file. */
+  .mail-file { display: grid; gap: var(--sp-4); padding: var(--sp-5); min-width: 0; }
+  .mail-file h2 { margin: 0; font-size: var(--fs-lg); padding-right: var(--control-h); overflow-wrap: anywhere; }
+  .mail-file__list { list-style: none; margin: 0; padding: 0; }
+  .write .mail-file__list button { display: grid; width: 100%; gap: var(--sp-1); text-align: left; background: transparent; border-color: transparent; border-bottom: 1px solid var(--border); border-radius: 0; margin: 0; overflow-wrap: anywhere; }
+  .mail-file__from { font-weight: 600; }
+}

@@ -59,6 +59,8 @@ import {
   WEB_FEATURES,
   planUndo,
   formatTranscriptMarkdown,
+  parseConversationImport,
+  parseMemoryImport,
   defaultExportFilename,
   LiveSteeringChannel,
   type AssistantProgress,
@@ -713,7 +715,44 @@ function ChatApp(): React.JSX.Element {
     if (await dialogs.confirm(question, { yes, danger, ...(danger ? { title: `${yes}?` } : {}) })) await runMemoryAction(action)
   }
 
+  /** A memory export brought back: what is in the file is shown and asked about before anything is kept. */
+  async function handleImportMemory(file: File): Promise<void> {
+    const read = parseMemoryImport(await file.text())
+    if (!read.ok) { setMemoryPanelMessage(read.reason); return }
+    const { facts, pending, reminders } = read.data
+    const lines = [...facts.map((f) => f.text), ...reminders.map((r) => `Reminder: ${r.rawText}`)]
+    if (lines.length + pending.length === 0) { setMemoryPanelMessage('There is nothing in that file to import.'); return }
+    const shown = [...lines.slice(0, 8).map((l) => `• ${l}`), ...(lines.length > 8 ? [`…and ${lines.length - 8} more`] : [])]
+    const waiting = pending.length > 0 ? [`${pending.length} waiting for your confirmation will wait again.`] : []
+    const question = [`Import from “${file.name}”? Aielia will use this as things you told it.`, ...shown, ...waiting].join('\n')
+    if (!(await dialogs.confirm(question, { yes: 'Import', title: 'Import memory' }))) return
+    await runMemoryAction(async (a) => {
+      const done = await a.importMemory(read.data)
+      if (done.status === 'blocked') return 'Saving memory is off, so nothing was imported.'
+      return `Imported: ${done.facts} saved, ${done.pending} waiting for you, ${done.reminders} reminders. What Aielia already had was left as it was.`
+    })
+  }
+
+  /** A saved conversation brought back as a chat of its own, and opened. */
+  async function handleImportConversation(file: File): Promise<void> {
+    const assistant = assistantRef.current
+    if (!assistant || busy) return
+    const read = parseConversationImport(await file.text())
+    if (!read.ok) { await dialogs.confirm(read.reason, { yes: 'OK', title: 'Not imported' }); return }
+    const id = newId()
+    try {
+      await assistant.importConversation(id, read.messages)
+    } catch (error) {
+      await dialogs.confirm(`The conversation could not be imported: ${error instanceof Error ? error.message : String(error)}`, { yes: 'OK', title: 'Not imported' })
+      return
+    }
+    if (shownProject) await keepProjects(fileChat(projects, id, shownProject))
+    await refreshSidebar()
+    await handleOpenConversation(id)
+  }
+
   const memoryPanelHandlers = {
+    onImport: (file: File) => void handleImportMemory(file),
     onConfirm: (selector: string) => void runMemoryAction((a) => memoryActions(a).confirm(selector)),
     onReject: (selector: string) => void runMemoryAction((a) => memoryActions(a).reject(selector)),
     onForget: (selector: string, erase?: boolean) => void askThen(
@@ -1607,7 +1646,7 @@ function ChatApp(): React.JSX.Element {
         onEdit={() => setEditedProject(projects.items.find((p) => p.id === shownProject))}
       />
     )
-    return <ChatList filter={filter} filtered={Boolean(shownProject)} conversations={listed} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} />
+    return <ChatList filter={filter} filtered={Boolean(shownProject)} conversations={listed} currentId={currentId} busy={busy} onNew={handleNewChat} onOpen={(id) => void handleOpenConversation(id)} onDelete={(c) => void handleDeleteConversation(c)} onSearch={() => setSearching(true)} onImport={(file) => void handleImportConversation(file)} />
   }
 
   const lines: ChatLine[] = []

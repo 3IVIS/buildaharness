@@ -1,4 +1,5 @@
 import { auditReply, replyAuditEnabled } from './reply-audit.js'
+import type { MemoryImport, ImportedMessage } from './import-files.js'
 import { withSideCallPolicy } from '@buildaharness/runtime'
 import { containsActionRecord, stripActionRecord, FORGED_ACTION_RECORD_NOTE } from './action-record.js'
 import { deriveConsequentialTools, STALLED_RUN_REASON } from '@buildaharness/harness'
@@ -1077,6 +1078,13 @@ export class PersonalAssistant {
     return this.session.getTranscript(sessionId)
   }
 
+  /** A saved conversation read back (`parseConversationImport`) as a conversation of its own, under an id not yet used. Nothing in it is run or remembered as a fact. */
+  async importConversation(sessionId: string, messages: ImportedMessage[]): Promise<void> {
+    if ((await this.session.getTranscript(sessionId)).length > 0) throw new Error('That conversation already has messages.')
+    for (const m of messages) await this.session.appendTranscriptMessage(sessionId, `transcript:${sessionId}`, m)
+    await this.noteConversation(sessionId)
+  }
+
   /** The saved conversations, newest first (the shared `conversation_list` part, in the same store as the transcripts). */
   listConversations(): Promise<Conversation[]> {
     return this.conversations.list()
@@ -1403,6 +1411,11 @@ export class PersonalAssistant {
   /** Full, unbounded snapshot of everything learned so far — see MemoryService.exportMemory's doc comment. Used by `/memory export`. */
   async exportMemory(sessionId: string): Promise<MemoryExport> {
     return this.memoryService.exportMemory(sessionId)
+  }
+
+  /** Brings a memory export back, see MemoryService.importMemory. */
+  async importMemory(data: MemoryImport): ReturnType<MemoryService['importMemory']> {
+    return this.memoryService.importMemory(data)
   }
 
   /**

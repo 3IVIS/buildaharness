@@ -1072,6 +1072,7 @@
   .app__chat .write__disclaimer { padding-bottom: var(--sp-2); }
 }
 .chat-list__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.chat-list__actions { display: flex; gap: var(--sp-5); }
 .chat-list__new { width: 100%; }
 .chat-list__day { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .chat-list ul { list-style: none; margin: 0; padding: 0; }

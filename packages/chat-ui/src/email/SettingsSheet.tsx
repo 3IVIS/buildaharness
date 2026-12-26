@@ -17,7 +17,7 @@ function keepInside(e: KeyboardEvent, sheet: HTMLElement | null): void {
  * The settings, over the mailbox and just under its header, so the button that opened them stays where it can be pressed again. The close button
  * and Escape close them, and the keyboard goes back to where it was.
  */
-export function SettingsSheet({ children, onClose }: { children: React.ReactNode; onClose: () => void }): React.JSX.Element {
+export function SettingsSheet({ children, onClose, label = 'Email settings', closeLabel = 'Close settings' }: { children: React.ReactNode; onClose: () => void; label?: string; closeLabel?: string }): React.JSX.Element {
   const anchor = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   // Fields are saved when they are left: the one being typed in is left first, since closing the sheet would drop it.
@@ -65,9 +65,9 @@ export function SettingsSheet({ children, onClose }: { children: React.ReactNode
     <div className="email-settings-anchor" ref={anchor}>
       {/* What is left of the mailbox under the sheet: a press there closes it. */}
       <div className="email-settings-backdrop" aria-hidden="true" style={{ top }} onClick={leave} />
-      <div className="email-settings-panel write" role="dialog" aria-label="Email settings" style={{ top }}>
+      <div className="email-settings-panel write" role="dialog" aria-label={label} style={{ top }}>
         <div className="email-settings__bar">
-          <button ref={close} type="button" className="email__iconbtn email-settings__close" aria-label="Close settings" title="Close" onClick={leave}>×</button>
+          <button ref={close} type="button" className="email__iconbtn email-settings__close" aria-label={closeLabel} title="Close" onClick={leave}>×</button>
         </div>
         {children}
       </div>

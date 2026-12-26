@@ -1,6 +1,7 @@
 import type { MemorySummary, MemoryStatus, AuditEntry, MemoryWriteMode, ConsolidationProposal, SessionDigest } from '@buildaharness/aielia'
 import { factStatusLabel } from '@buildaharness/aielia'
 import { useButtonMenu } from '../shared-ui/menu'
+import { useFilePicker } from '../shared-ui/useFilePicker'
 import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, listSelector, memoryPanelLists, formatTimestamp } from '@buildaharness/runtime'
 import { SAVE_AS_CHOICES, type TextFormat } from '../shared-ui/export-document'
 
@@ -37,6 +38,8 @@ interface Props {
   onConsolidate: () => void
   /** Downloads the full learned memory as JSON (the CLI's `/memory export`). */
   onExport?: (format: 'json' | TextFormat) => void
+  /** Brings a memory export back. */
+  onImport?: (file: File) => void
   /** 1-based, same numbering as the CLI's `/memory consolidate accept|dismiss <n>`. */
   onAcceptProposal?: (selector: string) => void
   onDismissProposal?: (selector: string) => void
@@ -93,7 +96,8 @@ function MoreMenu({ busy, items }: { busy: boolean; items: { label: string; run:
  * method, the same one the CLI command calls. Before this panel existed, a browser user had no way
  * to confirm a staged write.
  */
-export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget, onUndo, onForgetArchived, onConsolidate, onExport, onAcceptProposal, onDismissProposal, onRestoreArchived, onForgetDigests, onSetEnabled, onSetMode, onClose }: Props): React.JSX.Element {
+export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget, onUndo, onForgetArchived, onConsolidate, onExport, onImport, onAcceptProposal, onDismissProposal, onRestoreArchived, onForgetDigests, onSetEnabled, onSetMode, onClose }: Props): React.JSX.Element {
+  const picker = useFilePicker({ accept: '.json,application/json', label: 'Choose a memory export', onFile: (file) => onImport?.(file) })
   if (!data) {
     return (
       <div className="memory-panel">
@@ -110,10 +114,12 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
         <button type="button" className="memory-panel__back" aria-label="Back to chat" onClick={onClose}>← Back</button>
         <h2>Memory</h2>
         <MoreMenu busy={busy} items={[
+          ...(onImport ? [{ label: 'Import memory', run: picker.pick }] : []),
           ...(onExport ? [{ label: 'Export memory', run: () => onExport('json') }, ...SAVE_AS_CHOICES.map((c) => ({ label: c.label, run: () => onExport(c.id) }))] : []),
           ...(showTidyButton(data.writers) ? [{ label: 'Tidy memory', run: onConsolidate }] : []),
           ...(status.off ? [] : [{ label: memorySavingLabel(false), run: () => onSetEnabled(false) }]),
         ]} />
+        {picker.input}
       </header>
 
       {message && <div className="memory-panel__message" role="status">{message}</div>}

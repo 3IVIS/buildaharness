@@ -1,6 +1,7 @@
 import { ExportMenu } from '../shared-ui/ExportMenu'
 import { exportText, TEXT_CHOICES } from '../shared-ui/export-document'
 import { mailDocument } from './mail-document'
+import { useMailFile } from './MailFile'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type Folder, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
@@ -701,10 +702,12 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       {elsewhere.map((a) => <p key={a} role="status">An unfinished message in {a} is kept. Open that account to continue it.</p>)}
     </div>
   )
+  const mailFile = useMailFile()
   const palette = useCommandPalette(commands, { fallback: { label: (t) => `Ask Aielia: ${t}`, run: (t) => void send(t) } })
   const chat = useAielaChat({ ...(model && sample.live ? { model } : {}), ...(spend && sample.live ? { spend } : {}), onOpenCited: openThread, ...(can.move ? { mode: { ...CHAT_MODES, value: chatMode, onChange: changeMode } } : {}), lines: chatLines({ open: openThread, ...(mover ? { mover } : {}), ...(allowRead ? { allowRead } : {}) }), input: text, onInput: setText, onSend: (t) => void send(t), busy: busy || !!running, onStop: stop, stopping, ...(about ? { about: { label: about.subject || '(no subject)', onRemove: () => setLeftOut(about.id) } } : {}), suggestions: SUGGESTIONS, ...(tasks ? { tasks } : {}), ...(running ? { working: running } : {}), ...(running && progress ? { progress } : {}), subtitle: sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox' })
   return (
     <>
+      {mailFile.sheet}
       <EmailLayout
         {...(appSwitch ? { appSwitch } : {})}
         actions={
@@ -713,6 +716,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
               <MailIcon name="search" size={16} />
               <input ref={searchBox} type="search" aria-label="Search mail" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
+            {mailFile.button}
             {headerExtra}
           </>
         }

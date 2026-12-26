@@ -7,10 +7,11 @@ import {
   activeRemindersView } from '@buildaharness/runtime'
 import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient } from '@buildaharness/runtime'
 import { explicitEnvOverride } from './layer-policy-wiring.js'
+import type { MemoryImport } from './import-files.js'
 import { migrateFact, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
 import { checkForContradictions, semanticContradictionEnabled, type Corroboration } from './contradiction-checker.js'
 import { DigestStore, writeDigest, endConversation, type SessionDigest } from './episodic-digest.js'
-import { SUMMARY_HEADER } from '@buildaharness/runtime'
+import { SUMMARY_HEADER, factId } from '@buildaharness/runtime'
 import type { StatedFact, FactCategory, } from './turn-intent-classifier.js'
 import { eventFromAudit, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type MemoryEventDraft } from './memory-events.js'
 import { KeyValueFactRepository, type FactRepository } from '@buildaharness/runtime'
@@ -432,6 +433,34 @@ export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, Extern
   /** The ONE way a cross-turn candidate enters memory (the rule is the shared part's): `/memory off`, the gate, then the governance route; add-only. */
   async submitCandidate(writer: CrossTurnWriter, candidate: UserFact, sessionId: string, opts: { pendingExtras?: Partial<PendingFact>; forceGate?: boolean } = {}): Promise<{ route: 'durable' | 'pending' | 'session' | 'dropped' | 'blocked'; fact?: UserFact }> {
     return this.core.submitCandidate(writer, candidate, sessionId, opts)
+  }
+
+  /**
+   * Brings a memory export back (`parseMemoryImport`), after the person has seen what is in it. Nothing already held is added twice;
+   * saved facts go through the one durable writer, so each is in the history and can be undone; waiting facts wait again.
+   */
+  async importMemory(data: MemoryImport): Promise<{ status: 'blocked' } | { status: 'done'; facts: number; pending: number; reminders: number }> {
+    if (await this.isMemoryOff()) return { status: 'blocked' }
+    const added = await this.transaction(async (repo) => {
+      const durable = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
+      const waiting = await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY)
+      const held = new Set([...durable, ...waiting].map((f) => f.text))
+      const fresh = <F extends UserFact>(facts: F[]): F[] => facts.filter((f) => !held.has(f.text) && Boolean(held.add(f.text)))
+      const facts = fresh(data.facts)
+      const pending = fresh(data.pending)
+      if (facts.length > 0) await this.commitDurable(repo, [...durable, ...facts], facts.map((f) => ({ op: 'add', factId: factId(f), after: f, store: 'durable', writer: 'import', turn: 'import' })))
+      if (pending.length > 0) repo.put(PENDING_CONFIRMATION_KEY, [...waiting, ...pending])
+      return { facts: facts.length, pending: pending.length }
+    })
+    const existing = new Set((await this.reminderStore.list()).map((r) => `${r.rawText}|${r.dueAt}`))
+    let reminders = 0
+    for (const r of data.reminders) {
+      if (existing.has(`${r.rawText}|${r.dueAt}`)) continue
+      await this.reminderStore.create(r.rawText, r.dueAt)
+      existing.add(`${r.rawText}|${r.dueAt}`)
+      reminders++
+    }
+    return { status: 'done', ...added, reminders }
   }
 
   /**
