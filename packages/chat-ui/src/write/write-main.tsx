@@ -7,11 +7,13 @@ import { envOverridesFromImportMetaEnv } from '../browser-config'
 import { applyBrowserLayerSettings } from '../layer-env'
 import { WriteApp } from './WriteApp'
 import { FirstRun } from './FirstRun'
-import { toAssistantConfig, webProxyOf, type Connection } from '../shared-ui/connection'
+import { cleanConnection, toAssistantConfig, webProxyOf, type Connection } from '../shared-ui/connection'
 import { forgetConnection, loadConnection, loadOrSeedConnection, saveConnection } from './write-config'
 import { createWriteServices, type WriteServices } from './write-services'
 import { createSampleServices } from './sample-services'
 import { appSwitchHandler } from '../app-switch'
+
+const CONNECTION_NOT_KEPT = 'This browser would not store your connection (its storage is full or blocked). It works until you close this page; you will have to enter the key again next time.'
 
 /**
  * The Write page's own connection (its own storage and settings, apart from the Chat page): with no key it opens a sample article to look around in
@@ -22,6 +24,13 @@ function Root(): React.JSX.Element {
   const [connection, setConnection] = useState<Connection | undefined>(loadOrSeedConnection)
   const [services, setServices] = useState<WriteServices | undefined>()
   const [error, setError] = useState<string | undefined>()
+  // The browser would not keep the connection: it is used for this visit, and said to be.
+  const [notKept, setNotKept] = useState(false)
+  const connect = (c: Connection): void => {
+    const kept = saveConnection(c)
+    setNotKept(!kept)
+    setConnection(kept ? loadConnection() : cleanConnection(c))
+  }
   // The visitor asked to add a key from the sample.
   const [settingUp, setSettingUp] = useState(false)
 
@@ -42,17 +51,18 @@ function Root(): React.JSX.Element {
   }, [connection, settingUp])
 
   if (error) return <p role="alert">Could not start: {error}</p>
-  if (!connection && settingUp) return <FirstRun onSave={(c) => { saveConnection(c); setSettingUp(false); setConnection(loadConnection()) }} onBack={() => setSettingUp(false)} />
+  if (!connection && settingUp) return <FirstRun onSave={(c) => { setSettingUp(false); connect(c) }} onBack={() => setSettingUp(false)} />
   if (!services) return <p>{connection ? 'Opening your articles…' : 'Opening the sample…'}</p>
   return (
     <WriteApp
       services={services}
       appSwitch={appSwitchHandler('write')}
       onDeleted={() => { setServices(undefined); setConnection(loadConnection()) }}
+      startNotice={notKept ? CONNECTION_NOT_KEPT : undefined}
       sample={connection ? undefined : { onAddKey: () => setSettingUp(true) }}
       connection={connection ? {
         value: connection,
-        onSave: (c) => { returnToConnection(); saveConnection(c); setServices(undefined); setConnection(loadConnection()) },
+        onSave: (c) => { returnToConnection(); setServices(undefined); connect(c) },
         onForget: () => { returnToConnection(); forgetConnection(); setServices(undefined); setConnection(undefined) },
       } : undefined}
     />

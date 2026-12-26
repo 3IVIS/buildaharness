@@ -6,7 +6,7 @@ import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { FirstRun } from './FirstRun'
 import { SampleMailboxView } from './SampleMailboxView'
 import { createSampleMailbox, type SampleMailbox } from './sample-mode'
-import { loadEmailConnection, saveEmailConnection, type EmailConnection } from './email-config'
+import { loadEmailConnection, saveEmailConnectionOrThrow, type EmailConnection } from './email-config'
 import { registerEmailServiceWorker } from './register-sw'
 import { appSwitchHandler } from '../app-switch'
 import '../shared-ui/styles/index.css'
@@ -35,7 +35,7 @@ function Root(): React.JSX.Element {
     return (
       <FirstRun
         state={{ account: false, connection: !!connection }}
-        onSaveConnection={(c) => { saveEmailConnection(c); setConnection(loadEmailConnection()) }}
+        onSaveConnection={(c) => { saveEmailConnectionOrThrow(c); setConnection(loadEmailConnection()) }}
         onSample={() => setSettingUp(false)}
       />
     )

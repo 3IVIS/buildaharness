@@ -78,7 +78,7 @@ function Root(): React.JSX.Element {
       appSwitch={appSwitchHandler('routines')}
       connection={{
         value: connection ?? { provider: 'openrouter', apiKey: '' },
-        onSave: (c) => { routinesConnection.save(c); setConnection(routinesConnection.load()) },
+        onSave: (c) => { routinesConnection.saveOrThrow(c); setConnection(routinesConnection.load()) },
         onForget: connection ? () => { routinesConnection.forget(); setConnection(undefined) } : undefined,
       }}
       onDeleted={() => { forgetChatModel(); routinesConnection.forget(); setConnection(undefined) }}

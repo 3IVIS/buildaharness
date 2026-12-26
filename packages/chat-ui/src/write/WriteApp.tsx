@@ -158,6 +158,8 @@ type WriteAppProps = {
   appSwitch?: (target: AppId) => void
   /** The Publish button is hidden for now; the publish flow itself is kept (and tested) for when it comes back. */
   showPublish?: boolean
+  /** Something the host has to tell the writer once the page is up (a connection the browser would not keep). */
+  startNotice?: string
   /** Set when the page is the keyless sample: a one-line note at the top says so, with a way to add a key. */
   sample?: { onAddKey: () => void }
 }
@@ -166,7 +168,7 @@ export function WriteApp(props: WriteAppProps): React.JSX.Element {
   return <DialogProvider><WriteAppBody {...props} /></DialogProvider>
 }
 
-function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish = false, sample }: WriteAppProps): React.JSX.Element {
+function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish = false, sample, startNotice }: WriteAppProps): React.JSX.Element {
   const { service, port, store } = services
   const dialogs = useDialogs()
   const [articles, setArticles] = useState<ArticleItem[]>([])
@@ -312,6 +314,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [dropping, setDropping] = useState(false)
   useEffect(() => services.spend.subscribe(() => setSpendTick((n) => n + 1)), [services.spend])
   const [activityTick, setActivityTick] = useState(0)
+  useEffect(() => {
+    if (!startNotice) return
+    setChatRaw((c) => (c.some((l) => l.text === startNotice) ? c : [...c, { id: ++lineId, from: 'aielia', text: startNotice }]))
+    setBannerText({ text: startNotice, inChat: true })
+  }, [startNotice])
   const { value: chatInput } = useDraft('composer:write', '')
   const setChatInput = useCallback((text: string): void => writeDraft('composer:write', text, ''), [])
   // What earlier jobs took, for the estimate shown before "Check all" and "Resolve all".

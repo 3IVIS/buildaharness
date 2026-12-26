@@ -7,17 +7,21 @@ const NOT_STORED = 'This browser would not store the key: its storage is blocked
 /** A page's own model connection under its own key: seeded once from the chat page's, and not again after it was forgotten. */
 export function pageConnection(key: string, fromChat: () => Connection | undefined = () => undefined, markShared: () => void = () => undefined) {
   const load = (): Connection | undefined => loadOwnConnection(keyStorage, key)
-  /** Throws, in words for the person, when the browser would not store it. */
-  const save = (c: Connection): void => {
-    if (!cleanConnection(c)) return
-    saveOwnConnection(keyStorage, key, c, (err) => {
-      console.warn('localStorage is unavailable — the connection will not persist.', err)
-      throw new Error(NOT_STORED)
-    })
+  /** False when the browser would not keep it: the screen says so, so the person is not left thinking it was saved. */
+  const save = (c: Connection): boolean => {
+    if (!cleanConnection(c)) return true
+    let kept = true
+    saveOwnConnection(keyStorage, key, c, (err) => { kept = false; console.warn('localStorage is unavailable — the connection will not persist.', err) })
+    return kept
+  }
+  /** The same for a form that shows why it failed: throws, in words for the person. */
+  const saveOrThrow = (c: Connection): void => {
+    if (!save(c)) throw new Error(NOT_STORED)
   }
   return {
     load,
     save,
+    saveOrThrow,
     /** Forgetting on purpose also stops the page from copying the chat's connection again. */
     forget(): void {
       clearOwnConnection(keyStorage, key)

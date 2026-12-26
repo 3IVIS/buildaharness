@@ -8,7 +8,7 @@ import { incomingHandoff } from '../handoff'
 import { envOverridesFromImportMetaEnv } from '../browser-config'
 import { applyBrowserLayerSettings } from '../layer-env'
 import { toAssistantConfig } from '../shared-ui/connection'
-import { forgetPlanConnection, loadOrSeedPlanConnection, loadPlanConnection, savePlanConnection } from './plan-config'
+import { forgetPlanConnection, loadOrSeedPlanConnection, loadPlanConnection, savePlanConnectionOrThrow } from './plan-config'
 import { PlanApp } from './PlanApp'
 import { chooseSample } from './sample-plan'
 import { webPlanServices, type PlanServices } from './plan-services'
@@ -59,7 +59,7 @@ function Root(): React.JSX.Element {
         appSwitch={appSwitchHandler('plan')}
         connection={{
           value: connection ?? { provider: 'openrouter', apiKey: '' },
-          onSave: (c) => { returnToConnection(); savePlanConnection(c); setOpened(undefined); setConnection(loadPlanConnection()) },
+          onSave: (c) => { returnToConnection(); savePlanConnectionOrThrow(c); setOpened(undefined); setConnection(loadPlanConnection()) },
           onForget: connection ? () => { returnToConnection(); forgetPlanConnection(); setOpened(undefined); setConnection(undefined) } : undefined,
         }}
         onDeleted={() => { safeStorage.removeItem(OWN_KEY); forgetPlanConnection(); setConnection(undefined); rebuild() }}

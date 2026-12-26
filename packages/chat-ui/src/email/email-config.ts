@@ -10,7 +10,7 @@ export type EmailConnection = Connection
 
 const EMAIL_KEY = 'aielia-email.connection'
 
-export const { load: loadEmailConnection, save: saveEmailConnection, forget: clearEmailConnection } = pageConnection(EMAIL_KEY)
+export const { load: loadEmailConnection, save: saveEmailConnection, saveOrThrow: saveEmailConnectionOrThrow, forget: clearEmailConnection } = pageConnection(EMAIL_KEY)
 
 /** The steps of first run, in order: the shared step logic (`nextMailFirstRunStep`, @buildaharness/runtime/mail) under this app's old names. */
 export type FirstRunStep = MailFirstRunStep
