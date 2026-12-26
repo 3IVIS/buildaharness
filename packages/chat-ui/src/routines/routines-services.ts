@@ -129,8 +129,10 @@ export function createRoutinesServices(
       },
     }),
     async deleteAllData() {
-      // through the store first: it knows where each routine and its run records are
-      if (items.every((adapter) => !adapter.clear)) for (const r of (await store.list()).items) await store.remove(r.id)
+      // through the runner first: it knows what each routine and its runs keep, also where a store cannot be emptied (files)
+      for (const r of (await store.list()).items) await runner().remove(r.id)
+      await state.delete('routines:spent-usd')
+      await state.delete('routines:spent-by-type')
       for (const adapter of [...items, flows, state, log, chatMemory]) await adapter.clear?.()
     },
   }

@@ -184,6 +184,19 @@ describe('routine runner', () => {
     expect(box.sent).toHaveLength(1)
   })
 
+  it('keeps no stored flow, with its page and mail text, once a run is over or its routine removed', async () => {
+    const flows = new InMemoryAdapter()
+    const keys: string[] = []
+    const set = flows.set.bind(flows)
+    flows.set = async (key, value) => { keys.push(key); await set(key, value) }
+    const store = createRoutineStore({ routines: new InMemoryAdapter(), runs: new InMemoryAdapter() })
+    await store.update('r1', () => ({ ...createRoutine({ id: 'r1', name: 'n' }), steps: [{ id: 't', order: 0, title: '', type: 'notify', message: 'private words', inputs: [] }] }))
+    const runner = createRoutineRunner({ store, flows, state: new InMemoryAdapter(), steps: { notify: async () => {} } })
+    expect(await runner.runNow('r1')).toMatchObject({ ok: true, run: { state: 'done' } })
+    expect(keys.length).toBeGreaterThan(0)
+    for (const key of keys) expect(await flows.get(key)).toBeFalsy()
+  })
+
   it('sends what was approved, and never in a test run', async () => {
     const { box, store, runner, hour } = await mailing()
     await hour()

@@ -625,7 +625,7 @@ function Settings({ services, desktop, connection, onDeleteAll, appSettings }: {
           : 'Your routines, run records and AI key are kept in this browser. Test and Run now send the text of model steps to your model provider. This page reads no other sites and sends no email.'}
           {' '}Chat sends your message and the open routine to your model provider; asking about a run also sends its recent runs, which can include page or mail text. Editing by hand sends nothing. <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a></p>
       </section>
-      <DeleteAll className="write__dangerbtn routine-delete-all" label="Delete all routines" question={`Delete every routine and run record kept here? The Routines chat and the spending total${connection?.onForget ? ', and the AI key saved for Routines,' : ''} are removed too. This cannot be undone.`} yes="Delete" onDeleteAll={onDeleteAll} />
+      <DeleteAll className="write__dangerbtn routine-delete-all" label="Delete all routines" question={`Delete every routine and run record kept here? The Routines chat and the spending total${connection?.onForget ? ', and the AI key saved for Routines,' : ''} are removed too.${desktop ? ' Saved notes stay in the routines folder.' : ''} This cannot be undone.`} yes="Delete" onDeleteAll={onDeleteAll} />
     </>
   )
 }

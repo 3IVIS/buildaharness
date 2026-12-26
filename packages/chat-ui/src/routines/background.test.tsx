@@ -120,3 +120,20 @@ describe('Routines in the background of the desktop app', () => {
     await waitFor(() => expect(port.set).toHaveBeenCalledWith(true))
   })
 })
+
+describe('Delete all in the desktop app', () => {
+  it('leaves no run record, stored flow or routine file behind', async () => {
+    const files = memoryFiles()
+    const paths = new Set<string>()
+    const tracked: LockFiles = { ...files, writeTextFile: async (p, c) => { paths.add(p); await files.writeTextFile(p, c) }, createTextFile: async (p, c) => { paths.add(p); return files.createTextFile(p, c) }, rename: async (from, to) => { paths.add(to); await files.rename(from, to) } }
+    const mail = await desktopRoutineMail((async () => undefined) as unknown as MailInvoke, { getSetting: async () => undefined, setSetting: async () => {} })
+    const services = desktopRoutinesServices(config, { files: tracked, home: '/home/a', llm: {} as ILLMClient, web: { search: vi.fn() }, mail, local: () => new InMemoryAdapter() })
+    await services.store.update('r1', () => ({ ...createRoutine({ id: 'r1', name: 'n' }), steps: [{ id: 't', order: 0, title: '', type: 'notify' as const, message: 'private words', inputs: [] }] }))
+    await services.runNow('r1', 'person')
+    await services.deleteAllData()
+    const left = []
+    for (const p of paths) if (((await files.readTextFile(p)) ?? '').includes('private words')) left.push(p)
+    expect(left).toEqual([])
+    expect((await services.store.list()).items).toEqual([])
+  })
+})
