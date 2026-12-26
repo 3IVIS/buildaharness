@@ -1,4 +1,5 @@
 import { keyLock, KEY_RECORDS } from './shared-ui/key-lock'
+import { safeStorage } from './shared-ui/safe-storage'
 import { PLAN_SEEDED_KEY, ROUTINES_SEEDED_KEY, SEEDED_KEY } from './shared-settings'
 
 /** Names of the browser databases the chat keeps (memory, checkpoints, experience). Write's articles live in a different database and are not touched. */
@@ -13,7 +14,7 @@ export const CHAT_DATABASES = [
 ]
 
 /** Every record a screen keeps a key or token in (`KEY_RECORDS`, which key-records.test.ts holds against the source), the lock over them, and the marks that a page was already given a copy of the chat's. */
-export function deleteStoredKeys(storage: Pick<Storage, 'removeItem'> = localStorage): void {
+export function deleteStoredKeys(storage: Pick<Storage, 'removeItem'> = safeStorage): void {
   // The lock first: it forgets the secrets kept behind a passphrase, which removing the records would leave.
   try { keyLock.forget() } catch { /* nothing was stored */ }
   for (const key of [...KEY_RECORDS, SEEDED_KEY, PLAN_SEEDED_KEY, ROUTINES_SEEDED_KEY]) {

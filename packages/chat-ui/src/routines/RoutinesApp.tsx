@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { safeStorage } from '../shared-ui/safe-storage'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, routineProblems, routineStepCards, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
@@ -90,7 +91,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const { store } = services
   const dialogs = useDialogs()
   const [loaded, setLoaded] = useState<Loaded | undefined>()
-  const [openId, setOpenId] = useState<string | undefined>(() => window.localStorage.getItem(OPEN_KEY) ?? undefined)
+  const [openId, setOpenId] = useState<string | undefined>(() => safeStorage.getItem(OPEN_KEY) ?? undefined)
   const [error, setError] = useState<string | undefined>()
   const [notice, setNotice] = useState<string | undefined>()
   const [section, setSection] = useState<'steps' | 'runs'>('steps')
@@ -155,7 +156,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     if (!shownId) return
     if (openId === shownId) {
       seen.current = openId
-      window.localStorage.setItem(OPEN_KEY, shownId)
+      safeStorage.setItem(OPEN_KEY, shownId)
     } else if (openId === undefined || seen.current === openId) setOpenId(shownId)
   }, [openId, shownId])
   const shownRef = useRef<string | undefined>(undefined)
@@ -399,7 +400,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
           <button type="button" onClick={() => pause(!loaded.paused)}>{loaded.paused ? 'Resume routines' : 'Pause all routines'}</button>
         </RowMenu>
       )}
-      store={window.localStorage}
+      store={safeStorage}
       tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Routine', icon: ROUTINE_ICON }}
       className="routines"

@@ -1,3 +1,4 @@
+import { safeStorage } from '../shared-ui/safe-storage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from '../shared-ui/AppShell'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
@@ -46,7 +47,6 @@ function loadList(): number | undefined {
 }
 const saveList = (list: number | undefined): void => { try { localStorage.setItem(SIZES_KEY, JSON.stringify(list === undefined ? {} : { list })) } catch { /* the sizes are only kept for this visit */ } }
 
-const store = { getItem: (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }, setItem: (k: string, v: string): void => { try { localStorage.setItem(k, v) } catch { /* for this visit only */ } }, removeItem: (k: string): void => { try { localStorage.removeItem(k) } catch { /* nothing kept */ } } }
 
 /**
  * The Email page on the shared app frame: header with the app switcher, a rail with Folders and To do, the mail (list and reader) in the middle and the
@@ -138,7 +138,7 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
 
   return (
     <AppShell
-      app="email" className="email-shell" {...(appSwitch ? { appSwitch } : {})} {...(actions ? { actions } : {})} notice={banner} {...(goTo ? { goTo } : {})} store={store}
+      app="email" className="email-shell" {...(appSwitch ? { appSwitch } : {})} {...(actions ? { actions } : {})} notice={banner} {...(goTo ? { goTo } : {})} store={safeStorage}
       tabs={[
         { id: 'folders', label: 'Folders', icon: MAIL_ICONS.folder },
         { id: 'todo', label: 'To do', icon: MAIL_ICONS.todo, badge: todoCount, ...(todoCount > 0 ? { name: `To do, ${todoCount} open`, badgeLabel: `${todoCount} open` } : {}) },

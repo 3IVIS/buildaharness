@@ -1,4 +1,5 @@
 import { StrictMode, useEffect, useState } from 'react'
+import { startFailure } from '../shared-ui/safe-storage'
 import { createRoot } from 'react-dom/client'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
@@ -25,7 +26,7 @@ function Root(): React.JSX.Element {
   useEffect(() => {
     if (settingUp) return
     let live = true
-    createSampleMailbox().then((s) => { if (live) setSample(s) }, (e) => setError(String(e)))
+    createSampleMailbox().then((s) => { if (live) setSample(s) }, (e) => setError(startFailure(e)))
     return () => { live = false }
   }, [settingUp])
 

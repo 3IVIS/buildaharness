@@ -1,3 +1,4 @@
+import { startFailure } from './safe-storage'
 import { useEffect, useState } from 'react'
 
 /**
@@ -25,7 +26,7 @@ export function AppHost<T>({ name, opening, load, onClose, backClass, bodyClass,
     let live = true
     if (!keepWhileLoading) setOpened(undefined)
     setError(undefined)
-    load().then((value) => { if (live) setOpened({ value }) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
+    load().then((value) => { if (live) setOpened({ value }) }, (e) => { if (live) setError(startFailure(e)) })
     return () => { live = false }
   }, [load, fresh, keepWhileLoading])
 

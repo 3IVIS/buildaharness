@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { safeStorage } from '../shared-ui/safe-storage'
 import type { WorkplanOperation } from '@buildaharness/aielia'
 
 /** Marks a field of the plan that is stored when it is left. */
@@ -41,7 +42,7 @@ export function useSaveBeforeLeaving(openPlan: string | undefined, store: (label
   useEffect(() => {
     if (!openPlan) return
     let left: Unsaved | null = null
-    try { left = JSON.parse(window.localStorage.getItem(UNSAVED_KEY) ?? 'null') as Unsaved | null } catch { window.localStorage.removeItem(UNSAVED_KEY) }
+    try { left = JSON.parse(window.localStorage.getItem(UNSAVED_KEY) ?? 'null') as Unsaved | null } catch { safeStorage.removeItem(UNSAVED_KEY) }
     if (left?.plan === openPlan) storing.current(left.label, left.ops)
   }, [openPlan])
 }

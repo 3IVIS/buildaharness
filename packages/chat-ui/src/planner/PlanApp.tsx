@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { safeStorage } from '../shared-ui/safe-storage'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
 import { dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { nextNumberedId } from '@buildaharness/runtime'
@@ -341,7 +342,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       className="plan-shell"
       notice={notice}
       appSwitch={appSwitch}
-      store={window.localStorage}
+      store={safeStorage}
       tabs={[...(phone ? [{ id: 'task', label: 'Task', icon: TASK_ICON }] : []), { id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Today', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
       mainTab={{ label: 'Plan', icon: PLANS_ICON }}
       chatIcon={CHAT_ICON}

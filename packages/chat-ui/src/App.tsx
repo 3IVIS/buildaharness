@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
+import { safeStorage, startFailure } from './shared-ui/safe-storage'
 import { readDraft, useDraft, writeDraft } from './shared-ui/drafts'
 import { forgetUnanswered, keepQueued, keepUnanswered, noteRunning, queued, removeUnanswered, unanswered, unqueue } from './unanswered'
 import { saveFile } from './save-file'
@@ -954,14 +955,14 @@ function ChatApp(): React.JSX.Element {
 
   /** Deletes chats, noting each one first: a reload before the store has finished leaves the note, and the next load finishes the job. */
   async function finishDeletes(assistant: PersonalAssistant, ids: string[]): Promise<void> {
-    const noted = (): string[] => JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]
-    localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify([...new Set([...noted(), ...ids])]))
+    const noted = (): string[] => JSON.parse(safeStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]
+    safeStorage.setItem(PENDING_DELETE_KEY, JSON.stringify([...new Set([...noted(), ...ids])]))
     for (const id of ids) {
       try {
         const deleted = await assistant.deleteConversation(id)
         if (deleted?.inProgress) {
           // Not deleted, and not noted for later either: the chat stays in the list and the person decides again.
-          localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
+          safeStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
           setUndoNotice(RUNNING_NOTICE)
           setTimeout(() => setUndoNotice(null), 10_000)
           continue
@@ -970,7 +971,7 @@ function ChatApp(): React.JSX.Element {
         forgetUnanswered(id)
         const kept = await projectStore?.load()
         if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
-        localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
+        safeStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(noted().filter((n) => n !== id)))
       } catch (error) {
         console.error('[could not delete the chat]', error)
       }
@@ -1051,7 +1052,7 @@ function ChatApp(): React.JSX.Element {
       setAssistant: keepAssistant,
       getTranscript: (assistant) => {
         // A conversation kept by an earlier version is not on the list yet.
-        void (async () => { await finishDeletes(assistant, JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]); await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
+        void (async () => { await finishDeletes(assistant, JSON.parse(safeStorage.getItem(PENDING_DELETE_KEY) ?? '[]') as string[]); await assistant.adoptConversation?.(sessionIdRef.current); await refreshSidebar() })().catch((error) => console.error('[could not list the chat]', error))
         return assistant.getTranscript(sessionIdRef.current)
       },
       restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], storedEntry),
@@ -1065,6 +1066,10 @@ function ChatApp(): React.JSX.Element {
       },
       planGraphEnabled: (config) => isPlanGraphEnabled(config.planGraphMode),
       loadPlanGraph: async (assistant) => setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current)),
+    }).catch((error: unknown) => {
+      // Kept as the config problem, so a message sent afterwards says why rather than "still starting up".
+      configProblemRef.current = `Could not start: ${startFailure(error)}`
+      showErrorLine(configProblemRef.current)
     })
     return () => { cancelled = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- runs once, when the page opens
