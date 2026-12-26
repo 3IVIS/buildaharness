@@ -32,4 +32,20 @@ describe('the frame stylesheets', () => {
     expect(plan).toContain('@media (min-width: 640px) and (max-height: 500px)')
     expect(short.slice(0, 800)).toMatch(/\.write__pane--chat \{ overflow-y: auto; \}/)
   })
+
+  it('keeps every chat’s conversation readable on a short screen, over a screen’s own min-height: 0, and lets the column scroll', () => {
+    const chat = readFileSync(resolve(dir, 'chat.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const short = chat.slice(chat.indexOf('@media (max-height: 500px)'))
+    expect(short).toMatch(/^@media \(max-height: 500px\) \{\s*\.write__chat \{ min-height: 8rem !important; \}/)
+    expect(short.slice(0, 300)).toMatch(/:has\(> \.write__chat\) \{ overflow-y: auto !important; \}/)
+  })
+})
+
+describe('saved pane widths on a narrower window', () => {
+  it('are capped together where they are drawn, so the main pane keeps about 360px', () => {
+    const frame = readFileSync(resolve(dir, 'frame.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(frame).toContain('grid-template-columns: 76px var(--panel-fit) minmax(0, 1fr) var(--chat-fit)')
+    expect(frame).toContain('--chat-fit: min(var(--chat-w), max(260px, 100vw - 76px - 360px - var(--panel-fit)))')
+    expect(frame).toContain('grid-template-columns: 76px minmax(0, 1fr) var(--chat-fit)')
+  })
 })
