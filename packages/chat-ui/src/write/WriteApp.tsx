@@ -465,7 +465,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   )
 
   useEffect(() => {
-    void services.permissions.get().then((p) => { permsRef.current = p; setPerms(p) })
+    void services.permissions.get().then((p) => { permsRef.current = p; setPerms(p) }, (e) => setNotice(`Your settings could not be read: ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`))
     void (async () => {
       // Another app asked for one article. The sample keeps nothing, so there it waits until a key is added.
       const asked = incomingHandoff('open')
@@ -1271,7 +1271,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         onDragLeave: (e) => { if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false) },
         onDrop: (e) => { setDropping(false); const files = Array.from(e.dataTransfer.files); if (files.length === 0) return; e.preventDefault(); dropFiles(files, false) },
       }}
-      appSwitch={appSwitch && ((target) => void flushDraft().then(() => appSwitch(target)))}
+      // Not saved: the writer stays here and is told why, instead of a press that does nothing.
+      appSwitch={appSwitch && ((target) => void flushDraft().then(() => appSwitch(target), (e) => setNotice(saveFailureText(e))))}
       busy={busy !== null}
       badge={<span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>}
       headerItems={<>

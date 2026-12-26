@@ -228,11 +228,11 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
     // A request to look for sources on the web for the claims is the menu's search-and-verify.
     if (reading?.intent === 'verify') {
       if (!services.canSearch) { p.sayInChat(NO_BEARING_MESSAGE); return }
-      void p.flushDraft().then(() => p.verifyFromChat(false, null))
+      void p.flushDraft().then(() => p.verifyFromChat(false, null), (e) => p.addLine({ from: 'aielia', text: p.failureText('The check did not start', e) }))
       return
     }
     // A request to check the whole article's claims is the check itself, not a talk about it.
-    void p.flushDraft().then(() => p.checkFromChat(false))
+    void p.flushDraft().then(() => p.checkFromChat(false), (e) => p.addLine({ from: 'aielia', text: p.failureText('The check did not start', e) }))
     return
   }
   rewriting = outcome === 'draft'

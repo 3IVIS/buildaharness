@@ -343,3 +343,12 @@ describe('import work', () => {
     await expect(openPageWork(mk().p, 'http://x', () => undefined)).rejects.toThrow('blocked')
   })
 })
+
+describe('a check asked for in the chat when the text cannot be saved', () => {
+  it('says why it did not start instead of doing nothing', async () => {
+    const t = turn({ flushDraft: async () => { throw new Error('no room') }, failureText: (what: string, e: unknown) => `${what}: ${(e as Error).message}`, services: { ...turn().ports.services, intent: async () => ({ intent: 'check', links: [], scope: 'text' }) } })
+    await sendChatTurn(t.ports, state({ mode: 'auto' }), { override: 'check it', ...names })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(t.c.added.at(-1)).toEqual({ from: 'aielia', text: 'The check did not start: no room' })
+  })
+})
