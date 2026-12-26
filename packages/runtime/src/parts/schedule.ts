@@ -394,10 +394,17 @@ export function scheduleTree<T extends TreeItem>(items: readonly T[], links: rea
     return result
   }
 
+  const childIds = new Map<string | undefined, string[]>()
+  for (const i of items) {
+    const list = childIds.get(i.parentId)
+    if (list) list.push(i.id)
+    else childIds.set(i.parentId, [i.id])
+  }
+
   const combine = (values: (ScheduledTask | undefined)[], item: T): ScheduledTask | undefined => {
     const kids = values.filter((v): v is ScheduledTask => v !== undefined)
     if (!kids.length) return undefined
-    if (items.some((i) => i.parentId === item.id && undated.has(i.id))) undated.add(item.id)
+    if (childIds.get(item.id)?.some((id) => undated.has(id))) undated.add(item.id)
     const first = kids.reduce((a, b) => (b.startDay < a.startDay ? b : a))
     const last = kids.reduce((a, b) => (b.finishDay > a.finishDay ? b : a))
     const lateFirst = kids.reduce((a, b) => (b.latestStartDay < a.latestStartDay ? b : a))
