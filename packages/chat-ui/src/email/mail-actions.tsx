@@ -82,7 +82,9 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
   }
   /** Takes one change back, whether or not it is still the one the bar offers. */
   const takeBack = async (last: { action: MailAction; threads: string[] }): Promise<boolean> => {
-    setUndo((u) => (u?.action.id === last.action.id ? undefined : u))
+    setProblem(undefined)
+    let was: typeof offered
+    setUndo((u) => { if (u?.action.id !== last.action.id) return u; was = u; return undefined })
     let done = true
     try {
       const all = await actions.undo(last.action.id)
@@ -93,7 +95,12 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
       const left = new Set(all.conflicts.map((c) => c.messageId))
       setUnread((u) => unreadDelta(u, { ...last.action, entries: last.action.entries.filter((e) => !left.has(e.messageId)) }, -1))
       if (all.conflicts.length) setProblem(`${messages(all.conflicts.length)} changed since and ${all.conflicts.length === 1 ? 'was' : 'were'} left as ${all.conflicts.length === 1 ? 'it is' : 'they are'}.`)
-    } catch (e) { done = false; setProblem(`That could not be undone: ${e instanceof Error ? e.message : String(e)}`) }
+    } catch (e) {
+      done = false
+      setProblem(`That could not be undone: ${e instanceof Error ? e.message : String(e)}`)
+      // What was not put back can be tried again, unless a newer change has taken the bar.
+      setUndo((u) => u ?? was)
+    }
     onChange()
     return done
   }

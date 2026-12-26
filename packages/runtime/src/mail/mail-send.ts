@@ -3,6 +3,7 @@ import { createApprovals, memoryStore, NotAppliedError, type ActionKind, type Pe
 import type { Address } from './model'
 import { checkOutgoingText } from './outgoing-text'
 import { EmailProviderError, type EmailProvider } from './provider'
+import { SignInNeededError } from './token-source'
 
 /** What a message handed to `createProviderSender` looks like (the app's `EmailMessage`, as far as the part needs it). */
 export interface OutgoingEmail { to: string; cc?: string; bcc?: string; subject: string; body: string }
@@ -120,8 +121,11 @@ interface Entry {
 const KIND = 'mail_send'
 export const MAYBE_SENT_WARNING = 'The last attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.'
 
-/** Refused by our own switch, before anything reached the server. Every other failure of `send` may have delivered the message. */
-const certainlyNotSent = (e: unknown): boolean => e instanceof EmailProviderError && e.code === 'not_permitted'
+/**
+ * Refused by our own switch or the person, or the server turned the sign-in down: nothing was handed over. Every other failure of `send` may
+ * have delivered the message.
+ */
+const certainlyNotSent = (e: unknown): boolean => e instanceof SignInNeededError || (e instanceof EmailProviderError && (e.code === 'not_permitted' || e.code === 'unauthorized'))
 
 export interface SendOptions {
   /** Seconds an approved message is held before it goes. Zero sends at once. */
