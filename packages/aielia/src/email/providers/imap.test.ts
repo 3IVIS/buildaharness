@@ -228,6 +228,7 @@ describe('TauriImapTransport', () => {
     expect(mapImapError('provider_error: NO [NONEXISTENT] gone')).toMatchObject({ code: 'not_found' })
     expect(mapImapError('network_error: down')).toMatchObject({ code: 'unavailable' })
     expect(mapImapError('keychain_cancelled: x')).toMatchObject({ code: 'unavailable', message: expect.stringContaining('Always Allow') })
+    for (const e of ['network_error: could not reach the mail server', 'provider_error: SMTP 554 at DATA']) expect(mapImapError(e).message).not.toMatch(/^[a-z_]+:/)
     const { t } = transport(() => '!provider_error: NO [THROTTLED] slow down')
     await expect(t.run([{ command: 'NOOP' }])).rejects.toMatchObject({ code: 'rate_limited' })
   })

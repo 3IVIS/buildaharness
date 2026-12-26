@@ -20,8 +20,13 @@ export function mapImapError(e: unknown): Error {
   if (text.startsWith('sign_in_needed')) return new SignInNeededError('refresh_rejected', 'sign in again')
   if (text.startsWith('sign_in_failed')) return new EmailProviderError('unauthorized', 'the mail server refused the user name or password')
   if (text.startsWith('host_rejected') || text.startsWith('bad_request')) return new EmailProviderError('invalid_argument', text)
+  // What a person reads is a sentence, not Rust's "code: detail" (the codes above still decide what the rest of Email does with it).
+  const detail = text.replace(/^[a-z_]+:\s*/, '')
+  if (text.startsWith('network_error')) return new EmailProviderError('unavailable', `The mail server could not be reached (${detail}). Check your connection, then try again.`)
   if (text.startsWith('provider_error')) {
-    return new EmailProviderError(/NONEXISTENT|TRYCREATE|no such/i.test(text) ? 'not_found' : /THROTTLE|too many/i.test(text) ? 'rate_limited' : 'unavailable', text)
+    if (/NONEXISTENT|TRYCREATE|no such/i.test(text)) return new EmailProviderError('not_found', `The mail server no longer has that: ${detail}`)
+    if (/THROTTLE|too many/i.test(text)) return new EmailProviderError('rate_limited', `The mail server says there were too many requests. Wait a few minutes, then try again. (${detail})`)
+    return new EmailProviderError('unavailable', `The mail server answered with an error: ${detail}`)
   }
   return new EmailProviderError('unavailable', text)
 }

@@ -62,7 +62,10 @@ export function describeImapFailure(e: unknown, server: Pick<ImapServerRecord, '
   if (e instanceof SignInNeededError) return new ImapSignInError('wrong_password', `The server did not accept the sign-in.${hint}`)
   if (e instanceof EmailProviderError) {
     if (e.code === 'unauthorized') return new ImapSignInError('wrong_password', `The server refused the user name or password.${hint}`)
+    if (e.code === 'invalid_argument' && /declined in the system dialog/.test(e.message)) return new ImapSignInError('host_rejected', 'You declined the system question about this server, so nothing was connected.')
     if (e.code === 'invalid_argument' && /host_rejected|registered|allowed/.test(e.message)) return new ImapSignInError('host_rejected', 'This app would not connect to that server name.')
+    // The server was reached and said why, or the keychain did: that sentence is the useful one.
+    if (e.code === 'rate_limited' || /keychain/i.test(e.message)) return new ImapSignInError('server_error', e.message)
     return new ImapSignInError('host_unreachable', 'Could not reach the mail server. Check the server name and your connection.')
   }
   return new ImapSignInError('server_error', 'The mail server gave an answer Aielia could not read. Nothing was changed.')
