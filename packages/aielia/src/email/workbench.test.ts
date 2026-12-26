@@ -24,7 +24,7 @@ async function setup(chat?: ModelFn) {
   const model: ModelFn = async (system, user) => (system === TRIAGE_SYSTEM_PROMPT ? triage(system, user) : system === JUNK_SYSTEM_PROMPT ? junk(system, user) : (chat ?? (async () => '{"answer":"ok"}'))(system, user))
   const wb = new EmailWorkbench({ provider, cache, model, now: () => '2026-11-02T00:00:00.000Z', onEvent: (e) => events.push(e), window: 'all' })
   await wb.refresh()
-  return { wb, events, writes, corpus }
+  return { wb, events, writes, corpus, provider }
 }
 
 describe('EmailWorkbench', () => {
@@ -101,8 +101,8 @@ describe('EmailWorkbench answers that are no answer', () => {
     }
   })
   it('a draft that cannot be read is said in words, not as a parser error', async () => {
-    const { wb, corpus } = await setup(async () => '<<<not json {')
-    wb.account.aieliaMayRead = true
+    const { wb, corpus, provider } = await setup(async () => '<<<not json {')
+    provider.account.aieliaMayRead = true
     const r = await wb.draft(corpus.mailbox.threads[0]!.id)
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.reason).not.toMatch(/Unexpected|JSON/)
