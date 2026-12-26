@@ -44,11 +44,15 @@ export interface OutlineProps {
   barSlot?: HTMLElement | null
 }
 
+// Made once: a long plan writes hundreds of dates on each draw, and `toLocaleDateString` with options builds a formatter every time.
+const DAY_MONTH = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+const at = (day: string): Date => new Date(`${day}T00:00:00Z`)
 /** A day in words; the year only when it is not the current one. */
-export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: day.slice(0, 4) === localDay().slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' })
+export const shortDay = (day: string): string => (day.slice(0, 4) === localDay().slice(0, 4) ? DAY_MONTH : DAY_MONTH_YEAR).format(at(day))
 /** A run of days in words, with the year said once when both ends share it. */
 export const dayRange = (from: string, to: string): string =>
-  `${from.slice(0, 4) === to.slice(0, 4) ? new Date(`${from}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : shortDay(from)} – ${shortDay(to)}`
+  `${from.slice(0, 4) === to.slice(0, 4) ? DAY_MONTH.format(at(from)) : shortDay(from)} – ${shortDay(to)}`
 const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set(tasks.map((t) => t.id)), (n) => `t${n}`)
 
 const HELP = 'Enter adds a task. Tab and Shift-Tab change the level (Escape first to Tab away). Alt with the up or down arrow moves a task. Ctrl or ⌘ with a period opens or closes it, with Z undoes.'
@@ -137,6 +141,12 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
     const now = field ? make(latest.current) : undefined
     const stored = now ? noteUnsaved(latest.current.id, label, now) : undefined
     return run(async () => {
+      // A new or moved task is placed in the plan as stored: another tab may have added to it. A field's own change keeps to what
+      // was on screen, so that a newer value shows as one (StaleDraft) instead of being placed under this one unseen.
+      if (!field) {
+        const stored = await plans.load(latest.current.id)
+        if (stored && stored.revision > latest.current.revision) keep(stored)
+      }
       const ops = make(latest.current)
       if (!ops) return
       const done = await plans.apply(latest.current.id, ops, { by: 'person', label })
@@ -240,6 +250,14 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   const view = workplanView(plan, today)
   const rows = only ? outlineRows(plan.tasks, new Set()).filter((r) => only.has(r.item.id)) : outlineRows(plan.tasks, closed)
   const chain = planChain(view)
+  // Read once for all rows: each task's place among its siblings, which says what its menu can offer.
+  const siblings = new Map<string | undefined, number>()
+  const place = new Map<string, number>()
+  for (const t of [...plan.tasks].sort((a, b) => a.order - b.order)) {
+    const before = siblings.get(t.parentId) ?? 0
+    place.set(t.id, before)
+    siblings.set(t.parentId, before + 1)
+  }
 
   function zoneAt(e: React.DragEvent<HTMLLIElement>): DropZone {
     const box = e.currentTarget.getBoundingClientRect()
@@ -385,10 +403,10 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                   <RowMenu label={`Actions for ${name}`} onOpen={() => setMenuFor(task.id)}>
                     <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
                     <button type="button" onClick={() => addInside(task.id)}>Add subtask</button>
-                    <button type="button" disabled={!outlineStep(plan.tasks, task.id, -1)} onClick={() => moveStep(task.id, -1)}>Move up</button>
-                    <button type="button" disabled={!outlineStep(plan.tasks, task.id, 1)} onClick={() => moveStep(task.id, 1)}>Move down</button>
-                    <button type="button" disabled={menuFor === task.id ? !canIndent(plan, task.id) : !indentTreeItem(plan.tasks, task.id).ok} onClick={() => indent(task.id)}>Indent</button>
-                    <button type="button" disabled={!outdentTreeItem(plan.tasks, task.id).ok} onClick={() => outdent(task.id)}>Outdent</button>
+                    <button type="button" disabled={place.get(task.id) === 0} onClick={() => moveStep(task.id, -1)}>Move up</button>
+                    <button type="button" disabled={place.get(task.id) === siblings.get(task.parentId)! - 1} onClick={() => moveStep(task.id, 1)}>Move down</button>
+                    <button type="button" disabled={menuFor === task.id ? !canIndent(plan, task.id) : place.get(task.id) === 0} onClick={() => indent(task.id)}>Indent</button>
+                    <button type="button" disabled={task.parentId === undefined} onClick={() => outdent(task.id)}>Outdent</button>
                     <button type="button" onClick={() => remove(task.id)}>{hasChildren ? 'Delete with subtasks' : 'Delete'}</button>
                   </RowMenu>
                 </li>

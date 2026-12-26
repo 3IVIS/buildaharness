@@ -247,7 +247,7 @@ export type { IntentRequest, IntentRiskLevel, TaskRiskLevel, JudgementSpec, Judg
 export { auditReply, replyAuditNotice, auditRetryNudge, createActionRecordFormat, ReplyAuditError, CLEAN_AUDIT, NON_ANSWER_CHECK_MAX_CHARS, AUDIT_NUDGE_PREFIX, sourceTarget, describeSourcesRead } from './parts/reply-audit'
 export type { ReplyAudit, ReplyAuditInput, ReplyAuditPrompts, ActionRecordFormat } from './parts/reply-audit'
 export { fingerprintPassage, parseLineRange, sliceLines, excerptFor, parseRepoFileLink, withPassage, recheckPassage, acceptNewPassage, renderSources, documentFormatForFile, sourceKindForFile, passageExcerpt, passageHasQuote, DEFAULT_SOURCES_BUDGET_CHARS } from './parts/source-passages'
-export { exportDocument, markdownToHtml, markdownToDocx, markdownBlocks, parseMarkdown, DOCUMENT_FORMATS } from './parts/document-export'
+export { exportDocument, markdownToHtml, markdownToClipboardHtml, markdownToDocx, markdownBlocks, parseMarkdown, DOCUMENT_FORMATS } from './parts/document-export'
 export type { PreviewBlock } from './parts/document-export'
 export { readWordComments } from './word-comments'
 export type { WordComment } from './word-comments'
@@ -424,7 +424,7 @@ export { contextBlock, clipWithNote, bulletLines, joinContextSources, renderOutl
 export type { TurnContextSource, TurnContextRequest, OutlineRules, TextBudget } from './parts/turn-context'
 export { locateExcerpt, checkAnswers, verifyBatchWithTools, REPO_TOOLS } from './parts/repo-verify'
 export type { LoopVerdict, LoopEvidence, LoopResult, LoopStep, LoopOptions } from './parts/repo-verify'
-export { renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, createMemoryAdapterTextStore, nextNumberedId, isHttpAddress, clipText, clipLabel, writeInTurn, addNewById, updateRecordParts } from './parts/text-store'
+export { renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, createMemoryAdapterTextStore, nextNumberedId, isHttpAddress, clipText, clipLabel, writeInTurn, addNewById, updateRecordParts, refuseRemovedSaves, RecordRemovedError } from './parts/text-store'
 export type { TextStore, MemoryAdapterTextStoreOptions } from './parts/text-store'
 // proposal_lifecycle (queue item 38): propose, validate, admit and archive a suggested change; reusable procedures and their lifecycle
 export { DEFAULT_GATE_CONFIG, quantise, confidenceTerm, admit } from './parts/proposal-admission'

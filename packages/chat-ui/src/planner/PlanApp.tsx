@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
 import { dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
+import { nextNumberedId } from '@buildaharness/runtime'
 import { comparePlans, filterPlanTasks, moveUnfinishedOps, NO_PLAN_FILTER, planRefusalText, workplanView, type PlanRecordOp, type PlanRef, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { canSend, clearHandoff, incomingHandoff, sendToApp } from '../handoff'
@@ -28,6 +29,7 @@ import { Timeline } from './Timeline'
 import { takeReturnToConnection } from '../shared-ui/connection-return'
 import { keepFocus, taskElement, viewButton } from './keep-focus'
 import type { PlanServices } from './plan-services'
+import { usePlansChangedElsewhere } from './plan-tabs'
 import './plan.css'
 import { forgetScreen } from '../shared-ui/forget-screen'
 
@@ -116,6 +118,26 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   useEffect(() => {
     if (takeReturnToConnection()) setGoTo({ tab: 'settings', focus: '.write__panel select[aria-label="Provider"]' })
   }, [])
+
+  // Another tab wrote: the list and the open plan are read again, so this one does not work from what is gone. Typed text stays in its field.
+  const openNow = useRef(plan)
+  openNow.current = plan
+  usePlansChangedElsewhere(() => {
+    if (!list) return
+    // Not through `run`, which would take away a message the person has yet to read.
+    void (async () => {
+      const all = await plans.list()
+      const id = openNow.current?.id
+      if (id === undefined || !all.some((r) => r.id === id)) {
+        if (all.length > 0 || id !== undefined) await show(undefined)
+        return
+      }
+      const fresh = await plans.load(id)
+      setList(all)
+      // A revision only goes up, so an older read that arrives late changes nothing.
+      if (fresh) setPlan((open) => (open?.id === id && fresh.revision > open.revision ? fresh : open))
+    })().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+  })
 
   const create = (): void => void run(async () => show((await plans.create()).id))
 
@@ -248,7 +270,12 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   }
   const addFirst = (): void => {
     if (!plan) return
-    void edit('add task', [{ op: 'add_task', id: 't1', title: '' }]).then((done) => { if (done) setReveal({ id: 't1' }) })
+    void run(async () => {
+      // Another tab may have added tasks to the plan this one shows as empty.
+      const stored = await plans.load(plan.id)
+      const id = nextNumberedId(new Set(stored?.tasks.map((t) => t.id)), (n) => `t${n}`)
+      if (await edit('add task', [{ op: 'add_task', id, title: '' }])) setReveal({ id })
+    })
   }
 
   const dismissOffer = (): void => { clearHandoff(); setOffered(undefined) }

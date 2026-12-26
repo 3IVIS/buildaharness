@@ -337,7 +337,7 @@
   .email .email__split--list { top: auto; bottom: auto; left: auto; right: auto; width: 9px; height: auto; align-self: stretch; margin: 0 -4px; cursor: col-resize; background-image: linear-gradient(var(--border), var(--border)); background-size: 1px 100%; }
   .email .email__split--list:hover, .email .email__split--list:focus-visible, body.write--resizing .email__split--list { background-color: var(--accent-a18); background-image: none; outline: none; }
 
-  /* The task box above the text box, as in Write (its "Adjust or do…" box): a bordered row with one full-width dropdown. */
+  /* The task box above the text box, as in Write (its "Adjust or do…" box): a bordered row with one full-width menu. */
   .achat__tasks { flex: none; margin: 0 var(--sp-4) var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--tint-1, var(--bg)); }
   .write .achat__tasks select { width: 100%; min-width: 0; box-sizing: border-box; }
   .achat__tasks { display: grid; gap: var(--sp-2); }
@@ -351,9 +351,13 @@
   /* Acting on mail: the row under an open message, the selection bar, the bar that offers Undo, and the chat's "About" line. */
   .mail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
   .mail-actions__icons { display: inline-flex; align-items: center; gap: var(--sp-2); }
-  .mail-actions__more { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--r-control); }
-  .mail-actions__more:focus-within { outline: 2px solid var(--accent); }
-  .mail-actions__more select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+  .mail-actions__more { display: inline-flex; }
+  .mail-actions__more.outline__menu > summary { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: var(--r-control); }
+  .mail-actions__more > summary::-webkit-details-marker { display: none; }
+  /* A long list of folders scrolls inside the menu. */
+  .mail-actions__more.outline__menu > div { max-height: min(22rem, 55dvh); overflow-y: auto; white-space: nowrap; }
+  .mail-actions__more.outline__menu > div > button { flex: none; }
+  .mail-actions__heading { padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-xs); color: var(--muted); }
   .mlist__count { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
   .mail-done { flex: none; padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--border); }
   .mail-done .phone-confirm { position: static; }
@@ -412,10 +416,10 @@
     .write .email__iconbtn, .write-host .email__iconbtn { min-width: 44px; min-height: 44px; }
     /* `#root` outweighs the shared touch rules. */
     #root .email-host .write-host__bar button, #root .write .achat .write__compose textarea, #root .write.email-shell input[type='search'] { min-height: 44px; }
-    .mail-actions__more { width: 44px; height: 44px; }
+    .mail-actions__more.outline__menu > summary { width: 44px; height: 44px; }
     .write.email-shell button:not(.email__iconbtn), .email-host .write-host__bar button, .write-host .email-settings button, .write-host .local-setup button, .write-host .email-switches button { min-height: 44px; min-width: 44px; }
     .write.email-shell .write__sample-add, .write .email-summary button { min-height: 44px; }
-    .write.email-shell select:not(.mail-actions__more select) { min-height: 44px; }
+    .write.email-shell select { min-height: 44px; }
     .email-folders button, .email__tree button { min-height: 44px; }
     .write-host .email-settings input[type='checkbox'], .write-host .local-setup input[type='checkbox'] { width: 22px; height: 22px; }
     .write-host .email-settings label:has(input[type='checkbox']), .write-host .local-setup label { min-height: 44px; }
@@ -489,8 +493,8 @@
     #root .write.email-shell .write__pane--chat.is-shown { top: 0; height: auto; bottom: calc(64px + env(safe-area-inset-bottom)); border-radius: 0; z-index: 6; }
     #root .write.email-shell .write__main[data-tab='chat'] { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   }
-  #root .write.email-shell .folders__item, #root .write.email-shell .email-todo select, #root .write.email-shell .mail-actions select, #root .write.email-shell .email__reader button, #root .write.email-shell .email__reader input { min-height: var(--email-h); }
-  #root .write.email-shell .mail-actions select, #root .write.email-shell .email-todo .email__iconbtn { min-width: var(--email-h); }
+  #root .write.email-shell .folders__item, #root .write.email-shell .email-todo select, #root .write.email-shell .mail-actions summary, #root .write.email-shell .email__reader button, #root .write.email-shell .email__reader input { min-height: var(--email-h); }
+  #root .write.email-shell .mail-actions summary, #root .write.email-shell .email-todo .email__iconbtn { min-width: var(--email-h); }
   /* An item: its words, and one button holding everything that can be done with it. The menu opens inside the card, so the panel never cuts it off. */
   .email-todo li { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
   .write .email-todo__title { align-self: flex-start; padding-right: 44px; }

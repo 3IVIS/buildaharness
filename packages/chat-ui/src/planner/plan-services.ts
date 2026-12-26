@@ -2,6 +2,7 @@ import { buildPlanAssistantOptions, classifyPlanCall, createLlmClient, PersonalA
 import { createActivityLog, createRefusingClient, createWriteConnection, NO_KEY_MESSAGE, IndexedDBAdapter, type ActivityLog, type ILLMClient, type MemoryAdapter, type SpendStore, type WriteConnection as ModelConnection } from '@buildaharness/runtime'
 
 import { createWebTools, pageReader } from '../web-context'
+import { announcingPlanWrites } from './plan-tabs'
 
 /** What the Plan page needs from the outside: the plan store, and the model connection with its spending cap. */
 export interface PlanServices {
@@ -37,7 +38,7 @@ export interface PlanPlatform {
 
 
 export async function createPlanServices(config: AssistantConfig, platform: PlanPlatform): Promise<PlanServices> {
-  const { memory } = platform
+  const memory = announcingPlanWrites(platform.memory)
   const settings: SpendStore = {
     getSetting: (key) => memory.get(`planner:setting:${key}`),
     async setSetting(key, value) {

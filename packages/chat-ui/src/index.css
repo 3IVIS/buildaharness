@@ -1090,7 +1090,8 @@
 .app__reminder { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); font-size: var(--fs-sm); }
 .app__reminder span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .app__reminder.is-due { border-color: var(--amber); }
-.app__repeat { flex: none; max-width: 130px; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
+.app__repeat { flex: none; font-size: var(--fs-sm); }
+.app__repeat.outline__menu > summary { display: flex; align-items: center; min-height: var(--control-h); padding: 0 var(--sp-3); border: 1px solid var(--border-control); border-radius: var(--r-control); }
 @media (max-width: 520px) {
   .app__reminder { flex-wrap: wrap; }
   .app__reminder span { flex-basis: 100%; }
@@ -1116,7 +1117,7 @@
 .approval-card__reason { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* ---- One input and select style, and one size for checkboxes (design review, 2026-12-24). ---- */
 .settings__field input:not([type='checkbox']):not([type='radio']), .settings__field select, .search-panel__input, .memory-panel__field select,
-.setup__key-row input, .app__repeat, .app__chat-project, .chat-list__projects select, .project-editor input, .project-editor textarea, .tool-servers__add input {
+.setup__key-row input, .app__chat-project, .chat-list__projects select, .project-editor input, .project-editor textarea, .tool-servers__add input {
   min-height: var(--control-h); background: var(--surface); border: 1px solid var(--border-control); border-radius: var(--r-control);
   color: var(--text); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm);
 }
@@ -1157,4 +1158,20 @@
 .write--shell .write__panel .settings__footer { position: sticky; bottom: calc(-1 * var(--sp-5)); z-index: 1; background: var(--bg); }
   /* The key lock's box keeps its own border when focused here; Plan and Routines show the accent one. */
   .keylock.keylock input:focus { border-color: var(--border-control); }
+/* A short window (200% zoom, a phone on its side): the conversation comes first. The bars are slim and the message box starts as one line. */
+@media (max-height: 500px) {
+  .write--shell:has(.app__chat) > .write__bar { min-height: 0; padding-block: 0; }
+  .app__chat .write__chathead { padding-top: 0; }
+  .app__chat .write__chat { padding-block: var(--sp-2); }
+  .app__chat .write__compose { gap: var(--sp-1); padding-block: var(--sp-1); }
+  .app__chat .write__compose textarea { min-height: 0; height: auto; max-height: 88px; }
+  .app__chat .write__compose textarea:placeholder-shown { max-height: 44px; }
+  .app__chat .write__disclaimer { padding-bottom: var(--sp-1); }
+}
+@media (max-height: 500px) and (min-width: 640px) {
+  .app__chat .write__compose { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .app__chat .write__compose > * { grid-column: 1 / -1; }
+  .app__chat .write__compose > textarea { grid-column: 1; }
+  .app__chat .write__compose > .write__composebar { grid-column: 2; }
+}
 }

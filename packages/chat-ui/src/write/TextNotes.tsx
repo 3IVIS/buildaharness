@@ -97,13 +97,23 @@ function CommentBox({ id, saved, onSave }: { id: string; saved: string; onSave: 
   )
 }
 
+/** The windows write.css treats as short. */
+const SHORT_WINDOW = '(max-height: 500px)'
+
 /**
  * Comments and sources for the text under the cursor, at the bottom of the page. Click in the text or highlight a phrase, a sentence, a
  * paragraph or a section: its comments and sources show here. One line adds to it: type a comment, paste a link or passage, or state your own
  * word; drop a file anywhere in this box, or use the paperclip.
  */
 export function TextNotes({ issues, issuesCount, links, history, meta, markdown, selection, grownUnit, busy, model, height, onHide, onHeight, onAdd, onFiles, onSaveComments, onDetach, onConfirm, onRead, onAcceptNew, onLines, onVerify, folder, onPickFolder, onUseFolderFile, onCloseFolder, onCheck, canSearch, candidates, onFindSources, onUseCandidate, onDismissCandidates }: Props): React.JSX.Element {
-  const [collapsed, setCollapsed] = useState(false)
+  // On a short window (a zoomed page, a phone on its side) the box starts as its one line, so that the text above it can be read.
+  const [collapsed, setCollapsed] = useState(() => window.matchMedia?.(SHORT_WINDOW).matches === true)
+  useEffect(() => {
+    const short = window.matchMedia?.(SHORT_WINDOW)
+    const follow = (e: MediaQueryListEvent): void => setCollapsed(e.matches)
+    short?.addEventListener?.('change', follow)
+    return () => short?.removeEventListener?.('change', follow)
+  }, [])
   const [pane, setPane] = useState<DockPane>('comments')
   const { value: text, set: setText } = useDraft(`write:${meta.id}:add`, '')
   const [over, setOver] = useState(false)
@@ -153,8 +163,8 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
   return (
     <section
       ref={dockRef}
-      className={`write__dock ${over ? 'is-over' : ''}${idle ? ' is-idle' : ''}`}
-      style={height && !idle ? { height, maxHeight: '70%' } : undefined}
+      className={`write__dock ${over ? 'is-over' : ''}${idle ? ' is-idle' : ''}${collapsed && !idle ? ' is-collapsed' : ''}`}
+      style={height && !idle && !collapsed ? { height, maxHeight: '70%' } : undefined}
       aria-label="Comments and sources for this text"
       onDragOver={(e) => { e.preventDefault(); setOver(true) }}
       onDragLeave={() => setOver(false)}

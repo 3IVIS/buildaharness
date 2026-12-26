@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { InMemoryAdapter } from '../memory/in-memory'
-import { addNewById, appendBlock, renameSectionHeading, searchQueryFor, usableSearchResults, clipLabel, clipText, createMemoryAdapterTextStore, createMemoryTextStore, isHttpAddress, nextNumberedId, updateRecordParts, writeInTurn } from './text-store'
+import { addNewById, appendBlock, renameSectionHeading, searchQueryFor, usableSearchResults, clipLabel, clipText, createMemoryAdapterTextStore, createMemoryTextStore, isHttpAddress, nextNumberedId, updateRecordParts, writeInTurn, refuseRemovedSaves, RecordRemovedError } from './text-store'
 
 interface B { text: string; tags: string[] }
 interface R { id: string; title: string }
@@ -108,5 +108,20 @@ describe('text service helpers', () => {
     expect(searchQueryFor('**Bold** `claim` [x]  here')).toBe('Bold claim x here')
     const r = usableSearchResults([{ title: 't', url: 'https://a', snippet: 's' }, { title: 't', url: 'ftp://b', snippet: 's' }, { title: 't', url: 'https://held', snippet: 's' }], new Set(['https://held']))
     expect(r.map((x) => x.url)).toEqual(['https://a'])
+  })
+})
+
+describe('refuseRemovedSaves', () => {
+  it('does not bring back a record removed elsewhere, and still saves new ones and its own', async () => {
+    const shared = createMemoryTextStore<{ text: string }, { id: string }>((id) => ({ id }))
+    const tab = refuseRemovedSaves(shared)
+    await tab.save('a', { text: 'one' })
+    await shared.remove('a')
+    await expect(tab.save('a', { text: 'back' })).rejects.toBeInstanceOf(RecordRemovedError)
+    expect(await shared.load('a')).toBeUndefined()
+    await tab.save('b', { text: 'new' })
+    await tab.remove('b')
+    await tab.save('b', { text: 'again' })
+    expect(await shared.load('b')).toEqual({ text: 'again' })
   })
 })

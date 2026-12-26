@@ -3,6 +3,8 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox, type LocalMailActions } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
 import { resetKept } from './kept'
+import userEvent from '@testing-library/user-event'
+import { task as chooseTask } from '../test-menu'
 
 // What is kept outside the screens would otherwise carry from one case into the next.
 beforeEach(() => { resetKept() })
@@ -50,13 +52,13 @@ async function openLive(extra: { actions?: LocalMailActions; source?: FixtureLoc
   expect(seen).toEqual([])
   fireEvent.click(await screen.findByRole('button', { name: 'Let Aielia read this mail' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Let Aielia read this mail' })).toBeNull())
-  await screen.findByRole('option', { name: /Catch up/ })
+  await screen.findByLabelText('Aielia task')
 }
 
 /** Choose the period in its own dropdown (when one is given), then the task, which runs with it. */
 const pick = (task: string, days?: number): void => {
   if (days !== undefined) fireEvent.change(screen.getByLabelText('Period'), { target: { value: String(days) } })
-  fireEvent.change(screen.getByLabelText('Aielia task'), { target: { value: task } })
+  chooseTask(task)
 }
 
 describe('Email host: the capabilities on a live mailbox with a model', () => {
@@ -94,24 +96,25 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     expect(await screen.findByText(/Only the last 30 days of this mailbox are downloaded, so this covers the last 30 days/)).toBeTruthy()
     expect(await screen.findByText(/What needs a response\? \(last 30 days\)/)).toBeTruthy()
   })
-  it('offers the tasks in a dropdown in the chat, and no panel above the mail list', async () => {
+  it('offers the tasks in a menu in the chat, and no panel above the mail list', async () => {
     await openLive()
     const select = await screen.findByLabelText('Aielia task')
+    fireEvent.click(select)
     // Above the text box (a box of its own, as in Write), not inside it.
     expect(select.closest('.achat__tasks')).toBeTruthy()
     expect(select.closest('.write__compose')).toBeNull()
     expect(select.closest('.achat__tasks')!.nextElementSibling).toBe(document.querySelector('.write__compose'))
     expect(document.querySelector('.wb')).toBeNull()
     for (const label of ['Catch up: what needs a response?', 'Sort senders by kind', 'Suggest folders for informative mail', 'Spam check', 'Propose rules from my folders', 'Update my To do list']) {
-      expect(screen.getByRole('option', { name: label })).toBeTruthy()
+      expect(screen.getByRole('button', { name: label })).toBeTruthy()
     }
-    // The period is its own dropdown, above the task one, with the five choices.
+    // The period is its own dropdown, above the task menu, with the five choices.
     const period = screen.getByLabelText('Period') as HTMLSelectElement
     expect([...period.options].map((o) => o.value)).toEqual(['1', '7', '30', '90', '365'])
     expect(period.value).toBe('7')
     expect(select.closest('.achat__tasks')).toBe(period.closest('.achat__tasks'))
     // A draft needs an open message.
-    expect(screen.queryByRole('option', { name: 'Draft a reply to the open message' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Draft a reply to the open message' })).toBeNull()
   })
   it('a catch-up task answers in the chat with what needs a response, and feeds To do', async () => {
     await openLive()
@@ -140,11 +143,30 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     expect(await screen.findByText(/Scripted answer about your mail\./)).toBeTruthy()
     expect(chatCalls).toBe(2)
   })
-  it('the dropdown is unavailable while a task runs', async () => {
+  // A closed <select> takes a new value on an arrow key, and this one acted on the change: one key press started a paid task.
+  it('the arrows move through the task menu without starting anything; Enter starts the one task', async () => {
+    await openLive()
+    const user = userEvent.setup()
+    const opener = screen.getByLabelText('Aielia task')
+    const before = seen.length
+    opener.focus()
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}')
+    expect(opener.closest('details')!.open).toBe(true)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(seen.length).toBe(before)
+    expect(document.querySelector('.achat__rich')).toBeNull()
+    await user.keyboard('{Escape}')
+    expect(opener.closest('details')!.open).toBe(false)
+    await user.keyboard('{ArrowDown}{Enter}')
+    await screen.findByText(/What needs a response/)
+    await vi.waitFor(() => expect(opener).not.toHaveAttribute('aria-disabled'))
+    expect(screen.getAllByText(/What needs a response\? \(/)).toHaveLength(1)
+  })
+  it('the task menu is unavailable while a task runs', async () => {
     await openLive()
     pick('catchup', 30)
-    await vi.waitFor(() => expect(screen.getByLabelText('Aielia task')).toBeDisabled())
-    await vi.waitFor(() => expect(screen.getByLabelText('Aielia task')).not.toBeDisabled())
+    await vi.waitFor(() => expect(screen.getByLabelText('Aielia task')).toHaveAttribute('aria-disabled'))
+    await vi.waitFor(() => expect(screen.getByLabelText('Aielia task')).not.toHaveAttribute('aria-disabled'))
   })
 })
 
@@ -171,12 +193,13 @@ describe('sender profiles and opening a result', () => {
     fireEvent.click(link)
     await vi.waitFor(() => expect(document.querySelector('.email__reader')?.textContent ?? '').toContain(subject.slice(0, 20)))
   })
-  it('with a message open, the dropdown offers a draft, shown in the chat and not saved', async () => {
+  it('with a message open, the task menu offers a draft, shown in the chat and not saved', async () => {
     await openLive()
     pick('catchup', 30)
     await vi.waitFor(() => expect(document.querySelector('.achat__rich button.wb__link')).toBeTruthy())
     fireEvent.click(document.querySelector('.achat__rich button.wb__link') as HTMLButtonElement)
-    await vi.waitFor(() => expect(screen.getByRole('option', { name: 'Draft a reply to the open message' })).toBeTruthy())
+    fireEvent.click(screen.getByLabelText('Aielia task'))
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Draft a reply to the open message' })).toBeTruthy())
     pick('draft')
     expect(await screen.findByText(/Shown here only\. It is not saved to Mail and not sent\./)).toBeTruthy()
   })

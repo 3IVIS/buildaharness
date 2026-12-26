@@ -15,6 +15,12 @@ describe('the article page stylesheet', () => {
     expect(rules('.write--doc .write__bar .write__export > .write__menu')).toMatch(/min-width: 0/)
   })
 
+  it('wraps a long unbroken name inside a dialog, and scrolls a dialog taller than the window', () => {
+    const panels = sheet('../shared-ui/styles/panels.css')
+    expect(rules('.write__dialog', panels)).toMatch(/overflow-wrap: anywhere/)
+    expect(rules('.write__dialog', panels)).toMatch(/max-height: 100%; overflow-y: auto/)
+  })
+
   it('never cuts a claim in the issues list to one line', () => {
     expect(rules('.write .write__linkline')).not.toMatch(/nowrap|ellipsis/)
   })

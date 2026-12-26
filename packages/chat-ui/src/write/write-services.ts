@@ -24,7 +24,7 @@ import {
   type WritePermissions,
   type WriterChatPort,
 } from '@buildaharness/aielia'
-import { createActivityLog, createWriteConnection, IndexedDBAdapter, raceStop, readReferencePages, refuseAfterStop, writeChatTurn, writeRecordTurn, type AbortGate, type ILLMClient } from '@buildaharness/runtime'
+import { createActivityLog, createWriteConnection, IndexedDBAdapter, raceStop, readReferencePages, refuseAfterStop, refuseRemovedSaves, writeChatTurn, writeRecordTurn, type AbortGate, type ILLMClient } from '@buildaharness/runtime'
 import { getAssistantTestHooks } from '../assistant-test-hooks'
 import { createProxyWebTools, pageReader } from '../web-context'
 import { browserFolderPicker } from './folder-access'
@@ -121,7 +121,8 @@ export async function assembleWriteServices(parts: {
   githubFetch?: typeof fetch
   saveFile?: (name: string, data: string | Uint8Array) => Promise<void | boolean>
 }): Promise<WriteServices> {
-  const { store } = parts
+  // A second tab may delete an article this one still holds: nothing here writes it back.
+  const store = refuseRemovedSaves(parts.store)
   const backend = parts.backend ?? 'anthropic'
   const defaults = defaultWriteModels(backend, parts.configuredModel)
   let assistant: PersonalAssistant | undefined

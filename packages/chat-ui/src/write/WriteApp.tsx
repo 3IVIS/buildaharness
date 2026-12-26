@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { movedCursor, textKey } from './box-text'
-import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToHtml } from '@buildaharness/runtime'
+import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, CHANGED_WHILE_TYPING, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import { clearHandoff, incomingHandoff } from '../handoff'
@@ -121,6 +121,9 @@ export const CHAT_LINES_KEY = 'chat-lines'
 const MAX_SAVED_LINES = 5000
 /** Where the job runner marks the action running now, so that a page closed in the middle of it is told about it on the next start. */
 const PENDING_KEY = 'chat-pending'
+/** Written when an article is deleted, so that other tabs hear of it at once (a `storage` event). */
+export const DELETED_SIGNAL_KEY = 'aielia-write:deleted'
+const lineIsAbout = (l: ChatLine, gone: (articleId: string) => boolean): boolean => Boolean((l.articleId && gone(l.articleId)) || (l.undo && gone(l.undo.articleId)))
 /** Sizes the writer dragged the panes to, in pixels; a missing one is the pane's normal size. */
 interface Layout { panel?: number; chat?: number; dock?: number }
 const LAYOUT_KEY = 'aielia-write.layout'
@@ -138,7 +141,7 @@ const RAIL_WIDTH = 76
 const SAMPLE_CHAT_TEXTS = new Set(buildSampleChat().map((l) => l.text))
 
 /** What the page keeps in the browser's own storage besides the articles. */
-const LOCAL_KEYS = ['aielia-write.dock', LAYOUT_KEY]
+const LOCAL_KEYS = ['aielia-write.dock', LAYOUT_KEY, DELETED_SIGNAL_KEY]
 const isChatLine = (x: unknown): x is ChatLine => typeof x === 'object' && x !== null && typeof (x as ChatLine).id === 'number' && ((x as ChatLine).from === 'you' || (x as ChatLine).from === 'aielia') && typeof (x as ChatLine).text === 'string'
 
 type WriteAppProps = {
@@ -159,7 +162,7 @@ export function WriteApp(props: WriteAppProps): React.JSX.Element {
 }
 
 function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish = false, sample }: WriteAppProps): React.JSX.Element {
-  const { service, port } = services
+  const { service, port, store } = services
   const dialogs = useDialogs()
   const [articles, setArticles] = useState<ArticleItem[]>([])
   const [activeId, setActiveIdState] = useState<string | undefined>()
@@ -188,9 +191,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const [viewing, setViewing] = useState<Viewing | null>(null)
   /** Which text the main window shows when a version is open: the article now, or that version. */
   const [showHistory, setShowHistory] = useState(false)
+  /** Set below, once everything it needs is declared: drops what this tab holds for articles deleted elsewhere. */
+  const noticeDeletedRef = useRef<() => Promise<boolean>>(async () => false)
   // Saving the text and saving a version both read and write the stored article, so they run one after the other.
   const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const enqueue = (work: () => Promise<unknown>): void => { queue.current = queue.current.then(work, work).catch((err) => setNotice(String(err))) }
+  const enqueue = (work: () => Promise<unknown>): void => { queue.current = queue.current.then(work, work).catch(async (err) => { if (!(await noticeDeletedRef.current())) setNotice(String(err)) }) }
   const draftRef = useRef('')
   /** Where the sentence being edited starts, for deciding when the writer has moved on to another one. */
   const sentenceRef = useRef<number | null>(null)
@@ -350,7 +355,13 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const held = savedRef.current?.id === id ? savedRef.current : undefined
     if (!note && !held) return undefined
     const text = note?.value ?? held!.text
-    const out = await service.updateText(id, text, { ...options, base: note ? (JSON.parse(note.base) as string) : held!.text })
+    let out
+    try { out = await service.updateText(id, text, { ...options, base: note ? (JSON.parse(note.base) as string) : held!.text }) } catch (e) {
+      // Deleted while this was on its way: that is said by the check, and there is nothing to save to.
+      await noticeDeletedRef.current()
+      if (!(await service.list()).some((a) => a.id === id)) { dropDraft(textKey(id)); return undefined }
+      throw e
+    }
     adopt(id, text, out.bundle.markdown)
     if (out.conflict) sayInChatRef.current(TYPED_OVER)
     return out
@@ -365,9 +376,58 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     savedRef.current = { id, text: stored }
     if (box !== draftRef.current) setBox(box)
   }
+  /** Articles this tab has deleted itself, so that they are not announced as deleted elsewhere. */
+  const deletedHere = useRef<Set<string>>(new Set())
+  const knownArticles = useRef<ArticleItem[]>([])
+  knownArticles.current = articles
+  const noticing = useRef<Promise<boolean> | null>(null)
+  /**
+   * Drops everything this tab still holds for articles that are gone from storage (deleted in another tab): their drafts, their chat lines and,
+   * if one was open, its text, so that none of it is written back. Says so. Resolves to true when the open article was one of them.
+   */
+  const noticeDeleted = (): Promise<boolean> => (noticing.current ??= (async () => {
+    const list = await service.list()
+    const there = new Set(list.map((a) => a.id))
+    const held = [...knownArticles.current.map((a) => a.id), activeIdRef.current, savedRef.current?.id]
+    const gone = new Set<string>()
+    for (const id of held) if (id && !there.has(id) && !deletedHere.current.has(id) && !(await store.load(id))) gone.add(id)
+    if (gone.size === 0) return false
+    const isGone = (id: string): boolean => gone.has(id)
+    const names = [...gone].map((id) => { const a = knownArticles.current.find((x) => x.id === id); return `“${(a?.name ?? a?.title) || 'Untitled'}”` })
+    const open = activeIdRef.current
+    const openGone = Boolean(open && gone.has(open))
+    if (jobAbout.current && gone.has(jobAbout.current)) jobRef.current?.stop('hard')
+    for (const id of gone) { deletedHere.current.add(id); dropDraft(textKey(id)); dropDrafts(`write:${id}:`); styleTried.current.delete(id) }
+    knownArticles.current = list
+    setArticles(list)
+    const text = `${names.join(' and ')} ${gone.size === 1 ? 'was' : 'were'} deleted in another tab or window. Nothing more is saved to ${gone.size === 1 ? 'it' : 'them'}.`
+    setChatRaw((c) => [...c.filter((l) => !lineIsAbout(l, isGone) && (list.length > 0 || l.articleId)), { id: ++lineId, from: 'aielia', text }])
+    if (openGone) {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      savedRef.current = undefined
+      setNotes([]); setSelection(null); setViewing(null); setShowHistory(false)
+      setBundle(undefined); setBox(''); setActiveId(undefined)
+      if (list[0]) { setActiveId(list[0].id); await port.setActive(list[0].id); await reload(list[0].id) }
+    }
+    setBannerText({ text, inChat: true })
+    return openGone
+  })().finally(() => { noticing.current = null }))
+  noticeDeletedRef.current = noticeDeleted
+  useEffect(() => {
+    const check = (): void => void noticeDeletedRef.current().catch(() => undefined)
+    const onStorage = (e: StorageEvent): void => { if (e.key === DELETED_SIGNAL_KEY) check() }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('focus', check)
+    return () => { window.removeEventListener('storage', onStorage); window.removeEventListener('focus', check) }
+  }, [])
   const reload = useCallback(
     async (id: string) => {
-      let b = await service.get(id)
+      let b: ArticleBundle
+      try { b = await service.get(id) } catch (e) {
+        if ((await service.list()).some((a) => a.id === id)) throw e
+        await noticeDeletedRef.current()
+        return
+      }
       // Typed and not stored (while a job ran, or before a reload or a close): put together with what is stored now, never dropped.
       let note = readDraft<string>(textKey(id))
       const merged = (): ReturnType<typeof mergeText> | undefined => (note && note.value !== b.markdown ? mergeText(JSON.parse(note.base) as string, note.value, b.markdown) : undefined)
@@ -435,15 +495,22 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     }).catch(() => { if (live) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here.' }]) }).finally(() => { if (live) chatRead.current = true })
     return () => { live = false }
   }, [services.store, jobs])
+  const chatSaving = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => {
     if (!chatRead.current) return
-    void services.store.setSetting(CHAT_LINES_KEY, chat.slice(-MAX_SAVED_LINES)).then(() => { saveFailed.current = false }, (e) => {
+    chatSaving.current = chatSaving.current.then(async () => {
+      // Another tab may have deleted an article since these lines were read: its lines are not written back.
+      const there = new Set((await service.list()).map((a) => a.id))
+      const lost = chat.some((l) => lineIsAbout(l, (id) => !there.has(id)))
+      if (lost) await noticeDeletedRef.current()
+      await services.store.setSetting(CHAT_LINES_KEY, chat.filter((l) => !lineIsAbout(l, (id) => !there.has(id))).slice(-MAX_SAVED_LINES))
+    }).then(() => { saveFailed.current = false }, (e) => {
       // Said once, in the chat itself; the failing save is not retried by this line, or it would loop.
       if (saveFailed.current) return
       saveFailed.current = true
       trace('aielia', `The chat could not be stored, so it will not be here next time: ${e instanceof Error ? e.message : String(e)}`)
     })
-  }, [chat, services.store, trace])
+  }, [chat, service, services.store, trace])
 
   useEffect(() => {
     if (!activeId) { setVersions([]); setWorking(undefined); return }
@@ -515,6 +582,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       finishProgress: () => setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p)),
       clearProgress: (started) => setProgress((p) => (started === null ? null : p && p.startedAt === started ? null : p)),
     }, label, explained, { announce, doneNote, kind, saysDone, callFailed: () => callFailed.current || services.modelError?.() !== undefined })
+    // Deleted in another tab while this ran.
+    await noticeDeleted()
     // What a job that made an article said is about that one, the lines from before it existed too.
     const made = jobAbout.current
     jobAbout.current = undefined
@@ -607,6 +676,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const nested = jobTrace.current !== null
     return run(label, async (step) => {
       step('', 0); await flushDraft(); step('', 1)
+      if (!(await service.list()).some((a) => a.id === on)) { await noticeDeleted(); return }
       const before = JSON.stringify(await service.get(on))
       const mark = lineId
       await work(on, step)
@@ -624,6 +694,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     // What was typed in the article being left is stored now, not after its pause.
     const left = savedRef.current?.id
     if (left && left !== id && readDraft(textKey(left))) { if (saveTimer.current) clearTimeout(saveTimer.current); enqueue(() => saveText(left)) }
+    await noticeDeleted()
+    if (!(await service.list()).some((a) => a.id === id)) throw new Error('It was deleted in another tab or window.')
     setActiveId(id)
     await port.setActive(id)
     await reload(id)
@@ -656,7 +728,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       if (saveTimer.current) clearTimeout(saveTimer.current)
       await queue.current.catch(() => undefined)
       if (savedRef.current?.id === id) savedRef.current = undefined
+      deletedHere.current.add(id)
       await service.deleteArticle(id)
+      try { localStorage.setItem(DELETED_SIGNAL_KEY, `${id} ${Date.now()}`) } catch { /* other tabs find out at their next save */ }
       dropDraft(textKey(id))
       dropDrafts(`write:${id}:`)
       const rest = await service.list()
@@ -681,6 +755,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       }
       setBannerText({ text: `“${name}” was deleted.`, inChat: false })
     } catch (e) {
+      deletedHere.current.delete(id)
       setBannerText({ text: `“${name}” could not be deleted: ${e instanceof Error ? e.message : String(e)}`, inChat: false })
       await refreshList()
     }
@@ -740,7 +815,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       if (saveTimer.current) clearTimeout(saveTimer.current)
       await queue.current.catch(() => undefined)
       savedRef.current = undefined
+      for (const a of knownArticles.current) deletedHere.current.add(a.id)
+      await chatSaving.current
       await services.deleteAllData()
+      try { localStorage.setItem(DELETED_SIGNAL_KEY, `all ${Date.now()}`) } catch { /* other tabs find out at their next save */ }
       // A page with its own connection forgets it too, and does not copy the chat's again.
       if (connection) forgetConnection()
       forgetScreen('write')
@@ -754,6 +832,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       const gone: ChatLine = { id: ++lineId, from: 'aielia', text: 'All your data was deleted.' }
       setChatRaw([gone])
       // The host starts the page afresh, which reads the chat from storage, so the line is put there.
+      await chatSaving.current
       await services.store.setSetting(CHAT_LINES_KEY, [gone])
       onDeleted?.()
     })
@@ -788,7 +867,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const copied = 'The article was copied with its formatting. Paste it where you want it.'
     const markdown = withSources && meta ? markdownWithSources(draft, meta, false) : draft
     try {
-      const html = markdownToHtml(markdown, { title: meta?.title, generator: 'Aielia Write', aiGenerated: true })
+      const html = markdownToClipboardHtml(markdown, { title: meta?.title, generator: 'Aielia Write', aiGenerated: true })
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([markdown], { type: 'text/plain' }) })])
       sayInChat(copied)
     } catch {
@@ -1042,6 +1121,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   })
 
   async function sendChat(override?: string, mode?: ChatMode, base?: ChatLine[], textNow?: string): Promise<void> {
+    // Deleted in another tab: the message was meant for it, so it stays in the box and is not sent.
+    if (await noticeDeleted()) return
     // The article this message is about, which the turn itself may change (it can create one and write into it).
     let about = activeId
     await sendChatTurn({

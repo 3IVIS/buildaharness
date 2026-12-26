@@ -83,7 +83,7 @@
 .write ins.write__diff--add { text-decoration: none; color: inherit; background: color-mix(in srgb, var(--green) 30%, transparent); border-radius: var(--r-item); }
 .write del.write__diff--del { color: inherit; background: color-mix(in srgb, var(--red) 30%, transparent); border-radius: var(--r-item); }
 .write__adjust { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--tint-1); }
-.write__adjust select, .write__adjust input { width: 100%; min-width: 0; }
+.write__adjust input { width: 100%; min-width: 0; }
 /* Sources for the text under the cursor, at the bottom of the text. */
 .write__dock { margin-top: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); min-width: 0; }
 .write__dock.is-over { border-color: var(--accent); background: var(--accent-a08); }
@@ -261,5 +261,37 @@
   .write--doc .write__editor textarea, .write--doc .write__backdrop { padding-top: var(--sp-4); }
   .write--doc .write__sample-phone { display: inline; }
   .write--doc .write__sample--write .write__sample-text { white-space: normal; }
+}
+
+/* A short window (200% zoom, a phone on its side): the text comes first. The bars around it are slim, and the box under the text is its one
+   line until it is opened. */
+@media (max-height: 500px) {
+  .write--doc .write__bar .write__badge { display: none; }
+  .write--doc > .write__bar { min-height: 0; padding-block: 0; }
+  .write--doc > .write__status { padding-block: 0; }
+  .write--doc > .write__main[data-tab] .write__pane--text { padding-block: var(--sp-1); }
+  .write--doc .write__viewbar { margin-bottom: var(--sp-1); }
+  .write--doc .write__editor textarea, .write--doc .write__backdrop { min-height: 44px; padding-block: var(--sp-2); }
+  .write--doc .write__textview { min-height: 80px; overflow: hidden; }
+  .write--doc .write__dock { max-height: 45%; }
+  .write--doc .write__dock { margin-top: var(--sp-1); }
+  .write--doc .write__dock.is-collapsed { flex: none; }
+  .write--doc .write__dock.is-collapsed .write__docktabsbar, .write--doc .write__dock.is-collapsed > .write__split--dock { display: none; }
+  .write--doc .write__dock .write__dockhead { flex-wrap: nowrap; padding-block: var(--sp-2); margin: 0; }
+  .write--doc .write__dock p.write__dockhead .write__dockfor { flex: 1 1 0; white-space: nowrap; }
+  .write--doc .write__main > .write__pane--chat { padding-block: var(--sp-1); }
+  .write--doc .write__pane--chat .write__chathead { margin-bottom: 0; }
+  .write--doc .write__pane--chat .write__chat { margin-bottom: var(--sp-1); }
+  .write--doc .write__pane--chat .write__compose { gap: var(--sp-1); }
+  .write--doc .write__pane--chat .write__compose textarea { height: 44px; min-height: 0; padding-block: var(--sp-2); }
+  .write--doc .write__pane--chat .write__disclaimer { margin-top: 0; }
+  .write--doc .write__pane--chat .write__adjust { margin: 0 0 var(--sp-1); padding: 0; border: none; background: none; }
+}
+@media (max-height: 500px) and (min-width: 640px) {
+  .write--doc > .write__bar { flex-wrap: nowrap; }
+  .write--doc .write__bar .write__switcher { flex: 1 1 0; min-width: 88px; }
+}
+@media (max-height: 500px) {
+  .write--doc .write__pane--chat .write__compose textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 }

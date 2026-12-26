@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Folder, Message } from '@buildaharness/aielia'
 import { readMailSnoozes, snoozeChoices, type MailAction, type MailSnooze, type MailboxAbilities, type MailboxActions, type MailboxVerb } from '@buildaharness/runtime/mail'
+import { RowMenu } from '../shared-ui/RowMenu'
 import { MailIcon } from './mail-ui'
 import { objectId, useKept } from './kept'
 
@@ -146,48 +147,34 @@ export function MailActionButtons({ can, folders, here, onDo, compact = false, u
     <button type="button" className="email__iconbtn" aria-label={label} title={label} onClick={() => onDo(verb)}><MailIcon name={icon} /></button>
   )
   const canSnooze = has('archive') && here?.kind !== 'trash' && here?.kind !== 'junk'
+  // Buttons, not a list to choose from: a closed list changes its value on an arrow key, and each choice here acts on the mail.
+  const item = (label: string, verb: MailboxVerb, key = label): React.JSX.Element => <button key={key} type="button" onClick={() => onDo(verb)}>{label}</button>
+  const snoozeItems = (): React.JSX.Element[] => snoozeChoices(new Date()).map((c) => item(c.label, { type: 'snooze', until: c.until }))
   return (
     <span className="mail-actions__icons">
       {has('archive') && button('archive', 'Archive', { type: 'archive' })}
       {can.trash && has('trash') && button('trash', 'Delete (moves to Trash)', { type: 'trash' })}
       {!compact && canSnooze && (
-        <span className="mail-actions__more" title="Snooze">
-          <MailIcon name="snooze" />
-          <select aria-label="Snooze" value="" onChange={(e) => { if (e.target.value) onDo({ type: 'snooze', until: e.target.value }) }}>
-            <option value="">Snooze until…</option>
-            {snoozeChoices(new Date()).map((c) => <option key={c.label} value={c.until}>{c.label}</option>)}
-          </select>
-        </span>
+        <RowMenu lazy className="mail-actions__more" label="Snooze" title="Snooze" summary={<MailIcon name="snooze" />}>
+          <span className="mail-actions__heading">Snooze until</span>
+          {snoozeItems()}
+        </RowMenu>
       )}
       {!compact && unread !== true && button('unread', 'Mark unread', { type: 'read', read: false })}
       {(compact || unread !== false || has('junk') || targets.length > 0) && (
-        <span className="mail-actions__more" title="More">
-          <MailIcon name="more" />
-          <select
-            aria-label="More actions" value=""
-            onChange={(e) => {
-              const v = e.target.value
-              if (v.startsWith('extra:')) extra[Number(v.slice(6))]?.run()
-              else if (v.startsWith('snooze:')) onDo({ type: 'snooze', until: v.slice(7) })
-              else if (v === 'unread') onDo({ type: 'read', read: false })
-              else if (v === 'junk') onDo({ type: 'junk' })
-              else if (v === 'read') onDo({ type: 'read', read: true })
-              else if (v) onDo({ type: 'move', folderId: v })
-            }}
-          >
-            <option value="">More…</option>
-            {extra.map((x, i) => <option key={x.label} value={`extra:${i}`}>{x.label}</option>)}
-            {compact && unread !== true && <option value="unread">Mark unread</option>}
-            {unread !== false && <option value="read">Mark read</option>}
-            {has('junk') && <option value="junk">Move to Junk</option>}
-            {targets.map((f) => <option key={f.id} value={f.id}>Move to {f.name}</option>)}
-            {compact && canSnooze && (
-              <optgroup label="Snooze until">
-                {snoozeChoices(new Date()).map((c) => <option key={c.label} value={`snooze:${c.until}`}>{c.label}</option>)}
-              </optgroup>
-            )}
-          </select>
-        </span>
+        <RowMenu lazy className="mail-actions__more" label="More actions" title="More" summary={<MailIcon name="more" />}>
+          {extra.map((x) => <button key={x.label} type="button" onClick={x.run}>{x.label}</button>)}
+          {compact && unread !== true && item('Mark unread', { type: 'read', read: false })}
+          {unread !== false && item('Mark read', { type: 'read', read: true })}
+          {has('junk') && item('Move to Junk', { type: 'junk' })}
+          {targets.map((f) => item(`Move to ${f.name}`, { type: 'move', folderId: f.id }, f.id))}
+          {compact && canSnooze && (
+            <>
+              <span className="mail-actions__heading">Snooze until</span>
+              {snoozeItems()}
+            </>
+          )}
+        </RowMenu>
       )}
     </span>
   )

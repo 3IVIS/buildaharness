@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { markdownBlocks, exportDocument, markdownToDocx, markdownToHtml, parseMarkdown } from './document-export'
+import { markdownBlocks, exportDocument, markdownToDocx, markdownToClipboardHtml, markdownToHtml, parseMarkdown } from './document-export'
 
 const MD = `# Title & <more>
 
@@ -118,5 +118,13 @@ describe('preview blocks', () => {
     expect(blocks[3].html).toContain('<li>two</li>')
     expect(markdownBlocks('<script>x</script> [a](javascript:alert(1))')[0].html).not.toContain('<script>')
     expect(markdownBlocks('[a](javascript:alert(1))')[0].html).not.toContain('javascript:')
+  })
+})
+
+describe('markdownToClipboardHtml', () => {
+  it('sets no font and uses no rem, so a paste keeps the size of where it lands', () => {
+    const html = markdownToClipboardHtml('# Title\n\nText.\n\n- one\n')
+    expect(html).not.toMatch(/font|rem\b/)
+    expect(html).toContain('<li>one</li>')
   })
 })
