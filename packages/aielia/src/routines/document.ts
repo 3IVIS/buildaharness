@@ -1,8 +1,8 @@
-import { recurrenceWords } from '@buildaharness/runtime'
+import { escapeMarkdownText, recurrenceWords } from '@buildaharness/runtime'
 import type { Routine } from './model.js'
 import { routineStepCards } from './step-cards.js'
 
-const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' ').trim()
+const oneLine = (text: string): string => escapeMarkdownText(text.replace(/\s*\n\s*/g, ' ')).trim()
 const money = (value: number | undefined): string => (value === undefined ? 'no cap' : `$${value.toFixed(2)}`)
 
 /** Routines as a document to read (PDF, Word, web page): when each runs, its limits and its steps. JSON is what another copy imports. */

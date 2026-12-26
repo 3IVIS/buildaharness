@@ -1,6 +1,7 @@
+import { escapeMarkdownText } from '@buildaharness/runtime'
 import type { MemoryExport } from './assistant.js'
 
-const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' ').trim()
+const oneLine = (text: string): string => escapeMarkdownText(text.replace(/\s*\n\s*/g, ' ')).trim()
 
 /** What Aielia remembers, as a document to read (PDF, Word, web page). The JSON export is the whole record; this is what a person reads. */
 export function memoryDocumentMarkdown(data: Pick<MemoryExport, 'exportedAt' | 'facts' | 'reminders' | 'pending'>): string {

@@ -2221,7 +2221,7 @@ summarizeDoctor(checks)                   // { pass, warn, fail, ok }
 
 A Markdown text as a file to hand to someone: Markdown, a standalone HTML page or a Word (.docx) document, with no DOM and no library. Reads headings, paragraphs, nested lists, quotes, code blocks, rules, simple tables and bold, italic, strike, code and links; HTML in the text is escaped and unsafe link schemes are dropped. An optional mark says in the file's properties that a model wrote part of it.
 
-- **Import:** `@buildaharness/runtime`: `exportDocument`, `markdownToHtml`, `markdownToClipboardHtml`, `markdownToDocx`, `markdownBlocks`, `parseMarkdown`, `DOCUMENT_FORMATS`, `documentFileName`
+- **Import:** `@buildaharness/runtime`: `exportDocument`, `markdownToHtml`, `markdownToClipboardHtml`, `markdownToDocx`, `markdownBlocks`, `parseMarkdown`, `DOCUMENT_FORMATS`, `documentFileName`, `escapeMarkdownText`
 - **Types:** `DocumentFormat`, `DocumentMeta`, `ExportedDocument`, `PreviewBlock`, `Block`, `Inline`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. Total on typed input: markup it does not know stays as written text.
@@ -2235,6 +2235,7 @@ A Markdown text as a file to hand to someone: Markdown, a standalone HTML page o
 | `markdownToClipboardHtml` | The body of the HTML for copying: no page stylesheet or fixed sizes, so pasted text takes the size of where it lands. | markdown: string | string |
 | `markdownToDocx` | The bytes of a Word document. | markdown: string | none |
 | `documentFileName` | A file name from a title, without the characters a file system refuses. | title: string | string |
+| `escapeMarkdownText` | Text that is not Markdown, such as mail, as Markdown that shows it as written. | text: string | string |
 | `parseMarkdown` | The text as blocks and styled runs. | markdown: string | array |
 | `markdownBlocks` | The text as top-level blocks, each with where it starts and its escaped HTML, for a preview. | markdown: string | array |
 

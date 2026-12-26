@@ -171,6 +171,14 @@ export function parseInline(text: string, style: Style = {}): Inline[] {
   return out
 }
 
+/**
+ * Text that is not Markdown (mail, a title someone typed) as Markdown that shows it as written: nothing in it becomes a heading, a list,
+ * a table or a link, and each line stays a line.
+ */
+export function escapeMarkdownText(text: string): string {
+  return text.replace(/\r\n?/g, '\n').split('\n').map((line) => (line.trim() ? `${line.trim().replace(/[\\`*_{}[\]()#+\-.!~|<>]/g, '\\$&')}  ` : '')).join('\n')
+}
+
 // ---- HTML
 
 // Characters XML 1.0 cannot hold; a document with one of them does not open.

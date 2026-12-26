@@ -1,7 +1,7 @@
 // Plans in and out of files (plans/aielia_planner_plan.html, M3): Markdown outline and JSON both ways, CSV out. The text mechanics are the
 // shared tree_exchange part; here are this app's keys, columns and words. Imported text is untrusted: it only becomes field values, and a
 // file that cannot be read is refused whole, with the line. Pure: no node:* and no DOM imports.
-import { dependencyProblem, flattenTree, freshIds, nextNumberedId, numberTree, readJsonText, readMarkdownList, treeFromDepths, writeCsv, writeMarkdownList } from '@buildaharness/runtime'
+import { dependencyProblem, escapeMarkdownText, flattenTree, freshIds, nextNumberedId, numberTree, readJsonText, readMarkdownList, treeFromDepths, writeCsv, writeMarkdownList } from '@buildaharness/runtime'
 import type { ListEntry, ListField, MarkdownListRefusal } from '@buildaharness/runtime'
 import { createWorkplan, DaySchema, DurationSchema, LagSchema, readWorkplan, WORKPLAN_DEPENDENCY, WorkplanStatusSchema } from './model.js'
 import type { Workplan, WorkplanLink, WorkplanTask } from './model.js'
@@ -70,7 +70,7 @@ export function exportWorkplanMarkdown(plan: Workplan): string {
 
 const STATUS_WORDS: Record<string, string> = { todo: 'To do', doing: 'In progress', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
 /** Text for one table cell or list line: it stays on its line and cannot start a column. */
-const oneLine = (text: string | undefined): string => (text ?? '').replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim()
+const oneLine = (text: string | undefined): string => escapeMarkdownText((text ?? '').replace(/\s*\n\s*/g, ' ')).trim()
 
 /**
  * The plan as a document to read or hand on (PDF, Word, web page): the tasks as a table, then their notes, the record and the open

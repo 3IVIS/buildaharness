@@ -575,4 +575,7 @@
   /* It stays in sight: the list around it must not count as the scrolling box (the panel is the one that scrolls). */
   .email__todo:has(.email-todo__undo) { overflow: visible; }
   .email-todo__undo { position: sticky; bottom: 0; padding-inline: 0; background: var(--bg); }
+  /* Saving stands as an icon beside the other actions on a message. */
+  .mail-actions__save .write__export-word { display: none; }
+  .mail-actions__save .write__export-icon { display: inline-flex; }
 }
