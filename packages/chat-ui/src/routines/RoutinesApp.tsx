@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { safeStorage } from '../shared-ui/safe-storage'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
-import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, latestRoutineChange, routineProblems, routineStepCards, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
+import { createRoutine, routineChangeBatch, routineOverview, routineStatusLine, latestRoutineChange, routineProblems, routineStepCards, startRoutine, allowSending, routineRecipients, unattendedRecipients, freeRoutineName, routineDocumentMarkdown, type Routine, type RoutineOperation, type RoutineStarter, type RoutineOverview, type EmailMeStatus, type RoutineRun, PRIVACY_URL } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
 import { saveFile } from '../save-file'
+import { exportText, SAVE_AS_CHOICES, type TextFormat } from '../shared-ui/export-document'
+import { useFilePicker } from '../shared-ui/useFilePicker'
 import { AppShell } from '../shared-ui/AppShell'
 import { currentLayout, useLayout } from '../shared-ui/useLayout'
 import { useRoutineChat } from './useRoutineChat'
@@ -348,6 +350,11 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const exportRoutines = (ids: string[] | undefined, file: string): void => run(async () => {
     await saveFile(file, await store.exportItems(ids), 'application/json')
   })
+  /** The chosen routines (all, when none are named) as a document to read. */
+  const saveRoutines = (format: TextFormat, ids: string[] | undefined): void => run(async () => {
+    const chosen = (loaded?.routines ?? []).filter((r) => !ids || ids.includes(r.id))
+    await exportText(format, routineDocumentMarkdown(chosen), { title: chosen.length === 1 ? chosen[0]!.name : 'Aielia routines', generator: 'Aielia Routines' })
+  })
   /** This page runs no schedules: the routine goes to the computer as a file, with the command that reads it in. */
   const moveToComputer = (id: string): void => run(async () => {
     if (await saveFile('aielia-routine.json', await store.exportItems([id]), 'application/json')) setNotice('Downloaded aielia-routine.json. On your computer, run "aielia routines import aielia-routine.json", or use Import routines in the Aielia app. It arrives switched off.')
@@ -416,7 +423,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
         </span>
       )}
       panel={(tab) => tab === 'routines'
-        ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={openRoutine} onNew={create} onImport={importFile} onExport={exportAll} />
+        ? <RoutineList statusOf={(id) => statusOf(loaded!.routines.find((r) => r.id === id)!)} phone={phone} rows={view?.rows ?? []} openId={open?.id} onOpen={openRoutine} onNew={create} onImport={importFile} onExport={exportAll} onSave={(format) => saveRoutines(format, undefined)} />
         : tab === 'waiting'
         ? <WaitingPanel services={services} waiting={waitingRuns} notes={waitingNotes} onNote={noteWaiting} act={act} />
         : <Settings appSettings={appSettings} services={services} desktop={!!desktop} connection={connection} onDeleteAll={deleteAll} />}
@@ -466,6 +473,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
                     : <button type="button" onClick={() => void askToAllow(routine)}>Allow sending without asking</button>)}
                   {!desktop && missing && <button type="button" onClick={() => moveToComputer(routine.id)}>Move to my computer</button>}
                   <button type="button" onClick={() => exportRoutines([routine.id], 'aielia-routine.json')}>Export</button>
+                  {SAVE_AS_CHOICES.map((c) => <button key={c.id} type="button" onClick={() => saveRoutines(c.id, [routine.id])}>{c.label}</button>)}
                   <button type="button" onClick={() => void removeAsked(routine.id, nameOf(open.name))}>Delete</button>
                 </RowMenu>
               </>}
@@ -530,11 +538,12 @@ interface ListProps {
   onNew: () => void
   onImport: (file: File) => void
   onExport: () => void
+  onSave: (format: TextFormat) => void
 }
 
 /** The side panel's list. A routine's own actions are in its menu on the open screen; the list's are in one menu here. */
-function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onImport, onExport }: ListProps): React.JSX.Element {
-  const file = useRef<HTMLInputElement>(null)
+function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onImport, onExport, onSave }: ListProps): React.JSX.Element {
+  const picker = useFilePicker({ accept: '.json,application/json', label: 'Import routines', onFile: onImport })
   // an imported or newly opened routine may be far down a long list
   const list = useRef<HTMLUListElement>(null)
   useEffect(() => { list.current?.querySelector('.is-open')?.scrollIntoView?.({ block: 'nearest' }) }, [openId, rows.length])
@@ -544,10 +553,11 @@ function RoutineList({ statusOf, phone, rows, openId, onOpen, onNew, onImport, o
         <div className="routine-listbar">
           <button type="button" className="plan-primary" onClick={onNew}>New routine</button>
           <RowMenu label="Import and export">
-            <button type="button" onClick={() => file.current?.click()}>Import routines</button>
+            <button type="button" onClick={picker.pick}>Import routines</button>
             {rows.length > 0 && <button type="button" onClick={onExport}>Export all</button>}
+            {rows.length > 0 && SAVE_AS_CHOICES.map((c) => <button key={c.id} type="button" onClick={() => onSave(c.id)}>{c.label} (all)</button>)}
           </RowMenu>
-          <input ref={file} type="file" hidden accept=".json,application/json" aria-label="Import routines" onChange={(e) => { const picked = e.target.files?.[0]; e.target.value = ''; if (picked) onImport(picked) }} />
+          {picker.input}
         </div>
       )}
       {phone && rows.length === 0 && <p className="write__muted">No routine yet. Make one on a computer.</p>}

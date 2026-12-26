@@ -2,7 +2,7 @@ import type { MemorySummary, MemoryStatus, AuditEntry, MemoryWriteMode, Consolid
 import { factStatusLabel } from '@buildaharness/aielia'
 import { useButtonMenu } from '../shared-ui/menu'
 import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, listSelector, memoryPanelLists, formatTimestamp } from '@buildaharness/runtime'
-import { TEXT_CHOICES, type TextFormat } from '../shared-ui/export-document'
+import { SAVE_AS_CHOICES, type TextFormat } from '../shared-ui/export-document'
 
 type Fact = MemorySummary['facts'][number]
 
@@ -86,8 +86,6 @@ function MoreMenu({ busy, items }: { busy: boolean; items: { label: string; run:
   )
 }
 
-const SAVE_AS: Record<TextFormat, string> = { pdf: 'PDF', markdown: 'Markdown', word: 'Word', html: 'web page' }
-
 /**
  * The GUI counterpart of the CLI's `/memory` family (M6 of plans/agent_memory_framework_plan.html):
  * pending queue confirm/reject, forget, history + undo, archive, consolidate, write mode, and
@@ -112,7 +110,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
         <button type="button" className="memory-panel__back" aria-label="Back to chat" onClick={onClose}>← Back</button>
         <h2>Memory</h2>
         <MoreMenu busy={busy} items={[
-          ...(onExport ? [{ label: 'Export memory', run: () => onExport('json') }, ...TEXT_CHOICES.map((c) => ({ label: `Save as ${SAVE_AS[c.id]}`, run: () => onExport(c.id) }))] : []),
+          ...(onExport ? [{ label: 'Export memory', run: () => onExport('json') }, ...SAVE_AS_CHOICES.map((c) => ({ label: c.label, run: () => onExport(c.id) }))] : []),
           ...(showTidyButton(data.writers) ? [{ label: 'Tidy memory', run: onConsolidate }] : []),
           ...(status.off ? [] : [{ label: memorySavingLabel(false), run: () => onSetEnabled(false) }]),
         ]} />
