@@ -45,7 +45,8 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
   const setSnoozed = (next: MailSnooze[]): void => {
     snoozes.current = next
     setSnoozedState(next)
-    if (keep) try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(next)) } catch { /* no storage: they stay until the app closes */ }
+    // Said, because a snooze that is lost leaves the mail in Archive with nothing to bring it back.
+    if (keep) try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(next)) } catch { if (next.length) setProblem('This device would not store the snooze (its storage is full or blocked). Snoozed mail comes back only while Aielia stays open; after that it is in Archive.') }
   }
   const [offered, setOffered] = useKept<{ action: MailAction; text: string; threads: string[]; by: number } | undefined>(scope, 'undo', () => undefined)
   // Undo is only offered on the mailbox that made the change; a mailbox read again cannot take it back.

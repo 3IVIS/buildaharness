@@ -164,12 +164,14 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   }
   const [notWaiting, setNotWaiting] = useKept<ReadonlySet<string>>(scope, 'notWaiting', () => new Set())
   const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!canRun) return undefined; const t = await run('todo'); setLiveTodo(t.items); setNotWaiting(new Set(t.notWaiting)); return t.items }
+  /** A choice of theirs that could not be stored holds only until the app closes. The invented mailbox starts over anyway. */
+  const notKept = (): void => { if (!sample.sample) mail.say('This device would not store that choice (its storage is full or blocked). It holds until Aielia closes.') }
   // Corrections to To do are kept per mailbox, so they are still there after a restart.
   const correctionsKey = `aielia-email-todo:${sample.provider.account.id}`
   const [corrections, setCorrectionsState] = useState<TodoCorrection[]>(() => { try { return readTodoCorrections(localStorage.getItem(correctionsKey)) } catch { return [] } })
   const setCorrections = (next: (c: TodoCorrection[]) => TodoCorrection[]): void => setCorrectionsState((c) => {
     const out = next(c)
-    try { localStorage.setItem(correctionsKey, JSON.stringify(out)) } catch { /* no storage: kept until the app closes */ }
+    try { localStorage.setItem(correctionsKey, JSON.stringify(out)) } catch { queueMicrotask(notKept) }
     return out
   })
   const [moved, setMoved] = useKept<number>(scope, 'moved', () => 0) // counts moves and undos, so the open folder is read again
@@ -194,7 +196,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const [decisions, setDecisionsState] = useState<SenderDecision[]>(() => { try { return readSenderDecisions(localStorage.getItem(screenKey)) } catch { return [] } })
   const setDecisions = (next: (d: SenderDecision[]) => SenderDecision[]): void => setDecisionsState((d) => {
     const out = next(d)
-    try { localStorage.setItem(screenKey, JSON.stringify(out)) } catch { /* no storage: kept until the app closes */ }
+    try { localStorage.setItem(screenKey, JSON.stringify(out)) } catch { queueMicrotask(notKept) }
     return out
   })
   const blockedSenders = useMemo(() => new Set(decisions.filter((d) => d.decision === 'block').map((d) => d.sender)), [decisions])

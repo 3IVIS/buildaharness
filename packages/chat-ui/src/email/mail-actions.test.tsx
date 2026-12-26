@@ -55,6 +55,21 @@ describe('acting on an open message', () => {
     expect(screen.queryByText(/could not be undone/)).toBeNull()
   })
 
+  it('a snooze the device cannot store is said, since nothing would bring that mail back later', async () => {
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
+    await open((box) => { delete box.sample })
+    openRow()
+    await screen.findByRole('toolbar', { name: 'Message actions' })
+    const menu = document.querySelector<HTMLElement>('summary[aria-label="Snooze"]')!
+    fireEvent.click(menu)
+    const details = menu.closest('details')!
+    details.open = true
+    fireEvent(details, new Event('toggle'))
+    fireEvent.click(await waitFor(() => { const b = details.querySelector('button'); expect(b).toBeTruthy(); return b! }))
+    expect(await screen.findByText(/would not store the snooze/)).toBeTruthy()
+    full.mockRestore()
+  })
+
   it('opening marks it read, and Mark unread takes that back', async () => {
     const s = await open()
     const unread = s.inbox.findIndex((m) => !m.flags.read)
