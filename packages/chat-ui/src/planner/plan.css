@@ -359,6 +359,15 @@
     .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .write__disclaimer { margin-top: var(--sp-2); }
   }
 
+  /* A phone held sideways: the chat column is too short for chips in a column, so they lie in one line, and what still does not fit
+     can be scrolled to (Send must always be reachable). */
+  @media (min-width: 640px) and (max-height: 500px) {
+    .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat { overflow-y: auto; }
+    .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .plan-toolbar { flex: none; flex-direction: row; overflow-x: auto; margin-bottom: var(--sp-2); }
+    .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .plan-chip { flex: none; }
+    .write--shell:where(.plan-shell, .routines):has(.plan-frame) .write__pane--chat .write__compose textarea { height: 3.5rem; }
+  }
+
   /* A narrow pane beside the bars: less room spent on indent and gaps, more on the names. */
   @container (max-width: 26rem) {
     .timeline__name { gap: var(--sp-1); padding-left: calc(var(--depth, 0) * 6px); }
