@@ -6932,7 +6932,7 @@ Stored source passages: a passage as read with its address, date and a change fi
 
 Looking after a text's sources over ports: opening a page or a file as a new text, keeping only some lines of a source (a dropped file can be narrowed, not widened), reading the web sources again (at most 30, one after another) or the files of a folder, and looking for pages that might back a claim (a web search on the claim's own words, pages already stored left out).
 
-- **Import:** `@buildaharness/runtime`: `importPageAsText`, `importFileAsText`, `keepSourceLines`, `recheckSources`, `recheckFolderSources`, `findCandidates`
+- **Import:** `@buildaharness/runtime`: `importPageAsText`, `importFileAsText`, `keepSourceLines`, `recheckSources`, `recheckFolderSources`, `findCandidates`, `unreadableAsText`, `NOT_TEXT_REASON`
 - **Types:** `ImportWords`, `ImportPagePorts`, `ImportFilePorts`, `ImportResult`, `LinesWords`, `SourceLinesPorts`, `SourceRecheckTally`, `CandidateWords`, `CandidateResult`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Ports it needs:** `ports` (undefined, required): The page reader, the web search, the folder and the store, as typed functions.
