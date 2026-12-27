@@ -210,7 +210,7 @@ export interface ChainedApprovalPorts<N extends ChainedAction & { id: string; ki
   /** Loads the linked record and, for a write, the file as it is now. May throw (a corrupt or out-of-workspace record). */
   load(id: string): Promise<{ next: N | undefined; writePreviousContent?: string }>
   /** How a write's diff and an email body are shown. */
-  show: { writeDiff(next: N, previousContent: string | undefined): string; emailBody(body: string): string }
+  show: { writeDiff(next: N, previousContent: string | undefined): string; emailBody(body: string): string; mayLeaveWorkspace?(command: string): boolean }
   log(sessionId: string, content: string): void
   reportError(message: string, err: unknown): void
   needsApproval(next: N, reason: string): Result
@@ -238,7 +238,7 @@ export async function loadChainedApproval<N extends ChainedAction & { id: string
   }
   if (!next) return undefined
   const target = next
-  const reason = chainedApprovalReason(previousOutcome, target, { writeDiff: () => ports.show.writeDiff(target, writePreviousContent), emailBody: ports.show.emailBody })
+  const reason = chainedApprovalReason(previousOutcome, target, { writeDiff: () => ports.show.writeDiff(target, writePreviousContent), emailBody: ports.show.emailBody, mayLeaveWorkspace: ports.show.mayLeaveWorkspace })
   if (!reason) return undefined
   ports.log(sessionId, `${target.kind} ${target.id}: ${reason}`)
   return ports.needsApproval(target, reason)
