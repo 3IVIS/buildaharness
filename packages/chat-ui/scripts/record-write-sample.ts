@@ -15,7 +15,7 @@ import { effectiveSourceStatus, createMemoryArticleStore, type ArticleBundle } f
 // Node-only, so not in the package's browser exports.
 import { ClaudeCliLLMClient } from '../../aielia/src/claude-cli-llm-client'
 import { createWriteServicesFor } from '../src/write/write-services'
-import { toAssistantConfig } from '../src/write/write-config'
+import { toAssistantConfig } from '../src/shared-ui/connection'
 import { SAMPLE_ARTICLE_MARKDOWN, SAMPLE_ARTICLE_NAME } from '../src/write/sample-text'
 
 const CHAT_MODEL = process.env.SAMPLE_CHAT_MODEL ?? 'sonnet'
@@ -61,7 +61,7 @@ await service.saveVersion(id, 'First draft')
 const claimWith = async (word: string): Promise<string | undefined> => (await service.get(id)).meta.claims.find((c) => c.kind === 'factual' && c.quote.includes(word))?.id
 
 step('sources: read two real pages and check what they back')
-for (const [word, address] of [['OpenRouter', 'https://openrouter.ai'], ['Jenni', 'https://jenni.ai']] as const) {
+for (const [word, address] of [['OpenRouter', 'https://openrouter.ai'], ['Apache', 'https://raw.githubusercontent.com/3IVIS/buildaharness/main/LICENSE']] as const) {
   const claimId = await claimWith(word)
   if (!claimId) { console.log(`no claim mentions ${word}`); continue }
   const sourceId = await service.addSource(id, { kind: 'web', address })
@@ -123,7 +123,7 @@ step('case 3: check the claims')
 
 step('case 4: a reviewer note, kept as a comment')
 {
-  const message = 'A reviewer says the Jenni AI point in the second section needs a source.'
+  const message = 'A reviewer says the chat window point in the second section needs a source.'
   const read = await ask(message)
   console.log('(intent', read.intent, ')')
   const r = await services.chat(message, id)
