@@ -3,6 +3,13 @@ main = "src/index.ts"
 compatibility_date = "2026-09-01"
 compatibility_flags = ["nodejs_compat"]
 
+# The request log lines (see src/rate-limit.ts, logWebRequest) are stored so misuse can be traced. They hold the visitor's IP
+# (anon:<ip>), which the myaielia.com privacy page says is kept for up to seven days (Cloudflare's Workers Logs retention).
+# Changing what is logged, or how long it is kept, means changing that page.
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 # Uncomment and set your Worker route after deploying:
 # [[routes]]
 # pattern = "proxy.yourdomain.com/*"
