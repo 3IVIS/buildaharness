@@ -499,8 +499,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const saveFailed = useRef(false)
   useEffect(() => {
     let live = true
+    // Stays false when the stored chat cannot be read: saving would then put this visit's lines in place of the whole of it.
+    let got = false
     void services.store.getSetting(CHAT_LINES_KEY).then((raw) => {
       if (!live) return
+      got = true
       const saved = Array.isArray(raw) ? raw.filter(isChatLine) : []
       lineId = Math.max(lineId, ...saved.map((l) => l.id))
       setChatRaw((now) => [...saved, ...now])
@@ -512,7 +515,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         // Stored before the marker goes, so a second reload right away cannot lose it; with the marker gone it is not said again.
         return services.store.setSetting(CHAT_LINES_KEY, [...saved, note].slice(-MAX_SAVED_LINES)).then(() => jobs.clearInterrupted())
       })
-    }).catch(() => { if (live) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here.' }]) }).finally(() => { if (live) chatRead.current = true })
+    }).catch(() => { if (live) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here. So that it is not written over, what is said now is not kept: reload to try again.' }]) }).finally(() => { if (live) chatRead.current = got })
     return () => { live = false }
   }, [services.store, jobs])
   const chatSaving = useRef<Promise<unknown>>(Promise.resolve())
@@ -1164,7 +1167,16 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     undoLastTurn: () => services.undoLastTurn(), setChat, send: (text, kept, restored) => sendChat(text, undefined, kept, restored),
   })
 
+  /** A message is on its way. The screen shows as busy only after storage has been asked about the article, and a second Enter lands before that. */
+  const sending = useRef(false)
+
   async function sendChat(override?: string, mode?: ChatMode, base?: ChatLine[], textNow?: string): Promise<void> {
+    if (sending.current) return
+    sending.current = true
+    try { await sendNow(override, mode, base, textNow) } finally { sending.current = false }
+  }
+
+  async function sendNow(override?: string, mode?: ChatMode, base?: ChatLine[], textNow?: string): Promise<void> {
     // Deleted in another tab: the message was meant for it, so it stays in the box and is not sent.
     if (await noticeDeleted()) return
     // The article this message is about, which the turn itself may change (it can create one and write into it).

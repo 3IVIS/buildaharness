@@ -50,6 +50,8 @@ function Editable({ value, onSave, label, draftKey, memoryOnly, multiline = fals
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => field.set(e.target.value),
       onBlur: () => finish(true),
       onKeyDown: (e: React.KeyboardEvent) => {
+        // Enter and Escape that only answer the input method's own list are not the box's.
+        if (e.nativeEvent.isComposing) return
         if (e.key === 'Escape') { e.preventDefault(); finish(false) }
         else if (e.key === 'Enter' && !(multiline && e.shiftKey)) { e.preventDefault(); finish(true) }
       },

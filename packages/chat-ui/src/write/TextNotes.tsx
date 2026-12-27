@@ -285,7 +285,7 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
                 value={text}
                 disabled={!unit}
                 onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit() } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
                 placeholder={unit ? PLACEHOLDER[kind] : 'Click in the text first'}
               />
               <button type="button" className="write__iconbtn" aria-label="Add a file as a source" title="Add a file as a source" onClick={() => picker.current?.click()}><Icon d={ICON_PATHS.attach} /></button>

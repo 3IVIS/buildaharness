@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ExternalServer } from '@buildaharness/aielia'
 import { addServer, readServer } from '../tool-servers'
 import { IconButton } from '../shared-ui/icons'
@@ -14,11 +14,16 @@ export function ToolServers({ servers, available, busy, fetchImpl, onChange }: {
   const [problem, setProblem] = useState<string | undefined>()
   const dialogs = useDialogs()
 
-  async function reading(work: (f: typeof fetch | undefined) => Promise<ExternalServer[]>): Promise<void> {
+  // A server takes a while to answer, and the list may be changed meanwhile: the answer is put into the list as it is then.
+  const latest = useRef(servers)
+  latest.current = servers
+
+  async function reading(work: (f: typeof fetch | undefined) => Promise<(now: readonly ExternalServer[]) => ExternalServer[]>): Promise<void> {
     setWorking(true)
     setProblem(undefined)
     try {
-      onChange(await work(await fetchImpl?.()))
+      const change = await work(await fetchImpl?.())
+      onChange(change(latest.current))
     } catch (error) {
       console.error('[tool server]', error)
       // A browser says only "Failed to fetch" for a server that does not let this page call it.
@@ -39,7 +44,7 @@ export function ToolServers({ servers, available, busy, fetchImpl, onChange }: {
         <div key={server.id} className="tool-servers__server">
           <div className="tool-servers__head">
             <span><strong>{server.name}</strong> <small>{server.url}</small></span>
-            <IconButton label={`Read the tools of ${server.name} again`} icon="refresh" disabled={busy || working} onClick={() => void reading(async (f) => { const next = await readServer(server, f); return servers.map((s) => (s.id === server.id ? next : s)) })} />
+            <IconButton label={`Read the tools of ${server.name} again`} icon="refresh" disabled={busy || working} onClick={() => void reading(async (f) => { const next = await readServer(server, f); return (now) => now.map((s) => (s.id === server.id ? next : s)) })} />
             <IconButton label={`Remove ${server.name}`} icon="close" disabled={busy} onClick={() => void dialogs.confirm(`Remove the tool server “${server.name}”? Its address and token are forgotten.`, { yes: 'Remove', danger: true, title: 'Remove?' }).then((ok) => { if (ok) onChange(servers.filter((s) => s.id !== server.id)) })} />
           </div>
           {server.tools.length === 0 && <p className="write__muted">It offers no tools.</p>}
@@ -60,7 +65,7 @@ export function ToolServers({ servers, available, busy, fetchImpl, onChange }: {
           </ul>
         </div>
       ))}
-      <form className="tool-servers__add" onSubmit={(e) => { e.preventDefault(); void reading(async (f) => { const added = await addServer({ name, url, token }, f); setUrl(''); setName(''); setToken(''); return [...servers, added] }) }}>
+      <form className="tool-servers__add" onSubmit={(e) => { e.preventDefault(); void reading(async (f) => { const added = await addServer({ name, url, token }, f); setUrl(''); setName(''); setToken(''); return (now) => [...now, added] }) }}>
         <label>Server address<input type="url" value={url} placeholder="https://…/mcp" onChange={(e) => { setUrl(e.target.value); setProblem(undefined) }} /></label>
         <label>Name (optional)<input value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Token (if it needs one)<input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></label>

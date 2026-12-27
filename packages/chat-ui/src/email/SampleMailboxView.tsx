@@ -183,9 +183,9 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   useEffect(() => {
     if (!sample.loadFolder) return undefined
     let alive = true
-    void Promise.all(sample.folders.map((f) => sample.loadFolder!(f.id))).then((m) => { if (alive) setAllMail([...new Map(m.flat().map((x) => [x.id, x])).values()]) })
+    void Promise.all(sample.folders.map((f) => sample.loadFolder!(f.id))).then((m) => { if (alive) setAllMail([...new Map(m.flat().map((x) => [x.id, x])).values()]) }, (e: unknown) => { if (alive) mail.say(`Your folders could not all be read: ${e instanceof Error ? e.message : String(e)}`) })
     return () => { alive = false }
-  }, [sample, moved])
+  }, [sample, moved]) // eslint-disable-line react-hooks/exhaustive-deps
   const clock = (): string => sample.now ?? new Date().toISOString()
   const followKey = `aielia-email-followup:${sample.provider.account.id}`
   const [followDays, setFollowDaysState] = useState<number | 'off'>(() => {
@@ -237,7 +237,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   useEffect(() => {
     if (!sample.loadFolder || !folder) return undefined
     let alive = true
-    void sample.loadFolder(folder.id).then((m) => { if (alive) setLoaded({ folderId: folder.id, messages: m }) })
+    void sample.loadFolder(folder.id).then((m) => { if (alive) setLoaded({ folderId: folder.id, messages: m }) }, (e: unknown) => { if (alive) mail.say(`${folder.name} could not be read: ${e instanceof Error ? e.message : String(e)}`) })
     return () => { alive = false }
   }, [sample, folder?.id, moved]) // eslint-disable-line react-hooks/exhaustive-deps
   const inFolder = useMemo(() => (loaded && loaded.folderId === folder?.id ? loaded.messages : []), [loaded, folder?.id])
@@ -530,7 +530,12 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
 
   const send = async (override?: string): Promise<void> => {
     const t = (override ?? text).trim()
-    if (!t || getKept(scope, 'busy', () => false)) return
+    if (!t) return
+    // One job at a time, so that Stop reaches it. The command list can ask while something runs: the words go into the box, to send afterwards.
+    if (getKept(scope, 'busy', () => false) || getKept(scope, 'running', () => undefined)) {
+      if (override !== undefined) setText((typed) => typed || t)
+      return
+    }
     // A chip sends its own words: what is typed in the box stays.
     if (override === undefined) setText('')
     setBusy(true)
@@ -552,7 +557,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
 
   const openThread = (tid: string): void => {
     setSent(undefined)
-    if (canRun) { void resultOf(app.start('locate', { threadId: tid })).then((at) => { if (at) { setFolderId(at.folderId); setOpenId(at.messageId) } }); return }
+    if (canRun) { void resultOf(app.start('locate', { threadId: tid })).then((at) => { if (at) { setFolderId(at.folderId); setOpenId(at.messageId) } }, (e: unknown) => mail.say(`That conversation could not be opened: ${e instanceof Error ? e.message : String(e)}`)); return }
     setFolderId(inbox?.id)
     setOpenId(sample.inbox.find((m) => m.threadId === tid)?.id)
   }

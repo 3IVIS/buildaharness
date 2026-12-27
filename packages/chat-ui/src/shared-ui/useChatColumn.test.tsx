@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { CUT_SHORT, resetChatSessions, useChatColumn, type ChatReply } from './useChatColumn'
 
@@ -78,5 +78,35 @@ describe('a page closed while a job runs', () => {
     window.dispatchEvent(new Event('pageshow'))
     render(<Screen send={send} />)
     expect(await screen.findByText(CUT_SHORT)).toBeTruthy()
+  })
+})
+
+describe('kept lines that cannot be read', () => {
+  it('are not written over by what is said in this visit, and are read on the next one', async () => {
+    resetChatSessions()
+    let fails = true
+    const stored = [{ id: 1, from: 'aielia' as const, text: 'from last week' }]
+    const save = vi.fn()
+    function Reading(): React.JSX.Element {
+      const chat = useChatColumn({ name: 'reading', send: async () => ({ text: 'done' }), model: '', suggestions: [], onModel: () => undefined, kept: { load: async () => { if (fails) throw new Error('busy database'); return stored }, save } })
+      return (
+        <>
+          <button type="button" onClick={() => chat.say('go')}>Say</button>
+          <ul>{chat.lines.map((l) => <li key={l.id}>{l.text}</li>)}</ul>
+        </>
+      )
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const first = render(<Reading />)
+    await act(async () => undefined)
+    await act(async () => { fireEvent.click(screen.getByText('Say')) })
+    expect(screen.getByText('done')).toBeTruthy()
+    expect(save).not.toHaveBeenCalled()
+    first.unmount()
+    fails = false
+    render(<Reading />)
+    await act(async () => undefined)
+    expect(save.mock.calls.at(-1)![0].map((l: { text: string }) => l.text)).toEqual(['from last week', 'go', 'done'])
+    warn.mockRestore()
   })
 })

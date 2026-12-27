@@ -15,6 +15,8 @@ interface Props {
   onDecline: () => void
   /** Set only when planGraphMode is enabled: previews the plan's shape before approving. */
   onViewGraph?: () => void
+  /** Another turn is running, so the plan cannot be answered yet. */
+  busy?: boolean
 }
 
 interface Edits { editing: boolean; cancelled: string[]; edited: Record<string, string> }
@@ -27,7 +29,7 @@ const NO_EDITS: Edits = { editing: false, cancelled: [], edited: {} }
  * submit" pattern: `cancelled`/`edited` here is local UI state, collapsed into a
  * `PlanApprovalEdits` only when the user actually confirms edits, never sent implicitly.
  */
-export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove, onApproveTrusted, onApproveWithEdits, onDecline, onViewGraph }: Props): React.JSX.Element {
+export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove, onApproveTrusted, onApproveWithEdits, onDecline, onViewGraph, busy }: Props): React.JSX.Element {
   const own = useId()
   const kept = useDraft<Edits>(draftKey ?? own, NO_EDITS, { memoryOnly: draftKey === undefined })
   const { editing, edited } = kept.value
@@ -85,6 +87,7 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
             {editing && !cancelled.has(task.id) ? (
               <input
                 type="text"
+                aria-label={`Task ${task.id}`}
                 className="plan-approval-card__task-edit"
                 value={edited[task.id] ?? task.description}
                 onChange={(e) => kept.set({ ...kept.value, edited: { ...edited, [task.id]: e.target.value } })}
@@ -109,23 +112,23 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
       <div className="plan-approval-card__actions">
         {editing ? (
           <>
-            <button type="button" onClick={handleConfirmEdits}>Confirm edits &amp; approve</button>
+            <button type="button" onClick={handleConfirmEdits} disabled={busy}>Confirm edits &amp; approve</button>
             <button type="button" className="plan-approval-card__secondary" onClick={kept.clear}>
               Cancel edits
             </button>
           </>
         ) : (
           <>
-            <button type="button" onClick={onApprove}>Approve</button>
+            <button type="button" onClick={onApprove} disabled={busy}>Approve</button>
             <button type="button" className="plan-approval-card__secondary" onClick={() => setEditing(true)}>Approve with edits</button>
             {/* P10 of the internal plan — deliberately worded and styled
                as a secondary, non-default choice (never the plan's only or primary approve
                control): opting in narrows nothing about what the plan discloses, only whether
                each of its own already-shown actions re-prompts individually while it runs. */}
-            <button type="button" className="plan-approval-card__secondary" onClick={onApproveTrusted}>
+            <button type="button" className="plan-approval-card__secondary" onClick={onApproveTrusted} disabled={busy}>
               Approve &amp; don&apos;t re-prompt for actions this plan already discloses
             </button>
-            <button type="button" className="plan-approval-card__decline" onClick={onDecline}>Decline</button>
+            <button type="button" className="plan-approval-card__decline" onClick={onDecline} disabled={busy}>Decline</button>
           </>
         )}
       </div>
