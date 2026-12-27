@@ -10,7 +10,7 @@
 [![Tests](https://img.shields.io/badge/tests-15%2C043%20passing-brightgreen.svg)](#)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-**[Open the Studio →](https://buildaharness.com/studio/)** · [English](README.md) · [中文](README_CN.md)
+**[Open the Studio →](https://buildaharness.com/studio/)** · **[Use the Aielia apps →](https://myaielia.com)** · [English](README.md) · [中文](README_CN.md)
 
 </div>
 

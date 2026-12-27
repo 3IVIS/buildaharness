@@ -9,7 +9,6 @@ import { appEmailLines } from './composer-commands'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
 import { isTauri, invoke } from '@tauri-apps/api/core'
-import { SiteNav } from './components/SiteNav'
 import { AppShell } from './shared-ui/AppShell'
 import { ChatPane, type ChatLine } from './shared-ui/ChatPane'
 import { applyStoredTheme, applyTheme } from './shared-ui/theme'
@@ -1914,7 +1913,6 @@ function ChatApp(): React.JSX.Element {
         {planGraphModeEnabled && (planGraphSource || activePlanStatus || planState) && (
           <button type="button" className="app__plan-graph-link" onClick={() => setPlanVizOpenPersisted(!planVizOpen)}>Plan graph</button>
         )}
-        <SiteNav />
       </div>}
     >
     <div
