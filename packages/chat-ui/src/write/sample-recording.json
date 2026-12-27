@@ -1,11 +1,11 @@
 {
- "recordedAt": "2026-11-12T09:07:51.142Z",
+ "recordedAt": "2026-12-27T23:16:15.288Z",
  "models": {
   "chat": "sonnet",
   "auto": "haiku"
  },
  "bundle": {
-  "markdown": "# Introducing Aielia Write\n\n## The problem that started it all\n\nWe used to draft in a chat tool, copy the text into a word processor, and shuttle changes between the two. Every revision meant re-pasting the draft so the model could see what had changed. Paragraphs drifted out of sync, and it became hard to tell which parts were AI-written and which version was current.\n\n## Why existing tools were not enough\n\nClaude, ChatGPT, Gemini and Notion AI all draft well, but in our experience none of them kept a source behind a claim or flagged it when that source changed. Jenni AI looked like the closest fit, but it is aimed at academic papers, with citation styles and a literature database most writers do not need. The blogging tools we looked at optimize for search rankings, not for whether what you wrote is true.\n\n## What Aielia Write does\n\nAielia Write is built on Aielia, our system for tracking facts. It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it. Every chat edit can be undone, because a version is saved before any change. You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.\n\n## Getting started\n\nAielia Write does not run models of its own, so it needs an API key from a model provider. We suggest OpenRouter, which gives you one key that reaches models from many providers. Set a spending limit before you start, and you cannot be surprised later.\n",
+  "markdown": "# Introducing Aielia Write\n\n## The problem that started it all\n\nFor a while, we drafted in a chat tool, copied the text into a word processor and shuttled changes between the two. Each revision meant re-pasting the draft so the model could see what had changed. Paragraphs drifted out of sync, and we lost track of which parts were AI-written and which version was current.\n\n## Why a chat window was not enough\n\nA chat window drafts well, but it did not keep a source behind a claim or tell us when a later edit left that claim unsupported. We wanted the article, its sources and the suggestions in one place, so that checking a fact was part of writing and not a chore saved for the end.\n\n## What Aielia Write does\n\nAielia Write is built on Aielia, our system for tracking facts. It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it. Every chat edit can be undone, because a version is saved before any change. You bring your own key, and your articles stay on your own computer, with a spend meter and a cap. Its code is open source under the Apache 2.0 licence.\n\n## Getting started\n\nAielia Write does not run models of its own, so it needs an API key from a model provider. We suggest OpenRouter, which gives you one key that reaches models from many providers. Set a spending limit before you start, and you cannot be surprised later.\n",
   "meta": {
    "formatVersion": 1,
    "id": "sample",
@@ -32,7 +32,7 @@
      "order": 1,
      "span": {
       "start": 28,
-      "end": 373
+      "end": 375
      },
      "review": {
       "state": "clean"
@@ -41,12 +41,12 @@
     },
     {
      "id": "s3",
-     "heading": "Why existing tools were not enough",
+     "heading": "Why a chat window was not enough",
      "level": 2,
      "order": 2,
      "span": {
-      "start": 373,
-      "end": 820
+      "start": 375,
+      "end": 690
      },
      "review": {
       "state": "clean"
@@ -59,14 +59,14 @@
      "level": 2,
      "order": 3,
      "span": {
-      "start": 820,
-      "end": 1232
+      "start": 690,
+      "end": 1156
      },
      "review": {
       "state": "needs_review",
-      "reason": "Does not fit the rest: The same section says checking runs through a model provider the user pays for with their own key, which means draft text is sent off the machine.",
+      "reason": "Goes further than the sources: The article says models are reached through a third-party provider's API key (suggested as OpenRouter), so draft text is sent off the machine even though it is stored locally.",
       "setBy": "resolver",
-      "at": "2026-11-12T09:05:17.337Z"
+      "at": "2026-12-27T23:14:21.732Z"
      },
      "parentId": "s1"
     },
@@ -76,157 +76,137 @@
      "level": 2,
      "order": 4,
      "span": {
-      "start": 1232,
-      "end": 1505
+      "start": 1156,
+      "end": 1429
      },
      "review": {
       "state": "needs_review",
-      "reason": "Goes further than the sources: The OpenRouter source only says a monthly budget sends alerts at 80% and stops at 100%, which limits spend but does not guarantee no surprises.",
+      "reason": "Goes further than the sources: The OpenRouter source says nothing about spending limits, and a cap on spend does not guarantee that no costs will surprise the user.",
       "setBy": "resolver",
-      "at": "2026-11-12T09:06:43.336Z"
+      "at": "2026-12-27T23:15:21.865Z"
      },
      "parentId": "s1"
     }
    ],
    "claims": [
     {
-     "id": "k13",
-     "sectionId": "s2",
-     "quote": "We used to draft in a chat tool, copy the text into a word processor, and shuttle changes between the two.",
-     "position": 64,
+     "id": "k2",
+     "sectionId": "s3",
+     "quote": "A chat window drafts well, but it did not keep a source behind a claim or tell us when a later edit left that claim unsupported.",
+     "position": 412,
      "kind": "factual",
      "author": "model",
-     "authorAt": "2026-11-12T09:06:29.987Z",
+     "authorAt": "2026-12-27T23:14:15.389Z",
      "confirmed": false,
      "sourceStatus": "none"
     },
     {
-     "id": "k12",
-     "sectionId": "s2",
-     "quote": "Every revision meant re-pasting the draft so the model could see what had changed. Paragraphs drifted out of sync, and it became hard to tell which parts were AI-written and which version was current.",
-     "position": 171,
+     "id": "k8",
+     "sectionId": "s4",
+     "quote": "Aielia Write is built on Aielia, our system for tracking facts.",
+     "position": 717,
      "kind": "factual",
      "author": "model",
-     "authorAt": "2026-11-12T09:06:29.987Z",
+     "authorAt": "2026-12-27T23:14:15.389Z",
      "confirmed": false,
      "sourceStatus": "none"
     },
     {
      "id": "k1",
-     "sectionId": "s3",
-     "quote": "Claude, ChatGPT, Gemini and Notion AI all draft well, but in our experience none of them kept a source behind a claim or flagged it when that source changed.",
-     "position": 412,
-     "kind": "factual",
-     "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
-     "confirmed": false,
-     "sourceStatus": "none"
-    },
-    {
-     "id": "k2",
-     "sectionId": "s3",
-     "quote": "Jenni AI looked like the closest fit, but it is aimed at academic papers, with citation styles and a literature database most writers do not need.",
-     "position": 570,
-     "kind": "factual",
-     "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
-     "confirmed": false,
-     "sourceStatus": "partly_supported",
-     "check": {
-      "ranAt": "2026-11-12T09:06:39.275Z",
-      "model": "haiku",
-      "reason": "The passage supports that Jenni targets academics and has a source library and citation tools, but it never mentions citation styles, and 'most writers do not need' is an unsourced judgment.",
-      "claimText": "Jenni AI looked like the closest fit, but it is aimed at academic papers, with citation styles and a literature database most writers do not need.",
-      "sourceFingerprints": {
-       "src2": "7809b23dc42"
-      }
-     }
-    },
-    {
-     "id": "k5",
-     "sectionId": "s3",
-     "quote": "The blogging tools we looked at optimize for search rankings, not for whether what you wrote is true.",
-     "position": 717,
-     "kind": "factual",
-     "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
-     "confirmed": false,
-     "sourceStatus": "none"
-    },
-    {
-     "id": "k11",
-     "sectionId": "s4",
-     "quote": "Aielia Write is built on Aielia, our system for tracking facts.",
-     "position": 847,
-     "kind": "factual",
-     "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
-     "confirmed": false,
-     "sourceStatus": "none"
-    },
-    {
-     "id": "k3",
      "sectionId": "s4",
      "quote": "It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it.",
-     "position": 911,
+     "position": 781,
      "kind": "factual",
      "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
-     "confirmed": false,
-     "sourceStatus": "none"
-    },
-    {
-     "id": "k10",
-     "sectionId": "s4",
-     "quote": "Every chat edit can be undone, because a version is saved before any change.",
-     "position": 1055,
-     "kind": "factual",
-     "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
+     "authorAt": "2026-12-27T23:14:15.389Z",
      "confirmed": false,
      "sourceStatus": "none"
     },
     {
      "id": "k6",
      "sectionId": "s4",
-     "quote": "You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.",
-     "position": 1132,
+     "quote": "Every chat edit can be undone, because a version is saved before any change.",
+     "position": 925,
      "kind": "factual",
      "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
+     "authorAt": "2026-12-27T23:14:15.389Z",
      "confirmed": false,
      "sourceStatus": "none"
     },
     {
-     "id": "k8",
-     "sectionId": "s5",
-     "quote": "Aielia Write does not run models of its own, so it needs an API key from a model provider.",
-     "position": 1252,
+     "id": "k3",
+     "sectionId": "s4",
+     "quote": "You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.",
+     "position": 1002,
      "kind": "factual",
      "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
+     "authorAt": "2026-12-27T23:14:15.389Z",
      "confirmed": false,
      "sourceStatus": "none"
     },
     {
      "id": "k9",
-     "sectionId": "s5",
-     "quote": "We suggest OpenRouter, which gives you one key that reaches models from many providers.",
-     "position": 1343,
+     "sectionId": "s4",
+     "quote": "Its code is open source under the Apache 2.0 licence.",
+     "position": 1101,
      "kind": "factual",
      "author": "model",
-     "authorAt": "2026-11-12T09:05:08.487Z",
+     "authorAt": "2026-12-27T23:14:15.389Z",
+     "confirmed": false,
+     "sourceStatus": "not_supported",
+     "check": {
+      "ranAt": "2026-12-27T23:15:17.625Z",
+      "model": "haiku",
+      "reason": "The passage shows Apache 2.0 license text for a repository called buildaharness, not for Aielia Write, and nothing links the two.",
+      "quote": "Apache License Version 2.0, January 2004",
+      "claimText": "Its code is open source under the Apache 2.0 licence.",
+      "sourceFingerprints": {
+       "src2": "1cf335dbe24fa2"
+      }
+     }
+    },
+    {
+     "id": "k4",
+     "sectionId": "s5",
+     "quote": "Aielia Write does not run models of its own, so it needs an API key from a model provider.",
+     "position": 1176,
+     "kind": "factual",
+     "author": "model",
+     "authorAt": "2026-12-27T23:14:15.389Z",
+     "confirmed": false,
+     "sourceStatus": "none"
+    },
+    {
+     "id": "k5",
+     "sectionId": "s5",
+     "quote": "We suggest OpenRouter, which gives you one key that reaches models from many providers.",
+     "position": 1267,
+     "kind": "factual",
+     "author": "model",
+     "authorAt": "2026-12-27T23:14:15.389Z",
      "confirmed": false,
      "sourceStatus": "supported",
      "check": {
-      "ranAt": "2026-11-12T09:05:24.008Z",
+      "ranAt": "2026-12-27T23:14:27.710Z",
       "model": "haiku",
-      "reason": "The passage states OpenRouter offers one API covering models from many providers, which matches the claim's meaning.",
+      "reason": "The page states that OpenRouter offers one API covering models from more than 100 providers, which matches the claim.",
+      "quote": "One API for every model 800+ models for text, images, video, audio, and more from 100+ providers.",
       "claimText": "We suggest OpenRouter, which gives you one key that reaches models from many providers.",
       "sourceFingerprints": {
-       "src1": "1bf4a3befe6877"
+       "src1": "ce03be17ff18e"
       }
      }
+    },
+    {
+     "id": "k7",
+     "sectionId": "s5",
+     "quote": "Set a spending limit before you start, and you cannot be surprised later.",
+     "position": 1355,
+     "kind": "opinion",
+     "author": "model",
+     "authorAt": "2026-12-27T23:14:15.389Z",
+     "confirmed": false,
+     "sourceStatus": "none"
     }
    ],
    "sources": [
@@ -236,19 +216,19 @@
      "address": "https://openrouter.ai",
      "trust": "normal",
      "freshness": "current",
-     "passage": "OpenRouter Skip to content Alpha Search ⌘ K Models Rankings Ori Docs Chat Chat Pricing Dashboard Talk to sales Sign in Sign up Sign Up The future is multi-model Run all your AI workloads securely on one neutral platform, with the best model at the best intelligence per dollar. Get API key Use your agent monthly tokens 800T+ users 10M+ models 600+ Teams that build on OpenRouter One API for every model 600+ models for text, images, video, audio, and more from 80+ providers. Discover models ⁠ Text 343 Image 65 Video 32 Speech 37 Transcription 31 Embeddings 35 Rerank 11 Decisions 30 Audio 4 More DeepSeek V4.1 Flash 1017 deepseek/deepseek-v4.1-flash-1017 Tokens this week 56.7T Change from last week -8% Hy4 tencent/hy4 Tokens this week 21.9T DeepSeek V4.1 Flash deepseek/deepseek-v4.1-flash Tokens this week 17.1T Change from last week +1% GLM 5.3 Flash z-ai/glm-5.3-flash Tokens this week 12.6T Change from last week -25% GPT-6 Luna openai/gpt-6-luna Tokens this week 7.6T Change from last week -20% Step 5 Preview stepfun/step-5-preview Tokens this week 7.3T Change from last week +2% Better, faster, cheaper. Get all three. OpenRouter picks the model and provider for each request using live data from across our marketplace, so your responses come back faster, fail less, and only cost what the task needs. Compare models ⁠ model: \"openrouter/auto\" Claude Opus 5.5 5% Grok 4.7 10% Gemini 3.8 Flash 25% DeepSeek V4.1 Flash 60% Saved this month $48,213.40 Stay up through outages and rate limits Failover is on by default, so you don&#x27;t write retry logic or pay for failed requests. You can also add your own provider keys for extra capacity. See how failover works ⁠ Providers Anthropic Amazon Bedrock Google Vertex Through OpenRouter Your usage, models, and spend all in one place Bring your own provider keys and keep the deals you&#x27;ve already negotiated. Every request, model, and dollar still shows up in one dashboard for your whole team. Learn more about dashboards ⁠ Production Last 14 days Requests 1.3M +12% Tokens 8.4B +9% Spend $0 Claude Opus 5.5 GPT-6.1 Sol Gemini 4 Argon Other Monthly budget $0 / $2,000 x Alerts at 80%, stops at 100%. Your data, your policies Choose which providers can see your prompts, whether they can keep them, and which region processes them. We enforce those rules on every request, whatever model you use. SSO and SCIM Zero data retention EU & US in-region routing Workspaces and budgets Bring your own keys Audit logs Private endpoints & provid",
-     "readAt": "2026-11-12T09:05:24.007Z",
-     "fingerprint": "1bf4a3befe6877"
+     "passage": "OpenRouter Skip to content Alpha Search ⌘ K Models Rankings Ori Docs Chat Chat Universe 2026 Pricing Dashboard Talk to sales Sign in Sign up Sign Up Dashboard 50% off Mistral 5 Flash & Mistral 5 Nano . Exclusive on OpenRouter through Dec 31. See all discounted models Dismiss OpenRouter Universe 2026 : your year in tokens. Enter Dismiss Free Inworld Realtime Speech + up to 50% off DeepSeek, Gemma 4 & more. Exclusive on OpenRouter. See all discounted models Dismiss The future is multi-model Run all your AI workloads securely on one neutral platform, with the best model at the best intelligence per dollar. Get API key Use your agent monthly tokens 1100T+ users 15M+ models 800+ Teams that build on OpenRouter One API for every model 800+ models for text, images, video, audio, and more from 100+ providers. Discover models ⁠ Text 352 Image 70 Video 37 Speech 53 Transcription 40 Realtime 25 Music 3 Audio 25 3D 1 Decisions 42 Embeddings 41 Rerank 13 DeepSeek V4.1 Flash 1214 deepseek/deepseek-v4.1-flash-1214 Tokens this week 128.9T Change from last week +12% DeepSeek V4.1 Flash 1017 deepseek/deepseek-v4.1-flash-1017 Tokens this week 32.9T Change from last week -49% Hy4.1 flash tencent/hy4.1-flash Tokens this week 14.3T DeepSeek V4.1 Flash deepseek/deepseek-v4.1-flash Tokens this week 11.8T Change from last week -8% GPT-6 Luna openai/gpt-6-luna Tokens this week 8.5T Change from last week -14% Muse Ember 1.1 meta/muse-ember-1.1 Tokens this week 7.3T Change from last week +128% Better, faster, cheaper. Get all three. OpenRouter picks the model and provider for each request using live data from across our marketplace, so your responses come back faster, fail less, and only cost what the task needs. Compare models ⁠ model: \"openrouter/auto\" Claude Opus 5.5 5% Grok 4.7 10% Gemini 3.8 Flash 25% DeepSeek V4.1 Flash 60% Saved this month $48,213.40 Stay up through outages and rate limits Failover is on by default, so you don&#x27;t write retry logic or pay for failed requests. You can also add your own provider keys for extra capacity. See how failover works ⁠ Providers Anthropic Amazon Bedrock Google Vertex Through OpenRouter Your usage, models, and spend all in one place Bring your own provider keys and keep the deals you&#x27;ve already negotiated. Every request, model, and dollar still shows up in one dashboard for your whole team. Learn more about dashboards ⁠ Production Last 14 days Requests 1.3M +12% Tokens 8.4B +9% Spend $0 Claude Opus 5.5 GPT-6.1 Sol Gemini 4 Argon O",
+     "readAt": "2026-12-27T23:14:27.709Z",
+     "fingerprint": "ce03be17ff18e"
     },
     {
      "id": "src2",
-     "kind": "web",
-     "address": "https://jenni.ai",
+     "kind": "code",
+     "address": "https://raw.githubusercontent.com/3IVIS/buildaharness/main/LICENSE",
      "trust": "normal",
      "freshness": "current",
-     "passage": "Jenni | AI Academic Writer & Research Tool for Students & Academics Pricing Teams About Blog Log In Start writing Sign up Pricing Teams About Blog Log In Start writing Meet Your Intelligent Research Assistant Jenni is the AI workspace where researchers read, write, and cite — with every claim traceable to the source. Start writing – it's free HC HC HC Loved by over 8 million academics Meet Your Intelligent Research Assistant Jenni is the AI workspace where researchers read, write, and cite — with every claim traceable to the source. Start writing – it's free HC HC HC Loved by over 8 million academics Meet Your Intelligent Research Assistant Jenni is the AI workspace where researchers read, write, and cite — with every claim traceable to the source. Start writing – it's free HC HC HC Loved by over 8 million academics Library Search 5,032 sources… Sources Collections Filters Article IF 15.00 OPEN ACCESS Maximal deadlift strength and its correlation with sprint velocity Schiemann, Warneke, Conan J. Strength & Conditioning · 2024 Deadlift Library Cite Details Open PDF Article IF 15.00 OPEN ACCESS Post-activation performance enhancement in elite athletes Abade, Sánchez, Pareja-Blanco Sports Medicine · 2023 Performance Cite Details Open PDF Article IF 3.70 OPEN ACCESS Strength training modalities for sprint performance Warneke, Lohmann, Keiner Sports · 2022 Performance Cite Details Open PDF Article IF 15.00 OPEN ACCESS Lower-body strength transfer to sprint: a meta-analysis Seitz, Reyes, Tran, Haff Sports Medicine · 2014 Sprint Mechanics Cite Details Open PDF Article IF 4.20 OPEN ACCESS Rate of force development in elite sprinters Morin, Gimenez, Edouard Frontiers in Physiology · 2019 Biomechanics Cite Details Open PDF Article IF 15.00 OPEN ACCESS Post-activation potentiation: physiological mechanisms Blazevich, Babault Sports Medicine · 2019 PAPE notes Cite Details Open PDF Article IF 3.80 OPEN ACCESS Plyometric training effects on vertical jump performance Markovic, Jaric J. Applied Physiology · 2007 Deadlift Library Cite Details Open PDF Maximum Deadlift Capacity of Elite Sprinters R… Text B I U Cite Autocomplete Abstract This investigation quantifies elite sprinters' maximal deadlift capacity, showing that elite cohorts lift up to three times their body weight and underscoring the role of lower-body strength in sprint performance (Schiemann et al., 2024) . This association holds across athletic populations, substantiating its contribution to explosive power",
-     "readAt": "2026-11-12T09:05:27.080Z",
-     "fingerprint": "7809b23dc42"
+     "passage": "Apache License Version 2.0, January 2004 http://www.apache.org/licenses/ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION 1. Definitions. \"License\" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document. \"Licensor\" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License. \"Legal Entity\" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, \"control\" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity. \"You\" (or \"Your\") shall mean an individual or Legal Entity exercising permissions granted by this License. \"Source\" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files. \"Object\" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types. \"Work\" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below). \"Derivative Works\" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof. \"Contribution\" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, \"submitted\" means any form of electronic, verbal, or wr",
+     "readAt": "2026-12-27T23:14:30.877Z",
+     "fingerprint": "1cf335dbe24fa2"
     }
    ],
    "links": [
@@ -256,7 +236,7 @@
      "id": "lk1",
      "from": {
       "type": "claim",
-      "id": "k9"
+      "id": "k5"
      },
      "to": {
       "type": "source",
@@ -264,13 +244,13 @@
      },
      "kind": "supported_by",
      "origin": "drawn",
-     "at": "2026-11-12T09:05:24.008Z"
+     "at": "2026-12-27T23:14:27.710Z"
     },
     {
      "id": "lk2",
      "from": {
       "type": "claim",
-      "id": "k2"
+      "id": "k9"
      },
      "to": {
       "type": "source",
@@ -278,10 +258,26 @@
      },
      "kind": "supported_by",
      "origin": "drawn",
-     "at": "2026-11-12T09:05:27.080Z"
+     "at": "2026-12-27T23:14:30.878Z"
     },
     {
      "id": "lk3",
+     "from": {
+      "type": "section",
+      "id": "s3"
+     },
+     "to": {
+      "type": "section",
+      "id": "s2"
+     },
+     "kind": "rests_on",
+     "origin": "proposed",
+     "confidence": 0.6,
+     "reason": "The argument that a chat window fell short relies on the chat-and-copy drafting workflow described in the problem section.",
+     "at": "2026-12-27T23:16:10.613Z"
+    },
+    {
+     "id": "lk4",
      "from": {
       "type": "section",
       "id": "s5"
@@ -290,22 +286,22 @@
       "type": "section",
       "id": "s4"
      },
-     "kind": "repeats",
+     "kind": "rests_on",
      "origin": "proposed",
-     "confidence": 0.6,
-     "reason": "Restates that users bring their own API key and that a spending meter and cap exist, both already stated in the what-it-does section.",
-     "at": "2026-11-12T09:07:46.194Z"
+     "confidence": 0.5,
+     "reason": "The advice to get an API key and set a spending limit relies on the bring-your-own-key model and spend cap that the feature description introduces.",
+     "at": "2026-12-27T23:16:10.613Z"
     }
    ],
    "comments": [
     {
-     "id": "wc1",
+     "id": "wc1@sample",
      "articleId": "sample",
-     "text": "The Jenni AI point in the second section needs a source.",
+     "text": "The chat window point in the second section needs a source.",
      "state": "open",
      "conflictsWith": [],
      "origin": "reviewer",
-     "capturedAt": "2026-11-12T09:06:55.034Z"
+     "capturedAt": "2026-12-27T23:15:31.536Z"
     }
    ],
    "corrections": [],
@@ -314,99 +310,100 @@
      "id": "sg1",
      "span": {
       "start": 64,
-      "end": 371,
+      "end": 373,
       "quote": "For a while we wrote by drafting in a chat tool, copying the text into a word processor, and shuttling changes back and forth between the two. Every revision meant re-pasting the current draft so the model could see what had changed. Paragraphs drifted out of sync, and it got hard to tell which parts were AI-written and which version was current."
      },
-     "replacement": "We used to draft in a chat tool, copy the text into a word processor, and shuttle changes between the two. Every revision meant re-pasting the draft so the model could see what had changed. Paragraphs drifted out of sync, and it became hard to tell which parts were AI-written and which version was current.",
-     "reason": "Cuts filler such as 'For a while' and 'by drafting', and shortens a few phrases while keeping all the facts.",
+     "replacement": "For a while, we drafted in a chat tool, copied the text into a word processor and shuttled changes between the two. Each revision meant re-pasting the draft so the model could see what had changed. Paragraphs drifted out of sync, and we lost track of which parts were AI-written and which version was current.",
+     "reason": "Cuts redundant words such as \"wrote by drafting\", \"back and forth\" and \"current draft\" while keeping the same points.",
      "proposedBy": "assistant",
      "model": "sonnet",
      "state": "accepted",
-     "createdAt": "2026-11-12T09:06:17.999Z"
+     "createdAt": "2026-12-27T23:14:57.905Z"
     },
     {
      "id": "sg2",
      "span": {
-      "start": 1252,
-      "end": 1342,
+      "start": 1176,
+      "end": 1266,
       "quote": "Aielia Write does not run models of its own, so it needs an API key from a model provider."
      },
-     "replacement": "Before you start, you need an API key from a model provider, because Aielia Write does not run models of its own.",
-     "reason": "Leads with what the reader must do, then gives the reason.",
+     "replacement": "To use Aielia Write, you need an API key from a model provider, because it does not run models of its own.",
+     "reason": "Leads with what the reader needs to do to get started, then explains why.",
      "proposedBy": "assistant",
      "model": "sonnet",
      "state": "pending",
-     "createdAt": "2026-11-12T09:06:25.256Z"
+     "createdAt": "2026-12-27T23:15:06.313Z"
     }
    ],
    "ideas": [
     {
      "id": "id1",
-     "text": "Correct or soften the claim about Jenni AI: its own page says every claim is 'traceable to the source', so the article's statement that no existing tool keeps a source behind a claim needs qualifying. Say what Aielia Write does differently, such as flagging a claim when its source changes.",
+     "text": "Close the loop on the problem you raise: say what Aielia Write does when a later edit leaves a claim unsupported, such as whether it flags the sentence and how the writer fixes it. The article says a chat window couldn't do this, but never says outright that your tool does.",
      "origin": "assistant",
      "model": "sonnet",
-     "sectionId": "s3",
+     "sectionId": "s4",
      "state": "open",
-     "createdAt": "2026-11-12T09:07:34.038Z"
+     "createdAt": "2026-12-27T23:15:56.108Z"
     },
     {
      "id": "id2",
-     "text": "Give a short worked example: one sentence from a draft, the passage that backs it, and what the writer sees when the source changes. This makes the sentence-by-sentence checking concrete.",
+     "text": "Walk through one short example: a sentence from a draft, the claim pulled from it, the source passage that backs it, and what changes on screen after an edit. It would make claim tracking concrete for readers.",
      "origin": "assistant",
      "model": "sonnet",
      "sectionId": "s4",
      "state": "open",
-     "createdAt": "2026-11-12T09:07:34.038Z"
+     "createdAt": "2026-12-27T23:15:56.108Z"
     },
     {
      "id": "id3",
-     "text": "Explain what 'a source changed' means in practice and what the writer is asked to do about it, such as re-check the claim, keep it, or edit it.",
+     "text": "Clarify what stays local and what leaves the machine. Articles are stored on your computer, but readers will ask whether draft text and source passages are sent to the model provider when you chat or check claims.",
      "origin": "assistant",
      "model": "sonnet",
      "sectionId": "s4",
      "state": "open",
-     "createdAt": "2026-11-12T09:07:34.038Z"
+     "createdAt": "2026-12-27T23:15:56.108Z"
     },
     {
      "id": "id4",
-     "text": "Say why OpenRouter suits this tool. Its page describes one API for 600+ models from 80+ providers, failover on by default, and a single dashboard for usage and spend. This pairs well with the spend meter and cap.",
+     "text": "Explain how the app's spend cap differs from the spending limit you suggest setting before you start: where each is set, what happens when it is reached, and whether you need both.",
      "origin": "assistant",
      "model": "sonnet",
      "sectionId": "s5",
      "state": "open",
-     "createdAt": "2026-11-12T09:07:34.038Z"
+     "createdAt": "2026-12-27T23:15:56.108Z"
     },
     {
      "id": "id5",
-     "text": "Add concrete steps for getting started: create an OpenRouter key, set a spending limit, paste the key into Aielia Write, and add your first sources. Readers will want to know what to do in the first five minutes.",
+     "text": "Give readers a sense of the choice an OpenRouter key opens up: OpenRouter says it offers 800+ models from 100+ providers. You could add which models you would suggest starting with for drafting and for claim checking, if you have tested any.",
      "origin": "assistant",
      "model": "sonnet",
      "sectionId": "s5",
      "state": "open",
-     "createdAt": "2026-11-12T09:07:34.038Z"
+     "createdAt": "2026-12-27T23:15:56.108Z"
     },
     {
      "id": "id6",
-     "text": "State who the tool is for, such as writers who must stand behind their facts, and what it is not for, such as academic citation formatting. This gives readers a quick way to decide whether it fits them.",
+     "text": "Tell readers where to find the code and how to install and run the app. \"Getting started\" covers the API key but not how to get Aielia Write itself.",
      "origin": "assistant",
      "model": "sonnet",
-     "sectionId": "s1",
+     "sectionId": "s5",
      "state": "open",
-     "createdAt": "2026-11-12T09:07:34.038Z"
+     "createdAt": "2026-12-27T23:15:56.108Z"
     }
    ],
    "name": "Sample: Introducing Aielia Write",
+   "claimsCheckedText": "1429:1339558449",
    "brief": {
-    "audience": "Writers and content creators who draft with AI chat tools and want to check their claims against sources, plus people evaluating the product.",
-    "purpose": "Introduce Aielia Write, explain why it was built, and show readers how to set it up and what it does with their drafts and sources.",
-    "tone": "Plain, direct, confident product announcement with no hype.",
-    "length": "about 250 words",
-    "notes": "Use short markdown sections with H2 headings, each opening on the problem or the product's role before moving to features. Keep paragraphs brief. Name competing tools plainly and compare them by what they lack, without marketing language. Describe features in concrete terms of what the tool does and keeps. Do not cite external sources inline. End with practical setup guidance."
+    "audience": "Writers and editors who draft with AI tools and care about checking facts against sources; technically comfortable readers who may want to use or contribute to open-source software",
+    "purpose": "Introduce Aielia Write, explain the problem it solves and how it works, and tell readers how to get started",
+    "tone": "Plain, confident, practical, product-announcement style",
+    "length": "about 280 words",
+    "notes": "Open with a short problem section, then a section on why the existing approach fell short, then a section on what the product does, then a practical getting-started section. Use short level-two headings, each a brief phrase. Keep sections to a few sentences each. Open sections with the subject or the problem rather than a question. Do not use inline citations or footnotes; sources are described in general terms. Keep product features in the main text and any setup advice in the final section. Do not add marketing superlatives."
    },
    "style": {
     "id": "derived",
     "name": "From this article",
-    "voice": "Written in the first person plural, with a warm but factual, professional register. Sentences are mostly short to medium, and the author explains reasons and tradeoffs directly.",
+    "voice": "First-person plural (\"we\") throughout, in plain declarative sentences of medium length. Formal enough for a technical audience, with little humour and no direct address to the reader beyond occasional advice.",
     "terms": [
      {
       "use": "Aielia Write"
@@ -430,13 +427,13 @@
       "use": "API key"
      },
      {
-      "use": "bring your own key"
-     },
-     {
-      "use": "model provider"
-     },
-     {
       "use": "spend meter"
+     },
+     {
+      "use": "licence"
+     },
+     {
+      "use": "passage"
      }
     ]
    }
@@ -445,8 +442,8 @@
    {
     "kind": "checkpoint",
     "label": "First draft",
-    "at": "2026-11-12T09:05:23.843Z",
-    "markdown": "# Introducing Aielia Write\n\n## The problem that started it all\n\nFor a while we wrote by drafting in a chat tool, copying the text into a word processor, and shuttling changes back and forth between the two. Every revision meant re-pasting the current draft so the model could see what had changed. Paragraphs drifted out of sync, and it got hard to tell which parts were AI-written and which version was current.\n\n## Why existing tools were not enough\n\nClaude, ChatGPT, Gemini and Notion AI all draft well, but in our experience none of them kept a source behind a claim or flagged it when that source changed. Jenni AI looked like the closest fit, but it is aimed at academic papers, with citation styles and a literature database most writers do not need. The blogging tools we looked at optimize for search rankings, not for whether what you wrote is true.\n\n## What Aielia Write does\n\nAielia Write is built on Aielia, our system for tracking facts. It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it. Every chat edit can be undone, because a version is saved before any change. You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.\n\n## Getting started\n\nAielia Write does not run models of its own, so it needs an API key from a model provider. We suggest OpenRouter, which gives you one key that reaches models from many providers. Set a spending limit before you start, and you cannot be surprised later.\n",
+    "at": "2026-12-27T23:14:27.519Z",
+    "markdown": "# Introducing Aielia Write\n\n## The problem that started it all\n\nFor a while we wrote by drafting in a chat tool, copying the text into a word processor, and shuttling changes back and forth between the two. Every revision meant re-pasting the current draft so the model could see what had changed. Paragraphs drifted out of sync, and it got hard to tell which parts were AI-written and which version was current.\n\n## Why a chat window was not enough\n\nA chat window drafts well, but it did not keep a source behind a claim or tell us when a later edit left that claim unsupported. We wanted the article, its sources and the suggestions in one place, so that checking a fact was part of writing and not a chore saved for the end.\n\n## What Aielia Write does\n\nAielia Write is built on Aielia, our system for tracking facts. It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it. Every chat edit can be undone, because a version is saved before any change. You bring your own key, and your articles stay on your own computer, with a spend meter and a cap. Its code is open source under the Apache 2.0 licence.\n\n## Getting started\n\nAielia Write does not run models of its own, so it needs an API key from a model provider. We suggest OpenRouter, which gives you one key that reaches models from many providers. Set a spending limit before you start, and you cannot be surprised later.\n",
     "meta": {
      "formatVersion": 1,
      "id": "sample",
@@ -482,12 +479,12 @@
       },
       {
        "id": "s3",
-       "heading": "Why existing tools were not enough",
+       "heading": "Why a chat window was not enough",
        "level": 2,
        "order": 2,
        "span": {
         "start": 414,
-        "end": 861
+        "end": 729
        },
        "review": {
         "state": "clean"
@@ -500,14 +497,14 @@
        "level": 2,
        "order": 3,
        "span": {
-        "start": 861,
-        "end": 1273
+        "start": 729,
+        "end": 1195
        },
        "review": {
         "state": "needs_review",
-        "reason": "Does not fit the rest: The same section says checking runs through a model provider the user pays for with their own key, which means draft text is sent off the machine.",
+        "reason": "Goes further than the sources: The article says models are reached through a third-party provider's API key (suggested as OpenRouter), so draft text is sent off the machine even though it is stored locally.",
         "setBy": "resolver",
-        "at": "2026-11-12T09:05:17.337Z"
+        "at": "2026-12-27T23:14:21.732Z"
        },
        "parentId": "s1"
       },
@@ -517,137 +514,115 @@
        "level": 2,
        "order": 4,
        "span": {
-        "start": 1273,
-        "end": 1546
+        "start": 1195,
+        "end": 1468
        },
        "review": {
         "state": "needs_review",
-        "reason": "Goes further than the sources: A spending limit caps costs but does not guarantee there will be no surprises, so the promise goes further than anything the article supports.",
+        "reason": "Goes further than the sources: A spending limit caps costs but does not rule out every surprise, so the promise goes further than the product can guarantee.",
         "setBy": "resolver",
-        "at": "2026-11-12T09:05:17.337Z"
+        "at": "2026-12-27T23:14:21.732Z"
        },
        "parentId": "s1"
       }
      ],
      "claims": [
       {
-       "id": "k7",
-       "sectionId": "s2",
-       "quote": "Every revision meant re-pasting the current draft so the model could see what had changed.",
-       "position": 207,
+       "id": "k2",
+       "sectionId": "s3",
+       "quote": "A chat window drafts well, but it did not keep a source behind a claim or tell us when a later edit left that claim unsupported.",
+       "position": 451,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
-       "id": "k4",
-       "sectionId": "s2",
-       "quote": "Paragraphs drifted out of sync, and it got hard to tell which parts were AI-written and which version was current.",
-       "position": 298,
+       "id": "k8",
+       "sectionId": "s4",
+       "quote": "Aielia Write is built on Aielia, our system for tracking facts.",
+       "position": 756,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
        "id": "k1",
-       "sectionId": "s3",
-       "quote": "Claude, ChatGPT, Gemini and Notion AI all draft well, but in our experience none of them kept a source behind a claim or flagged it when that source changed.",
-       "position": 453,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k2",
-       "sectionId": "s3",
-       "quote": "Jenni AI looked like the closest fit, but it is aimed at academic papers, with citation styles and a literature database most writers do not need.",
-       "position": 611,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k5",
-       "sectionId": "s3",
-       "quote": "The blogging tools we looked at optimize for search rankings, not for whether what you wrote is true.",
-       "position": 758,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k11",
-       "sectionId": "s4",
-       "quote": "Aielia Write is built on Aielia, our system for tracking facts.",
-       "position": 888,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k3",
        "sectionId": "s4",
        "quote": "It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it.",
-       "position": 952,
+       "position": 820,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k10",
-       "sectionId": "s4",
-       "quote": "Every chat edit can be undone, because a version is saved before any change.",
-       "position": 1096,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
        "id": "k6",
        "sectionId": "s4",
-       "quote": "You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.",
-       "position": 1173,
+       "quote": "Every chat edit can be undone, because a version is saved before any change.",
+       "position": 964,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
-       "id": "k8",
-       "sectionId": "s5",
-       "quote": "Aielia Write does not run models of its own, so it needs an API key from a model provider.",
-       "position": 1293,
+       "id": "k3",
+       "sectionId": "s4",
+       "quote": "You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.",
+       "position": 1041,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
        "id": "k9",
-       "sectionId": "s5",
-       "quote": "We suggest OpenRouter, which gives you one key that reaches models from many providers.",
-       "position": 1384,
+       "sectionId": "s4",
+       "quote": "Its code is open source under the Apache 2.0 licence.",
+       "position": 1140,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
+       "confirmed": false,
+       "sourceStatus": "none"
+      },
+      {
+       "id": "k4",
+       "sectionId": "s5",
+       "quote": "Aielia Write does not run models of its own, so it needs an API key from a model provider.",
+       "position": 1215,
+       "kind": "factual",
+       "author": "model",
+       "authorAt": "2026-12-27T23:14:15.389Z",
+       "confirmed": false,
+       "sourceStatus": "none"
+      },
+      {
+       "id": "k5",
+       "sectionId": "s5",
+       "quote": "We suggest OpenRouter, which gives you one key that reaches models from many providers.",
+       "position": 1306,
+       "kind": "factual",
+       "author": "model",
+       "authorAt": "2026-12-27T23:14:15.389Z",
+       "confirmed": false,
+       "sourceStatus": "none"
+      },
+      {
+       "id": "k7",
+       "sectionId": "s5",
+       "quote": "Set a spending limit before you start, and you cannot be surprised later.",
+       "position": 1394,
+       "kind": "framing",
+       "author": "model",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       }
@@ -658,10 +633,11 @@
      "corrections": [],
      "suggestions": [],
      "ideas": [],
-     "name": "Sample: Introducing Aielia Write"
+     "name": "Sample: Introducing Aielia Write",
+     "claimsCheckedText": "1468:358661816"
     },
     "readiness": {
-     "unsourcedFactualClaims": 11,
+     "unsourcedFactualClaims": 8,
      "staleOrUnsupportedClaims": 0,
      "openComments": 0,
      "sectionsNeedingReview": 2
@@ -670,8 +646,8 @@
    {
     "kind": "checkpoint",
     "label": "Before accepting a suggested change",
-    "at": "2026-11-12T09:06:27.557Z",
-    "markdown": "# Introducing Aielia Write\n\n## The problem that started it all\n\nFor a while we wrote by drafting in a chat tool, copying the text into a word processor, and shuttling changes back and forth between the two. Every revision meant re-pasting the current draft so the model could see what had changed. Paragraphs drifted out of sync, and it got hard to tell which parts were AI-written and which version was current.\n\n## Why existing tools were not enough\n\nClaude, ChatGPT, Gemini and Notion AI all draft well, but in our experience none of them kept a source behind a claim or flagged it when that source changed. Jenni AI looked like the closest fit, but it is aimed at academic papers, with citation styles and a literature database most writers do not need. The blogging tools we looked at optimize for search rankings, not for whether what you wrote is true.\n\n## What Aielia Write does\n\nAielia Write is built on Aielia, our system for tracking facts. It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it. Every chat edit can be undone, because a version is saved before any change. You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.\n\n## Getting started\n\nAielia Write does not run models of its own, so it needs an API key from a model provider. We suggest OpenRouter, which gives you one key that reaches models from many providers. Set a spending limit before you start, and you cannot be surprised later.\n",
+    "at": "2026-12-27T23:15:08.881Z",
+    "markdown": "# Introducing Aielia Write\n\n## The problem that started it all\n\nFor a while we wrote by drafting in a chat tool, copying the text into a word processor, and shuttling changes back and forth between the two. Every revision meant re-pasting the current draft so the model could see what had changed. Paragraphs drifted out of sync, and it got hard to tell which parts were AI-written and which version was current.\n\n## Why a chat window was not enough\n\nA chat window drafts well, but it did not keep a source behind a claim or tell us when a later edit left that claim unsupported. We wanted the article, its sources and the suggestions in one place, so that checking a fact was part of writing and not a chore saved for the end.\n\n## What Aielia Write does\n\nAielia Write is built on Aielia, our system for tracking facts. It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it. Every chat edit can be undone, because a version is saved before any change. You bring your own key, and your articles stay on your own computer, with a spend meter and a cap. Its code is open source under the Apache 2.0 licence.\n\n## Getting started\n\nAielia Write does not run models of its own, so it needs an API key from a model provider. We suggest OpenRouter, which gives you one key that reaches models from many providers. Set a spending limit before you start, and you cannot be surprised later.\n",
     "meta": {
      "formatVersion": 1,
      "id": "sample",
@@ -707,12 +683,12 @@
       },
       {
        "id": "s3",
-       "heading": "Why existing tools were not enough",
+       "heading": "Why a chat window was not enough",
        "level": 2,
        "order": 2,
        "span": {
         "start": 414,
-        "end": 861
+        "end": 729
        },
        "review": {
         "state": "clean"
@@ -725,14 +701,14 @@
        "level": 2,
        "order": 3,
        "span": {
-        "start": 861,
-        "end": 1273
+        "start": 729,
+        "end": 1195
        },
        "review": {
         "state": "needs_review",
-        "reason": "Does not fit the rest: The same section says checking runs through a model provider the user pays for with their own key, which means draft text is sent off the machine.",
+        "reason": "Goes further than the sources: The article says models are reached through a third-party provider's API key (suggested as OpenRouter), so draft text is sent off the machine even though it is stored locally.",
         "setBy": "resolver",
-        "at": "2026-11-12T09:05:17.337Z"
+        "at": "2026-12-27T23:14:21.732Z"
        },
        "parentId": "s1"
       },
@@ -742,157 +718,137 @@
        "level": 2,
        "order": 4,
        "span": {
-        "start": 1273,
-        "end": 1546
+        "start": 1195,
+        "end": 1468
        },
        "review": {
         "state": "needs_review",
-        "reason": "Goes further than the sources: A spending limit caps costs but does not guarantee there will be no surprises, so the promise goes further than anything the article supports.",
+        "reason": "Goes further than the sources: A spending limit caps costs but does not rule out every surprise, so the promise goes further than the product can guarantee.",
         "setBy": "resolver",
-        "at": "2026-11-12T09:05:17.337Z"
+        "at": "2026-12-27T23:14:21.732Z"
        },
        "parentId": "s1"
       }
      ],
      "claims": [
       {
-       "id": "k7",
-       "sectionId": "s2",
-       "quote": "Every revision meant re-pasting the current draft so the model could see what had changed.",
-       "position": 207,
+       "id": "k2",
+       "sectionId": "s3",
+       "quote": "A chat window drafts well, but it did not keep a source behind a claim or tell us when a later edit left that claim unsupported.",
+       "position": 451,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
-       "id": "k4",
-       "sectionId": "s2",
-       "quote": "Paragraphs drifted out of sync, and it got hard to tell which parts were AI-written and which version was current.",
-       "position": 298,
+       "id": "k8",
+       "sectionId": "s4",
+       "quote": "Aielia Write is built on Aielia, our system for tracking facts.",
+       "position": 756,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
        "id": "k1",
-       "sectionId": "s3",
-       "quote": "Claude, ChatGPT, Gemini and Notion AI all draft well, but in our experience none of them kept a source behind a claim or flagged it when that source changed.",
-       "position": 453,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k2",
-       "sectionId": "s3",
-       "quote": "Jenni AI looked like the closest fit, but it is aimed at academic papers, with citation styles and a literature database most writers do not need.",
-       "position": 611,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "partly_supported",
-       "check": {
-        "ranAt": "2026-11-12T09:05:27.080Z",
-        "model": "haiku",
-        "reason": "The academic focus and literature database match the passage, but 'citation styles' is not stated and the 'most writers do not need' judgment is not something the passage addresses.",
-        "claimText": "Jenni AI looked like the closest fit, but it is aimed at academic papers, with citation styles and a literature database most writers do not need.",
-        "sourceFingerprints": {
-         "src2": "7809b23dc42"
-        }
-       }
-      },
-      {
-       "id": "k5",
-       "sectionId": "s3",
-       "quote": "The blogging tools we looked at optimize for search rankings, not for whether what you wrote is true.",
-       "position": 758,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k11",
-       "sectionId": "s4",
-       "quote": "Aielia Write is built on Aielia, our system for tracking facts.",
-       "position": 888,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k3",
        "sectionId": "s4",
        "quote": "It pulls out each claim in your draft sentence by sentence, checks each one against your sources, and keeps a record of which passages back it.",
-       "position": 952,
+       "position": 820,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
-       "confirmed": false,
-       "sourceStatus": "none"
-      },
-      {
-       "id": "k10",
-       "sectionId": "s4",
-       "quote": "Every chat edit can be undone, because a version is saved before any change.",
-       "position": 1096,
-       "kind": "factual",
-       "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
        "id": "k6",
        "sectionId": "s4",
-       "quote": "You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.",
-       "position": 1173,
+       "quote": "Every chat edit can be undone, because a version is saved before any change.",
+       "position": 964,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
-       "id": "k8",
-       "sectionId": "s5",
-       "quote": "Aielia Write does not run models of its own, so it needs an API key from a model provider.",
-       "position": 1293,
+       "id": "k3",
+       "sectionId": "s4",
+       "quote": "You bring your own key, and your articles stay on your own computer, with a spend meter and a cap.",
+       "position": 1041,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "none"
       },
       {
        "id": "k9",
-       "sectionId": "s5",
-       "quote": "We suggest OpenRouter, which gives you one key that reaches models from many providers.",
-       "position": 1384,
+       "sectionId": "s4",
+       "quote": "Its code is open source under the Apache 2.0 licence.",
+       "position": 1140,
        "kind": "factual",
        "author": "model",
-       "authorAt": "2026-11-12T09:05:08.487Z",
+       "authorAt": "2026-12-27T23:14:15.389Z",
+       "confirmed": false,
+       "sourceStatus": "not_supported",
+       "check": {
+        "ranAt": "2026-12-27T23:14:30.879Z",
+        "model": "haiku",
+        "reason": "The passage is Apache 2.0 license text from a repository named buildaharness, and nothing in it or the context ties that repository to Aielia Write's code.",
+        "quote": "Apache License Version 2.0, January 2004",
+        "claimText": "Its code is open source under the Apache 2.0 licence.",
+        "sourceFingerprints": {
+         "src2": "1cf335dbe24fa2"
+        }
+       }
+      },
+      {
+       "id": "k4",
+       "sectionId": "s5",
+       "quote": "Aielia Write does not run models of its own, so it needs an API key from a model provider.",
+       "position": 1215,
+       "kind": "factual",
+       "author": "model",
+       "authorAt": "2026-12-27T23:14:15.389Z",
+       "confirmed": false,
+       "sourceStatus": "none"
+      },
+      {
+       "id": "k5",
+       "sectionId": "s5",
+       "quote": "We suggest OpenRouter, which gives you one key that reaches models from many providers.",
+       "position": 1306,
+       "kind": "factual",
+       "author": "model",
+       "authorAt": "2026-12-27T23:14:15.389Z",
        "confirmed": false,
        "sourceStatus": "supported",
        "check": {
-        "ranAt": "2026-11-12T09:05:24.008Z",
+        "ranAt": "2026-12-27T23:14:27.710Z",
         "model": "haiku",
-        "reason": "The passage states OpenRouter offers one API covering models from many providers, which matches the claim's meaning.",
+        "reason": "The page states that OpenRouter offers one API covering models from more than 100 providers, which matches the claim.",
+        "quote": "One API for every model 800+ models for text, images, video, audio, and more from 100+ providers.",
         "claimText": "We suggest OpenRouter, which gives you one key that reaches models from many providers.",
         "sourceFingerprints": {
-         "src1": "1bf4a3befe6877"
+         "src1": "ce03be17ff18e"
         }
        }
+      },
+      {
+       "id": "k7",
+       "sectionId": "s5",
+       "quote": "Set a spending limit before you start, and you cannot be surprised later.",
+       "position": 1394,
+       "kind": "framing",
+       "author": "model",
+       "authorAt": "2026-12-27T23:14:15.389Z",
+       "confirmed": false,
+       "sourceStatus": "none"
       }
      ],
      "sources": [
@@ -902,19 +858,19 @@
        "address": "https://openrouter.ai",
        "trust": "normal",
        "freshness": "current",
-       "passage": "OpenRouter Skip to content Alpha Search ⌘ K Models Rankings Ori Docs Chat Chat Pricing Dashboard Talk to sales Sign in Sign up Sign Up The future is multi-model Run all your AI workloads securely on one neutral platform, with the best model at the best intelligence per dollar. Get API key Use your agent monthly tokens 800T+ users 10M+ models 600+ Teams that build on OpenRouter One API for every model 600+ models for text, images, video, audio, and more from 80+ providers. Discover models ⁠ Text 343 Image 65 Video 32 Speech 37 Transcription 31 Embeddings 35 Rerank 11 Decisions 30 Audio 4 More DeepSeek V4.1 Flash 1017 deepseek/deepseek-v4.1-flash-1017 Tokens this week 56.7T Change from last week -8% Hy4 tencent/hy4 Tokens this week 21.9T DeepSeek V4.1 Flash deepseek/deepseek-v4.1-flash Tokens this week 17.1T Change from last week +1% GLM 5.3 Flash z-ai/glm-5.3-flash Tokens this week 12.6T Change from last week -25% GPT-6 Luna openai/gpt-6-luna Tokens this week 7.6T Change from last week -20% Step 5 Preview stepfun/step-5-preview Tokens this week 7.3T Change from last week +2% Better, faster, cheaper. Get all three. OpenRouter picks the model and provider for each request using live data from across our marketplace, so your responses come back faster, fail less, and only cost what the task needs. Compare models ⁠ model: \"openrouter/auto\" Claude Opus 5.5 5% Grok 4.7 10% Gemini 3.8 Flash 25% DeepSeek V4.1 Flash 60% Saved this month $48,213.40 Stay up through outages and rate limits Failover is on by default, so you don&#x27;t write retry logic or pay for failed requests. You can also add your own provider keys for extra capacity. See how failover works ⁠ Providers Anthropic Amazon Bedrock Google Vertex Through OpenRouter Your usage, models, and spend all in one place Bring your own provider keys and keep the deals you&#x27;ve already negotiated. Every request, model, and dollar still shows up in one dashboard for your whole team. Learn more about dashboards ⁠ Production Last 14 days Requests 1.3M +12% Tokens 8.4B +9% Spend $0 Claude Opus 5.5 GPT-6.1 Sol Gemini 4 Argon Other Monthly budget $0 / $2,000 x Alerts at 80%, stops at 100%. Your data, your policies Choose which providers can see your prompts, whether they can keep them, and which region processes them. We enforce those rules on every request, whatever model you use. SSO and SCIM Zero data retention EU & US in-region routing Workspaces and budgets Bring your own keys Audit logs Private endpoints & provid",
-       "readAt": "2026-11-12T09:05:24.007Z",
-       "fingerprint": "1bf4a3befe6877"
+       "passage": "OpenRouter Skip to content Alpha Search ⌘ K Models Rankings Ori Docs Chat Chat Universe 2026 Pricing Dashboard Talk to sales Sign in Sign up Sign Up Dashboard 50% off Mistral 5 Flash & Mistral 5 Nano . Exclusive on OpenRouter through Dec 31. See all discounted models Dismiss OpenRouter Universe 2026 : your year in tokens. Enter Dismiss Free Inworld Realtime Speech + up to 50% off DeepSeek, Gemma 4 & more. Exclusive on OpenRouter. See all discounted models Dismiss The future is multi-model Run all your AI workloads securely on one neutral platform, with the best model at the best intelligence per dollar. Get API key Use your agent monthly tokens 1100T+ users 15M+ models 800+ Teams that build on OpenRouter One API for every model 800+ models for text, images, video, audio, and more from 100+ providers. Discover models ⁠ Text 352 Image 70 Video 37 Speech 53 Transcription 40 Realtime 25 Music 3 Audio 25 3D 1 Decisions 42 Embeddings 41 Rerank 13 DeepSeek V4.1 Flash 1214 deepseek/deepseek-v4.1-flash-1214 Tokens this week 128.9T Change from last week +12% DeepSeek V4.1 Flash 1017 deepseek/deepseek-v4.1-flash-1017 Tokens this week 32.9T Change from last week -49% Hy4.1 flash tencent/hy4.1-flash Tokens this week 14.3T DeepSeek V4.1 Flash deepseek/deepseek-v4.1-flash Tokens this week 11.8T Change from last week -8% GPT-6 Luna openai/gpt-6-luna Tokens this week 8.5T Change from last week -14% Muse Ember 1.1 meta/muse-ember-1.1 Tokens this week 7.3T Change from last week +128% Better, faster, cheaper. Get all three. OpenRouter picks the model and provider for each request using live data from across our marketplace, so your responses come back faster, fail less, and only cost what the task needs. Compare models ⁠ model: \"openrouter/auto\" Claude Opus 5.5 5% Grok 4.7 10% Gemini 3.8 Flash 25% DeepSeek V4.1 Flash 60% Saved this month $48,213.40 Stay up through outages and rate limits Failover is on by default, so you don&#x27;t write retry logic or pay for failed requests. You can also add your own provider keys for extra capacity. See how failover works ⁠ Providers Anthropic Amazon Bedrock Google Vertex Through OpenRouter Your usage, models, and spend all in one place Bring your own provider keys and keep the deals you&#x27;ve already negotiated. Every request, model, and dollar still shows up in one dashboard for your whole team. Learn more about dashboards ⁠ Production Last 14 days Requests 1.3M +12% Tokens 8.4B +9% Spend $0 Claude Opus 5.5 GPT-6.1 Sol Gemini 4 Argon O",
+       "readAt": "2026-12-27T23:14:27.709Z",
+       "fingerprint": "ce03be17ff18e"
       },
       {
        "id": "src2",
-       "kind": "web",
-       "address": "https://jenni.ai",
+       "kind": "code",
+       "address": "https://raw.githubusercontent.com/3IVIS/buildaharness/main/LICENSE",
        "trust": "normal",
        "freshness": "current",
-       "passage": "Jenni | AI Academic Writer & Research Tool for Students & Academics Pricing Teams About Blog Log In Start writing Sign up Pricing Teams About Blog Log In Start writing Meet Your Intelligent Research Assistant Jenni is the AI workspace where researchers read, write, and cite — with every claim traceable to the source. Start writing – it's free HC HC HC Loved by over 8 million academics Meet Your Intelligent Research Assistant Jenni is the AI workspace where researchers read, write, and cite — with every claim traceable to the source. Start writing – it's free HC HC HC Loved by over 8 million academics Meet Your Intelligent Research Assistant Jenni is the AI workspace where researchers read, write, and cite — with every claim traceable to the source. Start writing – it's free HC HC HC Loved by over 8 million academics Library Search 5,032 sources… Sources Collections Filters Article IF 15.00 OPEN ACCESS Maximal deadlift strength and its correlation with sprint velocity Schiemann, Warneke, Conan J. Strength & Conditioning · 2024 Deadlift Library Cite Details Open PDF Article IF 15.00 OPEN ACCESS Post-activation performance enhancement in elite athletes Abade, Sánchez, Pareja-Blanco Sports Medicine · 2023 Performance Cite Details Open PDF Article IF 3.70 OPEN ACCESS Strength training modalities for sprint performance Warneke, Lohmann, Keiner Sports · 2022 Performance Cite Details Open PDF Article IF 15.00 OPEN ACCESS Lower-body strength transfer to sprint: a meta-analysis Seitz, Reyes, Tran, Haff Sports Medicine · 2014 Sprint Mechanics Cite Details Open PDF Article IF 4.20 OPEN ACCESS Rate of force development in elite sprinters Morin, Gimenez, Edouard Frontiers in Physiology · 2019 Biomechanics Cite Details Open PDF Article IF 15.00 OPEN ACCESS Post-activation potentiation: physiological mechanisms Blazevich, Babault Sports Medicine · 2019 PAPE notes Cite Details Open PDF Article IF 3.80 OPEN ACCESS Plyometric training effects on vertical jump performance Markovic, Jaric J. Applied Physiology · 2007 Deadlift Library Cite Details Open PDF Maximum Deadlift Capacity of Elite Sprinters R… Text B I U Cite Autocomplete Abstract This investigation quantifies elite sprinters' maximal deadlift capacity, showing that elite cohorts lift up to three times their body weight and underscoring the role of lower-body strength in sprint performance (Schiemann et al., 2024) . This association holds across athletic populations, substantiating its contribution to explosive power",
-       "readAt": "2026-11-12T09:05:27.080Z",
-       "fingerprint": "7809b23dc42"
+       "passage": "Apache License Version 2.0, January 2004 http://www.apache.org/licenses/ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION 1. Definitions. \"License\" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document. \"Licensor\" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License. \"Legal Entity\" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, \"control\" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity. \"You\" (or \"Your\") shall mean an individual or Legal Entity exercising permissions granted by this License. \"Source\" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files. \"Object\" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types. \"Work\" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below). \"Derivative Works\" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof. \"Contribution\" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, \"submitted\" means any form of electronic, verbal, or wr",
+       "readAt": "2026-12-27T23:14:30.877Z",
+       "fingerprint": "1cf335dbe24fa2"
       }
      ],
      "links": [
@@ -922,7 +878,7 @@
        "id": "lk1",
        "from": {
         "type": "claim",
-        "id": "k9"
+        "id": "k5"
        },
        "to": {
         "type": "source",
@@ -930,13 +886,13 @@
        },
        "kind": "supported_by",
        "origin": "drawn",
-       "at": "2026-11-12T09:05:24.008Z"
+       "at": "2026-12-27T23:14:27.710Z"
       },
       {
        "id": "lk2",
        "from": {
         "type": "claim",
-        "id": "k2"
+        "id": "k9"
        },
        "to": {
         "type": "source",
@@ -944,7 +900,7 @@
        },
        "kind": "supported_by",
        "origin": "drawn",
-       "at": "2026-11-12T09:05:27.080Z"
+       "at": "2026-12-27T23:14:30.878Z"
       }
      ],
      "comments": [],
@@ -957,33 +913,34 @@
         "end": 412,
         "quote": "For a while we wrote by drafting in a chat tool, copying the text into a word processor, and shuttling changes back and forth between the two. Every revision meant re-pasting the current draft so the model could see what had changed. Paragraphs drifted out of sync, and it got hard to tell which parts were AI-written and which version was current."
        },
-       "replacement": "We used to draft in a chat tool, copy the text into a word processor, and shuttle changes between the two. Every revision meant re-pasting the draft so the model could see what had changed. Paragraphs drifted out of sync, and it became hard to tell which parts were AI-written and which version was current.",
-       "reason": "Cuts filler such as 'For a while' and 'by drafting', and shortens a few phrases while keeping all the facts.",
+       "replacement": "For a while, we drafted in a chat tool, copied the text into a word processor and shuttled changes between the two. Each revision meant re-pasting the draft so the model could see what had changed. Paragraphs drifted out of sync, and we lost track of which parts were AI-written and which version was current.",
+       "reason": "Cuts redundant words such as \"wrote by drafting\", \"back and forth\" and \"current draft\" while keeping the same points.",
        "proposedBy": "assistant",
        "model": "sonnet",
        "state": "pending",
-       "createdAt": "2026-11-12T09:06:17.999Z"
+       "createdAt": "2026-12-27T23:14:57.905Z"
       },
       {
        "id": "sg2",
        "span": {
-        "start": 1293,
-        "end": 1383,
+        "start": 1215,
+        "end": 1305,
         "quote": "Aielia Write does not run models of its own, so it needs an API key from a model provider."
        },
-       "replacement": "Before you start, you need an API key from a model provider, because Aielia Write does not run models of its own.",
-       "reason": "Leads with what the reader must do, then gives the reason.",
+       "replacement": "To use Aielia Write, you need an API key from a model provider, because it does not run models of its own.",
+       "reason": "Leads with what the reader needs to do to get started, then explains why.",
        "proposedBy": "assistant",
        "model": "sonnet",
        "state": "pending",
-       "createdAt": "2026-11-12T09:06:25.256Z"
+       "createdAt": "2026-12-27T23:15:06.313Z"
       }
      ],
      "ideas": [],
-     "name": "Sample: Introducing Aielia Write"
+     "name": "Sample: Introducing Aielia Write",
+     "claimsCheckedText": "1468:358661816"
     },
     "readiness": {
-     "unsourcedFactualClaims": 9,
+     "unsourcedFactualClaims": 6,
      "staleOrUnsupportedClaims": 1,
      "openComments": 0,
      "sectionsNeedingReview": 2
@@ -1000,7 +957,7 @@
   {
    "id": 2,
    "from": "aielia",
-   "text": "The claim a reader is most likely to challenge is **\"your articles stay on your own computer\"** in the \"What Aielia Write does\" section.\n\nThe article also says Aielia Write runs no models of its own and needs your API key from a provider such as OpenRouter. Claim-checking and chat edits go through that provider, so your draft text has to leave your machine. A careful reader will notice this within a few paragraphs, and privacy is a topic people watch closely. The article's own review notes already flag this section as not fitting the rest.\n\nTwo close runners-up:\n\n- **\"Set a spending limit... you cannot be surprised later.\"** A cap limits spend but doesn't guarantee there are no surprises, so it overpromises. This is also flagged for review in the article's records.\n- **The competitor comparison.** The claim that Claude, ChatGPT, Gemini and Notion AI don't keep a source behind a claim has no source in the article's records. Jenni's page, as provided, says \"every claim traceable to the source,\" so a reader could push back on the idea that this is a gap only Aielia Write fills.\n\nWhat I could and couldn't verify:\n\n- **Based on the article and its records:** the contradiction on local storage and the flagged review items. These come from the article text and its review notes, not from outside checking.\n- **Based on the supplied excerpts only:** the Jenni quote and the OpenRouter details. Both pages were cut off, so I haven't seen their full content, and I didn't read them fresh. To check, open jenni.ai and openrouter.ai directly.\n- **Not verified at all:** what Claude, ChatGPT, Gemini, Notion AI or the blogging tools actually do with sources, and how Aielia Write actually stores data or sends text. To check, look at each tool's current docs and at Aielia Write's own storage and network behavior.\n\nThe simplest fix for the first claim is to say that draft text is sent to your chosen model provider, while the articles and version history are stored locally, assuming that's true of the product.",
+   "text": "**\"Your articles stay on your own computer.\"** A privacy-minded reader will notice that you also say the app needs an API key from a model provider such as OpenRouter. That means draft text is sent off the machine to be processed, even if the files are stored locally. It also has no source attached yet.\n\nA safer wording:\n\n> \"You bring your own key, and your articles are stored on your own computer. Text the model works on is sent to your chosen model provider. A spend meter and a cap help you control costs.\"\n\nThe runner-up is **\"you cannot be surprised later.\"** A spending limit caps costs, but it can't rule out every surprise. \"Set a spending limit before you start, so costs can't run past what you chose\" is narrower, though only use it if you've confirmed the limit is a hard stop.",
    "model": "sonnet"
   },
   {
@@ -1033,18 +990,18 @@
   {
    "id": 8,
    "from": "aielia",
-   "text": "I found 11 factual claims: 1 supported, 9 without a checked source, 1 to look at. Details are in Issues.",
+   "text": "I found 8 factual claims: 1 supported, 6 without a checked source, 1 to look at. Details are in Issues.",
    "model": "haiku"
   },
   {
    "id": 9,
    "from": "you",
-   "text": "A reviewer says the Jenni AI point in the second section needs a source."
+   "text": "A reviewer says the chat window point in the second section needs a source."
   },
   {
    "id": 10,
    "from": "aielia",
-   "text": "Reviewer comment wc1 is still open, and you haven't decided how to handle it. The Jenni AI sentence in the second section has no citation, and the article's records mark it \"partly supported.\"\n\n**What the Jenni excerpt you supplied shows**\n- The page title calls it an \"AI Academic Writer & Research Tool for Students & Academics,\" and the tagline describes a workspace where researchers \"read, write, and cite.\" That fits \"aimed at academic papers.\"\n- The excerpt shows a library of 5,032 sources with Cite buttons. That fits the \"literature database\" part.\n\n**What I could not verify**\n- **Citation styles.** The excerpt shows citing but never names styles such as APA or MLA. It was also cut off, so they may appear elsewhere on the site.\n- **The live page.** I'm relying on the excerpt you supplied, not a fresh read of jenni.ai. The site may have changed, or may say more than the excerpt does.\n- **Your judgment calls.** \"Looked like the closest fit\" and \"most writers do not need\" are opinions, so no link will prove them. Presenting them as your view, as \"in our experience\" does elsewhere in the section, is the honest framing.\n\n**How to check:** open jenni.ai and look at its features and pricing pages for citation styles and the source library.\n\n**Ways to resolve the comment**\n1. Link jenni.ai where Jenni is first mentioned.\n2. Keep \"citation styles\" only if the site confirms it. Otherwise soften it to \"citations and a literature library.\"\n\nJenni's tagline, \"every claim traceable to the source,\" may also draw a reader's attention. The article says none of the four general-purpose tools keep a source behind a claim, and a reader who clicks through to Jenni will see it advertises something similar. Consider acknowledging that, for example by saying Jenni's traceability is built for academic work.\n\nI can draft revised wording for the sentence if you'd like.",
+   "text": "The reviewer has a point, and neither of your sources (the OpenRouter page or the licence) supports it. The sentence is:\n\n> \"A chat window drafts well, but it did not keep a source behind a claim or tell us when a later edit left that claim unsupported.\"\n\nIt reads partly as your own experience (\"did not\", \"us\") and partly as a statement about chat windows in general (\"A chat window drafts well\"). I'd make it clearly your experience, which needs no outside source as long as it's accurate:\n\n> \"The chat tool we used drafted well, but in our workflow it did not keep a source behind each claim or tell us when a later edit left one unsupported.\"\n\nIf you meant it about chat tools in general, you'd need a source, such as documentation or a comparison covering how specific tools handle citations and later edits. That is harder to defend, since features differ between tools and change quickly.\n\nThe comment is still open. Do you want to go with the first-hand version?",
    "model": "sonnet"
   },
   {

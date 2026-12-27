@@ -7,7 +7,7 @@ import { TextNotes } from './TextNotes'
 import recording from './sample-recording.json'
 
 const bundle = recording.bundle as unknown as { meta: ArticleMeta; markdown: string }
-const claim = bundle.meta.claims.find((c) => c.sourceStatus === 'partly_supported')!
+const claim = bundle.meta.claims.find((c) => c.check !== undefined && c.sourceStatus !== 'supported')!
 const reason = claim.check!.reason
 const none = (): void => undefined
 
