@@ -6,6 +6,7 @@
 import type { ILLMClient, TokenUsage } from '../llm-client'
 import { askModel, ModelAnswerError } from './ask-model'
 import { needsConnection } from './error-classes'
+import { UNREACHABLE_MESSAGE, UNREADABLE_MESSAGE } from '../model-error'
 import type { FunctionNode } from './code-steps'
 import { UNTRUSTED_CONTENT_PROMPT, wrapUntrusted } from './untrusted-wrap'
 
@@ -47,7 +48,6 @@ const PART_CHANGED_PROMPT =
   'that part is different in the newer version. Changes elsewhere, and changes of wording or layout that leave its meaning the same, do not count. ' +
   'Answer with JSON only: {"changed": boolean}.'
 
-/** For `changed_since_last` with `about`: whether the watched part differs. No usable answer throws, so it is never taken as yes or no. */
 /** A failed step is read by a person: the errors that are a parser's or the browser's own words are said plainly. A refused
  *  request already says what to do (model-error.ts), and anything else stands as it is. */
 async function plainly<T>(answer: Promise<T>): Promise<T> {
@@ -55,13 +55,14 @@ async function plainly<T>(answer: Promise<T>): Promise<T> {
     return await answer
   } catch (error) {
     if (error instanceof ModelAnswerError) throw new Error("The model's answer could not be used: it was not in the expected form. Run it again, or choose another model.")
-    if (error instanceof Error && error.name === 'SyntaxError') throw new Error('The model service sent a reply that could not be read. Try again in a moment.')
+    if (error instanceof Error && error.name === 'SyntaxError') throw new Error(UNREADABLE_MESSAGE)
     const status = (error as { cause?: { status?: number } } | null)?.cause?.status
-    if (status === undefined && needsConnection(error)) throw new Error('The model service could not be reached. Check your internet connection, or that your model server is running, and try again.')
+    if (status === undefined && needsConnection(error)) throw new Error(UNREACHABLE_MESSAGE)
     throw error
   }
 }
 
+/** For `changed_since_last` with `about`: whether the watched part differs. No usable answer throws, so it is never taken as yes or no. */
 export function createPartJudge(ports: ModelStepPorts): (question: { about: string; before: string; after: string }, signal: AbortSignal) => Promise<boolean> {
   return ({ about, before, after }, signal) =>
     plainly(askModel<boolean>({

@@ -3,6 +3,8 @@ import { describe, it, expect } from 'vitest'
 import type { ChatMessage, ChatOptions, ILLMClient, ToolDefinition } from '../llm-client'
 import { advanceStepRun, type StepRunPlan } from './step-run'
 import { createFunctionNodes } from './code-steps'
+import { needsConnection } from './error-classes'
+import { saysWhatToDo, UNREACHABLE_MESSAGE } from '../model-error'
 import { createModelSteps, type ModelStepPorts } from './model-steps'
 
 function client(...replies: (string | Error)[]) {
@@ -50,10 +52,17 @@ describe('model steps', () => {
   it.each([
     ['prose', 'yes, certainly', /answer could not be used.*another model/],
     ['a reply that is not JSON at all', Object.assign(new SyntaxError("Unexpected token '<'")), /reply that could not be read/],
-    ['no network', new TypeError('Failed to fetch'), /could not be reached. Check your internet connection/],
+    ['no network', new TypeError('Failed to fetch'), UNREACHABLE_MESSAGE],
   ])('says %s in plain words', async (_name, reply, words) => {
     const { llm } = client(reply)
     await expect(createModelSteps({ client: llm }).askModel.run({}, judge, signal)).rejects.toThrow(words)
+  })
+
+  it('keeps a network failure known as one, so no screen adds advice about the key to it', async () => {
+    const { llm } = client(new TypeError('Failed to fetch'))
+    const failed = await createModelSteps({ client: llm }).askModel.run({}, judge, signal).catch((e: unknown) => e as Error)
+    expect(needsConnection(failed)).toBe(true)
+    expect(saysWhatToDo((failed as Error).message)).toBe(true)
   })
 
   it('returns every named field, and throws when one is missing', async () => {
