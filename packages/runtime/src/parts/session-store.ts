@@ -137,15 +137,15 @@ export class SessionStore {
   }
 
   /** Counts one finished turn. Always records, even with no ceiling set, so a ceiling set later counts the turns before it. */
-  recordSpend(sessionId: string, usage: TokenUsage | undefined): Promise<void> {
-    const run = this.spendChain.then(() => this.recordSpendNow(sessionId, usage))
+  recordSpend(sessionId: string, usage: TokenUsage | undefined, options?: { completed?: boolean }): Promise<void> {
+    const run = this.spendChain.then(() => this.recordSpendNow(sessionId, usage, options))
     this.spendChain = run.then(() => undefined, () => undefined)
     return run
   }
 
-  private async recordSpendNow(sessionId: string, usage: TokenUsage | undefined): Promise<void> {
+  private async recordSpendNow(sessionId: string, usage: TokenUsage | undefined, options?: { completed?: boolean }): Promise<void> {
     const state = await this.getSpendState(sessionId)
-    await this.memory.set(spendKey(sessionId), addTurnToSpend(state, usage, { model: this.options.model?.() }))
+    await this.memory.set(spendKey(sessionId), addTurnToSpend(state, usage, { model: this.options.model?.() }, options))
   }
 
   // -- plan drafting as the session's exclusive mode -----------------------------------------------------------------------------------------

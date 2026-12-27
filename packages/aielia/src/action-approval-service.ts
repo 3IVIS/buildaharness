@@ -9,7 +9,7 @@ import {
 import type { ShellToolsContext } from './shell-tools.js'
 import { callApproved, externalSaid, fenced, stillSetUp, offeredTools } from './external-tools.js'
 import { wrapUntrusted } from '@buildaharness/runtime'
-import { commandLooksLikeNetworkRequest } from './shell-tools.js'
+import { commandLooksLikeNetworkRequest, commandMayLeaveWorkspace } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
 import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import type { AssistantTurnResult } from './assistant-types.js'
@@ -25,7 +25,7 @@ import type { TraceEvent } from './trace-events.js'
 import { SYNTHESIS_SYSTEM_PROMPT } from './system-prompt.js'
 import type { DebugLogEntry } from './debug-log.js'
 import { readCurrentFileContent } from './file-tools.js'
-import { formatWriteDiff, previewContent } from './diff-format.js'
+import { formatWriteDiff } from './diff-format.js'
 
 /**
  * Optional hooks for resuming a staged action that a flat tool loop paused on (see
@@ -313,7 +313,7 @@ export class ActionApprovalService {
           const next = await loadPendingAction(backend, workspaceRoot, id)
           return { next, writePreviousContent: next?.kind === 'write' ? await readCurrentFileContent(backend, workspaceRoot, next.path) : undefined }
         },
-        show: { writeDiff: (next, previous) => formatWriteDiff(previous, (next as { content: string }).content), emailBody: previewContent },
+        show: { writeDiff: (next, previous) => formatWriteDiff(previous, (next as { content: string }).content), emailBody: (body) => body, mayLeaveWorkspace: commandMayLeaveWorkspace },
         log: (sid, content) => this.onDebugLog?.({ kind: 'approval_request', sessionId: sid, content }),
         reportError: (message, err) => console.error(message, err),
         needsApproval: (next, reason) => ({ status: 'needs_approval', reply: null, reason, riskLevel: 'HIGH', pendingActionId: next.id, pendingActionKind: next.kind }),

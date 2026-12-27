@@ -3,6 +3,8 @@
 // chained request, the output of recent commands, the sessions where the network containment refused a command, and the wording of the
 // decline, the chain summary, the chained next prompt and the containment note. No I/O and no model call. Shared part (parts.approval_resolution).
 
+import { shellApprovalReason } from './tool-staging'
+
 /** One short clause for an applied action. */
 export interface AppliedActionFields {
   kind: string
@@ -63,16 +65,22 @@ export function loggedToolResult(result: string, max = 4000): string {
 export type ChainedAction =
   | { kind: 'write'; path: string }
   | { kind: 'shell'; command: string; cwd: string }
-  | { kind: 'email'; to: string; subject: string; body: string }
+  | { kind: 'email'; to: string; subject: string; body: string; cc?: string; bcc?: string }
   | { kind: string }
 
 /** The prompt for the next action of a chain, led by what the previous one did; undefined for a kind that is never chained. The app supplies how a write's diff and an email body are shown. */
-export function chainedApprovalReason(previousOutcome: string, next: ChainedAction, show: { writeDiff(path: string): string; emailBody(body: string): string }): string | undefined {
+export function chainedApprovalReason(previousOutcome: string, next: ChainedAction, show: { writeDiff(path: string): string; emailBody(body: string): string; mayLeaveWorkspace?(command: string): boolean }): string | undefined {
   if (next.kind === 'write') return `${previousOutcome}\n\nNext, it also proposes writing to "${(next as { path: string }).path}":\n${show.writeDiff((next as { path: string }).path)}`
-  if (next.kind === 'shell') return `${previousOutcome}\n\nNext, it also proposes running: ${(next as { command: string }).command}\n  (cwd: ${(next as { cwd: string }).cwd})`
+  if (next.kind === 'shell') {
+    const { command, cwd } = next as { command: string; cwd: string }
+    // The same text, and the same warning, as a command proposed on its own.
+    const proposal = shellApprovalReason(command, cwd, show.mayLeaveWorkspace?.(command) ?? false).slice('Proposes running: '.length)
+    return `${previousOutcome}\n\nNext, it also proposes running: ${proposal}`
+  }
   if (next.kind === 'email') {
-    const e = next as { to: string; subject: string; body: string }
-    return `${previousOutcome}\n\nNext, it also proposes sending an email:\n  To: ${e.to}\n  Subject: ${e.subject}\n\n${show.emailBody(e.body)}`
+    const e = next as { to: string; subject: string; body: string; cc?: string; bcc?: string }
+    const recipients = [`  To: ${e.to}`, ...(e.cc ? [`  Cc: ${e.cc}`] : []), ...(e.bcc ? [`  Bcc: ${e.bcc}`] : [])].join('\n')
+    return `${previousOutcome}\n\nNext, it also proposes sending an email:\n${recipients}\n  Subject: ${e.subject}\n\n${show.emailBody(e.body)}`
   }
   return undefined
 }

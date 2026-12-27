@@ -1,4 +1,4 @@
-import type { ChatMessage, ToolCallResult } from './llm-client'
+import { withCacheCounts, type ChatMessage, type TokenUsage, type ToolCallResult } from './llm-client'
 
 export type AnthropicContentBlock =
   | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }
@@ -98,4 +98,36 @@ export function markLastBlockCacheable(messages: AnthropicMessage[]): void {
 export function withOpenAiImages(m: ChatMessage): ChatMessage | { role: 'user'; content: Array<Record<string, unknown>> } {
   if (m.role !== 'user' || !m.images?.length) return m
   return { role: 'user', content: [{ type: 'text', text: m.content }, ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.data}` } }))] }
+}
+
+type OnUsage = ((usage: TokenUsage) => void) | undefined
+
+/** The token counts of a streamed Messages reply, for the direct client and the proxy one alike: `read` each event, `report` at the end.
+ *  message_start carries the input counts and every message_delta a running output total, so a later value replaces an earlier one. */
+export function anthropicStreamUsage(onUsage: OnUsage): { read(event: any): void; report(): void } {
+  let inputTokens: number | undefined
+  let outputTokens: number | undefined
+  let cacheRead: number | undefined
+  let cacheWritten: number | undefined
+  return {
+    read(event) {
+      if (typeof event?.message?.usage?.input_tokens === 'number') inputTokens = event.message.usage.input_tokens
+      if (typeof event?.message?.usage?.cache_read_input_tokens === 'number') cacheRead = event.message.usage.cache_read_input_tokens
+      if (typeof event?.message?.usage?.cache_creation_input_tokens === 'number') cacheWritten = event.message.usage.cache_creation_input_tokens
+      if (typeof event?.usage?.output_tokens === 'number') outputTokens = event.usage.output_tokens
+    },
+    report() {
+      if (inputTokens === undefined && outputTokens === undefined) return
+      onUsage?.(withCacheCounts({ inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0 }, cacheRead, cacheWritten))
+    },
+  }
+}
+
+/** Reports the usage of a whole (not streamed) Messages reply, which the API always includes. */
+export function reportAnthropicUsage(reply: Record<string, unknown>, onUsage: OnUsage): void {
+  const usage = reply.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined
+  if (!usage || typeof usage.input_tokens !== 'number' || typeof usage.output_tokens !== 'number') return
+  // A proxy that runs the CLI can say what the request really cost (total_cost_usd); the API itself does not.
+  const reported = typeof reply.total_cost_usd === 'number' ? { costUsd: reply.total_cost_usd } : {}
+  onUsage?.({ ...withCacheCounts({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens }, usage.cache_read_input_tokens, usage.cache_creation_input_tokens), ...reported })
 }

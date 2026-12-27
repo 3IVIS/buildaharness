@@ -82,8 +82,9 @@ describe('cap', () => {
     ] as const) {
       const meter = await createCapMeter(createMemorySettingsStore(), pricing, { unpriced })
       const capped = createCappedClient(client(usage), meter, { getCapUsd: () => 100 })
-      await capped.callChatSync([])
-      await capped.callChatSync([])
+      await expect(capped.callChatSync([]), pricing.model).resolves.toBeDefined()
+      // the second call is the one a refusal would stop: the first has left an unpriced or priced record behind
+      await expect(capped.callChatSync([]), pricing.model).resolves.toBeDefined()
     }
   })
 })

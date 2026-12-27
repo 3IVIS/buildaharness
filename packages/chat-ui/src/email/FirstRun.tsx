@@ -3,6 +3,7 @@ import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
 import { DialogProvider } from '../shared-ui/dialogs'
 import { SetupScreen } from '../shared-ui/SetupScreen'
 import { nextFirstRunStep, type EmailConnection, type FirstRunState } from './email-config'
+import { NEW_CONNECTION } from '../shared-ui/connection'
 
 export type MailKind = 'gmail' | 'graph'
 
@@ -23,7 +24,7 @@ interface Props {
  */
 export function FirstRun({ state, onConnectAccount, onSaveConnection, onSample }: Props): React.JSX.Element {
   const step = nextFirstRunStep(state)
-  const [draft] = useState<EmailConnection>({ provider: 'openrouter', apiKey: '' })
+  const [draft] = useState<EmailConnection>(NEW_CONNECTION)
   // Arriving (and on the next step) the keyboard and a screen reader start at the heading, not on the page.
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [step])

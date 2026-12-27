@@ -7,6 +7,9 @@ import { cleanConnection as clean, connectionConfigKeys, webProxyOf as webProxy,
  */
 export type Connection = OwnConnection
 
+/** What a connection form starts with when nothing is saved. */
+export const NEW_CONNECTION: Connection = { provider: 'openrouter', apiKey: '' }
+
 export const cleanConnection = (raw: unknown): Connection | undefined => clean(raw)
 
 /** The assistant configuration for a connection. Build-time settings are only defaults; what the person saved wins. */

@@ -1,4 +1,5 @@
 import { ExportMenu } from '../shared-ui/ExportMenu'
+import { SampleNote } from '../shared-ui/SampleNote'
 import { exportText, TEXT_CHOICES } from '../shared-ui/export-document'
 import { mailDocument } from './mail-document'
 import { useMailFile } from './MailFile'
@@ -35,6 +36,7 @@ import { plainTodoReason, readTodoCorrections } from '@buildaharness/runtime/mai
 import type { AppId } from '../app-switch'
 import { canSend, sendToApp } from '../handoff'
 import { clearOutgoingError, draftsOf, getKept, nextId, setKept, unfinishedElsewhere, useKept, useOutgoing } from './kept'
+import { safeStorage } from '../shared-ui/safe-storage'
 
 /** What the drafting model is told for a follow-up; the draft is only put in the composer. */
 const FOLLOW_UP_TOLD = 'My last message in this conversation got no answer. Write a short, polite follow-up to the people I wrote to.'
@@ -116,8 +118,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const [proposals, setProposals] = useKept<Record<number, ProposalState>>(scope, 'proposals', () => ({}))
   /** The stop handles of the job in progress, so Stop still reaches it from a screen drawn again. */
   const work = getKept(scope, 'work', (): { abort?: AbortController; stopJob?: () => void } => ({}))
-  const [chatMode, setChatMode] = useState(() => { try { return localStorage.getItem(MODE_KEY) === 'answer' ? 'answer' : 'auto' } catch { return 'auto' } })
-  const changeMode = (v: string): void => { setChatMode(v); try { localStorage.setItem(MODE_KEY, v) } catch { /* no storage */ } }
+  const [chatMode, setChatMode] = useState(() => (safeStorage.getItem(MODE_KEY) === 'answer' ? 'answer' : 'auto'))
+  const changeMode = (v: string): void => { setChatMode(v); safeStorage.setItem(MODE_KEY, v) }
   const [openId, setOpenId] = useKept<string | undefined>(scope, 'open', () => undefined)
   const [query, setQuery] = useKept<string>(scope, 'query', () => '')
   const [threaded, setThreaded] = useKept<boolean>(scope, 'threaded', () => true)
@@ -181,15 +183,16 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   useEffect(() => {
     if (!sample.loadFolder) return undefined
     let alive = true
-    void Promise.all(sample.folders.map((f) => sample.loadFolder!(f.id))).then((m) => { if (alive) setAllMail([...new Map(m.flat().map((x) => [x.id, x])).values()]) })
+    void Promise.all(sample.folders.map((f) => sample.loadFolder!(f.id))).then((m) => { if (alive) setAllMail([...new Map(m.flat().map((x) => [x.id, x])).values()]) }, (e: unknown) => { if (alive) mail.say(`Your folders could not all be read: ${e instanceof Error ? e.message : String(e)}`) })
     return () => { alive = false }
-  }, [sample, moved])
+  }, [sample, moved]) // eslint-disable-line react-hooks/exhaustive-deps
   const clock = (): string => sample.now ?? new Date().toISOString()
   const followKey = `aielia-email-followup:${sample.provider.account.id}`
   const [followDays, setFollowDaysState] = useState<number | 'off'>(() => {
-    try { const v = localStorage.getItem(followKey); return v === 'off' ? 'off' : FOLLOW_UP_DAYS.find((d) => String(d) === v) ?? DEFAULT_FOLLOW_UP_DAYS } catch { return DEFAULT_FOLLOW_UP_DAYS }
+    const v = safeStorage.getItem(followKey)
+    return v === 'off' ? 'off' : FOLLOW_UP_DAYS.find((d) => String(d) === v) ?? DEFAULT_FOLLOW_UP_DAYS
   })
-  const setFollowDays = (d: number | 'off'): void => { setFollowDaysState(d); try { localStorage.setItem(followKey, String(d)) } catch { /* no storage: kept until the app closes */ } }
+  const setFollowDays = (d: number | 'off'): void => { setFollowDaysState(d); safeStorage.setItem(followKey, String(d)) }
   const ownAddresses = useMemo(() => [...new Set([sample.provider.account.address, ...allMail.map((m) => sample.actions.providerFor(m.accountId)?.account.address ?? '')])].filter(Boolean), [sample, allMail])
   // New senders: the person's allow and block decisions are kept per mailbox.
   const screenKey = `aielia-email-senders:${sample.provider.account.id}`
@@ -234,7 +237,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   useEffect(() => {
     if (!sample.loadFolder || !folder) return undefined
     let alive = true
-    void sample.loadFolder(folder.id).then((m) => { if (alive) setLoaded({ folderId: folder.id, messages: m }) })
+    void sample.loadFolder(folder.id).then((m) => { if (alive) setLoaded({ folderId: folder.id, messages: m }) }, (e: unknown) => { if (alive) mail.say(`${folder.name} could not be read: ${e instanceof Error ? e.message : String(e)}`) })
     return () => { alive = false }
   }, [sample, folder?.id, moved]) // eslint-disable-line react-hooks/exhaustive-deps
   const inFolder = useMemo(() => (loaded && loaded.folderId === folder?.id ? loaded.messages : []), [loaded, folder?.id])
@@ -527,7 +530,12 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
 
   const send = async (override?: string): Promise<void> => {
     const t = (override ?? text).trim()
-    if (!t || getKept(scope, 'busy', () => false)) return
+    if (!t) return
+    // One job at a time, so that Stop reaches it. The command list can ask while something runs: the words go into the box, to send afterwards.
+    if (getKept(scope, 'busy', () => false) || getKept(scope, 'running', () => undefined)) {
+      if (override !== undefined) setText((typed) => typed || t)
+      return
+    }
     // A chip sends its own words: what is typed in the box stays.
     if (override === undefined) setText('')
     setBusy(true)
@@ -549,7 +557,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
 
   const openThread = (tid: string): void => {
     setSent(undefined)
-    if (canRun) { void resultOf(app.start('locate', { threadId: tid })).then((at) => { if (at) { setFolderId(at.folderId); setOpenId(at.messageId) } }); return }
+    if (canRun) { void resultOf(app.start('locate', { threadId: tid })).then((at) => { if (at) { setFolderId(at.folderId); setOpenId(at.messageId) } }, (e: unknown) => mail.say(`That conversation could not be opened: ${e instanceof Error ? e.message : String(e)}`)); return }
     setFolderId(inbox?.id)
     setOpenId(sample.inbox.find((m) => m.threadId === tid)?.id)
   }
@@ -750,10 +758,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
               <button type="button" className="write__sample-add" onClick={onConnect}>Connect another way</button>
             </div>
           ) : (
-          <div className="write__sample" role="note">
-            <span className="write__sample-text"><strong>Sample.</strong><span className="write__sample-long"> These messages are invented and nothing is really sent.</span><span className="write__sample-short"> Invented mail.</span></span>
-            <button type="button" className="write__sample-add" onClick={onConnect}>Connect</button>
-          </div>
+          <SampleNote long="These messages are invented and nothing is really sent." short="Invented mail."
+            action={<button type="button" className="write__sample-add" onClick={onConnect}>Connect</button>} />
           )}
           {outbox}
         </>}

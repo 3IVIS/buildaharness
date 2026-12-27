@@ -40,6 +40,9 @@ export interface MemoryImport {
 
 const SOURCES: readonly FactSource[] = ['user_asserted', 'model_inferred', 'observed', 'externally_verified']
 
+const CONFIDENCES = ['high', 'medium', 'low'] as const
+const ORIGINS = ['user', 'agent', 'tool', 'web'] as const
+
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record) : [])
 const words = (value: unknown): string => (typeof value === 'string' && value.length <= IMPORT_LIMITS.text ? value.trim() : '')
@@ -47,13 +50,23 @@ const words = (value: unknown): string => (typeof value === 'string' && value.le
 function fact(raw: Record<string, unknown>, durable: boolean): UserFact | undefined {
   const text = words(raw['text'])
   if (!text) return undefined
-  return {
+  const out: UserFact = {
     text,
     extractedAt: words(raw['extractedAt']) || new Date(0).toISOString(),
     sourceTurn: words(raw['sourceTurn']) || 'import',
     durable,
     source: SOURCES.find((s) => s === raw['source']) ?? 'user_asserted',
   }
+  // What limits where a fact is shown and how far it is trusted comes back with it: without these a project's fact would be shown
+  // everywhere, and a web claim or a flagged one would read as the person's own word.
+  for (const name of ['project', 'key', 'supersedes', 'category', 'evidence'] as const) {
+    if (words(raw[name])) Object.assign(out, { [name]: words(raw[name]) })
+  }
+  const confidence = CONFIDENCES.find((c) => c === raw['confidence'])
+  if (confidence) out.confidence = confidence
+  if (raw['origin'] !== undefined) out.origin = ORIGINS.find((o) => o === raw['origin']) ?? 'tool'
+  if (raw['flagged'] === true) out.flagged = true
+  return out
 }
 
 /** A memory export, reduced to what can be brought back: saved facts, waiting facts and open reminders. */
@@ -63,9 +76,10 @@ export function parseMemoryImport(text: string): { ok: true; data: MemoryImport 
   try { raw = record(JSON.parse(text)) } catch { return bad }
   if (!Array.isArray(raw['facts']) || !Array.isArray(raw['reminders'])) return bad
   const facts = list(raw['facts']).filter((f) => f['durable'] === true).flatMap((f) => fact(f, true) ?? []).slice(0, IMPORT_LIMITS.facts)
-  const pending = list(raw['pending']).flatMap((f) => {
+  // A proposal to retire a saved fact is not brought back: read as an ordinary waiting fact, a yes would add it instead.
+  const pending = list(raw['pending']).filter((f) => f['proposedOp'] !== 'retire').flatMap((f) => {
     const read = fact(f, false)
-    return read ? [{ ...read, category: words(f['category']) || 'other' } as PendingFact] : []
+    return read ? [{ ...read, category: words(f['category']) || 'other', ...(f['previouslyRejected'] === true ? { previouslyRejected: true } : {}) } as PendingFact] : []
   }).slice(0, IMPORT_LIMITS.facts)
   const reminders = list(raw['reminders']).filter((r) => r['done'] !== true && words(r['rawText']))
     .map((r) => ({ rawText: words(r['rawText']), dueAt: typeof r['dueAt'] === 'string' && !Number.isNaN(Date.parse(r['dueAt'])) ? r['dueAt'] : null }))

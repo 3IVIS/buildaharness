@@ -1,5 +1,6 @@
 import { useRef, useState, type RefObject } from 'react'
 import type { TextPiece } from '@buildaharness/aielia'
+import { safeStorage } from '../shared-ui/safe-storage'
 
 interface Props {
   textRef: RefObject<HTMLTextAreaElement>
@@ -25,11 +26,7 @@ interface Props {
 
 const TINT_KEY = 'aielia-write.tint'
 function loadTint(): boolean {
-  try {
-    return localStorage.getItem(TINT_KEY) !== 'off'
-  } catch {
-    return true
-  }
+  return safeStorage.getItem(TINT_KEY) !== 'off'
 }
 
 /**
@@ -89,7 +86,7 @@ export function MarkedText({ textRef, value, pieces, onChange, onSelection, onGr
       {pieces.length > 0 && (
         <p className="write__marklegend">
           <label className="write__tintswitch" title="Show or hide the colours and underlines in the text">
-            <input type="checkbox" checked={tint} onChange={(e) => { setTint(e.target.checked); try { localStorage.setItem(TINT_KEY, e.target.checked ? 'on' : 'off') } catch { /* the choice just is not remembered */ } }} aria-label="Show marks in the text" /> Marks
+            <input type="checkbox" checked={tint} onChange={(e) => { setTint(e.target.checked); safeStorage.setItem(TINT_KEY, e.target.checked ? 'on' : 'off') }} aria-label="Show marks in the text" /> Marks
           </label>
           {tint && (
             <>

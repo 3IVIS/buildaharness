@@ -62,7 +62,6 @@
   .outline__status div button[aria-pressed='true'] { font-weight: 600; }
   .outline__dates { flex: none; width: 9.5rem; overflow: hidden; text-overflow: ellipsis; }
   .outline__marks { flex: none; width: 6.5rem; flex-wrap: wrap; display: flex; gap: var(--sp-2); justify-content: flex-end; }
-  .outline__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .outline__row :is(input, textarea) { min-height: 30px; }
   .outline__row > .outline__menu, .outline__handle, .outline__twist, .outline__number { flex: none; }
   /* A wide outline puts every row on the same columns. */

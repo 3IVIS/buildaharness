@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import { FlowRuntime } from '../runtime'
 import { subgraphExecutor } from './subgraph'
 import { FlowState } from '../state'
 import { createExecutionContext } from '../context'
@@ -72,9 +73,6 @@ describe('SubgraphExecutor', () => {
 
   describe('input mapping', () => {
     it('input_map fields from parent state correctly passed as triggerData to nested flow', async () => {
-      const _capturedTriggerData: Record<string, unknown>[] = []
-
-      // We'll use a flow with llm_call to capture what data gets passed
       const nestedFlow: FlowSpec = {
         spec_version: '0.2.0',
         id: 'capture-flow',
@@ -96,13 +94,12 @@ describe('SubgraphExecutor', () => {
         age: 'user_age',
       })
 
-      // Execute subgraph with input_map
+      const execute = vi.spyOn(FlowRuntime.prototype, 'execute')
       await subgraphExecutor(node, state, ctx)
 
-      // Verify input_map was resolved from parent state
-      // We can verify this by checking the nested flow ran with the correct trigger data
-      // by using a spy on FlowRuntime.execute - but instead verify via output
-      // that the nested state has the mapped fields
+      // only the mapped fields reach the nested flow, under the child's names
+      expect(execute.mock.calls[0]![1]).toEqual({ name: 'alice', age: 30 })
+      execute.mockRestore()
     })
 
     it('input_map correctly maps parent state keys to nested flow trigger data', async () => {

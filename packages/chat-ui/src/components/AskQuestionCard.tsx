@@ -10,6 +10,8 @@ interface Props {
   /** Set alongside `resolution: 'answered'` — see ChatEntry's 'clarification' doc comment. */
   answer?: AskResponse
   onSubmit: (response: AskResponse) => void
+  /** Another turn is running: the answer is typed now and sent afterwards. */
+  busy?: boolean
 }
 
 /** Short, human-readable line for the resolved (already-submitted) view — the answer summary counterpart of ApprovalCard's "Approved."/"Denied." line. */
@@ -25,7 +27,7 @@ function summarizeAnswer(answer: AskAnswer | undefined): string {
   }
 }
 
-export function AskQuestionCard({ draftKey, questions, resolution, answer, onSubmit }: Props): React.JSX.Element {
+export function AskQuestionCard({ draftKey, questions, resolution, answer, onSubmit, busy }: Props): React.JSX.Element {
   const [index, setIndex] = useState(0)
   const none: Record<string, QuestionDraft> = Object.fromEntries(questions.map((q) => [q.id, { ...emptyDraft(), showEdit: false }]))
   const own = useId()
@@ -136,6 +138,7 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
             ) : (
               <input
                 type="text"
+                aria-label="Note about your selection"
                 className="ask-question-card__edit-input"
                 placeholder="Add a note about your selection…"
                 value={draft.editText}
@@ -148,6 +151,7 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
         {allowFreeText && (
           <input
             type="text"
+            aria-label={`Your own answer: ${question.question}`}
             className="ask-question-card__free-text"
             placeholder="Other — type your own answer…"
             value={draft.freeText}
@@ -167,7 +171,7 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
             </button>
           </>
         )}
-        <button type="button" className="ask-question-card__submit" onClick={handleSubmit} disabled={!allAnswered}>
+        <button type="button" className="ask-question-card__submit" onClick={handleSubmit} disabled={!allAnswered || busy}>
           Submit
         </button>
       </div>

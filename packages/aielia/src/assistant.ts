@@ -1542,10 +1542,16 @@ export class PersonalAssistant {
     const state = this.newTurnState(userMessage, options, sessionId)
     // The order of the turn is data (TURN_DESIGN); each stage is a function below that either lets the next one run or finishes the turn.
     const before = new Set((await this.reminderStore.list()).map((r) => r.id))
+    let status: string | undefined
     try {
       const run = await runTurnStages(TURN_DESIGN, this.turnStageHandlers(), state)
-      return run.result
+      const result = await run.result
+      status = result.status
+      return result
     } finally {
+      // A completed turn is recorded when it is delivered. One that waits for a yes, was stopped or failed spent money too.
+      const spent = state.usage.total()
+      if (status !== 'ok' && spent) await this.session.recordSpend(sessionId, spent, { completed: false })
       const added = (await this.reminderStore.list()).filter((r) => !before.has(r.id)).map((r) => r.id)
       // Written only when there is something to record or to clear.
       const key = `turn-reminders:${sessionId}`

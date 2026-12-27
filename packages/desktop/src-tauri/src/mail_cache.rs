@@ -308,7 +308,8 @@ fn with_cache<T>(app: &tauri::AppHandle, state: &MailCacheState, f: impl FnOnce(
 
 macro_rules! cmd {
   ($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty, |$c:ident| $body:expr) => {
-    #[tauri::command]
+    // Off the main thread: a sync writes thousands of records, and a sync command would freeze the window meanwhile.
+    #[tauri::command(async)]
     pub fn $name(app: tauri::AppHandle, state: tauri::State<MailCacheState>, $($arg: $ty),*) -> Result<$ret, String> {
       with_cache(&app, &state, |$c| $body)
     }

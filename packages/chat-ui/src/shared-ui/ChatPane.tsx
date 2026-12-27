@@ -236,7 +236,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
           value={p.input}
           rows={p.inputRows ?? 3}
           onChange={(e) => p.onInput(e.target.value)}
-          onKeyDown={(e) => { if (p.onInputKeyDown?.(e)) return; if (e.key === 'Escape' && p.progress && !p.progress.finishing) { e.preventDefault(); p.onStop?.() } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (canSend) p.onSend() } }}
+          onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (p.onInputKeyDown?.(e)) return; if (e.key === 'Escape' && p.progress && !p.progress.finishing) { e.preventDefault(); p.onStop?.() } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (canSend) p.onSend() } }}
           placeholder={p.inputPlaceholder ?? 'Message Aielia. Enter sends, Shift+Enter starts a new line.'}
         />
         <div className="write__composebar">

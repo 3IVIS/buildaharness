@@ -288,10 +288,11 @@ describe('W6-D pins', () => {
   })
 
   it('matches the recorded golden file', () => {
-    if (process.env.UPDATE_W6D_PINS || !existsSync(GOLDEN)) {
+    if (process.env.UPDATE_W6D_PINS) {
       writeFileSync(GOLDEN, `${JSON.stringify(recorded, null, 1)}\n`)
       return
     }
+    expect(existsSync(GOLDEN), 'golden file is missing: record it on purpose with UPDATE_W6D_PINS=1').toBe(true)
     const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>
     for (const k of Object.keys(golden)) expect(recorded[k], k).toEqual(golden[k])
     expect(Object.keys(recorded).sort()).toEqual(Object.keys(golden).sort())

@@ -41,10 +41,9 @@ fn keychain_get_named(account: &str) -> Result<Option<String>, String> {
     .args(["find-generic-password", "-a", account, "-s", KEYCHAIN_SERVICE, "-w"])
     .output()
     .map_err(|e| format!("Couldn't run \"security\": {e}"))?;
-  // A nonzero exit here means "no matching item" (errSecItemNotFound), the overwhelmingly
-  // common non-error outcome (nothing saved yet) — matches FsBackend.readTextFile's contract
-  // of `None` for "missing", not an `Err`.
-  if !output.status.success() {
+  // Nothing saved yet is `None`, not an error. A locked keychain or a refused request is an error, so the user is not
+  // told that no key is saved.
+  if !security_found("find-generic-password", output.status.code())? {
     return Ok(None);
   }
   Ok(Some(String::from_utf8_lossy(&output.stdout).trim_end_matches('\n').to_string()))
@@ -52,9 +51,27 @@ fn keychain_get_named(account: &str) -> Result<Option<String>, String> {
 
 #[cfg(target_os = "macos")]
 fn keychain_delete_named(account: &str) -> Result<(), String> {
-  // Not-found is treated as success too (no-op) — matches workspace_remove_file's contract.
-  let _ = Command::new("security").args(["delete-generic-password", "-a", account, "-s", KEYCHAIN_SERVICE]).status();
-  Ok(())
+  // Not-found is treated as success too (no-op) — matches workspace_remove_file's contract. Any other failure means
+  // the key is still there.
+  let status = Command::new("security")
+    .args(["delete-generic-password", "-a", account, "-s", KEYCHAIN_SERVICE])
+    .stdout(std::process::Stdio::null())
+    .status()
+    .map_err(|e| format!("Couldn't run \"security\": {e}"))?;
+  security_found("delete-generic-password", status.code()).map(|_| ())
+}
+
+/// What an exit code of `security` says: true when the item was there, false when it was not, else the failure.
+#[cfg(any(target_os = "macos", test))]
+fn security_found(command: &str, code: Option<i32>) -> Result<bool, String> {
+  /// errSecItemNotFound (-25300), as the tool's exit status.
+  const NOT_FOUND: i32 = 44;
+  match code {
+    Some(0) => Ok(true),
+    Some(NOT_FOUND) => Ok(false),
+    Some(code) => Err(format!("\"security {command}\" exited with status {code}")),
+    None => Err(format!("\"security {command}\" was ended before it answered")),
+  }
 }
 
 /// Linux: shells out to `secret-tool` (libsecret-tools), which talks to whatever Secret
@@ -167,16 +184,11 @@ fn keychain_delete_named(account: &str) -> Result<(), String> {
   }
 }
 
-pub(crate) fn keychain_set_impl(secret: &str) -> Result<(), String> {
+fn keychain_set_impl(secret: &str) -> Result<(), String> {
   store_secret(KEYCHAIN_ACCOUNT, secret)
 }
 
-#[cfg(all(test, target_os = "linux"))]
-pub(crate) fn keychain_get_impl() -> Result<Option<String>, String> {
-  keychain_get_named(KEYCHAIN_ACCOUNT)
-}
-
-pub(crate) fn keychain_delete_impl() -> Result<(), String> {
+fn keychain_delete_impl() -> Result<(), String> {
   remove_secret(KEYCHAIN_ACCOUNT)
 }
 
@@ -251,4 +263,32 @@ pub async fn keychain_has_secret(name: String) -> Result<bool, String> {
 pub async fn keychain_delete_secret(name: String) -> Result<(), String> {
   let name = other_secret(&name)?;
   off_thread("deleting", move || remove_secret(name)).await
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn only_item_not_found_means_that_no_key_is_saved() {
+    assert_eq!(security_found("find-generic-password", Some(0)), Ok(true));
+    assert_eq!(security_found("find-generic-password", Some(44)), Ok(false));
+    assert!(security_found("find-generic-password", Some(36)).is_err());
+    assert!(security_found("delete-generic-password", None).is_err());
+  }
+
+  /// A round trip through `secret-tool` under an account of the test's own, never the one the app keeps a key under.
+  /// Skips itself where `secret-tool` or a Secret Service is absent.
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn set_then_get_then_delete_round_trips_through_secret_tool() {
+    let account = format!("bah-test-{}", std::process::id());
+    if let Err(e) = keychain_set_named(&account, "probe") {
+      eprintln!("skipping: no Secret Service here ({e})");
+      return;
+    }
+    assert_eq!(keychain_get_named(&account), Ok(Some("probe".to_string())));
+    keychain_delete_named(&account).unwrap();
+    assert_eq!(keychain_get_named(&account), Ok(None));
+  }
 }

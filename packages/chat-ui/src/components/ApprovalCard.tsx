@@ -15,6 +15,9 @@ interface Props {
   illustrative?: boolean
   onApprove: () => void
   onDeny: () => void
+  /** Another turn is running, so this answer cannot be given yet. */
+  approveOff?: boolean
+  denyOff?: boolean
   /** The whole of a change that the question shows only the start of. */
   fullDetail?: () => Promise<string | undefined>
 }
@@ -30,7 +33,7 @@ function splitReason(reason: string): { headline: string; detail: string | null 
 // Numbered diff rows from formatWriteDiff look like "  12 +added" / "  12 -removed".
 const DIFF_ROW = /^\s*\d+ ([+-])/
 
-export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionKind, resolution, illustrative, onApprove, onDeny, fullDetail }: Props): React.JSX.Element {
+export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionKind, resolution, illustrative, onApprove, onDeny, approveOff, denyOff, fullDetail }: Props): React.JSX.Element {
   const { headline, detail: short } = splitReason(reason)
   const [full, setFull] = useState<string | undefined>(undefined)
   const detail = full ?? short
@@ -63,8 +66,8 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
         <div className="approval-card__resolution">{resolution === 'approved' ? 'Approved.' : resolution === 'denied' ? 'Denied.' : 'Not carried out here.'}</div>
       ) : (
         <div className="approval-card__actions">
-          <button type="button" onClick={onApprove}>Approve</button>
-          <button type="button" className="approval-card__deny" onClick={onDeny}>Deny</button>
+          <button type="button" onClick={onApprove} disabled={approveOff}>Approve</button>
+          <button type="button" className="approval-card__deny" onClick={onDeny} disabled={denyOff}>Deny</button>
         </div>
       )}
     </div>

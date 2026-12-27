@@ -26,6 +26,10 @@ describe('approval resolution wording', () => {
     expect(chainedApprovalReason('P', { kind: 'shell', command: 'c', cwd: '/w' }, show)).toBe('P\n\nNext, it also proposes running: c\n  (cwd: /w)')
     expect(chainedApprovalReason('P', { kind: 'email', to: 't', subject: 's', body: 'b' }, show)).toBe('P\n\nNext, it also proposes sending an email:\n  To: t\n  Subject: s\n\nbody b')
     expect(chainedApprovalReason('P', { kind: 'revert' }, show)).toBeUndefined()
+    // Every recipient is named: a chained email must not hide who else gets it.
+    expect(chainedApprovalReason('P', { kind: 'email', to: 't', cc: 'c@x.io', bcc: 'hidden@x.io', subject: 's', body: 'b' }, show)).toContain('  To: t\n  Cc: c@x.io\n  Bcc: hidden@x.io\n  Subject: s')
+    // A chained command keeps the warning that a first one gets.
+    expect(chainedApprovalReason('P', { kind: 'shell', command: 'cat ../x', cwd: '/w' }, { ...show, mayLeaveWorkspace: () => true })).toContain('[Warning: this command references a path outside its working directory')
   })
 })
 

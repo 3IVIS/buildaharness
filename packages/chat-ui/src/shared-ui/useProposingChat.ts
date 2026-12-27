@@ -62,7 +62,7 @@ export function useWaiting<P, Q, R = string>(memory: ChatMemory, key: string, op
     }
     const id = openId.current
     if (id !== undefined) await Promise.all([readSlot('proposal', id), readSlot('pending', id)])
-  })()
+  })().catch((error: unknown) => console.warn('What was waiting in the chat could not be read.', error))
   useEffect(read, [memory, open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return {

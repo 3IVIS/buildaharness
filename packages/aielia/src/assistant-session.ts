@@ -201,12 +201,12 @@ export class AssistantSession {
 
   /**
    * Called once per successfully completed ('ok') turn — counts turns, not raw internal LLM
-   * calls (see SpendCapConfig's doc comment for why). Always records, even when no cap is currently configured, so the ledger reflects true
+   * calls (see SpendCapConfig's doc comment for why); with `completed: false`, for a turn that ended otherwise, only its cost and tokens are added. Always records, even when no cap is currently configured, so the ledger reflects true
    * cumulative spend whether or not a cap exists yet. Serialised: the background memory reviewer records spend while a turn does, and the
    * later write used to drop the other's cost.
    */
-  recordSpend(sessionId: string, usage: TokenUsage | undefined): Promise<void> {
-    return this.store.recordSpend(this.spendScope ?? sessionId, usage)
+  recordSpend(sessionId: string, usage: TokenUsage | undefined, options?: { completed?: boolean }): Promise<void> {
+    return this.store.recordSpend(this.spendScope ?? sessionId, usage, options)
   }
 
   /** Read-only — null means plan mode has never been entered (or was already exited/cancelled) for this session (or this `threadId`, once Phase 5's per-thread rescoping applies). */
@@ -324,6 +324,12 @@ export class AssistantSession {
     await withMemoryWriteLock(() => this.memory.delete(`facts:${sessionId}`))
     await this.memory.delete(`plan:${sessionId}`)
     await this.memory.delete(`pending-approval:${sessionId}`)
+    // Unanswered questions keep the message and a draft reply beside the transcript; they go with it.
+    const asked = (await this.memory.get(`pending-question:${sessionId}`)) as { pendingClarificationId?: string } | null | undefined
+    const planAsk = (await this.memory.get(`plan-ask-session:${sessionId}`)) as string | null | undefined
+    if (asked?.pendingClarificationId) await this.memory.delete(`ask-pending:${asked.pendingClarificationId}`)
+    if (planAsk) await this.memory.delete(`plan-ask-pending:${planAsk}`)
+    for (const key of ['pending-question', 'plan-ask-session', 'turn-reminders']) await this.memory.delete(`${key}:${sessionId}`)
     await this.memory.delete(exchangeVersionsKey(sessionId))
     const planFs = this.undoWorkspace()
     if (planFs) await deletePlanFiles(planFs, sessionId)

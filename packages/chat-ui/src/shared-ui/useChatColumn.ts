@@ -169,7 +169,8 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
       if (cut !== undefined) add({ from: 'aielia', text: CUT_SHORT, record: true }, cut)
     }
     if (!load) merge(undefined)
-    else void load.catch(() => undefined).then(merge)
+    // A read that failed must not count as read: the next save would put this visit's lines in place of the kept ones. Tried again on the next visit.
+    else void load.then(merge, (error: unknown) => { console.warn('The earlier chat could not be read.', error); session.loading = false })
   }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string, typed = false): Promise<void> {

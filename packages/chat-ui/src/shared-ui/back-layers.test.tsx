@@ -6,8 +6,12 @@ import { DialogProvider, useDialogs } from './dialogs'
 import { AppShell } from './AppShell'
 
 const number = (): number => (window.history.state as { aieliaBack?: number } | null)?.aieliaBack ?? 0
-/** The history settles a task or two after React does. */
-const settle = (): Promise<void> => act(() => new Promise<void>((r) => setTimeout(r, 30)))
+/**
+ * The history settles a few timer tasks after React does (jsdom walks it in two of them, and a press can cause another walk). Waits for
+ * timers in turn, not for an amount of time: one long wait expires together with the walk on a loaded machine and is served before it ends.
+ * Each turn is an act of its own, so that what a press of Back closed is off the page before the next one.
+ */
+const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await act(() => new Promise<void>((r) => setTimeout(r, 0))) }
 const back = async (): Promise<void> => { window.history.back(); await settle() }
 
 beforeEach(async () => {

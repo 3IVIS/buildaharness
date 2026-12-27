@@ -71,7 +71,7 @@ export function AdjustBar({ disabled, checkLabel, verifyLabel, repos = [], onRep
             disabled={disabled}
             autoFocus
             onChange={(e) => setRepoAddress(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const a = repoAddress; setRepoAddress(''); setParamId(''); onRepoVerify(a) } }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); const a = repoAddress; setRepoAddress(''); setParamId(''); onRepoVerify(a) } }}
             placeholder={repos.length > 0 ? 'Another GitHub address, or Enter to use the ones above' : 'github.com/owner/repo, then Enter'}
           />
           {onPickRepoFolder && <button type="button" className="write__iconbtn" aria-label="Use a repository folder on this computer" title="Use a repository folder on this computer" disabled={disabled} onClick={() => { setParamId(''); onPickRepoFolder() }}><Icon d={ICON_PATHS.folder} /></button>}
@@ -79,7 +79,7 @@ export function AdjustBar({ disabled, checkLabel, verifyLabel, repos = [], onRep
       )}
       {paramId !== '' && !repoMode && (
         <>
-          <input aria-label="How" list={listId} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send() } }} placeholder={other ? 'What to change, in your own words, then Enter' : 'Pick a suggestion or type your own, then Enter'} />
+          <input aria-label="How" list={listId} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} placeholder={other ? 'What to change, in your own words, then Enter' : 'Pick a suggestion or type your own, then Enter'} />
           <datalist id={listId}>{group && adjustmentChoices(group).map((o) => <option key={o} value={o} />)}</datalist>
         </>
       )}

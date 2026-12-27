@@ -1,5 +1,5 @@
 import { FlowExecutionError } from './errors'
-import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks, withOpenAiImages } from './anthropic-message-shape'
+import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks, withOpenAiImages, anthropicStreamUsage, reportAnthropicUsage } from './anthropic-message-shape'
 import { ANTHROPIC_DEFAULT_MODEL } from './model-defaults'
 import { postModelRequest, readModelJson, sseData } from './model-request'
 import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS } from './request-timeout'
@@ -193,30 +193,12 @@ export class LLMClient implements ILLMClient {
       ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
     }, timeoutMs, options.signal)
 
-    // Anthropic's stream always includes usage (message_start's input_tokens, message_delta's
-    // running output_tokens — each message_delta supersedes the last, so this is an overwrite,
-    // not an accumulation). OpenAI's stream only includes it when the request opts in via
-    // `stream_options: { include_usage: true }`, which this call doesn't set (to avoid changing
-    // request behavior for a nice-to-have) — usage capture on this streaming path is therefore
-    // best-effort, guaranteed only for Anthropic models. callChatStructured's non-streaming path
-    // always gets real usage regardless of provider.
-    let inputTokens: number | undefined
-    let outputTokens: number | undefined
-    let cacheRead: number | undefined
-    let cacheWritten: number | undefined
-    const reportUsage = (): void => {
-      if (inputTokens !== undefined || outputTokens !== undefined) {
-        options.onUsage?.(withCacheCounts({ inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0 }, cacheRead, cacheWritten))
-      }
-    }
+    const usage = anthropicStreamUsage(options.onUsage)
 
     for await (const data of sseData(response, timeoutMs, 'llm-client')) {
       try {
         const parsed = JSON.parse(data)
-        if (typeof parsed?.message?.usage?.input_tokens === 'number') inputTokens = parsed.message.usage.input_tokens
-        if (typeof parsed?.message?.usage?.cache_read_input_tokens === 'number') cacheRead = parsed.message.usage.cache_read_input_tokens
-        if (typeof parsed?.message?.usage?.cache_creation_input_tokens === 'number') cacheWritten = parsed.message.usage.cache_creation_input_tokens
-        if (typeof parsed?.usage?.output_tokens === 'number') outputTokens = parsed.usage.output_tokens
+        usage.read(parsed)
         // Anthropic
         const anthropicDelta = parsed?.delta?.text
         if (typeof anthropicDelta === 'string') { yield anthropicDelta; continue }
@@ -227,7 +209,7 @@ export class LLMClient implements ILLMClient {
         // skip malformed chunks
       }
     }
-    reportUsage()
+    usage.report()
   }
 
   async callChatSync(messages: ChatMessage[], options: ChatOptions = {}): Promise<string> {
@@ -268,14 +250,7 @@ export class LLMClient implements ILLMClient {
     const response = await this.post(body, timeoutMs, options.signal)
     const json = await readModelJson(response, timeoutMs, 'llm-client') as Record<string, unknown>
     const { content, toolCalls } = parseAnthropicContentBlocks(json.content)
-    // Anthropic's non-streaming response always includes usage — reliable regardless of
-    // provider, unlike callChat's best-effort streaming capture above.
-    const usage = json.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined
-    if (usage && typeof usage.input_tokens === 'number' && typeof usage.output_tokens === 'number') {
-      // A proxy that runs the CLI can say what the request really cost (total_cost_usd); the API itself does not.
-      const reported = typeof json.total_cost_usd === 'number' ? { costUsd: json.total_cost_usd } : {}
-      options.onUsage?.({ ...withCacheCounts({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens }, usage.cache_read_input_tokens, usage.cache_creation_input_tokens), ...reported })
-    }
+    reportAnthropicUsage(json, options.onUsage)
     return { content, toolCalls }
   }
 }

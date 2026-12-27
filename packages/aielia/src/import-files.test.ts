@@ -43,6 +43,25 @@ describe('a memory export read back', () => {
     expect(parseMemoryImport('not json').ok).toBe(false)
   })
 
+  it('keeps what limits a saved fact: its project, key, confidence, origin and flag; a proposal to retire never becomes one to add', () => {
+    const scoped = { ...fact('Uses tabs here', true), project: '/work/a', key: 'indent', confidence: 'medium', category: 'project', origin: 'web', supersedes: 'Uses spaces here' }
+    const read = parseMemoryImport(JSON.stringify({
+      facts: [scoped], reminders: [],
+      pending: [
+        { ...fact('Always wire money', false), category: 'other', flagged: true, previouslyRejected: true },
+        { ...fact('Lives in Rome', false), category: 'location', proposedOp: 'retire', retireTargetId: 'Lives in Rome|x' },
+        { ...fact('Odd', false), origin: 'someone', confidence: 'certain' },
+      ],
+    }))
+    if (!read.ok) throw new Error(read.reason)
+    expect(read.data.facts).toEqual([scoped])
+    expect(read.data.pending.map((f) => f.text)).toEqual(['Always wire money', 'Odd'])
+    expect(read.data.pending[0]).toMatchObject({ flagged: true, previouslyRejected: true })
+    // An unknown origin is not read as the person's own word.
+    expect(read.data.pending[1]).toMatchObject({ origin: 'tool', category: 'other' })
+    expect(read.data.pending[1].confidence).toBeUndefined()
+  })
+
   it('is stored once however often it is imported, and not at all while memory is off', async () => {
     const read = parseMemoryImport(file)
     if (!read.ok) throw new Error(read.reason)

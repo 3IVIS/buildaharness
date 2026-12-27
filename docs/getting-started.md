@@ -13,14 +13,14 @@ There are four ways in. Pick the one that matches what you want:
 ## The 5-minute path — the assistant (Aielia)
 
 No clone, no Docker. You need Node.js 18+ and one of: an Anthropic / OpenAI /
-OpenRouter API key, or a `claude` CLI that is already logged in.
+OpenRouter / DeepSeek API key, or a `claude` CLI that is already logged in.
 
 ```bash
 npx @buildaharness/aielia
 ```
 
-On the first run it asks which provider you want (OpenRouter, Anthropic or
-OpenAI) and for an API key, which it checks before saving. If you'd rather reuse
+On the first run it asks which provider you want (OpenRouter, Anthropic,
+OpenAI or DeepSeek) and for an API key, which it checks before saving. If you'd rather reuse
 a logged-in `claude` CLI (no key needed), start it with
 `ASSISTANT_LLM_BACKEND=claude-cli npx @buildaharness/aielia`. Then talk to it.
 Try a harmless question, then something consequential like *"send an email to my

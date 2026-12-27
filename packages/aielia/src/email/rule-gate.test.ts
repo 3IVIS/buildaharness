@@ -118,7 +118,7 @@ describe('proposing and applying through the gate', () => {
     const inbox = (await s.cache.queryMessages({ folderId: 'fld-inbox' }, { offset: 0, limit: 100_000 })).items
     const res = await applyRulesToNewMail(inbox, { account: s.p.account, gate: s.gate, folders: s.folders, store, organise: s.d })
     expect(res.blocked.length).toBeGreaterThanOrEqual(3)
-    for (const b of res.blocked) expect(s.cache.getMessage(b.messageId)).resolves.toMatchObject({ folderIds: ['fld-inbox'] })
+    for (const b of res.blocked) await expect(s.cache.getMessage(b.messageId)).resolves.toMatchObject({ folderIds: ['fld-inbox'] })
   })
 })
 

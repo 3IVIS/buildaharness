@@ -92,8 +92,10 @@ describe('a control off for an instant', () => {
     await act(async () => { flushSync(() => fireEvent.click(button)) })
     button.blur()
     flushSync(() => undefined)
-    await new Promise((r) => setTimeout(r, 30))
-    expect(button).toBeEnabled()
-    expect(button).toHaveFocus()
+    // Waited for, not slept for: the keeper looks a timer task after the page changes, and on a busy machine a fixed sleep is served first.
+    await waitFor(() => {
+      expect(button).toBeEnabled()
+      expect(button).toHaveFocus()
+    })
   })
 })

@@ -349,7 +349,7 @@ Aielia is an everyday chat assistant that runs the full TypeScript harness (`@bu
  Surfaces (platform plumbing + rendering only)
  ┌──────────────────┐ ┌──────────────────────────┐ ┌─────────────────────────┐
  │ aielia CLI       │ │ chat-ui (browser app,    │ │ desktop (Tauri v2 shell │
- │ readline / Ink   │ │ Chat + Write entries)    │ │ around chat-ui)         │
+ │ readline / Ink   │ │ five screen entries)     │ │ around chat-ui)         │
  └────────┬─────────┘ └────────────┬─────────────┘ └────────────┬────────────┘
           └────────────────────────┴────────────────────────────┘
                                    │  buildAssistantOptions(config, platform)
@@ -363,7 +363,7 @@ Aielia is an everyday chat assistant that runs the full TypeScript harness (`@bu
  @buildaharness/harness  (11 layers, Trajectory Supervisor, ControlState gate)
    ▼
  @buildaharness/runtime  (ILLMClient, MemoryAdapter, ExperienceStore, reminders)
-   ├── LLM backend: proxy | anthropic | openai | openrouter | claude-cli (developer testing only)
+   ├── LLM backend: proxy | anthropic | openai | openrouter | deepseek | local | claude-cli
    └── storage: IndexedDB/Dexie (browser) · filesystem under appLocalDataDir (desktop) · files (CLI)
 ```
 
@@ -468,9 +468,9 @@ The advisor never reaches the kernel: tool permission logic, the memory write ga
 ### Surfaces
 
 - **CLI** (`aielia`, `packages/aielia/src/cli.ts`): a readline/Ink REPL, installed as a standalone binary or from npm, with a self-update check. Commands come from `COMMAND_REGISTRY`; a few are CLI-only by design (`CLI_ONLY_FEATURES`).
-- **chat-ui** (`packages/chat-ui`): the browser app. It has two Vite entries over the same sources: **Chat** and **Write**. Browser web tools (`web_search`, `fetch_url`) use `webBackend: 'direct'` or `'proxy'` (through `@buildaharness/proxy`, which can serve an anonymous, rate-limited `/web/*` to named origins). It has a Playwright browser end-to-end suite and jsdom seam tests.
+- **chat-ui** (`packages/chat-ui`): the browser app. It has a Vite entry per screen over the same sources: **Chat**, **Write** and, in development, **Email**, **Plan** and **Routines**. Browser web tools (`web_search`, `fetch_url`) use `webBackend: 'direct'` or `'proxy'` (through `@buildaharness/proxy`, which can serve an anonymous, rate-limited `/web/*` to named origins). It has a Playwright browser end-to-end suite and jsdom seam tests.
 - **Aielia Write**: a writing page with the assistant beside it. The article is Markdown with sections, claims and their sources, pasted reviewer comments and stated corrections tracked per article; the assistant changes text only as suggestions the user accepts. Everything that is not rendering lives in `packages/aielia/src/writer/` and is exported from the package.
-- **Desktop** (`packages/desktop`): a Tauri v2 shell around `chat-ui` with no frontend of its own. It holds Chat and Write in one window (the title drop-down switches between them), stores data under `appLocalDataDir()` through the `fs` plugin, and treats the webview as untrusted (see [threat-model.md](threat-model.md), boundary 10): saved keys stay in the OS keychain and in Rust (the page's model, web and GitHub requests go through the `http_request` command, which adds the key for its own destination and refuses private and metadata addresses; the webview has no HTTP permission), and writes, commands and undo are staged with Rust, which shows a system dialog before it acts. It also exposes workspace-scoped file, shell and DNS commands from `src-tauri/src/`.
+- **Desktop** (`packages/desktop`): a Tauri v2 shell around `chat-ui` with no frontend of its own. It holds the screens in one window (the title drop-down switches between them), stores data under `appLocalDataDir()` through the `fs` plugin, and treats the webview as untrusted (see [threat-model.md](threat-model.md), boundary 10): saved keys stay in the OS keychain and in Rust (the page's model, web and GitHub requests go through the `http_request` command, which adds the key for its own destination and refuses private and metadata addresses; the webview has no HTTP permission), and writes, commands and undo are staged with Rust, which shows a system dialog before it acts. It also exposes workspace-scoped file, shell and DNS commands from `src-tauri/src/`.
 
 ---
 

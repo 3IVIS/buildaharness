@@ -612,7 +612,7 @@ export function SettingsScreen({
             <FieldRow label="Directory">
               <div className="settings__workspace-row">
                 <span className="settings__workspace-path">
-                  {pickedWorkspace ?? (activeWorkspace ? (activeWorkspace.chosen ? activeWorkspace.root : undefined) : form.workspaceRoot) ?? '(using repo dev workspace)'}
+                  {pickedWorkspace ?? (activeWorkspace ? (activeWorkspace.chosen ? activeWorkspace.root : `${activeWorkspace.root} (default)`) : form.workspaceRoot) ?? '(default folder)'}
                 </span>
                 <button type="button" onClick={handlePickWorkspace} disabled={disabled}>Choose…</button>
               </div>

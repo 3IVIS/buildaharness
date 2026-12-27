@@ -214,30 +214,26 @@ const envDefaultKeys = new Set(Object.keys(envDefaults) as (keyof AssistantConfi
 const PLAN_VIZ_OPEN_KEY = 'aielia.planViz.open'
 const PLAN_VIZ_FULLSCREEN_KEY = 'aielia.planViz.fullscreen'
 
-// `localStorage` is reached inside each call: it can throw (private mode, quota, no window), and the shared helpers then fall back (drawer closed/docked, a fresh id).
-const browserStore = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) }
-
-const readPlanVizPref = (key: string): boolean => readFlagPref(browserStore, key)
-const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(browserStore, key, value)
+const readPlanVizPref = (key: string): boolean => readFlagPref(safeStorage, key)
+const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(safeStorage, key, value)
 
 const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 
 const SESSION_ID_KEY = 'aielia.sessionId'
 
-const rememberedSessionId = (): string => rememberedId(browserStore, SESSION_ID_KEY)
+const rememberedSessionId = (): string => rememberedId(safeStorage, SESSION_ID_KEY)
 
 const SPEND_SCOPE_KEY = 'aielia.spendScope'
 const PENDING_DELETE_KEY = 'aielia.pendingDeletes'
 /** What spending is counted under, whichever conversation is open. An install that had one conversation keeps its total. */
 const spendScope = (): string => {
-  const kept = readPref(SPEND_SCOPE_KEY)
+  const kept = safeStorage.getItem(SPEND_SCOPE_KEY)
   if (kept) return kept
   const first = rememberedSessionId()
-  try { browserStore.setItem(SPEND_SCOPE_KEY, first) } catch { /* not remembered */ }
+  safeStorage.setItem(SPEND_SCOPE_KEY, first)
   return first
 }
-const readPref = (key: string): string | null => { try { return browserStore.getItem(key) } catch { return null } }
-const rememberSession = (id: string): void => { try { browserStore.setItem(SESSION_ID_KEY, id) } catch { /* not remembered */ } }
+const rememberSession = (id: string): void => safeStorage.setItem(SESSION_ID_KEY, id)
 
 /** True when the user has never chosen how to reach a model — nothing persisted and nothing pinned by a build-time var. */
 const isFirstRun = (persisted: Partial<AssistantConfig>, overriddenKeys: ReadonlySet<keyof AssistantConfig>): boolean =>
@@ -298,7 +294,8 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
  * The workspace folder and the shell setting are held by the Rust side (tauri-host-settings.ts):
  * `config.workspaceRoot` and `config.enableShell` are requests, which it applies after the user's
  * choice in a system dialog, and what it answers is what gets wired here (and reported through
- * `onHost`). Without a chosen folder the workspace is the monorepo root (dev fallback). shellTools
+ * `onHost`). Without a chosen folder the workspace is the host's fallback (the monorepo root in a development build, a
+ * folder of the app's own in a release). shellTools
  * follows the same enableShell gate the CLI uses (cli.ts). Note: `config.enableWeb`
  * *is* wired here via `createWebTools()` (web-context.ts; see its doc comment for the fetchImpl/dns
  * caveats) — a plain browser tab genuinely reaches Brave over the network, it just fails there
@@ -442,10 +439,10 @@ const CHAT_MODES = chatModeBox(
   { auto: 'Auto: read from your message. A message that asks for a change (a reminder, a file) makes it; a file or command still waits for your approval.', answer: 'Only answers: no reminder is set and nothing is changed.' },
 )
 function readChatMode(): 'auto' | 'answer' {
-  try { return localStorage.getItem(CHAT_MODE_KEY) === 'answer' ? 'answer' : 'auto' } catch { return 'auto' }
+  return safeStorage.getItem(CHAT_MODE_KEY) === 'answer' ? 'answer' : 'auto'
 }
 function keepChatMode(mode: 'auto' | 'answer'): void {
-  try { localStorage.setItem(CHAT_MODE_KEY, mode) } catch { /* private window: the choice lasts until the page closes */ }
+  safeStorage.setItem(CHAT_MODE_KEY, mode)
 }
 
 const COMPOSER_KEY = 'composer:chat'
@@ -1177,12 +1174,16 @@ function ChatApp(): React.JSX.Element {
     })
   }
 
+  const toolBuild = useRef(0)
+
   /** Keeps the tool servers and builds the assistant again with them. Settings stays open; the section is off while a turn runs. */
   const handleToolServers = (next: ExternalServer[]): void => {
     saveToolServers(next)
     setToolServers(next)
     if (configProblemRef.current) return
-    void buildAssistant(config, applyDesktopHost).then(keepAssistant, (error) => {
+    // Two changes in a row build twice: only the build of the newest list is kept, whichever finishes last.
+    const build = ++toolBuild.current
+    void buildAssistant(config, applyDesktopHost).then((assistant) => { if (build === toolBuild.current) keepAssistant(assistant) }, (error) => {
       console.error('[could not apply the tool servers]', error)
       showErrorLine(`The tool servers could not be applied: ${startFailure(error)}`)
     })
@@ -1297,12 +1298,25 @@ function ChatApp(): React.JSX.Element {
     })
   }
 
+  /** Set while the drain runs: each turn it starts ends by asking for a drain again, and that must not start a second one beside it. */
+  const draining = useRef(false)
+
   async function drainSteeringChannel(): Promise<void> {
-    const waiting = steeringChannelRef.current.poll().map((event) => event.message)
-    for (const [i, message] of waiting.entries()) {
-      // Those not yet started stay kept: a reload now would lose them.
-      keepQueued(sessionIdRef.current, waiting.slice(i + 1))
-      await runTurn(message, false)
+    if (draining.current) return
+    draining.current = true
+    try {
+      // Read again after each batch: what was sent during these turns follows them, in order.
+      for (;;) {
+        const waiting = steeringChannelRef.current.poll().map((event) => event.message)
+        if (waiting.length === 0) return
+        for (const [i, message] of waiting.entries()) {
+          // Those not yet started stay kept: a reload now would lose them.
+          keepQueued(sessionIdRef.current, waiting.slice(i + 1))
+          await runTurn(message, false)
+        }
+      }
+    } finally {
+      draining.current = false
     }
   }
 
@@ -1355,13 +1369,18 @@ function ChatApp(): React.JSX.Element {
 
   const seenReplies = useRef(new Map<string, ChatEntry>())
 
+  /** Set while the latest exchange is being taken back or swapped: a second press meanwhile would take the one before it too. */
+  const changingExchange = useRef(false)
+
   /** Takes the latest exchange back (the conversation only, never a file or command already carried out) and sends `message` in its place. */
   async function replaceLatestExchange(message: string): Promise<void> {
+    if (changingExchange.current) return
+    changingExchange.current = true
     await replaceExchange(message).catch((error: unknown) => {
       // The message being sent in its place is not lost.
       putBack(message)
       couldNot('replace your last message')(error)
-    })
+    }).finally(() => { changingExchange.current = false })
   }
 
   async function replaceExchange(message: string): Promise<void> {
@@ -1371,7 +1390,10 @@ function ChatApp(): React.JSX.Element {
     // The replaced exchange's reminders go with it: the new message or reply sets its own.
     // The reply that goes keeps its record of the run, for when its version is shown again.
     for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
-    const replaced = await assistant.replaceLatestExchange(sessionIdRef.current, { removeReminders: true })
+    const session = sessionIdRef.current
+    const replaced = await assistant.replaceLatestExchange(session, { removeReminders: true })
+    // Another chat was opened meanwhile: the one asked for is changed in the store, and nothing of it belongs on this screen.
+    if (sessionIdRef.current !== session) return
     if (replaced.inProgress) {
       setUndoNotice(RUNNING_NOTICE)
       setTimeout(() => setUndoNotice(null), 10_000)
@@ -1392,15 +1414,18 @@ function ChatApp(): React.JSX.Element {
 
   /** Shows another version of the latest exchange and goes on from it. */
   async function showVersion(index: number): Promise<void> {
-    await switchVersion(index).catch(couldNot('show that version'))
+    if (changingExchange.current) return
+    changingExchange.current = true
+    await switchVersion(index).catch(couldNot('show that version')).finally(() => { changingExchange.current = false })
   }
 
   async function switchVersion(index: number): Promise<void> {
     const assistant = assistantRef.current
     const latest = latestExchange()
     if (!assistant || !latest || busy) return
-    const messages = await assistant.showExchangeVersion(sessionIdRef.current, index)
-    if (!messages) return
+    const session = sessionIdRef.current
+    const messages = await assistant.showExchangeVersion(session, index)
+    if (!messages || sessionIdRef.current !== session) return
     for (const e of entries.slice(latest.at)) if (e.kind === 'assistant') seenReplies.current.set(e.content, e)
     // A version seen in this visit comes back as it was, with its record of the run.
     const shown = restoredEntries(messages as Parameters<typeof restoredEntries>[0], storedEntry).map((e) => (e.kind === 'assistant' ? (seenReplies.current.get(e.content) ?? e) : e))
@@ -1522,7 +1547,11 @@ function ChatApp(): React.JSX.Element {
     return true
   }
 
+  /** A card or a retry left on screen from earlier starts a turn of its own: not while another one is running. Asked of the turn itself, not of the last drawn screen. */
+  const turnRunning = (): boolean => turnAbortRef.current !== null
+
   function handleApprove(entryId: string, pendingMessage: string, pendingActionId?: string): void {
+    if (turnRunning()) return
     setEntries((prev) => resolveEntry(prev, entryId, 'approval', { resolution: 'approved' }))
     void runTurn(pendingMessage, true, pendingActionId)
   }
@@ -1537,6 +1566,8 @@ function ChatApp(): React.JSX.Element {
   }
 
   function handleDeny(entryId: string, pendingMessage: string, reason: string, pendingActionId?: string): void {
+    // A staged action is discarded by a turn; a declined message-level request is only recorded, which can wait.
+    if (pendingActionId && turnRunning()) return
     setEntries((prev) => resolveEntry(prev, entryId, 'approval', { resolution: 'denied' }))
     // The message-level risk gate (no pendingActionId) never re-enters turn() on decline; it is
     // only recorded. A staged write/shell/batch-research action is different: it must
@@ -1555,7 +1586,7 @@ function ChatApp(): React.JSX.Element {
 
   /** The Retry of a failed turn, once: it goes when pressed, and a new failure brings its own. */
   function handleRetryEntry(entry: Extract<ChatEntry, { kind: 'error' }>): void {
-    if (retried.current.has(entry.id)) return
+    if (turnRunning() || retried.current.has(entry.id)) return
     retried.current.add(entry.id)
     const same = (e: ChatEntry): boolean => e.id === entry.id || (e.kind === 'error' && entry.retryPendingActionId !== undefined && e.retryPendingActionId === entry.retryPendingActionId)
     setEntries((prev) => prev.map((e) => (e.kind === 'error' && same(e) ? { ...e, retryable: false } : e)))
@@ -1571,30 +1602,35 @@ function ChatApp(): React.JSX.Element {
 
   /** AskQuestionCard's Submit — resumes via turn(pendingMessage, { pendingClarificationId, clarificationAnswer }), mirroring handleApprove's "resolved by ID" resume. */
   function handleAskSubmit(entryId: string, pendingMessage: string, pendingClarificationId: string, response: AskResponse): void {
+    if (turnRunning()) return
     setEntries((prev) => resolveEntry(prev, entryId, 'clarification', { resolution: 'answered', answer: response }))
     void runTurn(pendingMessage, false, undefined, pendingClarificationId, response)
   }
 
   /** PlanApprovalCard's Approve — resumes via turn(pendingMessage, { planApprovalId, planDecision: 'approve' }), mirroring handleApprove's "resolved by ID" resume. */
   function handlePlanApprove(entryId: string, pendingMessage: string, planApprovalId: string): void {
+    if (turnRunning()) return
     setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve')
   }
 
   /** PlanApprovalCard's "Approve & don't re-prompt..." — P10's opt-in trust mode; same resume shape as handlePlanApprove, with 'approve_trusted' instead of 'approve'. */
   function handlePlanApproveTrusted(entryId: string, pendingMessage: string, planApprovalId: string): void {
+    if (turnRunning()) return
     setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved_trusted' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve_trusted')
   }
 
   /** PlanApprovalCard's "Confirm edits & approve" — same resume shape as handlePlanApprove, plus the collected cancel/edit set. */
   function handlePlanApproveWithEdits(entryId: string, pendingMessage: string, planApprovalId: string, edits: PlanApprovalEdits): void {
+    if (turnRunning()) return
     setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved_with_edits' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve_with_edits', edits)
   }
 
   /** PlanApprovalCard's Decline — discards the staged draft; see PlanApprovalService.resolvePendingPlanApproval's 'decline' branch. */
   function handlePlanDecline(entryId: string, pendingMessage: string, planApprovalId: string): void {
+    if (turnRunning()) return
     setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'declined' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'decline')
   }
@@ -1744,7 +1780,7 @@ function ChatApp(): React.JSX.Element {
           <ChatMessageBubble
             role="error"
             content={entry.content}
-            onRetry={entry.retryable ? () => handleRetryEntry(entry) : undefined}
+            onRetry={entry.retryable && !busy ? () => handleRetryEntry(entry) : undefined}
             onConnect={entry.connect ? askSetup : undefined}
           />
         ))
@@ -1756,6 +1792,8 @@ function ChatApp(): React.JSX.Element {
             riskLevel={entry.riskLevel}
             pendingActionKind={entry.pendingActionKind}
             resolution={entry.resolution}
+            approveOff={busy}
+            denyOff={busy && Boolean(entry.pendingActionId)}
             fullDetail={entry.pendingActionKind === 'write' && entry.pendingActionId ? () => assistantRef.current?.getStagedWriteInFull?.(entry.pendingActionId!) ?? Promise.resolve(undefined) : undefined}
             onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
             onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
@@ -1768,6 +1806,7 @@ function ChatApp(): React.JSX.Element {
             questions={entry.questions}
             resolution={entry.resolution}
             answer={entry.answer}
+            busy={busy}
             onSubmit={(response) => handleAskSubmit(entry.id, entry.pendingMessage, entry.pendingClarificationId, response)}
           />
         ))
@@ -1775,7 +1814,7 @@ function ChatApp(): React.JSX.Element {
         return card(entry.id, (
           <EscalationBanner
             reason={entry.reason}
-            onRetry={entry.tried ? undefined : () => { setEntries((prev) => prev.map((e) => (e.id === entry.id && e.kind === 'escalation' ? { ...e, tried: true } : e))); handleRetry(entry.pendingMessage, false) }}
+            onRetry={entry.tried || busy ? undefined : () => { setEntries((prev) => prev.map((e) => (e.id === entry.id && e.kind === 'escalation' ? { ...e, tried: true } : e))); handleRetry(entry.pendingMessage, false) }}
             onSettings={entry.reason.includes(RAISE_IN_SETTINGS) ? () => void handleOpenSettings(`input[aria-label="${config.sessionCallLimit === undefined ? 'Session cost limit (USD)' : 'Session call limit'}"]`) : undefined}
           />
         ))
@@ -1785,6 +1824,7 @@ function ChatApp(): React.JSX.Element {
             draftKey={`chat:plan-approval:${entry.planApprovalId}`}
             planApproval={entry.planApproval}
             resolution={entry.resolution}
+            busy={busy}
             onApprove={() => handlePlanApprove(entry.id, entry.pendingMessage, entry.planApprovalId)}
             onApproveTrusted={() => handlePlanApproveTrusted(entry.id, entry.pendingMessage, entry.planApprovalId)}
             onApproveWithEdits={(edits) => handlePlanApproveWithEdits(entry.id, entry.pendingMessage, entry.planApprovalId, edits)}
@@ -1846,7 +1886,7 @@ function ChatApp(): React.JSX.Element {
       app="chat"
       appSwitch={appSwitch}
       busy={busy}
-      store={browserStore}
+      store={safeStorage}
       goTo={goTo}
       onTab={(tab) => {
         if (tab === 'settings') void loadDiagnostics().catch(couldNot('read the diagnostics'))

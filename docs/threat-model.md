@@ -15,7 +15,8 @@ The model's *text* is never trusted to be safe on its own.
 - **Provider API keys / proxy tokens** — in `config.json` (CLI, written
   owner-only, mode 0600), the OS keychain (desktop: provider key, proxy token,
   search key and Write's GitHub token) or `localStorage` (browser). Plaintext on the
-  CLI and in the browser (see non-goals).
+  CLI and in the browser (see non-goals), unless the browser user locks the saved keys
+  with a passphrase.
 - **The proxy's provider keys** — `@buildaharness/proxy` holds the Anthropic/OpenAI
   (and optionally Brave) keys server-side and hands callers only short-lived tokens.
 - **The user's filesystem** — everything outside the configured workspace root is
@@ -233,6 +234,17 @@ What a taken-over page can still do on the desktop:
   mail read and cache commands, none of which ask.
 - Rely on the user: a dialog for a long file shows only its start, so a yes can approve
   content the dialog did not show.
+
+### 11. Outside tool servers and imported files
+
+A tool server (MCP) is used only after the user adds it in the chat app. Each call is
+staged for approval, showing the server, address, tool and everything sent, unless the
+user marked that tool as only reading; what it returns is outside data. A server's own
+tool descriptions reach the model and are labelled as the server's claim. An imported
+conversation or memory file is the user's to edit, so it is size-checked and capped, and
+a memory import is shown (the first entries and a count) and confirmed first. They are then treated as things the
+user said, so importing a file someone else wrote gives its author that standing. A mail
+file opened on the Email screen is shown only, never stored or given to a model.
 
 ## Non-goals (explicitly accepted)
 

@@ -41,11 +41,11 @@ const SIZES_KEY = 'aielia-email-layout'
 /** The list's size the person dragged it to, kept between sessions. A browser without storage just starts from the default. */
 function loadList(): number | undefined {
   try {
-    const n = (JSON.parse(localStorage.getItem(SIZES_KEY) ?? '{}') as { list?: unknown }).list
+    const n = (JSON.parse(safeStorage.getItem(SIZES_KEY) ?? '{}') as { list?: unknown }).list
     return typeof n === 'number' && Number.isFinite(n) && n > 0 && n < 4000 ? n : undefined
   } catch { return undefined }
 }
-const saveList = (list: number | undefined): void => { try { localStorage.setItem(SIZES_KEY, JSON.stringify(list === undefined ? {} : { list })) } catch { /* the sizes are only kept for this visit */ } }
+const saveList = (list: number | undefined): void => { safeStorage.setItem(SIZES_KEY, JSON.stringify(list === undefined ? {} : { list })) }
 
 
 /**

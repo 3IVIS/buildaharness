@@ -18,6 +18,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
+    // Rendering whole screens or a large suite on a busy machine passes the default 5 s although it passes alone. A longer limit changes no
+    // result, only the flake (the same as the root config).
+    testTimeout: 20_000,
     // The reply audit adds an LLM call per turn; scripted-LLM tests count calls, so it is off here and switched on per test (`replyAudit: true`).
     env: { AIELIA_REPLY_AUDIT: '0' },
   },

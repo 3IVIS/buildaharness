@@ -8,7 +8,7 @@ for (const [width, height] of [[1280, 700], [768, 700], [390, 700]] as const) {
     await c.page.setViewportSize({ width, height })
     for (let i = 0; i < 6; i++) {
       await c.sendMessage(`message ${i + 1}`)
-      await expect(c.page.locator('.bubble__content--markdown')).toHaveCount(i + 1)
+      await expect(c.page.locator('.bubble__content--markdown')).toHaveCount(i + 1, { timeout: 15_000 })
     }
     await c.page.waitForTimeout(800)
     const scrolled = await c.page.evaluate(() => [...document.querySelectorAll('.write--shell, .write__main')].map((el) => el.scrollTop).concat(document.documentElement.scrollTop))

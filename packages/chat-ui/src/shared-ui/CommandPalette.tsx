@@ -53,6 +53,7 @@ export function CommandPalette({ commands, fallback, onClose }: { commands: read
       <div
         className="cmdk__box" role="dialog" aria-modal="true" aria-label="Commands and shortcuts"
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape') { e.preventDefault(); onClose() }
           else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(found.length - 1, chosen + 1)) }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(0, chosen - 1)) }

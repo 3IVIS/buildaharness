@@ -271,24 +271,21 @@ runs:
 | `@buildaharness/chat-ui` | Browser | `IndexedDBAdapter`/`DexieExperienceStore` via `PersonalAssistant.create()` (best-effort — see `packages/runtime/README.md`'s persistence section) |
 | `@buildaharness/desktop` | Native window (Tauri, wraps chat-ui) | Same `FileSystemAdapter`/`FileSystemExperienceStore` classes as the CLI, but over `@tauri-apps/plugin-fs` instead of `node:fs`, under `appLocalDataDir()` |
 
-A second page, **Aielia Write** (`/write` in the browser; the desktop app switches to it from
-the Chat/Write drop-down in the title, alpha), uses the same package for writing an
-article with Aielia beside it: it tracks the article's claims and their sources, verifies
-claims against web pages, code files and repositories, and only changes the text as
-suggestions you accept. Its logic lives in `src/writer/` (exported from this package) and the
-page in `@buildaharness/chat-ui`; see `packages/chat-ui/README.md`'s "Aielia Write" section.
+The same build also holds further screens, over the same package: **Aielia Write** (writing an article with Aielia beside
+it, alpha: it tracks the article's claims and their sources, verifies them against web pages, code files and repositories,
+and only changes the text as suggestions you accept; logic in `src/writer/`), **Email**, **Plan** and **Routines** (in
+development). The desktop app switches between them from the drop-down after "Aielia" in its title. See
+`packages/chat-ui/README.md`.
 
 Both filesystem backends are the *same* `FileSystemAdapter`/`FileSystemExperienceStore`
 classes — see `packages/runtime/README.md`'s "Filesystem-backed storage"
 section for how the file-I/O seam that makes that possible works.
 
-The REPL commands below (`/clear`, `/export`, `/undo`, `/memory`, `/cost`,
-`/doctor`) have GUI equivalents in chat-ui/desktop too — a header button for
-each action, and a Settings > Diagnostics section for the read-only ones —
-reusing this package's `formatMemorySummary`/`formatCostSummary`/`formatDoctorReport`/
-`formatTranscriptMarkdown`/`estimateCostUsd` exports so both front ends render
-identical data, never two descriptions of the same facts. See
-`packages/chat-ui/README.md`'s "Session actions & Diagnostics" section.
+Chat-ui and the desktop app have GUI equivalents for most REPL commands (New chat, Undo, Search in the Chats list, the
+Memory and Goals tabs, and Settings for configuration, diagnostics and downloading the conversation). The shared
+formatters (`formatMemorySummary`, `formatCostSummary`, `formatDoctorReport`, `formatTranscriptMarkdown`,
+`estimateCostUsd`) keep both showing the same data. The apps can also save a conversation or the memory as PDF, Word, a web
+page or Markdown, and import a conversation or a memory export; see `packages/chat-ui/README.md`'s "Saving and importing".
 
 ## File access via tools
 
@@ -799,6 +796,14 @@ current-generation default id exported from `@buildaharness/runtime`'s
 `model-defaults.ts` (`openai` → `gpt-5-mini`, `openrouter` →
 `deepseek/deepseek-v4-flash`, `deepseek` → `deepseek-flash`, `anthropic` and `proxy` → `claude-sonnet-5`).
 
+To use a model server of your own instead (Ollama, LM Studio or anything OpenAI-compatible), set
+`ASSISTANT_LLM_BACKEND=local`, `ASSISTANT_MODEL` to the model's name there and, if it is not Ollama's default address,
+`ASSISTANT_LOCAL_URL` (ending in `/v1`). No key is sent.
+
+```bash
+ASSISTANT_LLM_BACKEND=local ASSISTANT_MODEL=<model name> npm run cli --workspace=packages/aielia
+```
+
 Transcript, learned experience, reminders, and any in-flight turn's checkpoint
 persist as real files under `~/.buildaharness/personal-assistant/`
 (`transcripts/`, `experience/`, `reminders/`, `checkpoints/`), so conversation
@@ -823,6 +828,7 @@ you> /config
   proxyUrl       http://localhost:8787
   authToken      (not set)
   apiKey         (not set)
+  localUrl       (not set)
   model          (not set)
   enableWeb      false
   braveApiKey    (not set)
@@ -874,6 +880,7 @@ mode flags take `enabled`/`disabled`):
 
 | Key (env var) | Default | What it does |
 |---|---|---|
+| `localUrl` (`ASSISTANT_LOCAL_URL`) | Ollama's address | Server used by the `local` backend |
 | `webBackend` | `direct` | Browser build only (see chat-ui README); the CLI always calls Brave directly |
 | `shellNetworkAllowlist` (`ASSISTANT_SHELL_NETWORK_ALLOWLIST`) | none (deny all) | Hosts an approved shell command may reach |
 | `enableEmail`, `emailProvider` (`resend`/`smtp`), `emailFrom`, `resendApiKey`, `smtpHost`/`smtpPort`/`smtpUser`/`smtpPass` (`ASSISTANT_ENABLE_EMAIL`, `ASSISTANT_EMAIL_*`, `ASSISTANT_RESEND_API_KEY`, `ASSISTANT_SMTP_*`) | off | Registers the staged `send_email` tool; `enableEmail` needs `emailFrom` and the provider's credentials |
@@ -923,18 +930,19 @@ ends the session.
 | `/config` | View or change persisted settings (`/config set <key> <value>`; see "Configuration" above) |
 | `/clear` (alias `/new`) | Start a fresh conversation — deletes this session's transcript (and its search entries), extracted facts, and active plan. Leaves learned reminders/experience untouched (those are durable, cross-conversation learning, not conversation-scoped state) |
 | `/status` | Show the resolved config (model, backend, workspace, enabled capabilities — same as the startup banner) plus this session's transcript length and whether a plan is active |
-| `/export [file]` | Save this session's transcript to a markdown file (default: `assistant-transcript-<timestamp>.md` in the current directory) |
+| `/export [file]` | Save this session's transcript to a markdown file (default: `assistant-transcript-<timestamp>.md` in the current directory). The chat app can import it (Chats → Import) |
 | `/undo` | Remove the last exchange from conversation history — a completed turn drops both the user message and the reply; a turn still awaiting approval drops just the pending message. Only affects what the model remembers: a real `write_file`/`run_shell_command` effect from that turn is **not** reversed |
 | `/undo-action [id]` | List the real filesystem effects of approved actions that can still be reverted (see `/status`'s undo-log line), or stage a revert of one for your approval |
 | `/memory` | Show facts learned about you, pending-confirmation guesses, reminders created so far, and the learning-layer `ExperienceStore`'s real content — every strategy weight, plus the 20 most recently learned decompositions/recovery sequences (newest first), not just counts |
 | `/memory confirm <n\|category>` / `/memory reject <n\|category>` | Promote a pending-confirmation guess (or a whole category) to durable memory, or discard it |
 | `/memory forget <n> [erase]` | Remove a learned fact by its number in "Facts I know". It stays restorable through the audit log (`/memory undo`) unless you add `erase`, which scrubs its text from the log too. `/memory forget digest [id]` erases one stored session digest, or all of them |
-| `/memory history` / `/memory undo <seq>` | Show recent memory changes with their sequence numbers, and restore one change's pre-image (needs `AUDIT_MEMORY_AUDIT_LOG`) |
+| `/memory history [events [fact]]` / `/memory undo <seq>` | Show recent memory changes with their sequence numbers (`events` shows each transition with its reason and sources), and restore one change's pre-image (needs `AUDIT_MEMORY_AUDIT_LOG`) |
 | `/memory status` | Store size vs budget, pending count, write mode, last consolidation |
 | `/memory archive [restore <n> \| forget <n>]` | List facts set aside or replaced by a newer statement; restore one, or erase one for good |
 | `/memory consolidate [accept\|dismiss <n>]` | Propose merging or retiring overlapping facts; nothing changes until you accept (needs `AUDIT_MEMORY_CONSOLIDATION`) |
 | `/memory off` / `/memory on` | Stop or resume all memory writes for this install; existing facts stay readable and removable |
-| `/memory export [file]` | Write the full, unbounded `ExperienceStore` contents (every strategy weight/decomposition/recovery sequence, not the 20-entry preview `/memory` prints) plus facts/reminders to a JSON file (default: `assistant-memory-<timestamp>.json`). Read-only: there's no matching import path, so exported data can't be hand-edited and loaded back in |
+| `/memory export [file]` | Write the full, unbounded `ExperienceStore` contents (every strategy weight/decomposition/recovery sequence, not the 20-entry preview `/memory` prints) plus facts/reminders to a JSON file (default: `assistant-memory-<timestamp>.json`). The CLI has no import; the chat app can import the file's saved facts, waiting facts and open reminders (Memory → ⋯ → Import memory) after showing them and asking |
+| `/routines [list\|run\|approve\|help …]` | Your routines (also as `aielia routines`); see "Routines" below |
 | `/search <query>` | Ranked search over past messages, across every session in this install — a hit is the one message that matched, not the whole session transcript around it. Read-only: never an LLM call or network request. Scoring is tokenized/graduated, not exact-substring-only (see "Conversation history" above), and a query matching nothing returns an explicit "no results" line |
 | `/project [name]` | Show or switch the project new project-scoped facts are tagged with; `/project clear` reverts to the workspace default |
 | `/model [name]` | Show the active model, or switch it — a thin alias over `/config set model <name>` (see "Configuration" above); rejected the same way if `model` is pinned by `ASSISTANT_MODEL` |
