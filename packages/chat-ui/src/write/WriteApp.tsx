@@ -35,7 +35,6 @@ import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { panelOverlays } from '../shared-ui/panel-overlays'
 import { takeReturnToConnection } from '../shared-ui/connection-return'
 import type { WriteServices } from './write-services'
-import { SiteNav } from '../components/SiteNav'
 import { SampleNotice } from './SampleNotice'
 import { SAMPLE_ARTICLE_ID, buildSampleChat } from './sample-article'
 import { PreviewView } from './PreviewView'
@@ -1292,7 +1291,6 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run('Opening the article', async () => { await select(id) }, true, ' It is open.').then(() => { switchedByWriter.current = true })} onRename={() => void renameArticle()} onDelete={() => void deleteArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
         <ExportMenu disabled={!activeId || busy !== null} open={meta ? openWork(meta) : []} sources={meta ? citedSourceCount(draft, meta) : 0} claimsUnknown={Boolean(meta && meta.claims.length === 0 && bundle?.markdown.trim() && meta.claimsCheckedText !== textFingerprint(bundle.markdown))} onReview={() => { if (meta) showIssues(collectIssues(meta).map((b) => b.category).filter((c) => c !== 'links' && c !== 'stale')) }} onExport={(format, withSources) => void exportArticle(format, withSources)} />
         {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>Publish</button>}
-        <SiteNav />
       </>}
       spend={<SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />}
       notice={<>

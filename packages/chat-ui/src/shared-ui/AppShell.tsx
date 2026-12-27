@@ -13,6 +13,7 @@ import { applyStoredTheme } from './theme'
 import { Splitter } from './Splitter'
 import { currentLayout, useLayout } from './useLayout'
 import './styles/index.css'
+import { SiteNav } from '../components/SiteNav'
 
 /** The room always left to the main pane while a neighbour is dragged wider. */
 const MAIN_MIN = 360
@@ -214,6 +215,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
           {p.headerItems}
           {p.actions && <div className="write__actions">{p.actions}</div>}
           {spend && <div className="write__headerspend">{spend}</div>}
+          <SiteNav />
         </header>
         {p.notice}
         {p.status && <div className="write__status" role={p.statusLabel ? 'group' : undefined} aria-label={p.statusLabel}>{p.status}</div>}
