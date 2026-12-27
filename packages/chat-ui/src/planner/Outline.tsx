@@ -16,7 +16,7 @@ import { localDay } from '../shared-ui/dates'
 export const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
 
 function StatusMark({ status, title }: { status: WorkplanStatus; title: string }): React.JSX.Element {
-  return <span className="outline__dot" title={title}><StatusIcon status={status} /><span className="outline__sr">{title}</span></span>
+  return <span className="outline__dot" title={title}><StatusIcon status={status} /><span className="visually-hidden">{title}</span></span>
 }
 
 export interface OutlineProps {
@@ -400,7 +400,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed"><span className="outline__word">overdue </span>{computed.overdueBy}d</span>}
                     {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{computed.lateBy}d late</span>}
                     {was !== undefined && was.slipped !== 0 && <span className={`outline__mark${was.slipped > 0 ? ' outline__mark--late' : ''}`} title="Against the compared version">{was.slipped > 0 ? '+' : '−'}{Math.abs(was.slipped)}d</span>}
-                    {chain.has(task.id) && <span className="outline__sr">sets the end date</span>}
+                    {chain.has(task.id) && <span className="visually-hidden">sets the end date</span>}
                   </span>
                   <RowMenu label={`Actions for ${name}`} onOpen={() => setMenuFor(task.id)}>
                     <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
