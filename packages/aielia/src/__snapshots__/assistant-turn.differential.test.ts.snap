@@ -3589,7 +3589,7 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
     "revoked": 0,
     "ids": [],
     "gates": {
-     "Send the quarterly report to the whole team now.": "gate-id-1"
+     "1497ab0ecb2b3b": "gate-id-1"
     }
    },
    "mode": "__undefined__"

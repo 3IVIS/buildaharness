@@ -1,7 +1,7 @@
 // Remembers, per conversation, the one staged action that is waiting for a yes, so a surface can show it again after the chat was left or
 // the app restarted. Only the staged record's id is kept: what is shown is built from the record that would run, never from display text.
 // Nothing here approves or applies anything; whether an answer is being carried out is asked of the shared claims. No node:* and no DOM imports.
-import type { ActionClaims, ClaimLock, ClaimRefusal, ClaimState, MemoryAdapter } from '@buildaharness/runtime'
+import { fingerprintPassage, type ActionClaims, type ClaimLock, type ClaimRefusal, type ClaimState, type MemoryAdapter } from '@buildaharness/runtime'
 import { PENDING_ACTION_MAX_AGE_MS, type PendingActionRecord } from './file-tools.js'
 
 export type PendingActionKind = 'write' | 'shell' | 'email' | 'batch' | 'external' | 'revert'
@@ -76,12 +76,15 @@ interface Staged {
   /** Raised each time the requests are ended: a turn that began before stages nothing that can be approved. */
   revoked: number
   ids: string[]
-  /** Message-level requests: message → the id its approval is claimed under. */
+  /** Message-level requests: a fingerprint of the message (never its words: this outlives the conversation) → the id its approval is claimed under. */
   gates: Record<string, string>
 }
 
 /** A message-level request that nothing is kept of any more (the data was deleted): refused like a gone action. */
 const UNKNOWN_GATE = 'gate-gone'
+
+/** The gate of a message. A list written by an earlier version is keyed by the message itself. */
+const gateFor = (staged: Staged, userMessage: string): string | undefined => staged.gates[fingerprintPassage(userMessage)] ?? staged.gates[userMessage]
 
 export class PendingApprovals {
   constructor(private readonly ports: PendingApprovalPorts) {}
@@ -116,12 +119,12 @@ export class PendingApprovals {
 
   /** The id a yes to this message is claimed under; undefined for a message nothing asked about. */
   async gateOf(sessionId: string, userMessage: string): Promise<string | undefined> {
-    const gate = (await this.staged(sessionId)).gates[userMessage]
+    const gate = gateFor(await this.staged(sessionId), userMessage)
     return gate ?? (this.asked.has(`${sessionId}\n${userMessage}`) ? UNKNOWN_GATE : undefined)
   }
 
   async gateStands(sessionId: string, userMessage: string, gate: string): Promise<boolean> {
-    return (await this.staged(sessionId)).gates[userMessage] === gate
+    return gateFor(await this.staged(sessionId), userMessage) === gate
   }
 
   /** The action, and those chained to it that still wait. */
@@ -181,7 +184,7 @@ export class PendingApprovals {
   async gated(sessionId: string, userMessage: string, since?: number): Promise<boolean> {
     const stands = await this.listed(sessionId, async (staged) => {
       if (since !== undefined && staged.revoked !== since) return false
-      await this.ports.memory.set(listKey(sessionId), { ...staged, gates: { ...staged.gates, [userMessage]: `gate-${globalThis.crypto.randomUUID()}` } } satisfies Staged)
+      await this.ports.memory.set(listKey(sessionId), { ...staged, gates: { ...staged.gates, [fingerprintPassage(userMessage)]: `gate-${globalThis.crypto.randomUUID()}` } } satisfies Staged)
       return true
     })
     this.asked.add(`${sessionId}\n${userMessage}`)
@@ -203,7 +206,7 @@ export class PendingApprovals {
 
   /** A message-level request was declined (its exchange is recorded by the caller): a card still open elsewhere cannot approve it. */
   async declinedMessage(sessionId: string, userMessage: string): Promise<void> {
-    const gate = (await this.staged(sessionId)).gates[userMessage]
+    const gate = gateFor(await this.staged(sessionId), userMessage)
     if (gate) await this.ports.claims.inspect(gate, (state) => (state ? Promise.resolve() : this.ports.claims.drop(gate)))
     if ((await this.read(sessionId))?.kind === 'message') await this.ports.memory.delete(keyOf(sessionId))
     await this.closeCard(sessionId)

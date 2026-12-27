@@ -324,6 +324,12 @@ export class AssistantSession {
     await withMemoryWriteLock(() => this.memory.delete(`facts:${sessionId}`))
     await this.memory.delete(`plan:${sessionId}`)
     await this.memory.delete(`pending-approval:${sessionId}`)
+    // Unanswered questions keep the message and a draft reply beside the transcript; they go with it.
+    const asked = (await this.memory.get(`pending-question:${sessionId}`)) as { pendingClarificationId?: string } | null | undefined
+    const planAsk = (await this.memory.get(`plan-ask-session:${sessionId}`)) as string | null | undefined
+    if (asked?.pendingClarificationId) await this.memory.delete(`ask-pending:${asked.pendingClarificationId}`)
+    if (planAsk) await this.memory.delete(`plan-ask-pending:${planAsk}`)
+    for (const key of ['pending-question', 'plan-ask-session', 'turn-reminders']) await this.memory.delete(`${key}:${sessionId}`)
     await this.memory.delete(exchangeVersionsKey(sessionId))
     const planFs = this.undoWorkspace()
     if (planFs) await deletePlanFiles(planFs, sessionId)
