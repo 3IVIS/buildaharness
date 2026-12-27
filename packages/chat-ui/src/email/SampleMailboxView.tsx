@@ -36,6 +36,7 @@ import { plainTodoReason, readTodoCorrections } from '@buildaharness/runtime/mai
 import type { AppId } from '../app-switch'
 import { canSend, sendToApp } from '../handoff'
 import { clearOutgoingError, draftsOf, getKept, nextId, setKept, unfinishedElsewhere, useKept, useOutgoing } from './kept'
+import { safeStorage } from '../shared-ui/safe-storage'
 
 /** What the drafting model is told for a follow-up; the draft is only put in the composer. */
 const FOLLOW_UP_TOLD = 'My last message in this conversation got no answer. Write a short, polite follow-up to the people I wrote to.'
@@ -117,8 +118,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const [proposals, setProposals] = useKept<Record<number, ProposalState>>(scope, 'proposals', () => ({}))
   /** The stop handles of the job in progress, so Stop still reaches it from a screen drawn again. */
   const work = getKept(scope, 'work', (): { abort?: AbortController; stopJob?: () => void } => ({}))
-  const [chatMode, setChatMode] = useState(() => { try { return localStorage.getItem(MODE_KEY) === 'answer' ? 'answer' : 'auto' } catch { return 'auto' } })
-  const changeMode = (v: string): void => { setChatMode(v); try { localStorage.setItem(MODE_KEY, v) } catch { /* no storage */ } }
+  const [chatMode, setChatMode] = useState(() => (safeStorage.getItem(MODE_KEY) === 'answer' ? 'answer' : 'auto'))
+  const changeMode = (v: string): void => { setChatMode(v); safeStorage.setItem(MODE_KEY, v) }
   const [openId, setOpenId] = useKept<string | undefined>(scope, 'open', () => undefined)
   const [query, setQuery] = useKept<string>(scope, 'query', () => '')
   const [threaded, setThreaded] = useKept<boolean>(scope, 'threaded', () => true)
@@ -188,9 +189,10 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const clock = (): string => sample.now ?? new Date().toISOString()
   const followKey = `aielia-email-followup:${sample.provider.account.id}`
   const [followDays, setFollowDaysState] = useState<number | 'off'>(() => {
-    try { const v = localStorage.getItem(followKey); return v === 'off' ? 'off' : FOLLOW_UP_DAYS.find((d) => String(d) === v) ?? DEFAULT_FOLLOW_UP_DAYS } catch { return DEFAULT_FOLLOW_UP_DAYS }
+    const v = safeStorage.getItem(followKey)
+    return v === 'off' ? 'off' : FOLLOW_UP_DAYS.find((d) => String(d) === v) ?? DEFAULT_FOLLOW_UP_DAYS
   })
-  const setFollowDays = (d: number | 'off'): void => { setFollowDaysState(d); try { localStorage.setItem(followKey, String(d)) } catch { /* no storage: kept until the app closes */ } }
+  const setFollowDays = (d: number | 'off'): void => { setFollowDaysState(d); safeStorage.setItem(followKey, String(d)) }
   const ownAddresses = useMemo(() => [...new Set([sample.provider.account.address, ...allMail.map((m) => sample.actions.providerFor(m.accountId)?.account.address ?? '')])].filter(Boolean), [sample, allMail])
   // New senders: the person's allow and block decisions are kept per mailbox.
   const screenKey = `aielia-email-senders:${sample.provider.account.id}`

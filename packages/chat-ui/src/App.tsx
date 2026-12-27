@@ -214,30 +214,26 @@ const envDefaultKeys = new Set(Object.keys(envDefaults) as (keyof AssistantConfi
 const PLAN_VIZ_OPEN_KEY = 'aielia.planViz.open'
 const PLAN_VIZ_FULLSCREEN_KEY = 'aielia.planViz.fullscreen'
 
-// `localStorage` is reached inside each call: it can throw (private mode, quota, no window), and the shared helpers then fall back (drawer closed/docked, a fresh id).
-const browserStore = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) }
-
-const readPlanVizPref = (key: string): boolean => readFlagPref(browserStore, key)
-const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(browserStore, key, value)
+const readPlanVizPref = (key: string): boolean => readFlagPref(safeStorage, key)
+const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(safeStorage, key, value)
 
 const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 
 const SESSION_ID_KEY = 'aielia.sessionId'
 
-const rememberedSessionId = (): string => rememberedId(browserStore, SESSION_ID_KEY)
+const rememberedSessionId = (): string => rememberedId(safeStorage, SESSION_ID_KEY)
 
 const SPEND_SCOPE_KEY = 'aielia.spendScope'
 const PENDING_DELETE_KEY = 'aielia.pendingDeletes'
 /** What spending is counted under, whichever conversation is open. An install that had one conversation keeps its total. */
 const spendScope = (): string => {
-  const kept = readPref(SPEND_SCOPE_KEY)
+  const kept = safeStorage.getItem(SPEND_SCOPE_KEY)
   if (kept) return kept
   const first = rememberedSessionId()
-  try { browserStore.setItem(SPEND_SCOPE_KEY, first) } catch { /* not remembered */ }
+  safeStorage.setItem(SPEND_SCOPE_KEY, first)
   return first
 }
-const readPref = (key: string): string | null => { try { return browserStore.getItem(key) } catch { return null } }
-const rememberSession = (id: string): void => { try { browserStore.setItem(SESSION_ID_KEY, id) } catch { /* not remembered */ } }
+const rememberSession = (id: string): void => safeStorage.setItem(SESSION_ID_KEY, id)
 
 /** True when the user has never chosen how to reach a model — nothing persisted and nothing pinned by a build-time var. */
 const isFirstRun = (persisted: Partial<AssistantConfig>, overriddenKeys: ReadonlySet<keyof AssistantConfig>): boolean =>
@@ -442,10 +438,10 @@ const CHAT_MODES = chatModeBox(
   { auto: 'Auto: read from your message. A message that asks for a change (a reminder, a file) makes it; a file or command still waits for your approval.', answer: 'Only answers: no reminder is set and nothing is changed.' },
 )
 function readChatMode(): 'auto' | 'answer' {
-  try { return localStorage.getItem(CHAT_MODE_KEY) === 'answer' ? 'answer' : 'auto' } catch { return 'auto' }
+  return safeStorage.getItem(CHAT_MODE_KEY) === 'answer' ? 'answer' : 'auto'
 }
 function keepChatMode(mode: 'auto' | 'answer'): void {
-  try { localStorage.setItem(CHAT_MODE_KEY, mode) } catch { /* private window: the choice lasts until the page closes */ }
+  safeStorage.setItem(CHAT_MODE_KEY, mode)
 }
 
 const COMPOSER_KEY = 'composer:chat'
@@ -1846,7 +1842,7 @@ function ChatApp(): React.JSX.Element {
       app="chat"
       appSwitch={appSwitch}
       busy={busy}
-      store={browserStore}
+      store={safeStorage}
       goTo={goTo}
       onTab={(tab) => {
         if (tab === 'settings') void loadDiagnostics().catch(couldNot('read the diagnostics'))

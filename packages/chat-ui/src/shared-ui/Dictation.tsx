@@ -4,6 +4,7 @@ import { BACK_DIALOG, useBackCloses } from './back-layers'
 import { placeBy } from './place-by'
 import { Icon, ICON_PATHS } from './icons'
 import './dictation.css'
+import { safeStorage } from './safe-storage'
 
 // The browser's own speech recognition. No audio passes through Aielia; where the browser sends it is the browser's business, which the
 // person is told before the first recording and again while it listens.
@@ -37,7 +38,7 @@ const PROBLEMS: Record<string, string> = {
   'no-speech': 'Nothing was heard.',
 }
 
-const agreedBefore = (): boolean => { try { return localStorage.getItem(AGREED_KEY) === '1' } catch { return false } }
+const agreedBefore = (): boolean => safeStorage.getItem(AGREED_KEY) === '1'
 
 /** A microphone button that adds what is said to the message being written. Renders nothing where the browser has no speech recognition. */
 export function DictationButton({ value, onText, disabled, className }: { value: string; onText: (next: string) => void; disabled?: boolean; className?: string }): React.JSX.Element | null {
@@ -127,7 +128,7 @@ export function DictationButton({ value, onText, disabled, className }: { value:
   }
 
   function agree(): void {
-    try { localStorage.setItem(AGREED_KEY, '1') } catch { /* asked again next time */ }
+    safeStorage.setItem(AGREED_KEY, '1')
     start()
   }
 

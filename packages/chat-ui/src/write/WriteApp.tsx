@@ -43,6 +43,7 @@ import { StatusCounts } from './StatusCounts'
 import type { AppId } from '../app-switch'
 import './write.css'
 import { forgetScreen } from '../shared-ui/forget-screen'
+import { safeStorage } from '../shared-ui/safe-storage'
 
 /** The kinds of job that can change the article's text, so that what they changed is lit afterwards. */
 /** The kinds of job that call the model; they leave a trace in the chat. Any other job does so only if it turns out to have made a call. */
@@ -134,7 +135,7 @@ interface Layout { panel?: number; chat?: number; dock?: number }
 const LAYOUT_KEY = 'aielia-write.layout'
 function loadLayout(): Layout {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}')
+    const raw: unknown = JSON.parse(safeStorage.getItem(LAYOUT_KEY) ?? '{}')
     const n = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined)
     const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
     return { panel: n(o.panel), chat: n(o.chat), dock: n(o.dock) }
@@ -208,7 +209,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const sentenceRef = useRef<number | null>(null)
   const [versionsTick, setVersionsTick] = useState(0)
   /** The box under the text (comments, sources, issues, links, history of the selected text) can be hidden to give the text the whole page. */
-  const [dockOn, setDockOn] = useState<boolean>(() => { try { return localStorage.getItem('aielia-write.dock') !== 'off' } catch { return true } })
+  const [dockOn, setDockOn] = useState<boolean>(() => safeStorage.getItem('aielia-write.dock') !== 'off')
   // Hiding or showing the box removes the button pressed, so the focus goes to the one that undoes it.
   const dockToggled = useRef(false)
   useEffect(() => {
@@ -216,7 +217,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     dockToggled.current = false
     mainRef.current?.querySelector<HTMLElement>(dockOn ? '.write__dock > .write__dockchev' : '.write__dockchev--show')?.focus({ preventScroll: true })
   }, [dockOn])
-  const toggleDock = (): void => { dockToggled.current = true; const next = !dockOn; setDockOn(next); try { localStorage.setItem('aielia-write.dock', next ? 'on' : 'off') } catch { /* the choice just is not remembered */ } }
+  const toggleDock = (): void => { dockToggled.current = true; const next = !dockOn; setDockOn(next); safeStorage.setItem('aielia-write.dock', next ? 'on' : 'off') }
   const [layout, setLayout] = useState<Layout>(loadLayout)
   const mainRef = useRef<HTMLElement | null>(null)
   // Back from saving or forgetting the connection, which built this screen anew.
@@ -236,7 +237,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   })
   const resize = (key: keyof Layout, px: number | undefined): void => setLayout((l) => {
     const next = { ...l, [key]: px }
-    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(next)) } catch { /* the sizes just are not remembered */ }
+    safeStorage.setItem(LAYOUT_KEY, JSON.stringify(next))
     return next
   })
   const widthOf = (selector: string, fallback: number): number => mainRef.current?.querySelector(selector)?.getBoundingClientRect().width || fallback
@@ -326,9 +327,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   useEffect(() => { void services.activity.read().then(setJobRecords, () => undefined) }, [services.activity, activityTick])
   // Auto reads each message and decides; a mode the writer picks stays until they pick another (kept in this browser only).
   const [chatMode, setChatModeState] = useState<ChatMode>(() => {
-    try { const v = localStorage.getItem(CHAT_MODE_KEY); return v === 'answer' || v === 'suggest' || v === 'edit' ? v : 'auto' } catch { return 'auto' }
+    const v = safeStorage.getItem(CHAT_MODE_KEY); return v === 'answer' || v === 'suggest' || v === 'edit' ? v : 'auto'
   })
-  const setChatMode = (m: ChatMode): void => { setChatModeState(m); try { localStorage.setItem(CHAT_MODE_KEY, m) } catch { /* private window: the choice lasts until the page closes */ } }
+  const setChatMode = (m: ChatMode): void => { setChatModeState(m); safeStorage.setItem(CHAT_MODE_KEY, m) }
   // Until the writer picks a mode, a chat with no article, or an empty one, writes the article; otherwise it answers.
   // Where the cursor or selection is in the text: the comments and sources under it are for that text.
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null)
@@ -751,7 +752,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       if (savedRef.current?.id === id) savedRef.current = undefined
       deletedHere.current.add(id)
       await service.deleteArticle(id)
-      try { localStorage.setItem(DELETED_SIGNAL_KEY, `${id} ${Date.now()}`) } catch { /* other tabs find out at their next save */ }
+      safeStorage.setItem(DELETED_SIGNAL_KEY, `${id} ${Date.now()}`)
       dropDraft(textKey(id))
       dropDrafts(`write:${id}:`)
       const rest = await service.list()
@@ -839,11 +840,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       for (const a of knownArticles.current) deletedHere.current.add(a.id)
       await chatSaving.current
       await services.deleteAllData()
-      try { localStorage.setItem(DELETED_SIGNAL_KEY, `all ${Date.now()}`) } catch { /* other tabs find out at their next save */ }
+      safeStorage.setItem(DELETED_SIGNAL_KEY, `all ${Date.now()}`)
       // A page with its own connection forgets it too, and does not copy the chat's again.
       if (connection) forgetConnection()
       forgetScreen('write')
-      for (const key of LOCAL_KEYS) { try { localStorage.removeItem(key) } catch { /* nothing was stored */ } }
+      for (const key of LOCAL_KEYS) safeStorage.removeItem(key)
       chatRead.current = false
       setArticles([]); setActiveId(undefined); setBundle(undefined); setDraft(''); draftRef.current = ''
       setChatRaw([]); setChatInput(''); setNotes([]); setSelection(null); setViewing(null); setVersions([]); setWorking(undefined)
