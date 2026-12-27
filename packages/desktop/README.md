@@ -7,7 +7,7 @@ dev server (`http://localhost:3010`) and `frontendDist` at its built
 `beforeDevCommand`/`beforeBuildCommand` (with `cwd` set to the repo root, since
 npm workspace commands need to run from there).
 
-The window holds Aielia Chat, Aielia Write (alpha) and Aielia Email (in development): the drop-down after "Aielia" in
+The window holds Aielia Chat, Aielia Write (alpha) and, in development, Email, Plan and Routines: the drop-down after "Aielia" in
 the title switches between them in place (`appSwitchHandler` in chat-ui's `src/app-switch.ts`; disabled while a turn
 or a Write command is running). See the [chat-ui README](../chat-ui/README.md) for each screen.
 
@@ -56,9 +56,16 @@ the workspace, and the settings folder. Write's repository and source folders
 use `pick_workspace_directory` and the read-only `picked_folder_*` commands:
 only folders picked since the app started, and the workspace is not changed.
 
+## Files, printing and routines
+
+Exports are saved through the system save dialog, which gives the app leave to write that one file; PDF goes through the
+system print dialog (the `print_window` command). While a routine is on, closing the window keeps the app running behind a
+tray (menu bar) icon, and Quit in its menu stops it; "start at login" is off unless ticked on the Routines screen (see
+chat-ui's README, "Aielia Routines").
+
 ## LLM backend
 
-The desktop Settings screen offers the five `llmBackend` values below. `claude-cli` (shells out to
+The desktop Settings screen offers the `llmBackend` values below. `claude-cli` (shells out to
 the local `claude` CLI) is deliberately not a pickable option in the desktop UI; it is selected only by
 setting `ASSISTANT_LLM_BACKEND=claude-cli` in the environment the app is launched from (read via the
 `get_env_llm_backend` command, same values and fallback as the aielia CLI), and Settings then shows it read-only. `App.tsx`'s
@@ -66,6 +73,7 @@ setting `ASSISTANT_LLM_BACKEND=claude-cli` in the environment the app is launche
 paths, and picks the `ILLMClient` from `config.llmBackend` the same way on
 both, so they behave identically to the browser build:
 
+- `local` — your own OpenAI-compatible server (Ollama, LM Studio) at the "Server address"; no key.
 - `proxy` — `LLMClient`, talks to a self-hosted `@buildaharness/proxy`
   deployment, same as chat-ui's plain-browser build.
 - `anthropic`/`openai`/`openrouter`/`deepseek` — `AnthropicLLMClient`/

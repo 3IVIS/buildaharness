@@ -5,7 +5,7 @@
 v0.8.0, public alpha. The repository holds the shared libraries, the apps built from them and the workflow platform:
 
 - **Libraries** — `@buildaharness/harness`, `runtime`, `app-node`, `flow-spec`, `react`, `canvas`, `proxy`, and the app tools `app-generator` and `app-exporter`
-- **Apps** — Aielia (`@buildaharness/aielia`: Chat, Write and, in development, Email), with a CLI, a browser build (`packages/chat-ui`) and a desktop app (`packages/desktop`)
+- **Apps** — Aielia (`@buildaharness/aielia`: Chat, Write and, in development, Email, Plan and Routines), with a CLI, a browser build (`packages/chat-ui`) and a desktop app (`packages/desktop`)
 - **The Studio** — the browser app at [buildaharness.com/studio](https://buildaharness.com/studio/) (`src/studio`, `src/design`, `src/components/whole-app`): build, run and check a small app on a canvas, with your own key held in the tab. See [docs/platform/README.md](docs/platform/README.md)
 - **Platform** — FlowSpec v1.0.0 with 29 node types (16 execution + 13 harness), the canvas, the LangGraph, CrewAI, Mastra and MS Agent Framework compilers, the adapter API (auth, runs, HITL, deploy, marketplace, eval), the node service, Langfuse tracing, Helm chart and Yjs collaboration
 

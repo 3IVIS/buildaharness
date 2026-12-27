@@ -30,7 +30,10 @@ Renders each `AssistantTurnResult` status distinctly:
   `/why`, `/layers`, `/sources`, `/steps` or `/plan` in the composer and the answer
   appears under the conversation as plain text. The wording comes from
   `packages/aielia/src/run-explain.ts`, the same module the CLI prints from, so the
-  two cannot drift. The commands explain the most recent turn on screen.
+  two cannot drift. The commands explain the most recent turn on screen. `/project`,
+  `/email` and `/undo-action` work here too. Typing `/` lists these commands; a
+  terminal-only command (`/memory`, `/config`, …) is not sent to the model and the chat
+  says where the same thing is in the app.
 - `needs_approval` — an approve/deny card. Two distinct gates share this one
   status, and the card resumes them differently (T8): the message-level risk
   gate (no `pendingActionId`) just replays the message with
@@ -48,6 +51,18 @@ Renders each `AssistantTurnResult` status distinctly:
 - `escalated` — a halt banner; the harness needs more information than the
   turn provided and there's nothing to approve.
 
+## The chat screen
+
+- **Chats and projects.** The Chats list holds the saved conversations (search them, delete one, or **Import** one). Click a
+  chat's title to rename it. A **project** has a name, instructions and files that go with each of its chats, and its own memory tag.
+- **Message box.** **Auto** reads from your message whether it asks for a change; **Just answer** sets no reminder and changes
+  nothing. Attach, drop or paste files: text, PDF, Word, and pictures where the model reads them. A message typed while a reply
+  is being produced waits in line, or (with the goal tree on) steers the running reply.
+- **Model.** The model picker above the messages changes the model without opening Settings.
+- **Reminders** that are due show above the chat; **Repeat…** turns one into a routine.
+- **Tool servers (MCP).** Settings can add outside MCP servers. Every call is staged for your yes and shows what would be sent,
+  unless you marked that tool as only reading. What a server returns is treated as untrusted. Not available with `claude-cli`.
+
 ## First-launch setup
 
 On the first launch with nothing configured (no persisted backend/key and no
@@ -61,21 +76,23 @@ that launch; the wizard returns until something is configured.
 
 ## Settings
 
-The gear icon in the header swaps the whole screen for `SettingsScreen.tsx` —
-not a modal — covering Provider (LLM backend picker + whatever fields that
+The **Settings** tab (`SettingsScreen.tsx`) covers Provider (LLM backend picker + whatever fields that
 backend needs, see below), Web Search (enable, Brave API key,
 and — browser build only — a Backend picker, see below), Shell (enable,
 timeout), Appearance (Theme: System / Dark / Light; System follows
 `prefers-color-scheme`), Advanced ("Dangerously skip permissions", which turns
 every approval prompt off and puts an "Approvals off" chip in the header),
+Limits (session cost and call limits), Plans, Tool servers,
 on the Tauri desktop build only Workspace (a
 native folder picker, via the Rust `pick_workspace_directory` command in
 `packages/desktop/src-tauri`), Reasoning layers (per-layer on/off, see the
-aielia README's `/layers` section) and Diagnostics (below). Saving is deferred:
+aielia README's `/layers` section), Diagnostics (below), Memory and goals, and
+Your data (download the conversation; in a browser, delete all data). Saving is deferred:
 edits apply when you press Save, not as you type.
 
 The Provider section's backend picker (`llmBackend`) offers `proxy`, `anthropic`,
-`openai`, `openrouter` and `deepseek` (see `App.tsx`'s `createLlmClient`). `claude-cli` is not offered
+`openai`, `openrouter`, `deepseek` and `local` (an OpenAI-compatible server of your own, such as Ollama or LM Studio, at the
+"Server address"; no key is sent, and in a browser the server must allow the page) — see `App.tsx`'s `createLlmClient`. `claude-cli` is not offered
 in the Settings picker on either build; it is selected only through the `ASSISTANT_LLM_BACKEND` env var (aielia CLI, and the desktop app via its `get_env_llm_backend` Tauri command), and then shows read-only. Fields below the
 picker change per backend: Proxy URL + Auth token only for `proxy`; a single
 masked API key field (plus a storage note: a plaintext-storage warning in the browser build, a short
@@ -85,7 +102,7 @@ leaving it blank falls through to that backend's own hardcoded default rather
 than writing a value into the form.
 
 `createLlmClient` (`App.tsx`) is shared between the plain-browser and desktop
-build paths, so both can use the five backends the picker offers, and the four direct-API ones (`anthropic`/`openai`/`openrouter`/`deepseek`)
+build paths, so both can use the backends the picker offers, and the four direct-API ones (`anthropic`/`openai`/`openrouter`/`deepseek`)
 are plain `fetch()` calls to the provider, made the same way on both surfaces.
 (On desktop the webview's CSP, `packages/desktop/src-tauri/tauri.conf.json`, governs
 which origins that `fetch()` may reach; see `packages/desktop/README.md`.)
@@ -97,7 +114,7 @@ shared `AssistantConfig`/`resolveConfig`) — `browser-config-store.ts`
 namespace) on desktop. Build-time `VITE_ASSISTANT_*` vars still win
 over whatever's persisted (`PROXY_URL`, `PROXY_TOKEN`, `MODEL`, `ONE_LOOP`, `ASK_MODE`,
 `PLAN_MODE`, `ENABLE_WEB`, `WEB_BACKEND`, `GOAL_GRAPH`, `GOAL_GRAPH_SUGGEST`,
-`PLAN_GRAPH`, `LAYER_POLICY`, `MEMORY_WRITE_MODE` — see `browser-config.ts`; a
+`PLAN_GRAPH`, `LAYER_POLICY`, `MEMORY_WRITE_MODE`, `LOCAL_URL` — see `browser-config.ts`; a
 pinned field shows read-only in Settings) so an existing deployed
 build with those baked in behaves exactly as before; Settings only changes
 the default that applies when none of those are set. Saving tears down and
@@ -151,32 +168,25 @@ or undo is also confirmed in a system dialog, after the approval card (the Rust 
 `apiKey` is a real Anthropic/OpenAI/OpenRouter/DeepSeek
 provider key rather than a self-hosted proxy token, so that plaintext-storage
 tradeoff is materially bigger here than for `authToken` in the browser build — the Settings screen
-says so next to the field.
+says so next to the field. In a browser you can lock the saved keys with a passphrase
+("Lock saved keys with a passphrase…" under Provider); they are then stored encrypted.
 
 ## Session actions & Diagnostics
 
-The header has New chat, Search, Memory, a "⋯" overflow menu (Export, Undo,
-Goals, Sketch and, when plan graph is on, Plan graph; below 640px these fold
-into the menu) and the gear icon. The first four are the GUI equivalents of
-the CLI's `/clear`, `/export`, `/undo`, and `/search`; Memory and Goals open
-panels for `/memory` and the goal tree; Sketch runs a one-shot, advisory plan
-sketch from the composer text (nothing staged, cannot execute):
+The header has **New chat**, **Undo** and, when plan graph is on, **Plan graph**. The tabs are Chats, Memory, Goals and
+Settings. These are the GUI equivalents of the CLI's commands:
 
-- **New chat** — ends the current conversation (`PersonalAssistant.clearSession()`)
-  and resets every piece of derived UI state (usage, memory, health) so
-  nothing shows stale data for the fresh session.
-- **Export** — downloads the transcript as a markdown file (a `Blob` URL +
-  a throwaway `<a download>`, works the same in a plain browser tab and
-  inside the Tauri webview). Disabled with no conversation yet.
+- **New chat** — starts a fresh conversation; the earlier one stays in the Chats list (delete it there).
 - **Undo** — removes the last exchange from conversation history
   (`PersonalAssistant.undoLastTurn()`), adjusting the visible message list to
   match: a completed turn drops both bubbles, a still-pending approval card
-  drops just that one. Disabled with no conversation yet.
+  drops just that one. It never reverses a file or command effect (see `/undo-action`).
 - **Memory** — opens `components/MemoryPanel.tsx`, which drives the same
   `PersonalAssistant` memory methods as the CLI's `/memory` subcommands:
   confirm/reject pending facts, forget (optionally `erase`), the audit history
   with undo, the archive, and consolidation proposals and episodic digests when
   those writers are on.
+- **Goals** — the goal tree (`/goals`).
 - **Search** — opens a full-screen search panel (`components/SearchPanel.tsx`)
   over `PersonalAssistant.searchTranscript()`, the same cross-session,
   relevance-ranked search the CLI's `/search <query>` uses (not limited to the
@@ -211,6 +221,29 @@ and the four direct-API ones, gets the same static-table estimate
 `withCostEstimate`. See the aielia README's
 "`/cost` and real vs. estimated dollar figures" section for the full
 explanation.
+
+## Saving and importing
+
+Every app saves its text as **PDF** (through the print dialog, where you choose "Save as PDF"), **Word** (`.docx`), a **web
+page** (`.html`) or **Markdown**. In the desktop app a system save dialog asks where the file goes.
+
+| Screen | What you can save | What you can import |
+|---|---|---|
+| Chat | the conversation (Settings → Your data → Download this conversation); the memory (Memory → ⋯ → Save as …, or **Export memory** for the JSON file that can be imported) | a conversation saved as Markdown, including the CLI's `/export` (Chats → Import), as a new chat; a memory export (Memory → ⋯ → Import memory), shown and confirmed before anything is kept |
+| Write | the article (also "Copy formatted", or an Aielia backup `.json` of everything; sources as footnotes if it has any) | a Markdown, text, HTML, Word, PDF (text only) or backup file |
+| Email | a conversation, the To do list, or a message from an opened mail file | **Open a mail file** (`.eml` or `.mbox`, up to 50 MB): read on screen only, not added to a mailbox or given to the AI |
+| Plan | the plan as a document; Markdown outline, JSON, CSV, calendar (`.ics`) | a Markdown outline or JSON plan |
+| Routines | a routine or all of them as a document; the JSON export | a JSON export (imported routines arrive switched off) |
+
+A conversation import takes at most 2 000 messages; a memory import at most 500 facts and 500 reminders. In Chat, what you
+already have is left as it was.
+
+## When something goes wrong
+
+A failed model call shows in the chat in plain words (a refused key, a busy or unreachable service, a reached spending
+limit) with **Retry** where trying again can help. If the message never reached the model, it goes back in the message box.
+A message with no reply (cut off by a reload, failed, stopped or still waiting) is kept, to send again or remove. When the
+browser's storage is full or blocked, the app says so instead of reporting something as saved.
 
 While a reply is being produced the composer shows a **Stop** button that
 aborts the turn (a "Stopped" marker is left in the transcript); it is not
@@ -251,7 +284,7 @@ CHAT_UI_BASE=/write/ npm run build:write --workspace=packages/chat-ui   # output
 - **What it does:** the text is ordinary Markdown. The page tracks sections, claims and their sources, reviewer comments you paste into the chat, and corrections you state ("the re-run gives 41 ms"). The assistant changes the text only as suggestions you accept. Publishing is always allowed and freezes a dated snapshot that records what was still open.
 - **Settings tab:** remember comments and corrections from chat (on), check by itself after you stop typing (off), and a spending cap in dollars that stops all model calls once reached.
 - **Shared code:** everything that is not rendering lives in `packages/aielia/src/writer/` (exported from `@buildaharness/aielia`). Design: `plans/aielia_write_plan.html` and `plans/aielia_write_article_model_plan.html` (private repo).
-- **Deploy:** `.github/workflows/deploy-write.yml` publishes to `myaielia.com/write`. It runs only when started by hand, never on push.
+- **Deploy:** `.github/workflows/deploy-write.yml` publishes to `myaielia.com/write`, on a push to main that touches the packages it is built from, or by hand.
 
 ## Aielia Email (in development)
 
@@ -266,7 +299,8 @@ npm run build:email --workspace=packages/chat-ui   # output: dist-email/
 
 - **Desktop app:** connects to mail already on a Mac (Apple Mail, read-only) or to a provider over IMAP with an app password.
 - **Web page:** opens a sample mailbox with invented mail; connecting a real account there is not wired up yet.
-- **Deploy:** `.github/workflows/deploy-email.yml` publishes to `email.myaielia.com`. It runs only when started by hand.
+- **Mail files:** "Open a mail file" reads a `.eml` or `.mbox` file (see "Saving and importing").
+- **Deploy:** `.github/workflows/deploy-email.yml` publishes to `email.myaielia.com`, on a push to main that touches the packages it is built from, or by hand.
 
 ## Aielia Plan (in development)
 
@@ -277,10 +311,10 @@ npm run dev:plan --workspace=packages/chat-ui     # http://localhost:3013
 npm run build:plan --workspace=packages/chat-ui   # output: dist-plan/
 ```
 
-- **What it does:** a tree of tasks with dependencies, seen as an outline, a timeline or a dependency graph; working-day dates, ready tasks and the critical path; versions, undo, and import and export (Markdown, JSON, CSV). By chat, Aielia drafts, changes and reviews the plan; larger changes are previewed before they are applied.
+- **What it does:** a tree of tasks with dependencies, seen as an outline, a timeline or a dependency graph; working-day dates, ready tasks and the critical path; versions, undo, import (Markdown, JSON) and export (PDF, Word, web page, Markdown, JSON, CSV, calendar). By chat, Aielia drafts, changes and reviews the plan; larger changes are previewed before they are applied.
 - **Own key and storage:** its own connection and spending cap, started from a copy of the chat page's connection when there is one. Plans are kept in IndexedDB (`aielia-plan`). With no key and no plans it opens a sample plan; editing by hand needs no key.
 - **Screens:** on a phone one pane shows at a time and the graph is read-only. The desktop app offers Plan in its drop-down.
-- **Deploy:** `.github/workflows/deploy-plan.yml` publishes to `myaielia.com/plan`. It runs only when started by hand. The other pages list Plan only once the repository variables `PLAN_APP_URL` (`/plan/`) and, for Email, `PLAN_APP_FULL_URL` (`https://myaielia.com/plan/`) are set.
+- **Deploy:** `.github/workflows/deploy-plan.yml` publishes to `myaielia.com/plan`, on a push to main that touches the packages it is built from, or by hand.
 - **Browser spec:** `e2e/planner.spec.ts` runs the real page over scripted model calls (no key).
 
 ## Aielia Routines (in development)
@@ -316,7 +350,7 @@ On the web page a routine whose steps read a page, search or read mail can still
 - The web page keeps its own routines, records and key in the browser and cannot see the computer's; move a routine with export and `aielia routines import`.
 - What is sent: page addresses to those sites and search words to the search service (command line and desktop), model step input and chat to your model provider, mail to your mail account. Editing by hand sends nothing. See the [Privacy Policy](https://myaielia.com/privacy.html).
 - **Browser spec:** `e2e/routines.spec.ts` runs the real page over scripted model calls (no key).
-- **Deploy:** there is no deploy workflow; the web page is built but not published.
+- **Deploy:** `.github/workflows/deploy-routines.yml` publishes to `myaielia.com/routines`, on a push to main that touches the packages it is built from, or by hand.
 
 ## Plan graph (optional)
 

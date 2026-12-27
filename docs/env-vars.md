@@ -217,19 +217,20 @@ Aielia reads its own variables, separate from the Docker stack. In the CLI they 
 
 | Variable | Default | Description |
 |---|---|---|
-| `ASSISTANT_LLM_BACKEND` | `proxy` | `proxy`, `claude-cli`, `anthropic`, `openai`, `openrouter` or `deepseek`. |
+| `ASSISTANT_LLM_BACKEND` | `proxy` | `proxy`, `claude-cli`, `anthropic`, `openai`, `openrouter`, `deepseek` or `local`. |
+| `ASSISTANT_LOCAL_URL` (V) | Ollama's address | Address of your own OpenAI-compatible server (backend `local`), ending in `/v1`. |
 | `ASSISTANT_PROXY_URL` (V), `ASSISTANT_PROXY_TOKEN` (V) | — | `@buildaharness/proxy` base URL and its bearer JWT (proxy backend). |
 | `ASSISTANT_API_KEY` | — | Real provider key for the direct `anthropic`/`openai`/`openrouter`/`deepseek` backends. |
 | `ASSISTANT_MODEL` (V) | per backend | Model id override. |
 | `CLAUDE_PATH` | `claude` | Path to the `claude` binary for the `claude-cli` backend. |
-| `ASSISTANT_ENABLE_WEB` (V) | off | Exactly `1` enables `web_search`/`fetch_url`. |
+| `ASSISTANT_ENABLE_WEB` (V) | off | `1` or `true` enables `web_search`/`fetch_url`. |
 | `BRAVE_SEARCH_API_KEY` | — | Brave Search key for the web tools. |
-| `ASSISTANT_ENABLE_SHELL` | off | Exactly `1` enables the approval-gated `run_shell_command` tool. |
+| `ASSISTANT_ENABLE_SHELL` | off | `1` or `true` enables the approval-gated `run_shell_command` tool. |
 | `ASSISTANT_SHELL_TIMEOUT_MS` | `30000` | Hard timeout for shell commands. |
 | `ASSISTANT_SHELL_NETWORK_ALLOWLIST` | — | Comma-separated hostnames the shell may reach. |
 | `ASSISTANT_WORKSPACE_DIR` | — | Directory the file/shell tools are confined to. |
 | `ASSISTANT_ENABLE_EMAIL`, `ASSISTANT_EMAIL_PROVIDER` (`resend`\|`smtp`), `ASSISTANT_EMAIL_FROM`, `ASSISTANT_RESEND_API_KEY`, `ASSISTANT_SMTP_HOST`/`_PORT`/`_USER`/`_PASS` | off | Optional `send_email` tool and its transport. |
-| `ASSISTANT_DANGEROUSLY_SKIP_PERMISSIONS` | off | Exactly `1` skips approval prompts. Dangerous. |
+| `ASSISTANT_DANGEROUSLY_SKIP_PERMISSIONS` | off | `1` or `true` skips approval prompts. Dangerous. |
 | `ASSISTANT_NON_INTERACTIVE_APPROVAL` | — | `decline` or `require-tty`; controls approval gates when stdin is not a TTY. |
 | `ASSISTANT_SESSION_COST_LIMIT_USD`, `ASSISTANT_SESSION_CALL_LIMIT` | — | Per-session spending/call ceilings. A non-numeric value is refused at startup. |
 | `ASSISTANT_MEMORY_BUDGET_CHARS`, `ASSISTANT_MEMORY_WRITE_MODE` (V) | `4000`, — | Memory render budget; write mode `auto`/`staged`/`user_only`. |
