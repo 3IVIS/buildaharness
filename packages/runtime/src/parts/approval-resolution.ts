@@ -65,7 +65,7 @@ export function loggedToolResult(result: string, max = 4000): string {
 export type ChainedAction =
   | { kind: 'write'; path: string }
   | { kind: 'shell'; command: string; cwd: string }
-  | { kind: 'email'; to: string; subject: string; body: string }
+  | { kind: 'email'; to: string; subject: string; body: string; cc?: string; bcc?: string }
   | { kind: string }
 
 /** The prompt for the next action of a chain, led by what the previous one did; undefined for a kind that is never chained. The app supplies how a write's diff and an email body are shown. */
