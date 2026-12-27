@@ -1,8 +1,8 @@
 import { postModelRequest, readModelJson, sseData } from './model-request'
 import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS } from './request-timeout'
-import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks } from './anthropic-message-shape'
+import { buildAnthropicMessages, markLastBlockCacheable, parseAnthropicContentBlocks, anthropicStreamUsage, reportAnthropicUsage } from './anthropic-message-shape'
 import { ANTHROPIC_DEFAULT_MODEL } from './model-defaults'
-import { withCacheCounts, type ChatMessage, type ChatOptions, type ILLMClient, type LLMStructuredResponse, type ToolDefinition } from './llm-client'
+import { type ChatMessage, type ChatOptions, type ILLMClient, type LLMStructuredResponse, type ToolDefinition } from './llm-client'
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages'
 const ANTHROPIC_VERSION = '2023-06-01'
@@ -75,33 +75,19 @@ export class AnthropicLLMClient implements ILLMClient {
       options.signal,
     )
 
-    // Anthropic's stream always includes usage (message_start's input_tokens, message_delta's
-    // running output_tokens — each message_delta supersedes the last, so this is an overwrite,
-    // not an accumulation) — see LLMClient.callChat's matching comment for the shared reasoning.
-    let inputTokens: number | undefined
-    let outputTokens: number | undefined
-    let cacheRead: number | undefined
-    let cacheWritten: number | undefined
-    const reportUsage = (): void => {
-      if (inputTokens !== undefined || outputTokens !== undefined) {
-        options.onUsage?.(withCacheCounts({ inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0 }, cacheRead, cacheWritten))
-      }
-    }
+    const usage = anthropicStreamUsage(options.onUsage)
 
     for await (const data of sseData(response, timeoutMs, 'anthropic-client')) {
       try {
         const parsed = JSON.parse(data)
-        if (typeof parsed?.message?.usage?.input_tokens === 'number') inputTokens = parsed.message.usage.input_tokens
-        if (typeof parsed?.message?.usage?.cache_read_input_tokens === 'number') cacheRead = parsed.message.usage.cache_read_input_tokens
-        if (typeof parsed?.message?.usage?.cache_creation_input_tokens === 'number') cacheWritten = parsed.message.usage.cache_creation_input_tokens
-        if (typeof parsed?.usage?.output_tokens === 'number') outputTokens = parsed.usage.output_tokens
+        usage.read(parsed)
         const delta = parsed?.delta?.text
         if (typeof delta === 'string') yield delta
       } catch {
         // skip malformed chunks
       }
     }
-    reportUsage()
+    usage.report()
   }
 
   async callChatSync(messages: ChatMessage[], options: ChatOptions = {}): Promise<string> {
@@ -131,10 +117,7 @@ export class AnthropicLLMClient implements ILLMClient {
     const response = await this.post(body, timeoutMs, options.signal)
     const json = (await readModelJson(response, timeoutMs, 'anthropic-client')) as Record<string, unknown>
     const { content, toolCalls } = parseAnthropicContentBlocks(json.content)
-    const usage = json.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined
-    if (usage && typeof usage.input_tokens === 'number' && typeof usage.output_tokens === 'number') {
-      options.onUsage?.(withCacheCounts({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens }, usage.cache_read_input_tokens, usage.cache_creation_input_tokens))
-    }
+    reportAnthropicUsage(json, options.onUsage)
     return { content, toolCalls }
   }
 }
