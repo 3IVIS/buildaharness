@@ -1,4 +1,5 @@
 import { ExportMenu } from '../shared-ui/ExportMenu'
+import { SampleNote } from '../shared-ui/SampleNote'
 import { exportText, TEXT_CHOICES } from '../shared-ui/export-document'
 import { mailDocument } from './mail-document'
 import { useMailFile } from './MailFile'
@@ -750,10 +751,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
               <button type="button" className="write__sample-add" onClick={onConnect}>Connect another way</button>
             </div>
           ) : (
-          <div className="write__sample" role="note">
-            <span className="write__sample-text"><strong>Sample.</strong><span className="write__sample-long"> These messages are invented and nothing is really sent.</span><span className="write__sample-short"> Invented mail.</span></span>
-            <button type="button" className="write__sample-add" onClick={onConnect}>Connect</button>
-          </div>
+          <SampleNote long="These messages are invented and nothing is really sent." short="Invented mail."
+            action={<button type="button" className="write__sample-add" onClick={onConnect}>Connect</button>} />
           )}
           {outbox}
         </>}

@@ -3,11 +3,12 @@ import { safeStorage, startFailure } from '../shared-ui/safe-storage'
 import { returnToConnection } from '../shared-ui/connection-return'
 import { createRoot } from 'react-dom/client'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
+import { SampleNote } from '../shared-ui/SampleNote'
 import { appSwitchHandler } from '../app-switch'
 import { incomingHandoff } from '../handoff'
 import { envOverridesFromImportMetaEnv } from '../browser-config'
 import { applyBrowserLayerSettings } from '../layer-env'
-import { toAssistantConfig } from '../shared-ui/connection'
+import { NEW_CONNECTION, toAssistantConfig } from '../shared-ui/connection'
 import { forgetPlanConnection, loadOrSeedPlanConnection, loadPlanConnection, savePlanConnectionOrThrow } from './plan-config'
 import { PlanApp } from './PlanApp'
 import { chooseSample } from './sample-plan'
@@ -47,10 +48,8 @@ function Root(): React.JSX.Element {
   if (error) return <p role="alert">Could not start: {error}</p>
   if (!opened) return <p>Opening your plans…</p>
   const note = opened.sample ? (
-    <div className="write__sample" role="note">
-      <span className="write__sample-text"><strong>Sample.</strong><span className="write__sample-long"> Changes here are not kept. Add your AI key in Settings to use Aielia on your own plans.</span><span className="write__sample-short"> Not kept.</span></span>
-      <button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); rebuild() }}>Start my own plan</button>
-    </div>
+    <SampleNote long="Changes here are not kept. Add your AI key in Settings to use Aielia on your own plans." short="Not kept."
+      action={<button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); rebuild() }}>Start my own plan</button>} />
   ) : undefined
   return (
       <PlanApp
@@ -58,7 +57,7 @@ function Root(): React.JSX.Element {
         services={opened.services}
         appSwitch={appSwitchHandler('plan')}
         connection={{
-          value: connection ?? { provider: 'openrouter', apiKey: '' },
+          value: connection ?? NEW_CONNECTION,
           onSave: (c) => { returnToConnection(); savePlanConnectionOrThrow(c); setOpened(undefined); setConnection(loadPlanConnection()) },
           onForget: connection ? () => { returnToConnection(); forgetPlanConnection(); setOpened(undefined); setConnection(undefined) } : undefined,
         }}
