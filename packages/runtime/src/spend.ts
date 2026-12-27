@@ -266,13 +266,13 @@ export function checkSpendCap(state: SpendState, config: SpendCapConfig, hints: 
   return { allowed: true }
 }
 
-/** The ledger after one more completed turn. */
-export function addTurnToSpend(state: SpendState, usage: TokenUsage | undefined, pricing: ModelPricing): SpendState {
+/** The ledger after one more turn. `completed: false` adds what an unfinished turn spent without counting it towards the turn ceiling. */
+export function addTurnToSpend(state: SpendState, usage: TokenUsage | undefined, pricing: ModelPricing, options: { completed?: boolean } = {}): SpendState {
   // No price known for the model: counted at the highest known price (see upperBoundCostUsd), never as free. The claude CLI is exempt.
   const costUsd = !usage ? 0 : withCostEstimate(usage, pricing).costUsd ?? (pricing.backend === 'claude-cli' ? 0 : upperBoundCostUsd(usage))
   return {
     cumulativeCostUsd: state.cumulativeCostUsd + costUsd,
-    cumulativeCalls: state.cumulativeCalls + 1,
+    cumulativeCalls: state.cumulativeCalls + (options.completed === false ? 0 : 1),
     cumulativeInputTokens: state.cumulativeInputTokens + (usage?.inputTokens ?? 0),
     cumulativeOutputTokens: state.cumulativeOutputTokens + (usage?.outputTokens ?? 0),
   }

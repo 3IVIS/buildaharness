@@ -201,12 +201,12 @@ export class AssistantSession {
 
   /**
    * Called once per successfully completed ('ok') turn — counts turns, not raw internal LLM
-   * calls (see SpendCapConfig's doc comment for why). Always records, even when no cap is currently configured, so the ledger reflects true
+   * calls (see SpendCapConfig's doc comment for why); with `completed: false`, for a turn that ended otherwise, only its cost and tokens are added. Always records, even when no cap is currently configured, so the ledger reflects true
    * cumulative spend whether or not a cap exists yet. Serialised: the background memory reviewer records spend while a turn does, and the
    * later write used to drop the other's cost.
    */
-  recordSpend(sessionId: string, usage: TokenUsage | undefined): Promise<void> {
-    return this.store.recordSpend(this.spendScope ?? sessionId, usage)
+  recordSpend(sessionId: string, usage: TokenUsage | undefined, options?: { completed?: boolean }): Promise<void> {
+    return this.store.recordSpend(this.spendScope ?? sessionId, usage, options)
   }
 
   /** Read-only — null means plan mode has never been entered (or was already exited/cancelled) for this session (or this `threadId`, once Phase 5's per-thread rescoping applies). */

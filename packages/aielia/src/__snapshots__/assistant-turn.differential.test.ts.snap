@@ -3574,6 +3574,16 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
    "mode": "__undefined__"
   },
   {
+   "key": "spend:default",
+   "value": {
+    "cumulativeCostUsd": 0.00021,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 20,
+    "cumulativeOutputTokens": 10
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "staged-actions:default",
    "value": {
     "revoked": 0,
@@ -3641,10 +3651,10 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
   {
    "key": "spend:default",
    "value": {
-    "cumulativeCostUsd": 0.000105,
+    "cumulativeCostUsd": 0.000315,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 10,
-    "cumulativeOutputTokens": 5
+    "cumulativeInputTokens": 30,
+    "cumulativeOutputTokens": 15
    },
    "mode": "__undefined__"
   },
@@ -5029,6 +5039,16 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
    "mode": "__undefined__"
   },
   {
+   "key": "spend:default",
+   "value": {
+    "cumulativeCostUsd": 0.00021,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 20,
+    "cumulativeOutputTokens": 10
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "staged-actions:default",
    "value": {
     "revoked": 0,
@@ -5073,10 +5093,10 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
   {
    "key": "spend:default",
    "value": {
-    "cumulativeCostUsd": 0.000105,
+    "cumulativeCostUsd": 0.000315,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 10,
-    "cumulativeOutputTokens": 5
+    "cumulativeInputTokens": 30,
+    "cumulativeOutputTokens": 15
    },
    "mode": "__undefined__"
   },
@@ -5874,6 +5894,16 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "mode": "__undefined__"
   },
   {
+   "key": "spend:cap-resume",
+   "value": {
+    "cumulativeCostUsd": 0.00021,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 20,
+    "cumulativeOutputTokens": 10
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "staged-actions:cap-resume",
    "value": {
     "revoked": 0,
@@ -5933,10 +5963,10 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
   {
    "key": "spend:cap-resume",
    "value": {
-    "cumulativeCostUsd": 0.00021,
+    "cumulativeCostUsd": 0.00042,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 20,
-    "cumulativeOutputTokens": 10
+    "cumulativeInputTokens": 40,
+    "cumulativeOutputTokens": 20
    },
    "mode": "__undefined__"
   },
@@ -5974,10 +6004,10 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
   {
    "key": "spend:cap-resume",
    "value": {
-    "cumulativeCostUsd": 0.000315,
+    "cumulativeCostUsd": 0.0005250000000000001,
     "cumulativeCalls": 2,
-    "cumulativeInputTokens": 30,
-    "cumulativeOutputTokens": 15
+    "cumulativeInputTokens": 50,
+    "cumulativeOutputTokens": 25
    },
    "mode": "__undefined__"
   },
@@ -6283,6 +6313,16 @@ exports[`turn order differential snapshots > a staged write that is declined > a
    "mode": "__undefined__"
   },
   {
+   "key": "spend:default",
+   "value": {
+    "cumulativeCostUsd": 0.00021,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 20,
+    "cumulativeOutputTokens": 10
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "staged-actions:default",
    "value": {
     "revoked": 0,
@@ -6327,10 +6367,10 @@ exports[`turn order differential snapshots > a staged write that is declined > a
   {
    "key": "spend:default",
    "value": {
-    "cumulativeCostUsd": 0,
+    "cumulativeCostUsd": 0.00021,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 0,
-    "cumulativeOutputTokens": 0
+    "cumulativeInputTokens": 20,
+    "cumulativeOutputTokens": 10
    },
    "mode": "__undefined__"
   },
@@ -6663,6 +6703,16 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
    "mode": "__undefined__"
   },
   {
+   "key": "spend:default",
+   "value": {
+    "cumulativeCostUsd": 0.00021,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 20,
+    "cumulativeOutputTokens": 10
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "staged-actions:default",
    "value": {
     "revoked": 0,
@@ -6707,10 +6757,10 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
   {
    "key": "spend:default",
    "value": {
-    "cumulativeCostUsd": 0.000105,
+    "cumulativeCostUsd": 0.000315,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 10,
-    "cumulativeOutputTokens": 5
+    "cumulativeInputTokens": 30,
+    "cumulativeOutputTokens": 15
    },
    "mode": "__undefined__"
   },
@@ -9667,6 +9717,16 @@ exports[`turn order differential snapshots > a stop while the turn is running is
    "mode": "__undefined__"
   },
   {
+   "key": "spend:stop",
+   "value": {
+    "cumulativeCostUsd": 0.000105,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 10,
+    "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:stop",
    "value": {
     "role": "user",
@@ -9715,10 +9775,10 @@ exports[`turn order differential snapshots > a stop while the turn is running is
   {
    "key": "spend:stop",
    "value": {
-    "cumulativeCostUsd": 0.000105,
+    "cumulativeCostUsd": 0.00021,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 10,
-    "cumulativeOutputTokens": 5
+    "cumulativeInputTokens": 20,
+    "cumulativeOutputTokens": 10
    },
    "mode": "__undefined__"
   }
@@ -11603,6 +11663,16 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
    "mode": "__undefined__"
   },
   {
+   "key": "spend:plan-session",
+   "value": {
+    "cumulativeCostUsd": 0.000315,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 30,
+    "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "plan:plan-session",
    "value": {
     "templateName": "project_planning",
@@ -11755,10 +11825,10 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
   {
    "key": "spend:plan-session",
    "value": {
-    "cumulativeCostUsd": 0.00021,
+    "cumulativeCostUsd": 0.0005250000000000001,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 20,
-    "cumulativeOutputTokens": 10
+    "cumulativeInputTokens": 50,
+    "cumulativeOutputTokens": 25
    },
    "mode": "__undefined__"
   },
@@ -11811,10 +11881,10 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
   {
    "key": "spend:plan-session",
    "value": {
-    "cumulativeCostUsd": 0.000315,
+    "cumulativeCostUsd": 0.0006300000000000001,
     "cumulativeCalls": 2,
-    "cumulativeInputTokens": 30,
-    "cumulativeOutputTokens": 15
+    "cumulativeInputTokens": 60,
+    "cumulativeOutputTokens": 30
    },
    "mode": "__undefined__"
   }
@@ -13703,6 +13773,16 @@ exports[`turn order differential snapshots > a turn that throws is traced as an 
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "spend:boom",
+   "value": {
+    "cumulativeCostUsd": 0.000105,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 10,
+    "cumulativeOutputTokens": 5
+   },
    "mode": "__undefined__"
   }
  ],
@@ -16841,6 +16921,16 @@ exports[`turn order differential snapshots > plan mode: a decline lets the messa
    "mode": "__undefined__"
   },
   {
+   "key": "spend:plan-session",
+   "value": {
+    "cumulativeCostUsd": 0.000315,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 30,
+    "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "plan:plan-session",
    "value": {
     "templateName": "project_planning",
@@ -16941,10 +17031,10 @@ exports[`turn order differential snapshots > plan mode: a decline lets the messa
   {
    "key": "spend:plan-session",
    "value": {
-    "cumulativeCostUsd": 0.000105,
+    "cumulativeCostUsd": 0.00042,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 10,
-    "cumulativeOutputTokens": 5
+    "cumulativeInputTokens": 40,
+    "cumulativeOutputTokens": 20
    },
    "mode": "__undefined__"
   }
@@ -18829,6 +18919,16 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
    "mode": "__undefined__"
   },
   {
+   "key": "spend:plan-session",
+   "value": {
+    "cumulativeCostUsd": 0.000315,
+    "cumulativeCalls": 0,
+    "cumulativeInputTokens": 30,
+    "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "plan:plan-session",
    "value": {
     "templateName": "project_planning",
@@ -18981,10 +19081,10 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
   {
    "key": "spend:plan-session",
    "value": {
-    "cumulativeCostUsd": 0.00021,
+    "cumulativeCostUsd": 0.0005250000000000001,
     "cumulativeCalls": 1,
-    "cumulativeInputTokens": 20,
-    "cumulativeOutputTokens": 10
+    "cumulativeInputTokens": 50,
+    "cumulativeOutputTokens": 25
    },
    "mode": "__undefined__"
   },
@@ -19037,10 +19137,10 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
   {
    "key": "spend:plan-session",
    "value": {
-    "cumulativeCostUsd": 0.000315,
+    "cumulativeCostUsd": 0.0006300000000000001,
     "cumulativeCalls": 2,
-    "cumulativeInputTokens": 30,
-    "cumulativeOutputTokens": 15
+    "cumulativeInputTokens": 60,
+    "cumulativeOutputTokens": 30
    },
    "mode": "__undefined__"
   }
