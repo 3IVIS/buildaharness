@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { NAME_CLOSE, NAME_OPEN } from '@buildaharness/aielia'
 import './markdown.css'
+import { useCopy } from './useCopy'
 
 /**
  * A reply in Markdown, shown safely. A reply can echo text from fetched pages, files and mail, so nothing in it loads by itself: an image is
@@ -21,32 +22,17 @@ export function Markdown({ text, links, keepLines, className }: { text: string; 
 // breaks browsers' column-width algorithm.
 function CodeBlock({ children }: { children?: React.ReactNode }): React.JSX.Element {
   const preRef = useRef<HTMLPreElement>(null)
-  const [copied, setCopied] = useState(false)
+  const { copied, failed, copy } = useCopy()
   // react-markdown renders a fenced block as <pre><code class="language-x">; the label comes from that class.
   const codeChild = Array.isArray(children) ? children[0] : children
   const className = (codeChild as { props?: { className?: string } } | null)?.props?.className ?? ''
   const language = /language-(\S+)/.exec(className)?.[1]
 
-  const [failed, setFailed] = useState(false)
-
-  async function handleCopy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(preRef.current?.textContent ?? '')
-    } catch (error) {
-      console.error('[could not copy]', error)
-      setFailed(true)
-      setTimeout(() => setFailed(false), 4000)
-      return
-    }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
-
   return (
     <div className="bubble__code">
       <div className="bubble__code-bar">
         <span className="bubble__code-lang">{language ?? 'code'}</span>
-        <button type="button" className="bubble__code-copy" onClick={handleCopy} aria-label="Copy code">
+        <button type="button" className="bubble__code-copy" onClick={() => void copy(preRef.current?.textContent ?? '')} aria-label="Copy code">
           {failed ? 'Could not copy' : copied ? 'Copied' : 'Copy'}
         </button>
       </div>

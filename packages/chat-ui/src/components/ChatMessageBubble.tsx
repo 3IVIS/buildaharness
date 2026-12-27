@@ -1,8 +1,8 @@
-import { useState } from 'react'
 import { parseAttachedMessage, type RiskLevel, type AssistantTurnResult } from '@buildaharness/aielia'
 import { AttachmentChips } from './Attachments'
 import { Icon, ICON_PATHS } from '../shared-ui/icons'
 import { Markdown } from '../shared-ui/Markdown'
+import { useCopy } from '../shared-ui/useCopy'
 
 interface Props {
   role: 'user' | 'assistant' | 'error'
@@ -46,21 +46,7 @@ const SHOW_E2E_AFFORDANCES = import.meta.env.DEV || import.meta.env.MODE === 'te
 // A bubble is just the message. The explanation of a turn (/why, /layers, /sources, /steps, /plan) is
 // shown only when the user asks for it, the same as in the CLI — see ExplainBubble and run-explain.ts.
 export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRetry, onConnect, onEdit, onRegenerate, onWhy, onSources, version }: Props): React.JSX.Element {
-  const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
-
-  async function handleCopy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(content)
-    } catch (error) {
-      console.error('[could not copy]', error)
-      setCopyFailed(true)
-      setTimeout(() => setCopyFailed(false), 4000)
-      return
-    }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
+  const { copied, failed: copyFailed, copy } = useCopy()
 
   return (
     <div className={`bubble bubble--${role}`}>
@@ -80,7 +66,7 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
         <UserContent content={content} plain={role !== 'user'} />
       )}
       <div className="bubble__footer">
-        <button type="button" className="bubble__copy" onClick={handleCopy} aria-label="Copy message" title={copied ? 'Copied' : 'Copy message'}>
+        <button type="button" className="bubble__copy" onClick={() => void copy(content)} aria-label="Copy message" title={copied ? 'Copied' : 'Copy message'}>
           <Icon d={copied ? ICON_PATHS.check : ICON_PATHS.copy} size={16} />
           {/* The tick says it to the eye; this says it to a screen reader. */}
           <span className="visually-hidden" aria-live="polite">{copied ? 'Copied' : ''}</span>
