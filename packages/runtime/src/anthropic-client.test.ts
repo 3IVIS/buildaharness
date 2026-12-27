@@ -206,9 +206,9 @@ describe('request timeout (a stalled request must not freeze a turn)', () => {
   const make = (fetchImpl: typeof fetch) => new AnthropicLLMClient({ apiKey: API_KEY, fetchImpl, requestTimeoutMs: 600, structuredRequestTimeoutMs: 40 })
 
   it('rejects a call whose fetch never resolves, with the short bound for a structuredOutput call', async () => {
-    const t0 = Date.now()
-    await expect(make(never).callChatStructured(user, undefined, { structuredOutput: { schema: {} } })).rejects.toBeInstanceOf(FlowExecutionError)
-    expect(Date.now() - t0).toBeLessThan(400)
+    // The long bound is far past the test's own time limit, so only the short one can end this in time (no stopwatch to fail on a busy machine).
+    const client = new AnthropicLLMClient({ apiKey: API_KEY, fetchImpl: never, requestTimeoutMs: 600_000, structuredRequestTimeoutMs: 40 })
+    await expect(client.callChatStructured(user, undefined, { structuredOutput: { schema: {} } })).rejects.toBeInstanceOf(FlowExecutionError)
   })
 
   it('rejects a body that never finishes', async () => {

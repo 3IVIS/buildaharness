@@ -32,6 +32,11 @@ if (typeof navigator !== 'undefined' && !('locks' in navigator)) {
 // this package's: the root run shares this file, and loading the app's modules up front would load Dexie before a test can fake IndexedDB.
 if (typeof window !== 'undefined') {
   const { afterEach, expect } = await import('vitest')
+  // `waitFor` and `findBy*` give up after 1 s by default, which a busy machine takes to draw a screen. A test that passes is no slower.
+  if (expect.getState().testPath?.includes('packages/chat-ui/')) {
+    const { configure } = await import('@testing-library/dom')
+    configure({ asyncUtilTimeout: 5_000 })
+  }
   afterEach(async () => {
     if (!expect.getState().testPath?.includes('packages/chat-ui/')) return
     const { resetChatSessions } = await import('./shared-ui/useChatColumn')

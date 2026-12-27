@@ -9,6 +9,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Rendering whole screens or a large suite on a busy machine passes the default 5 s although it passes alone. A longer limit changes no
+    // result, only the flake (the same as the root config).
+    testTimeout: 20_000,
     setupFiles: ['./src/test-setup.ts'],
     // `e2e/` holds Playwright specs (`*.spec.ts`), which Vitest's default glob would otherwise
     // pick up and fail on (`@playwright/test` is not a Vitest runner). They run via
