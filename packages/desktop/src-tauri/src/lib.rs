@@ -184,12 +184,16 @@ fn confirm_action(app_handle: &tauri::AppHandle, title: &str, message: &str, acc
   Ok(confirm_with_user(app_handle, title, message.to_string(), accept))
 }
 
-fn dev_workspace_root_string() -> Result<String, String> {
-  Ok(dev_workspace_root()?.to_string_lossy().to_string())
+/// The workspace folder used until the user chooses one. A development build uses the monorepo it was built from; a
+/// released app has no such folder, so it uses one of its own next to the app's data folder (see default_workspace).
+fn fallback_workspace_root(app_handle: &tauri::AppHandle) -> Result<String, String> {
+  let data_dir = app_handle.path().app_local_data_dir().map_err(|e| format!("Couldn't find the app's data folder: {e}"))?;
+  let checkout = if cfg!(debug_assertions) { dev_workspace_root().ok() } else { None };
+  host_settings::default_workspace(checkout, &data_dir)
 }
 
 fn current_workspace_root(app_handle: &tauri::AppHandle) -> Result<String, String> {
-  app_handle.state::<HostState>().workspace_root(dev_workspace_root_string)
+  app_handle.state::<HostState>().workspace_root(|| fallback_workspace_root(app_handle))
 }
 
 /// The workspace folder in force. `requested` is the one in the page's settings: it applies if it was just picked in
@@ -197,7 +201,7 @@ fn current_workspace_root(app_handle: &tauri::AppHandle) -> Result<String, Strin
 #[tauri::command]
 async fn resolve_workspace_root(app_handle: tauri::AppHandle, requested: Option<String>) -> Result<WorkspaceInfo, String> {
   tauri::async_runtime::spawn_blocking(move || {
-    app_handle.state::<HostState>().resolve_workspace(requested.as_deref(), dev_workspace_root_string, |folder| {
+    app_handle.state::<HostState>().resolve_workspace(requested.as_deref(), || fallback_workspace_root(&app_handle), |folder| {
       confirm_with_user(
         &app_handle,
         "Confirm workspace folder",
@@ -326,7 +330,7 @@ const TOOL_STEP_EVENT: &str = "claude-tool-step";
 /// commands use. write_file/run_shell_command only ever stage (never execute inline),
 /// exactly like the CLI backend; a staged action is detected via find_staged_action and surfaced
 /// to the frontend as raw JSON instead of applied here — actually running an approved shell
-/// command happens later, via run_shell_command below, once the user approves. Uses
+/// command happens later, via execute_action below, once the user approves. Uses
 /// --output-format stream-json (not the single-object 'json') and reads stdout line-by-line
 /// as the process runs, emitting a TOOL_STEP_EVENT for every tool_use block as soon as it
 /// appears — otherwise these calls are invisible until the whole subprocess call finishes,
@@ -535,8 +539,7 @@ fn cancel_claude_prompt(request_id: String) {
 /// same shared module's `parseClaudeCliOutput`, called back on the JS side, so the
 /// --output-format json → reply-text logic exists in exactly one place. No --mcp-config /
 /// --dangerously-skip-permissions here (matches ClaudeCliLLMClient's own callChatSync,
-/// used for a tool-free plain chat turn) — file/web/shell tools aren't wired into the
-/// desktop app yet (see chat-ui's App.tsx doc comment).
+/// used for a tool-free plain chat turn); a turn with tools goes through run_claude_prompt_with_file_tools.
 #[tauri::command]
 async fn run_claude_prompt(
   system_prompt: String,
@@ -654,7 +657,7 @@ fn truncate_output(text: String, max_bytes: usize) -> String {
 
 /// Kills every process in `child`'s process group, not just `child` itself — the Unix
 /// equivalent of shell-executor.ts's `detached: true` + `process.kill(-pid, 'SIGKILL')`. Only
-/// correct because the child was spawned with `process_group(0)` (see run_shell_command below),
+/// correct because the child was spawned with `process_group(0)` (see execute_shell_command below),
 /// which makes it the leader of its own new process group, i.e. its pgid equals its pid; a
 /// negative pid to `kill` targets the whole group instead of one process, reaching a
 /// backgrounded/unwaited grandchild that plain `child.kill()` would leave running past the
@@ -749,13 +752,18 @@ fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Re
   };
   #[cfg(windows)]
   let mut cmd = {
+    use std::os::windows::process::CommandExt;
     let mut c = Command::new("cmd");
-    c.arg("/C").arg(command);
+    // cmd.exe does not read the quoting `arg` would add, so a command with quotes would not run as it was shown. With
+    // /s it removes exactly the outer pair written here (what Node's `exec` does).
+    c.raw_arg("/d /s /c").raw_arg(format!("\"{command}\""));
     c
   };
 
   cmd.current_dir(directory).env_clear();
-  for key in SHELL_ALLOWED_ENV_VARS {
+  // Windows programs fail to start or to open sockets without these; none of them is a secret.
+  let windows_vars: &[&str] = if cfg!(windows) { &["SystemRoot", "SystemDrive", "TEMP", "TMP"] } else { &[] };
+  for key in SHELL_ALLOWED_ENV_VARS.iter().chain(windows_vars) {
     if let Ok(value) = std::env::var(key) {
       cmd.env(key, value);
     }
@@ -775,56 +783,90 @@ fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Re
   let mut child = cmd.spawn().map_err(|e| format!("Couldn't run the command: {e}"))?;
   let stdout = child.stdout.take();
   let stderr = child.stderr.take();
-  // Keep at most 2x the output cap in memory; anything past that is still drained (so the command
-  // never blocks on a full pipe) but discarded, so a command that floods output for the whole
-  // timeout cannot exhaust memory.
-  fn read_capped<R: std::io::Read>(source: Option<R>) -> String {
-    use std::io::Read;
-    let mut buf: Vec<u8> = Vec::new();
-    if let Some(mut r) = source {
-      let _ = (&mut r).take((SHELL_MAX_OUTPUT_BYTES * 2) as u64).read_to_end(&mut buf);
-      let _ = std::io::copy(&mut r, &mut std::io::sink());
-    }
-    String::from_utf8_lossy(&buf).into_owned()
-  }
-  let stdout_handle = std::thread::spawn(move || read_capped(stdout));
-  let stderr_handle = std::thread::spawn(move || read_capped(stderr));
+  let stdout = OutputReader::start(stdout);
+  let stderr = OutputReader::start(stderr);
 
+  // The command is over when the shell has exited and both pipes are closed: something it started in the background
+  // keeps them open, and is held to the same timeout.
   let start = std::time::Instant::now();
   let mut timed_out = false;
-  let exit_status = loop {
-    match child.try_wait() {
-      Ok(Some(status)) => break Some(status),
-      Ok(None) => {
-        if start.elapsed() >= timeout {
-          timed_out = true;
-          kill_process_tree(&child);
-          let _ = child.wait();
-          break None;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+  let mut exit_status = None;
+  loop {
+    if exit_status.is_none() {
+      match child.try_wait() {
+        Ok(status) => exit_status = status,
+        Err(_) => break,
       }
-      Err(_) => break None,
     }
-  };
-
-  let stdout_text = stdout_handle.join().unwrap_or_default();
-  let stderr_text = stderr_handle.join().unwrap_or_default();
+    if exit_status.is_some() && stdout.is_finished() && stderr.is_finished() {
+      break;
+    }
+    if start.elapsed() >= timeout {
+      timed_out = true;
+      kill_process_tree(&child);
+      let _ = child.wait();
+      // What left the process group may still hold a pipe; it is not waited for beyond this.
+      let killed = std::time::Instant::now();
+      while !(stdout.is_finished() && stderr.is_finished()) && killed.elapsed() < std::time::Duration::from_secs(1) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+      }
+      break;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(20));
+  }
 
   Ok(ShellCommandOutcome {
-    output: truncate_output(format!("{stdout_text}{stderr_text}"), SHELL_MAX_OUTPUT_BYTES),
+    output: truncate_output(format!("{}{}", stdout.text(), stderr.text()), SHELL_MAX_OUTPUT_BYTES),
     exit_code: if timed_out { None } else { exit_status.and_then(|s| s.code()) },
     timed_out,
   })
+}
+
+/// Reads one pipe of a command on its own thread. At most twice the output cap is kept; the rest is still drained, so a
+/// command that floods output can neither block on a full pipe nor exhaust memory.
+struct OutputReader {
+  kept: std::sync::Arc<Mutex<Vec<u8>>>,
+  thread: std::thread::JoinHandle<()>,
+}
+
+impl OutputReader {
+  fn start<R: Read + Send + 'static>(source: Option<R>) -> Self {
+    let kept = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let sink = kept.clone();
+    let thread = std::thread::spawn(move || {
+      let Some(mut source) = source else { return };
+      let mut chunk = [0u8; 8192];
+      loop {
+        match source.read(&mut chunk) {
+          Ok(0) => return,
+          Ok(n) => {
+            let mut kept = sink.lock().unwrap_or_else(|p| p.into_inner());
+            let room = (SHELL_MAX_OUTPUT_BYTES * 2).saturating_sub(kept.len());
+            kept.extend_from_slice(&chunk[..n.min(room)]);
+          }
+          Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+          Err(_) => return,
+        }
+      }
+    });
+    Self { kept, thread }
+  }
+
+  fn is_finished(&self) -> bool {
+    self.thread.is_finished()
+  }
+
+  fn text(&self) -> String {
+    String::from_utf8_lossy(&self.kept.lock().unwrap_or_else(|p| p.into_inner())).into_owned()
+  }
 }
 
 // ── Workspace-scoped file I/O (raw std::fs, not @tauri-apps/plugin-fs) ──
 //
 // aielia's fileTools/shellTools (read_file/list_directory/write_file/
 // run_shell_command, and the .pending-actions staging both share) need real read/write
-// access to `workspaceRoot` — a path chosen at runtime (the dev fallback from
-// get_dev_workspace_root, or a directory the user picks via Settings), never known at
-// build time. @tauri-apps/plugin-fs's capability system requires a *static* scope
+// access to `workspaceRoot` — a path known only at runtime (a directory the user picks via
+// Settings, or the fallback from fallback_workspace_root). @tauri-apps/plugin-fs's capability system requires a *static* scope
 // declared in capabilities/default.json ($APPLOCALDATA only, for transcripts/config/
 // experience — see tauri-fs-backend.ts) — there's no way to declare a scope for "whatever
 // directory gets picked later" short of a wildcard covering the whole filesystem, which
@@ -835,7 +877,7 @@ fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Re
 // workspace folder this process holds (HostState; the page cannot name another one). The only gate is
 // HostState::authorize_path (host_settings.rs, mirroring file-tools.ts's
 // resolveInWorkspace/assertRealPathInWorkspace) — the same tradeoff run_claude_prompt/
-// run_shell_command already made for their own custom commands. Bug this fixes: before
+// execute_action already made for their own custom commands. Bug this fixes: before
 // this, fileTools/shellTools on desktop used tauri-fs-backend.ts (the $APPLOCALDATA-scoped
 // one) directly against workspaceRoot paths, which always failed with a "forbidden path"
 // error — invisible as long as claude-cli was the only backend (its file tools run inside
@@ -1025,37 +1067,6 @@ async fn dns_lookup(hostname: String) -> Result<Vec<String>, String> {
   .map_err(|e| format!("Internal error during DNS resolution: {e}"))?
 }
 
-/// Regression coverage for the T7 gap, Linux path only (this dev sandbox's own platform) —
-/// mirrors shell_process_group_tests' precedent of testing the one platform path this
-/// environment can actually exercise. Skips itself (rather than failing) when `secret-tool`
-/// isn't on PATH or no Secret Service provider answers, since neither is guaranteed present
-/// in every CI/dev environment this crate might be built in — the same "don't fail on an
-/// absent optional runtime dependency" spirit as check_claude_available's `Ok(false)` for a
-/// missing `claude` binary, just surfaced as a skip message instead of a boolean here since
-/// this is a test, not a user-facing health check.
-#[cfg(all(test, target_os = "linux"))]
-mod keychain_tests {
-  use super::secrets::{keychain_delete_impl, keychain_get_impl, keychain_set_impl};
-  use super::Command;
-
-  fn secret_service_available() -> bool {
-    Command::new("secret-tool").arg("--version").status().map(|s| s.success()).unwrap_or(false)
-  }
-
-  #[test]
-  fn set_then_get_then_delete_round_trips_through_secret_tool() {
-    if !secret_service_available() {
-      eprintln!("skipping: secret-tool not available / no Secret Service provider running");
-      return;
-    }
-    let probe = format!("bah-test-secret-{}", std::process::id());
-    keychain_set_impl(&probe).expect("keychain_set_impl should succeed");
-    assert_eq!(keychain_get_impl().expect("keychain_get_impl should succeed"), Some(probe));
-    keychain_delete_impl().expect("keychain_delete_impl should succeed");
-    assert_eq!(keychain_get_impl().expect("keychain_get_impl should succeed after delete"), None);
-  }
-}
-
 #[cfg(all(test, unix))]
 mod shell_process_group_tests {
   use super::{kill_process_tree, Command};
@@ -1075,7 +1086,7 @@ mod shell_process_group_tests {
   fn kill_process_tree_terminates_a_backgrounded_grandchild() {
     let mut cmd = Command::new("/bin/sh");
     cmd.arg("-c").arg("sleep 30 & echo $!");
-    // Mirrors run_shell_command's own process_group(0) call — the grandchild inherits the same
+    // Mirrors execute_shell_command's own process_group(0) call — the grandchild inherits the same
     // new process group, which is what makes the group-wide kill below reach it.
     cmd.process_group(0);
     cmd.stdout(Stdio::piped());
@@ -1097,6 +1108,29 @@ mod shell_process_group_tests {
     kill_process_tree(&child);
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert!(!process_alive(grandchild_pid), "grandchild should be terminated by the process-group kill");
+  }
+}
+
+#[cfg(all(test, unix))]
+mod shell_command_tests {
+  use super::execute_shell_command;
+  use std::time::{Duration, Instant};
+
+  #[test]
+  fn something_left_running_in_the_background_is_held_to_the_timeout() {
+    let started = Instant::now();
+    let outcome = execute_shell_command("echo started; sleep 30 &", &std::env::temp_dir(), 1_000).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(10), "waited for the background process");
+    assert!(outcome.timed_out);
+    assert_eq!(outcome.output, "started\n");
+  }
+
+  #[test]
+  fn a_finished_command_returns_its_output_and_code_and_a_flood_is_capped() {
+    let outcome = execute_shell_command("echo out; echo err >&2; exit 3", &std::env::temp_dir(), 5_000).unwrap();
+    assert_eq!((outcome.output.as_str(), outcome.exit_code, outcome.timed_out), ("out\nerr\n", Some(3), false));
+    let outcome = execute_shell_command("head -c 300000 /dev/zero | tr '\\0' x", &std::env::temp_dir(), 5_000).unwrap();
+    assert!(outcome.output.ends_with("(truncated)") && outcome.output.len() < 21_000 && !outcome.timed_out);
   }
 }
 

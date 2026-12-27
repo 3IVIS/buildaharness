@@ -360,6 +360,22 @@ pub fn resolve_shell_cwd(root: &str, cwd: &str) -> Result<PathBuf, String> {
   Ok(if cfg!(windows) { PathBuf::from(cwd) } else { real_cwd })
 }
 
+/// The workspace folder when none was chosen: `checkout` (a development build's own source folder), else a folder of the
+/// app's own, made here. It sits next to the data folder, not inside it, so the page's filesystem scope does not cover it.
+pub fn default_workspace(checkout: Option<PathBuf>, data_dir: &Path) -> Result<String, String> {
+  let folder = match checkout {
+    Some(folder) => folder,
+    None => {
+      let mut name = data_dir.file_name().unwrap_or_default().to_os_string();
+      name.push(".workspace");
+      let folder = data_dir.with_file_name(name);
+      std::fs::create_dir_all(&folder).map_err(|e| format!("Couldn't create the workspace folder \"{}\": {e}", folder.display()))?;
+      folder
+    }
+  };
+  Ok(folder.to_string_lossy().to_string())
+}
+
 pub fn clamp_timeout_ms(requested: Option<u64>) -> u64 {
   requested.unwrap_or(DEFAULT_SHELL_TIMEOUT_MS).clamp(1, MAX_SHELL_TIMEOUT_MS)
 }
@@ -391,7 +407,7 @@ pub fn shell_confirmation_message(command: &str, directory: &str) -> Result<Stri
 }
 
 /// The first lines of `text`, cut to what a dialog can show, saying how much is left out.
-fn preview(text: &str) -> String {
+pub(crate) fn preview(text: &str) -> String {
   let total = text.lines().count();
   let mut out: Vec<String> = text
     .lines()
@@ -671,6 +687,16 @@ mod tests {
     assert!(message.contains("a\\u{202e}b"), "{message}");
     assert!(message.contains("40 lines") && message.contains("line 15\n… (25 more lines not shown)") && !message.contains("line 16"), "{message}");
     assert!(preview(&"x".repeat(500)).ends_with("(line cut)"));
+  }
+
+  #[test]
+  fn without_a_checkout_the_default_workspace_is_the_apps_own_folder_beside_its_data() {
+    let dir = scratch("default-workspace");
+    let chosen = default_workspace(None, &dir.join("app.id")).unwrap();
+    assert_eq!(PathBuf::from(&chosen), dir.join("app.id.workspace"));
+    assert!(dir.join("app.id.workspace").is_dir());
+    assert_eq!(default_workspace(Some(dir.join("workspace")), &dir.join("app.id")).unwrap(), text(dir.join("workspace")));
+    fs::remove_dir_all(&dir).ok();
   }
 
   #[test]

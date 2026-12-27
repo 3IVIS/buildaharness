@@ -518,7 +518,8 @@ fn with_snapshot<T>(app: &tauri::AppHandle, state: &LocalMailState, f: impl FnOn
   f(snap, &layout)
 }
 
-#[tauri::command]
+// Off the main thread, like the other reads here: copying and querying a large mailbox takes a while.
+#[tauri::command(async)]
 pub fn mail_local_discover(app: tauri::AppHandle, state: tauri::State<LocalMailState>) -> Discovery {
   let fail = |reason: String| Discovery { available: false, reason: Some(reason), layout: None, accounts: vec![], message_count: 0 };
   match with_snapshot(&app, &state, |s, layout| Ok(discover(s, layout))) {
@@ -529,7 +530,7 @@ pub fn mail_local_discover(app: tauri::AppHandle, state: tauri::State<LocalMailS
 
 macro_rules! local_cmd {
   ($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty, |$conn:ident, $snap:ident| $body:expr) => {
-    #[tauri::command]
+    #[tauri::command(async)]
     pub fn $name(app: tauri::AppHandle, state: tauri::State<LocalMailState>, $($arg: $ty),*) -> Result<$ret, String> {
       with_snapshot(&app, &state, |$snap, _layout| {
         let $conn = $snap.open()?;
@@ -547,7 +548,7 @@ local_cmd!(mail_local_recipients(rowids: Vec<i64>) -> Vec<RecipientRow>, |conn, 
 local_cmd!(mail_local_state() -> StateMark, |conn, _s| state(&conn));
 local_cmd!(mail_local_states() -> Vec<(i64, i64, i64, i64, i64)>, |conn, _s| states(&conn));
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mail_local_body(app: tauri::AppHandle, state: tauri::State<LocalMailState>, rowid: i64) -> Result<Body, String> {
   with_snapshot(&app, &state, |snap, _| {
     let conn = snap.open()?;

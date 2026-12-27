@@ -294,7 +294,8 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
  * The workspace folder and the shell setting are held by the Rust side (tauri-host-settings.ts):
  * `config.workspaceRoot` and `config.enableShell` are requests, which it applies after the user's
  * choice in a system dialog, and what it answers is what gets wired here (and reported through
- * `onHost`). Without a chosen folder the workspace is the monorepo root (dev fallback). shellTools
+ * `onHost`). Without a chosen folder the workspace is the host's fallback (the monorepo root in a development build, a
+ * folder of the app's own in a release). shellTools
  * follows the same enableShell gate the CLI uses (cli.ts). Note: `config.enableWeb`
  * *is* wired here via `createWebTools()` (web-context.ts; see its doc comment for the fetchImpl/dns
  * caveats) — a plain browser tab genuinely reaches Brave over the network, it just fails there

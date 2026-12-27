@@ -12,7 +12,7 @@ import type { FsBackend } from '@buildaharness/runtime'
  *
  * tauri-fs-backend.ts (createTauriFsBackend) stays correctly scoped to $APPLOCALDATA via a
  * static capability grant, for transcripts/config/experience — that scope can never cover
- * `workspaceRoot` too, since it's a runtime-chosen path (the dev fallback, or a directory a
+ * `workspaceRoot` too, since it's a runtime-chosen path (the fallback folder, or a directory a
  * user picks later via Settings) with no way to declare it in advance. Using
  * createTauriFsBackend() for fileTools/shellTools against a workspaceRoot path used to fail
  * with a "forbidden path" error on every write_file/run_shell_command call — invisible as

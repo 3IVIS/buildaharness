@@ -117,7 +117,7 @@ describe('SettingsScreen', () => {
       activeWorkspace: { root: '/dev/root', chosen: false },
       onPickWorkspaceDirectory: async () => '/picked/folder',
     })
-    expect(screen.getByText('(using repo dev workspace)')).toBeInTheDocument()
+    expect(screen.getByText('/dev/root (default)')).toBeInTheDocument()
     expect(screen.queryByText('/not/confirmed')).not.toBeInTheDocument()
     await userEvent.click(screen.getByText('Choose…'))
     expect(await screen.findByText('/picked/folder')).toBeInTheDocument()

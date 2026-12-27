@@ -36,10 +36,30 @@ impl<T: Read + Write + Send> Stream for T {}
 // ---------------------------------------------------------------------------------------------------------------
 // TLS
 
+/// The first of a server's addresses that answers: a name often has an IPv6 address this network cannot reach, listed
+/// before one it can. `timeout` bounds the whole attempt.
+fn connect_first(addrs: impl Iterator<Item = std::net::SocketAddr>, timeout: Duration) -> Result<TcpStream, String> {
+  let addrs: Vec<_> = addrs.collect();
+  if addrs.is_empty() {
+    return Err("network_error: could not find the mail server".into());
+  }
+  let deadline = Instant::now() + timeout;
+  for (i, addr) in addrs.iter().enumerate() {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+      break;
+    }
+    if let Ok(tcp) = TcpStream::connect_timeout(addr, left / (addrs.len() - i) as u32) {
+      return Ok(tcp);
+    }
+  }
+  Err("network_error: could not reach the mail server".into())
+}
+
 /// Implicit TLS with the public web roots. A server that does not speak TLS never gets a byte of the login.
 pub fn tls_connect(host: &str, port: u16) -> Result<Box<dyn Stream>, String> {
-  let addr = (host, port).to_socket_addrs().map_err(|_| "network_error: could not find the mail server".to_string())?.next().ok_or("network_error: could not find the mail server")?;
-  let tcp = TcpStream::connect_timeout(&addr, IO_TIMEOUT).map_err(|_| "network_error: could not reach the mail server".to_string())?;
+  let addrs = (host, port).to_socket_addrs().map_err(|_| "network_error: could not find the mail server".to_string())?;
+  let tcp = connect_first(addrs, IO_TIMEOUT)?;
   tcp.set_read_timeout(Some(IO_TIMEOUT)).ok();
   tcp.set_write_timeout(Some(IO_TIMEOUT)).ok();
   let mut roots = rustls::RootCertStore::empty();
@@ -168,7 +188,7 @@ impl Imap {
       }
       continuation = false;
       if let Some(n) = literal_len(&line) {
-        if out.len() + n > MAX_RESPONSE {
+        if out.len().saturating_add(n) > MAX_RESPONSE {
           return Err("provider_error: the response was too large".into());
         }
         let mut chunk = vec![0u8; n];
@@ -219,6 +239,11 @@ const UID_VERBS: &[&str] = &["FETCH", "STORE", "SEARCH", "COPY", "MOVE", "EXPUNG
 pub fn check_command(c: &ImapCmd) -> Result<(), String> {
   if c.command.is_empty() || c.command.len() > 4096 || !no_ctl(&c.command) {
     return Err("bad_request: not a single-line command".into());
+  }
+  // A literal marker at the end would make the server read the next command as this one's data, and whatever follows
+  // that data as a command of its own, past this list.
+  if literal_len(c.command.as_bytes()).is_some() {
+    return Err("bad_request: a command cannot announce message data".into());
   }
   let mut words = c.command.split_whitespace();
   let first = words.next().unwrap_or("").to_ascii_uppercase();
@@ -569,7 +594,8 @@ pub async fn mail_imap_run(app_handle: tauri::AppHandle, account_id: String, ser
 fn send_confirmation_message(from: &str, recipients: &[String], data: &str) -> String {
   use crate::host_settings::visible;
   const SHOWN: usize = 30;
-  let text = data.replace("\r\n", "\n");
+  // The line ends the server is given (see dot_stuff).
+  let text = data.replace("\r\n", "\n").replace('\r', "\n");
   let (head, body) = text.split_once("\n\n").unwrap_or((text.as_str(), ""));
   let head = head.replace("\n ", " ").replace("\n\t", " ");
   let header = |name: &str| {
@@ -588,18 +614,13 @@ fn send_confirmation_message(from: &str, recipients: &[String], data: &str) -> S
   if recipients.len() > SHOWN {
     to.push(format!("… and {} more", recipients.len() - SHOWN));
   }
-  let mut lines: Vec<String> = body.lines().take(15).map(|l| visible(&l.chars().take(120).collect::<String>())).collect();
-  let total = body.lines().count();
-  if total > lines.len() {
-    lines.push(format!("… ({} more lines not shown)", total - lines.len()));
-  }
   format!(
     "To ({}):\n{}\n\nFrom: {}\nSubject: {}\n\n{}",
     recipients.len(),
     to.join("\n"),
     visible(from),
     visible(&decode_words(&header("Subject").unwrap_or_default())),
-    lines.join("\n")
+    crate::host_settings::preview(&body)
   )
 }
 
@@ -815,6 +836,40 @@ mod tests {
       assert!(check_command(&cmd(ok)).is_ok(), "should allow {ok:?}");
     }
     assert!(check_command(&ImapCmd { command: "SELECT x".into(), literal: Some("data".into()) }).is_err());
+  }
+
+  #[test]
+  fn a_command_that_announces_data_is_refused_and_an_absurd_literal_is_not_allocated() {
+    for bad in ["NOOP {8}", "SEARCH TEXT {8+}", "UID SEARCH {5} "] {
+      assert!(check_command(&cmd(bad.trim_end())).is_err(), "{bad:?}");
+    }
+    assert!(check_command(&cmd("SELECT \"a {3}\"")).is_ok(), "a quoted name is not a marker");
+    let port = serve(|s| {
+      let mut w = s.try_clone().unwrap();
+      let mut r = BufReader::new(s);
+      w.write_all(b"* OK ready\r\n").unwrap();
+      read_line(&mut r);
+      write!(w, "* 1 FETCH (BODY[] {{{}}}\r\n", usize::MAX).unwrap();
+    });
+    let mut imap = Imap::open(plain(port)).unwrap();
+    assert!(imap.run("NOOP", None).unwrap_err().contains("too large"));
+  }
+
+  #[test]
+  fn an_address_that_does_not_answer_does_not_stop_the_next_one() {
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let open = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addrs = [closed, open.local_addr().unwrap()];
+    assert!(connect_first(addrs.into_iter(), Duration::from_secs(5)).is_ok());
+    assert!(connect_first([closed].into_iter(), Duration::from_secs(5)).is_err());
+    assert!(connect_first(std::iter::empty(), Duration::from_secs(5)).is_err());
+  }
+
+  #[test]
+  fn the_send_confirmation_marks_a_cut_line_and_reads_line_ends_as_they_are_sent() {
+    let data = format!("Subject: s\r\r{}", "x".repeat(500));
+    let message = send_confirmation_message("me@example.org", &["a@example.org".into()], &data);
+    assert!(message.contains("Subject: s\n") && message.ends_with("(line cut)"), "{message}");
   }
 
   #[test]

@@ -46,8 +46,9 @@ effect when the settings are saved. The Rust side holds the workspace folder
 named `com.buildaharness.assistant.host`, next to the app's local data folder
 and outside the page's filesystem scope. No command takes a workspace folder
 from the page. A folder saved by an earlier version is carried over after one
-system confirmation. Until a folder is chosen, the compile-time monorepo root
-(dev-mode-only) is used.
+system confirmation. Until a folder is chosen, a released app uses a folder of its
+own, `com.buildaharness.assistant.workspace`, next to its local data folder; a
+development build uses the monorepo it was built from.
 
 File access inside the workspace goes through the `workspace_*` commands
 (`tauri-workspace-fs-backend.ts`), which reject `..`, paths resolving outside
@@ -113,11 +114,14 @@ its new content. The command dialog stays when "skip permissions" is on; writes
 and undos then run without one, after a single confirmation of that choice.
 A command too long to show in full (over 4 000 characters or 40 lines) is not
 run. The timeout is capped at 10 minutes. The Rust executor caps output at 20 000 bytes, reduces the child's env to
-`PATH`/`HOME`/`USERPROFILE`/`LANG`, points `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`
+`PATH`/`HOME`/`USERPROFILE`/`LANG` (on Windows also `SystemRoot`, `SystemDrive`,
+`TEMP`, `TMP`), points `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`
 (and lowercase variants) at a closed loopback port so proxy-aware clients
 (curl, wget, pip, npm, git) fail closed like the CLI's deny-all default (not a
 sandbox: a client that ignores proxy variables is unaffected), and on timeout (`config.shellTimeoutMs`,
-default 30 s) kills the whole process group, not just the top-level shell —
+default 30 s) kills the whole process group, not just the top-level shell (a process
+left running in the background keeps the command open, so it is held to the same
+timeout) —
 parity with `shell-executor.ts`'s Node implementation (`detached` + a
 negative-pid signal). On Unix, the child is spawned via `process_group(0)`
 (making it the leader of its own new process group) and killed via
