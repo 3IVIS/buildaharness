@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import app from './index'
 import { resetWebRateLimitState } from './rate-limit'
 import { signToken } from './auth'
@@ -72,4 +72,14 @@ describe('/web/* without a token, from an allowed origin', () => {
     expect((await as('7.7.7.1')).status).toBe(429)
     expect((await as('7.7.7.2')).status).toBe(400)
   })
+
+  it('logs who made an anonymous request and never what was searched for, as the privacy notice says', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    await app.request('/web/search', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: HOSTED, 'cf-connecting-ip': '8.8.8.1' }, body: JSON.stringify({ query: 'a private question' }) })
+    const lines = log.mock.calls.map((c) => String(c[0]))
+    log.mockRestore()
+    expect(lines.some((l) => l.includes('"sub":"anon:8.8.8.1"') && l.includes('"route":"/web/search"'))).toBe(true)
+    expect(lines.join('\n')).not.toContain('a private question')
+  })
 })
+

@@ -99,7 +99,7 @@ Every `/web/*` route sits behind a shared, in-memory (single-instance — see th
 - **`/web/grant`-specific:** its own tighter per-`sub` ceiling (`WEB_GRANT_REQUESTS_PER_HOUR`), see the endpoint table above.
 - **Guard-rejection alerting:** repeated SSRF-guard/tag rejections from one `sub` within an hour (`WEB_GUARD_REJECT_ALERT_THRESHOLD`, default 5) log a `console.warn` alert line — a cheap signal that someone is probing the guard with private-range targets. Not itself a block.
 
-Every `/web/*` call also emits one structured JSON log line via `console.log`/`console.warn` — `{ ts, sub, route, host?, status, bytes?, guardRejectReason? }` — deliberately never the query text or request/response body.
+Every `/web/*` call also emits one structured JSON log line via `console.log`/`console.warn` — `{ ts, sub, route, host?, status, bytes?, guardRejectReason? }` — deliberately never the query text or request/response body. For an anonymous visitor `sub` is `anon:<ip>`, so these lines record IP addresses; `wrangler.toml` turns log storage on (Cloudflare keeps it seven days), and a public deployment should say so in its privacy notice.
 
 **Runtime parity.** Quota/concurrency state (`src/rate-limit.ts`) lives in module-level `Map`s — correct for a single Worker isolate or a single Node process, but not shared across multiple isolates/processes behind a load balancer. The route logic that calls into it doesn't know or care which store backs it, so swapping in a Cloudflare Rate Limiting binding / Durable Object / KV, or a Redis-backed store for multi-instance Node, is a change local to `rate-limit.ts` — flagged as a fast-follow in the internal plan's W4 scope, not implemented here.
 
