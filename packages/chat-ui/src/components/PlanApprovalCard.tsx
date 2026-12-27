@@ -43,7 +43,7 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
         : resolution === 'approved_with_edits'
           ? 'Approved with edits.'
           : resolution === 'approved_trusted'
-            ? "Approved — won't re-prompt for this plan's disclosed actions."
+            ? "Approved — file changes, commands and emails during this plan will not be asked about."
             : 'Approved.'
     return (
       <div className="plan-approval-card plan-approval-card--resolved">
@@ -121,12 +121,10 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
           <>
             <button type="button" onClick={onApprove} disabled={busy}>Approve</button>
             <button type="button" className="plan-approval-card__secondary" onClick={() => setEditing(true)}>Approve with edits</button>
-            {/* P10 of the internal plan — deliberately worded and styled
-               as a secondary, non-default choice (never the plan's only or primary approve
-               control): opting in narrows nothing about what the plan discloses, only whether
-               each of its own already-shown actions re-prompts individually while it runs. */}
+            {/* P10 of the internal plan — a secondary, non-default choice. It covers every file write, command and email proposed
+               while the plan's steps run, not only what the plan shows (turn-stages.ts), and the words here must say that. */}
             <button type="button" className="plan-approval-card__secondary" onClick={onApproveTrusted} disabled={busy}>
-              Approve &amp; don&apos;t re-prompt for actions this plan already discloses
+              Approve &amp; stop asking: any file change, command or email during this plan goes ahead
             </button>
             <button type="button" className="plan-approval-card__decline" onClick={onDecline} disabled={busy}>Decline</button>
           </>

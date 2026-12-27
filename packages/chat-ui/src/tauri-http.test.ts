@@ -69,6 +69,14 @@ describe('createTauriFetch', () => {
     await expect(response.text()).rejects.toThrow('connection reset')
   })
 
+  it('keeps a refusal as it is and a failed connection as a network error', async () => {
+    host = () => Promise.reject('The request was not sent: no apiKey is saved.')
+    const refused = await createTauriFetch()('https://api.openai.com/').catch((e: unknown) => e)
+    expect(refused).not.toBeInstanceOf(TypeError)
+    host = () => Promise.reject('error sending request')
+    await expect(createTauriFetch()('https://api.openai.com/')).rejects.toBeInstanceOf(TypeError)
+  })
+
   it('fails a reply that cannot be a Response instead of waiting for ever', async () => {
     host = async (_request, send) => send(head(999))
     await expect(createTauriFetch()('https://example.com/')).rejects.toThrow()

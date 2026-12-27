@@ -16,6 +16,9 @@ export interface TauriFetchOptions {
   modelEndpoint?: boolean
 }
 
+/** How the host begins a refusal (http_bridge.rs): the request never left. */
+const REFUSED = 'The request was not sent:'
+
 const aborted = (): DOMException => new DOMException('The request was aborted.', 'AbortError')
 
 function decodeBase64(data: string): Uint8Array {
@@ -92,7 +95,8 @@ export function createTauriFetch(options: TauriFetchOptions = {}): typeof fetch 
       }
       invoke('http_request', { request, onEvent: channel }).catch((error) => {
         // The host reports a failure after the response began through the channel; this one came before it.
-        fail(typeof error === 'string' ? new TypeError(error) : error)
+        // A refusal is not a network failure: as a TypeError it was replaced by "check your internet connection" and the reason was lost.
+        fail(typeof error !== 'string' ? error : error.startsWith(REFUSED) ? new Error(error) : new TypeError(error))
       })
     })
   }

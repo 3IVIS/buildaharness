@@ -507,7 +507,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   const PLAN_APPROVAL_OPTIONS: SelectOption[] = [
     { key: 'y', label: 'Approve' },
     { key: 'e', label: 'Approve with edits' },
-    { key: 't', label: 'Approve & trust this plan (its write, shell and email actions stop asking)' },
+    { key: 't', label: 'Approve & stop asking (any file write, command or email proposed while this plan runs goes ahead)' },
     { key: 'd', label: 'Decide later — /plan approve|edit|decline' },
     { key: 'n', label: 'Decline' },
   ]

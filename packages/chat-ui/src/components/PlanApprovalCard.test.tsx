@@ -32,7 +32,7 @@ describe('PlanApprovalCard', () => {
     click('Approve')
     expect(on.onApprove).toHaveBeenCalledTimes(1)
     expect(on.onApproveTrusted).not.toHaveBeenCalled()
-    click(/don't re-prompt/)
+    click(/stop asking/)
     expect(on.onApproveTrusted).toHaveBeenCalledTimes(1)
     click('Decline')
     expect(on.onDecline).toHaveBeenCalledTimes(1)
@@ -71,7 +71,7 @@ describe('PlanApprovalCard', () => {
     ['declined', 'Declined.'],
     ['approved', 'Approved.'],
     ['approved_with_edits', 'Approved with edits.'],
-    ['approved_trusted', "Approved — won't re-prompt for this plan's disclosed actions."],
+    ['approved_trusted', 'Approved — file changes, commands and emails during this plan will not be asked about.'],
   ] as const)('once answered (%s) says so and offers nothing', (resolution, text) => {
     show({ resolution })
     expect(screen.getByText(text)).toBeTruthy()
