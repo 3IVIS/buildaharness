@@ -1,0 +1,43 @@
+@layer shared, app;
+@layer shared {
+  .orc { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+  .orc button.orc__button, .orc__notice button.orc__close {
+    min-height: var(--control-h);
+    padding: 0 var(--sp-5);
+    border-radius: var(--r-control);
+    border: 1px solid var(--border-control);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .orc button.orc__button { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+  .orc button.orc__button:disabled { opacity: 0.6; cursor: default; }
+  .orc .orc__note, .orc__note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+  .orc a, .orc__notice a { color: var(--accent); }
+  .orc__error { margin: 0; color: var(--danger); font-size: var(--fs-sm); }
+  .orc__working { margin: var(--sp-7) var(--sp-5); text-align: center; }
+  /* Over the page, whatever its layout. */
+  .orc__notice {
+    position: fixed;
+    z-index: 1000;
+    left: 50%;
+    top: calc(var(--header-h) + var(--sp-3));
+    transform: translateX(-50%);
+    width: min(30rem, calc(100vw - 2 * var(--sp-5)));
+    max-height: calc(100dvh - var(--header-h) - 2 * var(--sp-5));
+    overflow: auto;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-3);
+    padding: var(--sp-5);
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--fs-sm);
+  }
+  .orc__notice p { margin: 0; line-height: 1.5; }
+}

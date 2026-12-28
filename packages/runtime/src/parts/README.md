@@ -1172,6 +1172,10 @@ What a page shows inside a text, as pieces of it. `sentenceMarks(markdown, items
 
 `OwnConnection { provider, apiKey, modelUrl?, pagesUrl?, pagesToken?, searchKey?, githubToken? }` for an app that has its own connection apart from other screens. `cleanConnection` trims, drops trailing slashes and refuses an unusable one (a known provider and a key; a proxy needs its address instead). `loadOwnConnection(storage, key)`, `saveOwnConnection(storage, key, connection, onFail?)` and `clearOwnConnection` keep it in a `ConnectionStorage` (`localStorage` fits); a failing storage is reported, never thrown. `connectionConfigKeys` gives the config keys it sets and `webProxyOf(connection, buildDefaults)` finds the page-reading proxy. Keys are stored as plain JSON.
 
+## OpenRouter connect
+
+OpenRouter's OAuth PKCE flow, which gives an app a key of the person's account with nothing to copy. `startOpenRouterConnect({ callbackUrl, limitUsd?, keyLabel? })` gives the address to send them to and the pending request (verifier, state) to keep, in `sessionStorage` say. On arrival `readOpenRouterReturn({ callbackUrl, query }, pending)` checks the state and gives the code, a failure with words for the person (cancelled, refused, mismatch, unstarted) or nothing, with the query to leave in the address bar. `exchangeOpenRouterCode(code, verifier)` returns the key or throws an `Error` written for the person, and `openRouterKeyPageUrl(key)` is where its owner sees and changes the limit. Leaving the page and storing the key are the app's. OpenRouter advises against keeping the key in browser storage; an app that does so should offer to encrypt it (the key lock).
+
 ## Fill empty
 
 `fillEmptyFields(current, derived, fields)` sets every empty field from the model's text and returns the names it filled; a field with text is kept. `readText`, `hasWords(text, min)` and `shouldFillFrom({ anySet }, text, minWords)` decide when to draw a sheet at all (nothing set, text long enough).

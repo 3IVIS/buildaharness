@@ -4,6 +4,7 @@ import { SETUP_GUIDES } from '@buildaharness/aielia'
 import { useDialogs } from './dialogs'
 import { Hint } from './Hint'
 import { KeyLockSettings } from './KeyLockSettings'
+import { OpenRouterConnect } from './OpenRouterConnect'
 import type { Connection } from './connection'
 
 interface Props {
@@ -32,9 +33,12 @@ export function ConnectionSettings({ value, onSave, onForget, showWeb = true }: 
     }
   }
   const dirty = JSON.stringify(draft) !== JSON.stringify(value)
+  // Leaving for OpenRouter drops what is typed in this form; only the provider and key are replaced anyway.
+  const otherEdits = (['modelUrl', 'pagesUrl', 'pagesToken', 'searchKey', 'githubToken'] as const).some((f) => (draft[f] ?? '') !== (value[f] ?? ''))
   return (
     <fieldset className="write__form write__connection">
       <legend className="write__panehead">Connection<Hint text="Kept in this browser only, separate from the Chat page. Aielia has no account of its own." /></legend>
+      <OpenRouterConnect blocked={otherEdits ? 'Save your other changes here first, so they are not lost.' : undefined} />
       <label>Provider
         <select aria-label="Provider" value={draft.provider} onChange={(e) => set({ provider: e.target.value as Connection['provider'] })}>
           <option value="openrouter">OpenRouter (recommended)</option>
