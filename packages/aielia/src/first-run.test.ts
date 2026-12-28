@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { maybeRunFirstRunSetup, type FirstRunDeps } from './first-run.js'
+import { maybeRunFirstRunSetup, noModelHint, asksForKey, maskTyped, type FirstRunDeps } from './first-run.js'
 import type { AssistantConfig } from './config.js'
 
 const LONG_ANT = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz'
@@ -139,5 +139,29 @@ describe('maybeRunFirstRunSetup', () => {
     const lines: string[] = []
     await maybeRunFirstRunSetup(makeDeps({ log: (l) => lines.push(l) }))
     expect(lines.join('\n')).not.toMatch(/claude (login|code|cli)|already running|no api key/i)
+  })
+})
+
+describe('a first run that did not finish', () => {
+  it('runs setup again when a key was saved with no provider', async () => {
+    const ask = vi.fn(async () => '')
+    await maybeRunFirstRunSetup(makeDeps({ persisted: { apiKey: 'sk-ant-x' }, ask }))
+    expect(ask).toHaveBeenCalled()
+  })
+
+  it('names the missing setup only when nothing chose a model', () => {
+    expect(noModelHint({}, new Set())).toContain('No model is set up')
+    expect(noModelHint({ llmBackend: 'proxy' }, new Set())).toBeUndefined()
+    expect(noModelHint({}, new Set(['proxyUrl']))).toBeUndefined()
+  })
+
+  it('hides a key as it is typed and keeps the question readable', () => {
+    const q = 'Paste your API key (or just Enter to skip): '
+    expect(asksForKey(q)).toBe(true)
+    expect(maskTyped(q, q)).toBe(q)
+    expect(maskTyped(q, q + 'sk-123')).toBe(q + '******')
+    expect(maskTyped(q, 'k')).toBe('*')
+    expect(maskTyped(q, '\r\n')).toBe('\r\n')
+    expect(maskTyped(q, '\x1b[2Kab')).toBe('\x1b[2K**')
   })
 })
