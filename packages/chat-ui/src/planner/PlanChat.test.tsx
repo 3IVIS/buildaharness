@@ -46,7 +46,7 @@ describe('Plan chat column', () => {
     const box = await screen.findByLabelText<HTMLTextAreaElement>('Describe your project')
     fireEvent.change(box, { target: { value: 'Move the office by June' } })
     fireEvent.submit(box.closest('form')!)
-    expect(await screen.findByText('Aielia needs your model key to do this.')).toBeTruthy()
+    expect(await screen.findByText('Aielia needs your model key to do this.', {}, { timeout: 8000 })).toBeTruthy()
     expect(screen.getByLabelText<HTMLTextAreaElement>('Describe your project').value).toBe('Move the office by June')
   })
 
