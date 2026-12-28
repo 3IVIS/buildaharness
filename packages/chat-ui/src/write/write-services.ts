@@ -46,6 +46,8 @@ export interface WriteServices {
   service: ArticleService
   store: ArticleStore
   port: WriterChatPort
+  /** On the keyless sample page: the visitor's own articles are kept in this browser (false or absent: they are lost with the page). */
+  keepsOwn?: boolean
   /** One chat turn about the article currently open. `model` is the model that answered. */
   chat(message: string, activeArticleId: string | undefined, live?: { onToken?: (token: string) => void; signal?: AbortSignal }): Promise<{ reply: string; model: string; stopped?: boolean; failed?: boolean }>
   /** The last model call that failed since this was cleared, if one did. */

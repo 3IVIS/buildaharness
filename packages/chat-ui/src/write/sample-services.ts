@@ -1,9 +1,10 @@
 import { createSampleMode, type ILLMClient } from '@buildaharness/runtime'
-import { PersonalAssistant, WEB_FEATURES, buildAssistantOptions, createMemoryArticleStore } from '@buildaharness/aielia'
+import { PersonalAssistant, WEB_FEATURES, buildAssistantOptions, createMemoryArticleStore, type ArticleStore } from '@buildaharness/aielia'
 import { toAssistantConfig } from '../shared-ui/connection'
-import { assembleWriteServices, type WriteServices } from './write-services'
+import { assembleWriteServices, indexedDbArticleStore, type WriteServices } from './write-services'
 import { buildSampleBundle, buildSampleChat, SAMPLE_ARTICLE_ID } from './sample-article'
 import { CHAT_LINES_KEY } from './WriteApp'
+import { sampleStore } from './sample-store'
 import recording from './sample-recording.json'
 
 /** The backend name of the sample: what a failed step reads to say "this is a sample" rather than "check your key". */
@@ -18,15 +19,28 @@ const sample = createSampleMode({ backend: SAMPLE_BACKEND, message: SAMPLE_MESSA
 /** A model client that never reaches a model: every call refuses with the sample message. Nothing leaves the browser. */
 export const sampleLlm = (): ILLMClient => sample.llm()
 
+/** The visitor's own articles, or nothing where this browser will not open its storage (the sample still has to open). */
+async function workspace(): Promise<ArticleStore | undefined> {
+  try {
+    const own = indexedDbArticleStore()
+    await own.list()
+    return own
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * Write with no key: the real editor on a recorded sample article held in memory only (nothing is written to this browser), where hand edits work and
- * everything that would call a model says it is a sample. Choosing to add a key leaves this and opens the visitor's own, empty workspace.
+ * Write with no key: the real editor on a recorded sample article held in memory only, where hand edits work and everything that would call a model
+ * says it is a sample. Articles the visitor makes or brings themselves are kept in their workspace, which a key opens; nothing of the sample goes there.
  */
 export async function createSampleServices(): Promise<WriteServices> {
-  const store = createMemoryArticleStore()
-  await store.save(SAMPLE_ARTICLE_ID, buildSampleBundle())
+  const memory = createMemoryArticleStore()
+  await memory.save(SAMPLE_ARTICLE_ID, buildSampleBundle())
   // The recorded chat is what the page loads as the earlier conversation.
-  await store.setSetting(CHAT_LINES_KEY, buildSampleChat())
+  await memory.setSetting(CHAT_LINES_KEY, buildSampleChat())
+  const own = await workspace()
+  const store = sampleStore(memory, own)
   const config = toAssistantConfig(undefined, {})
   const base = await assembleWriteServices({
     store,
@@ -39,6 +53,8 @@ export async function createSampleServices(): Promise<WriteServices> {
   await base.models.setAuto(recording.models.auto)
   return {
     ...base,
+    // With no IndexedDB the adapter holds things in memory: they last through key setup, not a reload.
+    keepsOwn: own !== undefined && typeof indexedDB !== 'undefined',
     // A chat message is answered at once with the sample message, and nothing the writer says is recorded.
     chat: async () => sample.answer(),
     record: async () => ({ model: SAMPLE_BACKEND, recorded: false }),

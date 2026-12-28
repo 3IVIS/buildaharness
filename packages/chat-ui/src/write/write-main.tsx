@@ -33,6 +33,8 @@ function Root(): React.JSX.Element {
   }
   // The visitor asked to add a key from the sample.
   const [settingUp, setSettingUp] = useState(false)
+  // "Delete all my data" on the sample builds it anew; there is no connection change to do that.
+  const [generation, setGeneration] = useState(0)
 
   useEffect(() => {
     if (!connection) {
@@ -48,7 +50,7 @@ function Root(): React.JSX.Element {
     const defaults = envOverridesFromImportMetaEnv(import.meta.env)
     createWriteServices(toAssistantConfig(connection, defaults), webProxyOf(connection, defaults), connection.githubToken).then((s) => { if (live) setServices(s) }, (e) => setError(startFailure(e)))
     return () => { live = false }
-  }, [connection, settingUp])
+  }, [connection, settingUp, generation])
 
   if (error) return <p role="alert">Could not start: {error}</p>
   if (!connection && settingUp) return <FirstRun onSave={(c) => { setSettingUp(false); connect(c) }} onBack={() => setSettingUp(false)} />
@@ -57,7 +59,7 @@ function Root(): React.JSX.Element {
     <WriteApp
       services={services}
       appSwitch={appSwitchHandler('write')}
-      onDeleted={() => { setServices(undefined); setConnection(loadConnection()) }}
+      onDeleted={() => { setServices(undefined); setConnection(loadConnection()); setGeneration((n) => n + 1) }}
       startNotice={notKept ? CONNECTION_NOT_KEPT : undefined}
       sample={connection ? undefined : { onAddKey: () => setSettingUp(true) }}
       connection={connection ? {
