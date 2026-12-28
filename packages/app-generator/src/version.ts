@@ -10,5 +10,11 @@ export const LIBRARIES = {
   zod: '^3.23.8',
   '@types/node': '^20.14.0',
   typescript: '^5.4.5',
-  vitest: '^1.6.0',
+  vitest: '^4.1.12',
 } as const
+
+/**
+ * Written as `overrides`. Without it npm resolves the test runner's `vite` to 8, and npm 10 (the one Node 22 ships with) then stops
+ * a fresh install with "Cannot read properties of null (reading 'edgesOut')". Try an install with npm 10 before removing it.
+ */
+export const OVERRIDES = { vite: '^7.3.5' } as const
