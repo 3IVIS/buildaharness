@@ -88,7 +88,7 @@ import type { VizNode } from '@buildaharness/runtime'
 import type { TaskStatus } from '@buildaharness/harness'
 import {  } from './goal-graph-suggest-flag.js'
 import type { NextStepSuggestion } from './next-step-proposer.js'
-import { maybeRunFirstRunSetup } from './first-run.js'
+import { maybeRunFirstRunSetup, noModelHint, maskingPrompt } from './first-run.js'
 import { maybeShowTermsNotice } from './terms-notice.js'
 import { AI_DISCLOSURE } from './terms-text.js'
 import { testApiKey, type KeyedBackend, type KeyTestResult } from './provider-setup.js'
@@ -346,7 +346,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   // silently starting on the proxy backend against a proxy that isn't running.
   if (!options.skipFirstRunSetup && !options.assistant) {
     const isInteractive = (inputStream as NodeJS.ReadStream).isTTY === true
-    const prompt = createLazyPrompt(() => createInterface({ input: inputStream, output: outputStream }))
+    const prompt = createLazyPrompt(() => maskingPrompt(createInterface({ input: inputStream, output: outputStream }), (text) => outputStream.write(text)))
     const firstRunAsk = options.firstRunAsk ?? prompt.ask
     try {
       await maybeShowTermsNotice({
@@ -650,7 +650,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       formatNextSteps,
       errorText: (err) => {
         const { message: errorMessage, retryable } = classifyError(err, config.llmBackend, 'terminal')
-        return `\n[error] ${errorMessage}${retryable ? ' Type the message again to retry.' : ''}\n`
+        const hint = noModelHint(persisted, overriddenKeys)
+        return `\n[error] ${hint ?? `${errorMessage}${retryable ? ' Type the message again to retry.' : ''}`}\n`
       },
     },
     PLAN_LINE_PREFIX,
@@ -931,13 +932,14 @@ async function mainInner(argv: readonly string[]): Promise<void> {
   // default proxy backend. Plain readline on the real terminal runs it once here; the plain prompt keeps using runCli()'s.
   if (argv[0] !== 'routines' && shouldLaunchTuiApp(config.tuiMode ?? DEFAULT_TUI_MODE, Boolean(process.stdout.isTTY), Boolean(process.stdin.isTTY))) {
     const rl = createInterface({ input: process.stdin, output: process.stdout })
+    const masked = maskingPrompt(rl, (text) => process.stdout.write(text))
     try {
       await maybeRunFirstRunSetup({
         configStore: defaultConfigStore,
         persisted,
         overriddenKeys,
         isInteractive: true,
-        ask: (question) => new Promise<string>((resolvePrompt) => rl.question(question, (answer) => resolvePrompt(answer.trim()))),
+        ask: (question) => new Promise<string>((resolvePrompt) => masked.question(question, (answer) => resolvePrompt(answer.trim()))),
         log: (line) => process.stdout.write(`${line}\n`),
         testKey: (backend, key) => testApiKey(backend, key),
       })
