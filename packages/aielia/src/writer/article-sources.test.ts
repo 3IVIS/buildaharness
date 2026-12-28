@@ -9,16 +9,22 @@ describe('sourceKindForFile', () => {
     expect(sourceKindForFile({ name: 'readme', type: 'text/plain' })).toBe('upload')
     expect(sourceKindForFile({ name: 'paper.pdf', type: 'application/pdf' })).toBe('upload')
     expect(sourceKindForFile({ name: 'brief.DOCX' })).toBe('upload')
-    expect(sourceKindForFile({ name: 'old.doc' })).toBeUndefined()
+    expect(sourceKindForFile({ name: 'old.doc' })).toBe('upload')
+    expect(sourceKindForFile({ name: 'deck.pptx' })).toBe('upload')
+    expect(sourceKindForFile({ name: 'sheet.xlsx' })).toBeUndefined()
     expect(sourceKindForFile({ name: 'photo.png', type: 'image/png' })).toBeUndefined()
   })
 })
 
 describe('documentFormatForFile', () => {
-  it('knows PDF and Word files by name or type, and nothing else', () => {
+  it('knows PDF, Word and PowerPoint files by name or type, and nothing else', () => {
     expect(documentFormatForFile({ name: 'a.PDF' })).toBe('pdf')
     expect(documentFormatForFile({ name: 'x', type: 'application/pdf' })).toBe('pdf')
     expect(documentFormatForFile({ name: 'a.docx' })).toBe('docx')
+    expect(documentFormatForFile({ name: 'a.doc' })).toBe('doc')
+    expect(documentFormatForFile({ name: 'a.PPT' })).toBe('ppt')
+    expect(documentFormatForFile({ name: 'a.ppsx' })).toBe('pptx')
+    expect(documentFormatForFile({ name: 'x', type: 'application/msword' })).toBe('doc')
     expect(documentFormatForFile({ name: 'a.md' })).toBeUndefined()
   })
 })
