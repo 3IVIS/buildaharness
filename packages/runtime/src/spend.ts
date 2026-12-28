@@ -39,11 +39,11 @@ export interface SpendMeter {
 }
 
 /** `cachedTokens` is the part of the input that came from the provider's cache; absent until some call has reported it (a backend that does not report it is not the same as none cached). */
-/** `estimatedInputTokens` is the part of `inputTokens` that was worked out from the size of the requests because the backend reported far fewer than they held. */
+/** `estimatedInputTokens` is the part of `inputTokens` that was worked out from the size of the requests because the backend reported far fewer than they held, or nothing at all. */
 export interface SpendSnapshot { usd: number; inputTokens: number; outputTokens: number; calls: number; cachedTokens?: number; estimatedInputTokens?: number }
 
-/** Token counts as the meter takes them: `estimated` marks an input count that was worked out from the request, not reported. */
-export type CountedUsage = TokenUsage & { estimated?: boolean }
+/** Token counts as the meter takes them: `estimated` marks an input count that was worked out from the request, not reported; `unreported` a call whose client said nothing at all. */
+export type CountedUsage = TokenUsage & { estimated?: boolean; unreported?: boolean }
 
 /** About four characters to a token: a rough size for a request, used only when the backend's own count cannot be believed. */
 export function estimateInputTokens(messages: readonly ChatMessage[]): number {
@@ -167,6 +167,10 @@ export interface SpendCapOptions {
 /**
  * Wraps a client so every call is counted, and no call starts once the cap is reached. A caller whose steps fail closed
  * on an error degrades to "not done", never to a wrong result.
+ *
+ * A call that answers without ever calling `onUsage` is counted by the size of its request and reply (about four characters
+ * to a token, marked as estimated), so a client that reports nothing cannot spend past the cap for free. A call that throws
+ * before answering is not counted.
  */
 export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () => number | undefined, { classify, cachedTypes = [] }: SpendCapOptions = {}): ILLMClient {
   // The meter's writes are awaited before a call returns, so a total is saved by the time the caller sees the answer (a process that is
@@ -175,36 +179,65 @@ export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () =>
   const settled = async (): Promise<void> => {
     while (pending.size > 0) await Promise.allSettled([...pending])
   }
-  const counted = (messages: ChatMessage[], o?: ChatOptions): ChatOptions => {
+  const record = (usage: CountedUsage, type: string | undefined, model: string | undefined): void => {
+    const write = meter.record(usage, type, model).catch(() => undefined).finally(() => pending.delete(write))
+    pending.add(write)
+  }
+  const counted = (messages: ChatMessage[], o?: ChatOptions, tools?: ToolDefinition[]) => {
     const type = classify?.(messages)
+    let reported = false
     // a client that cannot cache the prompt ignores this
-    return {
+    const options: ChatOptions = {
       ...(type !== undefined && cachedTypes.includes(type) ? { cachePrompt: true } : {}),
       ...o,
       onUsage: (u) => {
-        const write = meter.record(withEstimatedInput(u, messages), type, o?.model).catch(() => undefined).finally(() => pending.delete(write))
-        pending.add(write)
+        reported = true
+        record(withEstimatedInput(u, messages), type, o?.model)
         o?.onUsage?.(u)
       },
     }
+    const countIfSilent = (replyChars: number): void => {
+      if (reported) return
+      const toolTokens = tools?.length ? Math.ceil(JSON.stringify(tools).length / 4) : 0
+      record({ inputTokens: estimateInputTokens(messages) + toolTokens, outputTokens: Math.ceil(replyChars / 4), estimated: true, unreported: true }, type, o?.model)
+    }
+    return { options, countIfSilent }
   }
   return {
     // A client that cannot take tool definitions (the claude CLI) must still say so through the cap, or a caller would call it with tools.
     ...(inner.nativeToolCalls === false ? { nativeToolCalls: false as const } : {}),
     async *callChat(messages: ChatMessage[], options?: ChatOptions) {
       meter.assertWithinCap(getCap())
-      yield* inner.callChat(messages, counted(messages, options))
-      await settled()
+      const call = counted(messages, options)
+      let replyChars = 0
+      let failed = false
+      try {
+        for await (const chunk of inner.callChat(messages, call.options)) {
+          replyChars += chunk.length
+          yield chunk
+        }
+      } catch (e) {
+        failed = true
+        throw e
+      } finally {
+        // also reached when the caller stops reading early: what was streamed had been paid for
+        if (!failed || replyChars > 0) call.countIfSilent(replyChars)
+        await settled()
+      }
     },
     async callChatSync(messages: ChatMessage[], options?: ChatOptions) {
       meter.assertWithinCap(getCap())
-      const text = await inner.callChatSync(messages, counted(messages, options))
+      const call = counted(messages, options)
+      const text = await inner.callChatSync(messages, call.options)
+      call.countIfSilent(text.length)
       await settled()
       return text
     },
     async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions) {
       meter.assertWithinCap(getCap())
-      const result = await inner.callChatStructured(messages, tools, counted(messages, options))
+      const call = counted(messages, options, tools)
+      const result = await inner.callChatStructured(messages, tools, call.options)
+      call.countIfSilent(result.content.length + (result.toolCalls?.length ? JSON.stringify(result.toolCalls).length : 0))
       await settled()
       return result
     },

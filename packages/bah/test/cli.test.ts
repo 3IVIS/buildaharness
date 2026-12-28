@@ -128,3 +128,21 @@ describe.skipIf(!existsSync(DESIGN))('bah', () => {
     }
   }, 120_000)
 })
+
+describe('bah gateway', () => {
+  it('ends each startup line and each decision line with a newline', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'bah-gw-'))
+    const policy = join(dir, 'policy.json')
+    await writeFile(policy, '{ "default": "deny", "tools": { "read_file": "allow" } }')
+    let out = ''
+    const done = main(['gateway', '--policy', policy], (t) => void (out += t))
+    for (let i = 0; i < 100 && !out.includes('Bearer token'); i++) await new Promise((r) => setTimeout(r, 20))
+    const [, url] = /listening on (\S+)\n/.exec(out)!
+    const [, token] = /Bearer token: (\S+)\n/.exec(out)!
+    await fetch(`${url}/v1/tool-calls`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'a', tool: 'read_file', input: {} }) })
+    expect(out).toMatch(/\nallowed read_file \(.*\)\n$/)
+    process.emit('SIGINT')
+    expect(await done).toBe(0)
+    await rm(dir, { recursive: true, force: true })
+  })
+})

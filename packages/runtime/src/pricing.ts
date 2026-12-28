@@ -28,6 +28,10 @@ const PRICING_BY_TIER = {
  * must be tested before "gpt-4.1". OpenRouter ids ("openai/gpt-4o") match too.
  */
 const OPENAI_PRICING: ReadonlyArray<readonly [string, ModelPriceUsd]> = [
+  // developers.openai.com/api/docs/pricing, 2026-12-28 (short-context rates).
+  ['gpt-6.1-terra', { inputPerMTok: 1, outputPerMTok: 5, cachedInputPerMTok: 0.05, cacheWritePerMTok: 1.25 }],
+  ['gpt-6-luna', { inputPerMTok: 0.1, outputPerMTok: 0.5, cachedInputPerMTok: 0.01, cacheWritePerMTok: 0.125 }],
+  ['gpt-5.6-luna', { inputPerMTok: 0.2, outputPerMTok: 1.2 }],
   ['gpt-4.1-nano', { inputPerMTok: 0.1, outputPerMTok: 0.4, cachedInputPerMTok: 0.025 }],
   ['gpt-4.1-mini', { inputPerMTok: 0.4, outputPerMTok: 1.6, cachedInputPerMTok: 0.1 }],
   ['gpt-4.1', { inputPerMTok: 2, outputPerMTok: 8, cachedInputPerMTok: 0.5 }],
@@ -103,8 +107,11 @@ export function upperBoundCostUsd(usage: { inputTokens: number; outputTokens: nu
  * The dollars one call counts against a cap: what the backend reported, else the price table for the call's own model,
  * else for the surface's default model, else (no price known for either) the highest known price, so a model missing from the
  * table cannot spend past a cap for free. The claude CLI is exempt: its cost is what it reports, and a subscription session has none.
+ * So is a local server, which costs nothing per call.
  */
 export function costOfUsage(usage: TokenUsage, pricing: ModelPricing, model?: string): number {
+  // a server of the person's own charges nothing per call
+  if (pricing.backend === 'local') return usage.costUsd ?? 0
   const known = withCostEstimate(usage, { ...pricing, model: model || pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd
   if (known !== undefined) return known
   return pricing.backend === 'claude-cli' ? 0 : upperBoundCostUsd(usage)

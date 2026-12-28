@@ -1,6 +1,6 @@
 import type { ChatMessage, ChatOptions, ILLMClient, ToolDefinition } from '../llm-client'
 import { withCostEstimate, type ModelPricing } from '../pricing'
-import { createSpendMeter, SpendCapReachedError, withSpendCap, type SpendMeter, type SpendStoreKeys } from '../spend'
+import { createSpendMeter, SpendCapReachedError, withSpendCap, type CountedUsage, type SpendMeter, type SpendStoreKeys } from '../spend'
 import type { TextModel, TextModelOptions } from './ask-model'
 import type { SettingsStore } from './settings-store'
 
@@ -82,7 +82,8 @@ export async function createCapMeter(store: SettingsStore, pricing: ModelPricing
   return {
     ...base,
     record(usage, callType, model) {
-      const priced = pricing.backend === 'claude-cli'
+      // A call that reported nothing says nothing about the model's price; it is counted at the highest one, which keeps the cap safe.
+      const priced = (usage as CountedUsage).unreported || pricing.backend === 'claude-cli' || pricing.backend === 'local'
         || (withCostEstimate(usage, { ...pricing, model: model || pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd) !== undefined
       if (!priced) unknown.add(nameOf(model))
       return base.record(usage, callType, model)

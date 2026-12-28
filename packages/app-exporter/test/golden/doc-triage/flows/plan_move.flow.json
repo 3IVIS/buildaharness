@@ -3,7 +3,7 @@
   "id": "plan-move",
   "name": "plan_move",
   "model_defaults": {
-    "model": "gpt-5-mini"
+    "model": "gpt-6-luna"
   },
   "state_schema": {
     "type": "object",

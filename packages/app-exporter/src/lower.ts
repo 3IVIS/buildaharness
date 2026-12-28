@@ -38,7 +38,7 @@ export function lowerCustomAction(name: string, action: DesignCustomAction, desi
     spec_version: '1.0.0',
     id: id.replace(/_/g, '-'),
     name: id,
-    model_defaults: { model: design.model?.export_model ?? 'gpt-5-mini' },
+    model_defaults: { model: design.model?.export_model ?? 'gpt-6-luna' },
     state_schema: { type: 'object', properties: Object.fromEntries(Object.entries(props).map(([k, p]) => [k, { type: (p as { type: string }).type === 'integer' ? 'number' : (p as { type: string }).type }])) },
     nodes: [
       { id: 'start', type: 'input', output_schema: { type: 'object', properties: Object.fromEntries(Object.entries(action.input.properties as Record<string, { type: string }>).map(([k, p]) => [k, { type: p.type === 'integer' ? 'number' : p.type }])) } },

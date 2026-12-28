@@ -45,7 +45,7 @@ The smallest useful design judges the notes in a folder. Save as `note-check.app
 {
   "design_version": "0.1",
   "identity": { "id": "note-check", "name": "Note check", "version": "0.1.0", "envPrefix": "NOTECHECK" },
-  "model": { "backends": ["anthropic", "openai"], "backend_setting": "provider", "key_setting": "apiKey", "cap_setting": "budgetUsd", "export_model": "gpt-5-mini" },
+  "model": { "backends": ["anthropic", "openai"], "backend_setting": "provider", "key_setting": "apiKey", "cap_setting": "budgetUsd", "export_model": "gpt-6-luna" },
   "settings": {
     "notesFolder": { "type": "string", "env": "NOTECHECK_FOLDER", "help": "The folder of notes." },
     "provider":    { "type": "enum", "choices": ["anthropic", "openai"], "default": "openai", "env": "NOTECHECK_PROVIDER", "help": "Which model provider to use." },
@@ -126,7 +126,7 @@ One JSON file, `<id>.app.json`. Every object is **strict**: an unknown key is an
 | Key | What it is |
 |---|---|
 | `identity` | `id` (folder name, lower-case words with hyphens), `name`, `version`, `envPrefix` (upper-case, prefix of environment variables); optional `homepage` (web address) and `legacy` (`dataDirName`, `storageNamespace`: the names an app used before, so existing data is still found), written into the generated `src/identity.ts`. an export does not use them |
-| `model` | which backends, and the names of three settings: which backend, the API key (secret), the spending cap in dollars. **Every app that calls a model needs a cap.** Backends needing more than a key (`proxy`, `claude-cli`) are refused by this generator version. `export_model` is only used by framework exports, but the design is refused without it (even a chat design, which exports refuse): write any model name, such as `"gpt-5-mini"`. |
+| `model` | which backends, and the names of three settings: which backend, the API key (secret), the spending cap in dollars. **Every app that calls a model needs a cap.** Backends needing more than a key (`proxy`, `claude-cli`) are refused by this generator version. `export_model` is only used by framework exports, but the design is refused without it (even a chat design, which exports refuse): write any model name, such as `"gpt-6-luna"`. |
 | `settings` | name → `{type: string / number / positive / boolean / enum / list / json, default?, choices?, integer?, secret?, env?, help?}`. A secret has no default (an empty one is allowed: it means "not set") and is never shown or written. `env` must start with the `envPrefix`. The keys `env_exact`, `build_env`, `build_env_display_only`, `read_only`, `choices_error` and `hooks` need the `config` section (see "The typed settings table"). |
 | `config` | the typed settings table with its views (`ENV_KEYS`, `envVarFor`, `ENUM_CHOICES`, `CONFIG_KEY_HELP`, `SECRET_CONFIG_KEYS`, `findInvalidNumericSettings`), and the reasoning-layer rows (`config.layers`). Optional; refused by exports. |
 | `ports` | what the app touches outside itself. `kind: "folder"`: `root_setting` (a string setting holding the folder), `extensions`, **`maxFileBytes` (required)**, optional `maxFiles`, `maxDepth`, `maxChars`, `skipFolders`, `exclude` (names no model may read). `kind: "extractor"` (Word, PDF) is declared but refused by this version. |
@@ -791,7 +791,7 @@ Exports refuse `texts`, `claims`, `ask_and_apply` and a custom action with a gen
     "backend_setting": "provider",
     "key_setting": "apiKey",
     "cap_setting": "budgetUsd",
-    "export_model": "gpt-5-mini"
+    "export_model": "gpt-6-luna"
   },
   "settings": {
     "notesFolder": {

@@ -42,7 +42,7 @@ describe('pinned: buildAssistantOptions values', () => {
           "dangerouslySkipPermissions": false,
           "goalGraphSuggestMode": "disabled",
           "llmClient": {},
-          "model": "gpt-5-mini",
+          "model": "gpt-6-luna",
           "spendCap": {
             "raiseIn": "settings",
             "sessionCallLimit": 3,

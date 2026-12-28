@@ -793,7 +793,7 @@ It's stored the same way as every other secret field here — plaintext in
 keychain — so treat that file accordingly. When
 `ASSISTANT_MODEL`/`/config set model` isn't set, each backend falls back to the
 current-generation default id exported from `@buildaharness/runtime`'s
-`model-defaults.ts` (`openai` → `gpt-5-mini`, `openrouter` →
+`model-defaults.ts` (`openai` → `gpt-6-luna`, `openrouter` →
 `deepseek/deepseek-v4-flash`, `deepseek` → `deepseek-flash`, `anthropic` and `proxy` → `claude-sonnet-5`).
 
 To use a model server of your own instead (Ollama, LM Studio or anything OpenAI-compatible), set

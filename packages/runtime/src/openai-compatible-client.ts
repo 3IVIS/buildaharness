@@ -4,6 +4,10 @@ import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS } fro
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolCallResult, ToolDefinition } from './llm-client'
 // Some models wrap a JSON reply in a code fence even under response_format json_object; removed on the structured-output path only.
 import { stripJsonCodeFence } from './parts/claude-cli-protocol'
+import { OPENAI_DEFAULT_MODEL, OPENAI_RETIRED_MODELS } from './model-defaults'
+
+/** OpenAI's own ids from gpt-5.1 on, which take `reasoning_effort: none`. */
+const NEWER_OPENAI_MODEL = /^gpt-(5\.\d|[6-9])/
 
 export interface OpenAICompatibleLLMClientOptions {
   apiKey: string
@@ -188,17 +192,33 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
     })
   }
 
+  /**
+   * The model and the settings that depend on it. At OpenAI itself, newer models refuse `max_tokens` and take tool calls on this
+   * endpoint only with reasoning off, which also keeps a short reply from being spent on reasoning; a retired model is replaced.
+   * Other servers that speak this protocol are left as they were.
+   */
+  private modelFields(options: ChatOptions): Record<string, unknown> {
+    const asked = options.model || this.defaultModel
+    const openai = this.baseUrl.startsWith('https://api.openai.com/')
+    const model = openai && OPENAI_RETIRED_MODELS.includes(asked) ? OPENAI_DEFAULT_MODEL : asked
+    const newer = openai && NEWER_OPENAI_MODEL.test(model)
+    return {
+      model,
+      ...(newer ? { reasoning_effort: 'none' } : {}),
+      ...(options.maxTokens ? { [newer ? 'max_completion_tokens' : 'max_tokens']: options.maxTokens } : {}),
+    }
+  }
+
   async *callChat(messages: ChatMessage[], options: ChatOptions = {}): AsyncIterable<string> {
     const timeoutMs = options.timeoutMs ?? this.requestTimeoutMs
     const response = await this.post({
-        model: options.model || this.defaultModel,
+        ...this.modelFields(options),
         messages: this.buildMessages(messages),
         stream: true,
         // Unlike LLMClient's pass-through proxy path (which doesn't set this, making OpenAI
         // streaming usage best-effort/absent), this client controls the whole request — opting
         // in makes streaming usage reliable instead of a known gap.
         stream_options: { include_usage: true },
-        ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
         ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
       }, timeoutMs, options.signal)
 
@@ -239,10 +259,9 @@ export class OpenAICompatibleLLMClient implements ILLMClient {
 
   async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options: ChatOptions = {}): Promise<LLMStructuredResponse> {
     const body: Record<string, unknown> = {
-      model: options.model || this.defaultModel,
+      ...this.modelFields(options),
       messages: this.buildMessages(messages),
       stream: false,
-      ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
       ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
     }
     if (tools && tools.length > 0) {

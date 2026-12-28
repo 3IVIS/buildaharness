@@ -6,7 +6,7 @@
     "apiKey": { "type": "string", "secret": true, "env": "JUDGESDEMO_API_KEY", "help": "The provider's API key." },
     "budgetUsd": { "type": "positive", "default": 0.25, "env": "JUDGESDEMO_BUDGET_USD", "help": "No model call starts once this much has been spent, in dollars." }
   },
-  "model": { "backends": ["anthropic", "openai"], "backend_setting": "provider", "key_setting": "apiKey", "cap_setting": "budgetUsd", "export_model": "gpt-5-mini" },
+  "model": { "backends": ["anthropic", "openai"], "backend_setting": "provider", "key_setting": "apiKey", "cap_setting": "budgetUsd", "export_model": "gpt-6-luna" },
   "turn": {
     "chat": {
       "description": "One turn that asks two fixed questions before it answers",

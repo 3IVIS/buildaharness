@@ -12,6 +12,7 @@ import {
   type KeyTestResult,
   type KeyedBackend,
 } from '@buildaharness/aielia'
+import { OpenRouterConnect } from '../shared-ui/OpenRouterConnect'
 
 interface Props {
   /** True on the Tauri desktop build. */
@@ -136,6 +137,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
             ← Back
           </button>
           <h1>Connect {info.name}</h1>
+          {step.backend === 'openrouter' && <OpenRouterConnect />}
           <p>Don’t have an account yet? No problem — here’s how to get a key:</p>
           <ol className="setup__steps">
             {info.steps.map((step) => <li key={step}>{step}</li>)}
@@ -227,7 +229,8 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
         <h1>Welcome to Aielia 👋</h1>
         <p>Aielia needs an AI model to think with. Let’s connect one — it takes about a minute.</p>
 
-        <h2 className="setup__subhead">Choose a provider</h2>
+        <OpenRouterConnect />
+        <h2 className="setup__subhead">Or choose a provider and paste a key</h2>
         {PROVIDER_SETUP.map((p) => (
           <button key={p.backend} type="button" className="setup__option" disabled={busy} onClick={() => setStep({ kind: 'key', backend: p.backend })}>
             <span className="setup__option-title">{p.name}{p.backend === 'openrouter' && <span className="setup__badge">Easiest start</span>}</span>

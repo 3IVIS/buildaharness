@@ -26,7 +26,7 @@ const draft = {
   "backend_setting": "provider",
   "key_setting": "apiKey",
   "cap_setting": "budgetUsd",
-  "export_model": "gpt-5-mini"
+  "export_model": "gpt-6-luna"
  },
  "settings": {
   "budgetUsd": {

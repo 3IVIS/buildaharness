@@ -34218,6 +34218,200 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "openrouter.ai"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.openrouter_connect",
+      "description": "Connecting a person's OpenRouter account to get a key with nothing to copy (their OAuth PKCE flow): the address to send them to with a fresh verifier and state and a spending limit to prefill, a check of what they come back with (a wrong state, a cancel or an answer never asked for is a result with words for them, and the code is taken out of the query), the exchange of the code for the key, and the page where the key's limit is changed.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "startOpenRouterConnect",
+          "readOpenRouterReturn",
+          "exchangeOpenRouterCode",
+          "openRouterKeyPageUrl",
+          "OPENROUTER_AUTH_URL",
+          "OPENROUTER_KEY_EXCHANGE_URL"
+        ],
+        "types": [
+          "OpenRouterPending",
+          "OpenRouterStartOptions",
+          "OpenRouterReturn",
+          "OpenRouterFailure",
+          "OpenRouterExchangeOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "startOpenRouterConnect",
+          "description": "The address to send the person to, and the request to keep until they are back.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "callbackUrl": {
+                "type": "string"
+              },
+              "limitUsd": {
+                "type": "number"
+              },
+              "keyLabel": {
+                "type": "string"
+              },
+              "now": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "callbackUrl"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "pending": {}
+            },
+            "required": [
+              "url",
+              "pending"
+            ]
+          }
+        },
+        {
+          "export": "readOpenRouterReturn",
+          "description": "What the arriving address says: a code, a failure or nothing, and the query to leave.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "object",
+                "properties": {
+                  "callbackUrl": {
+                    "type": "string"
+                  },
+                  "query": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "callbackUrl",
+                  "query"
+                ]
+              },
+              "now": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page"
+            ]
+          },
+          "code": [
+            {
+              "name": "pending",
+              "description": "The request that was kept.",
+              "required": false,
+              "type": "OpenRouterPending"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "result": {},
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "result",
+              "query"
+            ]
+          }
+        },
+        {
+          "export": "exchangeOpenRouterCode",
+          "description": "The key for a code.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "verifier": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "verifier"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "fetch and a time limit.",
+              "required": false,
+              "type": "OpenRouterExchangeOptions"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "openRouterKeyPageUrl",
+          "description": "The page where the key's owner changes its limit.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "statuses": [],
+        "description": "The exchange throws an Error written for the person; reading the return never throws.",
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "OpenRouter only. The callback must be https or on localhost. The app keeps the pending request, leaves the page and stores the key.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "OpenRouter connect"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "log",

@@ -3,6 +3,9 @@ import { safeStorage, startFailure } from '../shared-ui/safe-storage'
 import { returnToConnection } from '../shared-ui/connection-return'
 import { createRoot } from 'react-dom/client'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
+import { OpenRouterGate } from '../shared-ui/OpenRouterConnect'
+import { takeOpenRouterReturn } from '../shared-ui/openrouter-session'
+import { keepOpenRouterKey } from '../shared-ui/openrouter-keep'
 import { SampleNote } from '../shared-ui/SampleNote'
 import { appSwitchHandler } from '../app-switch'
 import { incomingHandoff } from '../handoff'
@@ -66,4 +69,8 @@ function Root(): React.JSX.Element {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><KeyLockGate><Root /></KeyLockGate></StrictMode>)
+// At once, so the code leaves the address bar even while the passphrase is asked for.
+takeOpenRouterReturn()
+const keepKey = keepOpenRouterKey(loadOrSeedPlanConnection, savePlanConnectionOrThrow)
+
+createRoot(document.getElementById('root')!).render(<StrictMode><KeyLockGate><OpenRouterGate keep={keepKey}><Root /></OpenRouterGate></KeyLockGate></StrictMode>)

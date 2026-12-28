@@ -557,7 +557,7 @@ function apply(draft: Draft, action: DesignAction, state: DesignState): boolean 
       take('backend', { type: 'enum', choices: ['anthropic'], default: 'anthropic' })
       take('apiKey', { type: 'string', secret: true })
       take('capUsd', { type: 'positive', default: 5 })
-      draft.model = { backends: ['anthropic'], backend_setting: 'backend', key_setting: 'apiKey', cap_setting: 'capUsd', export_model: 'gpt-5-mini' }
+      draft.model = { backends: ['anthropic'], backend_setting: 'backend', key_setting: 'apiKey', cap_setting: 'capUsd', export_model: 'gpt-6-luna' }
       return true
     }
     case 'addRecords':

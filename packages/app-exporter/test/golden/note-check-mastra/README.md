@@ -38,7 +38,7 @@ This design has no decision, so nothing in this export changes a file.
 
 - **There is no spending cap.** The app stops at `budgetUsd`; an exported flow with a model call has none, and nothing here counts what is spent.
 - No stop, progress or resume around the model calls, no settings screen, no command line and no app interface.
-- The model is reached the way the compiled code does it (one OpenAI-compatible endpoint, model `gpt-5-mini`, the design's temperature, 0 when it names none), not through the app's backends.
+- The model is reached the way the compiled code does it (one OpenAI-compatible endpoint, model `gpt-6-luna`, the design's temperature, 0 when it names none), not through the app's backends.
 - Batches run one at a time, whatever `concurrency` says. A framework's own SDK may retry a failed call (not checked).
 - Support is `partial` for every part: the parts are claimed only as far as the cases that pass in this repository.
 

@@ -177,6 +177,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.node_process_alive`](#partsnode_process_alive) | code / helper | Whether the process that holds a lock is still running on this computer: the liveness check of the file lock. |
 | [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
 | [`parts.node_self_update`](#partsnode_self_update) | code / wiring | The Node side of self-update: a streamed download that refuses to write through anything already at the path and hashes exactly the bytes written, the hash of the file on disk, an atomic replace of the running binary (rename on Unix; on Windows rename aside to `.old` and roll back if the second rename fails), the throttle cache file, and the clean-up of leftovers from an earlier update. |
+| [`parts.openrouter_connect`](#partsopenrouter_connect) | code / wiring | Connecting a person's OpenRouter account to get a key with nothing to copy (their OAuth PKCE flow): the address to send them to with a fresh verifier and state and a spending limit to prefill, a check of what they come back with (a wrong state, a cancel or an answer never asked for is a result with words for them, and the code is taken out of the query), the exchange of the code for the key, and the page where the key's limit is changed. |
 | [`parts.operation_batch`](#partsoperation_batch) | code / step | Several typed operations on a collection, previewed and then applied all or none against a revision, through the change log, with an all or none undo. |
 | [`parts.outline_edit`](#partsoutline_edit) | code / wiring | Editing a tree of items as an outline, with no screen: the rows that show with branches closed, what a key press asks for, and where a move, a new item or a drag and drop puts an item. |
 | [`parts.own_connection`](#partsown_connection) | code / wiring | An app's own connection to a model and the web, kept apart from every other screen's settings: a provider and key (or a self-hosted proxy's address), an optional page-reading proxy, a search key and a repository token; cleaned on the way in, stored under the app's own key (a storage that fails is reported, never thrown), turned into the config keys the assistant reads, and the web proxy found from it or the build defaults. |
@@ -1112,6 +1113,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 - **Ports:** a `SettingsStore` (totals survive a restart), and the app's call types. The part knows none.
 - **Call type:** the name from `withCallType` wins; else `classify`; else the call counts in the total only.
 - **Failure:** once the total reaches the cap no call starts, with `SpendCapReachedError`. A call already running is not cut off, so the total can pass the cap by what is in flight.
+- **A client that reports no usage:** a call that answers without calling `onUsage` is counted by the size of its request and reply (about four characters to a token, shown as estimated), so the cap still stops it. It is an estimate: report usage for the real figure.
 - **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. Until then, and under `'allow'`, its calls are counted at the highest price in the table (never $0), so the cap still trips, early at worst; show `unpricedModels()`. The claude CLI is exempt.
 - **Not counted:** a client that reports no usage at all.
 - **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
@@ -5161,6 +5163,28 @@ The Node side of self-update: a streamed download that refuses to write through 
 | `createFileUpdateCache` | The throttle cache as `<dataDir>/update-check.json`; an unreadable file is no cache, an unwritable directory is ignored. | dataDir: string, fileName?: string | none |
 | `replaceBinary` | Install the verified file over the binary; rolls back on Windows when the second rename fails. | execPath: string, newFile: string, platform?: string |  |
 | `cleanupStaleUpdateFiles` | Remove a previous update's leftovers; never throws. | execPath?: string |  |
+
+## parts.openrouter_connect
+
+Connecting a person's OpenRouter account to get a key with nothing to copy (their OAuth PKCE flow): the address to send them to with a fresh verifier and state and a spending limit to prefill, a check of what they come back with (a wrong state, a cancel or an answer never asked for is a result with words for them, and the code is taken out of the query), the exchange of the code for the key, and the page where the key's limit is changed.
+
+- **Import:** `@buildaharness/runtime`: `startOpenRouterConnect`, `readOpenRouterReturn`, `exchangeOpenRouterCode`, `openRouterKeyPageUrl`, `OPENROUTER_AUTH_URL`, `OPENROUTER_KEY_EXCHANGE_URL`
+- **Types:** `OpenRouterPending`, `OpenRouterStartOptions`, `OpenRouterReturn`, `OpenRouterFailure`, `OpenRouterExchangeOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; network: openrouter.ai
+- **Failure:** closed. The exchange throws an Error written for the person; reading the return never throws. Throws: `Error`.
+- **Limits:** OpenRouter only. The callback must be https or on localhost. The app keeps the pending request, leaves the page and stores the key.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `startOpenRouterConnect` | The address to send the person to, and the request to keep until they are back. | callbackUrl: string, limitUsd?: number, keyLabel?: string, now?: number | url: string, pending: any |
+| `readOpenRouterReturn` | What the arriving address says: a code, a failure or nothing, and the query to leave. | page: object, now?: number | result: any, query: string |
+| `exchangeOpenRouterCode` | The key for a code. | code: string, verifier: string | string |
+| `openRouterKeyPageUrl` | The page where the key's owner changes its limit. | key: string | string |
+
+### Usage note
+
+OpenRouter's OAuth PKCE flow, which gives an app a key of the person's account with nothing to copy. `startOpenRouterConnect({ callbackUrl, limitUsd?, keyLabel? })` gives the address to send them to and the pending request (verifier, state) to keep, in `sessionStorage` say. On arrival `readOpenRouterReturn({ callbackUrl, query }, pending)` checks the state and gives the code, a failure with words for the person (cancelled, refused, mismatch, unstarted) or nothing, with the query to leave in the address bar. `exchangeOpenRouterCode(code, verifier)` returns the key or throws an `Error` written for the person, and `openRouterKeyPageUrl(key)` is where its owner sees and changes the limit. Leaving the page and storing the key are the app's. OpenRouter advises against keeping the key in browser storage; an app that does so should offer to encrypt it (the key lock).
 
 ## parts.operation_batch
 

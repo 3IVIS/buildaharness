@@ -122,6 +122,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 - **Ports:** a `SettingsStore` (totals survive a restart), and the app's call types. The part knows none.
 - **Call type:** the name from `withCallType` wins; else `classify`; else the call counts in the total only.
 - **Failure:** once the total reaches the cap no call starts, with `SpendCapReachedError`. A call already running is not cut off, so the total can pass the cap by what is in flight.
+- **A client that reports no usage:** a call that answers without calling `onUsage` is counted by the size of its request and reply (about four characters to a token, shown as estimated), so the cap still stops it. It is an estimate: report usage for the real figure.
 - **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. Until then, and under `'allow'`, its calls are counted at the highest price in the table (never $0), so the cap still trips, early at worst; show `unpricedModels()`. The claude CLI is exempt.
 - **Not counted:** a client that reports no usage at all.
 - **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
@@ -1171,6 +1172,10 @@ What a page shows inside a text, as pieces of it. `sentenceMarks(markdown, items
 ## Own connection
 
 `OwnConnection { provider, apiKey, modelUrl?, pagesUrl?, pagesToken?, searchKey?, githubToken? }` for an app that has its own connection apart from other screens. `cleanConnection` trims, drops trailing slashes and refuses an unusable one (a known provider and a key; a proxy needs its address instead). `loadOwnConnection(storage, key)`, `saveOwnConnection(storage, key, connection, onFail?)` and `clearOwnConnection` keep it in a `ConnectionStorage` (`localStorage` fits); a failing storage is reported, never thrown. `connectionConfigKeys` gives the config keys it sets and `webProxyOf(connection, buildDefaults)` finds the page-reading proxy. Keys are stored as plain JSON.
+
+## OpenRouter connect
+
+OpenRouter's OAuth PKCE flow, which gives an app a key of the person's account with nothing to copy. `startOpenRouterConnect({ callbackUrl, limitUsd?, keyLabel? })` gives the address to send them to and the pending request (verifier, state) to keep, in `sessionStorage` say. On arrival `readOpenRouterReturn({ callbackUrl, query }, pending)` checks the state and gives the code, a failure with words for the person (cancelled, refused, mismatch, unstarted) or nothing, with the query to leave in the address bar. `exchangeOpenRouterCode(code, verifier)` returns the key or throws an `Error` written for the person, and `openRouterKeyPageUrl(key)` is where its owner sees and changes the limit. Leaving the page and storing the key are the app's. OpenRouter advises against keeping the key in browser storage; an app that does so should offer to encrypt it (the key lock).
 
 ## Fill empty
 

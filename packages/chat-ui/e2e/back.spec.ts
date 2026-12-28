@@ -77,10 +77,10 @@ for (const width of [1280, 390]) {
 
     test('Chat: Back goes one step back in the setup, keeping what was typed', async ({ page, baseURL }) => {
       await arrive(page, `${baseURL}/`)
-      await page.getByRole('button', { name: /OpenRouter/ }).click()
+      await page.getByRole('button', { name: /^OpenRouter/ }).click()
       await page.getByLabel('API key').fill('sk-or-half')
       await page.goBack()
-      await page.getByRole('button', { name: /OpenRouter/ }).click()
+      await page.getByRole('button', { name: /^OpenRouter/ }).click()
       await expect(page.getByLabel('API key')).toHaveValue('sk-or-half')
       await page.goBack()
       await expect(page.getByRole('heading', { name: /Welcome to Aielia/ })).toBeVisible()
