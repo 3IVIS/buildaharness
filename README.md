@@ -40,7 +40,7 @@ Runs entirely in your browser tab. No accounts, sharing or hosted runs yet. [Wha
 | You want to | Go to |
 |:--|:--|
 | Build and check a small AI app without installing anything | [The Studio](https://buildaharness.com/studio/) |
-| Add approval, undo or a spend cap to your own agent code | [Libraries](#use-the-libraries) |
+| Add approval, undo or a spend cap to your own agent code | [Libraries](#use-the-libraries) · [examples for LangGraph.js, Vercel AI SDK, Mastra and MCP](examples/approval/) |
 | Put approval, a spending limit and an audit record in front of an agent you did not build | [`bah gateway`](docs/platform/gateway.md) (the `bah` command is not released yet; it runs from this repository) |
 | Generate a standalone app from a design file, or export it to LangGraph / CrewAI / MS Agent Framework | [Build an app from shared parts](docs/app-from-parts/README.md) |
 | Draw a flow and compile it for LangGraph, CrewAI, Mastra or MS Agent Framework | [Getting started](docs/getting-started.md) (needs the full stack: `docker compose up`) |
