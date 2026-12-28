@@ -54,8 +54,8 @@ describe('a provider client from the environment', () => {
     const fine = createProviderClient('openai', { env: { OPENAI_API_KEY: 'sk-secret-value-123456' }, model: 'gpt-4.1-mini', maxCostUsd: 1 })
     expect(fine.ok && fine.model).toBe('gpt-4.1-mini')
     expect(createProviderClient('anthropic', { env: { ANTHROPIC_API_KEY: 'sk-ant-secret-value-12345' } }).ok).toBe(true)
-    // the runtime's own default OpenAI model has no price in its table, so it is refused until it has one
-    expect(createProviderClient('openai', { env: { OPENAI_API_KEY: 'sk-secret-value-123456' } }).ok).toBe(false)
+    // The runtime's own default OpenAI model has a price, so it is offered.
+    expect(createProviderClient('openai', { env: { OPENAI_API_KEY: 'sk-secret-value-123456' } }).ok).toBe(true)
   })
 })
 
