@@ -371,13 +371,13 @@ export class ArticleService {
   /** A text, markdown, MDX or HTML file the writer opens to edit becomes a new article (HTML is turned into markdown). */
   async importTextFile(name: string, text: string): Promise<{ ok: true; id: string; cutAt?: number } | { ok: false; reason: string }> {
     return importFileAsText(name, text, {
-      supported: (n) => !!sourceKindForFile({ name: n }) && documentFormatForFile({ name: n }) !== 'pdf',
+      supported: (n) => !!sourceKindForFile({ name: n }) && !['pdf', 'doc', 'pptx', 'ppt'].includes(documentFormatForFile({ name: n }) ?? ''),
       toArticle: pageToArticle,
       maxHtmlChars: MAX_PAGE_HTML_CHARS,
       maxTextChars: MAX_SOURCE_CHARS * 4,
       maxTitleChars: 120,
       create: (title, markdown) => this.create(title, markdown),
-      words: { unsupported: 'Only text, markdown, MDX, HTML, Word and code files can be opened to edit. Add a PDF as a source instead.', noText: 'The file had no text.' },
+      words: { unsupported: 'Only text, markdown, MDX, HTML, Word and code files can be opened to edit. Add it as a source instead.', noText: 'The file had no text.' },
     })
   }
 

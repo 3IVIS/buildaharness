@@ -935,14 +935,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     // With no key there is no model to read a style with, so the note says what a key adds instead of reporting a failed reading.
     prepareFromText: (id, step, at) => (sample ? Promise.resolve('Add your AI key and Aielia can draft a style sheet from it.') : prepareFromText(id, undefined, step as Step, at)) })
   async function importArticle(file: File): Promise<void> {
-    await run('Importing', (step) => (/\.docx$/i.test(file.name) ? importWordFile(file, step) : /\.pdf$/i.test(file.name) ? importPdfFile(file, step) : importArticleWork(importPorts(), file, step)), true, '', 'import')
+    await run('Importing', (step) => (/\.docx$/i.test(file.name) ? importWordFile(file, step) : /\.(pdf|doc|pptx?|pps|ppsx)$/i.test(file.name) ? importExtractedFile(file, step) : importArticleWork(importPorts(), file, step)), true, '', 'import')
   }
 
-  /** A PDF's text becomes a copy. A PDF has no headings or styles to bring over, only the words; a scanned one has no words. */
-  async function importPdfFile(file: File, step: Step): Promise<void> {
+  /** The text of a PDF, old Word or PowerPoint file becomes a copy: only the words come over, not styles; a scanned PDF has no words. */
+  async function importExtractedFile(file: File, step: Step): Promise<void> {
     const text = await readFileText(file)
     if (!text.trim()) throw new Error(emptyFileLine(file.name))
-    await importArticleWork(importPorts(), { name: file.name.replace(/\.pdf$/i, '.md'), text: async () => text }, step)
+    await importArticleWork(importPorts(), { name: file.name.replace(/\.[^.]+$/, '.md'), text: async () => text }, step)
   }
 
   /** A Word file becomes a copy like any other text file, and its reviewers' comments are listed in Issues. */
