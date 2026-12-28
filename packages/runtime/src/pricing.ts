@@ -103,8 +103,11 @@ export function upperBoundCostUsd(usage: { inputTokens: number; outputTokens: nu
  * The dollars one call counts against a cap: what the backend reported, else the price table for the call's own model,
  * else for the surface's default model, else (no price known for either) the highest known price, so a model missing from the
  * table cannot spend past a cap for free. The claude CLI is exempt: its cost is what it reports, and a subscription session has none.
+ * So is a local server, which costs nothing per call.
  */
 export function costOfUsage(usage: TokenUsage, pricing: ModelPricing, model?: string): number {
+  // a server of the person's own charges nothing per call
+  if (pricing.backend === 'local') return usage.costUsd ?? 0
   const known = withCostEstimate(usage, { ...pricing, model: model || pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd
   if (known !== undefined) return known
   return pricing.backend === 'claude-cli' ? 0 : upperBoundCostUsd(usage)

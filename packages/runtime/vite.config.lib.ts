@@ -1,6 +1,21 @@
 import { defineConfig } from 'vite'
 import dts from 'vite-plugin-dts'
-import { resolve } from 'path'
+import { resolve, dirname, relative } from 'path'
+import { existsSync } from 'fs'
+
+/**
+ * Declarations are written with the source's extensionless imports, which `moduleResolution: nodenext` does not follow: every
+ * type behind them was lost to such a consumer. Each relative specifier gets the file it means (`.js`, or `/index.js`).
+ */
+function withExtensions(declaration: string, content: string): string {
+  const sourceDir = dirname(resolve(__dirname, 'src', relative(resolve(__dirname, 'dist'), declaration)))
+  return content.replace(/(\bfrom\s+|\bimport\(\s*|\bimport\s+)(['"])(\.\.?(?:\/[^'"]*)?)\2/g, (all, lead, quote, spec: string) => {
+    const target = resolve(sourceDir, spec)
+    const isFile = ['.ts', '.tsx', '.d.ts'].some((ext) => existsSync(target + ext))
+    const suffix = isFile ? '.js' : existsSync(resolve(target, 'index.ts')) ? '/index.js' : ''
+    return suffix ? `${lead}${quote}${spec.replace(/\/$/, '')}${suffix}${quote}` : all
+  })
+}
 
 export default defineConfig({
   plugins: [
@@ -17,6 +32,7 @@ export default defineConfig({
       pathsToAliases: false,
       aliasesExclude: [/^@buildaharness\//],
       tsconfigPath: resolve(__dirname, 'tsconfig.json'),
+      beforeWriteFile: (filePath, content) => ({ filePath, content: withExtensions(filePath, content) }),
     }),
   ],
 
