@@ -5,8 +5,9 @@ export function StartPlan({ busy, onDescribe, other }: { busy: boolean; onDescri
   const { value: text, set: setText, clear } = useDraft('plan:start', '')
   const send = (): void => {
     if (busy || !text.trim()) return
-    onDescribe(text.trim())
+    // Cleared first: a description that cannot be drafted (no key) is put back while onDescribe runs.
     clear()
+    onDescribe(text.trim())
   }
   return (
     <form className="plan-start" onSubmit={(e) => { e.preventDefault(); send() }}>

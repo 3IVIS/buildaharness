@@ -1294,7 +1294,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       </>}
       spend={<SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />}
       notice={<>
-        {sample && <SampleNotice onAddKey={sample.onAddKey} own={ownInSample} />}
+        {sample && <SampleNotice onAddKey={sample.onAddKey} own={ownInSample} kept={services.keepsOwn} />}
         {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
       </>}
       statusLabel="How close the article is to publishable"

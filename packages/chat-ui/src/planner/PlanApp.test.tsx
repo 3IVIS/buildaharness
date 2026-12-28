@@ -126,8 +126,10 @@ describe('an empty plan', () => {
     render(<PlanApp services={s} />)
     fireEvent.change(await screen.findByRole('textbox', { name: 'Describe your project' }), { target: { value: 'A kitchen refit.' } })
     fireEvent.click(within(document.querySelector('.plan-start') as HTMLElement).getByRole('button', { name: 'Draft a plan' }))
-    expect(await screen.findByText('A kitchen refit.')).toBeTruthy()
+    expect(await screen.findByText('A kitchen refit.', { selector: 'div' })).toBeTruthy()
     expect(await screen.findByText(/No AI key is set/)).toBeTruthy()
+    // Nothing could be drafted, so what was typed is still in its box.
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Describe your project' }).value).toBe('A kitchen refit.')
   })
 
   it('can also be started by hand', async () => {
