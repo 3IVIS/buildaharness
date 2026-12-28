@@ -18,6 +18,9 @@ export interface OpenRouterConnectProps {
   short?: boolean
 }
 
+/** Whether this page shows the button, for the words around it. */
+export const useOpenRouterOffered = (): boolean => useContext(Offered)
+
 /** "Connect with OpenRouter", wherever a key is asked for. Renders nothing where it cannot work. */
 export function OpenRouterConnect({ blocked, short }: OpenRouterConnectProps): React.JSX.Element | null {
   const offered = useContext(Offered)
