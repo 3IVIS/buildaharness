@@ -1,0 +1,13 @@
+{
+  "name": "approval-mastra-example",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node index.mjs" },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "@buildaharness/runtime": "0.5.1",
+    "@mastra/core": "1.91.0",
+    "ai": "7.1.21",
+    "zod": "4.6.7"
+  }
+}
