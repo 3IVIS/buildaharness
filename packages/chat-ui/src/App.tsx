@@ -172,7 +172,9 @@ const WriteHost = lazy(() => import('./write/WriteHost'))
 // Email is a third lazy screen, loaded the same way.
 const EmailHost = lazy(() => import('./email/EmailHost'))
 import { isKeyMissing, requiresOwnKey } from './key-gate'
+import { ChatSample } from './sample/ChatSample'
 import { putOffSetup, setupPutOff } from './boot/setup-put-off'
+import { sampleComesFirst } from './boot/first-screen'
 import { takeComposerFocus, takePendingSend } from './boot/pending'
 import { SearchPanel } from './components/SearchPanel'
 import { GoalsPanel } from './components/GoalsPanel'
@@ -521,7 +523,9 @@ function ChatApp(): React.JSX.Element {
   const [needsSetup, setNeedsSetup] = useState(false)
   // The setup asked for from the chat is closed by Back; the one a first visit opens on is where the person arrived, so Back leaves.
   const [setupAsked, setSetupAsked] = useState(false)
-  const askSetup = (): void => { setSetupAsked(true); setNeedsSetup(true) }
+  const askSetup = (): void => { setSample(false); setSetupAsked(true); setNeedsSetup(true) }
+  // The recorded sample: what a hosted visit with no key opens on, and what `?sample` or the key notice opens.
+  const [sample, setSample] = useState(() => !isTauri() && (new URLSearchParams(window.location.search).has('sample') || sampleComesFirst(import.meta.env)))
   useBackCloses(needsSetup && setupAsked, () => setNeedsSetup(false))
   // Optimistic default so Settings is usable immediately — refreshed to the real persisted
   // value once createConfigStore().load() resolves, a moment later (see the mount effect).
@@ -1657,6 +1661,11 @@ function ChatApp(): React.JSX.Element {
   // Before the screens below, which return early: a hook runs on every render.
   const commands = useCommandList(input, (name) => { setInput(`${name} `); composerRef.current?.focus() })
 
+  if (sample) {
+    // Closing it keeps it closed for as long as "Set up later" does: until the page is opened anew or reloaded.
+    return <ChatSample onAddKey={keyMissing || needsSetup ? askSetup : undefined} onClose={() => { putOffSetup(); setSample(false) }} />
+  }
+
   if (needsSetup) {
     return (
       <SetupWizard
@@ -1861,7 +1870,8 @@ function ChatApp(): React.JSX.Element {
     ? `${progress.planPosition.templateName ?? 'custom plan'} — step ${progress.planPosition.stepIndex} of ${progress.planPosition.stepCount} (${progress.planPosition.completionPct.toFixed(0)}%)${progress.currentNode ? ` — ${nodeDisplayName(progress.currentNode)}` : ''}`
     : progress ? `Step ${progress.stepsUsed} of ${progress.maxSteps}${progress.currentNode ? ` — ${nodeDisplayName(progress.currentNode)}` : ''}` : 'thinking'
 
-  const demo = showDemo && entries.length === 0 && conversations.length === 0
+  // Where a key is needed, the recorded sample (which works) takes the place of this illustration.
+  const demo = showDemo && !keyMissing && entries.length === 0 && conversations.length === 0
   // What comes after the working block: the tool calls made so far and what was sent meanwhile. The example is for a first visit: someone with saved chats has had theirs.
   const afterLines = demo || queuedUserMessages.length > 0 || (busy && liveToolSteps.length > 0) ? (
     <>
@@ -1950,7 +1960,7 @@ function ChatApp(): React.JSX.Element {
       )}
       {/* The stores fall back to memory when the browser has no database (some private windows): say so, or a reload would look like lost chats. */}
       {!isTauri() && typeof indexedDB === 'undefined' && <div className="app__notice">This browser has no storage for this page, so chats and memory are kept only until you close or reload it.</div>}
-      {keyMissing && <KeyNotice onAddKey={askSetup} />}
+      {keyMissing && <KeyNotice onAddKey={askSetup} onSample={() => setSample(true)} />}
       {reminderBar.bar}
       <ChatPane
         className="app__chat"

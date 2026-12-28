@@ -351,6 +351,10 @@ describe('App', () => {
   })
 
   describe('hosted trial (VITE_ASSISTANT_REQUIRE_KEY)', () => {
+    // These are about the chat behind the sample: a visitor who has put the setup off is there.
+    beforeEach(() => sessionStorage.setItem('aielia.setupLater', '1'))
+    afterEach(() => sessionStorage.clear())
+
     it('with no key, shows the bring-your-own-key notice and Send opens key setup instead of sending', async () => {
       vi.stubEnv('VITE_ASSISTANT_REQUIRE_KEY', 'true')
       const user = userEvent.setup()

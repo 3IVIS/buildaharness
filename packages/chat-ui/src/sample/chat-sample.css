@@ -1,0 +1,33 @@
+/* The recorded sample: the chat's own card, messages and reminder bar in a single column. */
+@layer shared, app;
+@layer app {
+.chat-sample { display: flex; flex-direction: column; height: 100vh; height: 100dvh; max-width: 760px; margin: 0 auto; }
+.chat-sample__head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4) var(--sp-4) 0; }
+.chat-sample__name { font-weight: 700; white-space: nowrap; }
+.chat-sample__badge { font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px var(--sp-3); border: 1px solid var(--accent-a35); border-radius: var(--r-control); background: var(--accent-a10); }
+.chat-sample__key { margin-left: auto; white-space: nowrap; min-height: var(--control-h); padding: 0 var(--sp-4); border: 1px solid var(--accent-solid); border-radius: var(--r-control); background: var(--accent-solid); color: var(--on-accent); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.chat-sample__intro { padding: var(--sp-4) var(--sp-4) 0; }
+.chat-sample__intro h1 { margin: 0; font-size: var(--fs-xl); }
+.chat-sample__intro p { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.chat-sample .app__reminders { margin: var(--sp-3) var(--sp-4) 0; }
+.chat-sample__chat { flex: 1; min-height: 0; overflow-y: auto; position: relative; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); }
+/* Nothing is squeezed to fit: the column scrolls. */
+.chat-sample__chat > * { flex: none; }
+.chat-sample__chat > .write__line--you { align-self: flex-end; max-width: 85%; }
+.chat-sample__next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+.chat-sample__next p { margin: 0; font-weight: 600; }
+/* On a short screen the reminders must not push the conversation away. */
+.chat-sample .app__reminders { flex: none; }
+@media (max-height: 560px) {
+  .chat-sample { height: auto; min-height: 100dvh; }
+  .chat-sample__chat { overflow: visible; }
+}
+/* The quiet text buttons of the bar look as they do inside the app's frame (shared-ui/styles/controls.css). */
+.chat-sample .write__link { background: none; border: none; padding: var(--sp-2) var(--sp-1); margin: 0; color: var(--text); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-decoration-color: var(--border); cursor: pointer; }
+.chat-sample .app__reminders .write__link { color: var(--accent); font-weight: 600; }
+/* On a phone three reminders stay compact: the words and their buttons on one line. */
+.chat-sample .app__reminder { flex-wrap: nowrap; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); }
+.chat-sample .app__reminder span { flex-basis: 0; }
+/* In the chat's key notice, the way to the sample reads as the link beside it. */
+.key-notice .key-notice__sample { background: none; border: none; padding: 0; margin: 0; min-height: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+}

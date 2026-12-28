@@ -1,0 +1,24 @@
+{
+  "recordedAt": "2026-12-28T14:51:07.839Z",
+  "model": "sonnet",
+  "message": "Set three reminders for me: water the office ferns Monday at 9:00, send Priya the workshop agenda Wednesday at 14:00, and ring the print shop about the posters Friday at 10:00.",
+  "approval": {
+    "reason": "Creates three reminders; nothing is sent, spent or deleted now.",
+    "riskLevel": "MEDIUM"
+  },
+  "reply": "All three reminders are set:\n\n- **Water the office ferns:** Monday 4 January 2027 at 9:00, since 9:00 today has already passed\n- **Send Priya the workshop agenda:** Wednesday 30 December at 14:00\n- **Ring the print shop about the posters:** Friday 1 January 2027 at 10:00\n\nFriday is New Year's Day, so the print shop may be closed. You might prefer to call on Thursday 31 December or Monday 4 January. If the ferns need water today, I can add a reminder for that too.\n\nReminders show when due if Aielia is open, or the next time you open it.",
+  "reminders": [
+    {
+      "rawText": "Water the office ferns",
+      "dueAt": "2027-01-04T09:00:00"
+    },
+    {
+      "rawText": "Send Priya the workshop agenda",
+      "dueAt": "2026-12-30T14:00:00"
+    },
+    {
+      "rawText": "Ring the print shop about the posters",
+      "dueAt": "2027-01-01T10:00:00"
+    }
+  ]
+}

@@ -22,7 +22,7 @@ export type MakeRoutine = (reminder: ReminderRecord, repeat: ReminderRepeat) => 
  * The bar above the chat: reminders that are due (until marked done), and one just set, with Undo. `refresh` is called after a turn, which may
  * have set one.
  */
-export function useReminders(store: () => ReminderStore | undefined, makeRoutine?: MakeRoutine, hasRoutine?: (reminderId: string) => Promise<boolean>): { bar: React.JSX.Element | null; refresh: () => Promise<void> } {
+export function useReminders(store: () => ReminderStore | undefined, makeRoutine?: MakeRoutine, hasRoutine?: (reminderId: string) => Promise<boolean>, askToNotify = true): { bar: React.JSX.Element | null; refresh: () => Promise<void> } {
   const [due, setDue] = useState<ReminderRecord[]>([])
   const [added, setAdded] = useState<ReminderRecord[]>([])
   const [made, setMade] = useState<{ said: string; open?: () => void } | undefined>(undefined)
@@ -34,6 +34,8 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
   const notified = useRef(new Set<string>())
   const storeRef = useRef(store)
   storeRef.current = store
+  const askRef = useRef(askToNotify)
+  askRef.current = askToNotify
 
   const refresh = useCallback(async (): Promise<void> => {
     const current = storeRef.current()
@@ -54,7 +56,7 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
       if (fresh.length > 0) {
         setAdded(fresh)
         // Asked only once there is something to notify about; a browser that wants a click for this says no, and the bar is enough.
-        if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission()?.catch(() => undefined)
+        if (askRef.current && typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission()?.catch(() => undefined)
       }
       const now = await current.listDue(new Date().toISOString())
       setDue(now)
