@@ -218,6 +218,8 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 
 ## Release notes
 
+**0.5.2** (same dependencies as 0.5.1). No export was removed. The default OpenAI model is now `gpt-6-luna`: `gpt-5-mini` was shut down on 2026-12-11, so every earlier version fails on that default. A spending cap now counts a client that reports no usage, from the size of the request and reply (marked as estimated), so it may stop where it did not before. Added: connecting an OpenRouter key by sign-in, long documents (the passages that matter for a question), telling tracking images from other images in mail, and the type files load under `nodenext`.
+
 **0.5.1** (depends on `@buildaharness/flow-spec` ^1.3.0, `@buildaharness/harness` ^0.4.1). Additive: no export was removed. New parts for routines (a shared file lock, run and routine stores over files, IndexedDB and memory) and more of the mail, chat and text handling that Aielia's apps share. Routines marked "watch only" are not readable by earlier versions.
 
 **0.5.0** (depends on `@buildaharness/flow-spec` ^1.3.0, `@buildaharness/harness` ^0.4.0). **Breaking** (a 0.x minor; `^0.4.0` ranges do not pick it up).
