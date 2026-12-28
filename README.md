@@ -18,7 +18,7 @@
 
 An AI app that can act (move files, send mail, spend money) needs a layer around the model that decides what is
 allowed to happen next. That layer is a **harness**. Here it is a set of shared, tested parts: approval bound to
-exactly what a person was shown, undo, spend caps, untrusted-text handling, memory and verification. You can use
+the action a person was shown, undo, spend caps, untrusted-text handling, memory and verification. You can use
 them in a browser Studio, as libraries, or in front of an agent you already have.
 
 ## Try it now: no install, no account
@@ -52,7 +52,7 @@ Runs entirely in your browser tab. No accounts, sharing or hosted runs yet. [Wha
 npm install @buildaharness/runtime
 ```
 
-Hold an action until a person approves exactly what they were shown:
+Hold an action until a person approves it, and refuse the approval if the action changes afterwards:
 
 ```ts
 import { createApprovals, memoryStore } from '@buildaharness/runtime/approval'
@@ -63,7 +63,7 @@ const approvals = createApprovals({
     send_email: {
       parse: (raw) => raw,
       preview: async (p) => ({ shown: { summary: `Send to ${p.to}`, details: p.body, reversible: false }, basis: null }),
-      apply: async (p) => send(p),
+      apply: async (p) => send(p), // send is your own function
     },
   },
 })
@@ -72,6 +72,9 @@ const pending = await approvals.stage('send_email', { to: 'a@example.com', body:
 // show pending.shown to the person, then:
 await approvals.approve(pending.id, pending.fingerprint)   // runs once; a changed or stale fingerprint is refused
 ```
+
+The fingerprint covers the action's kind, its payload and `basis`. If your preview reads anything else that could change
+(a file, a price, a balance), return it in `basis`, or a change to it will not be noticed.
 
 | Package | What it holds |
 |:--|:--|

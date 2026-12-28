@@ -203,7 +203,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
         <div className="setup__card">
           <button type="button" className="setup__back" onClick={toChoice}>← Back</button>
           <h1>Connect your own server</h1>
-          <p>Any server that speaks the OpenAI chat format works, such as Ollama or LM Studio. Nothing is sent anywhere else, and no key is sent.</p>
+          <p>Any server that speaks the OpenAI chat format works, such as Ollama or LM Studio. Your messages go to that server and no key is sent. Web search and page reading, if you use them, go to separate services.</p>
           <form onSubmit={(e) => { e.preventDefault(); void finish({ llmBackend: 'local', localUrl: address.trim(), model: model.trim() }) }}>
             <label className="setup__label" htmlFor="setup-address">Server address</label>
             <div className="setup__key-row">

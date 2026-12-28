@@ -50,7 +50,7 @@
 npm install @buildaharness/runtime
 ```
 
-把一个操作暂存起来，直到有人批准他实际看到的内容：
+把一个操作暂存起来，直到有人批准；如果操作之后发生变化，批准即失效：
 
 ```ts
 import { createApprovals, memoryStore } from '@buildaharness/runtime/approval'
@@ -61,7 +61,7 @@ const approvals = createApprovals({
     send_email: {
       parse: (raw) => raw,
       preview: async (p) => ({ shown: { summary: `Send to ${p.to}`, details: p.body, reversible: false }, basis: null }),
-      apply: async (p) => send(p),
+      apply: async (p) => send(p), // send 是你自己的函数
     },
   },
 })
@@ -70,6 +70,8 @@ const pending = await approvals.stage('send_email', { to: 'a@example.com', body:
 // 把 pending.shown 展示给用户，然后：
 await approvals.approve(pending.id, pending.fingerprint)   // 只运行一次；指纹已变化或已过期则被拒绝
 ```
+
+指纹覆盖操作的类型、内容（payload）和 `basis`。如果预览还读取了其他可能变化的东西（文件、价格、余额），请把它放进 `basis`，否则其变化不会被发现。
 
 | 包 | 内容 |
 |:--|:--|
