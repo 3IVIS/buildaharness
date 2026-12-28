@@ -98,13 +98,13 @@ describe('the closed schema', () => {
     b['settings.json'] = JSON.stringify({ apiKey: 'x' })
     expect(validateProject(b, { catalogue }).ok).toBe(false)
     const c = smallProject()
-    c['settings.json'] = JSON.stringify({ model: { backend: 'openai', name: 'gpt-5-mini', key: 'x' } })
+    c['settings.json'] = JSON.stringify({ model: { backend: 'openai', name: 'gpt-6-luna', key: 'x' } })
     expect(validateProject(c, { catalogue }).ok).toBe(false)
   })
 
   it('accepts settings that name the design\'s own settings, and refuses ones it does not have or marks secret', () => {
     const ok = smallProject()
-    ok['settings.json'] = JSON.stringify({ values: { provider: 'openai', budgetUsd: 0.3 }, limits: { spendCapUsd: 0.3 }, model: { backend: 'openai', name: 'gpt-5-mini' } })
+    ok['settings.json'] = JSON.stringify({ values: { provider: 'openai', budgetUsd: 0.3 }, limits: { spendCapUsd: 0.3 }, model: { backend: 'openai', name: 'gpt-6-luna' } })
     expect(validateProject(ok, { catalogue }).ok).toBe(true)
     const secret = smallProject()
     secret['settings.json'] = JSON.stringify({ values: { apiKey: 'anything' } })

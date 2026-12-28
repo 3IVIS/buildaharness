@@ -120,7 +120,7 @@ def test_the_check_flow_judges_the_notes_and_records_them(exported: Path, tmp_pa
     assert state["unanswered"] == [] and state["failed"] == []
     asked = [r["body"] for r in requests if r["path"].endswith("/chat/completions")]
     assert len(asked) == 1  # three notes, one batch
-    assert asked[0]["model"] == "gpt-5-mini"
+    assert asked[0]["model"] == "gpt-6-luna"
     assert asked[0]["temperature"] == 0.2
     assert asked[0]["messages"][0]["content"].startswith("You sort notes")
     for text in NOTES.values():

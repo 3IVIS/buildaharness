@@ -68,7 +68,7 @@ describe('the export of the document app', () => {
       ['judge_report', 'registered_node', 'doc-triage.needs_action.report'],
       ['done', 'output', undefined],
     ])
-    expect(review.model_defaults).toEqual({ model: 'gpt-5-mini' })
+    expect(review.model_defaults).toEqual({ model: 'gpt-6-luna' })
     const manifest = JSON.parse(file(r, 'manifest.json')).nodes as { id: string; kind: string; approval: string }[]
     const plan = JSON.parse(file(r, 'flows/plan_move.flow.json'))
     const apply = JSON.parse(file(r, 'flows/apply_move.flow.json'))

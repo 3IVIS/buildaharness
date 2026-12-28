@@ -1,7 +1,7 @@
 {
   "design_version": "0.1",
   "identity": { "id": "reading-list", "name": "Reading list", "version": "0.1.0", "envPrefix": "READLIST" },
-  "model": { "backends": ["anthropic", "openai"], "backend_setting": "provider", "key_setting": "apiKey", "cap_setting": "budgetUsd", "export_model": "gpt-5-mini" },
+  "model": { "backends": ["anthropic", "openai"], "backend_setting": "provider", "key_setting": "apiKey", "cap_setting": "budgetUsd", "export_model": "gpt-6-luna" },
   "settings": {
     "shelfFolder": { "type": "string", "env": "READLIST_FOLDER", "help": "The folder of book notes (one text file per book)." },
     "provider": { "type": "enum", "choices": ["anthropic", "openai"], "default": "openai", "env": "READLIST_PROVIDER", "help": "Which model provider to use." },

@@ -18,10 +18,15 @@
 export const ANTHROPIC_DEFAULT_MODEL = 'claude-sonnet-5'
 
 /**
- * OpenAI Chat Completions — current cheap/fast tier, the successor to the old `gpt-4o-mini`
- * default. A caller wanting the flagship tier passes `options.model` explicitly.
+ * OpenAI Chat Completions — the current cheap, fast tier. `gpt-5-mini`, the default before it, was shut down on 2026-12-11.
+ * OpenAI names `gpt-6.1-terra` as that model's replacement, but it takes tool calls only through the Responses API, which this
+ * client does not speak; `gpt-6-luna` takes them on Chat Completions with reasoning switched off (the client does that).
+ * Checked against developers.openai.com on 2026-12-28; re-check the deprecations page now and then.
  */
-export const OPENAI_DEFAULT_MODEL = 'gpt-5-mini'
+export const OPENAI_DEFAULT_MODEL = 'gpt-6-luna'
+
+/** Models OpenAI no longer serves that a saved setting may still name; the client runs the default instead. */
+export const OPENAI_RETIRED_MODELS: readonly string[] = ['gpt-5-mini', 'gpt-5-mini-2025-08-07', 'gpt-5-nano', 'gpt-5-nano-2025-08-07']
 
 /**
  * OpenRouter slug. Verified live against OpenRouter's /models endpoint (2026-10-09: 1M context,
