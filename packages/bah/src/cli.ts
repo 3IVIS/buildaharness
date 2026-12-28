@@ -56,9 +56,9 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
         write(`${MCP_USAGE}\n`)
         return 0
       }
-      return runMcpGateway(argv.slice(2), { stdin: process.stdin, stdout: process.stdout, note: fail })
+      return runMcpGateway(argv.slice(2), { stdin: process.stdin, stdout: process.stdout, note: (line) => fail(`${line}\n`) })
     }
-    const started = await startGateway(argv.slice(1), { note: write })
+    const started = await startGateway(argv.slice(1), { note: (line) => write(`${line}\n`) })
     if (!started.ok) {
       fail(`${started.message}\n`)
       return started.code
