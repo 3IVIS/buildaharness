@@ -1,6 +1,6 @@
 import type { Message } from '@buildaharness/aielia'
 import {
-  MAIL_ALLOWED_TAGS, MAIL_DROP_WITH_CONTENT, declaredBackground, escapeMailHtml, isHiddenStyle, isRemoteSource, linkMismatch, linkTarget, mailFrameDocument,
+  MAIL_ALLOWED_TAGS, MAIL_DROP_WITH_CONTENT, declaredBackground, escapeMailHtml, isHiddenStyle, isRemoteSource, isTrackingImage, linkMismatch, linkTarget, mailFrameDocument,
   mailLinkMarkup, normaliseCss, plainTextAsMailHtml, safeStyleText, senderMismatch as senderMismatchOf, styleProperties,
 } from '@buildaharness/runtime'
 import type { SenderCheck } from '@buildaharness/runtime'
@@ -9,7 +9,7 @@ import type { SenderCheck } from '@buildaharness/runtime'
  * Safe mail HTML (U5). The reader shows mail HTML only inside a sandboxed frame (`sandbox=""`: no scripts, no forms,
  * no same-origin) whose srcdoc is produced here. The sanitiser is an allow-list: unknown elements are unwrapped,
  * every attribute not on the list is dropped (all `on*` handlers; `style` is rebuilt from a strict allow-list of harmless formatting such as colour, weight, alignment and size), remote images are replaced by a
- * placeholder until the user allows them, and every link target is kept as visible data. Text a human cannot see
+ * placeholder until the user allows them (images that look like tracking need their own yes), and every link target is kept as visible data. Text a human cannot see
  * (zero size, display:none, text colour equal to its background) is removed from what is shown and reported, so the
  * displayed text and any summary built from it match what the reader sees.
  */
@@ -27,10 +27,16 @@ export interface SanitizedMail {
   links: Array<{ text: string; href: string; mismatch: boolean }>
   /** Remote images that were blocked (their addresses). */
   blockedImages: string[]
+  /** Those among the message's images that look like tracking; allowing images does not load them. */
+  trackingImages: string[]
 }
 
 export interface SanitizeOptions {
   allowRemoteImages?: boolean
+  /** Also load the images that look like tracking; asked for on its own. */
+  allowTrackingImages?: boolean
+  /** The message's recipients, to spot an image address that carries the reader's own. */
+  recipients?: readonly string[]
 }
 
 const attr = (el: Element, name: string): string => el.getAttribute(name) ?? ''
@@ -54,6 +60,7 @@ export function sanitizeMailHtml(html: string, opts: SanitizeOptions = {}): Sani
   const hiddenText: string[] = []
   const links: SanitizedMail['links'] = []
   const blockedImages: string[] = []
+  const trackingImages: string[] = []
   const visible: string[] = []
   const esc = escapeMailHtml
 
@@ -76,7 +83,11 @@ export function sanitizeMailHtml(html: string, opts: SanitizeOptions = {}): Sani
     if (tag === 'img') {
       const src = attr(el, 'src')
       const alt = attr(el, 'alt')
-      const remoteOk = opts.allowRemoteImages && /^https:\/\//i.test(src)
+      const style = styleProps(el)
+      const tracking = isTrackingImage(src, { width: style['width'] ?? attr(el, 'width'), height: style['height'] ?? attr(el, 'height'), ...(opts.recipients ? { recipients: opts.recipients } : {}) })
+        || isTrackingImage(src, { width: attr(el, 'width'), height: attr(el, 'height') })
+      if (tracking) trackingImages.push(src)
+      const remoteOk = (tracking ? opts.allowTrackingImages : opts.allowRemoteImages) && /^https:\/\//i.test(src)
       if (remoteOk) return `<img src="${esc(src)}" alt="${esc(alt)}" referrerpolicy="no-referrer">`
       if (isRemoteSource(src) || !src.startsWith('data:image/')) {
         if (src) blockedImages.push(src)
@@ -99,7 +110,7 @@ export function sanitizeMailHtml(html: string, opts: SanitizeOptions = {}): Sani
   }
 
   const body = walk(doc.documentElement, false)
-  return { srcdoc: mailFrameDocument(body, !!opts.allowRemoteImages), visibleText: visible.join('').replace(/\s+/g, ' ').trim(), hiddenText, links, blockedImages }
+  return { srcdoc: mailFrameDocument(body, !!(opts.allowRemoteImages || opts.allowTrackingImages)), visibleText: visible.join('').replace(/\s+/g, ' ').trim(), hiddenText, links, blockedImages, trackingImages }
 }
 
 /** Plain-text bodies: escaped, shown pre-wrapped, link destinations listed from the shared mismatch finder's rules. */

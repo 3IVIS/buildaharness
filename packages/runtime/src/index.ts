@@ -684,10 +684,10 @@ export { createStoreCapturePort } from './parts/store-capture-port'
 export type { StoreCaptureRule } from './parts/store-capture-port'
 export {
   MAIL_ALLOWED_TAGS, MAIL_DROP_WITH_CONTENT, MAIL_PRESENTATIONAL, MAIL_STYLE_RULES, normaliseCss, styleProperties, declaredBackground, isHiddenStyle,
-  isSafeColour, safeSize, safePadding, declaredStyle, safeStyleText, isRemoteSource, linkTarget, hostOf, shownHost, linkMismatch, escapeMailHtml,
+  isSafeColour, safeSize, safePadding, declaredStyle, safeStyleText, isRemoteSource, isTrackingImage, linkTarget, hostOf, shownHost, linkMismatch, escapeMailHtml,
   mailLinkMarkup, mailFrameDocument, plainTextAsMailHtml, senderMismatch,
 } from './parts/mail-html-rules'
-export type { HiddenInput, SafeStyleInput, SenderCheck } from './parts/mail-html-rules'
+export type { HiddenInput, ImageTraits, SafeStyleInput, SenderCheck } from './parts/mail-html-rules'
 export { sampleNineTaskPlan } from './parts/sample-plan'
 export type { SamplePlan, SamplePlanTask } from './parts/sample-plan'
 
