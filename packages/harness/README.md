@@ -16,6 +16,14 @@ anywhere JS runs — browser, Node, edge — and knows nothing about storage;
 persistence is left entirely to the caller (see `@buildaharness/runtime` for
 IndexedDB/Dexie-backed implementations).
 
+```bash
+npm install @buildaharness/harness
+```
+
+[Developer guide](https://buildaharness.com/build) · [Source](https://github.com/3IVIS/buildaharness). For approval, undo and
+spending caps without the full control loop, start with [`@buildaharness/runtime`](https://www.npmjs.com/package/@buildaharness/runtime).
+Public alpha.
+
 ## Running a harness
 
 ```ts
@@ -23,6 +31,7 @@ import { HarnessRuntime } from '@buildaharness/harness'
 
 const runtime = new HarnessRuntime()
 
+// runMyTool stands for your own tool.
 const outcome = await runtime.run(
   'Fix the failing test',
   ['tests pass'],

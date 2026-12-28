@@ -4,6 +4,63 @@ Framework-agnostic client-side executor for FlowSpec-authored flows, plus the
 concrete storage and LLM-client implementations `@buildaharness/harness` and
 `@buildaharness/aielia` are built on. Runs in the browser or Node.
 
+## Start here
+
+Parts for apps that act: approval before a change, undo, spending caps and untrusted-text handling.
+
+```bash
+npm install @buildaharness/runtime
+```
+
+Save this as `first.mjs` and run `node first.mjs` (Node 20 or newer, no key needed):
+
+```js
+import { createApprovals, memoryStore } from '@buildaharness/runtime/approval'
+
+// your dangerous tool (a stub here)
+const sendEmail = async ({ to, body }) => console.log('  (stub) sent to', to)
+
+const approvals = createApprovals({
+  store: memoryStore(),
+  kinds: {
+    send_email: {
+      parse: (raw) => raw,
+      preview: async (p) => ({
+        shown: { summary: `Send to ${p.to}`, details: p.body, reversible: false },
+        basis: null,
+      }),
+      apply: sendEmail,
+    },
+  },
+})
+
+// where your agent called sendEmail, it now stages the call
+const pending = await approvals.stage('send_email', { to: 'a@example.com', body: 'Hello' })
+console.log('show the person:', pending.shown.summary)
+
+const show = (label, r) => console.log(label, r.status, r.reason ?? '')
+show('wrong fingerprint:', await approvals.approve(pending.id, 'not-what-was-shown'))
+show('right fingerprint:', await approvals.approve(pending.id, pending.fingerprint))
+show('same one again:   ', await approvals.approve(pending.id, pending.fingerprint))
+```
+
+It prints:
+
+```
+show the person: Send to a@example.com
+wrong fingerprint: refused changed
+  (stub) sent to a@example.com
+right fingerprint: applied 
+same one again:    refused unknown
+```
+
+The fingerprint covers the action's kind, its payload and `basis`: put into `basis` any outside state that must not change
+between the question and the yes.
+
+[Developer guide](https://buildaharness.com/build) · [Part catalogue](https://buildaharness.com/parts) ·
+[Examples for LangGraph.js, Vercel AI SDK, Mastra and MCP](https://github.com/3IVIS/buildaharness/tree/main/examples/approval) ·
+[Source](https://github.com/3IVIS/buildaharness). Public alpha.
+
 ## FlowSpec execution
 
 `FlowRuntime` walks a `FlowGraph` (nodes + edges from a canvas-authored
