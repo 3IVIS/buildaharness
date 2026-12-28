@@ -26,6 +26,15 @@ describe('an incomplete routine', () => {
     await waitFor(() => expect(form.contains(document.activeElement)).toBe(true))
   })
 
+  it('puts the keyboard in the field that is missing, not in the title', async () => {
+    await show('', false)
+    fireEvent.click(screen.getByRole('button', { name: 'Complete step 1' }))
+    const form = await screen.findByRole('form', { name: 'Edit step 1' })
+    await waitFor(() => expect(form.contains(document.activeElement)).toBe(true))
+    expect((document.activeElement as HTMLInputElement).value).toBe('')
+    expect(document.activeElement?.closest('label')?.textContent ?? '').not.toMatch(/^Title/)
+  })
+
   it('opens the step from the Runs view too', async () => {
     await show('', false)
     fireEvent.click(screen.getByRole('button', { name: 'Runs' }))

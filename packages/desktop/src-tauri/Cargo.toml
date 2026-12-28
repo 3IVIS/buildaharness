@@ -1,6 +1,6 @@
 [package]
 name = "aielia-desktop"
-version = "0.1.15"
+version = "0.1.16"
 description = "Aielia desktop app"
 authors = ["3IVIS"]
 license = ""
