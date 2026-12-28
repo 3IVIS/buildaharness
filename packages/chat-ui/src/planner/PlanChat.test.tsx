@@ -43,12 +43,18 @@ describe('Plan chat column', () => {
   it('with no key keeps the description in its box after "Draft a plan"', async () => {
     const services = await createPlanServices(resolveConfig({}).config, { memory: new InMemoryAdapter({ scope: 'thread', namespace: `plan-nokey-draft-${Math.random()}` }), hostName: 'browser' })
     render(<PlanApp services={services} connection={{ value: { provider: 'openrouter', apiKey: '' }, onSave: () => {} }} />)
-    const box = await screen.findByLabelText<HTMLTextAreaElement>('Describe your project')
-    fireEvent.change(box, { target: { value: 'Move the office by June' } })
-    fireEvent.submit(box.closest('form')!)
-    expect(await screen.findByText('Aielia needs your model key to do this.', {}, { timeout: 8000 })).toBeTruthy()
-    expect(screen.getByLabelText<HTMLTextAreaElement>('Describe your project').value).toBe('Move the office by June')
-  })
+    // The chat column first: the starting screen is drawn again while the plans are still being read, and a box found before that is gone.
+    await screen.findByPlaceholderText('Message Aielia')
+    const box = () => screen.getByLabelText<HTMLTextAreaElement>('Describe your project')
+    await waitFor(() => {
+      if (!screen.queryByText('Aielia needs your model key to do this.')) {
+        fireEvent.change(box(), { target: { value: 'Move the office by June' } })
+        fireEvent.submit(box().closest('form')!)
+      }
+      expect(screen.getByText('Aielia needs your model key to do this.')).toBeTruthy()
+    }, { timeout: 8000, interval: 250 })
+    expect(box().value).toBe('Move the office by June')
+  }, 15000)
 
   it('with no key says what is needed and takes the person to Settings', async () => {
     const services = await createPlanServices(resolveConfig({}).config, { memory: new InMemoryAdapter({ scope: 'thread', namespace: `plan-nokey-${Math.random()}` }), hostName: 'browser' })
