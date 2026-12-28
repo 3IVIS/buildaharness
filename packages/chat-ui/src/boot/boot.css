@@ -1,0 +1,16 @@
+/* The first screen, shown before the rest of the styles have arrived: the shared tokens, system colours, and the theme the person chose. */
+@layer shared, app;
+@import '../shared-ui/tokens.css';
+@layer app {
+  :root { color-scheme: light dark; }
+  body:has(> #root > .boot) { margin: 0; }
+  :root[data-theme='light'] { color-scheme: light; }
+  :root[data-theme='dark'] { color-scheme: dark; }
+  .boot { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-3); height: 100vh; height: 100dvh; max-width: 760px; margin: 0 auto; padding: var(--sp-4); font-family: system-ui, sans-serif; }
+  .boot__title { font-weight: 600; }
+  .boot__status { margin: auto 0; text-align: center; opacity: 0.7; }
+  .boot__retry { align-self: center; margin-bottom: auto; min-height: 44px; padding: 0 var(--sp-5); font: inherit; cursor: pointer; }
+  .boot__composer { display: flex; gap: var(--sp-3); align-items: flex-end; }
+  .boot__input { flex: 1; min-width: 0; font-family: system-ui, sans-serif; font-size: var(--fs-md); line-height: 1.4; padding: var(--sp-4); border: 1px solid var(--border-control); border-radius: var(--r-control); resize: none; }
+  .boot__send { min-height: 44px; padding: 0 var(--sp-5); font: inherit; color: white; background: royalblue; border: 0; border-radius: var(--r-control); cursor: pointer; }
+}

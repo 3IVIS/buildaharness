@@ -2,6 +2,7 @@ import { createConnectionSharing } from '@buildaharness/runtime'
 import { keyStorage } from './shared-ui/key-lock'
 import type { AssistantConfig } from '@buildaharness/aielia'
 import type { Connection } from './shared-ui/connection'
+import { CHAT_KEY } from './shared-ui/chat-key'
 
 /**
  * /chat and /write are served from the same origin and keep their settings apart. When one of them has a model connection and the other
@@ -10,7 +11,7 @@ import type { Connection } from './shared-ui/connection'
  *
  * The copying is the shared `createConnectionSharing`; this file is Aielia's keys, its providers and the browser's storage behind it.
  */
-export const CHAT_KEY = 'buildaharness.personal-assistant.config'
+export { CHAT_KEY }
 export const WRITE_KEY = 'aielia-write.connection'
 /** Set once a copy was made, or the writer cleared Write's connection on purpose, so a cleared page does not fill itself again. */
 export const SEEDED_KEY = 'aielia.settings-shared'
