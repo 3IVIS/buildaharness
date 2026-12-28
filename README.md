@@ -61,20 +61,24 @@ Hold an action until a person approves it, and refuse the approval if the action
 ```ts
 import { createApprovals, memoryStore } from '@buildaharness/runtime/approval'
 
+type Email = { to: string; body: string }
+const send = async (email: Email) => console.log('sent to', email.to) // your own function
+
 const approvals = createApprovals({
   store: memoryStore(),
   kinds: {
     send_email: {
-      parse: (raw) => raw,
-      preview: async (p) => ({ shown: { summary: `Send to ${p.to}`, details: p.body, reversible: false }, basis: null }),
-      apply: async (p) => send(p), // send is your own function
+      parse: (raw: unknown) => raw as Email, // check it for real in your app
+      preview: async (p: Email) => ({ shown: { summary: `Send to ${p.to}`, details: p.body, reversible: false }, basis: null }),
+      apply: async (p: Email) => send(p),
     },
   },
 })
 
 const pending = await approvals.stage('send_email', { to: 'a@example.com', body: 'Hello' })
-// show pending.shown to the person, then:
-await approvals.approve(pending.id, pending.fingerprint)   // runs once; a changed or stale fingerprint is refused
+console.log('show the person:', pending.shown.summary)
+const result = await approvals.approve(pending.id, pending.fingerprint) // runs once; a changed or stale fingerprint is refused
+console.log(result.status)
 ```
 
 The fingerprint covers the action's kind, its payload and `basis`. If your preview reads anything else that could change
