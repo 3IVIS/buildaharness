@@ -12,7 +12,7 @@ import {
   type KeyTestResult,
   type KeyedBackend,
 } from '@buildaharness/aielia'
-import { OpenRouterConnect } from '../shared-ui/OpenRouterConnect'
+import { OpenRouterConnect, useOpenRouterOffered } from '../shared-ui/OpenRouterConnect'
 
 interface Props {
   /** True on the Tauri desktop build. */
@@ -50,6 +50,7 @@ function ExternalLink({ url, label, isDesktop, copied, onCopy }: { url: string; 
 }
 
 export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKey, listModels = listServerModels }: Props): React.JSX.Element {
+  const connectOffered = useOpenRouterOffered()
   const [step, setStep] = useState<Step>({ kind: 'choose' })
   // What is typed outlasts the setup being closed by Back. In memory only: one of them is a key.
   const { value: key, set: setKey } = useDraft('setup:key', '', { memoryOnly: true })
@@ -230,7 +231,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
         <p>Aielia needs an AI model to think with. Let’s connect one — it takes about a minute.</p>
 
         <OpenRouterConnect />
-        <h2 className="setup__subhead">Or choose a provider and paste a key</h2>
+        <h2 className="setup__subhead">{connectOffered ? 'Or choose a provider and paste a key' : 'Choose a provider and paste a key'}</h2>
         {PROVIDER_SETUP.map((p) => (
           <button key={p.backend} type="button" className="setup__option" disabled={busy} onClick={() => setStep({ kind: 'key', backend: p.backend })}>
             <span className="setup__option-title">{p.name}{p.backend === 'openrouter' && <span className="setup__badge">Easiest start</span>}</span>

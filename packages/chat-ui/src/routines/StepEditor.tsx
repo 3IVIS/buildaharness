@@ -15,11 +15,17 @@ interface Props {
   /** Left without saving. */
   onCancel?: () => void
   /** A step just added: the keyboard goes to its first field. */
-  takeFocus?: boolean
+  /** Put the keyboard in the form: in its first field, or with 'missing' in the first one still empty (past the title, which may stay empty). */
+  takeFocus?: boolean | 'missing'
 }
 
 const list = (text: string): string[] => text.split(/[,;\n]/).map((t) => t.trim()).filter(Boolean)
 const text = (value: unknown): string => (value === undefined ? '' : Array.isArray(value) ? value.join(', ') : String(value))
+
+export function fieldToFill(form: Element, missing: boolean): HTMLElement | undefined {
+  const fields = Array.from(form.querySelectorAll<HTMLInputElement>('input:not([type="checkbox"]):not([type="radio"]), textarea, select'))
+  return (missing ? fields.find((field, i) => i > 0 && !field.value) : undefined) ?? fields[0]
+}
 
 /** One step's parameters. Nothing is stored until Save; a field left empty that the step can do without is removed. */
 export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose, onCancel, takeFocus }: Props): React.JSX.Element {
@@ -29,7 +35,7 @@ export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose
   const draft = kept.value?.typed ?? {}
   const changed = !!kept.value && JSON.stringify(kept.value.from) !== JSON.stringify(step)
   const form = useRef<HTMLFormElement>(null)
-  useEffect(() => { if (takeFocus) form.current?.querySelector<HTMLElement>('input, textarea, select')?.focus() }, [takeFocus])
+  useEffect(() => { if (takeFocus && form.current) fieldToFill(form.current, takeFocus === 'missing')?.focus() }, [takeFocus])
   const value = (key: string): unknown => (key in draft ? draft[key] : values[key])
   const put = (key: string, next: unknown): void => kept.set({ typed: { ...draft, [key]: next }, from: kept.value?.from ?? step })
   const cancel = (): void => { kept.clear(); onClose(); onCancel?.() }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
 import { IconButton } from '../shared-ui/icons'
 import { useDraft, KEEP_DRAFT } from '../shared-ui/drafts'
-import { StepEditor } from './StepEditor'
+import { fieldToFill, StepEditor } from './StepEditor'
 
 const stepDraftKey = (routineId: string, stepId: string): string => `routines:${routineId}:step:${stepId}`
 
@@ -18,6 +18,8 @@ export function StepList({ routine, onChange, onCancel, wanted, onOpened }: { ro
   const [adding, setAdding] = useState(false)
   const [dragged, setDragged] = useState<string | undefined>()
   const [added, setAdded] = useState<string | undefined>()
+  // the step opened because something in it is missing, whose empty field takes the keyboard
+  const [filling, setFilling] = useState<string | undefined>()
   // whatever goes away (an editor, a removed step, the kinds of step) hands the keyboard to what stays
   const listBox = useRef<HTMLOListElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -51,9 +53,9 @@ export function StepList({ routine, onChange, onCancel, wanted, onOpened }: { ro
   useEffect(() => {
     if (!wanted) return
     // an editor already open only needs the keyboard
-    const open = listBox.current?.querySelector(`[data-step="${wanted}"]`)?.closest('li')?.querySelector<HTMLElement>('form :is(input, textarea, select)')
-    if (open) open.focus()
-    else { setEditing(wanted); setAdded(wanted) }
+    const open = listBox.current?.querySelector(`[data-step="${wanted}"]`)?.closest('li')?.querySelector('form')
+    if (open) fieldToFill(open, true)?.focus()
+    else { setEditing(wanted); setAdded(wanted); setFilling(wanted) }
     onOpened?.()
   }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps -- only a new request opens one
   // the choices open below the last step, often under the fold: bring them into view
@@ -113,7 +115,7 @@ export function StepList({ routine, onChange, onCancel, wanted, onOpened }: { ro
                     className="routine-plain routine-step__main"
                     aria-expanded={editing === card.id}
                     aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                    onClick={() => { setAdded(undefined); setEditing(editing === card.id ? undefined : card.id) }}
+                    onClick={() => { setAdded(undefined); setFilling(undefined); setEditing(editing === card.id ? undefined : card.id) }}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape' && editing === card.id) { e.preventDefault(); setEditing(undefined); return }
                       if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
@@ -137,7 +139,7 @@ export function StepList({ routine, onChange, onCancel, wanted, onOpened }: { ro
                   step={step}
                   card={card}
                   last={cards.length}
-                  takeFocus={added === card.id}
+                  takeFocus={added === card.id && (filling === card.id ? 'missing' : true)}
                   draftKey={stepDraftKey(routine.id, card.id)}
                   onSave={(set) => {
                     closeStep(card.id)

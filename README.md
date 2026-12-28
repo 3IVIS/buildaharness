@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Version](https://img.shields.io/badge/version-v0.8.0-brightgreen.svg)](https://github.com/3IVIS/buildaharness/releases)
 [![Status](https://img.shields.io/badge/status-public%20alpha-orange.svg)](https://github.com/3IVIS/buildaharness)
-[![Tests](https://img.shields.io/badge/tests-15%2C125%20passing-brightgreen.svg)](#)
+[![Tests](https://img.shields.io/badge/tests-15%2C130%20passing-brightgreen.svg)](#)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 **[Open the Studio →](https://buildaharness.com/studio/)** · **[Use the Aielia apps →](https://myaielia.com)** · [English](README.md) · [中文](README_CN.md)
@@ -20,6 +20,10 @@ An AI app that can act (move files, send mail, spend money) needs a layer around
 allowed to happen next. That layer is a **harness**. Here it is a set of shared, tested parts: approval bound to
 the action a person was shown, undo, spend caps, untrusted-text handling, memory and verification. You can use
 them in a browser Studio, as libraries, or in front of an agent you already have.
+
+[![Aielia Chat asks before it sets three reminders, then lists what it did, each with Undo](docs/assets/chat-approval.gif)](https://myaielia.com/chat/)
+
+<sub>Aielia Chat, built from these parts: a recorded sample you can click through <a href="https://myaielia.com/chat/">without a key</a>.</sub>
 
 ## Try it now: no install, no account
 
