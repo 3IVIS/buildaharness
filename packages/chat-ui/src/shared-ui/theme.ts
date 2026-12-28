@@ -1,4 +1,4 @@
-import { CHAT_KEY } from '../shared-settings'
+import { CHAT_KEY } from './chat-key'
 
 /** The Theme setting of Chat's Settings: `data-theme` on the page is what the palette reads; "System" leaves it to the device. */
 export function applyTheme(theme: unknown): void {

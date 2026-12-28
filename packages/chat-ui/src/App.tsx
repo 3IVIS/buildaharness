@@ -172,6 +172,8 @@ const WriteHost = lazy(() => import('./write/WriteHost'))
 // Email is a third lazy screen, loaded the same way.
 const EmailHost = lazy(() => import('./email/EmailHost'))
 import { isKeyMissing, requiresOwnKey } from './key-gate'
+import { putOffSetup, setupPutOff } from './boot/setup-put-off'
+import { takeComposerFocus, takePendingSend } from './boot/pending'
 import { SearchPanel } from './components/SearchPanel'
 import { GoalsPanel } from './components/GoalsPanel'
 import { MemoryPanel, type MemoryPanelData } from './components/MemoryPanel'
@@ -455,21 +457,6 @@ function keepChatMode(mode: 'auto' | 'answer'): void {
 }
 
 const COMPOSER_KEY = 'composer:chat'
-
-// "Set up later" lasts while this tab goes to another app and back; opening the page anew, or reloading it, asks again.
-const SETUP_PUT_OFF_KEY = 'aielia.setupLater'
-function putOffSetup(): void {
-  try { sessionStorage.setItem(SETUP_PUT_OFF_KEY, '1') } catch { /* asked again on the way back */ }
-}
-function setupPutOff(): boolean {
-  try {
-    const [entry] = performance.getEntriesByType?.('navigation') ?? []
-    if ((entry as PerformanceNavigationTiming | undefined)?.type === 'reload') sessionStorage.removeItem(SETUP_PUT_OFF_KEY)
-    return sessionStorage.getItem(SETUP_PUT_OFF_KEY) === '1'
-  } catch {
-    return false
-  }
-}
 
 /** The words of the fact a memory list's number stands for, to name it in a question. */
 const factText = (facts: readonly { text: string }[] | undefined, selector: string): string => facts?.[Number(selector) - 1]?.text ?? 'this fact'
@@ -1111,6 +1098,8 @@ function ChatApp(): React.JSX.Element {
     }) }).catch(couldNot('undo that'))
   }
 
+  // True once the assistant has been built (or could not be): what was sent on the loading screen can go then.
+  const [started, setStarted] = useState(false)
   useEffect(() => {
     let cancelled = false
     void mountChatApp({
@@ -1153,9 +1142,11 @@ function ChatApp(): React.JSX.Element {
       // Kept as the config problem, so a message sent afterwards says why rather than "still starting up".
       configProblemRef.current = `Could not start: ${startFailure(error)}`
       showErrorLine(configProblemRef.current)
-    })
+    }).then(() => { if (!cancelled) setStarted(true) })
     return () => { cancelled = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- runs once, when the page opens
+
+  useEffect(() => { if (takeComposerFocus()) composerRef.current?.focus() }, [])
 
   const handleSaveSettings = async (patch: Partial<AssistantConfig>): Promise<void> => {
     await saveChatSettings(
@@ -1560,6 +1551,11 @@ function ChatApp(): React.JSX.Element {
       input.trim().startsWith('/') ? input : composeAttachedMessage(input, files, pictures),
     )
   }
+
+  // Send pressed on the loading screen, before this screen existed. With the setup on screen the text stays in the box instead.
+  useEffect(() => {
+    if (started && takePendingSend() && !needsSetup) submitMessage()
+  }, [started]) // eslint-disable-line react-hooks/exhaustive-deps -- once, with what is on screen then
 
   /** The keys the chat takes before the pane's own: the command list's, and Escape out of an edit. */
   function handleComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
