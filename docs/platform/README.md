@@ -1,6 +1,6 @@
 # The platform
 
-A browser-first way to **build** a small AI app from parts that are safe by default, **run** it, and **improve** it with evidence. A second path brings an agent you did not build under the same controls. This page says what a person can do today, how each part was checked, and what is not done. Nothing here is released: the Studio runs from this repository (`npm run dev`), and `bah` is not published.
+A browser-first way to **build** a small AI app from parts that are safe by default, **run** it, and **improve** it with evidence. A second path brings an agent you did not build under the same controls. This page says what a person can do today, how each part was checked, and what is not done. The Studio is in alpha at [buildaharness.com/studio](https://buildaharness.com/studio/) (or runs from this repository with `npm run dev`); `bah` is not published.
 
 ## What you can do today
 
