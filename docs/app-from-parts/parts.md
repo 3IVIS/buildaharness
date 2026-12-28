@@ -129,6 +129,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.link_graph`](#partslink_graph) | code / wiring | Typed links between the items of a record, generic over the app's link type: drawing a link by hand (origin drawn, never changed by a model; drawing a proposed one confirms it; a duplicate and a circle over the kind named acyclic are refused), the circle check, the next link id, a confidence clamped to 0..1, and the one place a model's proposed link is built. For links that are dependencies between the items of a tree (work_tree): a link on a parent means all its leaves, a link between an item and one above it and a circle among the leaves are refused (naming the circle), also after a move; direct predecessors and successors, and the items that can be started now. |
 | [`parts.list_view`](#partslist_view) | code / helper | A list a screen draws, over any item type: rows with group headers, the window of rows to draw for a scroll position, the scroll that keeps a row in view, keyboard movement that skips headers, and the keys of a shift-selected range. |
 | [`parts.log_redaction`](#partslog_redaction) | code / helper | Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group). |
+| [`parts.long_document`](#partslong_document) | code / wiring | A long document kept whole, with only the passages that matter to a question sent to a model: cut into passages, ranked by the words shared with the latest questions, the opening always included and the rest of the room spread over the document, every passage wrapped as untrusted and what was left out said plainly. |
 | [`parts.loop_notes`](#partsloop_notes) | code / helper | The wording of the notes put in front of the model during a tool turn (a pre-check conflict, a failed attempt, a message the user sent mid-turn, investigation findings) as a table of headers, and the one rule that lays the items under a header. |
 | [`parts.loop_pause`](#partsloop_pause) | code / wiring | What a tool loop that stopped becomes, and how a loop resumed after an approval hands a further pause back: a staged action waits for approval, or is applied at once under the skip switch or for the running step of a trust-approved plan (never for a batch confirmation), or the loop gave up and the turn escalates; a pause reached while resuming is read under a high-risk classification and its user message was already recorded. |
 | [`parts.mail_accounts`](#partsmail_accounts) | code / step | The list of connected mail accounts kept in a settings store (one record per account: route, address, privacy switches, permissions, review window), with a refusal to store anything secret, and the one sign-in state machine every route shares. Also what the Email screens keep about accounts (the accounts chosen from the computer's own mail program, their privacy defaults, the review window of each) and the connect-and-settings app over it (`createMailAccountsApp`: accounts, sign in, reopen, privacy, window, switches, disconnect, delete everything, as one list of named actions); the surface gives the settings store and the platform that reaches an IMAP account and keeps its password, and a sign-in never puts the password in a result. |
@@ -3749,6 +3750,27 @@ redact.line('call https://u:p@h with Bearer abc')
 ```
 
 - **Failure:** none. A secret that no pattern describes is not found.
+
+## parts.long_document
+
+A long document kept whole, with only the passages that matter to a question sent to a model: cut into passages, ranked by the words shared with the latest questions, the opening always included and the rest of the room spread over the document, every passage wrapped as untrusted and what was left out said plainly.
+
+- **Import:** `@buildaharness/runtime`: `splitPassages`, `pickPassages`, `renderDocumentPassages`, `PASSAGE_CHARS`, `DEFAULT_PASSAGE_BUDGET_CHARS`
+- **Types:** `LongDocument`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: no documents give empty text.
+- **Limits:** Word matching only: a paraphrase or a translation of the question finds nothing, and a request about the whole document sees a sample. The app stores the text.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `splitPassages` | A text cut into passages at paragraph, line or sentence ends; joined they are the text again. | text: string, size?: number | array |
+| `pickPassages` | The indexes of the passages of each document to send for the questions (newest first), within a budget. | documents: array<array>, questions: array<string>, budget?: number | array |
+| `renderDocumentPassages` | The chosen passages of each document as text for a model, wrapped as untrusted, saying when only parts are shown. | documents: array<object>, questions: array<string>, budget?: number | string |
+
+### Usage note
+
+A long file is kept whole by the app and only some of it is sent. `splitPassages(text)` cuts it into passages of up to 2,000 characters; `pickPassages(documents, questions, budget)` ranks them by the words shared with the latest questions (BM25, newest question first), always keeps each opening and fills the rest of the budget with passages spread over the whole; `renderDocumentPassages(documents, questions, budget)` is the text for a model (default 40,000 characters), wrapped as untrusted and saying how many parts are shown. It is retrieval by words, not a reading of meaning: a paraphrase or a translation finds nothing, and a request about the whole document sees a sample.
 
 ## parts.loop_notes
 

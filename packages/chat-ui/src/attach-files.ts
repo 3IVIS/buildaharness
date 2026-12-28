@@ -1,4 +1,4 @@
-import { fitAttachment, ATTACHMENT_MAX_PICTURES, type AttachedFile, type AttachedPicture } from '@buildaharness/aielia'
+import { fitAttachment, isLongAttachment, ATTACHMENT_MAX_PICTURES, LONG_FILE_MAX_CHARS, type AttachedFile, type AttachedPicture } from '@buildaharness/aielia'
 import { NOT_TEXT_REASON } from '@buildaharness/runtime'
 import { documentFormatForFile } from '@buildaharness/aielia'
 import { pdfPagePictures, readFileText } from './write/file-text'
@@ -11,7 +11,7 @@ export interface PictureIntake {
 }
 
 /** Reads dropped, picked or pasted files into attachments beside `already`; `problems` says, in plain words, what was left out and why. */
-export async function attachFiles(files: readonly File[], already: readonly AttachedFile[], intake?: PictureIntake, read: (file: File) => Promise<string> = readFileText, draw: typeof pdfPagePictures = pdfPagePictures): Promise<{ added: AttachedFile[]; pictures: AttachedPicture[]; problems: string[] }> {
+export async function attachFiles(files: readonly File[], already: readonly AttachedFile[], intake?: PictureIntake, read: (file: File) => Promise<string> = readFileText, keepLong?: (text: string) => Promise<string>, draw: typeof pdfPagePictures = pdfPagePictures): Promise<{ added: AttachedFile[]; pictures: AttachedPicture[]; problems: string[] }> {
   const added: AttachedFile[] = []
   const pictures: AttachedPicture[] = []
   const problems: string[] = []
@@ -57,6 +57,19 @@ export async function attachFiles(files: readonly File[], already: readonly Atta
           problems.push(`${file.name} has no text in it, and its pages could not be drawn as pictures.`)
         }
       }
+      continue
+    }
+    if (keepLong && isLongAttachment({ name: file.name, text }, [...already, ...added])) {
+      const whole = text.slice(0, LONG_FILE_MAX_CHARS)
+      try {
+        added.push({ name: file.name, text: '', document: { id: await keepLong(whole), chars: whole.length } })
+      } catch (error) {
+        console.error('[could not keep a long file]', error)
+        problems.push(`${file.name} could not be kept on this device, so it was not attached.`)
+        continue
+      }
+      if (text.length > whole.length) problems.push(`Only the first ${whole.length.toLocaleString('en-US')} characters of ${file.name} were kept.`)
+      problems.push(`${file.name} is long (${text.length.toLocaleString('en-US')} characters). ${text.length > whole.length ? 'That part' : 'All of it'} is kept on this device, but each question sends only the parts that match it, not the whole file. Ask about a section or use its words for the best answer.`)
       continue
     }
     const fitted = fitAttachment({ name: file.name, text }, [...already, ...added])

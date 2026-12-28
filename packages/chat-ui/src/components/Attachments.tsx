@@ -7,8 +7,8 @@ export function AttachmentChips({ files, pictures = [], onRemove, onRemovePictur
   return (
     <ul className="app__files" aria-label="Attached files">
       {files.map((f, i) => (
-        <li key={`${i}-${f.name}`} title={`${f.text.length.toLocaleString('en-US')} characters`}>
-          <span>{f.name}</span>
+        <li key={`${i}-${f.name}`} title={f.document ? `${f.document.chars.toLocaleString('en-US')} characters. Each question sends only the parts that match it.` : `${f.text.length.toLocaleString('en-US')} characters`}>
+          <span>{f.name}{f.document && ' (long: only matching parts are sent)'}</span>
           {onRemove && <IconButton label={`Remove ${f.name}`} icon="close" onClick={() => onRemove(i)} />}
         </li>
       ))}

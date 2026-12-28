@@ -1,5 +1,5 @@
 // Documents of a folder, and moving files with approval and undo.
-import { bool, closed, code, effects, exported, list, note, num, obj, optional, part, port, RUNTIME, str } from './schema'
+import { bool, closed, code, effects, exported, list, never, note, num, obj, optional, part, port, RUNTIME, str } from './schema'
 
 const documentRef = obj({ id: str, path: str, name: str, extension: str, size: num }, ['id', 'path', 'name', 'extension', 'size'])
 const folderInputs = obj({ root: str, extensions: list(str), maxFiles: num, maxDepth: num, maxEntriesPerFolder: num, maxFileBytes: num, maxChars: num, maxHtmlChars: num, skipFolders: list(str), includeHidden: bool }, ['root'])
@@ -10,6 +10,22 @@ const DIGEST_CASES = 'adapter/tests/test_export_app_design_digest.py'
 const DECISION_CASES_MASTRA = 'adapter/tests/test_export_app_design_decisions_mastra.py'
 
 export const filesParts = [
+  part({
+    id: 'parts.long_document',
+    description: 'A long document kept whole, with only the passages that matter to a question sent to a model: cut into passages, ranked by the words shared with the latest questions, the opening always included and the rest of the room spread over the document, every passage wrapped as untrusted and what was left out said plainly.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['splitPassages', 'pickPassages', 'renderDocumentPassages', 'PASSAGE_CHARS', 'DEFAULT_PASSAGE_BUDGET_CHARS'], types: ['LongDocument'] },
+    operations: [
+      { export: 'splitPassages', description: 'A text cut into passages at paragraph, line or sentence ends; joined they are the text again.', input: obj({ text: str, size: num }, ['text']), code: [], output: list(str) },
+      { export: 'pickPassages', description: 'The indexes of the passages of each document to send for the questions (newest first), within a budget.', input: obj({ documents: list(list(str)), questions: list(str), budget: num }, ['documents', 'questions']), code: [], output: list(list(num)) },
+      { export: 'renderDocumentPassages', description: 'The chosen passages of each document as text for a model, wrapped as untrusted, saying when only parts are shown.', input: obj({ documents: list(obj({ name: str, text: str }, ['name', 'text'])), questions: list(str), budget: num }, ['documents', 'questions']), code: [], output: str },
+    ],
+    approval: 'none',
+    failure: never('Pure: no documents give empty text.'),
+    limits: 'Word matching only: a paraphrase or a translation of the question finds nothing, and a request about the whole document sees a sample. The app stores the text.',
+    docs: note('Long documents'),
+  }),
   part({
     id: 'parts.documents',
     ...exported(),

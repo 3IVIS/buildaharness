@@ -702,6 +702,36 @@
       "class": "A"
     },
     {
+      "id": "attached-long-file-line",
+      "file": "packages/aielia/src/attachments.ts",
+      "line": 33,
+      "decides": "reads the long-file line the app itself wrote at the end of a message",
+      "inputs": "stored message text",
+      "batch": null,
+      "rationale": "a format the app writes",
+      "class": "A"
+    },
+    {
+      "id": "attached-long-file-refs",
+      "file": "packages/aielia/src/attachments.ts",
+      "line": 35,
+      "decides": "finds the long files a message names, by the line the app itself wrote",
+      "inputs": "stored message text",
+      "batch": null,
+      "rationale": "a format the app writes",
+      "class": "A"
+    },
+    {
+      "id": "passage-unspaced-scripts",
+      "file": "packages/runtime/src/parts/long-document.ts",
+      "line": 33,
+      "decides": "which characters are of scripts written without spaces, to rank passages by character pairs",
+      "inputs": "attached file and question text",
+      "batch": null,
+      "rationale": "Unicode script classes; ranks passages and judges no meaning",
+      "class": "A"
+    },
+    {
       "id": "attached-picture-line",
       "file": "packages/aielia/src/attachments.ts",
       "line": 20,
@@ -778,7 +808,8 @@
     "packages/runtime/src/parts/tree-exchange.ts": 1,
     "packages/runtime/src/word-comments.ts": 4,
     "packages/aielia/src/attached-images.ts": 1,
-    "packages/aielia/src/attachments.ts": 1,
+    "packages/aielia/src/attachments.ts": 3,
+    "packages/runtime/src/parts/long-document.ts": 1,
     "packages/aielia/src/routines/reasons.ts": 3,
     "packages/runtime/src/parts/error-classes.ts": 1
   }

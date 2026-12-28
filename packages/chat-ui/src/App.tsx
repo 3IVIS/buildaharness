@@ -92,6 +92,10 @@ import {
   modelAcceptsImages,
   PictureStore,
   withAttachedImages,
+  DocumentStore,
+  withAttachedDocuments,
+  inlineDocuments,
+  keepLongFiles,
   memoryFsBackend,
   shownExternal,
   stripActionRecord,
@@ -124,7 +128,7 @@ import {
   memoryPanelActions,
   loadDiagnosticsData,
   writeFlagPref,
-  type ILLMClient,
+  type ILLMClient, type MemoryAdapter,
   type TokenUsage,
   answerChatCommand,
   mountChatApp,
@@ -168,6 +172,8 @@ const WriteHost = lazy(() => import('./write/WriteHost'))
 // Email is a third lazy screen, loaded the same way.
 const EmailHost = lazy(() => import('./email/EmailHost'))
 import { isKeyMissing, requiresOwnKey } from './key-gate'
+import { putOffSetup, setupPutOff } from './boot/setup-put-off'
+import { takeComposerFocus, takePendingSend } from './boot/pending'
 import { SearchPanel } from './components/SearchPanel'
 import { GoalsPanel } from './components/GoalsPanel'
 import { MemoryPanel, type MemoryPanelData } from './components/MemoryPanel'
@@ -335,13 +341,19 @@ let projectStore: ProjectStore | undefined
 let openProject: Project | undefined
 const openProjectContext = async (): Promise<string> => projectContext(openProject)
 
-/** The pictures attached to messages, kept beside the chats of the assistant last built. */
+/** The pictures and long files attached to messages, kept beside the chats of the assistant last built. */
 let pictureStore: PictureStore | undefined
+let documentStore: DocumentStore | undefined
 
-/** `client`, sending the attached pictures along when the chosen model reads them; a model that does not is given only their names. */
-function sendingPictures(client: ILLMClient, config: AssistantConfig, store: PictureStore): ILLMClient {
-  pictureStore = store
-  return modelAcceptsImages(config.llmBackend, config.model) ? withAttachedImages(client, store) : client
+/**
+ * `client`, sending along the matching passages of attached long files, and the attached pictures when the chosen model reads them; a model
+ * that does not is given only their names. Both are kept in the same store.
+ */
+function sendingAttachments(client: ILLMClient, config: AssistantConfig, memory: MemoryAdapter): ILLMClient {
+  pictureStore = new PictureStore(memory)
+  documentStore = new DocumentStore(memory)
+  const sending = withAttachedDocuments(client, documentStore)
+  return modelAcceptsImages(config.llmBackend, config.model) ? withAttachedImages(sending, pictureStore) : sending
 }
 
 interface DesktopHost {
@@ -374,7 +386,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
 
   return PersonalAssistant.create(
     { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, externalTools: external, ...buildAssistantOptions(config, {
-      llmClient: sendingPictures(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new PictureStore(new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' }))),
+      llmClient: sendingAttachments(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' })),
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
@@ -409,7 +421,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
     spendScope: spendScope(),
     reminderClock: () => new Date(),
     ...buildAssistantOptions(config, {
-      llmClient: sendingPictures(createLlmClient(config, { isDesktop: false }), config, new PictureStore(new IndexedDBAdapter({ namespace: 'personal-assistant-images' }))),
+      llmClient: sendingAttachments(createLlmClient(config, { isDesktop: false }), config, new IndexedDBAdapter({ namespace: 'personal-assistant-images' })),
       features: WEB_FEATURES,
       // Kept in this browser, so a reminder is still there after a reload.
       reminderStore: keepReminderStore(new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' }))),
@@ -445,21 +457,6 @@ function keepChatMode(mode: 'auto' | 'answer'): void {
 }
 
 const COMPOSER_KEY = 'composer:chat'
-
-// "Set up later" lasts while this tab goes to another app and back; opening the page anew, or reloading it, asks again.
-const SETUP_PUT_OFF_KEY = 'aielia.setupLater'
-function putOffSetup(): void {
-  try { sessionStorage.setItem(SETUP_PUT_OFF_KEY, '1') } catch { /* asked again on the way back */ }
-}
-function setupPutOff(): boolean {
-  try {
-    const [entry] = performance.getEntriesByType?.('navigation') ?? []
-    if ((entry as PerformanceNavigationTiming | undefined)?.type === 'reload') sessionStorage.removeItem(SETUP_PUT_OFF_KEY)
-    return sessionStorage.getItem(SETUP_PUT_OFF_KEY) === '1'
-  } catch {
-    return false
-  }
-}
 
 /** The words of the fact a memory list's number stands for, to name it in a question. */
 const factText = (facts: readonly { text: string }[] | undefined, selector: string): string => facts?.[Number(selector) - 1]?.text ?? 'this fact'
@@ -740,8 +737,12 @@ function ChatApp(): React.JSX.Element {
     if (!read.ok) { await dialogs.confirm(read.reason, { yes: 'OK', title: 'Not imported' }); return }
     const id = newId()
     try {
-      await assistant.importConversation(id, read.messages)
+      // Files too long to send whole are kept beside the chat again.
+      const store = documentStore
+      const messages = store ? await Promise.all(read.messages.map(async (m) => (m.role === 'user' ? { ...m, content: await keepLongFiles(m.content, id, store) } : m))) : read.messages
+      await assistant.importConversation(id, messages)
     } catch (error) {
+      await documentStore?.removeSession(id).catch(() => undefined)
       await dialogs.confirm(`The conversation could not be imported: ${error instanceof Error ? error.message : String(error)}`, { yes: 'OK', title: 'Not imported' })
       return
     }
@@ -1027,6 +1028,7 @@ function ChatApp(): React.JSX.Element {
           continue
         }
         await pictureStore?.removeSession(id)
+        await documentStore?.removeSession(id)
         forgetUnanswered(id)
         const kept = await projectStore?.load()
         if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
@@ -1066,6 +1068,11 @@ function ChatApp(): React.JSX.Element {
   const handleExportTranscript = (format: TextFormat): Promise<void> =>
     exportTranscriptFlow({
       ...session,
+      // A saved conversation holds a long file's whole text, as it does a short one's.
+      assistant: () => {
+        const assistant = session.assistant()
+        return assistant && { getTranscript: async (id: string) => { const messages = await assistant.getTranscript(id); return documentStore ? inlineDocuments(messages, documentStore) : messages } }
+      },
       save: (transcript) => {
         const saved = format === 'markdown'
           ? saveFile(defaultExportFilename(), formatTranscriptMarkdown(transcript), 'text/markdown')
@@ -1091,6 +1098,8 @@ function ChatApp(): React.JSX.Element {
     }) }).catch(couldNot('undo that'))
   }
 
+  // True once the assistant has been built (or could not be): what was sent on the loading screen can go then.
+  const [started, setStarted] = useState(false)
   useEffect(() => {
     let cancelled = false
     void mountChatApp({
@@ -1133,9 +1142,11 @@ function ChatApp(): React.JSX.Element {
       // Kept as the config problem, so a message sent afterwards says why rather than "still starting up".
       configProblemRef.current = `Could not start: ${startFailure(error)}`
       showErrorLine(configProblemRef.current)
-    })
+    }).then(() => { if (!cancelled) setStarted(true) })
     return () => { cancelled = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- runs once, when the page opens
+
+  useEffect(() => { if (takeComposerFocus()) composerRef.current?.focus() }, [])
 
   const handleSaveSettings = async (patch: Partial<AssistantConfig>): Promise<void> => {
     await saveChatSettings(
@@ -1460,7 +1471,11 @@ function ChatApp(): React.JSX.Element {
           return pictureStore.add(session, await readPicture(file))
         },
       }
-      const { added, pictures: taken, problems } = await attachFiles(picked, files, intake)
+      const keepLong = async (text: string): Promise<string> => {
+        if (!documentStore) throw new Error('Aielia is still starting')
+        return documentStore.add(session, text)
+      }
+      const { added, pictures: taken, problems } = await attachFiles(picked, files, intake, undefined, keepLong)
       setFiles((prev) => [...prev, ...added])
       setPictures((prev) => [...prev, ...taken])
       setFileNotes(problems)
@@ -1536,6 +1551,11 @@ function ChatApp(): React.JSX.Element {
       input.trim().startsWith('/') ? input : composeAttachedMessage(input, files, pictures),
     )
   }
+
+  // Send pressed on the loading screen, before this screen existed. With the setup on screen the text stays in the box instead.
+  useEffect(() => {
+    if (started && takePendingSend() && !needsSetup) submitMessage()
+  }, [started]) // eslint-disable-line react-hooks/exhaustive-deps -- once, with what is on screen then
 
   /** The keys the chat takes before the pane's own: the command list's, and Escape out of an edit. */
   function handleComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
