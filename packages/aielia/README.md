@@ -7,6 +7,16 @@ what it may do, what it may believe, and what a job may cost — light enough fo
 "what's the weather", and it stages anything that can't be undone (`write_file`,
 `run_shell_command`, `send_email`) for your approval. Website: https://myaielia.com.
 
+## Quick start
+
+```bash
+npx @buildaharness/aielia
+```
+
+The first run asks which AI provider to use (OpenRouter, Anthropic, OpenAI or DeepSeek) and for your API key, which the
+provider bills for what you use. Then type what you want done. It asks before it sends email, changes files or runs
+commands. To try the apps in a browser first, without a key: [myaielia.com](https://myaielia.com). Alpha.
+
 ## Install
 
 ```bash
@@ -40,7 +50,7 @@ policy-governed gates decide what's actually allowed to happen — see
 ADR-003 (harness consolidation) for the 5-primitive model this
 assistant's design is one instance of. **As of 2026-09-06 the tool loop
 runs inside the harness by default** (`ASSISTANT_ONE_LOOP`, default
-`enabled` — the internal plan): `HarnessRuntime`'s
+`enabled`): `HarnessRuntime`'s
 own `driveMainLoop` calls `AgentLoop`'s tool-calling machinery one iteration
 at a time, and the per-tool-call gate composes the harness's own live
 `ControlState` with the turn-local one accumulated from this turn's prior
@@ -614,8 +624,8 @@ that opens raw sockets and ignores those env vars entirely. That tradeoff —
 weaker than real OS-native sandboxing (Linux seccomp/landlock, macOS
 `sandbox-exec`, Windows job objects) or a container-per-command, but
 identical across the CLI and the Tauri desktop app with no new dependency —
-is deliberate; see the internal plan's Decision 6
-for the full comparison.
+is deliberate.
+
 
 **The command's output gets the same trust boundary as `fetch_url`/`web_search`.**
 Once approved, stdout+stderr is wrapped in `<untrusted_external_content>` (with
