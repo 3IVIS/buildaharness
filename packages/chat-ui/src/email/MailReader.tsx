@@ -8,7 +8,7 @@ const formatSize = (n: number): string => (n < 1024 ? `${n} B` : n < 1024 * 1024
 
 /**
  * The reader (U5). HTML mail renders only in a frame with `sandbox=""` (no scripts, no forms, no same-origin, no
- * navigation) from sanitised srcdoc. Remote images stay blocked until the user allows them for this message. Every link's
+ * navigation) from sanitised srcdoc. Remote images stay blocked until the user allows them for this message; images that look like tracking need a second, separate yes. Every link's
  * real destination is printed, a sender whose name claims another address is flagged, hidden text is reported not shown.
  * Attachments are listed and can be opened by the user; Aielia does not read them (plan Q6).
  */
@@ -24,10 +24,15 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
   note?: React.ReactNode
 }): React.JSX.Element {
   const [allowImages, setAllowImages] = useState(false)
+  const [allowTracking, setAllowTracking] = useState(false)
   const view = useMemo(
-    () => (message.htmlBody ? sanitizeMailHtml(message.htmlBody, { allowRemoteImages: allowImages }) : sanitizeMailText(message.textBody)),
-    [message.htmlBody, message.textBody, allowImages],
+    () => (message.htmlBody
+      ? sanitizeMailHtml(message.htmlBody, { allowRemoteImages: allowImages, allowTrackingImages: allowTracking, recipients: [...message.to, ...message.cc].map((a) => a.address) })
+      : sanitizeMailText(message.textBody)),
+    [message.htmlBody, message.textBody, message.to, message.cc, allowImages, allowTracking],
   )
+  const trackers = view.trackingImages.length
+  const ordinary = view.blockedImages.length - (allowTracking ? 0 : trackers)
   const frame = useRef<HTMLIFrameElement>(null)
   const theme = useFrameTheme(frame)
   const width = useWidth(frame)
@@ -65,10 +70,16 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
         </p>
       )}
       {view.hiddenText.length > 0 && <p role="note" className="mail-reader__warn" data-flag="hidden_text">This message contains text you cannot see. It is not shown.</p>}
-      {view.blockedImages.length > 0 && !allowImages && (
+      {ordinary > 0 && !allowImages && (
         <p role="note" className="mail-reader__note">
-          {view.blockedImages.length} remote {view.blockedImages.length === 1 ? 'image' : 'images'} blocked.{' '}
+          {ordinary} remote {ordinary === 1 ? 'image' : 'images'} blocked. Showing {ordinary === 1 ? 'it' : 'them'} tells the sender you opened this.{' '}
           <button type="button" onClick={() => setAllowImages(true)}>Show images</button>
+        </p>
+      )}
+      {trackers > 0 && !allowTracking && (
+        <p role="note" className="mail-reader__note" data-flag="tracking_images">
+          {trackers === 1 ? '1 image looks like tracking and stays blocked.' : `${trackers} images look like tracking and stay blocked.`}{' '}
+          <button type="button" onClick={() => setAllowTracking(true)}>{trackers === 1 ? 'Load it anyway' : 'Load them anyway'}</button>
         </p>
       )}
       <iframe

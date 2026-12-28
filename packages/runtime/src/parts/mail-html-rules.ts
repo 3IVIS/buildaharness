@@ -128,6 +128,42 @@ export function safeStyleText(i: SafeStyleInput): string {
 }
 
 export const isRemoteSource = (src: string): boolean => /^\s*(https?:)?\/\//i.test(src)
+const TINY = /^0*[0-3](\.\d+)?(px)?$/
+const TRACKING_SEGMENT = /^(open|opens|track|tracking|pixel|beacon)$/
+const TRACKING_HOST = /^(track|tracking|trk|pixel)$/
+
+/** The address as it may be carried inside a URL: as written, or base64 in either alphabet, without padding. */
+function addressForms(address: string): string[] {
+  const a = address.trim().toLowerCase()
+  if (!a.includes('@')) return []
+  const b64 = typeof btoa === 'function' && /^[\x20-\x7e]+$/.test(a) ? btoa(a).replace(/=+$/, '') : ''
+  return [a, ...(b64 ? [b64.toLowerCase(), b64.replace(/\+/g, '-').replace(/\//g, '_').toLowerCase()] : [])]
+}
+
+export interface ImageTraits {
+  /** The image's `width` and `height` attributes and its style's width and height ('' or undefined when not set). */
+  width?: string | undefined
+  height?: string | undefined
+  /** The people the message was sent to. */
+  recipients?: readonly string[]
+}
+
+/**
+ * Whether a remote image looks like it is there to report that the mail was opened: drawn too small to see, carrying the reader's
+ * address, or served from a path or host named for tracking. It cannot catch every tracker (any remote image tells its server it was
+ * fetched), so ordinary images are still asked about too.
+ */
+export function isTrackingImage(src: string, t: ImageTraits = {}): boolean {
+  if (!isRemoteSource(src)) return false
+  if ([t.width, t.height].some((v) => v !== undefined && TINY.test(v.trim()))) return true
+  let url: URL
+  try { url = new URL(src.trim(), 'https://invalid.example/') } catch { return false }
+  let text = url.href
+  try { text = decodeURIComponent(text) } catch { /* a badly encoded address is read as it is */ }
+  const lower = text.toLowerCase()
+  if ((t.recipients ?? []).some((r) => addressForms(r).some((form) => lower.includes(form)))) return true
+  return TRACKING_HOST.test(url.hostname.split('.')[0] ?? '') || url.pathname.toLowerCase().split('/').some((part) => TRACKING_SEGMENT.test(part.replace(/\.(gif|png|jpe?g|webp)$/, '')))
+}
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 /** The link target to keep (trimmed), or undefined for a scheme that is not on the list or a relative or fragment link. */
 export function linkTarget(href: string): string | undefined {

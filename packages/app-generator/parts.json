@@ -29180,7 +29180,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.mail_html_rules",
-      "description": "The string rules of the safe mail HTML reader: the allow-list of elements, the formatting that is harmless (colour, weight, alignment, sized text, padding, each against a strict pattern; no url(), position or negative margin), when text is hidden from a person (display none, zero size, text colour equal to its background), which link targets are kept (http, https, mailto, tel), a link whose text names another host than its destination, the sandboxed frame's document (a CSP that loads nothing) and a display name that shows another address. Everything is a function of strings; the DOM walk that reads elements stays the app's.",
+      "description": "The string rules of the safe mail HTML reader: the allow-list of elements, the formatting that is harmless (colour, weight, alignment, sized text, padding, each against a strict pattern; no url(), position or negative margin), when text is hidden from a person (display none, zero size, text colour equal to its background), which link targets are kept (http, https, mailto, tel), a link whose text names another host than its destination, the sandboxed frame's document (a CSP that loads nothing) a display name that shows another address, and whether a remote image looks like it is there to report that the mail was opened. Everything is a function of strings; the DOM walk that reads elements stays the app's.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -29203,6 +29203,7 @@
           "safePadding",
           "isSafeColour",
           "isRemoteSource",
+          "isTrackingImage",
           "shownHost",
           "hostOf",
           "MAIL_ALLOWED_TAGS",
@@ -29212,6 +29213,7 @@
         ],
         "types": [
           "HiddenInput",
+          "ImageTraits",
           "SafeStyleInput",
           "SenderCheck"
         ]
@@ -29285,6 +29287,42 @@
             "required": [
               "text",
               "href"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "isTrackingImage",
+          "description": "Whether a remote image looks like a tracker: drawn too small to see, carrying a recipient address, or on a path or host named for tracking. It cannot catch every tracker.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "src": {
+                "type": "string"
+              },
+              "t": {
+                "type": "object",
+                "properties": {
+                  "width": {
+                    "type": "string"
+                  },
+                  "height": {
+                    "type": "string"
+                  },
+                  "recipients": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "src"
             ]
           },
           "code": [],

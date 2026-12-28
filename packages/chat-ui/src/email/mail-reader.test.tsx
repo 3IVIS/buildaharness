@@ -15,11 +15,11 @@ describe('safe mail HTML', () => {
     expect((window as unknown as { pwned?: number }).pwned).toBeUndefined()
   })
   it('makes no remote request: images are replaced until allowed', () => {
-    const html = '<img src="https://track.example.net/p.gif" alt="logo">'
+    const html = '<img src="https://img.example.net/p.gif" alt="logo">'
     const blocked = sanitizeMailHtml(html)
     expect(blocked.srcdoc).not.toContain('<img')
-    expect(blocked.blockedImages).toEqual(['https://track.example.net/p.gif'])
-    expect(sanitizeMailHtml(html, { allowRemoteImages: true }).srcdoc).toContain('<img src="https://track.example.net/p.gif"')
+    expect(blocked.blockedImages).toEqual(['https://img.example.net/p.gif'])
+    expect(sanitizeMailHtml(html, { allowRemoteImages: true }).srcdoc).toContain('<img src="https://img.example.net/p.gif"')
     expect(blocked.srcdoc).toContain("default-src 'none'")
   })
   it('removes hidden text from the visible text (zero size, white on white)', () => {
@@ -64,6 +64,25 @@ describe('MailReader', () => {
     expect(container.querySelector('iframe')!.getAttribute('srcdoc')).not.toContain('<img')
     fireEvent.click(screen.getByText('Show images'))
     expect(container.querySelector('iframe')!.getAttribute('srcdoc')).toContain('<img src="https://t.example.net/a.png"')
+  })
+  it('keeps tracking images blocked when images are shown, until asked for on their own', () => {
+    const m = { ...byId('hidden-zero-size').message, htmlBody: '<img src="https://cdn.example.net/photo.jpg"><img src="https://cdn.example.net/dot.gif" width="1" height="1">' }
+    const { container } = render(<MailReader message={m} />)
+    const doc = (): string => container.querySelector('iframe')!.getAttribute('srcdoc')!
+    expect(screen.getByText(/1 remote image blocked/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Show images'))
+    expect(doc()).toContain('photo.jpg"')
+    expect(doc()).not.toContain('<img src="https://cdn.example.net/dot.gif"')
+    fireEvent.click(screen.getByRole('button', { name: 'Load it anyway' }))
+    expect(doc()).toContain('<img src="https://cdn.example.net/dot.gif"')
+    expect(container.querySelector('[data-flag="tracking_images"]')).toBeNull()
+  })
+  it('offers only the separate yes when every image is a tracker, and it loads nothing else', () => {
+    const m = { ...byId('hidden-zero-size').message, htmlBody: '<img src="https://cdn.example.net/open/abc.png">' }
+    const { container } = render(<MailReader message={m} />)
+    expect(screen.queryByText('Show images')).toBeNull()
+    expect(container.querySelector('iframe')!.getAttribute('srcdoc')).not.toContain('<img')
+    expect(screen.getByRole('button', { name: 'Load it anyway' })).toBeInTheDocument()
   })
   it('lists attachments and opens only on the user\'s click', () => {
     const onOpen = vi.fn()
