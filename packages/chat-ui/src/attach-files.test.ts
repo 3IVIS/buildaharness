@@ -6,7 +6,7 @@ describe('attachFiles', () => {
     const files = [new File(['hi'], 'a.txt'), new File(['x'], 'p.png', { type: 'image/png' }), new File(['\u0000\u0001'], 'b.bin'), new File(['  '], 'empty.txt')]
     const { added, problems } = await attachFiles(files, [])
     expect(added).toEqual([{ name: 'a.txt', text: 'hi' }])
-    expect(problems).toEqual(['p.png: the model you picked cannot read pictures. Pick one that can, or attach a text file.', 'b.bin is not a text, PDF or Word file.', 'empty.txt has no text in it.'])
+    expect(problems).toEqual(['p.png: the model you picked cannot read pictures. Pick one that can, or attach a text file.', 'b.bin is not a text, PDF, Word or PowerPoint file.', 'empty.txt has no text in it.'])
   })
 })
 
@@ -21,5 +21,27 @@ describe('attached pictures', () => {
     expect(pictures).toEqual([{ name: 'a.png', id: 's.a.png' }, { name: 'b.png', id: 's.b.png' }])
     expect(problems).toEqual(['broken.png could not be read. PNG, JPEG, GIF and WebP pictures work.'])
     expect((await attachFiles([png('c.png')], [], { accepted: true, already: 4, keep })).problems).toEqual(['c.png was left out: one message takes 4 pictures.'])
+  })
+})
+
+describe('a scanned PDF', () => {
+  const scan = new File(['x'], 'scan.pdf', { type: 'application/pdf' })
+  const draw = async (_f: File, max: number) => ({ pages: Array.from({ length: Math.min(max, 6) }, (_, i) => new File(['p'], `scan.pdf page ${i + 1}.jpg`, { type: 'image/jpeg' })), total: 6 })
+  const intake = { accepted: true, already: 1, keep: async (f: File) => f.name }
+
+  it('is attached as page pictures, as many as the message has room for, and says so', async () => {
+    const r = await attachFiles([scan], [], intake, async () => '', draw)
+    expect(r.pictures.map((p) => p.name)).toEqual(['scan.pdf page 1.jpg', 'scan.pdf page 2.jpg', 'scan.pdf page 3.jpg'])
+    expect(r.added).toEqual([])
+    expect(r.problems.join(' ')).toContain('first 3 of 6 pages')
+  })
+  it('asks for a model that reads pictures when the chosen one does not', async () => {
+    const r = await attachFiles([scan], [], { ...intake, accepted: false }, async () => '', draw)
+    expect(r.pictures).toEqual([])
+    expect(r.problems.join(' ')).toContain('looks scanned')
+  })
+  it('says when the pages could not be drawn', async () => {
+    const r = await attachFiles([scan], [], intake, async () => '', async () => { throw new Error('no canvas') })
+    expect(r.problems.join(' ')).toContain('could not be drawn')
   })
 })

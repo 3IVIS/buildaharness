@@ -82,18 +82,21 @@ export function parseRepoFileLink(address: string): { rawUrl: string; path: stri
 const TEXT_EXTENSIONS = ['.txt', '.md', '.mdx', '.markdown', '.rst', '.csv', '.tsv', '.json', '.log']
 const CODE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.rb', '.go', '.rs', '.java', '.kt', '.swift', '.c', '.h', '.cc', '.cpp', '.hpp', '.cs', '.php', '.sh', '.bash', '.sql', '.yaml', '.yml', '.toml', '.ini', '.xml', '.html', '.css', '.scss', '.lua', '.r', '.scala']
 
-/** A PDF or Word file: not text, so the page has to extract its text before it is stored (the extraction needs the browser, so it is not done here). */
-export function documentFormatForFile(file: { name: string; type?: string }): 'pdf' | 'docx' | undefined {
+/** A PDF, Word or PowerPoint file: not text, so the page has to extract its text before it is stored (the extraction needs the browser, so it is not done here). */
+export function documentFormatForFile(file: { name: string; type?: string }): 'pdf' | 'docx' | 'doc' | 'pptx' | 'ppt' | undefined {
   const name = file.name.toLowerCase()
   const type = file.type ?? ''
   if (name.endsWith('.pdf') || type === 'application/pdf') return 'pdf'
   if (name.endsWith('.docx') || type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'docx'
+  if (name.endsWith('.pptx') || name.endsWith('.ppsx') || type === 'application/vnd.openxmlformats-officedocument.presentationml.presentation') return 'pptx'
+  if (name.endsWith('.doc') || type === 'application/msword') return 'doc'
+  if (name.endsWith('.ppt') || name.endsWith('.pps') || type === 'application/vnd.ms-powerpoint') return 'ppt'
   return undefined
 }
 
 /**
  * What kind of source a dropped file is, from its name and type: code (program text, so claims about what it does are checked against the
- * code itself), an uploaded text document, or undefined when it cannot be read as text. PDF and Word files count as uploaded documents; the caller reads the file's text (see `documentFormatForFile`).
+ * code itself), an uploaded text document, or undefined when it cannot be read as text. PDF, Word and PowerPoint files count as uploaded documents; the caller reads the file's text (see `documentFormatForFile`).
  */
 export function sourceKindForFile(file: { name: string; type?: string }): 'code' | 'upload' | undefined {
   const name = file.name.toLowerCase()
