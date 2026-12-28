@@ -20,6 +20,10 @@
 在这里，它是一组共享且经过测试的部件：与用户所见内容绑定的审批、撤销、花费上限、不可信文本处理、记忆与验证。
 你可以在浏览器里的 Studio 中使用它们，也可以作为库使用，或者放在你已有的智能体前面。
 
+[![Aielia Chat 在设置三个提醒之前先征求批准，然后列出做过的事，每项都可撤销](docs/assets/chat-approval.gif)](https://myaielia.com/chat/)
+
+<sub>用这些部件构建的 Aielia Chat：一段录制好的示例，<a href="https://myaielia.com/chat/">无需密钥</a>即可点击体验。</sub>
+
 ## 马上试用：无需安装，无需账号
 
 打开 **[Studio](https://buildaharness.com/studio/)**。它一打开就是一个示例应用，画成一张画布：应用能做的每件事是一条泳道，凡是调用模型、等待你审批或会改动东西的地方都有标记。
