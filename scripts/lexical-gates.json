@@ -544,11 +544,41 @@
     {
       "id": "mail-html-rules-146",
       "file": "packages/runtime/src/parts/mail-html-rules.ts",
-      "line": 146,
+      "line": 182,
       "decides": "the host part of a link's visible text, to compare with the real destination",
       "inputs": null,
       "batch": null,
       "rationale": "URL syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-131",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 131,
+      "decides": "whether an image width or height is 0 to 3 pixels (drawn too small to see)",
+      "inputs": null,
+      "batch": null,
+      "rationale": "a CSS/HTML length, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-132",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 132,
+      "decides": "whether a path segment of an image address is one that open trackers use",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax of an image address, not natural language; only ever blocks a picture until the user asks",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-133",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 133,
+      "decides": "whether the first label of an image host names tracking",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax of an image address, not natural language; only ever blocks a picture until the user asks",
       "class": "A"
     },
     {
@@ -736,7 +766,7 @@
     "packages/runtime/src/parts/approval-file-store.ts": 1,
     "packages/runtime/src/parts/file-changes.ts": 1,
     "packages/runtime/src/parts/write-job-wording.ts": 2,
-    "packages/runtime/src/parts/mail-html-rules.ts": 10,
+    "packages/runtime/src/parts/mail-html-rules.ts": 13,
     "packages/aielia/src/planner/exchange.ts": 2,
     "packages/aielia/src/routines/step-cards.ts": 2,
     "packages/aielia/src/writer/article-cite.ts": 1,
