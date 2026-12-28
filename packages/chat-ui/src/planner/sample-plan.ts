@@ -38,6 +38,7 @@ deadline: ${day(60)}
 - Fit-out
   - [ ] Choose the contractor
     duration: 5d
+    not before: ${day(1)}
     owner: Priya
     done when: a signed quote with dates
   - [ ] Build the meeting rooms
@@ -50,6 +51,7 @@ deadline: ${day(60)}
 - Moving day
   - [ ] Book the movers
     duration: 2d
+    not before: ${day(1)}
     owner: Priya
   - [ ] Pack the old office
     duration: 3d
