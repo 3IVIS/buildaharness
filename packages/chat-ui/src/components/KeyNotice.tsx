@@ -1,4 +1,5 @@
 import { SETUP_GUIDES } from '@buildaharness/aielia'
+import { OpenRouterConnect } from '../shared-ui/OpenRouterConnect'
 
 interface Props {
   /** Opens the key setup (the same wizard first-run uses). */
@@ -20,7 +21,10 @@ export function KeyNotice({ onAddKey }: Props): React.JSX.Element {
           <a href={SETUP_GUIDES.openrouter.url} target="_blank" rel="noopener noreferrer">New to this? Step-by-step OpenRouter guide</a>
         </span>
       </div>
-      <button type="button" className="key-notice__button" onClick={onAddKey}>Add your key</button>
+      <div className="key-notice__actions">
+        <OpenRouterConnect short />
+        <button type="button" className="key-notice__button" onClick={onAddKey}>Add your key</button>
+      </div>
     </div>
   )
 }

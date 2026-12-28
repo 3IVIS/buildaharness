@@ -292,6 +292,7 @@
     "parts.judge": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.markdown_outline": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.own_connection": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.openrouter_connect": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.repo_source": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.repo_verify": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.section_changes": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },

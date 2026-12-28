@@ -1,3 +1,4 @@
+import { OpenRouterConnect } from '../shared-ui/OpenRouterConnect'
 import { ExportMenu } from '../shared-ui/ExportMenu'
 import { TEXT_CHOICES, type TextFormat } from '../shared-ui/export-document'
 import { Hint } from '../shared-ui/Hint'
@@ -385,6 +386,9 @@ export function SettingsScreen({
                   onChange={(e) => set('apiKey', editedSecret(form.apiKey, e.target.value) || undefined)}
                 />
               </FieldRow>
+              {form.llmBackend === 'openrouter' && !pinned('apiKey') && !pinned('llmBackend') && (
+                <OpenRouterConnect blocked={CONFIG_KEYS.some((k) => k !== 'apiKey' && k !== 'llmBackend' && !same(config[k], form[k])) ? 'Save or discard your other changes first, so they are not lost.' : undefined} />
+              )}
               {isDesktop ? (
                 <p className="settings__info">
                   Stored in your OS keychain, not in the plaintext settings file.
