@@ -28187,6 +28187,163 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.long_document",
+      "description": "A long document kept whole, with only the passages that matter to a question sent to a model: cut into passages, ranked by the words shared with the latest questions, the opening always included and the rest of the room spread over the document, every passage wrapped as untrusted and what was left out said plainly.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "splitPassages",
+          "pickPassages",
+          "renderDocumentPassages",
+          "PASSAGE_CHARS",
+          "DEFAULT_PASSAGE_BUDGET_CHARS"
+        ],
+        "types": [
+          "LongDocument"
+        ]
+      },
+      "operations": [
+        {
+          "export": "splitPassages",
+          "description": "A text cut into passages at paragraph, line or sentence ends; joined they are the text again.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "size": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "pickPassages",
+          "description": "The indexes of the passages of each document to send for the questions (newest first), within a budget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "documents": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "budget": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "documents",
+              "questions"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "export": "renderDocumentPassages",
+          "description": "The chosen passages of each document as text for a model, wrapped as untrusted, saying when only parts are shown.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "documents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "text"
+                  ]
+                }
+              },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "budget": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "documents",
+              "questions"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: no documents give empty text.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Word matching only: a paraphrase or a translation of the question finds nothing, and a request about the whole document sees a sample. The app stores the text.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Long documents"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.loop_notes",
       "description": "The wording of the notes put in front of the model during a tool turn (a pre-check conflict, a failed attempt, a message the user sent mid-turn, investigation findings) as a table of headers, and the one rule that lays the items under a header.",
       "kind": "code",

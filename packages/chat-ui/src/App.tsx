@@ -92,6 +92,10 @@ import {
   modelAcceptsImages,
   PictureStore,
   withAttachedImages,
+  DocumentStore,
+  withAttachedDocuments,
+  inlineDocuments,
+  keepLongFiles,
   memoryFsBackend,
   shownExternal,
   stripActionRecord,
@@ -124,7 +128,7 @@ import {
   memoryPanelActions,
   loadDiagnosticsData,
   writeFlagPref,
-  type ILLMClient,
+  type ILLMClient, type MemoryAdapter,
   type TokenUsage,
   answerChatCommand,
   mountChatApp,
@@ -335,13 +339,19 @@ let projectStore: ProjectStore | undefined
 let openProject: Project | undefined
 const openProjectContext = async (): Promise<string> => projectContext(openProject)
 
-/** The pictures attached to messages, kept beside the chats of the assistant last built. */
+/** The pictures and long files attached to messages, kept beside the chats of the assistant last built. */
 let pictureStore: PictureStore | undefined
+let documentStore: DocumentStore | undefined
 
-/** `client`, sending the attached pictures along when the chosen model reads them; a model that does not is given only their names. */
-function sendingPictures(client: ILLMClient, config: AssistantConfig, store: PictureStore): ILLMClient {
-  pictureStore = store
-  return modelAcceptsImages(config.llmBackend, config.model) ? withAttachedImages(client, store) : client
+/**
+ * `client`, sending along the matching passages of attached long files, and the attached pictures when the chosen model reads them; a model
+ * that does not is given only their names. Both are kept in the same store.
+ */
+function sendingAttachments(client: ILLMClient, config: AssistantConfig, memory: MemoryAdapter): ILLMClient {
+  pictureStore = new PictureStore(memory)
+  documentStore = new DocumentStore(memory)
+  const sending = withAttachedDocuments(client, documentStore)
+  return modelAcceptsImages(config.llmBackend, config.model) ? withAttachedImages(sending, pictureStore) : sending
 }
 
 interface DesktopHost {
@@ -374,7 +384,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
 
   return PersonalAssistant.create(
     { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, externalTools: external, ...buildAssistantOptions(config, {
-      llmClient: sendingPictures(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new PictureStore(new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' }))),
+      llmClient: sendingAttachments(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' })),
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
@@ -409,7 +419,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
     spendScope: spendScope(),
     reminderClock: () => new Date(),
     ...buildAssistantOptions(config, {
-      llmClient: sendingPictures(createLlmClient(config, { isDesktop: false }), config, new PictureStore(new IndexedDBAdapter({ namespace: 'personal-assistant-images' }))),
+      llmClient: sendingAttachments(createLlmClient(config, { isDesktop: false }), config, new IndexedDBAdapter({ namespace: 'personal-assistant-images' })),
       features: WEB_FEATURES,
       // Kept in this browser, so a reminder is still there after a reload.
       reminderStore: keepReminderStore(new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' }))),
@@ -740,8 +750,12 @@ function ChatApp(): React.JSX.Element {
     if (!read.ok) { await dialogs.confirm(read.reason, { yes: 'OK', title: 'Not imported' }); return }
     const id = newId()
     try {
-      await assistant.importConversation(id, read.messages)
+      // Files too long to send whole are kept beside the chat again.
+      const store = documentStore
+      const messages = store ? await Promise.all(read.messages.map(async (m) => (m.role === 'user' ? { ...m, content: await keepLongFiles(m.content, id, store) } : m))) : read.messages
+      await assistant.importConversation(id, messages)
     } catch (error) {
+      await documentStore?.removeSession(id).catch(() => undefined)
       await dialogs.confirm(`The conversation could not be imported: ${error instanceof Error ? error.message : String(error)}`, { yes: 'OK', title: 'Not imported' })
       return
     }
@@ -1027,6 +1041,7 @@ function ChatApp(): React.JSX.Element {
           continue
         }
         await pictureStore?.removeSession(id)
+        await documentStore?.removeSession(id)
         forgetUnanswered(id)
         const kept = await projectStore?.load()
         if (kept && id in kept.of) await projectStore?.save(fileChat(kept, id, undefined))
@@ -1066,6 +1081,11 @@ function ChatApp(): React.JSX.Element {
   const handleExportTranscript = (format: TextFormat): Promise<void> =>
     exportTranscriptFlow({
       ...session,
+      // A saved conversation holds a long file's whole text, as it does a short one's.
+      assistant: () => {
+        const assistant = session.assistant()
+        return assistant && { getTranscript: async (id: string) => { const messages = await assistant.getTranscript(id); return documentStore ? inlineDocuments(messages, documentStore) : messages } }
+      },
       save: (transcript) => {
         const saved = format === 'markdown'
           ? saveFile(defaultExportFilename(), formatTranscriptMarkdown(transcript), 'text/markdown')
@@ -1460,7 +1480,11 @@ function ChatApp(): React.JSX.Element {
           return pictureStore.add(session, await readPicture(file))
         },
       }
-      const { added, pictures: taken, problems } = await attachFiles(picked, files, intake)
+      const keepLong = async (text: string): Promise<string> => {
+        if (!documentStore) throw new Error('Aielia is still starting')
+        return documentStore.add(session, text)
+      }
+      const { added, pictures: taken, problems } = await attachFiles(picked, files, intake, undefined, keepLong)
       setFiles((prev) => [...prev, ...added])
       setPictures((prev) => [...prev, ...taken])
       setFileNotes(problems)

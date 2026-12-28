@@ -23,3 +23,15 @@ describe('attached pictures', () => {
     expect((await attachFiles([png('c.png')], [], { accepted: true, already: 4, keep })).problems).toEqual(['c.png was left out: one message takes 4 pictures.'])
   })
 })
+
+describe('long files', () => {
+  it('keeps a long file whole beside the chat and says that only parts are sent', async () => {
+    const kept: string[] = []
+    const keep = async (text: string): Promise<string> => `s.${kept.push(text)}`
+    const read = async (file: File): Promise<string> => (file.name === 'long.txt' ? 'x'.repeat(200_000) : 'hi')
+    const { added, problems } = await attachFiles([new File([''], 'long.txt'), new File([''], 'short.txt')], [], undefined, read, keep)
+    expect(added).toEqual([{ name: 'long.txt', text: '', document: { id: 's.1', chars: 200_000 } }, { name: 'short.txt', text: 'hi' }])
+    expect(kept[0]).toHaveLength(200_000)
+    expect(problems).toEqual([expect.stringContaining('each question sends only the parts that match it')])
+  })
+})
