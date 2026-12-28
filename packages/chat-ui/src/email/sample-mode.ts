@@ -54,9 +54,11 @@ export interface SampleMailbox {
  * works and everything that would call a model says it is a sample.
  */
 export async function createSampleMailbox(): Promise<SampleMailbox> {
-  const mailbox = generateSyntheticMailbox()
+  // Dated from today, so a first visit does not open on mail that is months old.
+  const now = new Date().toISOString()
+  const mailbox = generateSyntheticMailbox({ now })
   const provider = new FakeEmailProvider(mailbox)
-  const session = new OfflineEmailSession({ mailbox, now: () => '2026-11-02T00:00:00.000Z' })
+  const session = new OfflineEmailSession({ mailbox, now: () => now })
   await session.catchUp('all')
   const todo = (await session.todo()).items
   const likely = (await session.spam()).likely
@@ -75,5 +77,5 @@ export async function createSampleMailbox(): Promise<SampleMailbox> {
   for (const f of folders) await cache.upsertMessages((await provider.listMessages(f.id, { limit: 500 })).items)
   const loadFolder = async (folderId: string): Promise<Message[]> => (await cache.queryMessages({ folderId }, { offset: 0, limit: 500 })).items
   const actions = createMailboxActions({ parts: [{ provider, cache }], switches: () => ({ move: true, send: true }) })
-  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, loadFolder, actions, sample: true, now: '2026-11-02T00:00:00.000Z', app: createMailboxEmailApp({ provider }), ask: async () => mode.answer() }
+  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, loadFolder, actions, sample: true, now, app: createMailboxEmailApp({ provider }), ask: async () => mode.answer() }
 }

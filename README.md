@@ -21,6 +21,10 @@ allowed to happen next. That layer is a **harness**. Here it is a set of shared,
 exactly what a person was shown, undo, spend caps, untrusted-text handling, memory and verification. You can use
 them in a browser Studio, as libraries, or in front of an agent you already have.
 
+[![Aielia Chat asks before it sets three reminders, then lists what it did, each with Undo](docs/assets/chat-approval.gif)](https://myaielia.com/chat/)
+
+<sub>Aielia Chat, built from these parts: a recorded sample you can click through <a href="https://myaielia.com/chat/">without a key</a>.</sub>
+
 ## Try it now: no install, no account
 
 Open the **[Studio](https://buildaharness.com/studio/)**. It opens on a sample app drawn as a canvas: one lane per

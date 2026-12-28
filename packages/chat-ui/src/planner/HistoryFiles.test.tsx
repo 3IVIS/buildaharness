@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react'
 import { InMemoryAdapter } from '@buildaharness/runtime'
-import { exportWorkplanMarkdown, resolveConfig, workplanView } from '@buildaharness/aielia'
+import { exportWorkplanMarkdown, planToday, resolveConfig, workplanView } from '@buildaharness/aielia'
 import { PlanApp } from './PlanApp'
 import { createPlanServices, type PlanServices } from './plan-services'
 import { chooseSample, createSamplePlanServices, SAMPLE_MESSAGE, sampleMarkdown } from './sample-plan'
@@ -11,6 +11,25 @@ beforeEach(() => localStorage.clear())
 
 const config = resolveConfig({}).config
 const services = (memory = new InMemoryAdapter()): Promise<PlanServices> => createPlanServices(config, { memory, hostName: 'browser' })
+
+describe('Sample', () => {
+  it('opens with nothing overdue, whichever day of the week it is', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      for (let d = 1; d <= 7; d++) {
+        const today = new Date(2027, 2, d, 12)
+        vi.setSystemTime(today)
+        const s = await createSamplePlanServices(config)
+        const [row] = await s.plans.list()
+        const plan = (await s.plans.load(row!.id))!
+        const day = `2027-03-0${d}`
+        expect(planToday(plan, workplanView(plan, day), day).overdue, today.toDateString()).toEqual([])
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('History', () => {
   it('saves a version and restores it', async () => {
