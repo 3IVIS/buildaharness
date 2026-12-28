@@ -96,6 +96,17 @@ describe('the sample\'s models', () => {
 })
 
 describe('a file of the visitor\'s own, opened without a key', () => {
+  it('says it is kept where this browser stores it', async () => {
+    const services = { ...(await createSampleServices()), keepsOwn: true }
+    render(<WriteApp services={services} sample={{ onAddKey: () => undefined }} />)
+    await screen.findByText('Sample.')
+    const input = screen.getByLabelText<HTMLInputElement>('Choose an exported article')
+    fireEvent.change(input, { target: { files: [new File(['# Kept notes'], 'kept.md', { type: 'text/markdown' })] } })
+    await screen.findByText('Your article.')
+    expect(screen.getByRole('note').querySelector('.write__sample-phone')?.textContent).toMatch(/Kept in this browser/)
+    await services.deleteAllData()
+  })
+
   it('is not labelled as the sample and does not show the sample\'s recorded chat (WR-T5)', async () => {
     const services = await createSampleServices()
     render(<WriteApp services={services} sample={{ onAddKey: () => undefined }} />)
