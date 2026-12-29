@@ -135,8 +135,16 @@ function parseList(lines: string[], from: number, depth: number, blocks: Block[]
 
 type Style = { bold?: boolean; italic?: boolean; strike?: boolean; href?: string }
 
+// Characters XML 1.0 cannot hold; a document with one of them does not open.
+const clean = (t: string): string => t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+
 /** Only addresses that are safe to follow from a document: web, mail, or a relative one. */
-const safeHref = (href: string): string | undefined => (/^(https?:|mailto:)/i.test(href) || !/^[a-z][a-z0-9+.-]*:/i.test(href) ? href : undefined)
+const safeHref = (raw: string): string | undefined => {
+  // The scheme is read as a browser reads it: the characters `clean` drops later, and any control or space, cannot hide it.
+  const href = clean(raw)
+  const read = href.replace(/[\u0000-\u0020]/g, '')
+  return /^(https?:|mailto:)/i.test(read) || !/^[a-z][a-z0-9+.-]*:/i.test(read) ? href : undefined
+}
 
 const SPECIAL = /\\([\\`*_{}[\]()#+\-.!~|<>])|(`+)([\s\S]*?[^`])\2(?!`)|(!?)\[((?:\\.|[^\]\\]|\[[^\]]*\])*)\]\(\s*<?((?:\([^()\s]*\)|[^()\s>])*)>?(?:\s+"[^"]*")?\s*\)|<((?:https?:\/\/|mailto:)[^\s<>]+)>|(\*\*|__)(?=\S)([\s\S]*?\S)\8|~~(?=\S)([\s\S]*?\S)~~|\*(?=[^\s*])([\s\S]*?[^\s*])\*(?!\*)|(?<![\p{L}\p{N}])_(?=[^\s_])([\s\S]*?[^\s_])_(?![\p{L}\p{N}])|\n/u
 
@@ -181,8 +189,6 @@ export function escapeMarkdownText(text: string): string {
 
 // ---- HTML
 
-// Characters XML 1.0 cannot hold; a document with one of them does not open.
-const clean = (t: string): string => t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
 const esc = (t: string): string => clean(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 function inlineHtml(content: Inline[]): string {

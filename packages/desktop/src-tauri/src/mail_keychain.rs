@@ -9,8 +9,12 @@
 
 use keyring::Error as KeyringError;
 
-/// Storage identifier, not a display name. Kept apart from the model-key service so the two never collide.
+/// Storage identifier, not a display name. Kept apart from the model-key service so the two never collide. The page's own
+/// entries are here.
 const MAIL_SERVICE: &str = "com.buildaharness.assistant.mail";
+/// The entries Rust owns (OAuth tokens, app passwords). No page command names this service, whatever account id it passes.
+/// It must not end like `MAIL_SERVICE`: Windows finds a credential by `{account}.{service}` alone, ignoring case.
+const HOST_SERVICE: &str = "com.buildaharness.assistant.mail-host";
 /// Prefix the page recognises as "no keyring on this machine".
 pub const NO_KEYRING_PREFIX: &str = "no_keyring:";
 
@@ -41,35 +45,101 @@ fn valid_account(account_id: &str) -> Result<(), String> {
   Ok(())
 }
 
-fn entry(account_id: &str) -> Result<keyring::Entry, String> {
+fn entry_in(service: &str, account_id: &str) -> Result<keyring::Entry, String> {
   valid_account(account_id)?;
-  keyring::Entry::new(MAIL_SERVICE, account_id).map_err(map_err)
+  keyring::Entry::new(service, account_id).map_err(map_err)
 }
 
+/// The page's own entries.
 pub fn secret_set_impl(account_id: &str, value: &str) -> Result<(), String> {
-  entry(account_id)?.set_password(value).map_err(map_err)
+  OsStore.set(MAIL_SERVICE, account_id, value)
 }
 
 /// Not found is `Ok(None)`, matching the model-key `get` and the TypeScript `SecretStore` contract.
 pub fn secret_get_impl(account_id: &str) -> Result<Option<String>, String> {
-  match entry(account_id)?.get_password() {
-    Ok(v) => Ok(Some(v)),
-    Err(KeyringError::NoEntry) => Ok(None),
-    Err(e) => Err(map_err(e)),
-  }
+  OsStore.get(MAIL_SERVICE, account_id)
 }
 
 /// Deleting a missing entry succeeds (idempotent), like the model-key `delete`.
 pub fn secret_delete_impl(account_id: &str) -> Result<(), String> {
-  match entry(account_id)?.delete_credential() {
-    Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
-    Err(e) => Err(map_err(e)),
+  OsStore.delete(MAIL_SERVICE, account_id)
+}
+
+/// A keychain as this module needs it, so the move of old entries can be tested without the real one.
+trait Store {
+  fn get(&self, service: &str, account: &str) -> Result<Option<String>, String>;
+  fn set(&self, service: &str, account: &str, value: &str) -> Result<(), String>;
+  fn delete(&self, service: &str, account: &str) -> Result<(), String>;
+}
+
+struct OsStore;
+
+impl Store for OsStore {
+  fn get(&self, service: &str, account: &str) -> Result<Option<String>, String> {
+    match entry_in(service, account)?.get_password() {
+      Ok(v) => Ok(Some(v)),
+      Err(KeyringError::NoEntry) => Ok(None),
+      Err(e) => Err(map_err(e)),
+    }
+  }
+  fn set(&self, service: &str, account: &str, value: &str) -> Result<(), String> {
+    entry_in(service, account)?.set_password(value).map_err(map_err)
+  }
+  fn delete(&self, service: &str, account: &str) -> Result<(), String> {
+    match entry_in(service, account)?.delete_credential() {
+      Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+      Err(e) => Err(map_err(e)),
+    }
   }
 }
 
-/// The page-facing commands refuse the entries Rust owns (OAuth tokens, phase R4), so a token never reaches the page.
+/// Earlier versions kept Rust's entries under the page's service. One found there is moved on first use; the old entry
+/// goes only once the new one reads back, so a sign-in is never lost.
+fn host_get_in(store: &dyn Store, account: &str) -> Result<Option<String>, String> {
+  if let Some(found) = store.get(HOST_SERVICE, account)? {
+    return Ok(Some(found));
+  }
+  let Some(old) = store.get(MAIL_SERVICE, account)? else { return Ok(None) };
+  if store.set(HOST_SERVICE, account, &old).is_ok() && store.get(HOST_SERVICE, account).ok().flatten().as_deref() == Some(old.as_str()) {
+    if let Err(e) = store.delete(MAIL_SERVICE, account) {
+      log::warn!("an old keychain entry could not be removed: {e}");
+    }
+  }
+  Ok(Some(old))
+}
+
+fn host_set_in(store: &dyn Store, account: &str, value: &str) -> Result<(), String> {
+  store.set(HOST_SERVICE, account, value)?;
+  // A value left in the old place is never read again (the new one is found first); removing it is tidying.
+  if let Err(e) = store.delete(MAIL_SERVICE, account) {
+    log::warn!("an old keychain entry could not be removed: {e}");
+  }
+  Ok(())
+}
+
+/// Both places, so that signing out leaves nothing that could be moved back.
+fn host_delete_in(store: &dyn Store, account: &str) -> Result<(), String> {
+  let old = store.delete(MAIL_SERVICE, account);
+  store.delete(HOST_SERVICE, account).and(old)
+}
+
+pub fn host_get(account_id: &str) -> Result<Option<String>, String> {
+  host_get_in(&OsStore, account_id)
+}
+pub fn host_set(account_id: &str, value: &str) -> Result<(), String> {
+  host_set_in(&OsStore, account_id, value)
+}
+pub fn host_delete(account_id: &str) -> Result<(), String> {
+  host_delete_in(&OsStore, account_id)
+}
+
+/// The page-facing commands refuse the ids of the entries Rust owns, in any spelling: an entry not yet moved is still
+/// under the page's service, and Windows ignores letter case when it looks a credential up.
 fn page_guard(account_id: &str) -> Result<(), String> {
-  if account_id.starts_with(crate::mail_net::RESERVED_PREFIX) || account_id.starts_with(crate::mail_imap::PASSWORD_PREFIX) {
+  // Upper case, not lower: letters such as the long s count as their plain form.
+  let folded = account_id.to_uppercase();
+  let reserved = [crate::mail_net::RESERVED_PREFIX, crate::mail_imap::PASSWORD_PREFIX].iter().any(|p| folded.starts_with(&p.to_uppercase()));
+  if reserved || account_id.chars().any(char::is_control) {
     return Err("keychain error: reserved account id".to_string());
   }
   Ok(())
@@ -147,6 +217,68 @@ mod tests {
     assert!(e.starts_with(CANCELLED_PREFIX), "{e}");
     let other = map_err(KeyringError::PlatformFailure(Box::new(Error { code: -1280, message: "something else" })));
     assert!(other.starts_with(NO_KEYRING_PREFIX), "{other}");
+  }
+
+  /// A store that looks entries up as Windows Credential Manager does: `{account}.{service}`, letter case ignored.
+  #[derive(Default)]
+  struct Windows {
+    entries: std::cell::RefCell<std::collections::HashMap<String, String>>,
+    read_only: std::cell::Cell<bool>,
+  }
+  fn target(service: &str, account: &str) -> String {
+    format!("{account}.{service}").to_uppercase()
+  }
+  impl Store for Windows {
+    fn get(&self, s: &str, a: &str) -> Result<Option<String>, String> {
+      Ok(self.entries.borrow().get(&target(s, a)).cloned())
+    }
+    fn set(&self, s: &str, a: &str, v: &str) -> Result<(), String> {
+      if self.read_only.get() {
+        return Err("keychain error: cannot write".into());
+      }
+      self.entries.borrow_mut().insert(target(s, a), v.into());
+      Ok(())
+    }
+    fn delete(&self, s: &str, a: &str) -> Result<(), String> {
+      self.entries.borrow_mut().remove(&target(s, a));
+      Ok(())
+    }
+  }
+
+  #[test]
+  fn the_page_is_refused_reserved_ids_in_any_spelling() {
+    for id in ["rust-imap:a", "RUST-IMAP:a", "Rust-Imap:a", "rust-oauth:a", "RUST-OAUTH:a", "ru\u{17f}t-imap:a", "rust-\u{131}map:a", "rust-imap:a\0"] {
+      assert!(page_guard(id).is_err(), "{id:?}");
+    }
+    assert!(page_guard("google:me@example.org").is_ok());
+  }
+
+  #[test]
+  fn what_rust_keeps_cannot_be_read_under_the_pages_service_by_any_id() {
+    let store = Windows::default();
+    host_set_in(&store, "rust-imap:acct", "password").unwrap();
+    for id in ["rust-imap:acct", "RUST-IMAP:ACCT", "rust-imap:acct.com.buildaharness.assistant.mail-host"] {
+      assert_eq!(store.get(MAIL_SERVICE, id).unwrap(), None, "{id}");
+    }
+    assert_eq!(host_get_in(&store, "rust-imap:acct").unwrap().as_deref(), Some("password"));
+  }
+
+  #[test]
+  fn a_sign_in_kept_by_an_earlier_version_is_moved_and_never_lost() {
+    let store = Windows::default();
+    store.set(MAIL_SERVICE, "rust-oauth:a", "tokens").unwrap();
+    // It cannot be written in the new place: it is still answered, and stays where it was.
+    store.read_only.set(true);
+    assert_eq!(host_get_in(&store, "rust-oauth:a").unwrap().as_deref(), Some("tokens"));
+    assert_eq!(store.get(MAIL_SERVICE, "rust-oauth:a").unwrap().as_deref(), Some("tokens"));
+    store.read_only.set(false);
+    assert_eq!(host_get_in(&store, "rust-oauth:a").unwrap().as_deref(), Some("tokens"));
+    assert_eq!(store.get(HOST_SERVICE, "rust-oauth:a").unwrap().as_deref(), Some("tokens"));
+    assert_eq!(store.get(MAIL_SERVICE, "rust-oauth:a").unwrap(), None);
+    // Signing out removes both places.
+    store.set(MAIL_SERVICE, "rust-oauth:a", "stale").unwrap();
+    host_delete_in(&store, "rust-oauth:a").unwrap();
+    assert_eq!(host_get_in(&store, "rust-oauth:a").unwrap(), None);
   }
 
   /// Real round trip through the OS store. Skips itself when the machine has no keyring (headless CI, Linux without a

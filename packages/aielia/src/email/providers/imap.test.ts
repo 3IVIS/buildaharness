@@ -295,6 +295,12 @@ describe('IMAP network use (listing is limited by date, and list pages fetch onl
   })
 })
 
+describe('a permanent deletion the person declines', () => {
+  it('is said as a refusal, not as a server fault', () => {
+    expect(mapImapError('delete_declined: nothing was removed')).toMatchObject({ code: 'not_permitted', message: expect.stringContaining('declined') })
+  })
+})
+
 describe('a send that never reached the server', () => {
   it('a declined dialog or a refused sign-in is not called "may have been sent", and the sign-in need is said', async () => {
     for (const e of ['send_declined: declined', 'sign_in_needed: refused', 'sign_in_failed: refused']) {

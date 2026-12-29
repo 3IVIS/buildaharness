@@ -83,3 +83,13 @@ describe('claude_cli_protocol', () => {
     })
   })
 })
+
+describe('project settings', () => {
+  it('are never loaded: a hook in the working folder would run as this user', () => {
+    for (const args of [buildClaudePlainArgs({ systemPrompt: 's', prompt: 'p' }), buildClaudeStreamArgs({ systemPrompt: 's', prompt: 'p', mcpConfig: '{}' })]) {
+      expect(args[args.indexOf('--setting-sources') + 1]).toBe('user')
+      expect(args.indexOf('--setting-sources')).toBeGreaterThanOrEqual(0)
+      expect(args.indexOf('--setting-sources')).toBeLessThan(args.indexOf('--'))
+    }
+  })
+})

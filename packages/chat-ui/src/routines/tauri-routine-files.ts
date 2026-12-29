@@ -1,40 +1,33 @@
-import { exists, mkdir, readDir, readTextFile, remove, rename, writeTextFile } from '@tauri-apps/plugin-fs'
+import { invoke } from '@tauri-apps/api/core'
+import { exists, readDir, readTextFile } from '@tauri-apps/plugin-fs'
 import type { LockFiles } from '@buildaharness/runtime'
 
-// only this user may read them, as the command line writes them
-const FILE_MODE = 0o600
-const DIR_MODE = 0o700
-
 /**
- * The files of the desktop app's Routines screen: the folder the command line uses (src-tauri/capabilities/routines.json is the
- * only access). `createTextFile` and `rename` are what the lock and the whole-file writes need.
+ * The files of the desktop app's Routines screen: the folder the command line uses. The page may read it
+ * (src-tauri/capabilities/routines.json); every change goes through the host (src-tauri/src/routine_files.rs), which writes
+ * the files for this user only and asks in a system dialog before a routine may send without asking.
+ * `createTextFile` and `rename` are what the lock and the whole-file writes need.
  */
 export function createTauriRoutineFiles(): LockFiles {
+  const write = (path: string, contents: string, createNew: boolean): Promise<boolean> =>
+    invoke<boolean>('routines_write_file', { path, contents, createNew })
   return {
     async readTextFile(path) {
       if (!(await exists(path))) return undefined
       return await readTextFile(path)
     },
     async writeTextFile(path, contents) {
-      await writeTextFile(path, contents, { mode: FILE_MODE })
+      await write(path, contents, false)
     },
-    async createTextFile(path, contents) {
-      try {
-        await writeTextFile(path, contents, { createNew: true, mode: FILE_MODE })
-        return true
-      } catch (error) {
-        if (await exists(path)) return false
-        throw error
-      }
-    },
+    createTextFile: (path, contents) => write(path, contents, true),
     async rename(from, to) {
-      await rename(from, to)
+      await invoke('routines_rename_file', { from, to })
     },
     async removeFile(path) {
-      if (await exists(path)) await remove(path)
+      await invoke('routines_remove_file', { path })
     },
     async mkdir(path) {
-      if (!(await exists(path))) await mkdir(path, { recursive: true, mode: DIR_MODE })
+      if (!(await exists(path))) await invoke('routines_make_dir', { path })
     },
     async readDir(path) {
       if (!(await exists(path))) return []

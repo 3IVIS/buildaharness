@@ -13,6 +13,7 @@ use actions::{Action, ActionStore};
 mod host_settings;
 use host_settings::{HostState, WorkspaceInfo};
 mod http_bridge;
+mod routine_files;
 mod net_guard;
 mod secrets;
 
@@ -36,6 +37,47 @@ fn dev_workspace_root() -> Result<PathBuf, String> {
     .join("../../..")
     .canonicalize()
     .map_err(|e| format!("Couldn't resolve the dev workspace root: {e}"))
+}
+
+/// The name the tool server script is bundled under (tauri.conf.json `bundle.resources`).
+const MCP_SERVER_RESOURCE: &str = "file-tools-mcp-server.mjs";
+
+/// The tool server script `node` runs. A development build reads the source; a released app runs only the copy bundled
+/// with it, never a path from the machine that built it, which someone on this machine might be able to create.
+fn file_tools_mcp_server_path(app_handle: &tauri::AppHandle) -> Result<PathBuf, String> {
+  if cfg!(debug_assertions) {
+    return dev_file_tools_mcp_server_path();
+  }
+  let dir = app_handle.path().resource_dir().map_err(|e| format!("Couldn't find the app's resources: {e}"))?;
+  let path = dir.join(MCP_SERVER_RESOURCE);
+  if !path.is_file() {
+    return Err(format!("The app is missing its tool server ({MCP_SERVER_RESOURCE})."));
+  }
+  // `node` does not read the `\\?\` form Windows can answer with.
+  let text = path.to_string_lossy();
+  Ok(text.strip_prefix(r"\\?\").map(PathBuf::from).unwrap_or_else(|| path.clone()))
+}
+
+/// Where `claude` runs, set at start-up to a folder of the app's own.
+static CLAUDE_CWD: OnceLock<PathBuf> = OnceLock::new();
+
+/// A folder only this user can write. `claude` reads project instructions and settings (hooks, which run commands) from
+/// its folder, so the shared temp folder would let another user of the machine run code as this one.
+fn claude_cwd() -> Result<PathBuf, String> {
+  let dir = CLAUDE_CWD.get_or_init(|| {
+    let mut bytes = [0u8; 16];
+    let _ = getrandom::getrandom(&mut bytes);
+    let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    std::env::temp_dir().join(format!("aielia-claude-{name}"))
+  });
+  let fail = |e: std::io::Error| format!("Couldn't prepare the folder claude runs in: {e}");
+  std::fs::create_dir_all(dir).map_err(fail)?;
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(fail)?;
+  }
+  Ok(dir.clone())
 }
 
 /// Path to aielia's plain-Node-ESM MCP server script — see that file's own doc
@@ -205,7 +247,7 @@ async fn resolve_workspace_root(app_handle: tauri::AppHandle, requested: Option<
       confirm_with_user(
         &app_handle,
         "Confirm workspace folder",
-        format!("Keep using this folder as Aielia's workspace? Aielia can read and write files in it.\n\n{folder}"),
+        format!("Keep using this folder as Aielia's workspace? Aielia can read and write files in it.\n\n{}", host_settings::one_line(folder)),
         "Use folder",
       )
     })
@@ -348,7 +390,7 @@ async fn run_claude_prompt_with_file_tools(
     let enable_shell_tools = app_handle.state::<HostState>().shell_enabled();
     let claude_path = std::env::var("CLAUDE_PATH").unwrap_or_else(|_| "claude".to_string());
     let workspace_root = PathBuf::from(current_workspace_root(&app_handle)?);
-    let mcp_server_path = dev_file_tools_mcp_server_path()?;
+    let mcp_server_path = file_tools_mcp_server_path(&app_handle)?;
 
     let mut mcp_env = serde_json::json!({ "WORKSPACE_ROOT": workspace_root.to_string_lossy() });
     if enable_shell_tools {
@@ -373,6 +415,9 @@ async fn run_claude_prompt_with_file_tools(
       "--verbose".into(),   // required by --print whenever --output-format is stream-json
       "--tools".into(),
       "".into(),
+      // Only the user's own settings: a project's settings in the working folder can name hooks, which run commands.
+      "--setting-sources".into(),
+      "user".into(),
       "--no-session-persistence".into(),
       "--system-prompt".into(),
       system_prompt,
@@ -392,13 +437,11 @@ async fn run_claude_prompt_with_file_tools(
 
     let call_started_at = SystemTime::now();
 
-    // cwd still pinned to the OS temp dir, same as the tool-free path — read_file/
-    // list_directory/write_file are scoped to workspace_root via WORKSPACE_ROOT above,
-    // which is independent of claude's own cwd (only used for its own project instructions/.mcp.json
-    // auto-loading, which this deliberately avoids — see run_claude_prompt's doc comment).
+    // claude's own cwd is the app's private folder, as on the tool-free path: the file tools are scoped to
+    // workspace_root by WORKSPACE_ROOT above, and the cwd only decides what claude loads for itself.
     let mut child = Command::new(&claude_path)
       .args(&args)
-      .current_dir(std::env::temp_dir())
+      .current_dir(claude_cwd()?)
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
       .spawn()
@@ -563,6 +606,9 @@ async fn run_claude_prompt(
       "json".into(),
       "--tools".into(),
       "".into(),
+      // Only the user's own settings: a project's settings in the working folder can name hooks, which run commands.
+      "--setting-sources".into(),
+      "user".into(),
       "--no-session-persistence".into(),
       "--system-prompt".into(),
       system_prompt,
@@ -579,12 +625,11 @@ async fn run_claude_prompt(
     args.push("--".into());
     args.push(prompt);
 
-    // Pin cwd to the OS temp dir, never this app's own launch directory — `claude` has no
-    // flag to suppress project-context loading, it infers project instructions/.mcp.json/
-    // skills entirely from the process's cwd regardless of --system-prompt/--tools. See
-    // claude-cli-llm-client.ts's invokeClaude for the same fix on the CLI front end.
+    // The cwd is a private folder, never this app's launch directory or the shared temp folder: `claude` has no flag to
+    // suppress project-context loading, it infers it from the cwd regardless of --system-prompt/--tools. See
+    // claude-cli-llm-client.ts's privateClaudeCwd for the same on the CLI front end.
     let mut cmd = Command::new(&claude_path);
-    cmd.args(&args).current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(&args).current_dir(claude_cwd()?).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // Its own process group (pgid == pid), so cancel_claude_prompt's group kill reaches anything `claude` started too.
     #[cfg(unix)]
     {
@@ -728,7 +773,7 @@ async fn set_write_confirmation(app_handle: tauri::AppHandle, skip: bool) -> Res
       confirm_with_user(
         &app_handle,
         "Write files without asking?",
-        "Approval prompts are turned off in Settings. Allow Aielia to write files and undo changes in the workspace without a system confirmation each time? Shell commands are still shown for confirmation.".to_string(),
+        "Approval prompts are turned off in Settings. Allow Aielia to write files and undo changes in the workspace without a system confirmation each time? Shell commands, and changes to hidden or start-up files, are still shown for confirmation.".to_string(),
         "Allow",
       )
     })
@@ -1218,6 +1263,10 @@ pub fn run() {
       check_claude_available,
       get_env_llm_backend,
       print_window,
+      routine_files::routines_write_file,
+      routine_files::routines_rename_file,
+      routine_files::routines_remove_file,
+      routine_files::routines_make_dir,
       background::routines_set_active,
       background::routines_notify,
       background::routines_login_item,
@@ -1289,6 +1338,7 @@ pub fn run() {
       // Next to the local data folder, not inside it: the page's filesystem scope covers that folder.
       let data_dir = app.path().app_local_data_dir()?;
       let host_dir = data_dir.with_file_name(format!("{}.host", app.config().identifier));
+      let _ = CLAUDE_CWD.set(host_dir.join("claude-cwd"));
       app.manage(ActionStore::load(host_dir.clone()));
       app.manage(HostState::load(host_dir)?);
       background::start(app.handle())?;
