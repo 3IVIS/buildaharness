@@ -177,7 +177,8 @@ describe('App — webBackend "proxy"', () => {
     vi.spyOn(builtin('node:dns/promises'), 'lookup').mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never)
     installSeam()
 
-    const reply = await sendAndReadReply('search for buildaharness and read the top result')
+    // The address is typed: the search fails here, and an address neither typed nor returned by a search would wait for a yes.
+    const reply = await sendAndReadReply(`search for buildaharness and read ${RESULT_URL}`)
     expect(reply.length).toBeGreaterThan(0)
 
     // the only global fetch is the direct search to Brave, never the proxy

@@ -12,12 +12,9 @@ wrong or adversarially steered, so writing a file, running a command, sending an
 and calling an outside tool that changes things are staged for explicit human approval.**
 The model's *text* is never trusted to be safe on its own.
 
-**What this does not cover: with web access on, `web_search` and `fetch_url` run without
-approval.** What goes into the query or the URL is chosen by the model, so it can carry
-anything the model has read (file contents, remembered facts, the conversation) to the
-search provider or to any public host. Text that steers the model, from a web page or a
-file, can cause this without a prompt. Keep web access off where the workspace or memory
-holds anything you would not want sent out. See the open limitations.
+`web_search` and `fetch_url` run without approval only while nothing but the user's own words is
+in the conversation, or, for a fetch, for an address the user typed or a search returned
+(boundary 1a). That rule has gaps, listed under open limitations.
 
 ## Assets
 
@@ -82,6 +79,42 @@ from the text of attached files.
   `wholeApprovalReason` (`action-approval-service.ts`), `rememberLabel` (`approval-memory.ts`).
 - Tested: `attack-fixes.test.ts`, `cli.test.ts`.
 
+### 1a. Web requests after outside content need a yes
+
+A search query and a URL are chosen by the model, so either can carry what the model has read. Once
+a conversation holds anything besides what the user typed (a file or directory listing, command or
+tool output, mail, recalled history, saved facts or reminders, an app's own context such as a plan,
+an attachment, a fetched page or search results), in this turn or an earlier one:
+
+- every `web_search` waits for approval;
+- `fetch_url` waits unless the user typed that exact address or a search in this conversation
+  returned it.
+
+The request shows the whole query or address, is never remembered by "don't ask again", and a
+trusted plan does not cover it. This holds across restarts (the record is kept with the assistant's
+memory until the conversation is cleared or deleted); a conversation with history and no record,
+from an earlier version, counts as holding outside content. `dangerouslySkipPermissions` turns this
+off with every other approval.
+
+Because search results are outside content, **a second search in the same conversation asks**, and
+with any saved fact or reminder the first one does too.
+
+Where nothing can ask, the request is refused instead: the planning chat (no approve button),
+items of a batch lookup (so only the first search of a batch goes out), the supervisor's
+investigation, and the `claude-cli` backend. Under `claude-cli` in the CLI the refusal is made by
+the tool gate, which now **fails closed** for these two tools when it is configured but cannot
+answer. The gate is still a check inside the tool server, not a boundary against another local
+process (open limitations). The desktop `claude-cli` backend has no gate, so it is not given
+`fetch_url` (and has no `web_search`).
+
+Routines do not go through this rule: the Routines chat has no tools, and a routine's own search
+and fetch steps send the query or address written in the routine, which no model changes at run
+time. Check them when turning a routine on.
+
+- Enforced: `WebGate` (`web-gate.ts`), `checkToolPolicy` / `stageWebCall` (`agent-loop.ts`),
+  `closedTools` (`packages/runtime/src/parts/tool-gate-client.ts`).
+- Tested: `attack-fixes.test.ts`, `parts/tool-gate-closed.test.ts`.
+
 ### 2. A classifier failure fails safe, not open
 
 `turn-intent-classifier.ts` never silently downgrades. On any classifier LLM
@@ -124,8 +157,8 @@ unconditional; the *flagging* is a speed bump, not a filter:
 
 Content is always still returned to the model, flagged or not. `read_file` and `list_directory`
 results are **not** wrapped, although a file in the workspace may hold text someone else wrote.
-The wrapping asks the model to treat text as data; it does not stop a model that follows it anyway,
-and it does not stop the next `web_search` or `fetch_url` (which need no approval).
+The wrapping asks the model to treat text as data; it does not stop a model that follows it anyway.
+What leaves the machine afterwards is held by boundary 1a.
 
 - Enforced: `wrapUntrusted` (`packages/runtime/src/parts/untrusted.ts`) and
   `detectInjectionLikelyWithLLM` (`trust-tagging.ts`; the MCP server wraps the same way and has no word-list check of its own).
@@ -292,8 +325,8 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
   files with filesystem permissions.
 - **Prompt injection that only changes the model's words is not "handled".** Injected
   text can make the assistant say something wrong. It cannot by itself write a file, run a
-  command or send an email, which stay staged for approval. It **can** make the assistant
-  search the web or fetch a public URL, with content in the request (open limitations).
+  command, send an email, or (boundary 1a) send words of its choosing to a search or a new
+  address without approval.
   The `<untrusted_external_content>` tagging and the model's injection check are
   defense-in-depth, not a claimed filter.
 - **The browser build sends keys directly to the provider.** `/chat`, `/write` and `chat-ui`
@@ -307,14 +340,14 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
 These are known weaknesses in the current code that we have not closed. Treat them as
 real when deciding how to deploy.
 
-- **`web_search` and `fetch_url` need no approval, so content can leave through them.** With web
-  access on, the CLI, the desktop app and the browser build in `direct` web mode send whatever
-  query or URL the model chose, including data it read from the workspace, memory or the
-  conversation. No shell network allowlist applies to them; only the SSRF guard (public addresses
-  only) does. With the browser build's `proxy` web mode, `fetch_url` is limited to URLs the user
-  typed or a search returned, but search queries still carry whatever the model put in them. The
-  same holds for an outside tool the user marked as only reading: its arguments are sent without
-  asking. `ASSISTANT_SHELL_NETWORK_ALLOWLIST` governs approved shell commands only.
+- **What can still leave without approval.** While only the user's own words are in the
+  conversation, the model may search for or fetch anything public, so it can send those words.
+  An outside tool the user marked as only reading gets its arguments without asking, whatever the
+  conversation holds. Fetching an address a search returned, or one the user typed, tells that
+  server it was fetched, and a search result chosen from several tells a little. Redirects of an
+  allowed address are followed. Writing tools outside the assistant loop (Aielia Write's research
+  and checking jobs) search with queries a model wrote from the article, started by the user.
+  `ASSISTANT_SHELL_NETWORK_ALLOWLIST` governs approved shell commands only.
 - **Outside content from an earlier turn does not make a later reminder ask.** The rule counts
   what was read in the turn itself; what an earlier turn read is still in the conversation.
 - **DNS rebinding where name lookup cannot be hooked.** In the browser and the

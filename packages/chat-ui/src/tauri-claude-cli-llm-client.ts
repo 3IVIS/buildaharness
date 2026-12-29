@@ -22,8 +22,6 @@ export interface TauriClaudeCliLLMClientOptions {
    * server also registers run_shell_command, come from the settings the Rust side holds.
    */
   fileTools?: boolean
-  /** Whether web access is on: only then does the tool server offer fetch_url. */
-  web?: boolean
 }
 
 /**
@@ -32,7 +30,7 @@ export interface TauriClaudeCliLLMClientOptions {
  * invoke() call — fine here since PersonalAssistant only ever has one turn (and so one tool call) in flight at a time; the listener is torn down
  * as soon as the call settles either way.
  */
-const tauriHost = (enableWeb: boolean): ClaudeHost => ({
+const tauriHost: ClaudeHost = {
   runPlain: ({ systemPrompt, prompt, model, requestId }) => invoke<string>('run_claude_prompt', { systemPrompt, prompt, model, requestId }),
   // A call that may be stopped carries an id, so the host can end the `claude` process when the signal aborts.
   cancel: (requestId) => { void invoke('cancel_claude_prompt', { requestId }).catch(() => undefined) },
@@ -40,13 +38,13 @@ const tauriHost = (enableWeb: boolean): ClaudeHost => ({
   async runWithTools({ systemPrompt, prompt, model }, onToolStep) {
     const unlisten = onToolStep ? await listen<ToolStepEvent>(TOOL_STEP_EVENT, (event) => onToolStep(event.payload)) : undefined
     try {
-      const outcome = await invoke<{ stdout: string; staged_action?: string }>('run_claude_prompt_with_file_tools', { systemPrompt, prompt, model, enableWeb })
+      const outcome = await invoke<{ stdout: string; staged_action?: string }>('run_claude_prompt_with_file_tools', { systemPrompt, prompt, model })
       return { stdout: outcome.stdout, stagedAction: outcome.staged_action }
     } finally {
       unlisten?.()
     }
   },
-})
+}
 
 /**
  * ILLMClient backed by the desktop shell instead of an HTTP proxy — runs the desktop app against the user's already-authenticated Claude Code
@@ -58,7 +56,7 @@ const tauriHost = (enableWeb: boolean): ClaudeHost => ({
 export class TauriClaudeCliLLMClient extends ClaudeHostClient {
   constructor(options: TauriClaudeCliLLMClientOptions = {}) {
     super({
-      host: tauriHost(options.web ?? false),
+      host: tauriHost,
       fileTools: options.fileTools ?? false,
       unavailableMessage: 'TauriClaudeCliLLMClient does not support tool calls unless constructed with fileTools enabled',
       stagedResponse: (json) => {

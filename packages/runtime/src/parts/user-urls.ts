@@ -18,7 +18,7 @@ const isStop = (ch: string): boolean => STOPS.has(ch) || ch.trim() === ''
 const TRAILING = new Set(['.', ',', ';', ':', '!', '?'])
 
 /** Every http(s) address in a text, left to right, without the sentence punctuation that trails it. */
-function addressesIn(text: string): string[] {
+export function addressesIn(text: string): string[] {
   const lower = text.toLowerCase()
   const found: string[] = []
   let at = 0

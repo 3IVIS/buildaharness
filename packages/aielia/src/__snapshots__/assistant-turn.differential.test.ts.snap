@@ -243,6 +243,14 @@ exports[`turn order differential snapshots > a HIGH-risk request the scope check
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -2535,6 +2543,14 @@ exports[`turn order differential snapshots > a flagged reply twice in a row: the
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:audit2",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:audit2",
    "value": {
     "role": "assistant",
@@ -2564,6 +2580,14 @@ exports[`turn order differential snapshots > a flagged reply twice in a row: the
     "cumulativeCalls": 2,
     "cumulativeInputTokens": 90,
     "cumulativeOutputTokens": 45
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:audit2",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -5070,6 +5094,14 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "assistant",
@@ -5917,6 +5949,14 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:cap-resume",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:cap-resume",
    "value": {
     "role": "user",
@@ -5977,6 +6017,14 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "value": {
     "status": "claimed",
     "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:cap-resume",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -6340,6 +6388,14 @@ exports[`turn order differential snapshots > a staged write that is declined > a
    "value": {
     "status": "claimed",
     "approved": false
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -6730,6 +6786,14 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
    "value": {
     "status": "claimed",
     "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -8549,6 +8613,14 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -8601,6 +8673,14 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
     "cumulativeCalls": 2,
     "cumulativeInputTokens": 20,
     "cumulativeOutputTokens": 10
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -8662,6 +8742,14 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
     "cumulativeCalls": 3,
     "cumulativeInputTokens": 30,
     "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -11675,6 +11763,14 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:plan-session",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "plan:plan-session",
    "value": {
     "templateName": "project_planning",
@@ -11831,6 +11927,14 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 50,
     "cumulativeOutputTokens": 25
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:plan-session",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -12448,6 +12552,14 @@ exports[`turn order differential snapshots > a tool turn under the one-loop prop
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -13052,6 +13164,14 @@ exports[`turn order differential snapshots > a tool turn with the one-loop rewir
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -13508,6 +13628,14 @@ exports[`turn order differential snapshots > a trivial question skips the harnes
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 10,
     "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -14599,6 +14727,14 @@ exports[`turn order differential snapshots > an audit retry reuses the classific
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:audit",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:audit",
    "value": {
     "role": "assistant",
@@ -15199,6 +15335,14 @@ exports[`turn order differential snapshots > an audit retry that throws keeps th
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 50,
     "cumulativeOutputTokens": 25
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:audit-throw",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   }
@@ -16152,6 +16296,14 @@ exports[`turn order differential snapshots > facts the user states are shown on 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -16929,6 +17081,14 @@ exports[`turn order differential snapshots > plan mode: a decline lets the messa
     "cumulativeCalls": 0,
     "cumulativeInputTokens": 30,
     "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:plan-session",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -18931,6 +19091,14 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:plan-session",
+   "value": {
+    "outside": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "plan:plan-session",
    "value": {
     "templateName": "project_planning",
@@ -19087,6 +19255,14 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 50,
     "cumulativeOutputTokens": 25
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:plan-session",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -20989,6 +21165,14 @@ exports[`turn order differential snapshots > steering: the goal tree is selected
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 10,
     "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:steer",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -23175,6 +23359,14 @@ exports[`turn order differential snapshots > usage totals: the audit and the nex
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 60,
     "cumulativeOutputTokens": 30
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:usage",
+   "value": {
+    "outside": true,
+    "urls": []
    },
    "mode": "__undefined__"
   },

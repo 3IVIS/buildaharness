@@ -4,7 +4,7 @@
 import { fingerprintPassage, type ActionClaims, type ClaimLock, type ClaimRefusal, type ClaimState, type MemoryAdapter } from '@buildaharness/runtime'
 import { PENDING_ACTION_MAX_AGE_MS, type PendingActionRecord } from './file-tools.js'
 
-export type PendingActionKind = 'write' | 'shell' | 'email' | 'batch' | 'external' | 'revert' | 'reminder'
+export type PendingActionKind = 'write' | 'shell' | 'email' | 'batch' | 'external' | 'revert' | 'reminder' | 'web'
 
 /** What a reopened conversation shows: the request that is still waiting, why it no longer is, or that another window has it. */
 export type PendingApprovalView =

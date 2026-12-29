@@ -405,7 +405,7 @@ export {
   sanitizeFragment, parseFragments, loadInstructionFragments, renderFragmentBlock, withInstructionFragments,
 } from './parts/instruction-fragments'
 export type { FragmentPhase, InstructionFragments, FragmentLoader } from './parts/instruction-fragments'
-export { createUserUrlRegistry, MAX_REMEMBERED_URLS } from './parts/user-urls'
+export { createUserUrlRegistry, addressesIn, MAX_REMEMBERED_URLS } from './parts/user-urls'
 export type { UserUrlRegistry } from './parts/user-urls'
 export { CREATE_REMINDER_TOOL, LIST_REMINDERS_TOOL, REMINDER_TOOLS, executeReminderToolWith, reminderToolsWithClock, localDateTime, reminderLine, reminderFields } from './parts/reminder-tools'
 export { createJsonlLogger } from './parts/jsonl-log'

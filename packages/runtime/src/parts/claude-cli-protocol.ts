@@ -282,8 +282,14 @@ export async function answerClaudeToolGate(requestLine: string, handlers: Claude
         ? await handlers.onToolProposal(request.tool, (request.input as Record<string, unknown>) ?? {})
         : { decision: 'allow' }
   } catch (err) {
-    log('claude-cli tool gate: onToolProposal threw — failing open:', err)
-    decision = { decision: 'allow' }
+    // Except for what leaves the machine: a search or fetch that could not be checked is not sent.
+    if (request.tool === 'web_search' || request.tool === 'fetch_url') {
+      log('claude-cli tool gate: onToolProposal threw — refusing the web request:', err)
+      decision = { decision: 'deny', reason: 'The request could not be checked, so it was not sent.' }
+    } else {
+      log('claude-cli tool gate: onToolProposal threw — failing open:', err)
+      decision = { decision: 'allow' }
+    }
   }
   return JSON.stringify(decision)
 }

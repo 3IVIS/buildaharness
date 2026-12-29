@@ -1,3 +1,5 @@
+import { WebGate, WEB_NEEDS_APPROVAL_REASON, webApprovalReason } from './web-gate.js'
+import type { PendingActionRecord } from './file-tools.js'
 import { parseAttachedMessage } from './attachments.js'
 import { reminderApprovalReason } from './reminder-tools.js'
 import { stagePendingAction } from './file-tools.js'
@@ -82,7 +84,7 @@ import { REVISION_NOTE_PREFIX, revisionContextMessage } from './reviewer-revisio
 
 export type ToolLoopResult =
   | { kind: 'final'; content: string; sources: AssistantSource[]; batchBudget?: BatchBudgetTrace }
-  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch' | 'external' | 'reminder'; resume?: StagedCallResume }
+  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch' | 'external' | 'reminder' | 'web'; resume?: StagedCallResume }
   | { kind: 'escalated'; reason: string }
 
 /**
@@ -201,6 +203,10 @@ export function shellApprovalReason(command: string, cwd: string): string {
  */
 /** See createOneLoopProposer's maxIterations doc comment. */
 const RECOVERY_HEADROOM = 4
+
+/** A search or fetch waiting for a yes, kept under `web-pending:<id>`. */
+export type PendingWebRecord = Extract<PendingActionRecord, { kind: 'web' }>
+export const webPendingKey = (id: string): string => `web-pending:${id}`
 
 const OUTSIDE_TOOLS: ReadonlySet<string> = new Set(['read_file', 'list_directory', 'web_search', 'fetch_url', 'run_shell_command', 'recall_memory'])
 /** Whether what a tool hands back can hold text somebody else wrote (files, pages, command output, outside servers, mail). */
@@ -489,7 +495,9 @@ export class AgentLoop {
     riskHint: TurnIntentClassification['riskLevel'],
     controlState?: TurnControlPlaneState['controlState'],
     sessionId?: string,
+    input?: Record<string, unknown>,
   ): ReturnType<typeof evaluateToolPolicy> {
+    const asked = toolName
     if (this.changesInAnswerOnly(toolName)) return { decision: 'DENY', reason: 'The person chose "Just answer", so nothing is changed now.' }
     // A tool the person marked as only reading is judged as fetching a page is: outbound, reads only, and still refused when the turn denies actions.
     if (this.external(toolName)?.tool.auto) toolName = 'fetch_url'
@@ -498,6 +506,11 @@ export class AgentLoop {
       this.onTrace,
       (tool, r) => ({ kind: 'tool_policy_decision', tool, decision: r.decision, reason: r.reason }),
     )(toolName, riskHint, controlState)
+    if (policy.decision === 'ALLOW' && sessionId !== undefined && input !== undefined && this.webNeedsApproval(sessionId, asked, input)) {
+      // As with a reminder: normally staged before it gets here (stageCalls).
+      this.onTrace?.({ kind: 'tool_policy_decision', tool: asked, decision: 'DENY', reason: WEB_NEEDS_APPROVAL_REASON })
+      return { decision: 'DENY', reason: WEB_NEEDS_APPROVAL_REASON }
+    }
     if (policy.decision === 'ALLOW' && toolName === 'create_reminder' && sessionId !== undefined && this.outsideRead.has(sessionId)) {
       // Normally staged for a yes before it gets here (stageCalls); this covers a backend that runs tools itself, no workspace to
       // stage in, and a reminder proposed in the same reply as the read.
@@ -777,13 +790,13 @@ export class AgentLoop {
       // injected fetch and injection check as the proxy backend; the MCP subprocess has no digest store), and each result is reported back.
       callOptions: createBackendToolOptions({
         model: this.model(), onUsage, showSteps: !!onToolStep, wiring,
-        gate: (tool) => this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState, sessionId),
+        gate: (tool, input) => this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState, sessionId, input),
         allows: (decision) => decision === 'ALLOW',
         served: [
           { tools: ['recall_memory'], enabled: () => !!this.digestReader && recallToolEnabled(), asSource: false },
           { tools: ['fetch_url', 'web_search'], enabled: () => !!this.webTools, asSource: true },
         ],
-        execute: (tool, input) => this.executeToolCall(tool, input, userMessage, onUsage),
+        execute: (tool, input) => this.executeToolCall(tool, input, userMessage, onUsage, sessionId),
         keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
         // A claude-cli turn's failures reach the state checkToolPolicy reads, exactly as the manual dispatch loop's do.
         recordOutcome: ({ call, ok, negative, text }) => {
@@ -799,13 +812,15 @@ export class AgentLoop {
       // every earlier tool call this turn — undefined only for this turn's very first tool call,
       // or a caller that never wired one in.
       gate: (call) => {
-        const policy = this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState, sessionId)
+        const policy = this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState, sessionId, this.hasWebTools ? call.input : undefined)
         return { decision: policy.decision === 'ALLOW' ? 'allow' : policy.decision === 'DENY' ? 'deny' : 'require_approval', reason: policy.reason }
       },
-      execute: (call) => this.executeToolCall(call.name, call.input, userMessage, onUsage),
+      execute: (call) => this.executeToolCall(call.name, call.input, userMessage, onUsage, sessionId),
       // A missing file is the tool working and answering "no such file", not a fault (ToolOutcome.negative).
       isNotFound: (err) => err instanceof ToolNotFoundError,
-      stage: (response) => this.stageCalls(response, sources, sessionId, reportStep),
+      // A batch item has no place to show a question (it would be reported unresolved): there the gate refuses instead.
+      stage: async (response) => (await this.stageCalls(response, sources, sessionId, reportStep))
+        ?? (onToolResult ? undefined : this.stageWebCall(response, sessionId, riskHint, reportStep, controlPlaneState?.controlState)),
       hooks: wiring.hooks,
     }
     return stepToolLoop(messages, dispatchedAnyToolCall, ports)
@@ -892,6 +907,43 @@ export class AgentLoop {
         })),
       ],
     })
+  }
+
+  private webNeedsApproval(sessionId: string, tool: string, input: Record<string, unknown>): boolean {
+    return !this.skipWebApproval && this.webGate.needsApproval(sessionId, tool, input)
+  }
+
+  /** A search or fetch that needs a yes pauses the loop like any staged call; the request waits in memory, so no workspace is needed. */
+  private async stageWebCall(
+    response: { content: string; toolCalls: ToolCallResult[] },
+    sessionId: string,
+    riskHint: TurnIntentClassification['riskLevel'],
+    reportStep: (tool: string, input: Record<string, unknown>) => void,
+    controlState?: TurnControlPlaneState['controlState'],
+  ): Promise<StageOutcome<Extract<ToolLoopResult, { kind: 'needs_approval' }>> | undefined> {
+    if (!this.canAskAboutWeb || !this.webTools) return undefined
+    const call = response.toolCalls.find((c) => this.webNeedsApproval(sessionId, c.name, c.input))
+    // One the policy refuses anyway (control state, "Just answer", not offered here) is left to the gate.
+    if (!call || (this.toolAllowList && !this.toolAllowList.includes(call.name)) || this.checkToolPolicy(call.name, riskHint, controlState).decision !== 'ALLOW') return undefined
+    reportStep(call.name, call.input)
+    const id = `web-${globalThis.crypto.randomUUID()}`
+    const record: PendingWebRecord = { id, kind: 'web', tool: call.name, input: JSON.stringify(call.input), stagedAt: new Date().toISOString() }
+    await this.memory.set(webPendingKey(id), record)
+    return {
+      kind: 'paused',
+      result: { kind: 'needs_approval', reason: webApprovalReason(call.name, call.input), pendingActionId: id, pendingActionKind: 'web', resume: { toolCall: call, assistantContent: response.content } },
+    }
+  }
+
+  /** Carries out an approved search or fetch: the same execution, wrapping and injection check as an unasked one. */
+  async runApprovedWebCall(record: PendingWebRecord, sessionId: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
+    const input = JSON.parse(record.input) as Record<string, unknown>
+    await this.webGate.noteOutside(sessionId)
+    try {
+      return await this.executeToolCall(record.tool, input, '', onUsage, sessionId)
+    } catch (error) {
+      return `Error: ${error instanceof Error ? error.message : String(error)}`
+    }
   }
 
   /**
@@ -1043,13 +1095,27 @@ export class AgentLoop {
   /** The sessions whose turn in flight has read content from outside: from then on a reminder needs the person's yes. */
   private readonly outsideRead = new Set<string>()
   /** Called as each turn starts; an attached file or picture is outside content from the start. */
-  beginTurn(sessionId: string, userMessage: string): void {
+  async beginTurn(sessionId: string, userMessage: string, about: { typed: boolean; hasHistory: boolean }): Promise<void> {
+    this.turnSession = sessionId
+    await this.webGate.begin(sessionId, about.typed ? userMessage : undefined, about.hasHistory, this.hasWebTools)
     const { files, pictures = [] } = parseAttachedMessage(userMessage)
     if (files.length > 0 || pictures.length > 0) this.outsideRead.add(sessionId)
     else this.outsideRead.delete(sessionId)
   }
   private noteOutsideRead(sessionId: string, tool: string): void {
-    if (bringsOutsideContent(tool)) this.outsideRead.add(sessionId)
+    if (!bringsOutsideContent(tool)) return
+    this.outsideRead.add(sessionId)
+    void this.webGate.noteOutside(sessionId)
+  }
+  private turnSession = ''
+  /** When a search or fetch of this conversation needs a yes (web-gate.ts). */
+  readonly webGate = new WebGate(() => this.memory)
+  /** Whether this surface can ask about one: where it cannot, such a request is refused. */
+  canAskAboutWeb = true
+  /** The person turned every approval off (dangerouslySkipPermissions): web requests are not asked about either. */
+  skipWebApproval = false
+  get hasWebTools(): boolean {
+    return !!this.webTools
   }
   saveReminder(text: string, due: string | null): Promise<unknown> {
     return this.reminderStore.create(text, due)
@@ -1080,7 +1146,7 @@ export class AgentLoop {
   optInPlan?: EscalationPlan
 
   /** The read-only tools by name. Each handler reads the app's current tool contexts when it runs, so a late-set `fileTools` is seen. */
-  private readonly toolRegistry = createToolRegistry<{ userMessage: string; onUsage?: (usage: TokenUsage) => void }>([
+  private readonly toolRegistry = createToolRegistry<{ userMessage: string; onUsage?: (usage: TokenUsage) => void; sessionId?: string }>([
     [['read_file', 'list_directory'], async (input, _ctx, name) => {
       if (!this.fileTools) throw new Error(`Tool "${name}" called but fileTools is not configured`)
       const result = await executeFileTool(this.fileTools, name, input)
@@ -1088,7 +1154,16 @@ export class AgentLoop {
     }],
     [['web_search', 'fetch_url'], async (input, ctx, name) => {
       if (!this.webTools) throw new Error(`Tool "${name}" called but webTools is not configured`)
-      const result = await executeWebTool(this.webTools, name, input)
+      const webTools = this.webTools
+      // The addresses a search returns may then be fetched without asking.
+      const result = await executeWebTool({
+        ...webTools,
+        search: async (query) => {
+          const found = await webTools.search(query)
+          if (ctx.sessionId !== undefined) await this.webGate.noteSearchResults(ctx.sessionId, found.map((r) => r.url))
+          return found
+        },
+      }, name, input)
       const text = result.kind === 'text' ? result.text : ''
       // AL8b: the layer policy may skip the LLM check only on a non-linguistic proof of safety
       // (injectionDetectionEnabled); no gate installed ⇒ always run, exactly as before.
@@ -1105,7 +1180,7 @@ export class AgentLoop {
     }],
   ])
 
-  private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
+  private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void, sessionId?: string): Promise<string> {
     if (this.changesInAnswerOnly(name)) throw new Error(`Tool "${name}" is not available: the person chose "Just answer"`)
     if (this.toolAllowList && !this.toolAllowList.includes(name)) throw new Error(`Tool "${name}" is not available here`)
     const external = this.external(name)
@@ -1116,7 +1191,7 @@ export class AgentLoop {
       const injection = await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), onUsage)
       return wrapUntrusted(withInjectionWarning(text, injection))
     }
-    return this.toolRegistry.execute(name, input, { userMessage, onUsage })
+    return this.toolRegistry.execute(name, input, { userMessage, onUsage, sessionId })
   }
 
   /**
@@ -1146,6 +1221,8 @@ export class AgentLoop {
       call: (tool, input, question) => this.executeToolCall(tool, input, question),
       has: (tool) => (tool === 'web_search' ? !!this.webTools : tool === 'file' ? !!this.fileTools : true),
       allowed: (tool) => {
+        // The question searched for is the model's own words: never sent unasked once the conversation holds outside content.
+        if (tool === 'web_search' && this.webNeedsApproval(this.turnSession, tool, {})) return false
         const policy = evaluateToolPolicy({ toolName: tool, riskHint: opts.riskHint, controlState: opts.controlState })
         if (policy.decision !== 'ALLOW') {
           this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} skipped — ${policy.reason}` })

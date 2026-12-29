@@ -187,6 +187,8 @@ export function stagePendingAction(workspaceRoot, payload) {
 const gateClient = createToolGateClient({
   port: () => (process.env.TOOL_GATE_PORT ? Number(process.env.TOOL_GATE_PORT) : undefined),
   connect: (port) => createConnection({ port, host: '127.0.0.1' }),
+  // A search or fetch carries words the model chose off the machine: unanswered means not sent.
+  closedTools: ['web_search', 'fetch_url'],
 })
 
 export const requestToolGate = gateClient.requestToolGate

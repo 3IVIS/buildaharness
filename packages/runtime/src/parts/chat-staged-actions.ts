@@ -19,12 +19,14 @@ export type StagedActionPayload =
   | { kind: 'external'; server: string; url: string; tool: string; input: string }
   /** A reminder proposed after outside content was read: saved only once approved. `due` is the stored ISO time. */
   | { kind: 'reminder'; text: string; due?: string }
+  /** A web search or page fetch waiting for a yes: kept by the app, carried out by it, never by `apply`. `input` is the arguments as JSON. */
+  | { kind: 'web'; tool: string; input: string }
 
 /** A staged record as the app reads it. `nextPendingActionId` chains a later action of the same turn; `chainedFrom` marks the target of such a chain. */
 export type StagedActionRecord = { id: string; stagedAt: string; nextPendingActionId?: string; chainedFrom?: boolean } & StagedActionPayload
 
 /** The staged actions a host that owns approval keeps and carries out. An email is sent by the mail transport, which asks for itself. */
-export type HostedAction = Exclude<StagedActionPayload, { kind: 'email' | 'external' | 'reminder' }>
+export type HostedAction = Exclude<StagedActionPayload, { kind: 'email' | 'external' | 'reminder' | 'web' }>
 
 /**
  * A host that owns approval (the desktop app): it keeps each staged action itself and carries one out by its id, after asking
@@ -95,7 +97,7 @@ export function createChatStagedActions(options: ChatStagedActionsOptions = {}):
   return {
     async stage(backend, root, payload) {
       const host = (backend as HostedFsBackend).actionHost
-      const id = host && payload.kind !== 'email' && payload.kind !== 'external' && payload.kind !== 'reminder' ? await host.stage(payload) : (options.newId ?? (() => crypto.randomUUID()))()
+      const id = host && payload.kind !== 'email' && payload.kind !== 'external' && payload.kind !== 'reminder' && payload.kind !== 'web' ? await host.stage(payload) : (options.newId ?? (() => crypto.randomUUID()))()
       const { kind, ...rest } = payload
       const stagedAt = (options.now?.() ?? new Date()).toISOString()
       if (options.versionTwo?.()) {
