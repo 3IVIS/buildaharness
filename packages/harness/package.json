@@ -43,7 +43,7 @@
     "@types/node": "^20.14.0",
     "typescript": "^5.4.5",
     "vite": "^5.3.4",
-    "vitest": "^1.6.0",
+    "vitest": "^4.1.11",
     "vite-plugin-dts": "^4.5.4"
   }
 }
