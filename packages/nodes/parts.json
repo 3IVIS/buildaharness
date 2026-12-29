@@ -31199,7 +31199,7 @@
       ],
       "failure": {
         "behaviour": "reports",
-        "description": "Refused with an EmailSendError: unknown_staged, needs_reapproval, not_pending, no_recipient, bad_address, unfilled_gap, unverified_text, maybe_sent (the message may have been sent). A send the account's switch refuses is not_permitted before the server is reached.",
+        "description": "Refused with an EmailSendError: unknown_staged, needs_reapproval, not_pending, no_recipient, bad_address, unfilled_gap, unverified_text, maybe_sent (the message may have been sent), partly_sent (some recipients have it; it is not sent again). A send the account's switch refuses is not_permitted before the server is reached.",
         "statuses": [],
         "throws": [
           "EmailSendError",
@@ -35533,6 +35533,90 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.partial_delivery",
+      "description": "A message a server took for some recipients and not others: reading who got it from the transport's error, and the words told to the person when the approval of it is closed, so it is never sent again as it is.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "partialDeliveryOf",
+          "partialDeliveryReport",
+          "PARTIAL_DELIVERY_ERROR"
+        ],
+        "types": [
+          "PartialDelivery"
+        ]
+      },
+      "operations": [
+        {
+          "export": "partialDeliveryOf",
+          "description": "Who did and did not get the message, or nothing for any other failure.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "error": {}
+            },
+            "required": [
+              "error"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "partialDeliveryReport",
+          "description": "What the person is told.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string"
+              },
+              "delivery": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "subject",
+              "delivery"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Nothing throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The transport says a send was partial by throwing an error of this shape; who carries out approvals closes them.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Partial delivery"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",
@@ -39722,7 +39806,9 @@
           "REMINDER_TOOLS",
           "executeReminderToolWith",
           "reminderToolsWithClock",
-          "localDateTime"
+          "localDateTime",
+          "reminderLine",
+          "reminderFields"
         ]
       },
       "operations": [
@@ -39761,6 +39847,49 @@
           "output": {
             "type": "string"
           }
+        },
+        {
+          "export": "reminderLine",
+          "description": "A reminder's text as one line.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "reminderFields",
+          "description": "What create_reminder was asked to keep, checked: the text as one line and the due time.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "clock",
+              "description": "The time now; a due time is then read.",
+              "required": false
+            }
+          ],
+          "output": {}
         }
       ],
       "failure": {
@@ -56267,6 +56396,7 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "createUserUrlRegistry",
+          "addressesIn",
           "MAX_REMEMBERED_URLS"
         ],
         "types": [
@@ -56274,6 +56404,23 @@
         ]
       },
       "operations": [
+        {
+          "export": "addressesIn",
+          "description": "Every http(s) address in a text, without the sentence punctuation that trails it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
         {
           "export": "createUserUrlRegistry",
           "description": "A registry that keeps the newest `max` addresses.",

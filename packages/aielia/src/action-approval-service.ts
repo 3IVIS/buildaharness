@@ -1,4 +1,5 @@
 import { explainShellOutput, recentTranscriptHistory, resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend, type HostedFsBackend } from '@buildaharness/runtime'
+import type { PartialDelivery } from '@buildaharness/runtime'
 import {
   applyPendingAction,
   discardPendingAction,
@@ -220,6 +221,11 @@ export class ActionApprovalService {
       },
       describe: (applied) => ((applied as { kind: string }).kind === 'web' ? `${(applied as unknown as PendingWebRecord).tool}(${(applied as unknown as PendingWebRecord).input})` : appliedToolCallLabel(applied)),
       record: (applied) => {
+        // An email only some got: the person is told so ahead of whatever the resumed loop goes on to say.
+        if (applied.kind === 'email' && (applied as { partial?: PartialDelivery }).partial) {
+          const report = appliedActionReply(applied as Parameters<typeof appliedActionReply>[0])
+          external = { reply: report, plain: report, marked: report }
+        }
         const thisAction = describeAppliedAction(applied)
         if (thisAction) this.ledger.record(thisAction, applied.kind === 'write' ? `${thisAction}:\n${formatWriteDiff((applied as { previousContent?: string }).previousContent, (applied as { content: string }).content, AUDIT_DIFF_MAX_LINES)}` : thisAction)
         if (applied.kind === 'shell' && applied.execution) this.ledger.recordCommandOutput(applied.command, applied.execution.output ?? '')

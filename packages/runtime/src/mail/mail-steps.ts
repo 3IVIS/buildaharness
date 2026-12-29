@@ -110,8 +110,8 @@ export function notSentResult(input: Record<string, unknown>, config: Record<str
 
 /**
  * `config.to`: the recipients; `config.dryRun`: do not send. Input `draft`: `{ subject, body }`. A failure where nothing
- * can have left throws `NotAppliedError`; one where it may have been sent throws `EmailSendError` (`maybe_sent`). It is
- * not safe to run again.
+ * can have left throws `NotAppliedError`; one where it may have been sent throws `EmailSendError` (`maybe_sent`, or
+ * `partly_sent` naming who got it). It is not safe to run again.
  */
 export function createSendMailStep(ports: SendMailStepPorts): FunctionNode {
   return {
@@ -133,7 +133,7 @@ export function createSendMailStep(ports: SendMailStepPorts): FunctionNode {
         const sent = await sender.approve(staged.id, staged.fingerprint)
         return { sent: true, messageId: sent.messageId, text: `Sent "${draft.subject}" to ${to.map((a) => a.address).join(', ')}` }
       } catch (e) {
-        if (e instanceof EmailSendError && e.code === 'maybe_sent') throw e
+        if (e instanceof EmailSendError && (e.code === 'maybe_sent' || e.code === 'partly_sent')) throw e
         throw new NotAppliedError(e instanceof Error ? e.message : String(e))
       }
     },

@@ -153,6 +153,21 @@ export const gateParts = [
     docs: note('Resend transport'),
   }),
   part({
+    id: 'parts.partial_delivery',
+    description: 'A message a server took for some recipients and not others: reading who got it from the transport\'s error, and the words told to the person when the approval of it is closed, so it is never sent again as it is.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['partialDeliveryOf', 'partialDeliveryReport', 'PARTIAL_DELIVERY_ERROR'], types: ['PartialDelivery'] },
+    operations: [
+      { export: 'partialDeliveryOf', description: 'Who did and did not get the message, or nothing for any other failure.', input: obj({ error: anything }, ['error']), code: [], output: anything },
+      { export: 'partialDeliveryReport', description: 'What the person is told.', input: obj({ subject: str, delivery: obj() }, ['subject', 'delivery']), code: [], output: str },
+    ],
+    approval: 'none',
+    failure: { behaviour: 'closed', description: 'Nothing throws.', statuses: [], throws: [] },
+    limits: 'The transport says a send was partial by throwing an error of this shape; who carries out approvals closes them.',
+    docs: note('Partial delivery'),
+  }),
+  part({
     id: 'parts.grounded_sketch',
     description: "One lightweight plan sketch for a request, as advice and never a commitment: an optional bounded read-only investigation becomes a grounding text, one model call makes the sketch, the listener hears that one was made, and the result (or the lack of one) becomes the app's reply. It stores no plan and stages nothing for approval.",
     kind: 'code',

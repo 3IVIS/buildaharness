@@ -1849,6 +1849,10 @@ The model-judged steps over an article record and the issue batches. `proposeSec
 
 `emailSenderFor(settings, { smtp, resend })` (same file) is which transport the settings name: undefined when email is off or has no sender, the SMTP builder's result when the provider is `smtp` and host and port are set (auth only when user and password are both set), the Resend builder's when the provider is `resend` and the key is set, otherwise undefined. The two builders are the app's (the SMTP one is Node-only, so a browser build leaves it out and gets undefined for `smtp`).
 
+## Partial delivery
+
+`partialDeliveryOf(error)` (`partial-delivery.ts`) reads who did and did not get a message from a transport's `PartialDeliveryError` (undefined for any other failure), and `partialDeliveryReport(subject, delivery)` words it. Whoever carries out the approval of such a send closes it: the message is never handed over again as it is.
+
 ## Grounded sketch
 
 `runGroundedSketch(request, ports)` (`grounded-sketch.ts`) is one lightweight plan sketch as advice, never a commitment: an optional bounded read-only investigation becomes a grounding text, one model call makes the sketch, the listener hears that one was made, and the result or the lack of one becomes the app's reply. It stores no plan and stages nothing for approval.

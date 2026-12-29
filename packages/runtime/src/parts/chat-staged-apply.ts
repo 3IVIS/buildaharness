@@ -8,6 +8,7 @@ import type { ShellExecutionResult } from './approval-kinds'
 import type { ChatUndoLog, UndoLogEntry } from './chat-undo-log'
 import type { HostedAction, StagedActionHost, StagedActionRecord } from './chat-staged-actions'
 import { workspaceSnapshot } from './file-changes'
+import { partialDeliveryOf, type PartialDelivery } from './partial-delivery'
 import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
 
 /** What `apply` returns: the record, plus what the action produced. */
@@ -15,7 +16,7 @@ export type StagedApplyResult<Delivery = unknown> =
   | ({ kind: 'write' } & Extract<StagedActionRecord, { kind: 'write' }> & { previousContent?: string })
   | ({ kind: 'shell' } & Extract<StagedActionRecord, { kind: 'shell' }> & { execution: ShellExecutionResult })
   | ({ kind: 'revert' } & Extract<StagedActionRecord, { kind: 'revert' }>)
-  | ({ kind: 'email' } & Extract<StagedActionRecord, { kind: 'email' }> & { delivery: Delivery })
+  | ({ kind: 'email' } & Extract<StagedActionRecord, { kind: 'email' }> & { delivery?: Delivery; partial?: PartialDelivery })
   | ({ kind: 'external' } & Extract<StagedActionRecord, { kind: 'external' }> & { output: string })
   | ({ kind: 'reminder' } & Extract<StagedActionRecord, { kind: 'reminder' }>)
 
@@ -106,8 +107,14 @@ export async function applyStagedRecord<Delivery = unknown>(
     const message: { to: string; subject: string; body: string; cc?: string; bcc?: string } = { to: record.to, subject: record.subject, body: record.body }
     if (record.cc) message.cc = record.cc
     if (record.bcc) message.bcc = record.bcc
-    const delivery = await options.sendEmail(message)
-    return { ...record, delivery }
+    try {
+      return { ...record, delivery: await options.sendEmail(message) }
+    } catch (error) {
+      // Sent to some: the action counts as carried out, so its record goes and no later yes (or restart) can send it again.
+      const partial = partialDeliveryOf(error)
+      if (!partial) throw error
+      return { ...record, partial }
+    }
   }
 
   if (record.kind === 'external') {

@@ -138,7 +138,7 @@ export const mailParts = [
     ports: [port('provider', 'EmailProvider', 'The mail backend, written by the host.', { required: true })],
     effects: effects('irreversible', ['the Sent folder and the recipients\' mail; a draft while it is held'], ['the mail server the provider talks to']),
     approval: 'built_in',
-    failure: reports('Refused with an EmailSendError: unknown_staged, needs_reapproval, not_pending, no_recipient, bad_address, unfilled_gap, unverified_text, maybe_sent (the message may have been sent). A send the account\'s switch refuses is not_permitted before the server is reached.', [], ['EmailSendError', 'EmailProviderError']),
+    failure: reports('Refused with an EmailSendError: unknown_staged, needs_reapproval, not_pending, no_recipient, bad_address, unfilled_gap, unverified_text, maybe_sent (the message may have been sent), partly_sent (some recipients have it; it is not sent again). A send the account\'s switch refuses is not_permitted before the server is reached.', [], ['EmailSendError', 'EmailProviderError']),
     codegen: [{ template: 'decision.mail_send', use: 'decision', operation: 'createSendCoordinator', provides: ['EmailProvider'] }],
     limits: 'Only an approval sends: use it through parts.approval and never offer approve to a model. A sent message cannot be recalled; undo works only while it is held. Subjects and bodies are outside text.',
     docs: note('Mail contract'),
