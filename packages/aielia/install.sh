@@ -12,10 +12,12 @@
 #
 # Idempotent: re-running upgrades in place, or says "already up to date". Refuses to overwrite an
 # unrelated file (or a symlink, e.g. an npm-linked `aielia`) at the target path without --force.
-# HTTPS only (curl --proto '=https' --tlsv1.2). Windows: use install.ps1.
+# HTTPS only (curl --proto '=https' --tlsv1.2). The binary is only downloaded from this project's
+# GitHub releases, whatever the manifest says. Windows: use install.ps1.
 #
 # Test-only: AIELIA_MANIFEST_URL overrides the manifest URL; setting AIELIA_INSTALL_ALLOW_INSECURE=1
-# additionally lets it (and the asset URLs it names) use http:// or file://. Never set these in real use.
+# additionally lets it (and the asset URLs it names) use http:// or file://, and only then
+# AIELIA_INSTALL_ASSET_URL_PREFIX names another place the binary may come from. Never set these in real use.
 #
 # Everything lives in main() and is only invoked on the last line, so a truncated `curl | sh`
 # download can never execute half a script.
@@ -23,6 +25,7 @@
 set -eu
 
 DEFAULT_MANIFEST_URL='https://myaielia.com/aielia-latest.json'
+RELEASE_URL_PREFIX='https://github.com/3IVIS/buildaharness/releases/download/'
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'aielia install: %s\n' "$*" >&2; exit 1; }
@@ -75,6 +78,22 @@ require_https() {
       [ "${AIELIA_INSTALL_ALLOW_INSECURE:-}" = "1" ] || die "refusing non-HTTPS URL: $1"
       ;;
     *) die "refusing non-HTTPS URL: $1" ;;
+  esac
+}
+
+# The binary must be <prefix><tag>/<file>. A rewritten manifest carries a matching checksum, so the
+# checksum alone cannot catch a foreign URL. No `..` or `%`: curl would resolve them out of the prefix.
+require_release_url() {
+  prefix=$RELEASE_URL_PREFIX
+  if [ "${AIELIA_INSTALL_ALLOW_INSECURE:-}" = "1" ]; then
+    prefix=${AIELIA_INSTALL_ASSET_URL_PREFIX:-$prefix}
+  fi
+  case "$1" in
+    "$prefix"*) rest=${1#"$prefix"} ;;
+    *) die "refusing a download URL outside $prefix: $1" ;;
+  esac
+  case "$rest" in
+    ''|*[!A-Za-z0-9._/-]*|*..*|*/*/*) die "refusing a download URL outside $prefix: $1" ;;
   esac
 }
 
@@ -194,6 +213,7 @@ main() {
   [ "${#expected}" -eq 64 ] || die "manifest has no valid sha256 for $PLATFORM_KEY"
   expected=$(printf '%s' "$expected" | tr 'A-F' 'a-f')
   require_https "$asset_url"
+  require_release_url "$asset_url"
 
   # Existing file at the target path: upgrade an aielia binary, refuse anything else without --force.
   if [ -e "$target" ] || [ -L "$target" ]; then

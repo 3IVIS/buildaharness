@@ -43192,6 +43192,11 @@
               "required": false
             },
             {
+              "name": "assetUrlPrefix",
+              "description": "Only install a binary from under this URL (ending in /).",
+              "required": false
+            },
+            {
               "name": "wording",
               "description": "App name and npm hint (UpdateWording).",
               "required": false,

@@ -32,6 +32,8 @@ import { loadSea } from './mcp-server-asset.js'
 export const MANIFEST_URL = 'https://myaielia.com/aielia-latest.json'
 export const RELEASES_API_URL = 'https://api.github.com/repos/3IVIS/buildaharness/releases?per_page=50'
 export const RELEASE_TAG_PREFIX = 'aielia-v'
+/** The only place `aielia update` installs a binary from: this repository's GitHub releases. */
+export const ASSET_URL_PREFIX = 'https://github.com/3IVIS/buildaharness/releases/download/'
 export const CHECK_INTERVAL_MS = DEFAULT_CHECK_INTERVAL_MS
 const ASSET_PREFIX = 'aielia-'
 const NPM_UPDATE_HINT = 'npm update -g @buildaharness/aielia'
@@ -44,6 +46,8 @@ export interface SelfUpdateOptions {
   fetchFn?: typeof fetch
   manifestUrl?: string
   releasesApiUrl?: string
+  /** Defaults to `ASSET_URL_PREFIX`. Tests with a mock server name theirs; nothing else (no env, no config) sets it. */
+  assetUrlPrefix?: string
   /** Test-only: permit http:// manifest/asset URLs (a local mock server). Production never sets this. */
   allowInsecureHttp?: boolean
   now?: () => number
@@ -68,6 +72,7 @@ const source = (o: SelfUpdateOptions) => ({
   releasesApiUrl: o.releasesApiUrl ?? RELEASES_API_URL,
   tagPrefix: RELEASE_TAG_PREFIX,
   assetPrefix: ASSET_PREFIX,
+  assetUrlPrefix: o.assetUrlPrefix ?? ASSET_URL_PREFIX,
 })
 
 export function fetchLatestRelease(options: SelfUpdateOptions, etag?: string) {

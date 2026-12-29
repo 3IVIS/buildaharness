@@ -38,18 +38,20 @@ jobs:
       contents: read
 
     steps:
-      # The installers and manifest generator come from main, not from the release's tag: a tag is
-      # cut before later installer fixes land, and publishing it must not copy older install.sh /
-      # install.ps1 over the site's newer ones (it did exactly that for aielia-v0.3.6). The release
-      # ASSETS are still fetched by tag below.
+      # The manifest generator comes from main. The installers come from the release's tag (see the sync step): a
+      # merge to main must not reach `curl | sh` users without a release. So an installer fix ships with the next
+      # aielia-v* release, and re-running this for an old tag puts that tag's installers back.
       - name: Checkout buildaharness (main)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: main
 
       - name: Check deploy key is present
+        env:
+          DEPLOY_KEY: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
         run: |
-          if [ -z "${{ secrets.MYAIELIA_DEPLOY_KEY }}" ]; then
+          if [ -z "$DEPLOY_KEY" ]; then
             echo "❌  secrets.MYAIELIA_DEPLOY_KEY is not set — cannot push to 3IVIS/myaielia."
             exit 1
           fi
@@ -70,7 +72,7 @@ jobs:
           cat aielia-latest.json
 
       - name: Checkout myaielia
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: 3IVIS/myaielia
           ssh-key: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
@@ -79,9 +81,10 @@ jobs:
       - name: Sync manifest and install scripts into pages/
         run: |
           cp aielia-latest.json pages/aielia-latest.json
-          # Copy the installers alongside the manifest (guarded so a missing file never fails the publish).
+          # The installers come from the release tag, never main: the same rule as the site's daily refresh job.
+          git fetch --no-tags --depth=1 origin "refs/tags/$TAG"
           for f in install.sh install.ps1; do
-            if [ -f "packages/aielia/$f" ]; then cp "packages/aielia/$f" "pages/$f"; fi
+            if git cat-file -e "FETCH_HEAD:packages/aielia/$f" 2>/dev/null; then git show "FETCH_HEAD:packages/aielia/$f" > "pages/$f"; fi
           done
 
       - name: Commit and push if changed

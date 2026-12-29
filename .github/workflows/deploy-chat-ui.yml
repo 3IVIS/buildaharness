@@ -30,16 +30,21 @@ concurrency:
   group: deploy-chat-ui
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  build-and-deploy:
-    name: Build and publish
+  build:
+    name: Build
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout buildaharness
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
 
@@ -83,16 +88,47 @@ jobs:
           VITE_ASSISTANT_DEFAULTS_ONLY: 'proxyUrl,enableWeb,webBackend'
         run: npm run build --workspace=packages/chat-ui
 
-      - name: Check deploy key is present
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: site
+          path: packages/chat-ui/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # The only job that holds the deploy key. It runs no npm install and no build: it takes the build job's
+  # output as data, so nothing from the dependency tree ever runs beside the key.
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: site
+          path: ${{ runner.temp }}/site
+
+      # The build is untrusted input here: a .git or .github folder or a link in it could take over the push below.
+      - name: Check the build holds only plain site files
         run: |
-          if [ -z "${{ secrets.MYAIELIA_DEPLOY_KEY }}" ]; then
+          bad=$(find "$RUNNER_TEMP/site" \( -iname .git -o -iname .github -o -type l \) -print)
+          if [ -n "$bad" ]; then
+            echo "❌  Refusing to deploy a build containing: $bad"
+            exit 1
+          fi
+
+      - name: Check deploy key is present
+        env:
+          DEPLOY_KEY: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
             echo "❌  secrets.MYAIELIA_DEPLOY_KEY is not set — cannot push to 3IVIS/myaielia."
-            echo "    Add the private half of a write-enabled SSH deploy key for that repo as this secret."
             exit 1
           fi
 
       - name: Checkout myaielia
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: 3IVIS/myaielia
           ssh-key: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
@@ -102,7 +138,7 @@ jobs:
         run: |
           rm -rf pages/chat
           mkdir -p pages/chat
-          cp -R packages/chat-ui/dist/. pages/chat/
+          cp -R "$RUNNER_TEMP/site"/. pages/chat/
 
       - name: Commit and push if changed
         working-directory: pages

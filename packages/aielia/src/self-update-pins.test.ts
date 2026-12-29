@@ -112,7 +112,7 @@ describe('pins: update refusals and rollback', () => {
       [url]: () => new Response(BIN),
       ...(sidecar === null ? {} : { [`${url}.sha256`]: () => new Response(`${sidecar}  file\n`) }),
     })
-    return runUpdateCommand({ fetchFn: f, dataDir: join(dir, 'd'), execPath: join(dir, 'aielia'), currentVersion: '1.0.0', platform: 'linux', arch: 'x64', isSea: true, log: (l) => logs.push(l), ...extra })
+    return runUpdateCommand({ fetchFn: f, dataDir: join(dir, 'd'), execPath: join(dir, 'aielia'), currentVersion: '1.0.0', platform: 'linux', arch: 'x64', isSea: true, log: (l) => logs.push(l), assetUrlPrefix: 'https://dl.test/', ...extra })
   }
 
   it('refuses with no checksum anywhere', async () => {
@@ -139,7 +139,7 @@ describe('pins: update refusals and rollback', () => {
   })
   it('a failing download answers with its HTTP status', async () => {
     const f = stubFetch({ [MANIFEST_URL]: () => json({ tag: 'aielia-v2.0.0', version: '2.0.0', assets: { 'linux-x64': { url: 'https://dl.test/a', sha256: sha(BIN) } } }) })
-    expect(await runUpdateCommand({ fetchFn: f, dataDir: join(dir, 'd'), execPath: join(dir, 'aielia'), currentVersion: '1.0.0', platform: 'linux', arch: 'x64', isSea: true, log: (l) => logs.push(l) })).toBe(1)
+    expect(await runUpdateCommand({ fetchFn: f, dataDir: join(dir, 'd'), execPath: join(dir, 'aielia'), currentVersion: '1.0.0', platform: 'linux', arch: 'x64', isSea: true, log: (l) => logs.push(l), assetUrlPrefix: 'https://dl.test/' })).toBe(1)
     expect(logs.at(-1)).toBe('Update failed: Download failed: HTTP 404 for https://dl.test/a')
     expect(readFileSync(join(dir, 'aielia'), 'utf8')).toBe('old')
   })
