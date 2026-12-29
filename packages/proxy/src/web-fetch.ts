@@ -32,8 +32,29 @@ export function setWebFetchTransport(transport: typeof fetch | undefined): void 
 }
 
 /** The shared guarded fetch with this server's resolver, transport and User-Agent. An upstream 5xx throws UpstreamServerError. */
-export function fetchPage(url: string, opts: { fetchImpl?: typeof fetch; dns?: DnsResolver } = {}) {
-  return fetchTextSafely({ url, resolve: opts.dns ?? systemResolver, fetch: opts.fetchImpl ?? nodeTransport, userAgent: USER_AGENT })
+export function fetchPage(url: string, opts: { fetchImpl?: typeof fetch; dns?: DnsResolver; onHop?: (url: string) => void } = {}) {
+  let transport = opts.fetchImpl ?? nodeTransport
+  const { onHop } = opts
+  if (onHop) {
+    // The shared fetch follows redirects itself and calls the transport once per hop, after checking that hop's address.
+    const inner = transport
+    transport = (input, init) => {
+      onHop(String(input))
+      return inner ? inner(input, init) : fetch(input, init)
+    }
+  }
+  return fetchTextSafely({ url, resolve: opts.dns ?? systemResolver, fetch: transport, userAgent: USER_AGENT })
+}
+
+/** `example.com`, `Example.com` and `example.com.` are one site, so they share one throttle. */
+function hostKey(url: string): string {
+  return `host:${new URL(url).hostname.toLowerCase().replace(/\.+$/, '')}`
+}
+
+class HostThrottledError extends Error {
+  constructor(public readonly retryAfterSeconds: number) {
+    super('destination host rate limit exceeded')
+  }
 }
 
 export async function handleWebFetch(c: Context): Promise<Response> {
@@ -69,14 +90,6 @@ export async function handleWebFetch(c: Context): Promise<Response> {
     return c.json({ error: 'bytes/hour quota exceeded' }, 429)
   }
 
-  if (host) {
-    const hostResult = hostCounter.consume(`host:${host}`, 1, config.hostRequestsPerHour, HOUR_MS)
-    if (!hostResult.allowed) {
-      logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/fetch', host, status: 429, guardRejectReason: 'per-host throttle' })
-      return c.json({ error: 'destination host rate limit exceeded' }, 429, { 'Retry-After': String(hostResult.retryAfterSeconds) })
-    }
-  }
-
   const concurrencyKey = `sub:${sub}`
   if (!fetchConcurrency.acquire(concurrencyKey, config.maxConcurrentFetches)) {
     logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/fetch', host, status: 429, guardRejectReason: 'concurrency limit' })
@@ -84,12 +97,22 @@ export async function handleWebFetch(c: Context): Promise<Response> {
   }
 
   try {
-    const { text, finalUrl, truncated } = await fetchPage(body.url)
+    // Every hop counts against its own host, so redirects from elsewhere cannot get past a destination's limit.
+    const { text, finalUrl, truncated } = await fetchPage(body.url, {
+      onHop: (hopUrl) => {
+        const result = hostCounter.consume(hostKey(hopUrl), 1, config.hostRequestsPerHour, HOUR_MS)
+        if (!result.allowed) throw new HostThrottledError(result.retryAfterSeconds)
+      },
+    })
     const bytes = new TextEncoder().encode(text).length
     byteCounter.consume(byteQuotaKey, bytes, config.bytesPerHour, HOUR_MS)
     logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/fetch', host, status: 200, bytes })
     return c.json({ text, finalUrl, truncated })
   } catch (err) {
+    if (err instanceof HostThrottledError) {
+      logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/fetch', host, status: 429, guardRejectReason: 'per-host throttle' })
+      return c.json({ error: err.message }, 429, { 'Retry-After': String(err.retryAfterSeconds) })
+    }
     if (err instanceof UpstreamServerError) {
       logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/fetch', host, status: 502 })
       return c.json({ error: `upstream responded HTTP ${err.status}` }, 502)

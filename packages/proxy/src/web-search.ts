@@ -25,7 +25,7 @@ interface WebSearchRequestBody {
   /** Caller-supplied Brave key (chat-ui's config.braveApiKey, sent fresh on every /web/search
    * call — see App.tsx's createProxyWebTools). Forwarded straight to Brave and never persisted
    * or logged here. Takes priority over BRAVE_API_KEY below, which exists only for a self-hosted
-   * operator who wants one shared key for their own deployment. */
+   * operator who wants one shared key for their own deployment, and is used only for requests with a token. */
   braveApiKey?: string
 }
 
@@ -43,6 +43,13 @@ export async function handleWebSearch(c: Context): Promise<Response> {
   const query = body.query
 
   const requestBraveKey = typeof body.braveApiKey === 'string' && body.braveApiKey.trim() ? body.braveApiKey : undefined
+  // An anonymous request is let in on its Origin header alone, which any non-browser client can set: it never spends the
+  // operator's shared key. The hosted pages search only with the visitor's own key.
+  const anonymous = sub.startsWith('anon:')
+  if (anonymous && !requestBraveKey) {
+    logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/search', status: 400, guardRejectReason: 'no search key' })
+    return c.json({ error: 'a Brave Search API key is required (braveApiKey)' }, 400)
+  }
   const sharedBraveKey = env.BRAVE_API_KEY ?? process.env.BRAVE_API_KEY
   const braveApiKey = requestBraveKey ?? sharedBraveKey
 

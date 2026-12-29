@@ -57,6 +57,12 @@ export class WindowCounter {
     return { allowed: w.count < limit, retryAfterSeconds, remaining: Math.max(0, limit - w.count) }
   }
 
+  /** Gives back units taken by consume(), for a charge that turned out not to apply (a login attempt that succeeded). */
+  refund(key: string, cost: number): void {
+    const w = this.windows.get(key)
+    if (w) w.count = Math.max(0, w.count - cost)
+  }
+
   /** Current count in `key`'s active window (0 if none, or if the window has rolled over). */
   currentCount(key: string, windowMs: number, now: number = Date.now()): number {
     const w = this.windows.get(key)
@@ -182,13 +188,48 @@ export interface ClientIpOptions {
   remoteAddress?: string
 }
 
+/** The eight 16-bit groups of an IPv6 address, or undefined if the text is not one. */
+function ipv6Groups(ip: string): number[] | undefined {
+  let text = ip.replace(/^\[|\]$/g, '').split('%')[0]
+  const v4 = /^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text)
+  if (v4) {
+    const [a, b, c, d] = v4.slice(2).map(Number)
+    text = `${v4[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+  }
+  const halves = text.split('::')
+  if (halves.length > 2) return undefined
+  const head = halves[0] ? halves[0].split(':') : []
+  const tail = halves[1] ? halves[1].split(':') : []
+  const gap = halves.length === 2 ? 8 - head.length - tail.length : 0
+  const all = [...head, ...Array<string>(Math.max(0, gap)).fill('0'), ...tail]
+  if (all.length !== 8 || !all.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return undefined
+  return all.map((g) => parseInt(g, 16))
+}
+
 /**
- * Best-effort client IP. Forwarding headers are client-controlled unless a trusted front end
+ * The identity a client address is counted (and logged) under. An IPv6 user normally holds a whole /64, so counting full
+ * addresses would give one machine an unlimited number of allowances: IPv6 is cut to its /64. An IPv4-mapped address
+ * (::ffff:a.b.c.d) is the IPv4 address. Anything else is returned unchanged.
+ */
+export function clientKey(ip: string): string {
+  if (!ip.includes(':')) return ip
+  const g = ipv6Groups(ip)
+  if (!g) return ip
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`
+  return `${g.slice(0, 4).map((x) => x.toString(16)).join(':')}::/64`
+}
+
+/**
+ * Best-effort client identity (see clientKey). Forwarding headers are client-controlled unless a trusted front end
  * overwrites them, so each is honoured only when the deployment opted in; otherwise the TCP peer
  * address is used, else 'unknown' (never blocks solely for being unknown, but all unknowns share
  * one bucket). x-forwarded-for uses the LAST entry: the one appended by the nearest trusted proxy.
  */
 export function clientIp(headers: { get(name: string): string | null }, opts: ClientIpOptions = {}): string {
+  return clientKey(clientAddress(headers, opts))
+}
+
+function clientAddress(headers: { get(name: string): string | null }, opts: ClientIpOptions): string {
   if (opts.trustCloudflare) {
     const cf = headers.get('cf-connecting-ip')?.trim()
     if (cf) return cf

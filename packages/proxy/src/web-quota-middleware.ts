@@ -15,14 +15,17 @@ export function subjectOf(c: Context): string {
 /**
  * Which client-identity sources to trust. On the Cloudflare Worker (no Node `incoming` binding)
  * cf-connecting-ip is set by Cloudflare itself. On Node it is client-controlled, so only the TCP
- * peer address is used unless the operator sets TRUST_PROXY_HEADERS (a reverse proxy that
- * overwrites x-forwarded-for / x-real-ip sits in front).
+ * peer address is used unless the operator says otherwise: TRUST_PROXY_HEADERS (a reverse proxy that
+ * overwrites x-forwarded-for / x-real-ip sits in front), or TRUST_CF_CONNECTING_IP (the server can only
+ * be reached through Cloudflare). A reverse proxy passes a caller's cf-connecting-ip on unchanged,
+ * so the first setting does not imply the second.
  */
 export function clientIpOptions(c: Context, env: Record<string, string | undefined>): ClientIpOptions {
   const node = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming
   const trustProxy = /^(1|true|yes|on)$/i.test(env.TRUST_PROXY_HEADERS ?? process.env.TRUST_PROXY_HEADERS ?? '')
+  const trustCf = /^(1|true|yes|on)$/i.test(env.TRUST_CF_CONNECTING_IP ?? process.env.TRUST_CF_CONNECTING_IP ?? '')
   return {
-    trustCloudflare: !node || trustProxy,
+    trustCloudflare: !node || trustCf,
     trustForwarded: trustProxy,
     remoteAddress: node?.socket?.remoteAddress,
   }
