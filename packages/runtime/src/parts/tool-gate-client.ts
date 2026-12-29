@@ -23,6 +23,8 @@ export interface ToolGatePorts {
   port(): number | undefined
   /** Opens a loopback connection to the port. */
   connect(port: number): GateSocket
+  /** Tools that FAIL CLOSED: with a gate configured but unanswerable they are denied, not allowed. */
+  closedTools?: readonly string[]
   /** How long a gate decision may take. Default 3000. */
   gateTimeoutMs?: number
   /** How long a delegated fetch or search may take. Default 60000. */
@@ -133,7 +135,11 @@ export function createToolGateClient(ports: ToolGatePorts): ToolGateClient {
   }
 
   return {
-    requestToolGate: (tool, input) => roundTrip({ tool, input }) as Promise<GateDecision>,
+    requestToolGate: (tool, input) => roundTrip(
+      { tool, input },
+      // With no port there is no parent to ask, and everything is allowed as before.
+      ports.port() && ports.closedTools?.includes(tool) ? { failValue: { decision: 'deny', reason: 'The request could not be checked, so it was not sent.' } } : undefined,
+    ) as Promise<GateDecision>,
     async reportToolResult(tool, input, text, ok = true, notFound = false) {
       // `ok` and `notFound` ride on the wire only when set, so a success report is unchanged on the wire.
       await roundTrip({

@@ -24,6 +24,8 @@ const ACTION_LABELS: Record<PendingActionKind, { kindLabel: string; promptText: 
   batch: { kindLabel: 'batch research', promptText: 'Continue?' },
   revert: { kindLabel: 'revert', promptText: 'Apply this revert?' },
   external: { kindLabel: 'tool call', promptText: 'Send this to the tool server?' },
+  reminder: { kindLabel: 'reminder', promptText: 'Save this reminder?' },
+  web: { kindLabel: 'web request', promptText: 'Send this to the web?' },
 }
 
 /** Label and question for a staged action's approval. No kind means a plain write (the original, default pause). */

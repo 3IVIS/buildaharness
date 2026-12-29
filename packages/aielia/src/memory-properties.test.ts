@@ -95,12 +95,14 @@ describe('write gate properties', () => {
     }
   })
 
-  it('off is identity minus the judgement', () => {
+  it('off is identity minus the judgement, except that an instruction-shaped claim is held back', () => {
     for (const seed of SEEDS) {
       const r = rng(seed)
       const f = { ...randFact(r), judgement: randJudgement(r) }
       const { judgement: _j, ...bare } = f
-      expect(admitCandidate(f, false)).toStrictEqual({ action: 'admit', fact: bare })
+      expect(admitCandidate(f, false)).toStrictEqual(
+        f.judgement?.looksLikeInstruction === true ? { action: 'flag', fact: { ...bare, flagged: true } } : { action: 'admit', fact: bare },
+      )
     }
   })
 

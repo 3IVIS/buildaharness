@@ -116,7 +116,9 @@ export function recordPlanMessage(message: string, port: PlanChatPort, llmClient
  */
 export function buildPlanAssistantOptions(config: AssistantConfig, platform: AssistantPlatform, port: PlanChatPort): PersonalAssistantOptions {
   const { fileTools: _files, shellTools: _shell, actionTools: _actions, ...safe } = platform
-  return { ...buildAssistantOptions({ ...config, planMode: 'legacy' }, safe), appContext: planContextSource(port), toolAllowList: PLAN_TOOL_NAMES }
+  return { ...buildAssistantOptions({ ...config, planMode: 'legacy' }, safe), appContext: planContextSource(port), toolAllowList: PLAN_TOOL_NAMES,
+    // This chat has no approve button, so a request that would need one is refused.
+    webApproval: 'refuse' }
 }
 
 const OUTCOME_OF: Record<PlanIntent, ChatOutcome> = { change: 'apply', suggest: 'propose', draft: 'draft', check: 'review', answer: 'answer' }

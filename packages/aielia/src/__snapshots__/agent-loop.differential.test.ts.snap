@@ -6964,7 +6964,8 @@ exports[`tool loop differential snapshots > write_file after reading the file in
    }
   },
   "assistantContent": "",
-  "actions": "__undefined__"
+  "actions": "__undefined__",
+  "outsideRead": true
  },
  "model": [
   {

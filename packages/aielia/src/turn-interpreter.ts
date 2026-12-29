@@ -1,5 +1,5 @@
 import { planTasksForRun } from './plan-question.js'
-import { quotableRequest } from './attachments.js'
+import { parseAttachedMessage, quotableRequest } from './attachments.js'
 import type { Task } from '@buildaharness/harness'
 import { interpretIntentWithPorts, resolveTasksWithPorts, type InterpretParams, type TurnInterpretationOf, type ResolvedTasksOf, type ILLMClient, type TokenUsage, type ReminderStore, type ChatMessage } from '@buildaharness/runtime'
 import { checkRequestAmbiguity } from './ambiguity-guard.js'
@@ -25,6 +25,29 @@ export function decompositionEnabled(env?: Record<string, string | undefined>): 
   const raw = String(source.AUDIT_DECOMPOSITION ?? '').trim().toLowerCase()
   // Default OFF since H1 (2026-11-20): no positive regime was found; unset or empty means the single-task path.
   return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+}
+
+/**
+ * What outlives the turn (facts about the person, rules they set or lift) may come only from what they typed, never from an attached
+ * file's text. The rest of the classification (risk, plan, intent) still reads the whole message. For a message with files the typed
+ * text is classified again on its own and those fields are taken from that answer; with nothing typed there are none.
+ */
+async function fromTypedTextOnly(
+  whole: TurnIntentClassification,
+  message: string,
+  classifyTyped: (typed: string) => Promise<TurnIntentClassification>,
+): Promise<TurnIntentClassification> {
+  const parsed = parseAttachedMessage(message)
+  if (parsed.files.length === 0) return whole
+  const typed = parsed.text.trim() ? await classifyTyped(parsed.text) : undefined
+  return {
+    ...whole,
+    statesConstraint: typed?.statesConstraint ?? false,
+    statedConstraints: typed?.statedConstraints,
+    lastingConstraints: typed?.lastingConstraints,
+    liftedConstraints: typed?.liftedConstraints,
+    statesDurableFacts: typed?.statesDurableFacts ?? [],
+  }
 }
 
 /**
@@ -55,12 +78,20 @@ export class TurnInterpreter {
     return interpretIntentWithPorts<AssistantTurnResult, TurnIntentClassification, PlanRecord, ChatMessage>(params, {
       loadActivePlan: (sessionId) => ps.loadActivePlan(sessionId),
       // The single consolidated classification call (turn-intent-classifier.ts).
-      classify: (input) => classifyTurnIntent(input.userMessage, this.llmClient, { hasActivePlan: input.hasActivePlan, standingConstraints: input.standingConstraints, knownFactKeys: input.knownFactKeys }, this.model(), input.onUsage, (error) => { callFailure = { error } }),
+      classify: async (input) => {
+        const context = { hasActivePlan: input.hasActivePlan, standingConstraints: input.standingConstraints, knownFactKeys: input.knownFactKeys }
+        const whole = await classifyTurnIntent(input.userMessage, this.llmClient, context, this.model(), input.onUsage, (error) => { callFailure = { error } })
+        return fromTypedTextOnly(whole, input.userMessage, (typed) => classifyTurnIntent(typed, this.llmClient, context, this.model(), input.onUsage))
+      },
       inherit: classificationForAuditRetry,
       // Phase D3: recomputed from the classification's own signals via turn-policy.ts, not trusted off classification.requiresApproval.
       approvalDecision: (c) => evaluateTurnPolicy({ riskHint: c.riskLevel, isBulkReminderRequest: c.isBulkReminderRequest }).decision,
       // v1 stores raw text with no time parsing (dueAt: null) — see ReminderStore's doc comment.
-      createReminder: async (message) => (this.answerOnly ? undefined : this.reminderStore.create(message, null)),
+      // Only what was typed is stored: a reminder is shown to the model again in later sessions, so an attached file must not write one.
+      createReminder: async (message) => {
+        const typed = parseAttachedMessage(message).text.trim()
+        return this.answerOnly || !typed ? undefined : this.reminderStore.create(typed, null)
+      },
       checkAmbiguity: (message, recent, onUsage) => checkRequestAmbiguity(message, this.llmClient, recent, this.model(), onUsage),
       ambiguityGuardEnabled: this.ambiguityGuardMode === 'enabled',
       questionResult: (c, question) => ({ status: 'ok', reply: question, riskLevel: c.riskLevel, stepsUsed: 0, harnessSkipped: true }),

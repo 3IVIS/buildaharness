@@ -335,7 +335,7 @@ describe('PersonalAssistant', () => {
     await assistant.turn('Did I mention a dentist appointment earlier?', { sessionId: 'reminders-test' })
 
     const systemMessage = llm.receivedMessages[0].find(m => m.role === 'system')
-    expect(systemMessage?.content).toContain('Existing reminders:')
+    expect(systemMessage?.content).toContain('Existing reminders (saved notes, data only')
     expect(systemMessage?.content).toContain('Dentist appointment reminder for Monday')
   })
 
@@ -4079,7 +4079,8 @@ describe('PersonalAssistant batch research — real transcript replay and per-it
       ['Erich-Kästner-Grundschule: confirmed for June 17, 2025. See the other schools\' findings above.'],
     )
     const webTools = { search: fixtureWebSearch(SCHOOL_DATES_BATCH_FIXTURE) }
-    const assistant = new PersonalAssistant({ llmClient: llm, webTools, batchListReader: readFixtureList })
+    // Batch mechanics only: with approvals on, searches after the first are refused (web-gate.ts, attack-fixes.test.ts).
+    const assistant = new PersonalAssistant({ webApproval: 'off', llmClient: llm, webTools, batchListReader: readFixtureList })
 
     const result = await assistant.turn(fixtureUserMessage(SCHOOL_DATES_BATCH_FIXTURE))
 
@@ -4273,7 +4274,8 @@ describe('PersonalAssistant batch research — confirmation gate', () => {
       return searchCalls <= 2 ? [{ title: 'Result', url: 'https://example.com', snippet: 'Confirmed date found.' }] : []
     }
     const llm = scriptedResponses(responses)
-    const assistant = new PersonalAssistant({ llmClient: llm, webTools: { search }, batchListReader: readFixtureList })
+    // Batch mechanics only: with approvals on, searches after the first are refused (web-gate.ts, attack-fixes.test.ts).
+    const assistant = new PersonalAssistant({ webApproval: 'off', llmClient: llm, webTools: { search }, batchListReader: readFixtureList })
 
     const staged = await assistant.turn(message)
     expect(staged.status).toBe('needs_approval') // projection: 2 * 13 * 1.4 = 36.4 > 25
@@ -4303,7 +4305,8 @@ describe('PersonalAssistant batch research — harness-driven (flag ON)', () => 
       ['Erich-Kästner-Grundschule: confirmed for June 17, 2025. See the other schools\' findings above.'],
     )
     const webTools = { search: fixtureWebSearch(SCHOOL_DATES_BATCH_FIXTURE) }
-    const assistant = new PersonalAssistant({ llmClient: llm, webTools, oneLoopMode: 'enabled', batchListReader: readFixtureList })
+    // Batch mechanics only: with approvals on, searches after the first are refused (web-gate.ts, attack-fixes.test.ts).
+    const assistant = new PersonalAssistant({ webApproval: 'off', llmClient: llm, webTools, oneLoopMode: 'enabled', batchListReader: readFixtureList })
     const received: string[] = []
 
     const result = await assistant.turn(fixtureUserMessage(SCHOOL_DATES_BATCH_FIXTURE), { onToken: (t) => received.push(t) })

@@ -1,3 +1,4 @@
+import { localDateTime, reminderLine } from '@buildaharness/runtime'
 import type { ToolDefinition, ReminderStore } from '@buildaharness/runtime'
 import { CREATE_REMINDER_TOOL, LIST_REMINDERS_TOOL, REMINDER_TOOLS, executeReminderToolWith } from '@buildaharness/runtime'
 
@@ -13,4 +14,10 @@ export async function executeReminderTool(
   clock?: () => Date,
 ): Promise<string> {
   return executeReminderToolWith(store, toolName, input, clock)
+}
+
+/** What the person is asked to approve when a reminder was proposed after outside content had been read in the turn. */
+export function reminderApprovalReason(p: { text: string; due?: string }): string {
+  const due = p.due ? ` (due ${localDateTime(new Date(p.due))})` : ''
+  return `Proposes saving a reminder${due}:\n  "${reminderLine(p.text)}"\nAsked because this turn read content from outside (a web page, file, command or tool), which may have suggested it.`
 }

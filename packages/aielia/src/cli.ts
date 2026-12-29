@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { showHiddenCharacters } from './diff-format.js'
 import { excludeAieliaStateFromGit } from './git-exclude.js'
 import { createInterface } from 'node:readline'
 import { writeFile } from 'node:fs/promises'
@@ -39,7 +40,7 @@ import type { GoalGraphState } from './goal-graph-service.js'
 import { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_APPROVAL_REASON, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON } from './turn-presentation.js'
 import { canRememberApproval } from './turn-policy.js'
 import { approvalReasonWithPlan } from './planned-actions.js'
-import { ApprovalMemory, scopeOfMessage } from './approval-memory.js'
+import { ApprovalMemory, scopeOfMessage, rememberLabel, type ApprovalScope } from './approval-memory.js'
 import { buildAssistantOptions, CLI_FEATURES } from './assistant-options.js'
 import { withCostEstimate as sharedWithCostEstimate } from '@buildaharness/runtime'
 import { planUndo } from './undo-plan.js'
@@ -616,6 +617,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
         noTrace: NO_TRACE,
         approvalLabels,
         approvalOptions: APPROVAL_OPTIONS,
+        rememberLabel: (scope) => rememberLabel(scope as ApprovalScope),
         planApprovalOptions: PLAN_APPROVAL_OPTIONS,
         defaultApprovalReason: DEFAULT_APPROVAL_REASON,
         defaultClarificationReason: DEFAULT_CLARIFICATION_REASON,
@@ -635,6 +637,10 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
           // Passed unconditionally: with goalGraphMode off nothing is ever enqueued into it, so it is always empty (INV-43).
           steeringChannel,
         })
+        // The terminal has no "show all of it": the question carries the whole change, with nothing in it that the screen would drop.
+        if (result.status === 'needs_approval' && result.pendingActionId) {
+          return { ...result, reason: showHiddenCharacters(await assistant.wholeApprovalReason(result.pendingActionId, result.reason ?? DEFAULT_APPROVAL_REASON)) }
+        }
         // A message-level approval lists what is intended; the driver prints (and records a decline with) the reason.
         if (result.status === 'needs_approval' && result.plannedActions) return { ...result, reason: approvalReasonWithPlan(result.reason ?? DEFAULT_APPROVAL_REASON, result.plannedActions) }
         return result

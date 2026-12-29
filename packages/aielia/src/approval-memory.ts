@@ -11,7 +11,7 @@
  * Anything that cannot be reduced to a safe target (a path with a `..` part, an empty target) is not remembered either.
  * Pure and browser-safe; the CLI owns one instance and resets it in `/clear`.
  */
-import { ApprovalMemory, scopeOfMessage as sharedScopeOfMessage } from '@buildaharness/runtime'
+import { ApprovalMemory, oneLine, scopeOfMessage as sharedScopeOfMessage } from '@buildaharness/runtime'
 import type { PendingActionRecord } from './file-tools.js'
 
 // The memory itself and the message scope are the shared `turn_guard` part; only the reading of Aielia's own staged records stays here.
@@ -44,3 +44,12 @@ export function scopeOfPendingAction(record: PendingActionRecord | undefined): A
 
 /** The scope of a message-level gate: this exact message at this risk level. */
 export const scopeOfMessage = (riskLevel: string, message: string): ApprovalScope | undefined => sharedScopeOfMessage(riskLevel, message) as ApprovalScope | undefined
+
+/** The "don't ask again" choice as offered, saying what it covers. */
+export function rememberLabel(scope: ApprovalScope): string {
+  const start = "Yes, don't ask again this session for"
+  if (scope.kind === 'write') return `${start} writes to any file ${scope.target === '.' ? "in the workspace's top folder" : `in the folder "${oneLine(scope.target)}"`}`
+  if (scope.kind === 'shell') return `${start} this exact command in this folder`
+  if (scope.kind === 'email') return `${start} any email to ${oneLine(scope.target.split(',').join(', '))} (whatever its subject or text)`
+  return `${start} this exact request`
+}

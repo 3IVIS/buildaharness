@@ -378,4 +378,25 @@ describe('file-tools-mcp-server tool table', () => {
       await client.close()
     }
   }, 20000)
+
+  it('offers fetch_url only while web access is on', async () => {
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+    const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js')
+    const dir = await mkdtemp(join(tmpdir(), 'mcp-web-'))
+    const offered = async (env: Record<string, string>) => {
+      const client = new Client({ name: 'test', version: '1' })
+      await client.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: [join(dirname(fileURLToPath(import.meta.url)), 'file-tools-mcp-server.mjs')],
+        env: { WORKSPACE_ROOT: dir, ...env },
+      }))
+      try {
+        return (await client.listTools()).tools.map((t) => t.name)
+      } finally {
+        await client.close()
+      }
+    }
+    expect(await offered({})).not.toContain('fetch_url')
+    expect(await offered({ ENABLE_WEB_TOOLS: '1' })).toContain('fetch_url')
+  }, 20000)
 })

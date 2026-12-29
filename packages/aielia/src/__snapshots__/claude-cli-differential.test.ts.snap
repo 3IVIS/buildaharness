@@ -1029,7 +1029,7 @@ exports[`claude-cli differential (recorded from the code before extraction) > st
      "--system-prompt",
      "You are a helpful assistant.",
      "--mcp-config",
-     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"<repo>/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"REMINDERS_FILE\\":\\"/r.json\\",\\"CURRENT_USER_MESSAGE\\":\\"hello\\",\\"ENABLE_SHELL_TOOLS\\":\\"1\\",\\"BRAVE_SEARCH_API_KEY\\":\\"K\\",\\"ENABLE_EMAIL_TOOL\\":\\"1\\"}}}}",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"<repo>/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"REMINDERS_FILE\\":\\"/r.json\\",\\"CURRENT_USER_MESSAGE\\":\\"hello\\",\\"ENABLE_SHELL_TOOLS\\":\\"1\\",\\"ENABLE_WEB_TOOLS\\":\\"1\\",\\"BRAVE_SEARCH_API_KEY\\":\\"K\\",\\"ENABLE_EMAIL_TOOL\\":\\"1\\"}}}}",
      "--strict-mcp-config",
      "--dangerously-skip-permissions",
      "--model",
