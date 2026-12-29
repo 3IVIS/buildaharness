@@ -499,7 +499,7 @@ export async function deliverTurnResult<R extends DeliverableResult>(result: R, 
 
 /** What a tool loop that stopped says: it wants an approval (a staged write, command, email or batch confirmation), or it gave up. */
 export type LoopStop =
-  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch' | 'external' }
+  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch' | 'external' | 'reminder' }
   | { kind: 'escalated'; reason: string }
 
 export interface LoopStopPorts<R> {
@@ -535,7 +535,7 @@ export async function resolveLoopStop<R>(stop: LoopStop, ports: LoopStopPorts<R>
     const external = stop.pendingActionKind === 'external'
     if (ports.skipPermissions && !external) return ports.approve(stop.pendingActionId)
     const { plan, currentTaskId } = ports.trust
-    if (stop.pendingActionKind !== 'batch' && stop.pendingActionKind !== 'external' && plan?.trustApprovedSteps === true && currentTaskId !== undefined && plan.tasks.some((t) => t.id === currentTaskId)) {
+    if (stop.pendingActionKind !== 'batch' && stop.pendingActionKind !== 'external' && stop.pendingActionKind !== 'reminder' && plan?.trustApprovedSteps === true && currentTaskId !== undefined && plan.tasks.some((t) => t.id === currentTaskId)) {
       ports.trace({ kind: 'plan_trust_auto_applied', pendingActionKind: stop.pendingActionKind, taskId: currentTaskId })
       return ports.approve(stop.pendingActionId)
     }

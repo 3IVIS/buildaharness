@@ -1,3 +1,7 @@
+import { parseAttachedMessage } from './attachments.js'
+import { reminderApprovalReason } from './reminder-tools.js'
+import { stagePendingAction } from './file-tools.js'
+import { reminderFields, type FsBackend } from '@buildaharness/runtime'
 import { deriveConsequentialTools } from '@buildaharness/harness'
 import type { ReminderAllowance } from './planned-actions.js'
 import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
@@ -78,7 +82,7 @@ import { REVISION_NOTE_PREFIX, revisionContextMessage } from './reviewer-revisio
 
 export type ToolLoopResult =
   | { kind: 'final'; content: string; sources: AssistantSource[]; batchBudget?: BatchBudgetTrace }
-  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch' | 'external'; resume?: StagedCallResume }
+  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'write' | 'shell' | 'email' | 'batch' | 'external' | 'reminder'; resume?: StagedCallResume }
   | { kind: 'escalated'; reason: string }
 
 /**
@@ -100,6 +104,8 @@ export interface StagedCallResume {
  * included, *excluding* the assistant message holding the staged call (rebuilt on resume).
  */
 export interface ToolLoopPendingState {
+  /** The turn had read outside content when it paused (see AgentLoop.outsideRead). */
+  outsideRead?: boolean
   sessionId: string
   userMessage: string
   riskHint: TurnIntentClassification['riskLevel']
@@ -195,6 +201,14 @@ export function shellApprovalReason(command: string, cwd: string): string {
  */
 /** See createOneLoopProposer's maxIterations doc comment. */
 const RECOVERY_HEADROOM = 4
+
+const OUTSIDE_TOOLS: ReadonlySet<string> = new Set(['read_file', 'list_directory', 'web_search', 'fetch_url', 'run_shell_command', 'recall_memory'])
+/** Whether what a tool hands back can hold text somebody else wrote (files, pages, command output, outside servers, mail). */
+const bringsOutsideContent = (tool: string): boolean => OUTSIDE_TOOLS.has(tool) || tool.startsWith('ext_') || tool.startsWith('mail_')
+
+const REMINDER_AFTER_OUTSIDE_REASON =
+  'This turn read content from outside, so a reminder needs the person\'s yes. Call create_reminder again on its own so they can be asked; ' +
+  'if it is refused again, tell them it was not set and that they can ask for it in a new message.'
 
 /** The model service refusing or not answering (a key, a limit, a server, the network), not something a step of the run did. */
 const isModelServiceError = (err: unknown): boolean => typeof (err as { cause?: { status?: unknown } } | null)?.cause?.status === 'number' || needsConnection(err)
@@ -474,6 +488,7 @@ export class AgentLoop {
     toolName: string,
     riskHint: TurnIntentClassification['riskLevel'],
     controlState?: TurnControlPlaneState['controlState'],
+    sessionId?: string,
   ): ReturnType<typeof evaluateToolPolicy> {
     if (this.changesInAnswerOnly(toolName)) return { decision: 'DENY', reason: 'The person chose "Just answer", so nothing is changed now.' }
     // A tool the person marked as only reading is judged as fetching a page is: outbound, reads only, and still refused when the turn denies actions.
@@ -483,6 +498,12 @@ export class AgentLoop {
       this.onTrace,
       (tool, r) => ({ kind: 'tool_policy_decision', tool, decision: r.decision, reason: r.reason }),
     )(toolName, riskHint, controlState)
+    if (policy.decision === 'ALLOW' && toolName === 'create_reminder' && sessionId !== undefined && this.outsideRead.has(sessionId)) {
+      // Normally staged for a yes before it gets here (stageCalls); this covers a backend that runs tools itself, no workspace to
+      // stage in, and a reminder proposed in the same reply as the read.
+      this.onTrace?.({ kind: 'tool_policy_decision', tool: toolName, decision: 'DENY', reason: REMINDER_AFTER_OUTSIDE_REASON })
+      return { decision: 'DENY', reason: REMINDER_AFTER_OUTSIDE_REASON }
+    }
     const allowance = this.reminderAllowance
     if (policy.decision !== 'ALLOW' || toolName !== 'create_reminder' || !allowance) return policy
     // Taken before the call runs (claude-cli runs it out of sight); a failed call gives it back in noteToolAction.
@@ -568,6 +589,7 @@ export class AgentLoop {
         toolCall: resume.toolCall,
         assistantContent: resume.assistantContent,
         actions: ctx.actions,
+        ...(this.outsideRead.has(ctx.sessionId) ? { outsideRead: true } : {}),
       }),
     }) as Promise<ToolLoopResult>
   }
@@ -587,6 +609,9 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     actions: string[] | undefined = state.actions,
   ): Promise<ToolLoopResult> {
+    // What the loop had read before it paused still counts, and the approved call's own output is outside content too.
+    if (state.outsideRead) this.outsideRead.add(state.sessionId)
+    this.noteOutsideRead(state.sessionId, state.toolCall.name)
     return resumeFlatToolLoop<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>, ToolLoopResult>({
       state, toolResultText, maxSteps: this.maxSteps,
       iterate: (messages, remaining) => this.runToolIterations(
@@ -724,6 +749,7 @@ export class AgentLoop {
       // Phase 4c: this call's outcome feeds the same live ControlState checkToolPolicy reads at the next iteration: a short summary only,
       // never the full resultText (which can be large or come from untrusted web content).
       recordOutcome: ({ call, ok, negative, text }) => {
+        this.noteOutsideRead(sessionId, call.name)
         this.noteToolAction(call, ok)
         if (controlPlaneState) recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
       },
@@ -751,7 +777,7 @@ export class AgentLoop {
       // injected fetch and injection check as the proxy backend; the MCP subprocess has no digest store), and each result is reported back.
       callOptions: createBackendToolOptions({
         model: this.model(), onUsage, showSteps: !!onToolStep, wiring,
-        gate: (tool) => this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState),
+        gate: (tool) => this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState, sessionId),
         allows: (decision) => decision === 'ALLOW',
         served: [
           { tools: ['recall_memory'], enabled: () => !!this.digestReader && recallToolEnabled(), asSource: false },
@@ -761,6 +787,7 @@ export class AgentLoop {
         keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
         // A claude-cli turn's failures reach the state checkToolPolicy reads, exactly as the manual dispatch loop's do.
         recordOutcome: ({ call, ok, negative, text }) => {
+        this.noteOutsideRead(sessionId, call.name)
         this.noteToolAction(call, ok)
         if (controlPlaneState) recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
       },
@@ -772,7 +799,7 @@ export class AgentLoop {
       // every earlier tool call this turn — undefined only for this turn's very first tool call,
       // or a caller that never wired one in.
       gate: (call) => {
-        const policy = this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState)
+        const policy = this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState, sessionId)
         return { decision: policy.decision === 'ALLOW' ? 'allow' : policy.decision === 'DENY' ? 'deny' : 'require_approval', reason: policy.reason }
       },
       execute: (call) => this.executeToolCall(call.name, call.input, userMessage, onUsage),
@@ -804,7 +831,9 @@ export class AgentLoop {
       email: (p) => formatEmailApprovalReason(p as Parameters<typeof formatEmailApprovalReason>[0]),
       shell: (p) => shellApprovalReason(p.command as string, p.cwd as string),
       external: (p) => externalApprovalReason(p as Parameters<typeof externalApprovalReason>[0]),
+      reminder: (p) => reminderApprovalReason(p as Parameters<typeof reminderApprovalReason>[0]),
     }
+    const workspace = this.stagingWorkspace()
     return stageProposedCalls<Paused>(response, {
       adoptedCallName: '__staged_action',
       adoptStaged: (call) => adoptStagedCall(call, reasons, 'shell') as Promise<Paused>,
@@ -841,6 +870,19 @@ export class AgentLoop {
             return describeStagedResult('email', result, reasons)
           },
         },
+        // After outside content was read, a reminder (shown to the model again in later sessions) waits for a yes like any change.
+        ...(this.outsideRead.has(sessionId) && workspace ? [{
+          name: 'create_reminder', configured: true, missingConfig: 'reminderStore',
+          preflight: async () => (this.changesInAnswerOnly('create_reminder') ? 'The person chose "Just answer", so nothing is changed now.'
+            : this.toolAllowList && !this.toolAllowList.includes('create_reminder') ? 'Tool "create_reminder" is not available here' : undefined),
+          execute: async (input: Record<string, unknown>) => {
+            const { text, due } = reminderFields(input, this.reminderClock)
+            const payload = { kind: 'reminder' as const, text, ...(due ? { due } : {}) }
+            const { id } = await stagePendingAction(workspace.backend, workspace.root, payload)
+            return { id, ...payload }
+          },
+          describe: (staged: unknown) => describeStagedResult('reminder', staged as { id: string } & Record<string, unknown>, reasons),
+        }] : []),
         // Every outside tool the person has not marked as only reading.
         ...offeredTools(this.externalTools).filter((o) => !o.tool.auto).map((offered) => ({
           name: offered.name, configured: true, missingConfig: 'externalTools',
@@ -997,6 +1039,24 @@ export class AgentLoop {
     }
     const due = typeof call.input.due === 'string' && call.input.due ? `, due ${call.input.due}` : ''
     this.onToolAction?.(`created a reminder "${String(call.input.text ?? '')}"${due}`)
+  }
+  /** The sessions whose turn in flight has read content from outside: from then on a reminder needs the person's yes. */
+  private readonly outsideRead = new Set<string>()
+  /** Called as each turn starts; an attached file or picture is outside content from the start. */
+  beginTurn(sessionId: string, userMessage: string): void {
+    const { files, pictures = [] } = parseAttachedMessage(userMessage)
+    if (files.length > 0 || pictures.length > 0) this.outsideRead.add(sessionId)
+    else this.outsideRead.delete(sessionId)
+  }
+  private noteOutsideRead(sessionId: string, tool: string): void {
+    if (bringsOutsideContent(tool)) this.outsideRead.add(sessionId)
+  }
+  saveReminder(text: string, due: string | null): Promise<unknown> {
+    return this.reminderStore.create(text, due)
+  }
+  private stagingWorkspace(): { backend: FsBackend; root: string } | undefined {
+    const context = this.fileTools ?? this.shellTools ?? this.actionTools ?? this.externalTools
+    return context && { backend: context.backend, root: context.workspaceRoot }
   }
   /** Set by the assistant when the turn was approved on a list of actions: how many reminders that list still allows. */
   reminderAllowance?: ReminderAllowance

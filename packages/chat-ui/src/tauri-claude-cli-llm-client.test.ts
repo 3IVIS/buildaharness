@@ -47,7 +47,7 @@ describe('TauriClaudeCliLLMClient (U7 audit: what it shares with ClaudeCliLLMCli
     const out = await client.callChatStructured(user, [{ name: 't', description: '', inputSchema: {} } as never])
     expect(out.toolCalls?.[0]).toMatchObject({ name: '__staged_action', input: { id: 'p1', kind: 'write', path: 'a.txt' } })
     // The workspace folder and the shell setting are the host's, so the call carries neither.
-    expect(invokeMock).toHaveBeenCalledWith('run_claude_prompt_with_file_tools', { systemPrompt: expect.any(String), prompt: expect.any(String), model: null })
+    expect(invokeMock).toHaveBeenCalledWith('run_claude_prompt_with_file_tools', { systemPrompt: expect.any(String), prompt: expect.any(String), model: null, enableWeb: false })
   })
 })
 

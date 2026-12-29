@@ -285,7 +285,7 @@ function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { is
   if (testLlmClient) return testLlmClient(config)
   return createSharedLlmClient(config, {
     fetchImpl,
-    claudeCli: () => (isDesktop ? new TauriClaudeCliLLMClient({ fileTools: true }) : undefined),
+    claudeCli: () => (isDesktop ? new TauriClaudeCliLLMClient({ fileTools: true, web: config.enableWeb }) : undefined),
   })
 }
 

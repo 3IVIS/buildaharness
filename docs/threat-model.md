@@ -8,9 +8,16 @@ The disclosure process is in [`../SECURITY.md`](../SECURITY.md). Everything up t
 the assistant.
 
 The one-line version: **the assistant runs a large language model that can be
-wrong or adversarially steered, so every action with a real-world effect is either
-staged for explicit human approval or contained to a narrow, declared surface.**
+wrong or adversarially steered, so writing a file, running a command, sending an email
+and calling an outside tool that changes things are staged for explicit human approval.**
 The model's *text* is never trusted to be safe on its own.
+
+**What this does not cover: with web access on, `web_search` and `fetch_url` run without
+approval.** What goes into the query or the URL is chosen by the model, so it can carry
+anything the model has read (file contents, remembered facts, the conversation) to the
+search provider or to any public host. Text that steers the model, from a web page or a
+file, can cause this without a prompt. Keep web access off where the workspace or memory
+holds anything you would not want sent out. See the open limitations.
 
 ## Assets
 
@@ -58,7 +65,22 @@ wrapper, so it holds regardless of which backend drives the tool loop.
 - Enforced: `stagePendingAction` / `applyPendingAction` (`file-tools.ts`).
 - Tested: `file-tools.test.ts`, `assistant.test.ts` (approval/decline flow).
 
-On the desktop the approval is also owned outside the page (boundary 10).
+On the desktop the approval is also owned outside the page (boundary 10). The CLI prints the
+whole change of a proposed write before asking, with control and invisible characters written
+out, and "don't ask again" says what it covers (a folder for writes, the recipients for email).
+
+`create_reminder` normally runs without approval. A reminder's text is shown to the model again
+in later sessions, so once a turn has read content from outside (a web page, a file, command
+output, an outside tool, mail, recalled history or an attachment) it is staged like the other
+actions. Where it cannot be staged (no workspace folder, or the `claude-cli` backend, whose tools
+run in a subprocess) it is refused. Reminder text is kept to one line and given to the model
+marked as data. Facts about the user and lasting rules are read from what the user typed, not
+from the text of attached files.
+
+- Enforced: `beginTurn` / `checkToolPolicy` (`agent-loop.ts`), `fromTypedTextOnly`
+  (`turn-interpreter.ts`), `activeRemindersView` (`packages/runtime/src/parts/fact-memory-service.ts`),
+  `wholeApprovalReason` (`action-approval-service.ts`), `rememberLabel` (`approval-memory.ts`).
+- Tested: `attack-fixes.test.ts`, `cli.test.ts`.
 
 ### 2. A classifier failure fails safe, not open
 
@@ -100,7 +122,10 @@ unconditional; the *flagging* is a speed bump, not a filter:
   itself an LLM reading hostile text, and on any error or unparseable reply it
   returns "not flagged".
 
-Content is always still returned to the model, flagged or not.
+Content is always still returned to the model, flagged or not. `read_file` and `list_directory`
+results are **not** wrapped, although a file in the workspace may hold text someone else wrote.
+The wrapping asks the model to treat text as data; it does not stop a model that follows it anyway,
+and it does not stop the next `web_search` or `fetch_url` (which need no approval).
 
 - Enforced: `wrapUntrusted` (`packages/runtime/src/parts/untrusted.ts`) and
   `detectInjectionLikelyWithLLM` (`trust-tagging.ts`; the MCP server wraps the same way and has no word-list check of its own).
@@ -265,11 +290,11 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
   the desktop app uses the keychain (and falls back to its settings file for the proxy
   token, search key and GitHub token on a machine with no usable keychain). Protect those
   files with filesystem permissions.
-- **Prompt injection that only changes the model's words is not "handled".** The
-  boundary is at *effects*: injected text can make the assistant say something
-  wrong, but it cannot make it write a file, run a command, or reach a
-  non-allowlisted host without the same staging + approval every other action
-  gets. The `<untrusted_external_content>` tagging and the model's injection check are
+- **Prompt injection that only changes the model's words is not "handled".** Injected
+  text can make the assistant say something wrong. It cannot by itself write a file, run a
+  command or send an email, which stay staged for approval. It **can** make the assistant
+  search the web or fetch a public URL, with content in the request (open limitations).
+  The `<untrusted_external_content>` tagging and the model's injection check are
   defense-in-depth, not a claimed filter.
 - **The browser build sends keys directly to the provider.** `/chat`, `/write` and `chat-ui`
   in a plain tab put the user's key in `localStorage` and call the provider's API
@@ -282,6 +307,16 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
 These are known weaknesses in the current code that we have not closed. Treat them as
 real when deciding how to deploy.
 
+- **`web_search` and `fetch_url` need no approval, so content can leave through them.** With web
+  access on, the CLI, the desktop app and the browser build in `direct` web mode send whatever
+  query or URL the model chose, including data it read from the workspace, memory or the
+  conversation. No shell network allowlist applies to them; only the SSRF guard (public addresses
+  only) does. With the browser build's `proxy` web mode, `fetch_url` is limited to URLs the user
+  typed or a search returned, but search queries still carry whatever the model put in them. The
+  same holds for an outside tool the user marked as only reading: its arguments are sent without
+  asking. `ASSISTANT_SHELL_NETWORK_ALLOWLIST` governs approved shell commands only.
+- **Outside content from an earlier turn does not make a later reminder ask.** The rule counts
+  what was read in the turn itself; what an earlier turn read is still in the conversation.
 - **DNS rebinding where name lookup cannot be hooked.** In the browser and the
   Cloudflare Worker proxy, `assertPublicHttpUrl` resolves the hostname to check it and
   the HTTP client resolves it again to connect. A hostname whose DNS answers publicly to

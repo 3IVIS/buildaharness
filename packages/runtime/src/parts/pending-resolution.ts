@@ -124,7 +124,7 @@ export async function resolvePendingActionOnce<W, Rec extends StagedShape, App e
   let rawResult: string | undefined
   /** What a resumed loop is told, where that is not what the person or the transcript is given (an outside tool's marked result). */
   let toModel: string | undefined
-  if (applied.kind === 'write' || applied.kind === 'revert' || applied.kind === 'email') {
+  if (applied.kind === 'write' || applied.kind === 'revert' || applied.kind === 'email' || applied.kind === 'reminder') {
     reply = ports.receipt(applied)
     transcriptContent = reply
     if (applied.kind === 'revert') await ports.appendTranscript(sessionId, transcriptKey, { role: 'user', content: `/undo-action ${applied.revertedEntryId}` })

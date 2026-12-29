@@ -1147,6 +1147,17 @@ exports[`memory core conformance: pinned from the code before the move > write g
       "text": "a",
     },
   },
+  "gate off still holds back an instruction-shaped claim": {
+    "action": "flag",
+    "fact": {
+      "durable": true,
+      "extractedAt": "2026-01-01T00:00:00.000Z",
+      "flagged": true,
+      "source": "model_inferred",
+      "sourceTurn": "t",
+      "text": "a",
+    },
+  },
   "inferred clean admitted": {
     "action": "admit",
     "fact": {

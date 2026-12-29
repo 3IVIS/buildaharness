@@ -17,12 +17,14 @@ export type StagedActionPayload =
   | { kind: 'revert'; revertedEntryId: string; restore: { path: string; content: string }[]; remove: string[] }
   /** A call of a tool on an outside server. `input` is the arguments as JSON; the server's token is never part of the record. */
   | { kind: 'external'; server: string; url: string; tool: string; input: string }
+  /** A reminder proposed after outside content was read: saved only once approved. `due` is the stored ISO time. */
+  | { kind: 'reminder'; text: string; due?: string }
 
 /** A staged record as the app reads it. `nextPendingActionId` chains a later action of the same turn; `chainedFrom` marks the target of such a chain. */
 export type StagedActionRecord = { id: string; stagedAt: string; nextPendingActionId?: string; chainedFrom?: boolean } & StagedActionPayload
 
 /** The staged actions a host that owns approval keeps and carries out. An email is sent by the mail transport, which asks for itself. */
-export type HostedAction = Exclude<StagedActionPayload, { kind: 'email' | 'external' }>
+export type HostedAction = Exclude<StagedActionPayload, { kind: 'email' | 'external' | 'reminder' }>
 
 /**
  * A host that owns approval (the desktop app): it keeps each staged action itself and carries one out by its id, after asking
@@ -43,7 +45,7 @@ export type HostedFsBackend = FsBackend & { actionHost?: StagedActionHost }
 export const PENDING_ACTION_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 const SAFE_ID = /^[A-Za-z0-9_-]+$/
-const APPLIABLE_KINDS: readonly string[] = ['write', 'shell', 'email', 'revert', 'external']
+const APPLIABLE_KINDS: readonly string[] = ['write', 'shell', 'email', 'revert', 'external', 'reminder']
 
 export interface ChatStagedActionsOptions {
   /** Folder under the workspace root (default `.pending-actions`). */
@@ -93,7 +95,7 @@ export function createChatStagedActions(options: ChatStagedActionsOptions = {}):
   return {
     async stage(backend, root, payload) {
       const host = (backend as HostedFsBackend).actionHost
-      const id = host && payload.kind !== 'email' && payload.kind !== 'external' ? await host.stage(payload) : (options.newId ?? (() => crypto.randomUUID()))()
+      const id = host && payload.kind !== 'email' && payload.kind !== 'external' && payload.kind !== 'reminder' ? await host.stage(payload) : (options.newId ?? (() => crypto.randomUUID()))()
       const { kind, ...rest } = payload
       const stagedAt = (options.now?.() ?? new Date()).toISOString()
       if (options.versionTwo?.()) {
@@ -141,7 +143,7 @@ export function createChatStagedActions(options: ChatStagedActionsOptions = {}):
         },
       })
       const approvalStore = fileStore(backend, dirOf(root), { ...approvalCodec(), claim: 'in_place' })
-      const approvals = createApprovals({ kinds: { write: kind, shell: kind, email: kind, revert: kind, external: kind }, store: approvalStore })
+      const approvals = createApprovals({ kinds: { write: kind, shell: kind, email: kind, revert: kind, external: kind, reminder: kind }, store: approvalStore })
       const stored = await approvalStore.get(id)
       const fingerprint = stored && !stored.legacy ? stored.fingerprint : ((await approvals.get(id))?.fingerprint ?? '')
       const outcome = await approvals.approve(id, fingerprint)

@@ -45,8 +45,7 @@ export interface ClaudeCliLLMClientOptions {
    * subprocess and the parent process's own ReminderStore share one reminder
    * list instead of drifting into two disconnected ones. Absent by default —
    * those two tools stay unregistered, same as before this option existed.
-   * fetch_url needs no such option: it's registered unconditionally whenever
-   * fileTools is set, since it has no shared-state dependency to configure.
+   * fetch_url is registered only when `webTools` is set.
    */
   remindersFile?: string
   /**
@@ -64,9 +63,8 @@ export interface ClaudeCliLLMClientOptions {
    * whenever fileTools, shellTools, or webTools is configured), backed by the
    * Brave Search API (the only backend; braveSearch in @buildaharness/runtime/web). Gated
    * behind the `BRAVE_SEARCH_API_KEY` env var passed to the server, the same
-   * way shell is gated behind `ENABLE_SHELL_TOOLS`. `fetch_url` is registered
-   * independently whenever the server runs at all — this option only adds the
-   * search half.
+   * way shell is gated behind `ENABLE_SHELL_TOOLS`. Without this option neither
+   * `web_search` nor `fetch_url` (`ENABLE_WEB_TOOLS`) is registered: web access is off.
    */
   webTools?: { braveApiKey?: string }
   /**
@@ -161,6 +159,7 @@ export class ClaudeCliLLMClient implements ILLMClient {
           // The current turn's raw user message, so create_reminder can check the original phrasing, not the model's third-person rewording.
           ...(options.remindersFile ? { REMINDERS_FILE: options.remindersFile, CURRENT_USER_MESSAGE: lastUserMessage } : {}),
           ...(options.shellTools ? { ENABLE_SHELL_TOOLS: '1' } : {}),
+          ...(options.webTools ? { ENABLE_WEB_TOOLS: '1' } : {}),
           ...(options.webTools?.braveApiKey ? { BRAVE_SEARCH_API_KEY: options.webTools.braveApiKey } : {}),
           ...(options.actionTools ? { ENABLE_EMAIL_TOOL: '1' } : {}),
           // M3: recall_memory is registered (gated, then served by the parent via onToolExecute) only under AUDIT_RECALL_TOOL.

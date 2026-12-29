@@ -385,6 +385,7 @@ async fn run_claude_prompt_with_file_tools(
   system_prompt: String,
   prompt: String,
   model: Option<String>,
+  enable_web: Option<bool>,
 ) -> Result<ToolCallOutcome, String> {
   tauri::async_runtime::spawn_blocking(move || {
     let enable_shell_tools = app_handle.state::<HostState>().shell_enabled();
@@ -395,6 +396,10 @@ async fn run_claude_prompt_with_file_tools(
     let mut mcp_env = serde_json::json!({ "WORKSPACE_ROOT": workspace_root.to_string_lossy() });
     if enable_shell_tools {
       mcp_env["ENABLE_SHELL_TOOLS"] = serde_json::Value::String("1".to_string());
+    }
+    // fetch_url is offered only while web access is on in the app's settings.
+    if enable_web.unwrap_or(false) {
+      mcp_env["ENABLE_WEB_TOOLS"] = serde_json::Value::String("1".to_string());
     }
 
     let mcp_config = serde_json::json!({

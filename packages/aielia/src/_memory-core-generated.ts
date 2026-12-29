@@ -1941,6 +1941,19 @@ export const ADMIT_ACTIONS = [
 
 export const GATE_RULES = [
   {
+    "id": "gate_off_instruction_flagged",
+    "when": {
+      "gateOn": false,
+      "looksLikeInstruction": true
+    },
+    "action": "flag",
+    "terminal": true,
+    "effects": {
+      "applyDefaultOrigin": false,
+      "flagged": true
+    }
+  },
+  {
     "id": "gate_off",
     "when": {
       "gateOn": false

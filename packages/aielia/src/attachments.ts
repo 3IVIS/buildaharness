@@ -103,3 +103,8 @@ export function quotableRequest(message: string): string {
   if (attached.length === 0) return message
   return `${text || (files.length > 0 ? 'Read the attached file' : 'Look at the attached picture')} (attached: ${attached.map((f) => f.name).join(', ')})`
 }
+
+/** The messages with attached files' text left out of the person's own (their names stay): what facts about them may be read from. */
+export function withoutAttachedText<M extends { role: string; content: string }>(messages: readonly M[]): M[] {
+  return messages.map((m) => (m.role === 'user' ? { ...m, content: quotableRequest(m.content) } : m))
+}

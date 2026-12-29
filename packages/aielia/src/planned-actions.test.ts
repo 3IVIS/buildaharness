@@ -118,3 +118,18 @@ describe('readPlannedActions', () => {
     expect(approvalReasonWithPlan('Run: ls', undefined)).toBe('Run: ls')
   })
 })
+
+describe('a list longer than the card shows', () => {
+  const many = readPlannedActions(Array.from({ length: 27 }, (_, i) => ({ kind: i % 2 ? 'other' : 'reminder', text: `thing ${i}` })))
+
+  it('says it was cut and how many reminders will not be set', () => {
+    const text = approvalReasonWithPlan('Why.', many)
+    expect(text).toContain('This list is cut: 7 more actions are not shown. 4 reminders among them will not be set.')
+    expect(many).toHaveLength(MAX_PLANNED_ACTIONS)
+    expect(plannedReminderCount(many)).toBe(10)
+  })
+
+  it('says nothing of a cut for a list that fits', () => {
+    expect(approvalReasonWithPlan('Why.', readPlannedActions(Array.from({ length: MAX_PLANNED_ACTIONS }, () => ({ text: 'a' }))))).not.toContain('cut')
+  })
+})

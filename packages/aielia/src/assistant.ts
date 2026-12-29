@@ -78,7 +78,7 @@ import { joinContextSources, type TurnContextSource,
   type ClaimLock,
   type ClaimRefusal,
 } from '@buildaharness/runtime'
-import { quotableRequest } from './attachments.js'
+import { quotableRequest, withoutAttachedText } from './attachments.js'
 import type { ExternalToolsContext } from './external-tools.js'
 import { exchangeVersionsKey, exchangeVersionPosition, switchExchangeVersion, versionsAfterReplacing } from './exchange-versions.js'
 import { gateLlmClient } from '@buildaharness/runtime'
@@ -704,7 +704,7 @@ export class PersonalAssistant {
     this.memoryService = new MemoryService(this.memory, reminderStore, experienceStore, this.llmClient, model, currentProject, () => this.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS, () => this.memoryWriteMode)
     // M5: registered here (not per host) so every host and every /config-set rebuild gets it; the consolidator itself is gated by AUDIT_MEMORY_CONSOLIDATION + /memory off.
     this.memoryService.registerConsolidator(async ({ sessionId }) => this.runRegisteredConsolidation(sessionId))
-    this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, (sid) => this.session.getTranscript(sid))
+    this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, async (sid) => withoutAttachedText(await this.session.getTranscript(sid)))
     this.conversations = createConversationList(this.memory)
     this.session = new AssistantSession(this.memory, checkpointStore, spendCap, model, fileTools, shellTools, actionTools, options.spendScope)
     this.agentLoop = new AgentLoop(
@@ -1014,6 +1014,7 @@ export class PersonalAssistant {
     })
     if (!started.admitted) return started.result
 
+    this.agentLoop.beginTurn(sessionId, userMessage)
     await this.boundReminders(sessionId, userMessage, options)
 
     const answered = options.pendingActionId
@@ -1432,6 +1433,11 @@ export class PersonalAssistant {
     return this.actionApproval.stagedWriteInFull(pendingActionId)
   }
 
+  /** The question of a waiting action with nothing left out, for a surface that cannot offer "show all of it" (the terminal). */
+  async wholeApprovalReason(pendingActionId: string, reason: string): Promise<string> {
+    return this.actionApproval.wholeApprovalReason(pendingActionId, reason)
+  }
+
   /** A question asked of the person and not yet answered, so a surface can show it again after the chat was left or the page reloaded. */
   async getPendingQuestion(sessionId: string): Promise<PendingQuestion | undefined> {
     const kept = (await this.memory.get(pendingQuestionKey(sessionId))) as (PendingQuestion & { messages: number }) | undefined | null
@@ -1682,7 +1688,7 @@ export class PersonalAssistant {
         loadTranscript: () => this.session.loadAndCompactTranscript(
           sessionId,
           semanticCompactionEnabled() ? (older) => summarizeOlderMessages(older, this.llmClient, this.model, accumulateUsage) : undefined,
-          episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, older, accumulateUsage) : undefined,
+          episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, withoutAttachedText(older), accumulateUsage) : undefined,
         ),
         loadFacts: () => this.memoryService.loadFacts(sessionId),
         remindersBlock: async () => (await this.memoryService.loadActiveReminders()).remindersBlock,

@@ -15,6 +15,7 @@ import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { AssistantSession } from './assistant-session.js'
 import { externalApprovalReason } from './external-tools.js'
+import { reminderApprovalReason } from './reminder-tools.js'
 import { formatEmailApprovalReason } from './email.js'
 import type { AgentLoop, BatchPendingState, ToolLoopPendingState, ToolLoopResult } from './agent-loop.js'
 import { shellApprovalReason, buildBatchBudgetTrace, looksLikeUnparsedToolCall, toolLoopPendingKey } from './agent-loop.js'
@@ -25,7 +26,7 @@ import type { TraceEvent } from './trace-events.js'
 import { SYNTHESIS_SYSTEM_PROMPT } from './system-prompt.js'
 import type { DebugLogEntry } from './debug-log.js'
 import { readCurrentFileContent } from './file-tools.js'
-import { formatWriteDiff } from './diff-format.js'
+import { formatWriteDiff, withWholeWrite } from './diff-format.js'
 
 /**
  * Optional hooks for resuming a staged action that a flat tool loop paused on (see
@@ -185,6 +186,7 @@ export class ActionApprovalService {
               }
             : undefined,
           sendEmail: this.actionTools?.sendEmail,
+          createReminder: (text, due) => this.agentLoop.saveReminder(text, due),
           callExternal: (url, tool, input) => callApproved(this.agentLoop.externalTools, url, tool, input),
         })
         this.carriedOut.add(id)
@@ -278,6 +280,15 @@ export class ActionApprovalService {
     return formatWriteDiff(await readCurrentFileContent(w.backend, w.root, record.path), record.content, Number.MAX_SAFE_INTEGER)
   }
 
+  /** The question of a staged action with a write's change shown whole; any other question is complete already. */
+  async wholeApprovalReason(id: string, reason: string): Promise<string> {
+    const w = this.stagedAt()
+    const record = await this.stagedRecord(id).catch(() => undefined)
+    if (!w || record?.kind !== 'write') return reason
+    const previous = await readCurrentFileContent(w.backend, w.root, record.path)
+    return withWholeWrite(reason, formatWriteDiff(previous, record.content), formatWriteDiff(previous, record.content, Number.MAX_SAFE_INTEGER))
+  }
+
   async discardStaged(id: string): Promise<void> {
     const w = this.stagedAt()
     if (w) await discardPendingAction(w.backend, w.root, id)
@@ -295,6 +306,8 @@ export class ActionApprovalService {
         return formatEmailApprovalReason(record)
       case 'external':
         return externalApprovalReason(record)
+      case 'reminder':
+        return reminderApprovalReason(record)
       case 'revert': {
         const parts: string[] = []
         if (record.restore.length > 0) parts.push(`restore ${record.restore.map((r) => `"${r.path}"`).join(', ')}`)
