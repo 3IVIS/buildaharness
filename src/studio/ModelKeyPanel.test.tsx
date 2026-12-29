@@ -13,7 +13,7 @@ describe('your model key', () => {
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'openrouter' } })
     expect(studioProvider.get()).toBe('openrouter')
     expect(studioProvider.chosen).toBe(true)
-    expect(screen.getByText('How to get a OpenRouter key')).toBeTruthy()
+    expect(screen.getByText('How to get your OpenRouter key')).toBeTruthy()
     expect(screen.getByText(/The key is not stored/)).toBeTruthy()
   })
 
